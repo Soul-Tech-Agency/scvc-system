@@ -234,6 +234,7 @@ mod tests {
             std::sync::Arc::new(
                 crate::application::ports::fakes::employee_directory::FakeEmployeeDirectory(true),
             ),
+            crate::application::usecases::fixtures::no_files(),
         );
         let repository =
             crate::infra::database::user_repository::PgUserRepository::new(pool.clone());

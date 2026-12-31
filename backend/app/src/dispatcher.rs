@@ -285,7 +285,11 @@ mod tests {
 
     fn party_subscribers(pool: &PgPool) -> Vec<Arc<dyn EventSubscriber>> {
         let links = crate::adapters::StaffEmployeeLinks::new(pool.clone());
-        party::subscribers(pool.clone(), Arc::new(links))
+        party::subscribers(
+            pool.clone(),
+            Arc::new(links),
+            Arc::new(shared_kernel::storage::InMemoryFileStorage::default()),
+        )
     }
 
     #[derive(Clone, Copy)]

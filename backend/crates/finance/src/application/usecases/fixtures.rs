@@ -21,6 +21,7 @@ use crate::application::ports::harvest_catalog::HarvestInfo;
 use crate::application::ports::product_catalog::ProductInfo;
 use crate::application::ports::ticket_directory::TicketInfo;
 use crate::application::repositories::fakes::FakeFinance;
+use crate::application::repositories::fakes::fiscal_note_title_repository::FakeFiscalNoteTitles;
 use crate::enterprise::entities::account::{Account, BankDetails};
 use crate::enterprise::entities::board_price::{BoardPrice, BoardPriceRecord};
 use crate::enterprise::entities::category::Category;
@@ -251,6 +252,7 @@ pub fn repositories(store: &Arc<FakeFinance>) -> Repositories {
         fixations: store.clone(),
         links: store.clone(),
         purchases: store.clone(),
+        fiscal_note_titles: Arc::new(FakeFiscalNoteTitles::new(store.clone())),
         sales: store.clone(),
         company_withdrawals: store.clone(),
         withdrawals: store.clone(),
@@ -290,6 +292,7 @@ fn product(name: &str, category: &str, subcategory: &str, unit: &str) -> Product
         category: category.to_string(),
         subcategory: Some(subcategory.to_string()),
         unit: unit.to_string(),
+        package_grams: None,
     }
 }
 
@@ -802,6 +805,19 @@ impl Kit {
                 field_name: field_name.to_string(),
                 harvest_id: self.harvest.id,
                 removed,
+            },
+        );
+        id
+    }
+
+    pub fn machine(&self, name: &str, active: bool) -> Uuid {
+        let id = Uuid::now_v7();
+        self.plantings.set_machine(
+            self.company_id,
+            crate::application::ports::planting_directory::MachineInfo {
+                id,
+                name: name.to_string(),
+                active,
             },
         );
         id

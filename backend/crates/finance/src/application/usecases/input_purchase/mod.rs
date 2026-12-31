@@ -24,6 +24,7 @@ pub fn input_purchase_json(purchase: &InputPurchase) -> serde_json::Value {
                 "product_id": item.product_id(),
                 "quantity": item.quantity(),
                 "cost": item.cost(),
+                "package_grams": item.package_grams(),
             }))
             .collect::<Vec<_>>(),
         "status": purchase.status().as_str(),

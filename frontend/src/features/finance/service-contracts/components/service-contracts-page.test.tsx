@@ -146,6 +146,27 @@ describe("ServiceContractsPage", () => {
     expect(await within(dialog).findByText(message)).toBeInTheDocument();
   });
 
+  it("says in the window who removes a closed contract with signed copies", async () => {
+    const user = userEvent.setup();
+    serveServiceContracts([aServiceContract({ status: "closed", signed: true })]);
+    const message =
+      "Este contrato está encerrado e tem via assinada, que seria apagada de vez. Só o dono pode removê-lo, pela tela do contrato.";
+    server.use(
+      http.delete("/service-contracts/{id}", ({ response }) => response(403).json(apiError("forbidden", message))),
+    );
+    renderPage(<ServiceContractsPage />, {
+      membership: restrictedTo("service_contract:read", "service_contract:delete"),
+    });
+    const [menu] = await screen.findAllByRole("button", { name: "Ações do contrato de serviço 001/2026" });
+    await user.click(menu as HTMLElement);
+    await user.click(await screen.findByRole("menuitem", { name: "Remover" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Remover" }));
+    expect(await within(dialog).findByText(message)).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Remover" })).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Fechar" })).toBeEnabled();
+  });
+
   it("reopens a closed contract with its version", async () => {
     const user = userEvent.setup();
     serveServiceContracts([aServiceContract({ status: "closed", version: 7 })]);

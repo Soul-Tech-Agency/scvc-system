@@ -1,3 +1,6 @@
+use bytes::Bytes;
+use futures_util::StreamExt;
+use shared_kernel::UseCaseError;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -10,6 +13,10 @@ use crate::application::usecases::company::purge::{
 };
 use crate::application::usecases::fixtures::{Kit, date, inbox};
 use crate::application::usecases::movement::apply::{ApplyMovementRequest, ApplyMovementUseCase};
+use crate::application::usecases::service_contract::attachment::{
+    RemoveServiceAttachmentRequest, RemoveServiceAttachmentUseCase, SendServiceAttachmentRequest,
+    SendServiceAttachmentUseCase,
+};
 use crate::application::usecases::service_contract::fixtures::{request, ticket, year};
 use crate::application::usecases::service_contract::get::{
     GetServiceContractRequest, GetServiceContractUseCase,
@@ -500,6 +507,66 @@ async fn a_waived_withdrawal_is_stored_exported_and_purged_with_the_service_tabl
     ] {
         assert_eq!(pg.count(table).await, 0, "{table}");
     }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_copy_leaves_a_closed_contract_only_by_the_owner_s_hand(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let owner = pg.kit.owner();
+    let contract = pg.register(request(&pg.kit)).await;
+    let sender = SendServiceAttachmentUseCase::new(
+        pg.repositories.clone(),
+        pg.kit.ports.clone(),
+        pg.kit.storage.clone(),
+    );
+    let permit = sender.authorize(&owner, contract.id()).await.unwrap();
+    let body = futures_util::stream::once(async {
+        Ok(Bytes::from_static(
+            b"%PDF-1.7\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n",
+        ))
+    });
+    let copy = sender
+        .handle(
+            &owner,
+            SendServiceAttachmentRequest {
+                permit,
+                original_name: Default::default(),
+                body: body.boxed(),
+            },
+        )
+        .await
+        .unwrap()
+        .data
+        .attachment;
+    sqlx::query("UPDATE finance.service_contracts SET closed_at = now() WHERE id = $1")
+        .bind(contract.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let remover =
+        RemoveServiceAttachmentUseCase::new(pg.repositories.clone(), pg.kit.storage.clone());
+    let request = || RemoveServiceAttachmentRequest {
+        contract_id: contract.id(),
+        attachment_id: copy.id(),
+    };
+
+    let refused = remover
+        .handle(&pg.kit.member(&["service_contract:update"]), request())
+        .await;
+    let kept = pg.kit.storage.keys();
+    remover.handle(&owner, request()).await.unwrap();
+    let again = remover.handle(&owner, request()).await;
+
+    assert!(matches!(
+        refused,
+        Err(UseCaseError::ForbiddenBecause {
+            permission: "owner",
+            ..
+        })
+    ));
+    assert_eq!(kept, [copy.key()]);
+    assert!(pg.kit.storage.keys().is_empty());
+    assert!(matches!(again, Err(UseCaseError::NotFound("attachment"))));
 }
 
 #[sqlx::test(migrations = false)]

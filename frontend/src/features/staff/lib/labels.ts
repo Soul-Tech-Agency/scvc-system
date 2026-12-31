@@ -84,6 +84,10 @@ export function employeeCountText(total: number): string {
   return total === 1 ? "1 funcionário" : `${total} funcionários`;
 }
 
+export function dayCountText(days: number): string {
+  return days === 1 ? "1 dia" : `${days} dias`;
+}
+
 export function firstName(name: string): string {
   return name.trim().split(/\s+/)[0] ?? name;
 }

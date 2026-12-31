@@ -5,7 +5,7 @@ import { isInvalidNumber, type NumberFieldValue } from "@/lib/form-schemas";
 import type { CloseHarvestBody, HarvestClosingPreview, PreviewProduct } from "../api/harvest-closings";
 
 export const HARVEST_CLOSING_MESSAGES = {
-  choice: "Escolha «Sobra técnica» ou «Cobrir com entrada».",
+  choice: "Escolha “Sobra técnica” ou “Cobrir com entrada”.",
   price: "Informe o preço da sobra por saca.",
   positive: "Informe um valor maior que zero.",
   reasonRequired: "Informe o motivo da reabertura.",

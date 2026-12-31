@@ -11,7 +11,9 @@ use uuid::Uuid;
 
 use super::grain_debt::{harvest_name, product_name};
 use crate::application::usecases::Labels;
-use crate::application::usecases::movement::old_exits::{ListOldExitsUseCase, ListedExit};
+use crate::application::usecases::movement::old_exits::{
+    ClosingStock, ListOldExitsUseCase, ListedExit, OldExitList,
+};
 use crate::enterprise::old_exits::{BalanceChange, KeptReason};
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -186,10 +188,22 @@ pub struct OldExitBalanceData {
     before: i64,
     #[schema(example = 0)]
     after: i64,
+    /// What the company sold in the harvest; it and the three below are `null` for a partner's grain, for the grain sem safra, and when not known
+    #[schema(required = true, example = 0)]
+    sold_before: Option<i64>,
+    #[schema(required = true, example = 36_000_000)]
+    sold_after: Option<i64>,
+    /// Of the harvest's position; `null` too without a priced purchase and a priced sale
+    #[schema(required = true)]
+    gross_result_before: Option<i64>,
+    #[schema(required = true, example = 600_000)]
+    gross_result_after: Option<i64>,
 }
 
 impl OldExitBalanceData {
-    fn new(change: &BalanceChange, labels: &Labels) -> Self {
+    fn new(change: &BalanceChange, list: &OldExitList) -> Self {
+        let labels = &list.labels;
+        let sales = list.sales_of(change);
         Self {
             product_id: change.product_id,
             product_name: product_name(labels, change.product_id),
@@ -199,11 +213,44 @@ impl OldExitBalanceData {
             harvest_name: harvest_name(labels, change.harvest_id),
             before: change.before,
             after: change.after,
+            sold_before: sales.map(|sales| sales.sold_before),
+            sold_after: sales.map(|sales| sales.sold_after),
+            gross_result_before: sales.and_then(|sales| sales.gross_result_before),
+            gross_result_after: sales.and_then(|sales| sales.gross_result_after),
         }
     }
 }
 
-/// Every quantity is in grams
+#[derive(Debug, Serialize, ToSchema)]
+pub struct OldExitClosingData {
+    harvest_id: Uuid,
+    #[schema(required = true, example = "Milho 2024")]
+    harvest_name: Option<String>,
+    product_id: Uuid,
+    #[schema(example = "Milho")]
+    product_name: String,
+    /// What the closing keeps of the company's own grain; it never changes
+    #[schema(example = 15_000_000)]
+    before: i64,
+    /// What it would show if closed again now, with the exits it holds changed
+    #[schema(example = 0)]
+    after: i64,
+}
+
+impl OldExitClosingData {
+    fn new(closing: &ClosingStock, labels: &Labels) -> Self {
+        Self {
+            harvest_id: closing.harvest_id,
+            harvest_name: harvest_name(labels, Some(closing.harvest_id)),
+            product_id: closing.product_id,
+            product_name: product_name(labels, closing.product_id),
+            before: closing.before,
+            after: closing.after,
+        }
+    }
+}
+
+/// Every quantity is in grams, and every result in cents
 #[derive(Debug, Serialize, ToSchema)]
 pub struct OldExitsData {
     /// How many would change; `changes` has the 500 oldest
@@ -212,6 +259,8 @@ pub struct OldExitsData {
     changes: Vec<OldExitData>,
     /// Every balance that would differ with all of them changed, by product, the company's first, then each owner's from the oldest harvest
     balances: Vec<OldExitBalanceData>,
+    /// The closings in force that hold some of the exits, by product, then from the oldest harvest; one whose stock is not known is absent
+    closings: Vec<OldExitClosingData>,
     /// How many would change but stay; `kept` has the 500 oldest
     #[schema(example = 2)]
     kept_count: i64,
@@ -256,7 +305,12 @@ pub async fn list(
             balances: list
                 .balances
                 .iter()
-                .map(|change| OldExitBalanceData::new(change, labels))
+                .map(|change| OldExitBalanceData::new(change, &list))
+                .collect(),
+            closings: list
+                .closings
+                .iter()
+                .map(|closing| OldExitClosingData::new(closing, labels))
                 .collect(),
             kept_count: list.kept.total,
             kept: list

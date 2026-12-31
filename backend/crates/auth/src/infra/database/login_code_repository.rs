@@ -8,12 +8,15 @@ use shared_kernel::{RepositoryError, inbox, outbox};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
+use super::login_activity_repository::forget_try;
 use super::{INBOX, corrupt};
 use crate::application::repositories::traits::login_code_repository::{
     Attempt, Issue, LoginCodeRepository,
 };
+use crate::application::usecases::lockout_protection::LOCKOUT_PROTECTION_ACTIVE;
 use crate::enterprise::entities::login_code::{
     FAILED_TRY_LIMIT, LimitScope, LoginCode, LoginCodeRecord, MAX_ATTEMPTS, SendLimit,
+    capped_per_user,
 };
 
 static SIGN_UPS_BY_EMAIL_LOGGED: AtomicI64 = AtomicI64::new(0);
@@ -81,8 +84,11 @@ pub(super) async fn forget_tries(
     )
     .bind(used_code.user_id())
     .bind(used_code.id())
-    .execute(conn)
+    .execute(&mut *conn)
     .await?;
+    if let Some(counted_try) = used_code.counted_try() {
+        forget_try(conn, counted_try).await?;
+    }
     Ok(())
 }
 
@@ -105,6 +111,7 @@ async fn count_sent(
     conn: &mut PgConnection,
     code: &LoginCode,
     scope: LimitScope,
+    capped: &[LoginCodePurpose],
     since: DateTime<Utc>,
 ) -> Result<i64, RepositoryError> {
     let count = match scope {
@@ -118,7 +125,8 @@ async fn count_sent(
             .fetch_one(conn)
             .await?
         }
-        LimitScope::User => sent_to_user(conn, code.user_id(), since).await?,
+        LimitScope::User if !capped.contains(&code.purpose()) => 0,
+        LimitScope::User => sent_to_user(conn, code.user_id(), capped, since).await?,
         LimitScope::SignUps if code.purpose() != LoginCodePurpose::SignUp => 0,
         LimitScope::ContactChanges if code.purpose() != LoginCodePurpose::ContactChange => 0,
         LimitScope::SignUps => {
@@ -149,13 +157,16 @@ async fn sent_in_the_system(
 async fn sent_to_user(
     conn: &mut PgConnection,
     user_id: Uuid,
+    purposes: &[LoginCodePurpose],
     since: DateTime<Utc>,
 ) -> Result<i64, RepositoryError> {
+    let purposes: Vec<&str> = purposes.iter().map(LoginCodePurpose::as_str).collect();
     Ok(sqlx::query_scalar(
         "SELECT count(*) FROM auth.login_codes
-         WHERE user_id = $1 AND created_at > $2",
+         WHERE user_id = $1 AND purpose = ANY($2) AND created_at > $3",
     )
     .bind(user_id)
+    .bind(purposes)
     .bind(since)
     .fetch_one(conn)
     .await?)
@@ -163,11 +174,30 @@ async fn sent_to_user(
 
 pub struct PgLoginCodeRepository {
     pool: PgPool,
+    lockout_protection: bool,
 }
 
 impl PgLoginCodeRepository {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            lockout_protection: LOCKOUT_PROTECTION_ACTIVE,
+        }
+    }
+
+    pub fn with_lockout_protection(mut self, active: bool) -> Self {
+        self.lockout_protection = active;
+        self
+    }
+
+    async fn at_the_failed_try_cap(
+        &self,
+        conn: &mut PgConnection,
+        user_id: Uuid,
+        now: DateTime<Utc>,
+    ) -> Result<bool, RepositoryError> {
+        Ok(!self.lockout_protection
+            && failed_tries(conn, user_id, now).await? >= FAILED_TRY_LIMIT.max)
     }
 }
 
@@ -246,7 +276,10 @@ impl LoginCodeRepository for PgLoginCodeRepository {
             .bind(format!("auth.login_code_attempts:{}", code.user_id()))
             .execute(&mut *tx)
             .await?;
-        if failed_tries(&mut tx, code.user_id(), Utc::now()).await? >= FAILED_TRY_LIMIT.max {
+        if self
+            .at_the_failed_try_cap(&mut tx, code.user_id(), Utc::now())
+            .await?
+        {
             tx.commit().await?;
             return Ok(Issue::Limited);
         }
@@ -261,9 +294,10 @@ impl LoginCodeRepository for PgLoginCodeRepository {
                 .execute(&mut *tx)
                 .await?;
         }
+        let capped = capped_per_user(self.lockout_protection);
         for limit in limits {
-            let sent =
-                count_sent(&mut tx, code, limit.scope, code.created_at() - limit.window).await?;
+            let since = code.created_at() - limit.window;
+            let sent = count_sent(&mut tx, code, limit.scope, capped, since).await?;
             if sent >= limit.max {
                 if let Some(logged) = logged_hour(limit.scope, code.channel())
                     && first_in_the_hour(logged, Utc::now())
@@ -315,7 +349,10 @@ impl LoginCodeRepository for PgLoginCodeRepository {
             .bind(format!("auth.login_code_attempts:{}", code.user_id()))
             .execute(&mut *tx)
             .await?;
-        if failed_tries(&mut tx, code.user_id(), now).await? >= FAILED_TRY_LIMIT.max {
+        if self
+            .at_the_failed_try_cap(&mut tx, code.user_id(), now)
+            .await?
+        {
             return Ok(Attempt::Capped);
         }
 
@@ -351,14 +388,16 @@ impl LoginCodeRepository for PgLoginCodeRepository {
     async fn capped(&self, user_id: Uuid, limits: &[SendLimit]) -> Result<bool, RepositoryError> {
         let now = Utc::now();
         let mut conn = self.pool.acquire().await?;
-        if failed_tries(&mut conn, user_id, now).await? >= FAILED_TRY_LIMIT.max {
+        if self.at_the_failed_try_cap(&mut conn, user_id, now).await? {
             return Ok(true);
         }
+        let capped = capped_per_user(self.lockout_protection);
         for limit in limits
             .iter()
             .filter(|limit| limit.scope == LimitScope::User)
         {
-            if sent_to_user(&mut conn, user_id, now - limit.window).await? >= limit.max {
+            let since = now - limit.window;
+            if sent_to_user(&mut conn, user_id, capped, since).await? >= limit.max {
                 return Ok(true);
             }
         }
@@ -404,9 +443,12 @@ mod tests {
     use shared_kernel::events::LoginCodeRequested;
 
     use super::*;
+    use crate::application::repositories::traits::login_activity_repository::LoginActivityRepository;
+    use crate::enterprise::entities::login_activity::LoginActivity;
     use crate::enterprise::entities::login_code::SEND_LIMITS;
     use crate::enterprise::value_objects::login_code::code::Code;
     use crate::enterprise::value_objects::login_code::code_secret::CodeSecret;
+    use crate::infra::database::login_activity_repository::PgLoginActivityRepository;
     use crate::infra::database::testing::{migrate, outbox_types};
 
     fn secret() -> CodeSecret {
@@ -1090,6 +1132,120 @@ mod tests {
                 "user_id": code.user_id(),
             })
         );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn confirming_forgets_the_try_that_was_counted_for_it_and_no_other(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgLoginCodeRepository::new(pool.clone());
+        let activity = PgLoginActivityRepository::new(pool.clone());
+        let code = accepted_purge_code(&repository).await;
+        let now = shared_kernel::now();
+        let counted = LoginActivity::confirmation_try(&secret(), code.user_id(), None, now);
+        let wrong = LoginActivity::confirmation_try(&secret(), code.user_id(), None, now);
+        for tried in [&counted, &wrong] {
+            activity.record_try(tried).await.unwrap();
+        }
+        let code = code.tried_by(Some(counted));
+
+        assert!(
+            repository
+                .confirm(&code, &action(&code), &[])
+                .await
+                .unwrap()
+        );
+
+        let left: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM auth.login_activity")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        assert_eq!(left, [wrong.id()]);
+    }
+
+    fn off_and_on(pool: &PgPool) -> (PgLoginCodeRepository, PgLoginCodeRepository) {
+        let with =
+            |active| PgLoginCodeRepository::new(pool.clone()).with_lockout_protection(active);
+        (with(false), with(true))
+    }
+
+    async fn insert_sent_to(pool: &PgPool, user_id: Uuid, purpose: LoginCodePurpose, count: i32) {
+        sqlx::query(
+            "INSERT INTO auth.login_codes
+               (id, user_id, purpose, channel, destination, code_hash, expires_at, created_at)
+             SELECT gen_random_uuid(), $1, $2, 'email', 'p' || number || '@example.com', 'h',
+                    now() - interval '1 hour', now() - interval '2 hours'
+             FROM generate_series(1, $3) AS number",
+        )
+        .bind(user_id)
+        .bind(purpose.as_str())
+        .bind(count)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn with_the_protection_on_only_what_a_signed_in_person_asks_for_counts_for_the_user(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let (off, on) = off_and_on(&pool);
+        let user_id = Uuid::now_v7();
+        let change = |number: i32| {
+            let destination = format!("nova{number}@example.com");
+            code_for(user_id, LoginCodePurpose::ContactChange, &destination)
+        };
+        insert_sent_to(&pool, user_id, LoginCodePurpose::Login, 20).await;
+
+        assert_eq!(issue(&off, &change(1)).await, Issue::Limited);
+        assert!(off.capped(user_id, &SEND_LIMITS).await.unwrap());
+        assert_eq!(issue(&on, &change(1)).await, Issue::Issued);
+        assert!(!on.capped(user_id, &SEND_LIMITS).await.unwrap());
+
+        insert_sent_to(&pool, user_id, LoginCodePurpose::ContactChange, 19).await;
+        let login = code_for(user_id, LoginCodePurpose::Login, "ana@example.com");
+
+        assert_eq!(issue(&on, &change(2)).await, Issue::Limited);
+        assert!(on.capped(user_id, &SEND_LIMITS).await.unwrap());
+        assert_eq!(issue(&on, &login).await, Issue::Issued);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn with_the_protection_on_twenty_wrong_tries_hold_nothing_of_the_user_back(pool: PgPool) {
+        migrate(&pool).await;
+        let (off, on) = off_and_on(&pool);
+        let code = code_for(Uuid::now_v7(), LoginCodePurpose::Login, "ana@example.com");
+        assert_eq!(issue(&off, &code).await, Issue::Issued);
+        sqlx::query(
+            "INSERT INTO auth.login_code_attempts (id, user_id, login_code_id, attempted_at)
+             SELECT gen_random_uuid(), $1, gen_random_uuid(), now() FROM generate_series(1, 20)",
+        )
+        .bind(code.user_id())
+        .execute(&pool)
+        .await
+        .unwrap();
+        let next = code_for(code.user_id(), LoginCodePurpose::Login, "outra@example.com");
+
+        for (repository, attempt, issued, capped) in [
+            (&off, Attempt::Capped, Issue::Limited, true),
+            (&on, Attempt::Counted, Issue::Issued, false),
+        ] {
+            assert_eq!(
+                repository
+                    .record_attempt(&code, &action(&code))
+                    .await
+                    .unwrap(),
+                attempt
+            );
+            assert_eq!(issue(repository, &next).await, issued);
+            assert_eq!(
+                repository
+                    .capped(code.user_id(), &SEND_LIMITS)
+                    .await
+                    .unwrap(),
+                capped
+            );
+        }
     }
 
     #[sqlx::test(migrations = false)]

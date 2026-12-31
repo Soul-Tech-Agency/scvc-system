@@ -55,13 +55,17 @@ The route's limits, in `app`: a time limit of 10 minutes; a body of up to 21 MB 
 
 - `GET /contracts/{id}/attachments/{attachment_id}`: the file, for the owner or `contract:read`, with its stored `Content-Type`, `Content-Disposition` **`attachment`** for a PDF and `inline` for a photo, each with `filename="<file_name>"`, `Cache-Control: private, no-cache`, and `ETag: "<sha256>"` (`"<sha256>-preview"` for the preview): a stored file never changes, so an `If-None-Match` holding its tag answers **304** without a body, and a browser revalidates every time instead of keeping a copy for a day. The frontend fetches it as a blob (the session and `X-Company-Id`), never through a public or pre-signed link.
 - `GET /contracts/{id}/attachments/{attachment_id}/preview`: a photo's preview, same permission and cache; 404 for a PDF.
-- A removed attachment, one of another contract, or of another company answers 404; without a session, 401; without permission, 403. A removed contract's copies are still opened by who has `contract:read`, and each can still be removed (Removing below); none is sent until the contract comes back.
+- A removed attachment, one of another contract, or of another company answers 404; without a session, 401; without permission, 403. A removed contract's copies are still opened by who has `contract:read`, and each can still be removed (Removal below); none is sent until the contract comes back.
 
 ## Removal
 
-`DELETE /contracts/{id}/attachments/{attachment_id}` (204), by the owner or a member with `contract:update` (user decision Q-D: whoever may change the contract removes; whoever sent it without `contract:update` does not); also on a closed or removed contract, so a request to erase a person's data doesn't wait for the contract to come back. The attachment is marked removed, then its object and preview are deleted from the bucket (a missing object is fine; a failure is logged at `warn` with the attachment's id, the removal still succeeds, and the company purge clears what is left). No trash and no way back. A removed attachment answers 404 to another removal.
+`DELETE /contracts/{id}/attachments/{attachment_id}` (204):
 
-**To change (user, 2026-11-27, Phase 0 review, row P-114 answered NO; not built, backlog #120):** on a closed contract, only the owner removes a signed copy, and the removal is audited; a member with `contract:update` keeps removing on an open contract. The rejected provisional rule (2026-10-30: whoever has `contract:update` removes, also on a closed contract) no longer stands. The refusal's text is for the spec to follow.
+- **Open contract:** the owner or a member with `contract:update` (user decision Q-D: whoever may change the contract removes; whoever sent it without `contract:update` does not).
+- **Closed contract:** only the owner, in person (user, 2026-11-27, P-114; #120). Anyone else with `contract:update`, and the assistant even when it is an owner's, gets 403 `forbidden` ("Este contrato está encerrado. Só o dono pode remover a via assinada, pela tela do contrato.") and the file stays. Reopened, it is an open contract again. `closed_at` is read with the contract's row locked, in the transaction that removes, so a contract closed at that very moment counts as closed.
+- **Removed contract:** the rule it had when it was removed, open or closed, so a request to erase a person's data doesn't wait for the contract to come back.
+
+The attachment is marked removed, then its object and preview are deleted from the bucket (a missing object is fine; a failure is logged at `warn` with the attachment's id, the removal still succeeds, and the company purge clears what is left). No trash and no way back. A removed attachment answers 404 to another removal.
 
 **Removing the contract** (contract `remove`) keeps every attachment and its file (#162; user, 2026-12-29, CON-26): they are hidden with the contract and come back with it (`restore` in `docs/contracts.md`). Who wants a file gone removes the file, before or after. A contract removed before that rule had its files deleted.
 

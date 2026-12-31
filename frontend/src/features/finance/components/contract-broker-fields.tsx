@@ -51,7 +51,7 @@ export const BROKER_TEXTS = {
   net: "Valor líquido",
   netHelp: "Menos os impostos retidos na compra.",
   dueOnHelp:
-    "Deixe em branco se o corretor vai receber depois, por exemplo no fim da safra. Sem data, as comissões ficam «a pagar, sem data» e a conta a pagar só nasce quando você definir a data.",
+    "Deixe em branco se o corretor vai receber depois, por exemplo no fim da safra. Sem data, as comissões ficam “a pagar, sem data” e a conta a pagar só nasce quando você definir a data.",
   shown: "Campos do corretor mostrados",
   hidden: "Campos do corretor ocultos",
   leaves: "O corretor sai deste contrato ao salvar.",

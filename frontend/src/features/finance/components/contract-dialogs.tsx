@@ -50,13 +50,13 @@ export const CONTRACT_DIALOG_TEXTS = {
   brokerDate: "Data de pagamento ao corretor (opcional)",
   brokerDateHint: "A comissão percentual ainda não tem data. Pode deixar em branco e definir depois.",
   removeText:
-    "Ele sai da lista de contratos e dos totais. Os dados e as vias assinadas ficam guardados. Dá para trazer de volta em «Situação: Removidos». As ligações com outros contratos e a troca saem e não voltam. Quem removeu e o motivo aparecem nos avisos.",
+    "Ele sai da lista de contratos e dos totais. Os dados e as vias assinadas ficam guardados. Dá para trazer de volta em “Situação: Removidos”. As ligações com outros contratos e a troca saem e não voltam. Quem removeu e o motivo aparecem nos avisos.",
   removeReason: "Motivo",
   removeReasonRequired: "Informe o motivo, com pelo menos 10 caracteres.",
   removed: "Contrato removido.",
   removeBroker: "O corretor, as comissões e a conta a pagar dele também saem e não voltam.",
   brokerHistory: "Este contrato não pode ser removido: a comissão é histórico do corretor.",
-  ownerReopensMonth: "Reabra o mês em «Fechamento» e tente de novo.",
+  ownerReopensMonth: "Reabra o mês em “Fechamento” e tente de novo.",
   askToReopenMonth: "Peça ao dono para reabrir o mês e tente de novo.",
   brokerPaid: "A conta a pagar do corretor já tem pagamento. Estorne a baixa dela antes de remover o contrato.",
   seePayable: "Ver a conta a pagar",
@@ -64,7 +64,7 @@ export const CONTRACT_DIALOG_TEXTS = {
   fixationReasonRequired: "Informe o motivo, com pelo menos 10 caracteres.",
   fixationText: "Ela sai do contrato, e a conta a receber dela também. Esta ação não pode ser desfeita.",
   fixationUsedText:
-    "As cargas que ela precificou voltam a aguardar preço, e o que a conta a receber dela tem em aberto é estornado. Com algum valor já recebido, estorne a baixa antes. Esta ação não pode ser desfeita.",
+    "As cargas que ela precificou voltam a aguardar preço, e o que a conta a receber dela tem em aberto é estornado. Com algum valor já recebido, estorne a baixa antes. Se a comissão percentual do corretor já foi paga, o valor pago fica como devolução sugerida. Esta ação não pode ser desfeita.",
   fixationRemoved: "Fixação removida.",
   linkText:
     "Os dois contratos deixam de contar essa quantidade como coberta. Estoque, compras, vendas e contas não mudam. Esta ação não pode ser desfeita.",

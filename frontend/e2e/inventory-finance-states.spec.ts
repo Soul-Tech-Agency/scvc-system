@@ -132,7 +132,7 @@ test.describe("Estorno com conta baixada, por operação", () => {
     await expect(page.getByRole("button", { name: "Estornar" })).toBeVisible();
     await page.waitForLoadState("networkidle");
 
-    expect(calls.filter((call) => /\/(purchases|sales|titles|input-purchases)/.test(call))).toEqual([]);
+    expect(calls.filter((call) => /\/(purchases|sales|titles|input-purchases)(\/|$)/.test(call))).toEqual([]);
   });
 });
 

@@ -6,7 +6,7 @@ Rules: `backend/crates/farming/docs/machines.md`. The page follows `properties.m
 
 ## Purpose
 
-The register of the farm's machines (FAZ-32). An application may name the machine that did it (`application-form.md`).
+The register of the farm's machines (FAZ-32). An application may name the machine that did it (`application-form.md`), and a conta a pagar the one it was spent on (`finance/title-form.md`).
 
 ## List
 
@@ -23,7 +23,7 @@ The register of the farm's machines (FAZ-32). An application may name the machin
 | Tipo | "Trator", "Colheitadeira", "Pulverizador", "Plantadeira", "Caminhão", "Outra" |
 | Placa ou número de série | as typed; "—" without one |
 | Situação | badge "Ativa" or "Inativa" |
-| (Ações) | "Ações da máquina {nome}": "Editar", "Desativar" or "Ativar" (`field:update`), "Ver histórico" (`change_record:read`); no button without any of them |
+| (Ações) | "Ações da máquina {nome}": "Editar", "Desativar" or "Ativar" (`field:update`), "Ver contas desta máquina" (`title:read`: the contas a pagar with this machine, in any situation), "Ver histórico" (`change_record:read`); no button without any of them |
 
 Phone (360 px): the name, the type with the plate, the badge, and the actions button at the top right.
 

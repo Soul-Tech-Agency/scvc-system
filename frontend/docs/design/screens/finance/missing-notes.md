@@ -12,7 +12,7 @@ On the "Retenções" tab, between `SectionNav` and the page's filters. It is abo
 | Compras à espera de nota                                                      |
 | 14 compras · R$ 2.412,30 de imposto · 2 guias                                 |
 | Confira se a nota do produtor já existe e ainda não foi anexada. Uma compra   |
-| respondida «Tem nota» fica aqui até a nota ser anexada.                       |
+| respondida “Tem nota” fica aqui até a nota ser anexada.                       |
 | [ Guias: A pagar v ]  [ Mês: Todos v ]                                        |
 | v Funrural retido em 11/2026 · vence 18/12/2026 · 3 compras · R$ 586,80       |
 |   Ainda dá tempo de conferir: vence em 8 dias.              Abrir a guia      |

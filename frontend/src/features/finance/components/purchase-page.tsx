@@ -133,7 +133,7 @@ export const PURCHASE_TEXTS = {
   fixPriced: (canRedo: boolean) =>
     `Se esta compra foi registrada por engano, você pode estornar. O estoque volta ao que era e a conta a pagar fica como Estornada. Para mudar o preço ou a quantidade, ${
       canRedo ? "estorne e registre a compra de novo" : "peça a quem pode estornar e registrar a compra de novo"
-    }. Para mudar só os impostos retidos, use «Mudar os impostos retidos» enquanto a conta a pagar não tem baixa.`,
+    }. Para mudar só os impostos retidos, use “Mudar os impostos retidos” enquanto a conta a pagar não tem baixa.`,
   fixSettled:
     "A conta a pagar desta compra tem baixa. Estorne a baixa antes: com baixa, a compra não é desfeita.",
   fixCanceled: "Nada a corrigir: esta compra não vale. Registre outra, se for o caso.",
@@ -805,6 +805,7 @@ function PurchaseView({
       <OperationInvoices
         operation="purchase"
         operationId={purchase.id}
+        expected={purchase.status === "canceled" ? null : purchase.fiscal_note}
         empty={note === "reading" ? null : note === "on_bill" ? <NoteOnBill titleId={purchase.title_id} /> : undefined}
       />
       <FixSection purchase={purchase} onDefinePrice={() => setPricing(true)} onReverse={openReverse} />

@@ -21,10 +21,14 @@ use crate::application::repositories::traits::company_export_repository::Company
 use crate::enterprise::entities::company_export::CompanyExport;
 use crate::enterprise::value_objects::company_export::export_file::ExportFile;
 use crate::enterprise::value_objects::company_export::readme::Readme;
+use crate::enterprise::value_objects::company_export::refusal::{MAX_ROWS, Refusal};
 use shared_kernel::storage::FileStorage;
 
 const ACTION: &str = "data_export.company_export.build";
 const ALERT_EVERY_ATTEMPTS: i32 = 10;
+/// What `last_error` holds while a build runs, with how many in a row did not end, this one too.
+const INTERRUPTED: &str = "build/interrupted:";
+const MAX_INTERRUPTED: u32 = 5;
 pub const PORT_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 pub const MAX_PAGES: u32 = 100_000;
 
@@ -45,9 +49,9 @@ enum Cause {
     UncheckedFile,
 }
 
-struct Failure {
-    step: Step,
-    cause: Cause,
+enum Failure {
+    At { step: Step, cause: Cause },
+    Refused(Refusal),
 }
 
 impl Failure {
@@ -56,17 +60,21 @@ impl Failure {
     }
 
     fn of(step: Step, cause: Cause) -> Self {
-        Self { step, cause }
+        Self::At { step, cause }
     }
 
     fn key(&self) -> String {
-        let step = match self.step {
+        let (step, cause) = match self {
+            Failure::At { step, cause } => (step, cause),
+            Failure::Refused(refusal) => return refusal.key(),
+        };
+        let step = match step {
             Step::Directory => "directory".to_string(),
             Step::Source(folder) => format!("source:{folder}"),
             Step::Archive => "archive".to_string(),
             Step::Storage => "storage".to_string(),
         };
-        let kind = match &self.cause {
+        let kind = match cause {
             Cause::Error(error) => kind_of(error),
             Cause::Timeout => "timeout".to_string(),
             Cause::TooManyPages => "too_many_pages".to_string(),
@@ -169,7 +177,14 @@ impl BuildCompanyExportsUseCase {
         let actor = Actor::system(caller.request_id(), export.company_id());
         let before = file_state(&export);
 
-        let (file, ready_at) = match self.write(&export).await {
+        let interrupted = interrupted_builds(&export);
+        let written = if interrupted >= MAX_INTERRUPTED {
+            Err(Failure::Refused(Refusal::Interrupted))
+        } else {
+            self.record_attempt(&export, interrupted).await?;
+            self.write(&export).await
+        };
+        let (file, ready_at) = match written {
             Ok(written) => written,
             Err(failure) => {
                 self.record_failure(&actor, &mut export, before, &failure)
@@ -238,6 +253,29 @@ impl BuildCompanyExportsUseCase {
         Ok(export)
     }
 
+    /// Saved before anything is read: a build that does not end counts, and waits, like one that
+    /// fails.
+    async fn record_attempt(
+        &self,
+        export: &CompanyExport,
+        interrupted: u32,
+    ) -> Result<(), UseCaseError> {
+        if interrupted > 0 {
+            tracing::warn!(
+                export_id = %export.id(),
+                attempts = export.attempts(),
+                interrupted,
+                "the last build of the company export did not end; it is tried again"
+            );
+        }
+        let mut attempt = export.clone();
+        attempt.record_failure(&format!("{INTERRUPTED}{}", interrupted + 1), Utc::now())?;
+        self.company_export_repository
+            .save_failure(&attempt, None)
+            .await?;
+        Ok(())
+    }
+
     async fn record_failure(
         &self,
         actor: &Actor,
@@ -248,7 +286,14 @@ impl BuildCompanyExportsUseCase {
         let key = failure.key();
         let new_error = export.record_failure(&key, Utc::now())?;
         let (attempts, next_attempt_at) = (export.attempts(), export.next_attempt_at());
-        if alarms(attempts) {
+        if export.refusal().is_some() {
+            tracing::error!(
+                export_id = %export.id(),
+                attempts,
+                last_error = %key,
+                "company export refused; it is not tried again"
+            );
+        } else if alarms(attempts) {
             tracing::error!(
                 export_id = %export.id(),
                 attempts,
@@ -288,6 +333,11 @@ impl BuildCompanyExportsUseCase {
         .map_err(|_| Failure::of(Step::Directory, Cause::Timeout))?
         .map_err(|error| Failure::new(Step::Directory, error))?
         .ok_or_else(|| Failure::new(Step::Directory, UseCaseError::NotFound("company")))?;
+        let rows = self.count_rows(export.company_id()).await?;
+        if rows > MAX_ROWS {
+            tracing::warn!(rows, "the company has more rows than one export takes");
+            return Err(Failure::Refused(Refusal::TooLarge));
+        }
         let key = export.storage_key();
 
         let archive = Archive::start(started_at);
@@ -324,6 +374,19 @@ impl BuildCompanyExportsUseCase {
         )
         .map_err(|error| Failure::new(Step::Archive, error.into()))?;
         Ok((file, ready_at))
+    }
+
+    async fn count_rows(&self, company_id: Uuid) -> Result<i64, Failure> {
+        let mut rows: i64 = 0;
+        for source in &self.company_data_sources {
+            let failed = |cause| Failure::of(Step::Source(source.folder()), cause);
+            let counted = tokio::time::timeout(self.port_timeout, source.count_rows(company_id))
+                .await
+                .map_err(|_| failed(Cause::Timeout))?
+                .map_err(|error| failed(Cause::Error(error)))?;
+            rows = rows.saturating_add(counted);
+        }
+        Ok(rows)
     }
 
     async fn feed(
@@ -476,6 +539,15 @@ fn other_company_key() -> UseCaseError {
         field: "key",
         message: "A chave do arquivo da exportação é inválida.".to_string(),
     })
+}
+
+/// How many builds in a row did not end, up to the last one.
+fn interrupted_builds(export: &CompanyExport) -> u32 {
+    export
+        .last_error()
+        .and_then(|error| error.strip_prefix(INTERRUPTED))
+        .and_then(|count| count.parse().ok())
+        .unwrap_or(0)
 }
 
 fn alarms(attempts: i32) -> bool {
@@ -2027,6 +2099,133 @@ mod tests {
             .handle(&Caller::system(None), BuildCompanyExportsRequest)
             .await
             .unwrap();
+    }
+
+    async fn interrupted_run(setup: &Setup) {
+        let cut = tokio::time::timeout(
+            Duration::from_millis(100),
+            run_with(BuildCompanyExportsUseCase::new(
+                setup.repository.clone(),
+                setup.directory.clone(),
+                vec![Arc::new(Silent)],
+                setup.storage.clone(),
+            )),
+        )
+        .await;
+        assert!(cut.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_build_that_does_not_end_keeps_its_attempt_and_waits_like_a_failure() {
+        let export = building();
+        let setup = Setup::new(vec![export.clone()]);
+        let started = Utc::now();
+
+        interrupted_run(&setup).await;
+
+        let waiting = setup.repository.find(export.id()).unwrap();
+        assert_eq!(waiting.status(), ExportStatus::Building);
+        assert_eq!(waiting.attempts(), 1);
+        assert_eq!(waiting.last_error(), Some("build/interrupted:1"));
+        let wait = waiting.next_attempt_at().unwrap() - started;
+        assert!(wait >= TimeDelta::minutes(1) && wait < TimeDelta::minutes(2));
+        assert!(setup.repository.actions().is_empty());
+        assert!(setup.run().await.is_empty());
+        assert!(setup.sources[0].calls().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_build_after_one_that_did_not_end_makes_the_file_and_keeps_the_count() {
+        let export = building();
+        let setup = Setup::new(vec![export.clone()]);
+        interrupted_run(&setup).await;
+        setup.repository.let_the_waits_pass();
+
+        setup.run().await;
+
+        let ready = setup.repository.find(export.id()).unwrap();
+        assert_eq!(ready.status(), ExportStatus::Ready);
+        assert_eq!(ready.attempts(), 1);
+        assert_eq!(ready.last_error(), None);
+    }
+
+    #[tokio::test]
+    async fn after_five_builds_in_a_row_that_did_not_end_the_export_is_refused() {
+        let export = building();
+        let setup = Setup::new(vec![export.clone()]);
+        for _ in 0..5 {
+            interrupted_run(&setup).await;
+            setup.repository.let_the_waits_pass();
+        }
+
+        setup.run().await;
+
+        let refused = setup.repository.find(export.id()).unwrap();
+        assert_eq!(refused.refusal(), Some(Refusal::Interrupted));
+        assert_eq!(refused.attempts(), 6);
+        assert!(setup.sources[0].calls().is_empty());
+        assert_eq!(setup.repository.actions().len(), 1);
+        setup.repository.let_the_waits_pass();
+        assert!(setup.run().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_failure_starts_the_count_of_the_builds_that_did_not_end_again() {
+        let export = building();
+        let setup = Setup::new(vec![export.clone()]);
+        for _ in 0..4 {
+            interrupted_run(&setup).await;
+            setup.repository.let_the_waits_pass();
+        }
+        setup.sources[0].fail(true);
+        setup.run().await;
+        setup.repository.let_the_waits_pass();
+
+        interrupted_run(&setup).await;
+
+        let waiting = setup.repository.find(export.id()).unwrap();
+        assert_eq!(waiting.attempts(), 6);
+        assert_eq!(waiting.last_error(), Some("build/interrupted:1"));
+    }
+
+    #[tokio::test]
+    async fn a_company_with_more_rows_than_the_ceiling_is_refused_and_nothing_is_built() {
+        let export = building();
+        let setup = Setup::new(vec![export.clone()]);
+        setup.sources[0].hold_rows(MAX_ROWS);
+        setup.sources[5].hold_rows(1);
+
+        setup.run().await;
+
+        let refused = setup.repository.find(export.id()).unwrap();
+        assert_eq!(refused.status(), ExportStatus::Building);
+        assert_eq!(refused.refusal(), Some(Refusal::TooLarge));
+        assert!(setup.sources.iter().all(|source| source.calls().is_empty()));
+        assert!(setup.storage.keys().is_empty() && setup.storage.aborted().is_empty());
+        assert!(setup.repository.events().is_empty());
+        let actions = setup.repository.actions();
+        assert_eq!(actions.len(), 1);
+        assert_eq!(
+            actions[0].after.as_ref().unwrap()["last_error"],
+            "refused_at_500000/too_large"
+        );
+        setup.repository.let_the_waits_pass();
+        assert!(setup.run().await.is_empty());
+        assert_eq!(setup.repository.find(export.id()).unwrap().attempts(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_company_with_exactly_the_ceiling_of_rows_is_built() {
+        let export = building();
+        let setup = Setup::new(vec![export.clone()]);
+        setup.sources[0].hold_rows(MAX_ROWS);
+
+        setup.run().await;
+
+        let ready = setup.repository.find(export.id()).unwrap();
+        assert_eq!(ready.status(), ExportStatus::Ready);
+        assert_eq!(ready.attempts(), 0);
+        assert_eq!(setup.zip_of(&export).len(), 10);
     }
 
     #[test]

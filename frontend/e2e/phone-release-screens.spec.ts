@@ -17,7 +17,7 @@ import {
 } from "@/features/finance/test/factories";
 import { aFiscalProfile, aTaxRule, cooperative, nonTaxpayer, ruralProducer, taxpayer } from "@/features/fiscal/test/factories";
 import { aRow } from "@/features/fiscal/import/test-fixtures";
-import { EMPLOYEE_ID, PARTNER_ID, aClosing, aDay, aPair, aSheet, anEmployee } from "@/features/staff/test/factories";
+import { EMPLOYEE_ID, PARTNER_ID, aClosing, aDay, aDayEmployee, aPair, aSheet, anEmployee } from "@/features/staff/test/factories";
 import { JOAO, ME_ID, aStep, aTask, anEntry } from "@/features/tasks/test/factories";
 import { aTicketProduct, anOwnExitTicket } from "@/features/weighing/test/factories";
 import { aCompany, aPartnerDetail, aProduct, aUser, errorBody, pageOf } from "@/test/factories";
@@ -232,6 +232,26 @@ test("invitation to the time clock", async ({ page }) => {
   await invite.click();
   const dialog = page.getByRole("dialog", { name: "Convidar José da Silva para bater o ponto" });
   await fitsThePhone(page, "08-convite-do-ponto", dialog.getByRole("button", { name: "Abrir o WhatsApp" }), dialog);
+});
+
+test("the day of everyone's time clock", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  const now = "2026-10-16T17:30:00Z";
+  await page.clock.setFixedTime(new Date(now));
+  await openWith(page, "/ponto", {
+    ...signedIn(),
+    "GET /employees": () => ({ status: 200, body: pageOf([], 100) }),
+    "GET /time-sheets/day": () => ({
+      status: 200,
+      body: { data: { date: "2026-10-16", employees: [aDayEmployee()], days_to_check: [] }, meta: { server_time: now } },
+    }),
+  });
+  const date = page.getByRole("textbox", { name: "Dia", exact: true });
+  await expect(date).toHaveValue("16/10/2026");
+  const weekday = await page.getByText("sexta-feira", { exact: true }).boundingBox();
+  expect(await date.evaluate((input) => input.scrollWidth - input.clientWidth), "the date is cut").toBeLessThanOrEqual(0);
+  expect(weekday?.height, "the weekday breaks in two lines").toBeLessThanOrEqual(24.5);
+  await fitsThePhone(page, "22-ponto-do-dia", page.getByRole("button", { name: "Dia anterior" }));
 });
 
 test("time sheet of the month and the window that closes it", async ({ page }) => {

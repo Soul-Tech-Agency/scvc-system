@@ -9,7 +9,7 @@ use crate::application::ports::closed_months::ClosedMonths;
 use crate::application::ports::exit_ticket_directory::{ExitTicket, ExitTicketDirectory};
 use crate::application::ports::harvest_closing_directory::HarvestClosingDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
-use crate::application::ports::sale_directory::{SaleContract, SaleDirectory};
+use crate::application::ports::sale_directory::{MovedSales, SaleContract, SaleDirectory};
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
 use crate::application::repositories::traits::old_exit_repository::{
     OldExitRepository, OldExitStock,
@@ -41,7 +41,32 @@ pub struct OldExitList {
     pub kept: Page<ListedExit>,
     /// With every change made, those past the limit too.
     pub balances: Vec<BalanceChange>,
+    /// Per harvest and product.
+    sales: HashMap<(Uuid, Uuid), MovedSales>,
+    pub closings: Vec<ClosingStock>,
     pub labels: Labels,
+}
+
+impl OldExitList {
+    /// Only of the company's grain in a harvest: a partner's exit is a withdrawal.
+    pub fn sales_of(&self, change: &BalanceChange) -> Option<MovedSales> {
+        if change.owner_id.is_some() {
+            return None;
+        }
+        let sales = self.sales.get(&(change.harvest_id?, change.product_id));
+        sales.copied()
+    }
+}
+
+/// The company's own grain in a closing in force that holds some of the exits.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClosingStock {
+    pub harvest_id: Uuid,
+    pub product_id: Uuid,
+    /// Grams, as it keeps them.
+    pub before: i64,
+    /// What it would show if closed again now, with those exits changed.
+    pub after: i64,
 }
 
 pub struct ListedExit {
@@ -108,9 +133,12 @@ impl ListOldExitsUseCase {
         let obstacles = self
             .obstacles(company_id, &exits, &tickets, &contracts)
             .await?;
-        let examined = old_exits::examine(exits, &places, &obstacles);
+        let examined = old_exits::examine(exits.clone(), &places, &obstacles);
+        let held = old_exits::closed_harvest_changes(exits, &places, obstacles);
+        let mut closings = self.closings(company_id, &held).await?;
 
         let mut balances = old_exits::balance_changes(&examined, &places);
+        let sales = self.sales(company_id, &examined, &balances).await?;
         let (kept, changes): (Vec<_>, Vec<_>) =
             examined.into_iter().partition(|line| line.kept.is_some());
         let listed = |lines: Vec<Examined>| Page {
@@ -134,7 +162,9 @@ impl ListOldExitsUseCase {
         };
         let (changes, kept) = (listed(changes), listed(kept));
         let lines: Vec<&ListedExit> = changes.items.iter().chain(&kept.items).collect();
-        let labels = self.labels(company_id, &lines, &balances).await?;
+        let labels = self
+            .labels(company_id, &lines, &balances, &closings)
+            .await?;
         balances.sort_by_key(|change| {
             (
                 labels.product(change.product_id).map(Product::name),
@@ -143,14 +173,69 @@ impl ListOldExitsUseCase {
                 change.owner_id,
             )
         });
+        closings.sort_by_key(|closing| {
+            let product = labels.product(closing.product_id).map(Product::name);
+            (product, closing.product_id)
+        });
         Ok(ListOldExitsResponse {
             data: OldExitList {
                 changes,
                 kept,
                 balances,
+                sales,
+                closings,
                 labels,
             },
         })
+    }
+
+    /// The company's harvests with every load of it that would change, those past the limit too.
+    async fn sales(
+        &self,
+        company_id: Uuid,
+        examined: &[Examined],
+        balances: &[BalanceChange],
+    ) -> Result<HashMap<(Uuid, Uuid), MovedSales>, UseCaseError> {
+        let moved: Vec<(Uuid, Option<Uuid>)> = examined
+            .iter()
+            .filter(|line| line.kept.is_none() && line.exit.owner_id.is_none())
+            .filter_map(|line| Some((line.exit.movement_id, line.portions.first()?.harvest_id)))
+            .collect();
+        let harvest_ids: Vec<Uuid> = balances
+            .iter()
+            .filter(|change| change.owner_id.is_none())
+            .filter_map(|change| change.harvest_id)
+            .collect();
+        self.directories
+            .sales
+            .sales_moved(company_id, &harvest_ids, &moved)
+            .await
+    }
+
+    async fn closings(
+        &self,
+        company_id: Uuid,
+        held: &[BalanceChange],
+    ) -> Result<Vec<ClosingStock>, UseCaseError> {
+        let harvest_ids: Vec<Uuid> = held.iter().filter_map(|change| change.harvest_id).collect();
+        let kept = self
+            .directories
+            .harvest_closings
+            .stock_kept(company_id, &harvest_ids)
+            .await?;
+        Ok(held
+            .iter()
+            .filter_map(|change| {
+                let harvest_id = change.harvest_id?;
+                let product_id = change.product_id;
+                Some(ClosingStock {
+                    harvest_id,
+                    product_id,
+                    before: *kept.get(&(harvest_id, product_id))?,
+                    after: change.after,
+                })
+            })
+            .collect())
     }
 
     async fn obstacles(
@@ -190,6 +275,7 @@ impl ListOldExitsUseCase {
         company_id: Uuid,
         lines: &[&ListedExit],
         balances: &[BalanceChange],
+        closings: &[ClosingStock],
     ) -> Result<Labels, UseCaseError> {
         let exits = lines.iter().map(|line| &line.examined.exit);
         load_labels(
@@ -202,11 +288,13 @@ impl ListOldExitsUseCase {
                     .clone()
                     .map(|exit| exit.product_id)
                     .chain(balances.iter().map(|change| change.product_id))
+                    .chain(closings.iter().map(|closing| closing.product_id))
                     .collect(),
                 harvests: lines
                     .iter()
                     .flat_map(|line| line.harvests())
                     .chain(balances.iter().filter_map(|change| change.harvest_id))
+                    .chain(closings.iter().map(|closing| closing.harvest_id))
                     .collect(),
                 partners: exits
                     .filter_map(|exit| exit.owner_id)
@@ -225,7 +313,7 @@ mod tests {
     use crate::application::ports::fakes::exit_ticket_directory::FakeExitTicketDirectory;
     use crate::application::ports::fakes::harvest_closing_directory::FakeHarvestClosingDirectory;
     use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
-    use crate::application::ports::fakes::sale_directory::FakeSaleDirectory;
+    use crate::application::ports::fakes::sale_directory::{FakeSale, FakeSaleDirectory};
     use crate::application::repositories::fakes::harvest_repository::FakeHarvestRepository;
     use crate::application::repositories::fakes::old_exit_repository::FakeOldExitRepository;
     use crate::application::repositories::fakes::product_repository::FakeProductRepository;
@@ -239,6 +327,7 @@ mod tests {
     use crate::enterprise::value_objects::product::measurement_unit::MeasurementUnit;
 
     const SACK: i64 = 60_000;
+    const RESULT_PER_SACK: i64 = 1_000;
 
     /// AC-1 and AC-2 of #175: 300 sacks of João and 1.000 of the company in Milho 2025, 100 and 200
     /// in Milho 2026, and loads that left Milho 2026.
@@ -292,6 +381,15 @@ mod tests {
                 quantity: sacks * SACK,
             };
             self.tickets = self.tickets.posted(self.company_id, exit.ticket_id, code);
+            if owner_id.is_none() {
+                let sale = FakeSale {
+                    harvest_id: exit.harvest_id,
+                    product_id: exit.product_id,
+                    quantity: exit.quantity,
+                    value: sacks * RESULT_PER_SACK,
+                };
+                self.sales = self.sales.sold(self.company_id, exit.movement_id, sale);
+            }
             self.exits.push(exit);
             self
         }
@@ -426,6 +524,61 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn only_company_lines_show_what_was_sold_and_the_result_before_and_after() {
+        let list = World::new().with_the_example().list().await;
+
+        let sales = |before: i64, after: i64| {
+            let result = |sacks: i64| (sacks > 0).then_some(sacks * RESULT_PER_SACK);
+            Some(MovedSales {
+                sold_before: before * SACK,
+                sold_after: after * SACK,
+                gross_result_before: result(before),
+                gross_result_after: result(after),
+            })
+        };
+        let shown: Vec<_> = list
+            .balances
+            .iter()
+            .map(|line| list.sales_of(line))
+            .collect();
+        assert_eq!(shown, [sales(0, 600), sales(1_500, 900), None, None]);
+    }
+
+    #[tokio::test]
+    async fn a_closing_shows_what_it_keeps_and_what_it_would_show_closed_again() {
+        let mut world = World::new().with_the_example();
+        let (corn, old) = (world.corn.id(), world.old.id());
+        world.harvest_closings =
+            FakeHarvestClosingDirectory::default().keeping(world.company_id, old, corn, 950 * SACK);
+
+        let list = world.list().await;
+
+        assert_eq!(list.changes.total, 0);
+        assert_eq!(
+            codes(&list.kept),
+            [
+                ("48101", Some(KeptReason::ClosedHarvest(old))),
+                ("48115", Some(KeptReason::ClosedHarvest(old))),
+                ("48120", Some(KeptReason::ClosedHarvest(old))),
+                ("48130", Some(KeptReason::Contract)),
+            ]
+        );
+        assert_eq!(
+            list.closings,
+            [ClosingStock {
+                harvest_id: old,
+                product_id: corn,
+                before: 950 * SACK,
+                after: 400 * SACK,
+            }]
+        );
+        assert_eq!(
+            list.labels.harvest(old).map(Harvest::name),
+            Some("Milho 2025")
+        );
+    }
+
+    #[tokio::test]
     async fn a_ticket_with_a_harvest_of_its_own_is_no_line_and_leaves_its_grain_to_the_next() {
         let mut world = World::new().with_the_example();
         world.change_ticket(1, |ticket| ticket.harvest_chosen = true);
@@ -502,6 +655,8 @@ mod tests {
         assert_eq!((list.changes.items.len(), list.changes.total), (500, 502));
         assert_eq!(list.changes.items[0].ticket_code, "0");
         assert_eq!(list.balances[0].after, 498 * SACK);
+        let sold = list.sales_of(&list.balances[0]).unwrap().sold_after;
+        assert_eq!(sold, 502 * SACK);
     }
 
     #[tokio::test]

@@ -692,6 +692,10 @@ impl CompanyRepository for PgCompanyRepository {
             .bind(company.id())
             .execute(&mut *tx)
             .await?;
+        sqlx::query("DELETE FROM party.company_logos WHERE company_id = $1")
+            .bind(company.id())
+            .execute(&mut *tx)
+            .await?;
         sqlx::query("DELETE FROM party.companies WHERE id = $1")
             .bind(company.id())
             .execute(&mut *tx)
@@ -1675,6 +1679,44 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(users_left, 2);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn purge_deletes_the_logo_of_that_company_only(pool: PgPool) {
+        migrate(&pool).await;
+        let (_, company) = registered_company(&pool).await;
+        let other: Uuid = sqlx::query_scalar(
+            "INSERT INTO party.companies (id, name, document, kind, version, created_at)
+             VALUES (gen_random_uuid(), 'Fazenda Exemplo', '11444777000161', 'farm', 1, now())
+             RETURNING id",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO party.company_logos
+               (company_id, file_id, media_type, width_px, height_px, size_bytes, sha256,
+                updated_by, updated_at)
+             SELECT id, gen_random_uuid(), 'image/png', 300, 100, 1234,
+                    decode(repeat('01', 32), 'hex'), gen_random_uuid(), now()
+             FROM party.companies",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let repository = PgCompanyRepository::new(pool.clone());
+        let loaded = repository.find_any(company.id()).await.unwrap().unwrap();
+        repository
+            .purge(&loaded, &action(company.id()), &[], &inbox_entry())
+            .await
+            .unwrap();
+
+        let kept: Vec<Uuid> = sqlx::query_scalar("SELECT company_id FROM party.company_logos")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        assert_eq!(kept, [other]);
     }
 
     #[sqlx::test(migrations = false)]

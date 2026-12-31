@@ -145,6 +145,7 @@ describe("Registrar compra: more than the producer has", () => {
     expect(quantityBox()).toHaveAccessibleDescription(expect.stringContaining("A compra não pode passar disso."));
     expect(quantityBox()).toHaveAccessibleDescription(expect.stringContaining("Falta entrar algum ticket dele?"));
     expect(screen.queryByText(/^Disponível: /)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^\(12\.000/)).not.toBeInTheDocument();
     expect(screen.queryByText(/^Ele /)).not.toBeInTheDocument();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(bodies).toHaveLength(1);

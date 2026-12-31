@@ -20,6 +20,10 @@ impl CompanyDataSource for AuditCompanyData {
         "auditoria"
     }
 
+    async fn count_rows(&self, company_id: Uuid) -> Result<i64, UseCaseError> {
+        Ok(audit::count_export_rows(&self.pool, company_id).await?)
+    }
+
     async fn files(&self, company_id: Uuid, page: u32) -> Result<ExportBatch, UseCaseError> {
         let (entries, has_more) = audit::export_company_page(&self.pool, company_id, page).await?;
         Ok(ExportBatch { entries, has_more })
@@ -98,6 +102,7 @@ mod tests {
         .await;
         let source = AuditCompanyData::new(pool);
 
+        assert_eq!(source.count_rows(company_id).await.unwrap(), 2);
         let first = source.files(company_id, FIRST_PAGE).await.unwrap();
         let gap = source.files(company_id, FIRST_PAGE + 1).await.unwrap();
         let last = source.files(company_id, FIRST_PAGE + 2).await.unwrap();

@@ -9,6 +9,7 @@ import {
 
 import { api, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
+import { refreshWaitingLoads } from "@/lib/records/waiting-loads";
 import type { WaitedQuery } from "@/lib/wait-window";
 
 import { SITUATION_PARAMS, type Situation } from "../lib/labels";
@@ -106,6 +107,7 @@ export function useTicket(
 export function settle(queryClient: QueryClient, ticket: Ticket) {
   queryClient.setQueryData(ticketKeys.detail(ticket.id), ticket);
   void queryClient.invalidateQueries({ queryKey: ticketKeys.details() });
+  refreshWaitingLoads(queryClient);
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: ticketKeys.lists() }),
     queryClient.invalidateQueries({ queryKey: ticketKeys.counts() }),

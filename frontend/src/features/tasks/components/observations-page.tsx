@@ -1,6 +1,6 @@
 "use client";
 
-import { MessageSquareText } from "lucide-react";
+import { Camera, MessageSquareText } from "lucide-react";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useState } from "react";
 
@@ -111,6 +111,18 @@ function TaskCell({ observation, canRead }: { observation: Observation; canRead:
   return canRead ? <TextLink href={taskHref(task.id)}>{text}</TextLink> : <span>{text}</span>;
 }
 
+function FileCount({ observation }: { observation: Observation }) {
+  const count = observation.attachments.filter((file) => file.removed_at === null).length;
+  if (count === 0) return <span className="text-muted-foreground">{EMPTY_VALUE}</span>;
+  return (
+    <span className="inline-flex items-center gap-1 tabular-nums">
+      <Camera aria-hidden="true" className="size-4 text-muted-foreground" />
+      {count}
+      <span className="sr-only">{count === 1 ? " foto ou vídeo" : " fotos ou vídeos"}</span>
+    </span>
+  );
+}
+
 function ObservationsList() {
   const canCreate = useCan("observation:create");
   const canReadTasks = useCan("task:read");
@@ -188,6 +200,12 @@ function ObservationsList() {
       header: "Tarefa",
       meta: { align: "right" },
       cell: (info) => <TaskCell observation={info.row.original} canRead={canSeeTask(info.row.original)} />,
+    }),
+    helper.display({
+      id: "files",
+      header: "Fotos",
+      meta: { align: "right" },
+      cell: (info) => <FileCount observation={info.row.original} />,
     }),
   ]);
 
@@ -342,6 +360,11 @@ function ObservationsList() {
             {observation.opened_task ? (
               <span className="text-sm">
                 <TaskCell observation={observation} canRead={canSeeTask(observation)} />
+              </span>
+            ) : null}
+            {observation.attachments.some((file) => file.removed_at === null) ? (
+              <span className="text-sm">
+                <FileCount observation={observation} />
               </span>
             ) : null}
           </div>

@@ -19,8 +19,8 @@ The paper (or PDF) put in front of the sócios: **page 1 is the whole summary**,
 | Relatório de gastos / Imprimir                                               |
 |                                                                              |
 | Relatório de gastos para impressão         [ Imprimir ] [ Voltar ao relatório ] |
-| Na janela de impressão, escolha papel A4 e desmarque «Cabeçalhos e rodapés». |
-| Para gerar o PDF, escolha «Salvar como PDF» como impressora.                 |
+| Na janela de impressão, escolha papel A4 e desmarque “Cabeçalhos e rodapés”. |
+| Para gerar o PDF, escolha “Salvar como PDF” como impressora.                 |
 |                                                                              |
 |   +----------------------------------------------------------------------+   |
 |   |  the report, as it prints (below)                                    |   |

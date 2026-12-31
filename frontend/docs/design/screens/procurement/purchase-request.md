@@ -74,7 +74,7 @@ Desktop, a request in Em cotação, approval off, three stores (AC-5, AC-6):
 |                                                                              |
 | O pedido                                                                     |
 |   Item              Cimento CP-II 50 kg                                      |
-|   Quantidade        10 Saco                                                  |
+|   Quantidade        10 sacos                                                 |
 |   Solicitado por    Zé (oficina)                                             |
 |   Data do pedido    14/10/2026                                               |
 |   Observações       —                                                        |
@@ -93,7 +93,7 @@ Desktop, a request in Em cotação, approval off, three stores (AC-5, AC-6):
 | |                                                    R$ 35,00 a mais       | |
 | |                                              [ Marcar compra ] [..]      | |
 | +--------------------------------------------------------------------------+ |
-| Total de cada loja: 10 Saco × (produto + mão de obra).                       |
+| Total de cada loja: 10 sacos × (produto + mão de obra).                      |
 |                                                                              |
 | Ver o histórico deste pedido                                                 |
 +------------------------------------------------------------------------------+
@@ -173,7 +173,7 @@ Phone (360 px), a request in Em cotação:
 | O pedido                       |
 |  Item                          |
 |  Cimento CP-II 50 kg           |
-|  Quantidade   10 Saco          |
+|  Quantidade   10 sacos         |
 |  ...                           |
 | Cotações                       |
 |--------------------------------|
@@ -267,7 +267,7 @@ A `dl` of `LabeledValue`s (an empty value is "—" with the hidden text "não in
 |---|---|---|
 | Item | the item as typed | `item` |
 | Produto do estoque | the name as a link to `/estoque/produtos/{product_id}` (with `product:read`); "Produto removido" when `product_name` is `null`; only when the request names a product | `product_id`, `product_name` |
-| Quantidade | the number and the unit ("10 Saco", "2,5 Metro"), up to 3 decimals without trailing zeros | `quantity`, `unit` |
+| Quantidade | the number and the unit ("10 sacos", "2,5 metros lineares"), up to 3 decimals without trailing zeros | `quantity`, `unit` |
 | Solicitado por | the typed name | `requested_by` |
 | Data do pedido | date | `requested_on` |
 | Observações | the notes | `notes` |

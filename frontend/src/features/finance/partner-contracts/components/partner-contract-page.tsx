@@ -28,6 +28,7 @@ import { focusPageHeading } from "@/lib/focus-page-heading";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
+import { harvestText } from "@/lib/records/harvests";
 import { useMediaQuery } from "@/lib/use-media-query";
 
 import { brasiliaParts } from "../../lib/moment";
@@ -197,7 +198,7 @@ function originOf(load: PartnerContractLoad, canTicket: boolean): ReactNode {
 
 function harvestNote(load: PartnerContractLoad): string | null {
   if (!load.harvest_differs) return null;
-  return load.harvest_name ? `Carga lançada na safra ${load.harvest_name}.` : "Carga lançada sem safra.";
+  return load.harvest_name ? `Carga lançada na ${harvestText(load.harvest_name)}.` : "Carga lançada sem safra.";
 }
 
 function LoadActions({

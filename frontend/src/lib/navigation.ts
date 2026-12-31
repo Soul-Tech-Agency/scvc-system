@@ -545,6 +545,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     href: TODAY_HREF,
     icon: Sun,
     kinds: EVERY_KIND,
+    alsoActiveFor: ["/tarefas/execucoes"],
   },
   {
     group: "tasks",
@@ -849,7 +850,7 @@ export function activeNavHref(pathname: string, items: readonly NavItem[]): stri
   let longest = 0;
   for (const item of items) {
     const length = matchLength(pathname, item);
-    if (length > longest) {
+    if (length > 0 && length >= longest) {
       active = item;
       longest = length;
     }

@@ -14,7 +14,7 @@ This file is the module's index: the rules every task here needs are below, and 
 
 | File | What it covers | Read it when |
 |---|---|---|
-| `docs/building.md` | How an export works (register, build, retries and backoff, `last_error`, expiry), writing the .zip, `CompanyExport` and its states, the `register`, `build`, and `expire` usecases, the audit, their errors and tables | changing how an export is built, retried, or expired, or the export's data |
+| `docs/building.md` | How an export works (register, build, retries and backoff, refusals, `last_error`, expiry), writing the .zip, `CompanyExport` and its states, the `register`, `build`, and `expire` usecases, the audit, their errors and tables | changing how an export is built, retried, or expired, or the export's data |
 | `docs/contents-and-format.md` | The .zip's name, folders, and `LEIA-ME.txt`, what never goes in it, the path rules, and the CSV format every module's `export_company` follows | writing or changing any module's `export_company`, or the .zip's layout |
 | `docs/downloads.md` | The `list`, `download`, and `purge_user` usecases and routes (`/company-exports`), and the download's `not_found` | the owner's exports screen, the download, or what happens when an owner is purged |
 | `docs/file-storage.md` | The export's keys in the platform's bucket; the `FileStorage` gateway and `S3FileStorage` are the kernel's (`crates/shared_kernel/docs/file-storage.md`) | changing where the .zip is kept, or the upload |

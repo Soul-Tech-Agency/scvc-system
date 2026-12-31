@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use sha2::{Digest, Sha256};
-use shared_kernel::events::ActionPerformed;
+use shared_kernel::events::{ActionPerformed, InboxEntry};
 use shared_kernel::idempotency::{Attempt, Stored};
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
@@ -404,6 +404,10 @@ impl InvoiceRepository for FakeInvoiceRepository {
                         signature: None,
                         signed_digest: None,
                         source: None,
+                        purchase_id: match invoice.operation() {
+                            Some(InvoiceOperation::Purchase(id)) => Some(id),
+                            _ => None,
+                        },
                     }
                 })
             })
@@ -1068,14 +1072,8 @@ impl InvoiceRepository for FakeInvoiceRepository {
         expected: Option<Option<Uuid>>,
         action: &ActionPerformed,
     ) -> Result<(), shared_kernel::UseCaseError> {
-        if let Some(guard) = guard
-            && invoice.operation().is_some()
-            && guard.holds_title(invoice.id()).await?
-        {
-            return Err(shared_kernel::UseCaseError::Domain(shared_kernel::DomainError::Rule {
-                code: "invoice_has_title",
-                message: "Esta nota já gerou uma conta. Remova a conta para ligar a nota a outra operação.".to_string(),
-            }));
+        if let Some(guard) = guard {
+            guard.check_link(invoice.id(), invoice.operation()).await?;
         }
         let stored = self
             .stored(invoice.id())
@@ -1091,6 +1089,20 @@ impl InvoiceRepository for FakeInvoiceRepository {
         }
         self.save(&saved, None, &[], action).await?;
         Ok(())
+    }
+
+    async fn link_purchase(
+        &self,
+        invoice: &Invoice,
+        previous: Option<Uuid>,
+        _entry: &InboxEntry,
+        action: &ActionPerformed,
+    ) -> Result<bool, shared_kernel::UseCaseError> {
+        let stored = self.stored(invoice.id());
+        let linked = stored.and_then(|note| note.operation().map(|operation| operation.id()));
+        check_expected_link(Some(previous), linked)?;
+        self.save(invoice, None, &[], action).await?;
+        Ok(true)
     }
 
     async fn ticket(

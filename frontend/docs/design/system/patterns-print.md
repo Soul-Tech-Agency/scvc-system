@@ -15,7 +15,7 @@ A few documents are printed: signed records (the monthly time sheet, `screens/st
 | Page numbers | "Página 1 de 2" at the bottom center with `@page` margin boxes, where the browser supports them; a running line with the document's owner and period names every page where it does not |
 | No shadow, no radius, no images | a printed page has none |
 | Sentence case | the title and labels follow 2.2 (no capitals for emphasis) |
-| The button's help | next to "Imprimir", a plain line: "Na janela de impressão, escolha papel A4 e desmarque «Cabeçalhos e rodapés»." |
+| The button's help | next to "Imprimir", a plain line: "Na janela de impressão, escolha papel A4 e desmarque “Cabeçalhos e rodapés”." |
 | What the page never says | that it complies with a regulation. A document that is an internal control says so by not claiming otherwise (the time sheet never writes "REP") |
 
 The screen shows the same block on a white surface with a `border` (no shadow), at the width of the printable area on a wide screen and at full width below 768 px, where it is read and not printed.

@@ -67,6 +67,7 @@ import { CREDIT_CARDS_OFFERED } from "../lib/credit-cards";
 import { ACCOUNTS_NO_PERMISSION, CATEGORIES_NO_PERMISSION } from "../lib/labels";
 import { OPERATION_PATHS, inputPurchasePath } from "../lib/paths";
 import { rowBlur } from "../lib/row-blur";
+import { wholePackages } from "../lib/seed-packages";
 import { unitCost } from "../lib/unit-cost";
 import { useFocusOnSubmit } from "../lib/use-focus-on-submit";
 import { paidWithOf, useClearGoneCard, usePayingCards, useSentPayment, type PayingCards } from "../lib/use-paid-with";
@@ -105,7 +106,7 @@ export const INPUT_PURCHASE_FORM_TEXTS = {
   expenseHint: "Escolha uma categoria de despesa.",
   freight: "Frete",
   freightHelp: "O frete entra no custo dos produtos, dividido pelo valor de cada um. Depois de registrada a compra, ele não muda.",
-  carrierAsk: "Para frete de transportadora, peça a um dono «Fretes: Criar».",
+  carrierAsk: "Para frete de transportadora, peça a um dono “Fretes: Criar”.",
   noFreight: "Sem frete",
   noteFreight: "Na mesma nota",
   carrierFreight: "De uma transportadora",
@@ -158,7 +159,7 @@ const API_ERRORS: ApiErrorOptions<InputPurchaseFormInput> = {
 export function titleDescriptionPreview(date: string, invoice: string): string | null {
   if (!isCalendarDate(date)) return null;
   const nota = invoice.trim() ? ` (NF ${invoice.trim()})` : "";
-  return `A conta a pagar será descrita como «Compra de insumos${nota} em ${formatCalendarDate(date)}».`;
+  return `A conta a pagar será descrita como “Compra de insumos${nota} em ${formatCalendarDate(date)}”.`;
 }
 
 export function supplierSentence(total: number): string {
@@ -222,10 +223,6 @@ function requestQuantityNote(preset: Preset | null, unit: QuantityUnit | null): 
   const word = unit ? STOCK_UNIT_WORDS[unit] : undefined;
   if (!preset || !word || STOCK_UNITS[preset.unit] === unit) return undefined;
   return `O pedido foi de ${preset.quantityText}. Digite a quantidade na unidade do estoque: ${word}.`;
-}
-
-function wholePackages(quantity: number | null, packageGrams: number | null): number | null {
-  return quantity !== null && packageGrams && quantity % packageGrams === 0 ? quantity / packageGrams : null;
 }
 
 function itemIndexOf(field: string | null): number | null {

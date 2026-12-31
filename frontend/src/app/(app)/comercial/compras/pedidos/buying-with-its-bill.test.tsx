@@ -49,7 +49,7 @@ const BILL = {
   kind: "payable",
   partner_id: PARTNER_ID,
   category_id: EXPENSE_ID,
-  description: "Pedido 012/2026: 20 Par Luva de raspa",
+  description: "Pedido 012/2026: 20 pares Luva de raspa",
   installments: [{ due_on: "2026-11-10", amount: 41_000 }],
   purchase_request_id: "request-12",
   purchase_request_version: 4,

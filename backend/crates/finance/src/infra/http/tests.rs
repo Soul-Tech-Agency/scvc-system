@@ -14,6 +14,7 @@ use uuid::Uuid;
 
 use super::*;
 use crate::application::ports::fakes::fiscal_note_directory::FakeFiscalNoteDirectory;
+use crate::application::ports::fakes::fiscal_note_reader::FakeFiscalNoteReader;
 use crate::application::ports::fakes::harvest_catalog::FakeHarvestCatalog;
 use crate::application::ports::fakes::member_directory::FakeMemberDirectory;
 use crate::application::ports::fakes::owner_directory::FakeOwnerDirectory;
@@ -38,6 +39,8 @@ use crate::infra::database::testing::{migrate, outbox_types};
 use crate::infra::events::subscribers;
 
 const SACK: i64 = 60_000;
+/// A seed of the company in packages of 20 kg.
+const SEED: Uuid = Uuid::from_u128(0x0192_f1c2_7a3b_7c4d_8e5f_6071_8293_a4b5);
 
 struct Api {
     pool: PgPool,
@@ -57,6 +60,7 @@ struct Api {
     corn_harvest: Uuid,
     ticket: Uuid,
     partners: Arc<FakePartnerDirectory>,
+    fiscal_notes: Arc<FakeFiscalNoteReader>,
     storage: Arc<InMemoryFileStorage>,
     stock: Arc<FakeStockDirectory>,
     tickets: Arc<FakeTicketDirectory>,
@@ -74,6 +78,7 @@ fn product(id: Uuid, name: &str, category: &str, subcategory: &str, unit: &str) 
         category: category.to_string(),
         subcategory: Some(subcategory.to_string()),
         unit: unit.to_string(),
+        package_grams: None,
     }
 }
 
@@ -109,6 +114,13 @@ async fn api(pool: &PgPool) -> Api {
             .with(
                 company_id,
                 product(corn, "Milho", "grain", "corn", "kilogram"),
+            )
+            .with(
+                company_id,
+                ProductInfo {
+                    package_grams: Some(20_000),
+                    ..product(SEED, "Semente Exemplo", "seed", "soybean", "kilogram")
+                },
             ),
     );
     let harvests: Arc<FakeHarvestCatalog> = Arc::new(
@@ -161,6 +173,7 @@ async fn api(pool: &PgPool) -> Api {
     let plantings = Arc::new(FakePlantingDirectory::default());
     let purchase_requests = Arc::new(FakePurchaseRequestDirectory::default());
     let storage = Arc::new(InMemoryFileStorage::default());
+    let fiscal_notes = Arc::new(FakeFiscalNoteReader::default());
     Api {
         pool: pool.clone(),
         router: super::with_fiscal_notes(
@@ -177,6 +190,7 @@ async fn api(pool: &PgPool) -> Api {
                 storage.clone(),
             ),
             Arc::new(FakeFiscalNoteDirectory::default()),
+            fiscal_notes.clone(),
         )
         .merge(super::withholdings_router(
             pool.clone(),
@@ -251,6 +265,7 @@ async fn api(pool: &PgPool) -> Api {
         corn_harvest,
         ticket,
         partners,
+        fiscal_notes,
         stock,
         tickets,
         members,
@@ -1479,6 +1494,73 @@ async fn a_purchase_above_a_fixed_price_contract_answers_its_two_prices(pool: Pg
     assert_eq!(split["value"], 2_200_000 + 1_200_000);
     assert_eq!(read["data"]["over_contract"], split["over_contract"]);
     assert_eq!(read["data"]["title_amount"], 3_400_000);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_purchase_opened_from_a_note_tells_it_only_to_who_reads_notes(pool: PgPool) {
+    let api = api(&pool).await;
+    api.stock.set(
+        api.company_id,
+        api.soybean,
+        Some(api.producer),
+        Some(api.harvest),
+        800 * SACK,
+    );
+    let invoice_id = Uuid::now_v7();
+    api.fiscal_notes.insert(
+        api.company_id,
+        super::title_from_fiscal_note_tests::note(invoice_id, Some(api.producer)),
+    );
+    let body = |invoice_id: Uuid| {
+        json!({
+            "producer_id": api.producer, "product_id": api.soybean, "harvest_id": api.harvest,
+            "quantity": 100 * SACK, "purchased_on": "2026-03-10", "fiscal_invoice_id": invoice_id
+        })
+    };
+    let named = json!({ "invoice_id": invoice_id, "number": "981" });
+
+    let (status, _) = api
+        .call(
+            Some(&["purchase:create"]),
+            Method::POST,
+            "/purchases",
+            Some(body(invoice_id)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let missing = api
+        .error(Method::POST, "/purchases", Some(body(Uuid::now_v7())))
+        .await;
+    assert_eq!(missing, (StatusCode::NOT_FOUND, "not_found".to_string()));
+
+    let saved = api.created("/purchases", body(invoice_id)).await;
+    assert_eq!(saved["fiscal_note"], named);
+    assert_eq!(saved["producer_note"], "with_note");
+    let uri = format!("/purchases/{}", id(&saved));
+    let read = api.ok(Method::GET, &uri, None).await;
+    assert_eq!(read["data"]["fiscal_note"], named);
+    let (_, blind) = api
+        .call(Some(&["purchase:read"]), Method::GET, &uri, None)
+        .await;
+    assert_eq!(blind["data"]["id"], saved["id"]);
+    assert_eq!(blind["data"]["fiscal_note"], Value::Null);
+
+    for (granted, purchase_id) in [
+        (None, Some(&saved["id"])),
+        (Some(&["purchase:create", "invoice:read"][..]), None),
+    ] {
+        let (status, refused) = api
+            .call(granted, Method::POST, "/purchases", Some(body(invoice_id)))
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+        assert_eq!(refused["error"]["code"], "invoice_has_purchase");
+        assert_eq!(refused["error"].get("purchase_id"), purchase_id);
+    }
+
+    api.fiscal_notes
+        .change(api.company_id, invoice_id, |note| note.active = false);
+    let read = api.ok(Method::GET, &uri, None).await;
+    assert_eq!(read["data"]["fiscal_note"], Value::Null);
 }
 
 #[sqlx::test(migrations = false)]
@@ -2842,6 +2924,45 @@ async fn an_input_purchase_already_paid_is_settled_and_its_reversal_reverts_it(p
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_bought_seed_answers_with_the_package_of_its_own_purchase(pool: PgPool) {
+    let api = api(&pool).await;
+    let inputs = api.category("Outras despesas").await;
+    let purchase = api
+        .created(
+            "/input-purchases",
+            json!({
+                "supplier_id": api.supplier, "purchased_on": "2026-03-10", "category_id": inputs,
+                "items": [
+                    { "product_id": SEED, "quantity": 800_000, "cost": 880_000 },
+                    { "product_id": api.diesel, "quantity": 1_000, "cost": 600 }
+                ],
+                "installments": [{ "due_on": "2026-04-10", "amount": 880_600 }]
+            }),
+        )
+        .await;
+    let uri = format!("/input-purchases/{}", id(&purchase));
+    let read = api.ok(Method::GET, &uri, None).await;
+    sqlx::query(
+        "UPDATE finance.input_purchase_items SET package_grams = 25000 WHERE product_id = $1",
+    )
+    .bind(SEED)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let bought_in_other_bags = api.ok(Method::GET, &uri, None).await;
+
+    for answer in [&purchase, &read["data"]] {
+        assert_eq!(answer["items"][0]["package_grams"], 20_000);
+        assert_eq!(answer["items"][0]["quantity"], 800_000);
+        assert_eq!(answer["items"][1].get("package_grams"), Some(&Value::Null));
+    }
+    assert_eq!(
+        bought_in_other_bags["data"]["items"][0]["package_grams"],
+        25_000
+    );
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_freight_paid_by_the_company_has_its_payable(pool: PgPool) {
     let api = api(&pool).await;
     let freight = api
@@ -3415,6 +3536,7 @@ impl Api {
             plantings: self.plantings.clone(),
             purchase_requests: self.purchase_requests.clone(),
             events: self.events.clone(),
+            fiscal_notes: self.fiscal_notes.clone(),
         }
     }
 }
@@ -8250,6 +8372,82 @@ async fn a_payable_and_an_out_name_a_planting_filter_by_it_and_a_patch_clears_it
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_payable_names_a_machine_filters_by_it_and_a_patch_clears_it(pool: PgPool) {
+    use crate::application::ports::planting_directory::MachineInfo;
+
+    let api = api(&pool).await;
+    let (tractor, truck, elsewhere) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+    for (company_id, id, name, active) in [
+        (api.company_id, tractor, "Trator azul", true),
+        (api.company_id, truck, "Caminhão", false),
+        (Uuid::now_v7(), elsewhere, "Trator azul", true),
+    ] {
+        api.plantings.set_machine(
+            company_id,
+            MachineInfo {
+                id,
+                name: name.to_string(),
+                active,
+            },
+        );
+    }
+    let fuel = api.category("Combustível").await;
+    let bill = |amount: i64, machine: Option<Uuid>| {
+        json!({
+            "kind": "payable", "partner_id": api.supplier, "description": "Óleo do motor",
+            "category_id": fuel, "machine_id": machine,
+            "installments": [{ "due_on": "2026-04-10", "amount": amount }]
+        })
+    };
+
+    let title = api.created("/titles", bill(35_000, Some(tractor))).await;
+    api.created("/titles", bill(20_000, None)).await;
+    let inactive = api
+        .error(Method::POST, "/titles", Some(bill(100, Some(truck))))
+        .await;
+    let foreign = api
+        .error(Method::POST, "/titles", Some(bill(100, Some(elsewhere))))
+        .await;
+
+    assert_eq!(title["machine_id"], json!(tractor));
+    assert_eq!(title["machine_name"], "Trator azul");
+    assert_eq!(
+        inactive,
+        (StatusCode::UNPROCESSABLE_ENTITY, "invalid".to_string())
+    );
+    assert_eq!(foreign, (StatusCode::NOT_FOUND, "not_found".to_string()));
+    let titles = api
+        .ok(Method::GET, &format!("/titles?machine_id={tractor}"), None)
+        .await;
+    let payables = api
+        .ok(
+            Method::GET,
+            &format!("/payables?machine_id={tractor}"),
+            None,
+        )
+        .await;
+    assert_eq!(titles["meta"]["total"], 1);
+    assert_eq!(titles["data"][0]["machine_name"], "Trator azul");
+    assert_eq!(payables["meta"]["total"], 1);
+    assert_eq!(payables["data"][0]["title"]["id"], title["id"]);
+
+    let path = format!("/titles/{}", id(&title));
+    let kept = api
+        .ok(
+            Method::PATCH,
+            &path,
+            Some(json!({ "description": "Óleo e filtro" })),
+        )
+        .await;
+    assert_eq!(kept["data"]["machine_id"], json!(tractor));
+    let cleared = api
+        .ok(Method::PATCH, &path, Some(json!({ "machine_id": null })))
+        .await;
+    assert_eq!(cleared["data"]["machine_id"], Value::Null);
+    assert_eq!(cleared["data"]["machine_name"], Value::Null);
+}
+
+#[sqlx::test(migrations = false)]
 async fn the_estorno_of_an_offset_answers_its_offset_and_of_a_payment_answers_none(pool: PgPool) {
     let api = api(&pool).await;
     let cash = api
@@ -11832,6 +12030,47 @@ async fn a_settled_share_refuses_the_move_with_its_title_contract_and_line_and_t
         .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{bad}");
     assert_eq!(bad["error"]["field"], "unallocated");
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_loads_waiting_for_a_contract_are_counted_for_who_can_choose_it(pool: PgPool) {
+    let api = api(&pool).await;
+    for _ in 0..2 {
+        let exit = api.exit_to(Some(api.buyer), 300);
+        api.sale_of(&exit).await;
+    }
+    let uri = "/sales?awaiting_contract=true&per_page=1";
+    assert_eq!(api.ok(Method::GET, uri, None).await["meta"]["total"], 0);
+    api.contract(
+        "sale",
+        1_000,
+        json!({ "pricing": "fixed", "price_per_sack": 12_000, "payment_modality": "on_delivery" }),
+    )
+    .await;
+
+    let read = api.ok(Method::GET, uri, None).await;
+    assert_eq!(read["meta"]["total"], 2);
+    assert_eq!(read["data"].as_array().unwrap().len(), 1);
+    let chooser = ["sale:read", "sale:update", "contract:read"];
+    let (status, body) = api.call(Some(&chooser), Method::GET, uri, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    for missing in 0..chooser.len() {
+        let mut granted = chooser.to_vec();
+        granted.remove(missing);
+        let (status, body) = api.call(Some(&granted), Method::GET, uri, None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    }
+    let (status, body) = api
+        .owner(Method::GET, "/sales?awaiting_contract=maybe", None)
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(
+        (&body["error"]["field"], &body["error"]["message"]),
+        (
+            &json!("awaiting_contract"),
+            &json!("Filtro de espera de contrato inválido: use true ou false.")
+        )
+    );
 }
 
 #[sqlx::test(migrations = false)]

@@ -380,6 +380,54 @@ describe("OperationInvoices on a purchase, a purchase of supplies, and a freight
     expect(screen.queryByText("Nenhuma nota anexada a esta compra.")).not.toBeInTheDocument();
   });
 
+  it("waits for the note the purchase was registered from, never says that there is none, and tells when it arrives", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const note = anInvoice({ direction: "received", issue: null, number: "4821", operation: "purchase" });
+      listInvoices([[], [note]]);
+      renderInCompany(
+        <OperationInvoices operation="purchase" operationId="p1" expected={{ invoice_id: note.id, number: "4821" }} />,
+      );
+
+      expect(await screen.findByText("Ligando a nota 4821…")).toHaveAttribute("role", "status");
+      expect(screen.queryByText("Nenhuma nota anexada a esta compra.")).not.toBeInTheDocument();
+      expect(screen.queryByText("Nota ligada à compra.")).not.toBeInTheDocument();
+      await vi.advanceTimersByTimeAsync(3_100);
+
+      expect(await screen.findByText("Nota ligada à compra.")).toHaveAttribute("role", "status");
+      expect(screen.getByRole("table", { name: "Notas fiscais desta compra" })).toBeInTheDocument();
+      expect(screen.queryByText("Ligando a nota 4821…")).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops asking after 40 tries, says that the note didn't show up, and leads to it", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const seen = listInvoices([[]]);
+      renderInCompany(
+        <OperationInvoices operation="purchase" operationId="p1" expected={{ invoice_id: "n1", number: "4821" }} />,
+      );
+
+      await screen.findByText("Ligando a nota 4821…");
+      for (let step = 1; step <= 42; step += 1) {
+        await vi.advanceTimersByTimeAsync(3_000);
+        await waitFor(() => expect(seen.length).toBeGreaterThanOrEqual(Math.min(step + 1, 41)));
+      }
+
+      expect(await screen.findByText("A nota 4821 ainda não apareceu aqui.")).toHaveAttribute("role", "status");
+      expect(screen.queryByText("Nenhuma nota anexada a esta compra.")).not.toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Abrir a nota" })).toHaveAttribute("href", "/fiscal/notas/n1");
+      const settled = seen.length;
+      await userEvent.click(screen.getByRole("button", { name: "Atualizar" }));
+      await waitFor(() => expect(seen.length).toBeGreaterThan(settled));
+      expect(await screen.findByText("Ligando a nota 4821…")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 60_000);
+
   it("names the freight in its empty text and hides the button without invoice:create", async () => {
     listInvoices([[]]);
     renderInCompany(<OperationInvoices operation="freight" operationId="f1" />, {

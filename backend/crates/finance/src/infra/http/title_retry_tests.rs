@@ -16,8 +16,9 @@ use uuid::Uuid;
 
 use super::{
     NotChargedPreviewKey, not_charged_router, router, service_contracts_router, shareholder_router,
-    withholdings_router,
+    with_fiscal_notes, withholdings_router,
 };
+use crate::application::ports::fakes::fiscal_note_reader::FakeFiscalNoteReader;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::company::purge::{
     PurgeCompanyFinanceRequest, PurgeCompanyFinanceUseCase,
@@ -70,17 +71,21 @@ impl Http {
     pub(super) async fn new(pool: &PgPool) -> Self {
         migrate(pool).await;
         let kit = Kit::new();
-        let router = router(
-            pool.clone(),
-            kit.ports.partners.clone(),
-            kit.ports.products.clone(),
-            kit.ports.harvests.clone(),
-            kit.ports.tickets.clone(),
-            kit.ports.stock.clone(),
-            kit.ports.members.clone(),
-            kit.ports.plantings.clone(),
-            kit.ports.purchase_requests.clone(),
-            kit.storage.clone(),
+        let router = with_fiscal_notes(
+            router(
+                pool.clone(),
+                kit.ports.partners.clone(),
+                kit.ports.products.clone(),
+                kit.ports.harvests.clone(),
+                kit.ports.tickets.clone(),
+                kit.ports.stock.clone(),
+                kit.ports.members.clone(),
+                kit.ports.plantings.clone(),
+                kit.ports.purchase_requests.clone(),
+                kit.storage.clone(),
+            ),
+            kit.fiscal_notes.clone(),
+            Arc::new(FakeFiscalNoteReader::default()),
         )
         .merge(service_contracts_router(
             pool.clone(),

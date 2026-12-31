@@ -55,6 +55,7 @@ describe("titleFormSchema", () => {
     total: null,
     installments: [{ due_on: "2026-10-16", amount: null }],
     planting: null,
+    machine: null,
   };
 
   it("asks for what a new conta needs", () => {
@@ -94,6 +95,7 @@ describe("titleFormSchema", () => {
       total: 184_000,
       installments: [{ due_on: "2026-11-02", amount: 184_000 }],
       planting: null,
+      machine: null,
     });
   });
 

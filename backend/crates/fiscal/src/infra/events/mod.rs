@@ -1,4 +1,5 @@
 mod company_purged;
+mod purchase_registered;
 
 use std::sync::Arc;
 
@@ -6,38 +7,54 @@ use shared_kernel::events::EventSubscriber;
 use shared_kernel::storage::FileStorage;
 use sqlx::PgPool;
 
+use crate::application::ports::finance_directory::FinanceDirectory;
 use crate::application::usecases::company_fiscal::purge::PurgeCompanyFiscalUseCase;
+use crate::application::usecases::invoice::link_purchase::LinkPurchaseUseCase;
 use crate::infra::database::company_fiscal_repository::PgCompanyFiscalRepository;
+use crate::infra::database::invoice_repository::PgInvoiceRepository;
 use company_purged::CompanyPurgedSubscriber;
+use purchase_registered::PurchaseRegisteredSubscriber;
 
 pub fn subscribers(
     pool: PgPool,
     file_storage: Arc<dyn FileStorage>,
+    finance: Arc<dyn FinanceDirectory>,
 ) -> Vec<Arc<dyn EventSubscriber>> {
-    vec![Arc::new(CompanyPurgedSubscriber::new(
-        PurgeCompanyFiscalUseCase::new(
-            Arc::new(PgCompanyFiscalRepository::new(pool)),
-            file_storage,
-        ),
-    ))]
+    vec![
+        Arc::new(CompanyPurgedSubscriber::new(
+            PurgeCompanyFiscalUseCase::new(
+                Arc::new(PgCompanyFiscalRepository::new(pool.clone())),
+                file_storage,
+            ),
+        )),
+        Arc::new(PurchaseRegisteredSubscriber::new(LinkPurchaseUseCase::new(
+            Arc::new(PgInvoiceRepository::new(pool)),
+            finance,
+        ))),
+    ]
 }
 
 #[cfg(test)]
 mod tests {
-    use shared_kernel::events::{CompanyPurged, EventEnvelope, UserPurged};
+    use shared_kernel::events::{CompanyPurged, EventEnvelope, PurchaseRegistered, UserPurged};
     use shared_kernel::storage::InMemoryFileStorage;
     use shared_kernel::{Actor, Caller};
     use uuid::Uuid;
 
     use super::*;
+    use crate::application::ports::fakes::finance_directory::FakeFinanceDirectory;
     use crate::application::repositories::traits::invoice_repository::InvoiceRepository;
-    use crate::application::usecases::fixtures::received;
-    use crate::infra::database::invoice_repository::PgInvoiceRepository;
+    use crate::application::usecases::fixtures::{purchase, received};
+    use crate::enterprise::value_objects::invoice::InvoiceOperation;
     use crate::infra::database::testing::{action, migrate, outbox_types};
 
     fn registered() -> Vec<Arc<dyn EventSubscriber>> {
         let pool = PgPool::connect_lazy("postgres://nobody@localhost:1/none").unwrap();
-        subscribers(pool, Arc::new(InMemoryFileStorage::default()))
+        subscribers(
+            pool,
+            Arc::new(InMemoryFileStorage::default()),
+            Arc::new(FakeFinanceDirectory::default()),
+        )
     }
 
     #[tokio::test]
@@ -47,7 +64,13 @@ mod tests {
             .map(|subscriber| (subscriber.name(), subscriber.event_type()))
             .collect();
 
-        assert_eq!(registered, [("fiscal.CompanyPurged", "CompanyPurged")]);
+        assert_eq!(
+            registered,
+            [
+                ("fiscal.CompanyPurged", "CompanyPurged"),
+                ("fiscal.PurchaseRegistered", "PurchaseRegistered"),
+            ]
+        );
     }
 
     #[tokio::test]
@@ -89,7 +112,8 @@ mod tests {
             &format!("fiscal/{company_id}/{}", Uuid::now_v7()),
             b"<NFe/>",
         ));
-        let subscriber = &subscribers(pool.clone(), storage.clone())[0];
+        let finance = Arc::new(FakeFinanceDirectory::default());
+        let subscriber = &subscribers(pool.clone(), storage.clone(), finance)[0];
 
         subscriber.handle(&envelope).await.unwrap();
         subscriber.handle(&envelope).await.unwrap();
@@ -105,5 +129,55 @@ mod tests {
             outbox_types(&pool).await,
             ["ActionPerformed", "ActionPerformed", "FiscalNoteChanged"]
         );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn only_a_purchase_that_names_a_note_links_it(pool: PgPool) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let note = received(company_id, None);
+        let repository = PgInvoiceRepository::new(pool.clone());
+        repository
+            .register_received(&note, &[], &action(note.id()), None)
+            .await
+            .unwrap();
+        let purchase_id = Uuid::now_v7();
+        let finance = FakeFinanceDirectory::default().with_purchase(
+            company_id,
+            Some(note.id()),
+            purchase(purchase_id, "pending", true),
+        );
+        let storage = Arc::new(InMemoryFileStorage::default());
+        let subscriber = &subscribers(pool, storage, Arc::new(finance))[1];
+
+        for (named, linked) in [
+            (None, None),
+            (
+                Some(note.id()),
+                Some(InvoiceOperation::Purchase(purchase_id)),
+            ),
+        ] {
+            let message = PurchaseRegistered {
+                purchase_id,
+                company_id,
+                producer_id: Uuid::now_v7(),
+                product_id: Uuid::now_v7(),
+                harvest_id: None,
+                quantity: 30_000_000,
+                occurred_at: shared_kernel::now(),
+                fiscal_invoice_id: named,
+            };
+            subscriber
+                .handle(&EventEnvelope::new(&Caller::system(None), &message))
+                .await
+                .unwrap();
+
+            let stored = repository
+                .find_by_id(company_id, note.id())
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(stored.operation(), linked, "{named:?}");
+        }
     }
 }

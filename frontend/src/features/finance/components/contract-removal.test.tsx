@@ -106,7 +106,7 @@ describe("Removing a contract: the reason", () => {
       name: "Remover o contrato de compra 901/2026 com Produtor A?",
     });
     expect(dialog).toHaveAccessibleDescription(
-      "Ele sai da lista de contratos e dos totais. Os dados e as vias assinadas ficam guardados. Dá para trazer de volta em «Situação: Removidos». As ligações com outros contratos e a troca saem e não voltam. Quem removeu e o motivo aparecem nos avisos.",
+      "Ele sai da lista de contratos e dos totais. Os dados e as vias assinadas ficam guardados. Dá para trazer de volta em “Situação: Removidos”. As ligações com outros contratos e a troca saem e não voltam. Quem removeu e o motivo aparecem nos avisos.",
     );
 
     await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
@@ -130,7 +130,7 @@ describe("Removing a contract: the reason", () => {
   });
 
   it.each<[string, Member | undefined, string]>([
-    ["an owner", undefined, "Reabra o mês em «Fechamento» e tente de novo."],
+    ["an owner", undefined, "Reabra o mês em “Fechamento” e tente de novo."],
     ["who can only remove", REMOVER, "Peça ao dono para reabrir o mês e tente de novo."],
   ])("tells %s what to do about a closed month", async (_, membership, hint) => {
     refuseRemoval(422, "period_closed", "O mês 10/2026 está fechado.");
@@ -167,8 +167,8 @@ describe("Removing a contract: what to undo first", () => {
     const steps = await screen.findByRole("alertdialog", { name: STEPS });
     expect(within(steps).getAllByRole("listitem").map(plain)).toEqual([
       "Estorne as baixas (pagamentos e recebimentos) das contas deste contrato e das cargas dele.",
-      "Reabra o contrato, em «Mais ações». A cobrança da diferença fica como Estornada.",
-      "Tire as cargas do contrato: em cada venda, use «Dividir entre contratos» ou cancele a venda. Ver as vendas deste contrato",
+      "Reabra o contrato, em “Mais ações”. A cobrança da diferença fica como Estornada.",
+      "Tire as cargas do contrato: em cada venda, use “Dividir entre contratos” ou cancele a venda. Ver as vendas deste contrato",
       "Remova as fixações. Ir para Fixações",
     ]);
     expect(within(steps).getByRole("link", { name: "Ver as vendas deste contrato" })).toHaveAttribute(

@@ -191,6 +191,7 @@ impl Locked {
             category_id: None,
             installments: None,
             planting_id: None,
+            machine_id: None,
             partner_id: None,
         }
     }
@@ -621,6 +622,34 @@ async fn the_description_of_a_title_paid_in_a_closed_month_stays_free() {
 }
 
 #[tokio::test]
+async fn a_bill_of_a_closed_month_takes_a_machine() {
+    let locked = Locked::new();
+    let paid = locked.title();
+    locked.settle(&paid, "2026-10-10").await.unwrap();
+    let open = locked.title();
+    locked.close(&locked.cash, "2026-10-01");
+    locked
+        .kit
+        .store
+        .close_month(locked.kit.company_id, date("2026-10-01"));
+    let machine = locked.kit.machine("Trator azul", true);
+
+    for title in [paid.id(), open.id()] {
+        locked
+            .update_title(UpdateTitleRequest {
+                machine_id: Some(Some(machine)),
+                ..locked.title_request(title)
+            })
+            .await
+            .unwrap();
+    }
+
+    let state = locked.kit.store.state();
+    let machines: Vec<_> = state.titles.iter().map(Title::machine_id).collect();
+    assert_eq!(machines, [Some(machine); 2]);
+}
+
+#[tokio::test]
 async fn the_category_of_a_title_with_no_settlement_on_a_locked_date_stays_free() {
     let locked = Locked::new();
     let title = locked.title();
@@ -747,6 +776,7 @@ fn every_catalog_writer_commits_through_the_period_lock() {
         ("partner_credit/give_back.rs", "period_lock::commit("),
         ("partner_credit/undo.rs", "period_lock::commit("),
         ("partner_credit/use_on_bill.rs", "period_lock::commit("),
+        ("purchase/from_note.rs", "period_lock::check("),
         ("settlement/register.rs", "period_lock::commit("),
         ("settlement/remove.rs", "period_lock::commit("),
         ("title/update.rs", "period_lock::commit("),

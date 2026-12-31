@@ -81,7 +81,7 @@ function SalaryPartDialog({
       label: wholeLabel,
       text: partlyPaid
         ? `O salário de ${monthText} passa a ter ${formatMoney(amount)} a mais do que os ${formatMoney(shown.amount)} já lançados.`
-        : `O automático de ${formatMoney(shown.amount)} será cancelado e ${formatMoney(shown.amount - amount)} deixam de aparecer em Contas a pagar.`,
+        : `O salário lançado automaticamente, de ${formatMoney(shown.amount)}, será cancelado e ${formatMoney(shown.amount - amount)} deixam de aparecer em Contas a pagar.`,
     });
   }
 

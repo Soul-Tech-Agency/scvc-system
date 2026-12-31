@@ -10,6 +10,7 @@ import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions
 import { api, companyHeaders, dataOf } from "@/lib/api/client";
 import { mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKey } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
+import { invoiceKeys } from "@/lib/records/invoices";
 import { movementKeys } from "@/lib/records/movements";
 import { stockBalanceKeys } from "@/lib/records/stock-balances";
 
@@ -27,6 +28,7 @@ export type PurchaseItem = components["schemas"]["PurchaseItemData"];
 export type PurchasePage = components["schemas"]["PurchaseListBody"];
 export type RegisterPurchaseBody = components["schemas"]["RegisterPurchaseBody"];
 export type UpdatePurchaseBody = components["schemas"]["UpdatePurchaseBody"];
+export type PurchaseDraft = components["schemas"]["PurchaseDraftData"];
 
 export const LATEST_DELIVERIES = 10;
 
@@ -73,6 +75,14 @@ export function purchaseQueryOptions(id: string) {
   });
 }
 
+export function purchaseDraftQueryOptions(noteId: string) {
+  return queryOptions({
+    queryKey: ["purchase-draft-of-note", noteId] as const,
+    queryFn: async ({ signal }) =>
+      dataOf(await api.GET("/invoices/{id}/purchase-draft", { params: { path: { id: noteId } }, signal })).data,
+  });
+}
+
 export function usePurchases(params: PurchaseListParams, { enabled = true }: { enabled?: boolean } = {}) {
   return useQuery({ ...purchaseListQueryOptions(params), placeholderData: keepPreviousData, enabled });
 }
@@ -94,6 +104,7 @@ function refreshAfterPurchase(queryClient: ReturnType<typeof useQueryClient>) {
     queryClient.invalidateQueries({ queryKey: purchaseWithholdingKeys.all }),
     queryClient.invalidateQueries({ queryKey: movementKeys.all }),
     queryClient.invalidateQueries({ queryKey: stockBalanceKeys.all }),
+    queryClient.invalidateQueries({ queryKey: invoiceKeys.all }),
   ]);
 }
 

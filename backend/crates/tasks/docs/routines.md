@@ -54,7 +54,7 @@ One day of one routine.
 
 ## How runs are made
 
-- Every 15 minutes, `app` runs `CreateRoutineRunsUseCase`: for each routine not removed, it creates the runs due from 6 days before today up to today that don't exist yet, never before `start_date` or `applies_from`. The 6 days cover a server that was down. One transaction per company, with one `ActionPerformed` (`tasks.routine_run.create_due`, entity `company`, with how many); a company that fails, or takes more than 30 seconds, doesn't hold the others. The companies whose newest run is the oldest come first, so a run of the job that was cut goes on from where it stopped.
+- Every 15 minutes, `app` runs `CreateRoutineRunsUseCase`: for each routine not removed, it creates the runs due from 6 days before today up to today that don't exist yet, never before `start_date` or `applies_from`. The 6 days cover a server that was down. One transaction per company, with one `ActionPerformed` (`tasks.routine_run.create_due`, entity `company`, with how many); a company that fails, or takes more than 10 seconds, doesn't hold the others. The companies whose newest run is the oldest come first, so a run of the job that was cut goes on from where it stopped.
 - A removed company gets no new runs; brought back, it gets the ones of the last 6 days and of today, by the same rule.
 - `register` creates today's run at once when the routine is due today, so Hoje shows it.
 - `update` first creates the runs due and missing up to today, from the routine as it was: a change applies from the next day, also when the new recurrence is due today, and runs already made keep what they were.

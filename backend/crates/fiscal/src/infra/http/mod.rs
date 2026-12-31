@@ -1395,7 +1395,7 @@ mod tests {
             .owner(Method::PATCH, &uri, Some(json!({ "number": "999" })))
             .await;
 
-        let (refused, reused) = api.attach(blind, &key, &parts).await;
+        let (repeated, only_its_id) = api.attach(blind, &key, &parts).await;
         let (shown, now) = api
             .attach(Some(&["invoice:create", "invoice:read"]), &key, &parts)
             .await;
@@ -1403,8 +1403,11 @@ mod tests {
         assert_eq!(created, StatusCode::CREATED);
         assert_eq!(unchanged, StatusCode::OK);
         assert_eq!(changed, StatusCode::OK);
-        assert_eq!(refused, StatusCode::UNPROCESSABLE_ENTITY);
-        assert_eq!(reused["error"]["code"], "idempotency_key_reused");
+        assert_eq!(repeated, StatusCode::OK);
+        assert_eq!(
+            only_its_id,
+            json!({ "data": { "id": note["data"]["id"] }, "restored": false, "ignored": [] })
+        );
         assert_eq!(shown, StatusCode::OK);
         assert_eq!(now["data"]["number"], "999");
     }
@@ -1432,19 +1435,25 @@ mod tests {
             (blind, "Outro emitente", false),
             (reader, "Outro emitente", true),
         ] {
+            let key = key();
             let (removed, _) = api.owner(Method::DELETE, &uri, None).await;
-            let (status, restored) = api.attach(Some(granted), &key(), &note(issuer)).await;
+            let (status, restored) = api.attach(Some(granted), &key, &note(issuer)).await;
+            let (again, repeated) = api.attach(Some(granted), &key, &note(issuer)).await;
 
             assert_eq!(removed, StatusCode::OK);
             assert_eq!(status, StatusCode::OK, "{restored}");
             assert_eq!(restored["restored"], true);
-            assert_eq!(restored["ignored"], json!(["fields", "pdf"]));
             assert_eq!(&restored["data"]["id"], id);
             if shown {
+                assert_eq!(restored["ignored"], json!(["fields", "pdf"]));
                 assert_eq!(restored["data"]["issuer_name"], "Ana Souza");
             } else {
+                assert_eq!(restored["ignored"], json!(["fields"]));
                 assert_eq!(restored["data"], json!({ "id": id }));
             }
+            assert_eq!(again, StatusCode::OK, "{repeated}");
+            assert_eq!(repeated["restored"], false);
+            assert_eq!(repeated["data"], restored["data"]);
         }
     }
 
@@ -3253,16 +3262,20 @@ mod tests {
         assert_eq!(again["error"]["code"], "sale_already_invoiced");
     }
 
-    #[sqlx::test(migrations = false)]
-    async fn a_sale_with_an_outside_note_takes_another_only_when_confirmed(pool: PgPool) {
-        let api = api(&pool).await;
-        ready_to_issue(&api).await;
+    async fn link_outside_note(api: &Api) {
         let sale_id = api.sale_id.to_string();
         let mut parts = typed_note(b"%PDF-1.4 nota", b"1203");
         parts.push(("operation", b"sale"));
         parts.push(("operation_id", sale_id.as_bytes()));
         let (status, linked) = api.attach(None, &Uuid::now_v7().to_string(), &parts).await;
         assert_eq!(status, StatusCode::CREATED, "{linked}");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_sale_with_an_outside_note_takes_another_only_when_confirmed(pool: PgPool) {
+        let api = api(&pool).await;
+        ready_to_issue(&api).await;
+        link_outside_note(&api).await;
 
         for uri in ["/invoices/issue/preview", "/invoices/issue"] {
             let mut body = json!({ "sale_id": api.sale_id });
@@ -3278,6 +3291,30 @@ mod tests {
             let (status, answer) = api.owner(Method::POST, uri, Some(body)).await;
             assert!(status.is_success(), "{uri}: {answer}");
         }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_rejected_note_goes_again_beside_an_outside_one_only_when_confirmed(pool: PgPool) {
+        let gateway = FakeNfeGateway::default()
+            .transmitting(reply(IssueStatus::Rejected, "539", None))
+            .transmitting(authorized());
+        let api = api_with(&pool, Arc::new(gateway)).await;
+        ready_to_issue(&api).await;
+        let id = issued_id(&api).await;
+        reaches(&pool, &id, "rejected").await;
+        link_outside_note(&api).await;
+
+        for route in ["retry/preview", "retry"] {
+            let uri = format!("/invoices/{id}/{route}");
+            let (status, refused) = api.owner(Method::POST, &uri, None).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{uri}: {refused}");
+            assert_eq!(refused["error"]["code"], "sale_has_outside_note");
+
+            let yes = json!({ "confirm_second_note": true });
+            let (status, answer) = api.owner(Method::POST, &uri, Some(yes)).await;
+            assert_eq!(status, StatusCode::OK, "{uri}: {answer}");
+        }
+        reaches(&pool, &id, "authorized").await;
     }
 
     #[sqlx::test(migrations = false)]

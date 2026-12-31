@@ -8,6 +8,7 @@ import { harvestKeys } from "@/lib/records/harvests";
 import { movementKeys } from "@/lib/records/movements";
 import { productKeys } from "@/lib/records/products";
 import { stockBalanceKeys } from "@/lib/records/stock-balances";
+import { WAITING_LOADS_KEY } from "@/lib/records/waiting-loads";
 import {
   aHarvest,
   aMovement,
@@ -217,7 +218,7 @@ describe("movements api", () => {
     expect(one.result.current.data?.id).toBe("m2");
   });
 
-  it("registers and refreshes the movements, the balances, the costs, and the harvest closings", async () => {
+  it("registers and refreshes the movements, the balances, the costs, the harvest closings, and the waiting loads", async () => {
     let body: unknown = null;
     server.use(
       http.post("/movements", async ({ request, response }) => {
@@ -242,6 +243,7 @@ describe("movements api", () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: stockBalanceKeys.all });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: harvestCostKeys.all });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: harvestClosingKeys.all });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: WAITING_LOADS_KEY });
   });
 
   it("keeps a 404 without a field as the API sent it", async () => {

@@ -454,7 +454,7 @@ export const OFFSETS: Record<CategoryKind | "unknown", string> = {
 
 export const COMPANY_STOCK = {
   all: "Estoque da companhia, todas as safras.",
-  of: (harvest: string) => `Estoque da companhia, safra ${harvest}.`,
+  of: (harvest: string) => `Estoque da companhia, ${harvest}.`,
 };
 export const SCALE_NOTE = "Pelo peso final, sem as pesagens avulsas.";
 

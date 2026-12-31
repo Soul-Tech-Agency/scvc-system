@@ -2759,6 +2759,7 @@ async fn change_category(docs: &Docs, actor: &Actor, title: &Title, category: &C
                 category_id: Some(category.id()),
                 installments: None,
                 planting_id: None,
+                machine_id: None,
                 partner_id: None,
             },
         )

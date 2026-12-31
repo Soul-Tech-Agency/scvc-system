@@ -6,7 +6,10 @@ use shared_kernel::RepositoryError;
 use uuid::Uuid;
 
 use crate::application::repositories::traits::login_activity_repository::LoginActivityRepository;
-use crate::enterprise::entities::login_activity::{LoginActivity, TRY_WINDOW, Tried, is_locked};
+use crate::enterprise::entities::login_activity::{
+    CODE_REQUEST_WINDOW, CodeRequest, LoginActivity, SOURCE_CODE_REQUESTS, TRY_WINDOW, Tried,
+    is_locked,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LoginNotice {
@@ -17,7 +20,22 @@ pub struct LoginNotice {
 #[derive(Default)]
 pub struct FakeLoginActivityRepository {
     activity: Mutex<Vec<LoginActivity>>,
+    code_requests: Mutex<Vec<CodeRequest>>,
     notices: Mutex<Vec<LoginNotice>>,
+}
+
+fn same_source(row: &LoginActivity, activity: &LoginActivity) -> bool {
+    row.source_key().is_some() && row.source_key() == activity.source_key()
+}
+
+fn locked(rows: &[LoginActivity], activity: &LoginActivity) -> bool {
+    let mut tries: Vec<DateTime<Utc>> = rows
+        .iter()
+        .filter(|row| same_source(row, activity))
+        .map(LoginActivity::occurred_at)
+        .collect();
+    tries.sort();
+    is_locked(&tries, activity.occurred_at())
 }
 
 impl FakeLoginActivityRepository {
@@ -25,11 +43,16 @@ impl FakeLoginActivityRepository {
         Self {
             activity: Mutex::new(activity),
             notices: Mutex::new(notices),
+            ..Self::default()
         }
     }
 
     pub fn all(&self) -> Vec<LoginActivity> {
         self.activity.lock().unwrap().clone()
+    }
+
+    pub fn code_requests(&self) -> Vec<CodeRequest> {
+        self.code_requests.lock().unwrap().clone()
     }
 
     pub fn notices(&self) -> Vec<LoginNotice> {
@@ -50,16 +73,7 @@ impl LoginActivityRepository for FakeLoginActivityRepository {
     async fn record_try(&self, activity: &LoginActivity) -> Result<Tried, RepositoryError> {
         let now = activity.occurred_at();
         let mut rows = self.activity.lock().unwrap();
-        let of_source = |row: &&LoginActivity| {
-            row.source_key().is_some() && row.source_key() == activity.source_key()
-        };
-        let mut tries: Vec<DateTime<Utc>> = rows
-            .iter()
-            .filter(of_source)
-            .map(LoginActivity::occurred_at)
-            .collect();
-        tries.sort();
-        if is_locked(&tries, now) {
+        if locked(&rows, activity) {
             return Ok(Tried::Locked);
         }
 
@@ -72,7 +86,28 @@ impl LoginActivityRepository for FakeLoginActivityRepository {
             .iter()
             .filter(|row| row.account_key() == activity.account_key())
             .count();
-        let source = recent.iter().filter(|row| of_source(row)).count();
+        let source = recent
+            .iter()
+            .filter(|row| same_source(row, activity))
+            .count();
         Ok(Tried::of(account as i64, source as i64))
+    }
+
+    async fn is_source_locked(&self, activity: &LoginActivity) -> Result<bool, RepositoryError> {
+        Ok(locked(&self.activity.lock().unwrap(), activity))
+    }
+
+    async fn record_code_request(&self, request: &CodeRequest) -> Result<bool, RepositoryError> {
+        let mut requests = self.code_requests.lock().unwrap();
+        let since = request.occurred_at() - CODE_REQUEST_WINDOW;
+        let made = requests
+            .iter()
+            .filter(|row| row.source_key() == request.source_key() && row.occurred_at() > since)
+            .count() as i64;
+        if made >= SOURCE_CODE_REQUESTS {
+            return Ok(false);
+        }
+        requests.push(request.clone());
+        Ok(true)
     }
 }

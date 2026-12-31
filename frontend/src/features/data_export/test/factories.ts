@@ -10,6 +10,7 @@ export function aReadyExport(overrides: Partial<CompanyExport> = {}): CompanyExp
     size_bytes: 50_646_221,
     ready_at: "2026-10-15T18:02:00Z",
     expires_at: "2026-11-14T18:02:00Z",
+    refusal: null,
     ...overrides,
   };
 }
@@ -22,6 +23,7 @@ export function aBuildingExport(overrides: Partial<CompanyExport> = {}): Company
     size_bytes: null,
     ready_at: null,
     expires_at: null,
+    refusal: null,
     ...overrides,
   };
 }
@@ -34,6 +36,7 @@ export function anExpiredExport(overrides: Partial<CompanyExport> = {}): Company
     size_bytes: null,
     ready_at: "2026-08-10T18:00:00Z",
     expires_at: "2026-09-09T18:00:00Z",
+    refusal: null,
     ...overrides,
   };
 }

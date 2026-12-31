@@ -378,7 +378,7 @@ describe("HarvestClosingFormPage", () => {
     renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
 
     await user.click(await screen.findByRole("button", { name: "Fechar safra" }));
-    expect(await screen.findByText("Escolha «Sobra técnica» ou «Cobrir com entrada».")).toBeInTheDocument();
+    expect(await screen.findByText("Escolha “Sobra técnica” ou “Cobrir com entrada”.")).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "Sobra técnica" })).toHaveFocus();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(close.bodies).toEqual([]);
@@ -710,7 +710,7 @@ describe("the company's grain outside the harvest", () => {
     expect(notice.getAllByRole("link")).toHaveLength(2);
     expect(
       notice.getByText(
-        "No movimento, escolha «Correção de dono ou safra» e, em «Para», a safra Soja 2025/26. Passe no máximo o que saiu além do estoque e volte aqui: a conta se atualiza.",
+        "No movimento, escolha “Correção de dono ou safra” e, em “Para”, a safra Soja 2025/26. Passe no máximo o que saiu além do estoque e volte aqui: a conta se atualiza.",
       ),
     ).toBeInTheDocument();
     expect(notice.getByText(/^Se a safra de origem já foi fechada/)).toBeInTheDocument();

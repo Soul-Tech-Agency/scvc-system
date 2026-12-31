@@ -4,7 +4,7 @@ use shared_kernel::storage::FileStorage;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{delete_objects, removal_action};
+use super::{check_removed, delete_objects, removal_action, removes_from_closed};
 use crate::application::usecases::Repositories;
 use crate::application::usecases::contract::find_even_removed;
 
@@ -50,14 +50,12 @@ impl RemoveContractAttachmentUseCase {
         let mut attachment = stored.clone();
         attachment.remove(removed_by);
         let action = removal_action(actor, &contract, &all, &stored, &attachment);
-        if !self
+        let outcome = self
             .repositories
             .contract_attachments
-            .mark_removed(&attachment, action)
-            .await?
-        {
-            return Err(UseCaseError::NotFound("attachment"));
-        }
+            .mark_removed(&attachment, action, removes_from_closed(actor))
+            .await?;
+        check_removed(outcome)?;
         delete_objects(&*self.file_storage, &attachment).await;
         Ok(())
     }

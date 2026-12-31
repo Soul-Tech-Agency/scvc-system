@@ -212,6 +212,14 @@ describe("a note that has a purchase (AC-42 and AC-43)", () => {
     expect(screen.getByText("Compra de 28/10/2026 · Cancelada")).toBeInTheDocument();
     expect(offered()).toEqual([REGISTER, BILL, LINK]);
   });
+
+  it("offers it again also to who can't read the purchases, and only hears that none is in force", async () => {
+    serve(linkedTo(PURCHASE_ID, null));
+    renderPage(<InvoicePage id={ID} />, { membership: restrictedTo("invoice:read", "purchase:create") });
+
+    await loaded();
+    expect(offered()).toEqual([REGISTER]);
+  });
 });
 
 describe("the link on its way", () => {
@@ -310,14 +318,16 @@ describe("an answer to an edit, which doesn't bring the note's purchase", () => 
 
     expect(notePurchaseOf(unlinked)).toBeNull();
     expect(isLinkingPurchase(unlinked)).toBe(false);
-    expect(canStartPurchase(unlinked)).toBe(true);
+    expect(canStartPurchase(unlinked, true)).toBe(true);
   });
 
   it("doesn't take a note linked to something else for a free one", () => {
     const moved = linkedTo(OTHER_ID, canceled);
 
     expect(notePurchaseOf(moved)).toBeNull();
-    expect(canStartPurchase(moved)).toBe(false);
+    expect(canStartPurchase(moved, true)).toBe(false);
+    const freight = received({ purchase: null, operation: "freight", operation_id: OTHER_ID });
+    expect(canStartPurchase(freight, false)).toBe(false);
   });
 });
 

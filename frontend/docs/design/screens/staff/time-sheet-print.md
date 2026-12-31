@@ -17,7 +17,7 @@ It is an **internal control**, not a REP-P: nothing on the page, in its title, o
 | Funcionários / José da Silva / Ponto / Folha                                 |
 |                                                                              |
 | Folha de ponto de outubro de 2026               [ Imprimir ] [ Voltar ao ponto ] |
-| Na janela de impressão, escolha papel A4 e desmarque «Cabeçalhos e rodapés». |
+| Na janela de impressão, escolha papel A4 e desmarque “Cabeçalhos e rodapés”. |
 |                                                                              |
 | (i) Confira a folha antes de imprimir. Depois que José assinar, feche o mês. |
 |                                                                              |
@@ -108,7 +108,7 @@ What each part holds (the data are the sheet's: company, employee, days, totals,
 | The pairs | "Entrada → Saída", joined by " · "; each adjusted time is followed by an asterisk (`*`); a Saída on another day by "(+1)"; an open Entrada by "→ sem saída"; a disregarded punch on a second line, "Desconsiderada: 12:41" | `pairs[]`, `disregarded[]` |
 | Observação | a word or phrase when it applies: **Ajustada** (a punch added or changed), **Incompleta** (an Entrada open for more than 24 hours), **Jornada com mais de 12 horas** (a pair over 12 hours; it counts in full), **Desconsid.** (a punch disregarded that day); the day's word of `employee-time-sheet.md` (Feriado, Folga, Férias, Falta justificada, Falta, Sem marcação) comes first; it may hold more than one, separated by commas ("Feriado, Ajustada"). The long phrase is written in full, so the employee who signs reads exactly what the system flagged; the row then takes two lines | marks |
 | Day without punch | "—" in the pairs and hours | — |
-| Total | "Total do mês: 142h30 em 18 dias com marcação" (a diarista: "em 18 dias com marcação (dias trabalhados)"); a day without punch is "—" for him too, never "falta" | `totals` |
+| Total | "Total do mês: 142h30 em 18 dias com marcação" (a diarista: "em 18 dias com marcação (dias trabalhados)"; one day is "em 1 dia com marcação", "(dia trabalhado)"); a day without punch is "—" for him too, never "falta" | `totals` |
 | Expected hours | only with a schedule: "Total até 31/10: Previsto … · Horas … · Diferença …" ("Total de 05/10 até 31/10" when the hours start later), the days of each word, and the sentence that says what the difference is not | `expected_minutes`, `difference_minutes`, `situation` of `days[]`; `totals` |
 | Legend | the lines above (the asterisk, "(+1)", "Jornada com mais de 12 horas: conta inteira nas horas.", "Marcação desconsiderada: não conta nas horas."), printed only for the marks that appear in the month | — |
 | To check | in an open month, right above the declaration, in semibold: "Falta marcação em: 13/10/2026." with every day that has a pair without a Saída (or without an Entrada), then "Falta conferir a Entrada ou Saída escolhida pelo funcionário em: 16/10/2026." with every day that has a picked role not checked, each only when there is any, and "As horas ainda podem mudar." The night shift of the last day, printed before its Saída, is there; in a month not ended, a shift in progress is not. A closed month has no such line: its hours no longer change | `saida` and `to_check` of `pairs[]`, `incomplete` of `days[]` |

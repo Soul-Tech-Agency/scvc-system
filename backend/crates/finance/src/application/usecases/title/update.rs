@@ -17,7 +17,8 @@ use crate::application::usecases::purchase_request_expense::{
     named_by, refuse_payroll, title_changed,
 };
 use crate::application::usecases::{
-    Labels, Ports, Repositories, invalid, load_labels, require_partner, require_planting,
+    Labels, Ports, Repositories, invalid, load_labels, require_machine, require_partner,
+    require_planting,
 };
 use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::settlement::Settlement;
@@ -62,6 +63,7 @@ pub struct UpdateTitleRequest {
     pub category_id: Option<Uuid>,
     pub installments: Option<Vec<InstallmentInput>>,
     pub planting_id: Option<Option<Uuid>>,
+    pub machine_id: Option<Option<Uuid>>,
     pub partner_id: Option<Option<Uuid>>,
 }
 
@@ -165,6 +167,17 @@ impl UpdateTitleUseCase {
                 self.ports.plantings.as_ref(),
                 actor.company_id(),
                 planting_id,
+            )
+            .await?;
+        }
+        if let Some(machine_id) = request.machine_id
+            && machine_id != title.machine_id()
+        {
+            title.name_machine(machine_id)?;
+            require_machine(
+                self.ports.plantings.as_ref(),
+                actor.company_id(),
+                machine_id,
             )
             .await?;
         }
@@ -393,6 +406,7 @@ mod tests {
             category_id: None,
             installments: None,
             planting_id: None,
+            machine_id: None,
             partner_id: None,
         }
     }
@@ -1080,6 +1094,118 @@ mod tests {
             response.labels.planting(planting).as_deref(),
             Some("Talhão A · Soja 2025/26")
         );
+    }
+
+    #[tokio::test]
+    async fn a_manual_payable_takes_changes_and_clears_its_machine() {
+        let kit = Kit::new();
+        let title = kit.manual_title(TitleKind::Payable, "2026-04-10", 1_000);
+        let first = kit.machine("Trator azul", true);
+        let second = kit.machine("Caminhão", true);
+        let usecase = UpdateTitleUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        for machine in [Some(first), Some(second), None] {
+            let response = usecase
+                .handle(
+                    &kit.owner(),
+                    UpdateTitleRequest {
+                        machine_id: Some(machine),
+                        ..request(title.id())
+                    },
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.data.title.machine_id(), machine);
+        }
+
+        let actions = kit.store.actions();
+        let machines: Vec<_> = actions
+            .iter()
+            .map(|action| {
+                (
+                    action.before.as_ref().unwrap()["machine_id"].clone(),
+                    action.after.as_ref().unwrap()["machine_id"].clone(),
+                )
+            })
+            .collect();
+        let null = serde_json::Value::Null;
+        assert_eq!(
+            machines,
+            [
+                (null.clone(), serde_json::json!(first)),
+                (serde_json::json!(first), serde_json::json!(second)),
+                (serde_json::json!(second), null),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_receivable_or_a_generated_bill_takes_no_machine() {
+        let kit = Kit::new();
+        let receivable = kit.manual_title(TitleKind::Receivable, "2026-04-10", 1_000);
+        let generated = Title::new(TitleDraft {
+            company_id: kit.company_id,
+            kind: TitleKind::Payable,
+            partner_id: Some(kit.supplier),
+            description: "Diesel",
+            category_id: kit.expense().id(),
+            origin: TitleOrigin::InputPurchase(Uuid::now_v7()),
+            installments: vec![InstallmentDraft {
+                due_on: date("2026-04-10"),
+                amount: 1_000,
+            }],
+        })
+        .unwrap();
+        kit.store_title(&generated);
+        let machine = kit.machine("Trator azul", true);
+
+        for id in [receivable.id(), generated.id()] {
+            assert!(matches!(
+                UpdateTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                    .handle(
+                        &kit.owner(),
+                        UpdateTitleRequest {
+                            machine_id: Some(Some(machine)),
+                            ..request(id)
+                        }
+                    )
+                    .await,
+                Err(UseCaseError::Domain(DomainError::Invalid { field: "machine_id", ref message }))
+                    if message == "Só uma conta a pagar lançada à mão pode ter uma máquina."
+            ));
+        }
+        assert!(kit.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_machine_turned_off_stays_on_its_bill_and_is_refused_on_another() {
+        let kit = Kit::new();
+        let machine = kit.machine("Trator velho", false);
+        let mut named = kit.manual_title(TitleKind::Payable, "2026-04-10", 1_000);
+        named.name_machine(Some(machine)).unwrap();
+        kit.store_title(&named);
+        let other = kit.manual_title(TitleKind::Payable, "2026-04-10", 2_000);
+        let usecase = UpdateTitleUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let change = |id| UpdateTitleRequest {
+            description: Some("Óleo do motor".to_string()),
+            machine_id: Some(Some(machine)),
+            ..request(id)
+        };
+
+        let kept = usecase
+            .handle(&kit.owner(), change(named.id()))
+            .await
+            .unwrap();
+        let refused = usecase.handle(&kit.owner(), change(other.id())).await;
+
+        assert_eq!(kept.data.title.description(), "Óleo do motor");
+        assert_eq!(kept.labels.machine(machine), Some("Trator velho"));
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::Domain(DomainError::Invalid { field: "machine_id", ref message }))
+                if message == "Esta máquina está desativada. Escolha outra."
+        ));
+        assert_eq!(kit.store.actions().len(), 1);
     }
 
     mod forgiven {

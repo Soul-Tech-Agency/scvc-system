@@ -59,6 +59,7 @@ describe("MyTimePage", () => {
     serveSheet(aSheet({ month: "2026-09", employee_kind: "day_laborer", days: [aDay("2026-09-10", OCT_16_PAIRS.map((pair) => pair))], closing: aClosing() }));
     renderPage(<MyTimePage />, { searchParams: "?mes=2026-09" });
     expect(await screen.findByText("(dias trabalhados)")).toBeInTheDocument();
+    expect(screen.getByText("Setembro de 2026: 1 dia, 8h04.")).toBeInTheDocument();
     expect(screen.getByText("Mês fechado")).toBeInTheDocument();
     expect(screen.getByText("Folha assinada em 03/10/2026.")).toBeInTheDocument();
   });

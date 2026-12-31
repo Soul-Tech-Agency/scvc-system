@@ -9,7 +9,9 @@ use uuid::Uuid;
 
 use crate::application::gateways::certificate_cipher::SecretField;
 use crate::application::gateways::fakes::certificate_cipher::FakeCertificateCipher;
-use crate::application::ports::finance_directory::{InstallmentInfo, SaleInfo, SaleItemInfo};
+use crate::application::ports::finance_directory::{
+    InstallmentInfo, PurchaseRef, SaleInfo, SaleItemInfo,
+};
 use crate::application::ports::partner_directory::PartnerInfo;
 use crate::enterprise::entities::certificate::{Certificate, CertificateRecord};
 use crate::enterprise::entities::customer_tax_profile::CustomerTaxProfile;
@@ -255,6 +257,16 @@ pub fn received_data(seed: u64) -> ReceivedData {
         recipient_document: Some(document(COMPANY_CNPJ)),
         issued_on: date("2026-10-01"),
         total: 2_196_000,
+    }
+}
+
+/// A purchase as finance answers it for a note.
+pub fn purchase(id: Uuid, status: &str, opened_from_note: bool) -> PurchaseRef {
+    PurchaseRef {
+        id,
+        purchased_on: date("2026-10-28"),
+        status: status.to_string(),
+        opened_from_note,
     }
 }
 

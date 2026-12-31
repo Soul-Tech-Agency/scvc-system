@@ -129,7 +129,7 @@ A new contract of sale a fixar, desktop:
 | Comissão por saca | `MoneyInput` with the addon "por saca" (7.1) | when "Por saca" | empty | "Informe a comissão do corretor." · "Informe um valor maior que zero." | `brokerage.rate.value` (cents) |
 | Percentual da comissão | `PercentInput` (7.3): decimal comma, up to 2 places, suffix "%" | when "Percentual" | empty | "Informe a comissão do corretor." · "Informe um percentual maior que 0 e até 100, com até 2 casas decimais." | `brokerage.rate.value` (a decimal string, `"0.50"`) |
 | Valor da comissão | `MoneyInput` (7.1): the amount for the whole contract | when "Valor fixo" | empty | "Informe a comissão do corretor." · "Informe um valor maior que zero." · from the API: `commission_below_paid` ("O valor da comissão não pode ficar abaixo do que já foi pago ao corretor.") | `brokerage.rate.value` (cents) |
-| Data de pagamento ao corretor (opcional) | `DateInput`; helper "Deixe em branco se o corretor vai receber depois, por exemplo no fim da safra. Sem data, as comissões ficam «a pagar, sem data» e a conta a pagar só nasce quando você definir a data." | no | empty | "Data inválida. Use dd/mm/aaaa." | `brokerage.due_on` (`yyyy-MM-dd`; `null` clears it on edit) |
+| Data de pagamento ao corretor (opcional) | `DateInput`; helper "Deixe em branco se o corretor vai receber depois, por exemplo no fim da safra. Sem data, as comissões ficam “a pagar, sem data” e a conta a pagar só nasce quando você definir a data." | no | empty | "Data inválida. Use dd/mm/aaaa." | `brokerage.due_on` (`yyyy-MM-dd`; `null` clears it on edit) |
 | Padrão de classificação (a sale contract only) | `QualityItemsField` (6.21): up to 50 rows | no | the product's standard, when the member can read it (below); else none | the messages of 6.21 | `quality_items[]` (`name`, `limit: { kind, value, unit, allowed, text }`) |
 
 **The three modalities** (large rows from 768 px, 44 px rows on phones), each with one line:
@@ -142,7 +142,7 @@ A new contract of sale a fixar, desktop:
 
 **Things the form keeps consistent by itself:**
 
-- Changing the price from "A fixar" to "Preço fixo" while "Por fixação" is chosen clears the modality and says, politely, "A modalidade «Por fixação» só vale para preço a fixar. Escolha outra." (AC-3).
+- Changing the price from "A fixar" to "Preço fixo" while "Por fixação" is chosen clears the modality and says, politely, "A modalidade “Por fixação” só vale para preço a fixar. Escolha outra." (AC-3).
 - A prazo takes exactly one of days and date (AC-3); choosing one clears the other. Por fixação takes only days (default 0). Sobre rodas takes neither, and its fields are not shown.
 - Changing the kind clears the partner (a producer and a buyer are different people) and the fields that belong to only one kind (the adicional). It does **not** clear the broker: both kinds of contract take one. The standard of classification belongs to a sale only: choosing "Compra" hides it ("Campos do padrão de classificação ocultos"), keeps the items in the form's state, and does not send them.
 - Changing the product clears the harvest, since a harvest is of one crop. It also changes the standard (below) while the person has not touched it.

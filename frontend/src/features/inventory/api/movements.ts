@@ -20,6 +20,7 @@ import {
   type MovementListParams,
 } from "@/lib/records/movements";
 import { stockBalanceKeys } from "@/lib/records/stock-balances";
+import { refreshWaitingLoads } from "@/lib/records/waiting-loads";
 
 import { harvestCostKeys } from "./harvests";
 
@@ -80,6 +81,7 @@ export function useMovement(id: string) {
 }
 
 function refreshAfterRegister(queryClient: QueryClient) {
+  refreshWaitingLoads(queryClient);
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: movementKeys.lists() }),
     queryClient.invalidateQueries({ queryKey: stockBalanceKeys.all }),
@@ -105,13 +107,15 @@ export function useReverseManualMovement(id: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: ManualReverseInput) => reverseManualMovement(id, input),
-    onSuccess: () =>
-      Promise.all([
+    onSuccess: () => {
+      refreshWaitingLoads(queryClient);
+      return Promise.all([
         queryClient.invalidateQueries({ queryKey: movementKeys.all }),
         queryClient.invalidateQueries({ queryKey: stockBalanceKeys.all }),
         queryClient.invalidateQueries({ queryKey: harvestCostKeys.all }),
         queryClient.invalidateQueries({ queryKey: plantingCostKeys.all }),
         queryClient.invalidateQueries({ queryKey: harvestClosingKeys.all }),
-      ]),
+      ]);
+    },
   });
 }

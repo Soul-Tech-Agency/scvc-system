@@ -221,6 +221,7 @@ mod tests {
             std::sync::Arc::new(
                 crate::application::ports::fakes::employee_directory::FakeEmployeeDirectory(true),
             ),
+            crate::application::usecases::fixtures::no_files(),
         );
         let subscriber = subscribers
             .iter()
@@ -397,6 +398,7 @@ mod tests {
                         true,
                     ),
                 ),
+                crate::application::usecases::fixtures::no_files(),
             )
             .into_iter()
             .find(|subscriber| subscriber.name() == name)

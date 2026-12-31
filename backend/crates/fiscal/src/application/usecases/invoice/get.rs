@@ -309,9 +309,11 @@ mod tests {
         NoteTicket, ReceivedDetails,
     };
     use crate::application::usecases::fixtures::{
-        FARMER_CPF, date, document, owner, received_data,
+        FARMER_CPF, date, document, owner, purchase, received_data,
     };
-    use crate::application::usecases::invoice::detail::{Duplicatas, Protocol, TitleView};
+    use crate::application::usecases::invoice::detail::{
+        Duplicatas, Protocol, PurchaseView, TitleView,
+    };
     use crate::application::usecases::invoice::ticket::TicketView;
     use crate::enterprise::value_objects::invoice::{InvoiceOperation, OperationKind};
 
@@ -556,6 +558,48 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_purchase_shows_to_who_reads_it_and_the_others_only_know_it_holds_the_note() {
+        let company_id = Uuid::now_v7();
+        let id = Uuid::now_v7();
+        let linked = Some(InvoiceOperation::Purchase(id));
+        for (operation, opened_from_note, status, holds) in [
+            (None, true, "pending", true),
+            (linked, true, "reverted", true),
+            (linked, false, "pending", true),
+            (linked, true, "canceled", false),
+        ] {
+            let note = received(company_id, operation);
+            let found = purchase(id, status, opened_from_note);
+            for (granted, expected) in [
+                (
+                    vec!["invoice:read", "purchase:read"],
+                    Some(PurchaseView::Visible(found.clone())),
+                ),
+                (vec!["invoice:read"], holds.then_some(PurchaseView::Hidden)),
+            ] {
+                let mut setup = Setup::new(FakeInvoiceRepository::with(vec![note.clone()]));
+                setup.finance = FakeFinanceDirectory::default().with_purchase(
+                    company_id,
+                    opened_from_note.then_some(note.id()),
+                    found.clone(),
+                );
+
+                let detail = setup
+                    .usecase()
+                    .handle(
+                        &member(company_id, &granted),
+                        GetInvoiceRequest { id: note.id() },
+                    )
+                    .await
+                    .unwrap()
+                    .detail;
+
+                assert_eq!(detail.purchase, expected, "{status} {granted:?}");
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn a_note_from_before_the_import_is_not_checked_and_an_unknown_keeper_has_no_name() {
         let company_id = Uuid::now_v7();
         let old = received(company_id, None);
@@ -662,47 +706,71 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_note_that_made_a_bill_suggests_nothing() {
+    async fn a_note_that_made_a_bill_or_is_held_by_its_purchase_suggests_nothing() {
         let company_id = Uuid::now_v7();
         let partner_id = Uuid::now_v7();
         let note = received(company_id, None);
-        let suggested = async |bill: Option<TitleRef>| {
-            let mut setup = Setup::new(
-                FakeInvoiceRepository::with(vec![note.clone()])
-                    .with_details(note.id(), details(None)),
-            );
-            setup.finance = FakeFinanceDirectory::default().with_candidate(
-                company_id,
-                partner_id,
-                2_196_000,
-                operation(OperationKind::Purchase),
-                false,
-            );
-            if let Some(bill) = bill {
-                setup.finance = setup
-                    .finance
-                    .with_title_from_note(company_id, note.id(), bill);
-            }
-            setup.partners = Partners::default().with_ref(
-                company_id,
-                PartnerRef {
-                    id: partner_id,
-                    name: "João da Silva".to_string(),
-                    document: document(FARMER_CPF),
-                    removed: false,
-                },
-            );
-            setup
-                .usecase()
-                .handle(&owner(company_id), GetInvoiceRequest { id: note.id() })
-                .await
-                .unwrap()
-                .detail
-                .link_suggestion
-        };
+        for (made_a_bill, opened, suggests) in [
+            (false, None, true),
+            (true, None, false),
+            (false, Some("pending"), false),
+            (false, Some("reverted"), false),
+            (false, Some("canceled"), true),
+        ] {
+            for actor in [
+                owner(company_id),
+                member(
+                    company_id,
+                    &["invoice:read", "invoice:update", "freight:read"],
+                ),
+            ] {
+                let mut finance = FakeFinanceDirectory::default().with_candidate(
+                    company_id,
+                    partner_id,
+                    2_196_000,
+                    operation(OperationKind::Freight),
+                    false,
+                );
+                if made_a_bill {
+                    finance = finance.with_title_from_note(company_id, note.id(), title(false));
+                }
+                if let Some(status) = opened {
+                    finance = finance.with_purchase(
+                        company_id,
+                        Some(note.id()),
+                        purchase(Uuid::now_v7(), status, true),
+                    );
+                }
+                let mut setup = Setup::new(
+                    FakeInvoiceRepository::with(vec![note.clone()])
+                        .with_details(note.id(), details(None)),
+                );
+                setup.finance = finance;
+                setup.partners = Partners::default().with_ref(
+                    company_id,
+                    PartnerRef {
+                        id: partner_id,
+                        name: "João da Silva".to_string(),
+                        document: document(FARMER_CPF),
+                        removed: false,
+                    },
+                );
 
-        assert!(suggested(None).await.is_some());
-        assert_eq!(suggested(Some(title(false))).await, None);
+                let suggestion = setup
+                    .usecase()
+                    .handle(&actor, GetInvoiceRequest { id: note.id() })
+                    .await
+                    .unwrap()
+                    .detail
+                    .link_suggestion;
+
+                assert_eq!(
+                    suggestion.is_some(),
+                    suggests,
+                    "bill {made_a_bill}, purchase {opened:?}"
+                );
+            }
+        }
     }
 
     #[tokio::test]

@@ -16,13 +16,15 @@ import {
   SPLIT_CONTRACT_A,
   SPLIT_CONTRACT_B,
   TITLE_ID,
+  aContractByValue,
   aSale,
   aSaleAllocation,
+  aSaleContract,
   aSplitCandidate,
   aTicketToSplit,
   sacks,
 } from "../test/factories";
-import { lastQuery, renderPage, serveDefaultDue, serveNoInvoices, serveSale } from "../test/helpers";
+import { lastQuery, renderPage, serveContracts, serveDefaultDue, serveNoInvoices, serveSale } from "../test/helpers";
 import { SaleSplitPage } from "./sale-split-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -69,6 +71,8 @@ function refusal(code: string, message: string, extra: Record<string, unknown> =
 }
 
 const plainBody = { version: 3, allocations: bothLines };
+const BY_HAND = "A divisão entre contratos é feita por você. Confira as quantidades.";
+const BY_VALUE = /^O comprador tem contrato por valor aberto\. Ele só recebe a carga inteira/;
 
 function overB(others: { contract_id: string; number: string; excess: number }[] = []): Answer {
   return refusal("allocation_over_contract", "Confirme para lançar assim.", {
@@ -94,6 +98,7 @@ describe("SaleSplitPage", () => {
     expect(await quantity(1)).toHaveValue("19219,8");
     expect(await quantity(2)).toHaveValue("57280,2");
     expect(screen.getByText(/^Peso do ticket 76\.500,0\skg \(1\.275,00\ssc\)$/)).toBeInTheDocument();
+    expect(screen.getByText(BY_HAND)).toBeInTheDocument();
     expect(screen.getByText(/^Esta divisão é uma sugestão/)).toBeInTheDocument();
     expect(screen.getByText(/^R\$\s116\.469,74$/)).toBeInTheDocument();
     expect(screen.getByText("vence 04/04/2026")).toBeInTheDocument();
@@ -103,6 +108,45 @@ describe("SaleSplitPage", () => {
     await waitFor(() => expect(success).toHaveBeenCalledWith("Venda precificada."));
     expect(bodies).toEqual([{ version: 3, allocations: bothLines }]);
     expect(router.push).toHaveBeenCalledWith(`/comercial/vendas/${SALE_ID}`);
+  });
+
+  it("says where a contract by value is chosen, because the picker leaves it out", async () => {
+    const contracts = serveContracts(() => [aContractByValue({ kind: "sale" })]);
+    serveSplit(() => aTicketToSplit(), [], { candidates: [], lines: [] });
+    renderPage(<SaleSplitPage id={SALE_ID} />);
+
+    expect(await screen.findByText(BY_VALUE)).toHaveTextContent(
+      'para usar, abra a venda e clique em "Definir comprador e preço".',
+    );
+    expect(Object.fromEntries(lastQuery(contracts))).toMatchObject({
+      kind: "sale",
+      status: "open",
+      partner_id: aSale().buyer_id,
+      product_id: aSale().product_id,
+      harvest_id: aSale().harvest_id,
+    });
+    await userEvent.click(screen.getByRole("combobox", { name: /^Contrato da linha 1/ }));
+    expect(
+      await screen.findByText("Nenhum contrato de venda por quantidade aberto de Empresa B para a safra Soja 2025/26."),
+    ).toBeInTheDocument();
+  });
+
+  it("says nothing of contracts by value to a buyer without one, nor on a sale with a price", async () => {
+    const contracts = serveContracts(() => [aSaleContract()]);
+    serveSplit(() => aTicketToSplit(), [], { candidates: [], lines: [] });
+    const first = renderPage(<SaleSplitPage id={SALE_ID} />);
+    await userEvent.click(await screen.findByRole("combobox", { name: /^Contrato da linha 1/ }));
+    expect(
+      await screen.findByText("Nenhum contrato de venda aberto de Empresa B para a safra Soja 2025/26."),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(contracts.queries).toHaveLength(1));
+    expect(screen.queryByText(BY_VALUE)).not.toBeInTheDocument();
+    first.unmount();
+
+    serveSplit(() => aTicketToSplit({ status: "priced", price_per_sack: 12_000, value: 15_300_000, unpriced_quantity: 0 }));
+    renderPage(<SaleSplitPage id={SALE_ID} />);
+    expect(await screen.findByText(BY_HAND)).toBeInTheDocument();
+    expect(contracts.queries).toHaveLength(1);
   });
 
   it("opens a priced sale without contract with no line, so that only its price changes", async () => {
@@ -122,7 +166,10 @@ describe("SaleSplitPage", () => {
     const price = await screen.findByRole("textbox", { name: /^Preço por saca da parte sem contrato/ });
     expect(screen.getByRole("button", { name: "Adicionar contrato" })).toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: /^Contrato da linha/ })).not.toBeInTheDocument();
+    expect(screen.getByText(BY_HAND)).toBeInTheDocument();
     expect(screen.queryByText(/^Esta divisão é uma sugestão/)).not.toBeInTheDocument();
+    expect(screen.getByText(/^Alocado 0,0\skg \(0,00\ssc\) de 76\.500,0\skg$/)).toBeInTheDocument();
+    expect(screen.getByText(/^Não alocado 76\.500,0\skg \(1\.275,00\ssc\)$/)).toBeInTheDocument();
     await userEvent.click(await save());
     await waitFor(() => expect(success).toHaveBeenCalledWith("Alterações salvas."));
     expect(bodies).toEqual([]);

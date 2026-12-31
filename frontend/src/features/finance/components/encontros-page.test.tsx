@@ -68,6 +68,17 @@ describe("EncontrosPage", () => {
     expect(screen.getByText(/10\.000 primeiras linhas/)).toBeInTheDocument();
   });
 
+  it("tells its two filters about the conta a pagar apart, with names that leave room for the choice", async () => {
+    servePartners([]);
+    serveEncontros(() => [reversed]);
+    renderPage(<EncontrosPage />);
+    await screen.findByRole("table");
+
+    const names = screen.getAllByRole("combobox").map((box) => box.getAttribute("aria-label") ?? "");
+    expect(names).toEqual(expect.arrayContaining(["Quem lançou a conta: Todos", "A conta a pagar veio de: Todos"]));
+    expect(names.filter((name) => name.length > 30)).toEqual([]);
+  });
+
   it("says there is no encontro yet", async () => {
     servePartners([]);
     serveEncontros(() => []);

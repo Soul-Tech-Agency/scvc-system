@@ -31,7 +31,7 @@ It is **not** the grain merchant's position: no purchases, average prices, margi
 | |                      | | contratos            | |                        | |
 | +----------------------+ +----------------------+ +------------------------+ |
 | Encerrado sem entregar: 500,00 sacas                                         |
-| Cargas que saíram direto da cerealista só entram em «Entregue» quando a      |
+| Cargas que saíram direto da cerealista só entram em “Entregue” quando a      |
 | venda é lançada nesta fazenda.                                               |
 |                                                                              |
 | Saldo na cerealista                                                          |
@@ -77,7 +77,7 @@ The order is the reading order: the harvest first (Produzido, Vendido em contrat
 
 - **Excess.** When Vendido em contrato is above Produzido, "A vender" shows "0 sc" and an `Alert` (`warning`, `role="status"`, icon `TriangleAlert`) sits right above the table: "Vendido acima do produzido: {n} sacas" (n = the difference, formatted `1.234,56`). Color is never the only signal: the icon and the words carry it.
 - **Closed rest.** When a closed contract has less delivered than its quantity, a plain line sits right below the cards: "Encerrado sem entregar: {n} sacas" (n = the sum of `quantity` − `delivered`, when positive, of the closed contracts, formatted `1.234,56`). It stays inside Vendido em contrato and never returns to A vender. Without one, or when the sum would read 0,00 (less than 300 g), the line isn't drawn.
-- **What "Entregue" counts.** With the contracts loaded, below the cards (and the closed rest), in `text-muted-foreground`: "Cargas que saíram direto da cerealista só entram em «Entregue» quando a venda é lançada nesta fazenda."
+- **What "Entregue" counts.** With the contracts loaded, below the cards (and the closed rest), in `text-muted-foreground`: "Cargas que saíram direto da cerealista só entram em “Entregue” quando a venda é lançada nesta fazenda."
 - **No contract yet:** Vendido em contrato, Fixado, Entregue, and A entregar show "0 sc"; A vender equals Produzido.
 - **No colheita yet:** Produzido shows "0 sc". The page still shows the contracts, and the excess alert follows the rule above.
 

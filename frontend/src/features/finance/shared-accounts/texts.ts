@@ -101,7 +101,7 @@ export function intercompanyCardNotice(card: string, company: string, net: strin
 }
 
 export function intercompanyDescriptionLine(company: string, description: string): string {
-  return `A ${company} vê a descrição desta conta: «${description}».`;
+  return `A ${company} vê a descrição desta conta: “${description}”.`;
 }
 
 export function intercompanyNet(account: string, company: string): string {
@@ -189,7 +189,7 @@ export const REFUND_TEXTS = {
 } as const;
 
 export function refundOfPaymentText(expense: boolean, description: string, account: string, company: string): string {
-  return expense ? `Compra «${description}», paga com ${account}` : `Compra «${description}», para a ${company}`;
+  return expense ? `Compra “${description}”, paga com ${account}` : `Compra “${description}”, para a ${company}`;
 }
 
 export function refundLimitText(left: number): string {
@@ -255,11 +255,11 @@ export const TITLE_TEXTS = {
 } as const;
 
 export function expensePaymentLine(description: string, account: string, company: string, date: string): string {
-  return `Pagamento de «${description}» com a conta ${account} da ${company} em ${date}`;
+  return `Pagamento de “${description}” com a conta ${account} da ${company} em ${date}`;
 }
 
 export function accountPaymentLine(description: string, company: string, account: string, date: string): string {
-  return `Pagamento de «${description}» da ${company} com a conta ${account} em ${date}`;
+  return `Pagamento de “${description}” da ${company} com a conta ${account} em ${date}`;
 }
 
 export const BOTH_SIDES_TEXTS = {

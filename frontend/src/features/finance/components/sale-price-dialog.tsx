@@ -28,6 +28,7 @@ import { ApiError, isApiError } from "@/lib/api/api-error";
 import { formatCalendarDate, formatDate, formatMoney } from "@/lib/formatters";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
+import { harvestText } from "@/lib/records/harvests";
 import { partnerKeys } from "@/lib/records/partners";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
@@ -109,7 +110,7 @@ export function boardPriceText(board: Pick<BoardPrice, "price_per_sack" | "effec
 }
 
 export function noContractText(buyer: string | null, harvest: string | null): string {
-  return `Nenhum contrato aberto de ${buyer ?? REMOVED_PARTNER_LABEL} para a safra ${harvest ?? "Safra removida"}.`;
+  return `Nenhum contrato aberto de ${buyer ?? REMOVED_PARTNER_LABEL} para a ${harvestText(harvest ?? "Safra removida")}.`;
 }
 
 export function pricedForText(buyer: string | null): string {
@@ -492,8 +493,8 @@ function SalePriceForm({
       />
       {split || splitHref ? (
         <p className="text-sm text-muted-foreground">
-          {split ? SALE_PRICE_TEXTS.split : SALE_PRICE_TEXTS.whole} «
-          {splitHref ? <TextLink href={splitHref}>{SALE_PRICE_TEXTS.divide}</TextLink> : SALE_PRICE_TEXTS.divide}».
+          {split ? SALE_PRICE_TEXTS.split : SALE_PRICE_TEXTS.whole} “
+          {splitHref ? <TextLink href={splitHref}>{SALE_PRICE_TEXTS.divide}</TextLink> : SALE_PRICE_TEXTS.divide}”.
         </p>
       ) : null}
       {mode === "typed" ? (

@@ -13,6 +13,13 @@ pub enum AttachmentAdded {
     ContractGone,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AttachmentRemoved {
+    Removed,
+    Gone,
+    ContractClosed,
+}
+
 #[async_trait]
 pub trait ContractAttachmentRepository: Send + Sync {
     async fn of_contracts(
@@ -34,9 +41,11 @@ pub trait ContractAttachmentRepository: Send + Sync {
         action: ActionPerformed,
     ) -> Result<AttachmentAdded, RepositoryError>;
 
+    /// Nothing leaves a closed contract, removed since or not, unless `even_closed`.
     async fn mark_removed(
         &self,
         attachment: &ContractAttachment,
         action: ActionPerformed,
-    ) -> Result<bool, RepositoryError>;
+        even_closed: bool,
+    ) -> Result<AttachmentRemoved, RepositoryError>;
 }

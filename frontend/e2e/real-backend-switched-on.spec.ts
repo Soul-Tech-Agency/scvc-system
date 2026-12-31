@@ -440,7 +440,7 @@ test("asks the reason to reverse a statement entry, on the screen and in the API
   await open(page, `/financeiro/lancamentos?conta=${account.id}`);
   await page.getByRole("button", { name: "Ações do lançamento Conta de luz" }).click();
   await page.getByRole("menuitem", { name: "Estornar", exact: true }).click();
-  const dialog = page.getByRole("alertdialog", { name: "Estornar o lançamento «Conta de luz»?" });
+  const dialog = page.getByRole("alertdialog", { name: "Estornar o lançamento “Conta de luz”?" });
   const confirm = dialog.getByRole("button", { name: "Estornar", exact: true });
   await confirm.click();
   await expect(dialog.getByText("Escreva o motivo do estorno (pelo menos 10 caracteres).")).toBeVisible();

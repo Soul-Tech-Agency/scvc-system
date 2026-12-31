@@ -604,6 +604,7 @@ struct TitleRow {
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
     other_company: Option<String>,
+    machine_id: Option<Uuid>,
 }
 
 async fn titles(conn: &mut PgConnection, company_id: Uuid) -> Result<ExportEntry, RepositoryError> {
@@ -620,6 +621,7 @@ async fn titles(conn: &mut PgConnection, company_id: Uuid) -> Result<ExportEntry
         "Criado em",
         "Removido em",
         "Companhia",
+        "Id da máquina",
     ]);
     each_row(
         conn,
@@ -627,7 +629,7 @@ async fn titles(conn: &mut PgConnection, company_id: Uuid) -> Result<ExportEntry
                 t.planting_id, t.purchase_request_id, t.created_at, t.deleted_at,
                 CASE WHEN p.expense_company_id = t.company_id THEN p.account_company_name
                      WHEN p.account_company_id = t.company_id THEN p.expense_company_name
-                END AS other_company
+                END AS other_company, t.machine_id
          FROM finance.titles t
          LEFT JOIN finance.intercompany_refunds r
            ON t.origin IN ('intercompany_refund_receivable', 'intercompany_refund_payable')
@@ -659,6 +661,7 @@ async fn titles(conn: &mut PgConnection, company_id: Uuid) -> Result<ExportEntry
                 CsvField::date_time(row.created_at),
                 removal(row.deleted_at),
                 row.other_company.map(CsvField::text).unwrap_or_default(),
+                row.machine_id.map(CsvField::uuid).unwrap_or_default(),
             ]);
             Ok(())
         },
@@ -1184,6 +1187,7 @@ struct PurchaseRow {
     competence_pending: Option<NaiveDate>,
     producer_note: Option<String>,
     withholding_reason: Option<String>,
+    note_number: Option<String>,
 }
 
 async fn purchases(
@@ -1211,6 +1215,7 @@ async fn purchases(
         "Hora da compra",
         "Nota do produtor",
         "Motivo do imposto tirado",
+        "Número da nota de origem",
     ]);
     each_row(
         conn,
@@ -1225,10 +1230,12 @@ async fn purchases(
                 COALESCE(p.competence, date_trunc('month', p.purchased_on::timestamp)::date)
                   AS competence,
                 COALESCE(p.competence_source, 'purchased_on') AS competence_source,
-                p.competence_pending, p.producer_note, p.withholding_reason
+                p.competence_pending, p.producer_note, p.withholding_reason,
+                n.number AS note_number
          FROM finance.purchases p
          LEFT JOIN finance.purchase_spot_prices s ON s.purchase_id = p.id
          LEFT JOIN finance.purchase_lousa_references r ON r.purchase_id = p.id
+         LEFT JOIN finance.purchase_fiscal_notes n ON n.purchase_id = p.id
          WHERE p.company_id = $1 AND p.id > $2
          ORDER BY p.id
          LIMIT $3",
@@ -1274,6 +1281,10 @@ async fn purchases(
                 note.map(|note| CsvField::text(labels::producer_note(note)))
                     .unwrap_or_default(),
                 row.withholding_reason
+                    .as_deref()
+                    .map(CsvField::text)
+                    .unwrap_or_default(),
+                row.note_number
                     .as_deref()
                     .map(CsvField::text)
                     .unwrap_or_default(),
@@ -1766,6 +1777,7 @@ struct InputPurchaseItemRow {
     product_id: Uuid,
     quantity: i64,
     cost: i64,
+    package_grams: Option<i64>,
 }
 
 async fn input_purchase_items(
@@ -1778,10 +1790,11 @@ async fn input_purchase_items(
         "Id do produto",
         "Quantidade (g, mL ou un)",
         "Custo",
+        "Quilos por embalagem",
     ]);
     each_row(
         conn,
-        "SELECT i.input_purchase_id, i.line, i.product_id, i.quantity, i.cost
+        "SELECT i.input_purchase_id, i.line, i.product_id, i.quantity, i.cost, i.package_grams
          FROM finance.input_purchase_items i
          JOIN finance.input_purchases p ON p.id = i.input_purchase_id
          WHERE p.company_id = $1 AND (i.input_purchase_id, i.line) > ($2, $3)
@@ -1797,6 +1810,9 @@ async fn input_purchase_items(
                 CsvField::uuid(row.product_id),
                 CsvField::integer(row.quantity),
                 CsvField::money(row.cost),
+                row.package_grams
+                    .map(|grams| CsvField::quantity(grams, 3))
+                    .unwrap_or_default(),
             ]);
             Ok(())
         },

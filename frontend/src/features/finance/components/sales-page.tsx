@@ -1,13 +1,14 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { BadgeDollarSign } from "lucide-react";
+import { BadgeDollarSign, CircleCheck } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
 import { AttentionButton, AttentionStrip } from "@/components/shared/attention-strip";
 import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
 import { EmptyState } from "@/components/shared/empty-state";
+import { CLEAR_FILTERS_LABEL } from "@/components/shared/filter-bar";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { DateTime, EmptyValue, Money, Quantity } from "@/components/shared/formatted-values";
 import { PageHeader } from "@/components/shared/page-header";
@@ -70,6 +71,9 @@ export const SALES_TEXTS = {
   filteredText:
     "Nenhuma venda corresponde ao período e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.",
   noPending: "Nenhuma venda está pendente no período e nos filtros escolhidos.",
+  chooseContract: "Escolher o contrato",
+  noneWaitingTitle: "Nenhuma carga esperando",
+  noneWaitingText: "Todas as cargas de clientes com contrato já têm contrato ou preço.",
   various: "Vários preços",
   byFixation: "Por fixação",
   transfer: "Transferência",
@@ -188,6 +192,28 @@ function OriginCell({ sale }: { sale: Sale }) {
   return <span>{origin === "transfer" ? SALES_TEXTS.transfer : SALES_TEXTS.manual}</span>;
 }
 
+function saleNamed(sale: Sale): string {
+  return `da venda de ${formatCalendarDate(sale.sold_on)} para ${buyerName(sale)}`;
+}
+
+function ContractCell({ sale, choosing }: { sale: Sale; choosing: boolean }) {
+  const canSplit = useCanSplit();
+  return (
+    <span className="flex flex-col items-start gap-1">
+      <SaleContractsCell sale={sale} />
+      {choosing && canSplit(sale) ? (
+        <TextLink
+          href={saleSplitPath(sale.id)}
+          aria-label={`${SALES_TEXTS.chooseContract} ${saleNamed(sale)}`}
+          className="text-sm max-md:inline-flex max-md:min-h-11 max-md:items-center"
+        >
+          {SALES_TEXTS.chooseContract}
+        </TextLink>
+      ) : null}
+    </span>
+  );
+}
+
 type SaleDialog = { kind: "define" | "cancel"; sale: Sale };
 
 function SalesList() {
@@ -231,7 +257,7 @@ function SalesList() {
     setDialog(next);
     setOpen(true);
   };
-  const menuLabel = (sale: Sale) => `Ações da venda de ${formatCalendarDate(sale.sold_on)} para ${buyerName(sale)}`;
+  const menuLabel = (sale: Sale) => `Ações ${saleNamed(sale)}`;
   const actions = (sale: Sale) =>
     actionsFor(sale, {
       define: () => openDialog({ kind: "define", sale }),
@@ -256,7 +282,7 @@ function SalesList() {
             <OriginCell sale={info.row.original} />
           </span>
           <span className="pt-1 xl:hidden">
-            <SaleContractsCell sale={info.row.original} />
+            <ContractCell sale={info.row.original} choosing={list.awaitsContract} />
           </span>
         </span>
       ),
@@ -296,7 +322,7 @@ function SalesList() {
       id: "contract",
       header: "Contrato",
       meta: { className: "whitespace-normal max-xl:hidden" },
-      cell: (info) => <SaleContractsCell sale={info.row.original} />,
+      cell: (info) => <ContractCell sale={info.row.original} choosing={list.awaitsContract} />,
     }),
     helper.display({
       id: "origin",
@@ -318,7 +344,18 @@ function SalesList() {
   ]);
 
   const total = sales.data?.meta.total;
-  const empty = list.isFiltered ? (
+  const empty = list.onlyAwaitsContract ? (
+    <EmptyState
+      icon={CircleCheck}
+      title={SALES_TEXTS.noneWaitingTitle}
+      description={SALES_TEXTS.noneWaitingText}
+      action={
+        <Button type="button" variant="outline" onClick={list.clearAll}>
+          {CLEAR_FILTERS_LABEL}
+        </Button>
+      }
+    />
+  ) : list.isFiltered ? (
     <FilteredEmpty
       description={list.status === "pending" ? SALES_TEXTS.noPending : SALES_TEXTS.filteredText}
       onClear={list.clearAll}
@@ -401,7 +438,7 @@ function SalesList() {
             <span className="text-sm">
               <OriginCell sale={sale} />
             </span>
-            <SaleContractsCell sale={sale} />
+            <ContractCell sale={sale} choosing={list.awaitsContract} />
           </div>
         )}
       />

@@ -9,7 +9,7 @@ use super::issuing::{
     Fingerprinted, IssuingDeps, PrepareInput, PrepareMode, PreviewOperation, ReadSale,
     VehicleSource, already_invoiced, changed_action, check_plates, note_vehicles, prepare,
     preview_document, priced_sale, read_fingerprint, ready_profile, sale_conflict, sale_unchanged,
-    same_as_preview, sign_and_send_detached, today,
+    same_as_preview, second_note_confirmed, sign_and_send_detached, today,
 };
 use crate::application::usecases::number_voiding::already_voided;
 use crate::application::usecases::rule;
@@ -23,6 +23,8 @@ pub struct RetryInvoiceRequest {
     pub id: Uuid,
     pub additional_info: Option<String>,
     pub document_sha256: Option<String>,
+    /// The sale already has a note issued outside the system, and another is wanted.
+    pub confirm_second_note: bool,
 }
 
 pub struct RetryInvoiceResponse {
@@ -130,6 +132,7 @@ impl RetryInvoiceUseCase {
         let sale = priced_sale(deps, company_id, sale_id).await?;
         let sale_read = sale.clone();
         already_invoiced(deps, company_id, sale_id, Some(invoice.id())).await?;
+        second_note_confirmed(deps, company_id, sale_id, request.confirm_second_note).await?;
         let prepared = prepare(
             deps,
             actor,
@@ -274,6 +277,14 @@ mod tests {
     }
 
     async fn retry(world: &World, id: Uuid) -> Result<Invoice, UseCaseError> {
+        retry_confirming(world, id, false).await
+    }
+
+    async fn retry_confirming(
+        world: &World,
+        id: Uuid,
+        confirm_second_note: bool,
+    ) -> Result<Invoice, UseCaseError> {
         RetryInvoiceUseCase::new(world.deps.clone())
             .handle(
                 &member(world.company_id, &["invoice:create"]),
@@ -281,6 +292,7 @@ mod tests {
                     id,
                     additional_info: None,
                     document_sha256: None,
+                    confirm_second_note,
                 },
             )
             .await
@@ -682,6 +694,7 @@ mod tests {
                     id: rejected.id(),
                     additional_info: Some("Pedido 456".to_string()),
                     document_sha256: None,
+                    confirm_second_note: false,
                 },
             )
             .await
@@ -722,6 +735,37 @@ mod tests {
             world.invoices.stored(rejected.id()).unwrap().status(),
             Some(IssueStatus::Rejected)
         );
+    }
+
+    #[tokio::test]
+    async fn a_rejected_note_goes_again_beside_an_outside_one_only_when_confirmed() {
+        let world = world(ids(), |_| Options {
+            gateway: FakeNfeGateway::default()
+                .transmitting(reply(IssueStatus::Rejected, "539", None))
+                .transmitting(authorized()),
+            ..Options::default()
+        });
+        let rejected = issue(&world).await;
+        world.link_outside_note("1203").await;
+        let calls = world.gateway.calls().len();
+
+        assert_eq!(
+            refusal(retry(&world, rejected.id()).await),
+            (
+                "sale_has_outside_note",
+                "Esta venda já tem a nota 1203, emitida fora do sistema. Confirme para emitir outra."
+                    .to_string()
+            )
+        );
+        assert_eq!(world.gateway.calls().len(), calls);
+        assert_eq!(
+            world.invoices.stored(rejected.id()).unwrap().status(),
+            Some(IssueStatus::Rejected)
+        );
+
+        let sent = retry_confirming(&world, rejected.id(), true).await.unwrap();
+        assert_eq!(sent.status(), Some(IssueStatus::Authorized));
+        assert_eq!(sent.number(), rejected.number());
     }
 
     #[tokio::test]
@@ -778,6 +822,7 @@ mod tests {
                         id: note.id(),
                         additional_info: None,
                         document_sha256: None,
+                        confirm_second_note: false,
                     }
                 )
                 .await,
@@ -791,6 +836,7 @@ mod tests {
                         id: note.id(),
                         additional_info: None,
                         document_sha256: None,
+                        confirm_second_note: false,
                     }
                 )
                 .await,
@@ -804,6 +850,7 @@ mod tests {
                         id: note.id(),
                         additional_info: None,
                         document_sha256: None,
+                        confirm_second_note: false,
                     }
                 )
                 .await,

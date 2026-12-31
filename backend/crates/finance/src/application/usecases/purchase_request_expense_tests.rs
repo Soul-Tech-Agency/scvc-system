@@ -42,6 +42,7 @@ fn payable(kit: &Kit, request: Uuid) -> RegisterTitleRequest {
         category_id: kit.expense().id(),
         installments: installments(TOTAL),
         planting_id: None,
+        machine_id: None,
         purchase_request_id: Some(request),
         purchase_request_version: None,
         retry: None,
@@ -170,6 +171,7 @@ async fn update(kit: &Kit, title: Uuid, amount: Option<i64>, description: Option
                 category_id: None,
                 installments: amount.map(installments),
                 planting_id: None,
+                machine_id: None,
                 partner_id: None,
             },
         )
@@ -363,6 +365,7 @@ async fn categorize(kit: &Kit, title: Uuid, category_id: Uuid) -> Result<(), Use
                 category_id: Some(category_id),
                 installments: None,
                 planting_id: None,
+                machine_id: None,
                 partner_id: None,
             },
         )

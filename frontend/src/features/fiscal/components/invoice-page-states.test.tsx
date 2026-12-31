@@ -559,6 +559,30 @@ describe("InvoicePage retry refusals", () => {
     expect(within(alert).queryByRole("link")).toBeNull();
   });
 
+  it("asks before another note beside one issued outside, and only then sends the yes", async () => {
+    const message = "Esta venda já tem a nota 1203, emitida fora do sistema. Confirme para emitir outra.";
+    const bodies: string[] = [];
+    serveInvoice(rejected);
+    server.use(
+      http.post("/invoices/{id}/retry", async ({ request, response }) => {
+        bodies.push(await request.text());
+        return bodies.length === 1
+          ? response(422).json(errorBody("sale_has_outside_note", message))
+          : response(200).json({ data: processing });
+      }),
+    );
+    renderPage(<InvoicePage id={ID} />);
+
+    await clickRetry();
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(message);
+    await userEvent.click(within(alert).getByRole("button", { name: "Emitir outra nota" }));
+
+    expect(await screen.findByRole("heading", { name: "Situação: Processando" })).toHaveFocus();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(bodies).toEqual(["", JSON.stringify({ confirm_second_note: true })]);
+  });
+
   it("shows a 404 of the retry as the same alert with the API's message", async () => {
     serveInvoice(rejected);
     retryRefusal("not_found", "A venda não foi encontrada.", 404);

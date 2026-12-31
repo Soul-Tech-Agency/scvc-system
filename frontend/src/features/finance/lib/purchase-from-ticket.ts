@@ -17,8 +17,11 @@ export type PurchaseTicket = {
   productName: string;
   harvest: string | null;
   quantity: number | null;
-  unit: "sc" | "kg";
 };
+
+export function purchaseUnitOf(quantity: number | null): "sc" | "kg" {
+  return quantity !== null && quantity % SMALLEST_SACA_STEP !== 0 ? "kg" : "sc";
+}
 
 function harvestOf(ticket: Ticket): string | null {
   if (ticket.posted_harvest_id) return ticket.posted_harvest_id;
@@ -31,7 +34,6 @@ export function purchaseTicketOf(ticket: Ticket): PurchaseTicket | null {
   const producer = ticket.participants.find((participant) => participant.partner_type === "producer");
   const product = ticket.product;
   if (!producer?.partner_id || !product?.product_id || product.product_category !== GRAIN_CATEGORY) return null;
-  const quantity = kgDecimalToGrams(ticket.stock_weight_kg ?? ticket.net_weight_kg);
   return {
     code: ticket.scale_code,
     weighedOn: brasiliaParts(ticket.second_weighing_at).date,
@@ -40,8 +42,7 @@ export function purchaseTicketOf(ticket: Ticket): PurchaseTicket | null {
     product: product.product_id,
     productName: product.product_name ?? "este grão",
     harvest: harvestOf(ticket),
-    quantity,
-    unit: quantity !== null && quantity % SMALLEST_SACA_STEP !== 0 ? "kg" : "sc",
+    quantity: kgDecimalToGrams(ticket.stock_weight_kg ?? ticket.net_weight_kg),
   };
 }
 

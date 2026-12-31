@@ -108,7 +108,7 @@ export const ATTACH_DIALOG_TEXTS = {
   unverifiedConfirm: "Anexar mesmo assim, com a assinatura não verificada",
   unverifiedNeeded: "Confirme para anexar o XML sem a assinatura verificada.",
   unverified: "Assinatura não verificada",
-  unverifiedHelp: "A nota ficará marcada como «Assinatura não verificada».",
+  unverifiedHelp: "A nota ficará marcada como “Assinatura não verificada”.",
   signatureValid: "Assinatura digital verificada.",
   existingNote: "Esta nota já foi importada. O documento será ligado a ela.",
   linkedExisting: "Esta nota já estava anexada; vinculamos a mesma nota a esta conta.",

@@ -735,7 +735,7 @@ describe("the time clock invitation on the employee's page", () => {
     await act(() => vi.advanceTimersByTimeAsync(60_000));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(screen.queryByText(/José S\. P\./)).toBeNull();
-    expect(await screen.findByText("O tempo para confirmar acabou. Toque em «Liberar o ponto» de novo.")).toBeInTheDocument();
+    expect(await screen.findByText("O tempo para confirmar acabou. Toque em “Liberar o ponto” de novo.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Liberar o ponto" }));
     expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
     expect(screen.queryByText(/^O tempo para confirmar acabou/)).toBeNull();
@@ -814,7 +814,7 @@ describe("invitationHref", () => {
   it("writes the message of the invitation", () => {
     const href = invitationHref(PHONE, "José da Silva", "Cerealista Boa Safra", "https://app.example/cadastro");
     expect(decodeURIComponent(href)).toBe(
-      "https://wa.me/5514999999999?text=Olá, José! Para bater o ponto da Cerealista Boa Safra no celular, abra https://app.example/cadastro, toque em «Criar conta» e use este número. O código chega por WhatsApp. Não passe o código a ninguém, nem a mim. Quando terminar, me avise.",
+      "https://wa.me/5514999999999?text=Olá, José! Para bater o ponto da Cerealista Boa Safra no celular, abra https://app.example/cadastro, toque em “Criar conta” e use este número. O código chega por WhatsApp. Não passe o código a ninguém, nem a mim. Quando terminar, me avise.",
     );
   });
 });

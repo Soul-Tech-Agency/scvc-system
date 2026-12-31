@@ -68,7 +68,7 @@ function serveContracts() {
   );
 }
 
-const BY_VALUE = "Este contrato é por valor. A quantidade de sacas vai sair como «—».";
+const BY_VALUE = "Este contrato é por valor. A quantidade de sacas vai sair como “—”.";
 
 function serveContract(quantityOf: (id: string) => number | null) {
   const recorded = recorder();

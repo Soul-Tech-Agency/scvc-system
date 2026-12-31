@@ -494,7 +494,6 @@ test("refuses to post again a line whose entry was posted and then separated", a
   await postFee(page, "TARIFA PACOTE");
   await expect(page.getByText(/Lançado e conciliado\. Diferença R\$\s0,00\./).first()).toBeVisible();
   await expect(dialog).toBeHidden();
-  await page.getByRole("button", { name: /^Conciliados/ }).click();
   await page.getByRole("button", { name: "Desfazer conciliação" }).click();
   await expect(page.getByText("Conciliação desfeita.").first()).toBeVisible();
   await postFee(page, "TARIFA PACOTE");

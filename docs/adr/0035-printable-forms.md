@@ -794,7 +794,7 @@ Round 3 (the envelope and the build fixes) is A2.17.
 
 ## Amendment 3 (2026-12-24): designed document templates
 
-**Status:** proposed, round 5: the reviews of round 2 to 4 by the Code Reviewer, the Database Architect and QA [Security] are folded, and the user's four answers of 2026-12-24 too (A3.16). Nothing is built. **Spec:** [designed-document-templates](../product/features/designed-document-templates.md) (AC-78 to AC-101). **Supersedes, for documents:** M-3's closed formatting, D-13's "assistant out" (D12), the header rule of A2.3's slice 2 note (it moves to `format: 2`), D-35 (cap and no deletion), D5's rules that a logo is never deleted, that the cap counts every upload and that a `logos` row leaves only by the purge, the rule that the module publishes no events (`PrintImageDeleted`, A3.5), and, for the company logo and the templates' logos, the file rules of D6, D10 and D14 that keep the user's file without re-encoding it (A3.5 replaces them). Everything else of D1 to D14 and Amendment 2 stays.
+**Status:** proposed, round 5: the reviews of round 2 to 4 by the Code Reviewer, the Database Architect and QA [Security] are folded, and the user's four answers of 2026-12-24 too (A3.16). **R-1 in code** (2026-12-31, A3.10): the migration, the issue reading only the published version, A3.11's command, and D14's empty table with its purge. Nothing changes on the screen, and nothing else of this amendment is in `main`. **Spec:** [designed-document-templates](../product/features/designed-document-templates.md) (AC-78 to AC-101). **Supersedes, for documents:** M-3's closed formatting, D-13's "assistant out" (D12), the header rule of A2.3's slice 2 note (it moves to `format: 2`), D-35 (cap and no deletion), D5's rules that a logo is never deleted, that the cap counts every upload and that a `logos` row leaves only by the purge, the rule that the module publishes no events (`PrintImageDeleted`, A3.5), and, for the company logo and the templates' logos, the file rules of D6, D10 and D14 that keep the user's file without re-encoding it (A3.5 replaces them). Everything else of D1 to D14 and Amendment 2 stays.
 
 Facts below marked *(measured)* come from a throwaway program run on `main` at e8d151a7 against the real `shared_kernel::typeset`, in a debug build. The program is not in the repository.
 
@@ -950,7 +950,7 @@ One migration in `printable_forms`, additive. No table or column is dropped, nar
 
 | Release | Holds | Going back to the one before |
 |---|---|---|
-| R-1 | A3.11's command, the issue reading only the published version and this migration | not possible once it has started; a fix goes forward. Nothing on the screen changes |
+| R-1 | A3.11's command, the issue reading only the published version, this migration, and V-7's (`party.company_logos`, with the purge of D14) | not possible once it has started; a fix goes forward. Nothing on the screen changes |
 | R-2 | revision 2, no screen. **No migration of any module** compared with R-1 | possible; nothing is lost, because no designed template exists: **in R-2 the API refuses to save, publish, preview for issue or issue `format: 2`** (below). Until R-3 revision 2 may still change |
 | R-3 and later | images, editor, assistant. No migration, or, if one is unavoidable, it goes alone in a release before | possible when there is no migration, with the limit below |
 
@@ -1038,7 +1038,7 @@ Each branch is at most one day, one owner per module at a time (A2.13's rules). 
 | V-5a **S** | images, sending | the kernel's function, upload, limits | V-0c; **R-1 in production** (it pins a crate the engine also uses) |
 | V-5b **S** | images, library | list, thumbnail, purge, export; deletion with its subscriber, and the shared lock and the id check on draft save and copy. Integration first: `PrintImageDeleted` in `shared_kernel` and its catalog, not `sensitive`, and the subscriber's registration in `app` | V-5a |
 | V-6 **S** | images in the engine | A3.6 | V-3a, V-5a |
-| V-7 **S** | company logo | D14 in `party`, as A3.7; its migration alone in a release before R-3 | V-5a |
+| V-7 **S** | company logo | D14 in `party`, as A3.7; its migration in R-1, with the purge | V-5a |
 | V-8a | editor, page | page surface, style, header, footer | the designer's specs; V-4 |
 | V-8b | editor, tables | tables, quadro resumo, paste | V-8a |
 | V-8c | editor, images | images and the library's screen; the company logo's choice when V-7 is ready | V-8a, V-5b, V-6 |

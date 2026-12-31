@@ -7,6 +7,7 @@ import { parseAsString, useQueryStates } from "nuqs";
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useId,
   useMemo,
   useRef,
@@ -17,7 +18,7 @@ import {
 } from "react";
 import { useForm, useFormState, useWatch, type UseFormReturn } from "react-hook-form";
 
-import { CLOSED_HARVEST_TEXTS } from "@/components/shared/closed-harvest-hint";
+import { ClosedHarvestHint } from "@/components/shared/closed-harvest-hint";
 import { DateInput } from "@/components/shared/date-input";
 import { EarlierRecordActions } from "@/components/shared/earlier-record-actions";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
@@ -38,7 +39,7 @@ import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { getActiveCompanyId } from "@/lib/active-company";
-import { ApiError, isApiError } from "@/lib/api/api-error";
+import { isApiError } from "@/lib/api/api-error";
 import {
   ALREADY_SAVED_MESSAGE,
   REGISTER_KEY_ERRORS,
@@ -55,6 +56,7 @@ import { todayInBrasilia } from "@/lib/period";
 import { GRAIN_CATEGORY } from "@/lib/product-categories";
 import { harvestClosingKeys } from "@/lib/records/finance-keys";
 import { harvestKeys } from "@/lib/records/harvests";
+import { invoiceKeys } from "@/lib/records/invoices";
 import { partnerKeys } from "@/lib/records/partners";
 import { productKeys, productQueryOptions } from "@/lib/records/products";
 import { stockBalanceKeys, stockBalanceListQueryOptions, type StockBalance } from "@/lib/records/stock-balances";
@@ -66,7 +68,12 @@ import { isCalendarDate } from "@/lib/validators";
 
 import { contractQueryOptions, type Contract } from "../api/contracts";
 import { boardPriceKeys, contractKeys, producerWithholdingKeys } from "../api/keys";
-import { REGISTER_PURCHASE_PATH, useRegisterPurchase } from "../api/purchases";
+import {
+  REGISTER_PURCHASE_PATH,
+  purchaseDraftQueryOptions,
+  useRegisterPurchase,
+  type PurchaseDraft,
+} from "../api/purchases";
 import { useClockOffset } from "../api/server-clock";
 import { ticketQueryOptions } from "../api/stock";
 import {
@@ -74,6 +81,7 @@ import {
   type ProducerWithholdingTax,
   type ProducerWithholdings,
 } from "../api/withholdings";
+import { invoicePath } from "../documents/lib/paths";
 import {
   LATER_DUE_SENTENCE,
   contractDueDate,
@@ -87,7 +95,22 @@ import { COMMERCIAL_PATHS, WITHOUT_HARVEST_PARAM, contractPath, purchasePath } f
 import { brasiliaParts } from "../lib/moment";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { PRODUCER_NOTE_TEXTS, guideText, withoutNoteText } from "../lib/producer-note";
-import { filledByTicketText, purchaseTicketOf, type PurchaseTicket } from "../lib/purchase-from-ticket";
+import {
+  NOTE_IN_USE_CODES,
+  draftWithTicket,
+  lateNoteText,
+  noteMoment,
+  noteProducerText,
+  noteProductText,
+  noteQuantityText,
+  noteTotalText,
+} from "../lib/purchase-from-note";
+import {
+  filledByTicketText,
+  purchaseTicketOf,
+  purchaseUnitOf,
+  type PurchaseTicket,
+} from "../lib/purchase-from-ticket";
 import { purchaseMomentOf, type PurchaseMoment } from "../lib/purchase-moment";
 import { useMissingHarvest, useMissingPartner, useMissingProduct } from "../lib/missing-records";
 import { usePoliteText } from "../lib/use-polite-text";
@@ -125,6 +148,13 @@ import { DueDateField, useDueDate } from "./due-date-field";
 import { InstallmentsField } from "./installments-field";
 import { isOverContract } from "./over-contract-confirm";
 import { AboveBalanceOffers, PURCHASE_ABOVE_BALANCE, producerBalanceText } from "./purchase-above-balance";
+import {
+  NoteIssuerLine,
+  NoteNotOpened,
+  NoteNotice,
+  PurchaseOfNoteLink,
+  purchaseOfRefusedNote,
+} from "./purchase-note-notices";
 import {
   remainingOfContract,
   useContractRemaining,
@@ -189,6 +219,8 @@ const prefillParsers = {
   produto: parseAsString,
   safra: parseAsString,
   ticket: parseAsString,
+  nota: parseAsString,
+  parceiro: parseAsString,
 };
 
 const HARVEST_CLOSED = "harvest_closing_in_force";
@@ -202,10 +234,12 @@ const API_ERRORS: ApiErrorOptions<PurchaseFormInput> = {
     contract_mismatch: "contract",
     contract_closed: "contract",
     harvest_crop_mismatch: "harvest",
-    [HARVEST_CLOSED]: "alert",
+    [HARVEST_CLOSED]: "harvest",
     product_not_grain: "product",
     withholding_tax_inactive: "withholdings",
     installments_total_mismatch: "none",
+    ...Object.fromEntries(NOTE_IN_USE_CODES.map((code) => [code, "alert"] as const)),
+    fiscal_note_is_entry: "alert",
     ...REGISTER_KEY_ERRORS,
     not_found: "alert",
     forbidden: "alert",
@@ -255,7 +289,21 @@ type Prefill = {
   harvest: string | null;
   contract: string | null;
   ticket: PurchaseTicket | null;
+  draft: PurchaseDraft | null;
 };
+
+function prefilledQuantity({ ticket, draft }: Prefill): number | null {
+  return ticket?.quantity ?? draft?.quantity ?? null;
+}
+
+function firstFieldOf(prefill: Prefill, time: string) {
+  const { producer, product, draft } = prefill;
+  if (!draft || producer === null) return "producer";
+  if (product === null) return "product";
+  if (time === "") return "time";
+  if (prefilledQuantity(prefill) === null) return "quantity";
+  return draft.price_per_sack === null ? "price" : "producer";
+}
 
 function harvestValue(harvestId: string | null): string {
   return harvestId ?? WITHOUT_HARVEST;
@@ -263,6 +311,7 @@ function harvestValue(harvestId: string | null): string {
 
 function defaultsOf(today: string, prefill: Prefill, locked: Contract | null): PurchaseFormInput {
   const lockedPricing = locked && isPricing(locked.pricing) ? locked.pricing : null;
+  const quantity = prefilledQuantity(prefill);
   return {
     ...EMPTY_PRICE,
     pricing: prefill.contract ? "contract" : "spot",
@@ -273,11 +322,10 @@ function defaultsOf(today: string, prefill: Prefill, locked: Contract | null): P
     producer: locked?.partner_id ?? prefill.producer,
     product: locked?.product_id ?? prefill.product,
     harvest: locked ? harvestValue(locked.harvest_id) : prefill.product ? prefill.harvest : null,
-    quantity: prefill.ticket?.quantity ?? null,
-    unit: prefill.ticket?.unit ?? "sc",
-    date: null,
-    time: null,
-    producerNote: null,
+    quantity,
+    unit: purchaseUnitOf(quantity),
+    ...(prefill.draft ? noteMoment(prefill.draft.note) : { date: null, time: null }),
+    producerNote: prefill.draft ? "here" : null,
     noWithholdingConfirmed: false,
     payment: "single",
     installments: [{ due_on: today, amount: null }],
@@ -402,7 +450,7 @@ function QuantityNote({
   const other = quantity !== null && quantity > 0 ? formatQuantity(quantity, unit === "sc" ? "kg" : "sc") : null;
   const over = available !== null && quantity !== null && quantity > available;
   const converted = other ? <span className="tabular-nums">{`(${other})`}</span> : null;
-  if (errors.quantity?.type === PURCHASE_ABOVE_BALANCE) return converted;
+  if (errors.quantity?.type === PURCHASE_ABOVE_BALANCE) return null;
   if (!other && available === null && !loading) return null;
   return (
     <span className="flex flex-col gap-1">
@@ -460,11 +508,13 @@ function MomentFields({
   form,
   moment,
   onEdit,
+  dateNote,
   className,
 }: {
   form: PurchaseFormApi;
   moment: PurchaseMoment;
   onEdit: (field: "date" | "time") => void;
+  dateNote?: string | null;
   className?: string;
 }) {
   const automatic = moment.at === "latest";
@@ -477,6 +527,7 @@ function MomentFields({
         control={form.control}
         name="date"
         label={PURCHASE_FORM_TEXTS.date}
+        note={dateNote ? <span className="tabular-nums">{dateNote}</span> : undefined}
         render={({ field, controlProps }) => (
           <DateInput
             {...controlProps}
@@ -536,6 +587,9 @@ function PurchaseForm({
   const router = useRouter();
   const queryClient = useQueryClient();
   const formId = useId();
+  const { draft } = prefill;
+  const notePrice = draft?.price_per_sack;
+  const notePath = draft ? invoicePath(draft.note.id) : null;
   const [today] = useState(() => todayInBrasilia());
   const clockOffset = useClockOffset();
   const now = useMinute(clockOffset);
@@ -562,14 +616,17 @@ function PurchaseForm({
   const canReadContracts = useCan("contract:read");
   const canReadTaxes = useCan("withholding_tax:read");
   const canReadPurchases = useCan("purchase:read");
-  const canReadClosings = useCan("finance_report:read");
   const leavePath = canReadPurchases ? COMMERCIAL_PATHS.purchases : "/";
   const another = useRef(false);
   const lastAnother = useRef(false);
   const answerLost = useRef(false);
   const focusAfterSave = useRef(false);
+  const spotPrice = useRef(notePrice);
+  const ticketRead = prefill.ticket !== null;
+  const tookTicket = useRef(ticketRead);
   const [harvestManual, setHarvestManual] = useState(locked !== null || prefill.harvest !== null);
-  const [filledByTicket, setFilledByTicket] = useState(prefill.ticket !== null);
+  const [nothingSaved, setNothingSaved] = useState(true);
+  const [purchaseOfNote, setPurchaseOfNote] = useState<string | null>(null);
   const [resetKey, setResetKey] = useState(0);
   const [status, setStatus] = useState("");
   const [announcement, setAnnouncement] = useState("");
@@ -591,7 +648,7 @@ function PurchaseForm({
   const producerNote = values.producerNote ?? null;
   const withoutNote = producerNote === "without";
   const withoutHarvest = harvest === WITHOUT_HARVEST;
-  const { isSubmitting } = form.formState;
+  const { isSubmitting, errors } = form.formState;
   const overConfirmed = useRef<string | null>(null);
 
   const productQuery = useQuery({
@@ -674,6 +731,7 @@ function PurchaseForm({
     value !== null && (withTaxes || withoutNote || (producerNote !== null && taxOptions.length > 0))
       ? guideText(breakdown.withheld ?? 0)
       : null;
+  const noteTotal = draft ? noteTotalText(draft.note, value) : null;
   const taxSummary = taxRows
     ? [
         ...breakdown.lines.map((line) =>
@@ -692,10 +750,14 @@ function PurchaseForm({
     withoutNote && value === null ? withoutNoteText(null) : guide,
     withTaxes && !priced ? WITHHOLDING_TEXTS.laterAmounts : null,
     priced ? dueSentence : LATER_DUE_SENTENCE,
+    noteTotal,
   ]
     .filter(Boolean)
     .join(". ");
   const politeSummary = usePoliteText(summaryText);
+  const producerText = draft ? noteProducerText(draft, producer, prefill.ticket) : null;
+  const productText = draft ? noteProductText(draft, product, prefill.ticket) : null;
+  const quantityText = draft ? noteQuantityText(draft, prefill.ticket) : null;
 
   const blockers = [
     ...(!locked && !canReadPartners ? [PARTNERS_NO_PERMISSION] : []),
@@ -709,7 +771,11 @@ function PurchaseForm({
   const productMissing = useMissingProduct(locked ? null : product);
   const harvestMissing = useMissingHarvest(locked || harvest === WITHOUT_HARVEST ? null : harvest);
 
-  useInitialFocus(true, () => form.setFocus(locked ? "quantity" : "producer"));
+  useInitialFocus(true, () => form.setFocus(locked ? "quantity" : firstFieldOf(prefill, moment.time)));
+
+  useEffect(() => {
+    if (notePrice !== undefined) form.setValue("price", notePrice);
+  }, [notePrice, form]);
 
   useEffect(() => {
     if (producerMissing && form.getValues("producer") !== null) form.setValue("producer", null);
@@ -735,6 +801,10 @@ function PurchaseForm({
     if (harvestManual || suggestion === null || product === null) return;
     if (form.getValues("harvest") !== suggestion) form.setValue("harvest", suggestion);
   }, [harvestManual, suggestion, product, form]);
+
+  useEffect(() => {
+    if (form.getFieldState("harvest").error) form.clearErrors("harvest");
+  }, [harvest, form]);
 
   useEffect(() => {
     if (!canReadTaxes) return;
@@ -772,6 +842,63 @@ function PurchaseForm({
     form.setValue("contractPrice", null);
     form.setValue("contractPremium", null);
   };
+
+  const changeProducer = () => {
+    forgetRefusal();
+    clearContract();
+    undoNoWithholding();
+    if (!taxesTouched) form.setValue("withholdings", null);
+  };
+
+  const changeProduct = () => {
+    form.setValue("harvest", null);
+    setHarvestManual(false);
+    forgetRefusal();
+    clearContract();
+  };
+
+  const changeHarvest = (next: string | null) => {
+    setHarvestManual(true);
+    if (next !== form.getValues("harvest")) {
+      forgetRefusal();
+      clearContract();
+    }
+    if (next === WITHOUT_HARVEST && form.getValues("pricing") === "contract") {
+      form.setValue("pricing", null);
+      setAnnouncement(announcementFor(null));
+    }
+  };
+
+  const takeTicket = useEffectEvent(() => {
+    const next = defaultsOf(today, prefill, locked);
+    const fills = (name: "producer" | "product" | "quantity") =>
+      next[name] !== form.getValues(name) && !form.getFieldState(name).isDirty;
+    if (fills("producer")) {
+      changeProducer();
+      form.resetField("producer", { defaultValue: next.producer, keepDirty: true });
+    }
+    const fillsProduct = fills("product");
+    if (fillsProduct) {
+      changeProduct();
+      form.resetField("product", { defaultValue: next.product, keepDirty: true });
+    }
+    const fillsHarvest = (fillsProduct || !harvestManual) && form.getValues("product") === prefill.ticket?.product;
+    if (fillsHarvest && prefill.harvest !== null) {
+      changeHarvest(prefill.harvest);
+      form.resetField("harvest", { defaultValue: prefill.harvest, keepDirty: true });
+    }
+    if (fills("quantity")) {
+      form.resetField("quantity", { defaultValue: next.quantity, keepDirty: true });
+      if (next.unit === "kg") form.setValue("unit", "kg");
+    }
+    if (document.activeElement === document.body) form.setFocus(firstFieldOf(prefill, moment.time));
+  });
+
+  useEffect(() => {
+    if (tookTicket.current || !ticketRead || !nothingSaved || isSubmitting) return;
+    tookTicket.current = true;
+    takeTicket();
+  }, [ticketRead, nothingSaved, isSubmitting]);
 
   const editMoment = (field: "date" | "time") => {
     form.clearErrors("boardPrice");
@@ -815,7 +942,14 @@ function PurchaseForm({
     if (error.code === "withholding_tax_inactive") {
       void queryClient.invalidateQueries({ queryKey: producerWithholdingKeys.all });
     }
-    if (error.code === HARVEST_CLOSED) void queryClient.invalidateQueries({ queryKey: harvestClosingKeys.all });
+    if (error.code === HARVEST_CLOSED) {
+      setHarvestManual(true);
+      void queryClient.invalidateQueries({ queryKey: harvestClosingKeys.all });
+    }
+    if (NOTE_IN_USE_CODES.includes(error.code)) {
+      setPurchaseOfNote(purchaseOfRefusedNote(error));
+      void queryClient.invalidateQueries({ queryKey: invoiceKeys.all });
+    }
   };
 
   const onSubmit = async ({ due_on, ...checked }: PurchaseFormValues) => {
@@ -829,7 +963,11 @@ function PurchaseForm({
     let id = "";
     let alreadySaved = false;
     const save = async (body: PurchaseFormValues & { confirm_over_contract?: boolean }) => {
-      const saved = await register.mutateAsync({ ...body, answerLost: answerLost.current });
+      const saved = await register.mutateAsync({
+        ...body,
+        ...(draft ? { fiscal_invoice_id: draft.note.id } : {}),
+        answerLost: answerLost.current,
+      });
       id = saved.purchase.id;
       alreadySaved = saved.alreadySaved;
     };
@@ -870,17 +1008,10 @@ function PurchaseForm({
       setSentContract(isLostAnswer(error) && contractId !== null ? { id: contractId, remaining: left } : null);
       if (mayHaveBeenSaved(error)) {
         setHarvestManual(true);
-        setFilledByTicket(false);
+        setNothingSaved(false);
       }
       placeError(error);
       if (outcome.refusedAfterLeaving(error)) return;
-      if (isApiError(error) && error.code === HARVEST_CLOSED && !canReadClosings) {
-        throw new ApiError({
-          status: error.status,
-          code: error.code,
-          message: `${error.message} ${CLOSED_HARVEST_TEXTS.ownerReopens}`,
-        });
-      }
       throw error;
     }
     answerLost.current = false;
@@ -896,8 +1027,8 @@ function PurchaseForm({
       return;
     }
     if (!again) {
-      const next = canReadPurchases ? purchasePath(id) : leavePath;
-      if (prefill.ticket) router.replace(next);
+      const next = canReadPurchases ? purchasePath(id) : (notePath ?? leavePath);
+      if (prefill.ticket || draft) router.replace(next);
       else router.push(next);
       return;
     }
@@ -921,7 +1052,7 @@ function PurchaseForm({
       withholdingReason: "",
     });
     if (!locked) setTaxesTouched(false);
-    setFilledByTicket(false);
+    setNothingSaved(false);
     setResetKey((key) => key + 1);
     focusAfterSave.current = true;
     setStatus(`${alreadySaved ? ALREADY_SAVED_MESSAGE : done} ${PURCHASE_FORM_TEXTS.cleared}`);
@@ -939,7 +1070,8 @@ function PurchaseForm({
     }
   };
 
-  const cancelHref = locked ? contractPath(locked.id) : leavePath;
+  const cancelHref = locked ? contractPath(locked.id) : (notePath ?? leavePath);
+  const apiErrors = priceInput.contractPricing === "fixed" ? FIXED_CONTRACT_ERRORS : API_ERRORS;
   const submitLabel = fixation ? PURCHASE_FORM_TEXTS.submitFixation : PURCHASE_FORM_TEXTS.submit;
 
   return (
@@ -953,15 +1085,17 @@ function PurchaseForm({
           />
         }
         actions={
-          <Button
-            type="button"
-            variant="outline"
-            className="w-full md:hidden"
-            disabled={blockers.length > 0}
-            onClick={submitAnother}
-          >
-            {PURCHASE_FORM_TEXTS.another}
-          </Button>
+          draft ? undefined : (
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full md:hidden"
+              disabled={blockers.length > 0}
+              onClick={submitAnother}
+            >
+              {PURCHASE_FORM_TEXTS.another}
+            </Button>
+          )
         }
       />
       <p role="status" className="sr-only">
@@ -974,7 +1108,7 @@ function PurchaseForm({
         id={formId}
         form={form}
         onSubmit={onSubmit}
-        apiErrors={priceInput.contractPricing === "fixed" ? FIXED_CONTRACT_ERRORS : API_ERRORS}
+        apiErrors={locked ? { ...apiErrors, codes: { ...apiErrors.codes, [HARVEST_CLOSED]: "alert" } } : apiErrors}
         errorSummary
         className="gap-6"
       >
@@ -987,10 +1121,17 @@ function PurchaseForm({
             another.current = lastAnother.current;
           }}
         />
-        {ticketAlert}
-        <InfoNotice messages={prefill.ticket && filledByTicket ? [filledByTicketText(prefill.ticket)] : []} />
+        <PurchaseOfNoteLink purchaseId={purchaseOfNote} />
+        {nothingSaved ? ticketAlert : null}
+        <InfoNotice messages={prefill.ticket && !draft && nothingSaved ? [filledByTicketText(prefill.ticket)] : []} />
+        {draft ? <NoteNotice draft={draft} ticket={prefill.ticket} nothingSaved={nothingSaved} /> : null}
         <InfoNotice messages={blockers} />
-        <ClosedHarvestNotice harvestId={withoutHarvest ? null : harvest} />
+        {errors.harvest?.type === HARVEST_CLOSED ? null : (
+          <ClosedHarvestNotice
+            harvestId={withoutHarvest ? null : harvest}
+            refused={errors.root?.api?.type === HARVEST_CLOSED}
+          />
+        )}
         <section aria-labelledby={`${formId}-about`} className="flex min-w-0 flex-col gap-4">
           <h2 id={`${formId}-about`} className="text-lg font-semibold">
             {PURCHASE_FORM_TEXTS.about}
@@ -1012,21 +1153,26 @@ function PurchaseForm({
                 control={form.control}
                 name="producer"
                 label={PURCHASE_FORM_TEXTS.producer}
+                note={
+                  draft && producerText ? (
+                    <NoteIssuerLine
+                      noteId={draft.note.id}
+                      text={producerText}
+                      unknown={draft.producer === null && producer === null}
+                    />
+                  ) : undefined
+                }
                 render={({ field, controlProps }) => (
                   <PartnerCombobox
                     {...controlProps}
                     ref={field.ref}
                     value={field.value}
                     onChange={(next) => {
-                      if (next !== field.value) {
-                        forgetRefusal();
-                        clearContract();
-                        undoNoWithholding();
-                        if (!taxesTouched) form.setValue("withholdings", null);
-                      }
+                      if (next !== field.value) changeProducer();
                       field.onChange(next);
                     }}
                     onBlur={field.onBlur}
+                    createInNewTab={draft !== null}
                   />
                 )}
               />
@@ -1034,6 +1180,7 @@ function PurchaseForm({
                 control={form.control}
                 name="product"
                 label={PURCHASE_FORM_TEXTS.product}
+                note={productText ? <span className="wrap-anywhere">{productText}</span> : undefined}
                 render={({ field, controlProps }) => (
                   <ProductCombobox
                     {...controlProps}
@@ -1042,12 +1189,7 @@ function PurchaseForm({
                     value={field.value}
                     onChange={(next, record) => {
                       if (record) queryClient.setQueryData(productKeys.detail(record.id), record);
-                      if (next !== field.value) {
-                        form.setValue("harvest", null);
-                        setHarvestManual(false);
-                        forgetRefusal();
-                        clearContract();
-                      }
+                      if (next !== field.value) changeProduct();
                       field.onChange(next);
                     }}
                     onBlur={field.onBlur}
@@ -1063,6 +1205,7 @@ function PurchaseForm({
                     ? PURCHASE_FORM_TEXTS.suggested
                     : undefined
                 }
+                errorHint={(type) => (type === HARVEST_CLOSED ? <ClosedHarvestHint harvestId={harvest} /> : null)}
                 render={({ field, controlProps }) => (
                   <HarvestSelect
                     {...controlProps}
@@ -1078,15 +1221,7 @@ function PurchaseForm({
                         : undefined
                     }
                     onChange={(next) => {
-                      setHarvestManual(true);
-                      if (next !== field.value) {
-                        forgetRefusal();
-                        clearContract();
-                      }
-                      if (next === WITHOUT_HARVEST && form.getValues("pricing") === "contract") {
-                        form.setValue("pricing", null);
-                        setAnnouncement(announcementFor(null));
-                      }
+                      changeHarvest(next);
                       field.onChange(next);
                     }}
                     onChooseAgain={() => setHarvestManual(true)}
@@ -1094,7 +1229,12 @@ function PurchaseForm({
                   />
                 )}
               />
-              <MomentFields form={form} moment={moment} onEdit={editMoment} />
+              <MomentFields
+                form={form}
+                moment={moment}
+                onEdit={editMoment}
+                dateNote={draft ? lateNoteText(draft.note, values.date == null) : null}
+              />
             </div>
           )}
           {locked ? (
@@ -1128,14 +1268,21 @@ function PurchaseForm({
               ) : null
             }
             note={
-              <QuantityNote
-                form={form}
-                available={shownAvailable}
-                withoutHarvest={withoutHarvest}
-                loading={stock.loading && harvest !== null}
-                quantity={quantity}
-                unit={unit}
-              />
+              <>
+                {quantityText ? (
+                  <>
+                    <span className="block tabular-nums">{quantityText}</span>{" "}
+                  </>
+                ) : null}
+                <QuantityNote
+                  form={form}
+                  available={shownAvailable}
+                  withoutHarvest={withoutHarvest}
+                  loading={stock.loading && harvest !== null}
+                  quantity={quantity}
+                  unit={unit}
+                />
+              </>
             }
             render={({ field, controlProps }) => (
               <QuantityInput
@@ -1174,7 +1321,11 @@ function PurchaseForm({
             remaining={remaining}
             allowLater
             insideDialog={false}
-            onPricingChange={(next) => setAnnouncement(announcementFor(next))}
+            onPricingChange={(next) => {
+              if (pricing === "spot" && typeof priceInput.price === "number") spotPrice.current = priceInput.price;
+              if (next === "spot" && notePrice !== undefined) form.setValue("price", spotPrice.current);
+              setAnnouncement(announcementFor(next));
+            }}
           />
         </section>
         <Separator />
@@ -1182,17 +1333,26 @@ function PurchaseForm({
           <h2 id={`${formId}-note`} className="text-lg font-semibold">
             {PRODUCER_NOTE_TEXTS.section}
           </h2>
-          <RadioField
-            control={form.control}
-            name="producerNote"
-            legend={PRODUCER_NOTE_TEXTS.question}
-            options={[
-              { value: "here", label: PRODUCER_NOTE_TEXTS.here },
-              { value: "coming", label: PRODUCER_NOTE_TEXTS.coming },
-              { value: "without", label: PRODUCER_NOTE_TEXTS.without },
-            ]}
-            onValueChange={undoNoWithholding}
-          />
+          {draft ? (
+            <LabeledValueList>
+              <LabeledValue
+                label={PRODUCER_NOTE_TEXTS.question}
+                value={`${PRODUCER_NOTE_TEXTS.here} · Nota ${draft.note.number}`}
+              />
+            </LabeledValueList>
+          ) : (
+            <RadioField
+              control={form.control}
+              name="producerNote"
+              legend={PRODUCER_NOTE_TEXTS.question}
+              options={[
+                { value: "here", label: PRODUCER_NOTE_TEXTS.here },
+                { value: "coming", label: PRODUCER_NOTE_TEXTS.coming },
+                { value: "without", label: PRODUCER_NOTE_TEXTS.without },
+              ]}
+              onValueChange={undoNoWithholding}
+            />
+          )}
           {withoutNote ? <WithoutNoteConfirm control={form.control} name="noWithholdingConfirmed" gross={value} /> : null}
         </section>
         {showTaxes ? (
@@ -1316,6 +1476,7 @@ function PurchaseForm({
             <p className="text-sm text-muted-foreground">{WITHHOLDING_TEXTS.laterAmounts}</p>
           ) : null}
           {guide ? <p className="text-sm tabular-nums">{guide}</p> : null}
+          {noteTotal ? <p className="text-sm tabular-nums">{noteTotal}</p> : null}
           <p role="status" className="sr-only">
             {withoutNote ? "" : taxDefaults.notice}
           </p>
@@ -1329,9 +1490,11 @@ function PurchaseForm({
           onCancel={() => router.push(cancelHref)}
           submitDisabled={blockers.length > 0}
           secondaryAction={
-            <Button type="button" variant="secondary" disabled={blockers.length > 0} onClick={submitAnother}>
-              {PURCHASE_FORM_TEXTS.another}
-            </Button>
+            draft ? undefined : (
+              <Button type="button" variant="secondary" disabled={blockers.length > 0} onClick={submitAnother}>
+                {PURCHASE_FORM_TEXTS.another}
+              </Button>
+            )
           }
         />
       </Form>
@@ -1346,15 +1509,29 @@ function PurchaseCreate() {
   const canReadPurchases = useCan("purchase:read");
   const canReadContracts = useCan("contract:read");
   const canReadTickets = useCan("ticket:read");
-  const contractId = url.contrato;
+  const canReadNotes = useCan("invoice:read");
+  const [newPartner] = useState(url.parceiro);
+  const noteId = url.nota;
+  const contractId = noteId === null ? url.contrato : null;
   const contract = useQuery({
     ...contractQueryOptions(contractId ?? ""),
     enabled: contractId !== null && canReadContracts,
     retry: false,
   });
-  const readsTicket = url.ticket !== null && contractId === null && canReadTickets;
+  const readsNote = noteId !== null && canReadNotes;
+  const note = useQuery({
+    ...purchaseDraftQueryOptions(noteId ?? ""),
+    enabled: readsNote,
+    retry: false,
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+  const draft = readsNote && note.isSuccess ? note.data : null;
+  const ticketId = noteId === null ? (contractId === null ? url.ticket : null) : (draft?.ticket_id ?? null);
+  const readsTicket = ticketId !== null && canReadTickets;
   const ticket = useQuery({
-    ...ticketQueryOptions(url.ticket ?? ""),
+    ...ticketQueryOptions(ticketId ?? ""),
     enabled: readsTicket,
     retry: false,
     staleTime: 0,
@@ -1363,18 +1540,37 @@ function PurchaseCreate() {
   });
   const source = readsTicket && ticket.isSuccess ? purchaseTicketOf(ticket.data) : null;
   const urlHarvest = url.safra === WITHOUT_HARVEST_PARAM ? WITHOUT_HARVEST : url.safra;
-  const prefill: Prefill = {
-    producer: source?.producer ?? url.produtor,
-    product: source?.product ?? url.produto,
-    harvest: source ? source.harvest : urlHarvest,
-    contract: contractId,
-    ticket: source,
-  };
+  const filled = draft ? draftWithTicket(draft, source) : null;
+  const prefill: Prefill = filled
+    ? {
+        producer: newPartner ?? filled.producer,
+        product: filled.product,
+        harvest: source?.harvest ?? null,
+        contract: null,
+        ticket: source,
+        draft,
+      }
+    : {
+        producer: source?.producer ?? url.produtor,
+        product: source?.product ?? url.produto,
+        harvest: source ? source.harvest : urlHarvest,
+        contract: contractId,
+        ticket: source,
+        draft: null,
+      };
   const loading =
-    (contractId !== null && canReadContracts && contract.isPending) || (readsTicket && !ticket.isFetchedAfterMount);
+    (contractId !== null && canReadContracts && contract.isPending) ||
+    (readsTicket && !ticket.isFetchedAfterMount) ||
+    (readsNote && !note.isFetchedAfterMount);
   const locked = contractId !== null && contract.data && contract.data.kind === "purchase" ? contract.data : null;
 
-  if (loading) {
+  useEffect(() => {
+    if (url.parceiro !== null) void setUrl({ parceiro: null });
+  }, [url.parceiro, setUrl]);
+
+  if (noteId !== null && (!canReadNotes || isForbidden(note.error))) return <ForbiddenState />;
+
+  if (loading || (noteId !== null && !draft)) {
     return (
       <div className="mx-auto w-full max-w-2xl">
         <PageHeader
@@ -1386,29 +1582,35 @@ function PurchaseCreate() {
             />
           }
         />
-        <div role="status" aria-busy="true" className="flex flex-col gap-4">
-          <span className="sr-only">Carregando…</span>
-          {Array.from({ length: 4 }, (_, index) => (
-            <div key={index} className="flex flex-col gap-2">
-              <Skeleton className="h-4 w-32" />
-              <Skeleton className="h-9" />
-            </div>
-          ))}
-        </div>
+        {loading || noteId === null ? (
+          <div role="status" aria-busy="true" className="flex flex-col gap-4">
+            <span className="sr-only">Carregando…</span>
+            {Array.from({ length: 4 }, (_, index) => (
+              <div key={index} className="flex flex-col gap-2">
+                <Skeleton className="h-4 w-32" />
+                <Skeleton className="h-9" />
+              </div>
+            ))}
+          </div>
+        ) : (
+          <NoteNotOpened
+            noteId={noteId}
+            error={note.error}
+            reading={note.isFetching}
+            onRetry={() => void note.refetch()}
+          />
+        )}
       </div>
     );
   }
 
   let ticketAlert: ReactNode = null;
   if (readsTicket && !source && !isForbidden(ticket.error)) {
-    ticketAlert =
-      ticket.isSuccess || isNotFound(ticket.error) ? (
-        <TicketNotFound />
-      ) : (
-        <TicketUnreadable reading={ticket.isFetching} onRetry={() => void ticket.refetch()} />
-      );
+    if (!ticket.isSuccess && !isNotFound(ticket.error)) {
+      ticketAlert = <TicketUnreadable reading={ticket.isFetching} onRetry={() => void ticket.refetch()} />;
+    } else if (!draft) ticketAlert = <TicketNotFound />;
   }
-  const origin = source ? `ticket-${url.ticket}` : "free";
+  const origin = noteId !== null ? `note-${noteId}` : ticketId !== null ? `ticket-${ticketId}` : "free";
 
   return (
     <PurchaseForm

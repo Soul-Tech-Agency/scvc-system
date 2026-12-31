@@ -7,7 +7,7 @@ use crate::application::ports::document_issuer::{DocumentIssuer, IssuePermit, Is
 use crate::application::ports::document_pages::{DocumentPages, PagesFailure, PreviewPages};
 use crate::enterprise::value_objects::render_tree::RenderTree;
 
-fn failure(failure: RenderFailure) -> PagesFailure {
+pub(super) fn failure(failure: RenderFailure) -> PagesFailure {
     match failure {
         RenderFailure::Busy => PagesFailure::Busy,
         RenderFailure::Failed { errors, line } => PagesFailure::Failed { errors, line },

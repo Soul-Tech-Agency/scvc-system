@@ -4,7 +4,7 @@ use shared_kernel::events::{ActionPerformed, Event, EventEnvelope, PurchaseReque
 use shared_kernel::period_lock::share_periods;
 use shared_kernel::{CallerKind, RepositoryError, idempotency, inbox, outbox};
 use sqlx::postgres::PgDatabaseError;
-use sqlx::{PgConnection, PgPool};
+use sqlx::{PgConnection, PgPool, Postgres};
 use uuid::Uuid;
 
 use super::allocations::{self, SALE_ALLOCATIONS, WITHDRAWAL_WAIVER_ALLOCATIONS};
@@ -13,6 +13,7 @@ use super::card_repository::{
 };
 use super::contract_repository::highest_sequence;
 use super::credit_card_repository::{lock_credit_cards, write_card_entries, write_credit_cards};
+use super::fiscal_note_titles::lets_its_note_go;
 use super::harvest_closing_repository::{insert_closing, update_closing};
 use super::intercompany_repository::write_refund as write_intercompany_refund;
 use super::intercompany_repository::{
@@ -63,7 +64,7 @@ use crate::enterprise::entities::input_purchase::InputPurchase;
 use crate::enterprise::entities::monthly_withholding::{MonthlyWithholding, adjusted_due_date};
 use crate::enterprise::entities::offset::Offset;
 use crate::enterprise::entities::producer_withholding::ProducerWithholding;
-use crate::enterprise::entities::purchase::Purchase;
+use crate::enterprise::entities::purchase::{Purchase, PurchaseNote};
 use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::entities::service_contract::WAIVER_WINDOW_DAYS;
 use crate::enterprise::entities::settlement::Settlement;
@@ -71,6 +72,7 @@ use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
 use crate::enterprise::entities::transaction::Transaction;
 use crate::enterprise::entities::withdrawal::Withdrawal;
 use crate::enterprise::entities::withholding_tax::WithholdingTax;
+use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
 use crate::enterprise::value_objects::period_touch::{ClosedPeriod, PeriodCheck, PeriodTouch};
 use crate::enterprise::value_objects::producer_grain::ProducerGrain;
@@ -904,9 +906,9 @@ pub(super) async fn write_title(
                 "INSERT INTO finance.titles
                    (id, company_id, kind, partner_id, description, category_id, origin, origin_id,
                     version, created_at, deleted_at, planting_id, fiscal_invoice_id,
-                    purchase_request_id, origin_seq, created_by_kind, created_by)
+                    purchase_request_id, origin_seq, created_by_kind, created_by, machine_id)
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-                         $17)",
+                         $17, $18)",
             )
             .bind(title.id())
             .bind(title.company_id())
@@ -925,6 +927,7 @@ pub(super) async fn write_title(
             .bind(title.origin_seq())
             .bind(title_author(action).0)
             .bind(title_author(action).1)
+            .bind(title.machine_id())
             .execute(&mut *conn)
             .await?;
             insert_installments(conn, title).await
@@ -952,7 +955,8 @@ pub(super) async fn write_title(
             let updated = sqlx::query(
                 "UPDATE finance.titles
                  SET description = $4, category_id = $5, partner_id = $6, deleted_at = $7,
-                     planting_id = $8, reversed_by_offset_id = $9, version = version + 1
+                     planting_id = $8, reversed_by_offset_id = $9, machine_id = $10,
+                     version = version + 1
                  WHERE id = $1 AND company_id = $2 AND version = $3",
             )
             .bind(title.id())
@@ -964,6 +968,7 @@ pub(super) async fn write_title(
             .bind(title.deleted_at())
             .bind(title.planting_id())
             .bind(title.reversed_by_offset_id())
+            .bind(title.machine_id())
             .execute(&mut *conn)
             .await
             .map_err(write_error)?;
@@ -1995,7 +2000,7 @@ pub(super) async fn apply_months(
         let withheld = withheld_total(conn, company_id, month.tax_id(), month.month()).await?;
         let rows = sqlx::query_as::<_, TitleRow>(
             "SELECT t.id, t.company_id, t.kind, t.partner_id, t.description, t.category_id,
-                    t.origin, t.origin_id, t.planting_id, t.purchase_request_id,
+                    t.origin, t.origin_id, t.planting_id, t.machine_id, t.purchase_request_id,
                     t.fiscal_invoice_id, t.version, t.created_at, t.deleted_at,
                     t.origin_seq, t.reversed_by_offset_id
              FROM finance.titles t
@@ -2163,6 +2168,39 @@ async fn write_month_due_dates(
     Ok(())
 }
 
+/// The note a new purchase was opened from. First releases the note from the purchases that no
+/// longer use it and whose rows still hold it: one an older server canceled, and one undone while
+/// its bill was being paid.
+async fn insert_purchase_note(
+    conn: &mut PgConnection,
+    purchase: &Purchase,
+    note: &PurchaseNote,
+) -> Result<(), RepositoryError> {
+    sqlx::query(concat!(
+        "UPDATE finance.purchase_fiscal_notes n SET released_at = now()
+         FROM finance.purchases p
+         WHERE p.id = n.purchase_id AND n.company_id = $1 AND n.invoice_id = $2
+           AND n.released_at IS NULL AND ",
+        lets_its_note_go!(),
+    ))
+    .bind(purchase.company_id())
+    .bind(note.invoice_id)
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query(
+        "INSERT INTO finance.purchase_fiscal_notes (purchase_id, company_id, invoice_id, number)
+         VALUES ($1, $2, $3, $4)",
+    )
+    .bind(purchase.id())
+    .bind(purchase.company_id())
+    .bind(note.invoice_id)
+    .bind(&note.number)
+    .execute(&mut *conn)
+    .await
+    .map_err(write_error)?;
+    Ok(())
+}
+
 async fn write_purchase(
     conn: &mut PgConnection,
     change: &Stored<Purchase>,
@@ -2204,6 +2242,9 @@ async fn write_purchase(
             .execute(&mut *conn)
             .await
             .map_err(write_error)?;
+            if let Some(note) = purchase.fiscal_note() {
+                insert_purchase_note(conn, purchase, note).await?;
+            }
             write_purchase_parts(conn, purchase).await
         }
         Stored::Changed(purchase) => {
@@ -2234,6 +2275,15 @@ async fn write_purchase(
             .await
             .map_err(write_error)?;
             expect_one(updated.rows_affected(), "purchases")?;
+            if purchase.status() == CommercialStatus::Canceled {
+                sqlx::query(
+                    "UPDATE finance.purchase_fiscal_notes SET released_at = now()
+                     WHERE purchase_id = $1 AND released_at IS NULL",
+                )
+                .bind(purchase.id())
+                .execute(&mut *conn)
+                .await?;
+            }
             write_purchase_parts(conn, purchase).await
         }
     }
@@ -2635,18 +2685,21 @@ async fn write_input_purchase(
             let products: Vec<Uuid> = items.iter().map(|item| item.product_id()).collect();
             let quantities: Vec<i64> = items.iter().map(|item| item.quantity()).collect();
             let costs: Vec<i64> = items.iter().map(|item| item.cost()).collect();
+            let packages: Vec<Option<i64>> =
+                items.iter().map(|item| item.package_grams()).collect();
             sqlx::query(
                 "INSERT INTO finance.input_purchase_items
-                   (input_purchase_id, line, product_id, quantity, cost)
-                 SELECT $1, line, product_id, quantity, cost
-                 FROM unnest($2::smallint[], $3::uuid[], $4::bigint[], $5::bigint[])
-                   AS item (line, product_id, quantity, cost)",
+                   (input_purchase_id, line, product_id, quantity, cost, package_grams)
+                 SELECT $1, line, product_id, quantity, cost, package_grams
+                 FROM unnest($2::smallint[], $3::uuid[], $4::bigint[], $5::bigint[], $6::bigint[])
+                   AS item (line, product_id, quantity, cost, package_grams)",
             )
             .bind(purchase.id())
             .bind(&lines)
             .bind(&products)
             .bind(&quantities)
             .bind(&costs)
+            .bind(&packages)
             .execute(&mut *conn)
             .await?;
         }
@@ -2979,11 +3032,8 @@ pub(super) async fn enqueue(
 #[async_trait]
 impl UnitOfWork for PgUnitOfWork {
     async fn commit(&self, changes: Changes) -> Result<bool, RepositoryError> {
-        let companies = changes.companies();
-        match self.apply(changes).await {
-            Ok(written) => Ok(written),
-            Err(error) => Err(answered(&self.pool, &companies, error).await),
-        }
+        let tx = self.pool.begin().await?;
+        self.commit_in(tx, changes).await
     }
 }
 
@@ -3040,9 +3090,25 @@ fn touched_in_order(contracts: &[Contract]) -> Result<Vec<&Contract>, Repository
 }
 
 impl PgUnitOfWork {
-    async fn apply(&self, mut changes: Changes) -> Result<bool, RepositoryError> {
+    /// `commit` in a transaction already open, which ends here either way.
+    pub(super) async fn commit_in(
+        &self,
+        tx: sqlx::Transaction<'static, Postgres>,
+        changes: Changes,
+    ) -> Result<bool, RepositoryError> {
+        let companies = changes.companies();
+        match self.apply(tx, changes).await {
+            Ok(written) => Ok(written),
+            Err(error) => Err(answered(&self.pool, &companies, error).await),
+        }
+    }
+
+    async fn apply(
+        &self,
+        mut tx: sqlx::Transaction<'static, Postgres>,
+        mut changes: Changes,
+    ) -> Result<bool, RepositoryError> {
         changes.check_salary_month_disjoint()?;
-        let mut tx = self.pool.begin().await?;
         if let Some((attempt, record_id)) = &changes.idempotency {
             idempotency::claim(&mut tx, WRITE_IDEMPOTENCY, attempt, *record_id).await?;
         }

@@ -96,7 +96,7 @@ export const CONTRACTS_TEXTS = {
   noneText:
     "Cadastre os contratos de compra e de venda de grão, cada um para uma safra. Eles definem o preço e quando cada entrega é paga ou cobrada.",
   noOpenTitle: "Nenhum contrato aberto",
-  noOpenText: "Os contratos encerrados aparecem em «Situação: Todos».",
+  noOpenText: "Os contratos encerrados aparecem em “Situação: Todos”.",
   noneRemovedTitle: "Nenhum contrato removido",
   noneRemovedText: "Os contratos que você remover aparecem aqui, caso precise deles de novo.",
   backToContracts: "Voltar aos contratos",
@@ -541,7 +541,8 @@ function ContractsList() {
                 quantity={info.row.original.quantity}
                 kind={kindOfContract(info.row.original.kind)}
               />
-              <span className="xl:hidden">
+              <span className="flex flex-col items-end xl:hidden">
+                <span className="text-sm text-muted-foreground">{MARGIN_TEXTS.label}</span>
                 <MarginCell contract={info.row.original} />
               </span>
             </span>

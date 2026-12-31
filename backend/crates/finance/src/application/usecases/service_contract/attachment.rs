@@ -18,7 +18,9 @@ use crate::application::usecases::contract_attachment::parent::{
     ensure_room,
 };
 use crate::application::usecases::contract_attachment::send::{FileNameCell, SavedProbe};
-use crate::application::usecases::contract_attachment::{attachment_state, delete_objects};
+use crate::application::usecases::contract_attachment::{
+    attachment_state, check_removed, delete_objects, removes_from_closed,
+};
 use crate::application::usecases::{Ports, Repositories};
 use crate::enterprise::entities::contract_attachment::{ContractAttachment, position_of};
 use crate::enterprise::entities::service_contract::ServiceContract;
@@ -369,14 +371,12 @@ impl RemoveServiceAttachmentUseCase {
         let mut attachment = stored.clone();
         attachment.remove(removed_by);
         let action = removal_action(actor, &contract, &all, &stored, &attachment);
-        if !self
+        let outcome = self
             .repositories
             .service_contract_attachments
-            .mark_removed(&attachment, action)
-            .await?
-        {
-            return Err(UseCaseError::NotFound("attachment"));
-        }
+            .mark_removed(&attachment, action, removes_from_closed(actor))
+            .await?;
+        check_removed(outcome)?;
         delete_objects(&*self.file_storage, &attachment).await;
         Ok(())
     }
@@ -392,6 +392,9 @@ mod tests {
     use crate::application::usecases::service_contract::fixtures::{code_of, registered};
     use crate::application::usecases::service_contract::get::{
         GetServiceContractRequest, GetServiceContractUseCase,
+    };
+    use crate::application::usecases::service_contract::remove::{
+        RemoveServiceContractRequest, RemoveServiceContractUseCase,
     };
 
     fn pdf() -> ByteStream {
@@ -517,6 +520,82 @@ mod tests {
             kit.store.actions().pop().unwrap().action,
             "finance.service_contract_attachment.remove"
         );
+    }
+
+    fn close_all(kit: &Kit) {
+        kit.store.seed(|state| {
+            for contract in state.service_contracts.iter_mut() {
+                contract.close();
+            }
+        });
+    }
+
+    #[tokio::test]
+    async fn only_the_owner_removes_a_copy_of_a_closed_contract() {
+        let kit = Kit::new();
+        let contract = registered(&kit).await;
+        let copy = send(&kit, &kit.owner(), &contract).await.data.attachment;
+        close_all(&kit);
+        let remover =
+            RemoveServiceAttachmentUseCase::new(kit.repositories.clone(), kit.storage.clone());
+        let request = || RemoveServiceAttachmentRequest {
+            contract_id: contract.id(),
+            attachment_id: copy.id(),
+        };
+        let editor = kit.member(&["service_contract:update", "service_contract:delete"]);
+        let assistant = kit.owner().with_assistant_connection(Uuid::now_v7());
+
+        let by_editor = remover.handle(&editor, request()).await;
+        let by_assistant = remover.handle(&assistant, request()).await;
+        let kept = kit.storage.keys();
+        remover.handle(&kit.owner(), request()).await.unwrap();
+
+        assert_eq!(code_of(by_editor), "forbidden:owner");
+        assert_eq!(code_of(by_assistant), "forbidden:owner");
+        assert_eq!(kept, [copy.key()]);
+        assert!(kit.storage.keys().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_closed_contract_with_a_copy_is_removed_only_by_the_owner() {
+        let kit = Kit::new();
+        let signed = registered(&kit).await;
+        let unsigned = registered(&kit).await;
+        let copy = send(&kit, &kit.owner(), &signed).await.data.attachment;
+        close_all(&kit);
+        let remover =
+            RemoveServiceContractUseCase::new(kit.repositories.clone(), kit.storage.clone());
+        let member = kit.member(&["service_contract:delete"]);
+        let key = Actor::integration(
+            None,
+            Uuid::now_v7(),
+            kit.company_id,
+            ["service_contract:delete".to_string()].into(),
+        );
+
+        let by_member = remover
+            .handle(&member, RemoveServiceContractRequest { id: signed.id() })
+            .await;
+        let by_key = remover
+            .handle(&key, RemoveServiceContractRequest { id: signed.id() })
+            .await;
+        let kept = kit.storage.keys();
+        let without_copy = remover
+            .handle(&member, RemoveServiceContractRequest { id: unsigned.id() })
+            .await;
+        let by_owner = remover
+            .handle(
+                &kit.owner(),
+                RemoveServiceContractRequest { id: signed.id() },
+            )
+            .await;
+
+        assert_eq!(code_of(by_member), "forbidden:owner");
+        assert_eq!(code_of(by_key), "forbidden:owner");
+        assert_eq!(kept, [copy.key()]);
+        assert_eq!(code_of(without_copy), "ok");
+        assert_eq!(code_of(by_owner), "ok");
+        assert!(kit.storage.keys().is_empty());
     }
 
     #[tokio::test]

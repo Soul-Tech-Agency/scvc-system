@@ -72,6 +72,10 @@ export function productMovementsPath(productId: string): string {
   return `/estoque/movimentos?${new URLSearchParams({ produto: productId, safra: ALL_HARVESTS_PARAM })}`;
 }
 
+export function machinePayablesPath(machineId: string): string {
+  return `/financeiro/contas-a-pagar?${new URLSearchParams({ maquina: machineId, situacao: "todas" })}`;
+}
+
 export function payablePath(id: string): string {
   return `/financeiro/contas-a-pagar/${id}`;
 }

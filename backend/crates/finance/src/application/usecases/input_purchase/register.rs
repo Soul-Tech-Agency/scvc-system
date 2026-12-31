@@ -276,6 +276,12 @@ impl RegisterInputPurchaseUseCase {
                 ));
             }
         }
+        purchase.keep_packages(|id| {
+            products
+                .iter()
+                .find(|product| product.id == id)
+                .and_then(|product| product.package_grams)
+        });
 
         let purchase_request = require_bought(
             &self.ports,
@@ -353,6 +359,9 @@ impl RegisterInputPurchaseUseCase {
                     }))
                     .subject_ids([freight.carrier_id()]),
             );
+            changes
+                .periods
+                .extend(payable.iter().flat_map(period_lock::due_months));
             changes.titles.extend(payable.map(Stored::New));
             changes.freights.push(Stored::New(freight));
         }
@@ -361,6 +370,7 @@ impl RegisterInputPurchaseUseCase {
             actor.company_id(),
             purchase.purchased_on(),
         ));
+        changes.periods.extend(period_lock::due_months(&title));
         changes.titles.push(Stored::New(title));
         period_lock::commit(&self.repositories, changes)
             .await
@@ -390,9 +400,13 @@ impl RegisterInputPurchaseUseCase {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use shared_kernel::DomainError;
 
     use super::*;
+    use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
+    use crate::application::ports::product_catalog::ProductInfo;
     use crate::application::usecases::fixtures::{Kit, date, decode};
     use crate::enterprise::value_objects::cash_direction::CashDirection;
     use crate::enterprise::value_objects::installment_status::InstallmentStatus;
@@ -442,6 +456,58 @@ mod tests {
         let event: InputPurchaseRegistered = decode(&kit.store.events()[0]);
         assert_eq!(event.items[0].cost, 1_200_000);
         assert_eq!(event.input_purchase_id, purchase.id());
+    }
+
+    #[tokio::test]
+    async fn a_seed_keeps_what_its_package_weighed_that_day_and_the_quantity_typed() {
+        let kit = Kit::new();
+        let seed = ProductInfo {
+            id: Uuid::now_v7(),
+            name: "Semente Exemplo".to_string(),
+            category: "seed".to_string(),
+            subcategory: Some("soybean".to_string()),
+            unit: "kilogram".to_string(),
+            package_grams: Some(20_000),
+        };
+        let ports = Ports {
+            products: Arc::new(
+                FakeProductCatalog::default()
+                    .with(kit.company_id, seed.clone())
+                    .with(kit.company_id, kit.diesel.clone()),
+            ),
+            ..kit.ports.clone()
+        };
+        let item = |product_id, quantity, cost| InputItemInput {
+            product_id,
+            quantity,
+            cost,
+        };
+
+        let purchase = RegisterInputPurchaseUseCase::new(kit.repositories.clone(), ports)
+            .handle(
+                &kit.owner(),
+                RegisterInputPurchaseRequest {
+                    items: vec![
+                        item(seed.id, 310_000, 880_000),
+                        item(kit.diesel.id, 1, 320_000),
+                    ],
+                    ..request(&kit)
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        let kept: Vec<_> = purchase
+            .items()
+            .iter()
+            .map(|item| (item.quantity(), item.package_grams()))
+            .collect();
+        assert_eq!(kept, [(310_000, Some(20_000)), (1, None)]);
+        let after = kit.store.actions()[0].after.clone().unwrap();
+        let items = &after["input_purchase"]["items"];
+        assert_eq!(items[0]["package_grams"], 20_000);
+        assert!(items[1]["package_grams"].is_null());
     }
 
     #[tokio::test]
@@ -789,5 +855,36 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(kit.store.commits(), 1);
+    }
+
+    #[tokio::test]
+    async fn an_input_purchase_or_its_freight_due_in_a_closed_month_is_refused() {
+        let kit = Kit::new();
+        kit.store.close_month(kit.company_id, date("2026-04-01"));
+        let usecase =
+            RegisterInputPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let due = |day: &str, carrier_id: Option<Uuid>| RegisterInputPurchaseRequest {
+            installments: Some(vec![InstallmentInput {
+                due_on: date(day),
+                amount: 1_200_000,
+            }]),
+            freight: carrier_id.and_then(|id| freight(Some(id))),
+            ..request(&kit)
+        };
+
+        for request in [
+            due("2026-04-10", None),
+            due("2026-05-10", Some(kit.carrier)),
+        ] {
+            assert!(matches!(
+                usecase.handle(&kit.owner(), request).await,
+                Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-04-01")
+            ));
+        }
+        assert_eq!(kit.store.commits(), 0);
+        usecase
+            .handle(&kit.owner(), due("2026-05-10", None))
+            .await
+            .unwrap();
     }
 }

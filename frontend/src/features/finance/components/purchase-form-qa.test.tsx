@@ -12,6 +12,8 @@ import { restrictedTo } from "@/test/render";
 
 import {
   BOARD_PRICE_ID,
+  BUYER_ID,
+  CORN_ID,
   HARVEST_ID,
   PRODUCER_ID,
   SOY_ID,
@@ -197,7 +199,7 @@ describe("Registrar compra: a closed harvest", () => {
     await waitFor(() => expect(screen.queryByText(CLOSED)).not.toBeInTheDocument());
   });
 
-  it("reads the closings again when the harvest was closed while the form was open", async () => {
+  it("says a refusal once, under Safra with the way out, and reads the closings again", async () => {
     setup();
     let closed: string[] = [];
     serveClosed(() => closed);
@@ -211,8 +213,69 @@ describe("Registrar compra: a closed harvest", () => {
     closed = [HARVEST_ID];
     await userEvent.click(register());
     expect(await screen.findByText(REFUSED)).toBeInTheDocument();
-    expect(await screen.findByText(CLOSED)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Safra" })).toHaveFocus());
+    expect(screen.getByRole("combobox", { name: "Safra" })).toHaveAccessibleDescription(
+      expect.stringContaining(REFUSED),
+    );
+    expect(screen.getByRole("link", { name: "Ver a safra" })).toHaveAttribute("href", `/estoque/safras/${HARVEST_ID}`);
+    expect(screen.queryByText(CLOSED)).not.toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Quantidade" })).toHaveValue("200");
+
+    await choose("Safra", "Soja 2024/25");
+    await waitFor(() => expect(screen.queryByText(REFUSED)).not.toBeInTheDocument());
+    expect(screen.queryByText(CLOSED)).not.toBeInTheDocument();
+    await choose("Safra", "Soja 2025/26");
+    expect(await screen.findByText(CLOSED)).toBeInTheDocument();
+  });
+
+  it("keeps the refused harvest when the producer changes, and takes the refusal away when the product empties it", async () => {
+    setup();
+    servePartners([producer, aPartner({ id: BUYER_ID, name: "Ana Souza", types: ["producer"] })]);
+    serveProducts([soy, aProduct({ id: CORN_ID, name: "Milho", subcategory: "corn" })]);
+    server.use(
+      http.get("/stock-balances", ({ request, response }) => {
+        const query = new URL(request.url).searchParams;
+        const owner_id = query.get("owner_id");
+        const harvest_id = owner_id === PRODUCER_ID ? HARVEST_ID : OTHER_HARVEST;
+        const data =
+          query.get("product_id") === SOY_ID ? [aStockBalance({ owner_id, harvest_id, quantity: sacks(600) })] : [];
+        return response(200).json({ data, meta: { page: 1, per_page: 100, total: data.length } });
+      }),
+    );
+    serveClosed(() => [HARVEST_ID]);
+    refuse();
+    renderPage(<PurchaseFormPage />);
+    await fillPurchase();
+    await typeQuantity("200");
+    await screen.findByText(/^Lousa usada: R\$/);
+    await userEvent.click(register());
+    expect(await screen.findByText(REFUSED)).toBeInTheDocument();
+
+    await choose("Produtor", "Ana Souza");
+    expect(await screen.findByText(/^O produtor tem 0,00\ssc nesta safra\.$/)).toBeInTheDocument();
+    await typeQuantity("300");
+    expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2025/26");
+    expect(screen.getByText(REFUSED)).toBeInTheDocument();
+
+    await choose("Produto", "Milho");
+    await waitFor(() => expect(screen.queryByText(REFUSED)).not.toBeInTheDocument());
+    expect(screen.getByRole("combobox", { name: "Safra" })).not.toHaveTextContent("Soja 2025/26");
+    expect(screen.queryByRole("link", { name: "Ver a safra" })).not.toBeInTheDocument();
+  });
+
+  it("says the refusal once at the top, with the way out, when the harvest is the contract's", async () => {
+    setup({ contracts: [fixedContract] });
+    serveClosed(() => [HARVEST_ID]);
+    refuse();
+    renderPage(<PurchaseFormPage />, { searchParams: `?contrato=${fixedContract.id}` });
+    expect(await screen.findByText(CLOSED)).toBeInTheDocument();
+    await typeQuantity("200");
+    await answerNote();
+    await userEvent.click(register());
+
+    expect(within(await screen.findByRole("alert")).getByText(REFUSED)).toBeInTheDocument();
+    expect(screen.queryByText(CLOSED)).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ver a safra" })).toHaveAttribute("href", `/estoque/safras/${HARVEST_ID}`);
   });
 
   it("says who can reopen in the refusal of who can't read the closings", async () => {
@@ -233,7 +296,9 @@ describe("Registrar compra: a closed harvest", () => {
     await typeQuantity("200");
     await screen.findByText(/^Lousa usada: R\$/);
     await userEvent.click(register());
-    expect(await screen.findByText(`${REFUSED} Só o dono da companhia pode reabrir o fechamento.`)).toBeInTheDocument();
+    expect(await screen.findByText(REFUSED)).toBeInTheDocument();
+    expect(screen.getByText("Só o dono da companhia pode reabrir o fechamento.")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Ver a safra" })).not.toBeInTheDocument();
     expect(asked).toEqual([]);
   });
 });

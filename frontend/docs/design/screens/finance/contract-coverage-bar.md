@@ -59,7 +59,7 @@ All four exist as tokens with a dark value (`--info`, `--success`, `--warning` i
 ## Responsive
 
 - **From 1280 px:** the column "Cobertura" as in `contracts.md`; bar at most 12 rem, text under it, right-aligned.
-- **768 to 1279 px:** "Cobertura" and "Margem bruta" share one cell: the coverage block on top, then the margin text; the bar takes the cell width up to 12 rem.
+- **768 to 1279 px:** "Cobertura" and "Margem bruta" share one cell: the coverage block on top, then the label "Margem bruta" and the margin; the bar takes the cell width up to 12 rem.
 - **360 px** (the list item), the line "Cobertura" replaces "Coberto 500,00 sc": the label "Cobertura" in `text-muted-foreground`, the bar at the full width of the item, the text under it, left-aligned. No horizontal scroll.
 
 ```

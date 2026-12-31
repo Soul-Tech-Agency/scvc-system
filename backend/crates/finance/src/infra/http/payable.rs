@@ -53,6 +53,7 @@ pub struct PayableListQuery {
     origin: Option<String>,
     origin_id: Option<Uuid>,
     planting_id: Option<Uuid>,
+    machine_id: Option<Uuid>,
     /// `with`: every active payment has a receipt; `without`: some has none (a title without payments: neither)
     #[param(example = "without")]
     receipt: Option<String>,
@@ -79,7 +80,7 @@ pub struct PayableListQuery {
     security(("session" = []), ("integration_key" = [])),
     params(PayableListQuery),
     responses(
-        (status = 200, description = "The payable titles not removed and the bills that hold something, by the next open due date (settled ones last), then latest first. The filters are the ones of `GET /titles`; a filter by partner, category, origin, plantio, document, payroll or \"Não cobrar\" leaves the bills out, and `q` searches a bill by its card's name. `meta.totals` sums what is open in the whole filtered set, and the overdue part of it", body = PayableListBody),
+        (status = 200, description = "The payable titles not removed and the bills that hold something, by the next open due date (settled ones last), then latest first. The filters are the ones of `GET /titles`; a filter by partner, category, origin, plantio, machine, document, payroll or \"Não cobrar\" leaves the bills out, and `q` searches a bill by its card's name. `meta.totals` sums what is open in the whole filtered set, and the overdue part of it", body = PayableListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `title:read` (`forbidden`)", body = ErrorBody),
@@ -107,6 +108,7 @@ pub async fn list(
                 origin: query.origin,
                 origin_id: query.origin_id,
                 planting_id: query.planting_id,
+                machine_id: query.machine_id,
                 receipt: query.receipt,
                 invoice: query.invoice,
                 mismatch: query.mismatch,

@@ -40,6 +40,9 @@ export const handlers = [
   http.get("/harvests", ({ response }) =>
     response(200).json({ data: [], meta: { page: 1, per_page: 100, total: 0 } }),
   ),
+  http.get("/machines", ({ response }) =>
+    response(200).json({ data: [], meta: { page: 1, per_page: 100, total: 0 } }),
+  ),
   http.get("/finance/reports/contracts-totals", ({ response }) =>
     response(200).json({ company_kind: "grain_merchant", groups: [] }),
   ),
@@ -60,6 +63,11 @@ export const handlers = [
   ),
   http.get("/intercompany-settlements/differing", ({ response }) => response(200).json({ data: [] })),
   http.get("/contracts/notices", ({ response }) => response(200).json({ data: [] })),
+  http.get("/sales", ({ request, response }) =>
+    new URL(request.url).searchParams.has("awaiting_contract")
+      ? response(200).json({ data: [], meta: { page: 1, per_page: 1, total: 0 } })
+      : undefined,
+  ),
   http.get("/time-sheets/notices", ({ response }) =>
     response(200).json({ data: { incomplete: [], own_adjustments: [], own_closings: [], own_expected_changes: [] } }),
   ),

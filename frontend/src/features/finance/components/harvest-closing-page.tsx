@@ -22,6 +22,7 @@ import { errorMessage, isNetworkError } from "@/lib/api/api-error";
 import { EMPTY_VALUE, formatDate, formatMoney } from "@/lib/formatters";
 import { usePageError } from "@/lib/page-hold";
 import { OUTDATED_CLOSING } from "@/lib/records/harvest-closings";
+import { harvestText } from "@/lib/records/harvests";
 import { formatQuantity } from "@/lib/units";
 import { useWaitWindow } from "@/lib/wait-window";
 
@@ -124,7 +125,7 @@ export function rejectionText(code: string | null, productName: string, harvestN
     case "product_not_found":
       return `O produto ${productName} não existe mais no estoque.`;
     case "harvest_not_found":
-      return `A safra ${harvestName} não existe mais no estoque.`;
+      return `A ${harvestText(harvestName)} não existe mais no estoque.`;
     default:
       return "O estoque recusou a sobra.";
   }
@@ -337,7 +338,7 @@ function History({ closing, closings }: { closing: HarvestClosing; closings: rea
       </h2>
       <div className="surface">
         <Table>
-          <caption className="sr-only">{`Fechamentos da safra ${closing.harvest_name ?? ""}`}</caption>
+          <caption className="sr-only">{`Fechamentos da ${harvestText(closing.harvest_name ?? "")}`}</caption>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
               <TableHead scope="col" className="bg-muted px-3">
@@ -483,7 +484,7 @@ function ClosingView({ id }: { id: string }) {
     );
   }
 
-  const title = `Fechamento da safra ${data.harvest_name ?? ""}`.trim();
+  const title = `Fechamento da ${harvestText(data.harvest_name ?? "")}`.trim();
   const reopened = data.status === "reopened";
   const waiting = isWaiting(data);
   const closings = history.data?.data ?? [];

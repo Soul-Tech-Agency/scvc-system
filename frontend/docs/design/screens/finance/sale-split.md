@@ -118,6 +118,8 @@ Phone (360 px): each line is a bordered block: "Contrato 1" as its heading with 
 | The sale is to a producer (`movement_kind` `transfer`) | `info` | "Venda para produtor pela lousa não vai para contrato." | "Voltar para a venda"; nothing else is shown (the menu never offers it; this covers an old link) |
 | The sale is Cancelada or Desfeita | `info` | "Esta venda foi {cancelada\|desfeita}: a divisão não muda mais." | "Voltar para a venda" |
 | The sale has a note Processando or Autorizada (D7.f, D11) | `warning` | "Esta venda já tem nota fiscal. A divisão só muda como correção, com o motivo, e sem mudar o valor total nem as parcelas da nota." (Q-10 (a), decided) | none; the reason field shows (below) |
+| Always (#159 AC-9), the first of them | `info` | "A divisão entre contratos é feita por você. Confira as quantidades." | none |
+| The sale has neither contract nor price, and its buyer has an open contract by value of that product and harvest | `info` | "O comprador tem contrato por valor aberto. Ele só recebe a carga inteira, por isso não aparece aqui: para usar, abra a venda e clique em "Definir comprador e preço"." | none. The load waits in the bell also for this contract, and the picker leaves it out (the API refuses a part in it) |
 | A line is locked by a payment (below) | `info` | "Esta venda já tem recebimento. Estorne as baixas para mudar a divisão." (approved text) | "Ver a conta" per locked line, in the line |
 
 ## The lines
@@ -150,8 +152,8 @@ When a line's quantity is more than its contract's remaining without this sale, 
 +------------------------------------------------------------+
 | Lançar acima do contrato?                                  |
 | O contrato 038/2026 fica 8.100,0 kg (135,00 sc) acima da   |
-| quantidade contratada. Ele passa a aparecer como «Acima do |
-| contrato».                                                 |
+| quantidade contratada. Ele passa a aparecer como “Acima do |
+| contrato”.                                                 |
 |                                                            |
 |                     [ Voltar ] [ Lançar acima do contrato ] |
 +------------------------------------------------------------+
@@ -166,7 +168,7 @@ An `Alert` under the table, `role="status"` `aria-live="polite"` (announced at m
 | Sum of lines (A) vs ticket (Q) | Variant | Text | Salvar divisão |
 |---|---|---|---|
 | A = Q | `success` (`CheckCircle2`) | "Alocado {kg} kg ({sc} sc) de {kg} kg · Alocada" | enabled |
-| A < Q | `warning` (`TriangleAlert`) | "Alocado {kg} kg ({sc} sc) de {kg} kg · Parcialmente alocada · Não alocado {kg} kg ({sc} sc)" ("Não alocada" when A = 0) | enabled (a remainder is allowed, AC-6) |
+| A < Q | `warning` (`TriangleAlert`) | "Alocado {kg} kg ({sc} sc) de {kg} kg · Parcialmente alocada · Não alocado {kg} kg ({sc} sc)" (when A = 0, "Alocado 0,0 kg (0,00 sc) de {kg} kg · Não alocado {kg} kg ({sc} sc)", without the word of the situation, which would say the same twice) | enabled (a remainder is allowed, AC-6) |
 | A > Q | `destructive` (`XCircle`) | "A soma passa do peso do ticket em {kg} kg." then "Alocado {kg} kg ({sc} sc) de {kg} kg" (AC-27, case 732-b, 776-c) | **disabled**, with `aria-describedby` on the summary |
 
 The comparison is on integer grams; the sacas are display only. 776-c: 33.600,5 kg on line 3 makes "A soma passa do peso do ticket em 0,1 kg."
@@ -209,7 +211,7 @@ A sale with a payment but **no** note needs a reason only when a changed line a 
 
 | Action | What it does | Call |
 |---|---|---|
-| Open the page | loads the sale (allocations, titles, items), then the contracts for the picker and the sale's notes (lock state) | `GET /sales/{id}`; `GET /contracts?kind=sale&partner_id=&product_id=&harvest_id=&status=open`; `GET /invoices?operation=sale&operation_id={id}` (only to know Processando/Autorizada: a note issued outside the system locks nothing; with `invoice:read`, see API needs) |
+| Open the page | loads the sale (allocations, titles, items), then the contracts for the picker and the sale's notes (lock state) | `GET /sales/{id}`; `GET /sales/{id}/allocation-suggestion`, whose `candidates` are the picker's contracts; for a sale with neither contract nor price, also `GET /contracts?kind=sale&partner_id=&product_id=&harvest_id=&status=open`, only to know if there is one by value (without the answer, the page says nothing of it); `GET /invoices?operation=sale&operation_id={id}` (only to know Processando/Autorizada: a note issued outside the system locks nothing; with `invoice:read`, see API needs) |
 | Salvar divisão (`default`; pending "Salvando…") | validates on the screen; opens "Lançar acima do contrato?" when needed; sends the whole list. On 200: toast "Divisão salva." ("Venda precificada." when the answer's status became `priced`), back to where it came from (the sale, or the contract with `voltar`) | `PUT /sales/{id}/allocations` with `{ version, allocations: [{ contract_id, quantity }], remainder_price_per_sack?, confirm_over_contract?, correction?: { note } }` (`[]` when every line was removed) |
 | Cancelar (`outline`) | back to the origin; with changes, the "leave a dirty form" confirmation of 6.3 ("Sair sem salvar?") | none |
 
@@ -240,7 +242,7 @@ A line's error comes by the error's `field` (`allocations[{i}].contract_id`, `al
 |---|---|
 | Loading | header and breadcrumb at once; skeleton of 2 lines and of the summary |
 | Loaded, no allocation yet | the suggestion, one empty line focused, or, for a sale with a price, no line (see "The lines"); with nothing chosen, the summary is "Alocado 0 kg (0,00 sc) de {kg} kg · Não alocado {kg} kg ({sc} sc)" |
-| No open contract for this buyer, product and harvest | the picker says "Nenhum contrato de venda aberto de {comprador} para a safra {safra}." with "Cadastrar contrato" (`contract:create`) |
+| No open contract for this buyer, product and harvest | the picker says "Nenhum contrato de venda aberto de {comprador} para a safra {safra}." ("Nenhum contrato de venda por quantidade aberto de …" when the buyer has one by value) with "Cadastrar contrato" (`contract:create`) |
 | No permission | `ForbiddenState` (6.7) |
 | Not found | "Registro não encontrado", "Voltar para vendas" |
 | Error loading | `Alert` destructive with the API's message and "Tentar de novo" |
@@ -291,7 +293,7 @@ On the page of an **open sale contract** (`contract.md`), section "Entregas (ven
 
 - `h1` "Dividir a venda entre contratos"; "A parte sem contrato", "O que muda ao salvar", "Motivo da correção" are `h2`.
 - The table is a real `table` with the hidden caption "Contratos desta venda"; each input is labelled "Contrato da linha {n}" and "Quantidade da linha {n}, em kg"; the sacas under the quantity are tied by `aria-describedby`.
-- The summary is `role="status"`; its state is in words (Alocada / Parcialmente alocada / Não alocada / A soma passa), never color alone; the disabled **Salvar divisão** keeps focusable via `aria-disabled` and its description points to the summary.
+- The summary is `role="status"`; its state is in words (Alocada / Parcialmente alocada / Não alocado / A soma passa), never color alone; the disabled **Salvar divisão** keeps focusable via `aria-disabled` and its description points to the summary.
 - The lock of a locked line is an icon with hidden text plus the sentence in the line.
 - The over-contract warning is text with an icon in the line and is repeated in the confirmation.
 

@@ -1,6 +1,6 @@
 # "Entregue" apart from "A entregar" in the farm's harvest position (backlog #114)
 
-**Status:** in progress: screen spec and code written, reviewed by reading only; not tested, not published (Q1 and Q2 answered by the user, 2026-12-27) · **Track:** Normal (a read-only screen) · **Modules:** frontend (`finance`'s farm screen); no backend change · **Company kinds:** `Farm` · **Rules:** [finance, The farm's harvest position](../../../backend/crates/finance/docs/harvest-position.md#the-farms-harvest-position), [Contract](../../../backend/crates/finance/docs/contracts.md#contract) (`delivered`, `closed_at`) · **Screen:** [harvest-position-farm](../../../frontend/docs/design/screens/finance/harvest-position-farm.md); parent spec: [farm-vs-grain-merchant](farm-vs-grain-merchant.md) (slice 2)
+**Status:** built (on `main`; the screen read against every criterion on 2026-12-31, nothing missing; Q1 and Q2 answered by the user, 2026-12-27) · **Track:** Normal (a read-only screen) · **Modules:** frontend (`finance`'s farm screen); no backend change · **Company kinds:** `Farm` · **Rules:** [finance, The farm's harvest position](../../../backend/crates/finance/docs/harvest-position.md#the-farms-harvest-position), [Contract](../../../backend/crates/finance/docs/contracts.md#contract) (`delivered`, `closed_at`) · **Screen:** [harvest-position-farm](../../../frontend/docs/design/screens/finance/harvest-position-farm.md); parent spec: [farm-vs-grain-merchant](farm-vs-grain-merchant.md) (slice 2)
 
 ## Problem
 
@@ -34,7 +34,7 @@ Example, Soja 2025/26: Produzido 12.000 sc. Contract 004/2026: open, 5.000 sc, 2
 - **AC-5** Given a member without `contract:read`, then "Entregue" and "A entregar" show "—" with "Você não tem permissão para ver os contratos.", as "Vendido em contrato" does.
 - **AC-6** Given more than one page of contracts, or one repeated between pages, then each counts once (as today).
 - **AC-7** "Produzido" and "Fixado" don't change.
-- **AC-8** (Q1) "Entregue" is the contracts' `delivered`, equal to the one on each contract's page; the card's note reads "vendas lançadas nos contratos", and below the cards: "Cargas que saíram direto da cerealista só entram em «Entregue» quando a venda é lançada nesta fazenda."
+- **AC-8** (Q1) "Entregue" is the contracts' `delivered`, equal to the one on each contract's page; the card's note reads "vendas lançadas nos contratos", and below the cards: "Cargas que saíram direto da cerealista só entram em “Entregue” quando a venda é lançada nesta fazenda."
 - **AC-9** (Q2) The undelivered part of a closed contract stays visible apart and never returns by itself to "A vender". Given the example, then "Vendido em contrato" stays 8.000 sc and "A vender" 4.000 sc, and the page says "Encerrado sem entregar: 500,00 sacas"; without a closed contract short of its quantity, that line isn't drawn.
 
 ## Texts (pt-BR)

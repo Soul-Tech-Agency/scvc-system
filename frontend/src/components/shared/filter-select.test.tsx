@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it } from "vitest";
 
+import { FilterBarContext } from "./filter-bar";
 import { FilterSelect } from "./filter-select";
 
 const TYPES = [
@@ -78,6 +79,23 @@ describe("FilterSelect", () => {
     expect(trigger).toBeDisabled();
     expect(trigger).toHaveAccessibleDescription("Escolha uma categoria.");
     expect(screen.getByText("Escolha uma categoria.")).toBeVisible();
+  });
+
+  it("writes the line beside the control in the bar, and under it in Mais filtros", () => {
+    const described = (
+      <FilterSelect label="Tipo" value={null} onChange={() => undefined} options={TYPES} description="Escolha uma categoria." />
+    );
+    const { rerender } = render(described);
+    expect(screen.getByText("Escolha uma categoria.").parentElement).toHaveClass("md:flex-row");
+
+    rerender(
+      <FilterBarContext.Provider
+        value={{ surface: "popover", registerInline: () => () => undefined, reportOnPaper: () => undefined }}
+      >
+        {described}
+      </FilterBarContext.Provider>,
+    );
+    expect(screen.getByText("Escolha uma categoria.").parentElement).not.toHaveClass("md:flex-row");
   });
 
   it("stays enabled and with no description by default", () => {

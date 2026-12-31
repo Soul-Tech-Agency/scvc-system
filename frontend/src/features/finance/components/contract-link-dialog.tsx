@@ -29,6 +29,7 @@ import { isApiError } from "@/lib/api/api-error";
 import { formatMoney } from "@/lib/formatters";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
+import { harvestText } from "@/lib/records/harvests";
 import { useInitialFocus } from "@/lib/use-initial-focus";
 import { useReturnFocus } from "@/lib/use-return-focus";
 import { cn } from "@/lib/utils";
@@ -130,7 +131,7 @@ function shortName(contract: { number: string | null; partner_name: string | nul
 
 export function noCandidateText(contract: Pick<Contract, "product_name" | "harvest_name">): string {
   const product = contract.product_name ? `de ${contract.product_name}` : "deste produto";
-  const harvest = contract.harvest_name ? `na safra ${contract.harvest_name}` : "nesta safra";
+  const harvest = contract.harvest_name ? `na ${harvestText(contract.harvest_name)}` : "nesta safra";
   return `Nenhum contrato aberto ${product} ${harvest} com quantidade livre.`;
 }
 

@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use chrono::{DateTime, NaiveDate, Utc};
 use serde_json::json;
@@ -8,7 +9,9 @@ use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, Detailed, DetailedStatus, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
+use super::from_note::{NoteSource, note_of};
 use super::{ContractInput, SpotPriceInput, check_due_on, label_ids, purchase_json, single_due_on};
+use crate::application::ports::fiscal_note_reader::FiscalNoteReader;
 use crate::application::ports::harvest_catalog::HarvestInfo;
 use crate::application::repositories::traits::unit_of_work::{
     Changes, HARVEST_CLOSED, PRODUCER_GRAIN_CHANGED, Stored,
@@ -32,7 +35,7 @@ use crate::application::usecases::{
     Labels, Ports, Repositories, attempt_of, find_product, invalid, load_labels, record_removed,
     require_partner, rule, system_category,
 };
-use crate::enterprise::entities::purchase::{Purchase, PurchaseDraft};
+use crate::enterprise::entities::purchase::{Purchase, PurchaseDraft, PurchaseNote};
 use crate::enterprise::value_objects::calendar::start_of;
 use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::producer_grain::ProducerGrain;
@@ -116,6 +119,7 @@ impl RegisterPurchaseRequest {
 pub struct RegisterPurchaseResponse {
     pub data: Purchase,
     pub labels: Labels,
+    pub fiscal_note: Option<PurchaseNote>,
     /// The purchase an earlier request with the same key saved; this one saved nothing.
     pub replayed: bool,
 }
@@ -127,6 +131,7 @@ pub struct RegisterPurchaseUseCase {
     over_contract_quantity: Option<i64>,
     typed_price: Option<i64>,
     due_on: Option<NaiveDate>,
+    note: Option<NoteSource>,
 }
 
 impl RegisterPurchaseUseCase {
@@ -138,6 +143,7 @@ impl RegisterPurchaseUseCase {
             over_contract_quantity: None,
             typed_price: None,
             due_on: None,
+            note: None,
         }
     }
 
@@ -151,6 +157,16 @@ impl RegisterPurchaseUseCase {
     /// The due date a person chose for the bill in place of the company's term.
     pub fn choosing_due_on(mut self, due_on: Option<NaiveDate>) -> Self {
         self.due_on = due_on;
+        self
+    }
+
+    /// The received note the person opened the purchase from.
+    pub fn opened_from(
+        mut self,
+        invoice_id: Option<Uuid>,
+        reader: Arc<dyn FiscalNoteReader>,
+    ) -> Self {
+        self.note = invoice_id.map(|invoice_id| NoteSource { invoice_id, reader });
         self
     }
 
@@ -169,9 +185,12 @@ impl RegisterPurchaseUseCase {
     pub async fn handle(
         &self,
         actor: &Actor,
-        request: RegisterPurchaseRequest,
+        mut request: RegisterPurchaseRequest,
     ) -> Result<RegisterPurchaseResponse, UseCaseError> {
         actor.require("purchase:create")?;
+        if let Some(note) = &self.note {
+            note.authorize(actor, &mut request)?;
+        }
         let attempt = attempt_of(actor, request.retry.as_ref())?;
 
         let outcome = once(
@@ -247,10 +266,19 @@ impl RegisterPurchaseUseCase {
             match self.register(actor, request, attempt).await {
                 Err(UseCaseError::Repository(RepositoryError::Conflict(code)))
                     if code == PRODUCER_GRAIN_CHANGED => {}
-                decided => return decided,
+                Err(refused) => return Err(self.note_refusal(actor).await.unwrap_or(refused)),
+                saved => return saved,
             }
         }
         Err(contention())
+    }
+
+    /// What the note itself refuses by now. It goes before any other refusal, which may be only what
+    /// another purchase of the same note left behind, as the producer's balance.
+    async fn note_refusal(&self, actor: &Actor) -> Option<UseCaseError> {
+        let note = self.note.as_ref()?;
+        let refused = note.hold(&self.repositories, actor, &[]).await.err()?;
+        (!matches!(refused, UseCaseError::Repository(_))).then_some(refused)
     }
 
     async fn register(
@@ -268,6 +296,10 @@ impl RegisterPurchaseUseCase {
             .map(|price| capped_money("price_per_sack", price))
             .transpose()?;
         capped_installments(request.installments.as_deref().unwrap_or_default())?;
+        let note = match &self.note {
+            Some(source) => Some(source.read(actor.company_id()).await?),
+            None => None,
+        };
 
         let mut purchase = Purchase::new(PurchaseDraft {
             company_id: actor.company_id(),
@@ -277,7 +309,11 @@ impl RegisterPurchaseUseCase {
             purchased_on: request.purchased_on,
             purchased_at: request.purchased_at,
             harvest_id: request.harvest_id,
-        })?;
+        })?
+        .with_fiscal_note(note.as_ref().map(|note| PurchaseNote {
+            invoice_id: note.invoice_id,
+            number: note.number.clone(),
+        }));
         if request.installments.is_some()
             && request.spot_price.is_none()
             && request.contract.is_none()
@@ -466,6 +502,9 @@ impl RegisterPurchaseUseCase {
             actor.company_id(),
             purchase.competence().month(),
         ));
+        changes
+            .periods
+            .extend(note.map(|note| PeriodTouch::month(actor.company_id(), note.month())));
         changes.events.push(EventEnvelope::new(
             actor,
             &PurchaseRegistered {
@@ -476,7 +515,7 @@ impl RegisterPurchaseUseCase {
                 harvest_id: purchase.harvest_id(),
                 quantity: purchase.quantity(),
                 occurred_at: start_of(purchase.purchased_on()),
-                fiscal_invoice_id: None,
+                fiscal_invoice_id: purchase.fiscal_note().map(|note| note.invoice_id),
             },
         ));
         changes.purchases.push(Stored::New(purchase.clone()));
@@ -489,16 +528,18 @@ impl RegisterPurchaseUseCase {
             changes.touched_contracts.push(contract);
         }
         write_books(&books, &mut changes);
-        period_lock::commit(&self.repositories, changes)
-            .await
-            .map_err(|error| match (&harvest, &error) {
-                (Some(harvest), UseCaseError::Repository(RepositoryError::Conflict(code)))
-                    if code == HARVEST_CLOSED =>
-                {
-                    closed_harvest(harvest)
-                }
-                _ => error,
-            })?;
+        let saved = match &self.note {
+            Some(note) => note.commit(&self.repositories, actor, changes).await,
+            None => period_lock::commit(&self.repositories, changes).await,
+        };
+        saved.map_err(|error| match (&harvest, &error) {
+            (Some(harvest), UseCaseError::Repository(RepositoryError::Conflict(code)))
+                if code == HARVEST_CLOSED =>
+            {
+                closed_harvest(harvest)
+            }
+            _ => error,
+        })?;
 
         self.respond(actor, purchase, false).await
     }
@@ -525,9 +566,14 @@ impl RegisterPurchaseUseCase {
             ids.titles.clear();
         }
         let labels = load_labels(&self.repositories, &self.ports, actor.company_id(), ids).await?;
+        let fiscal_note = match &self.note {
+            Some(note) => note_of(note.reader.as_ref(), actor, &purchase).await?,
+            None => None,
+        };
         Ok(RegisterPurchaseResponse {
             data: purchase,
             labels,
+            fiscal_note,
             replayed,
         })
     }
@@ -3100,6 +3146,7 @@ mod tests {
                 amount,
             }]),
             planting_id: None,
+            machine_id: None,
             partner_id: None,
         };
 

@@ -138,7 +138,7 @@ for (const dataset of DATASETS) {
         },
       }));
       await expect(page.getByRole("heading", { name: "Nenhum contrato aberto" })).toBeVisible();
-      await expect(page.getByText("Os contratos encerrados aparecem em «Situação: Todos».")).toBeVisible();
+      await expect(page.getByText("Os contratos encerrados aparecem em “Situação: Todos”.")).toBeVisible();
       await expectAccessible(page);
     });
 

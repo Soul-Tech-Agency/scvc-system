@@ -18,7 +18,7 @@ export const companyExportKeys = {
 };
 
 export function isBuilding(body: CompanyExportsPage): boolean {
-  return body.data.some((item) => item.status === "building");
+  return body.data.some((item) => item.status === "building" && !item.refusal);
 }
 
 function hasActiveExport(body: CompanyExportsPage): boolean {

@@ -108,7 +108,7 @@ An answer of `GET /harvest-closings/preview` without the two fields draws no lin
 
 ## 7. Printing (slice 3)
 
-In the issue of a contract by value, when the template uses a quantity: `Alert` `warning` above "Emitir": "Este contrato é por valor. A quantidade de sacas vai sair como «—»." Issuing stays allowed. It is a page, not a dialog, so the focus starts as in `../printable_forms/document-issue.md`, which has the details.
+In the issue of a contract by value, when the template uses a quantity: `Alert` `warning` above "Emitir": "Este contrato é por valor. A quantidade de sacas vai sair como “—”." Issuing stays allowed. It is a page, not a dialog, so the focus starts as in `../printable_forms/document-issue.md`, which has the details.
 
 ## States and accessibility
 

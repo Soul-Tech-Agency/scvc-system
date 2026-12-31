@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { aMovement, aMovementLine, errorBody } from "@/test/factories";
+import { setViewportWidth } from "@/test/match-media";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
@@ -86,6 +87,37 @@ describe("InputPurchasePage", () => {
     expect(await screen.findByRole("link", { name: "Ver o frete" })).toHaveAttribute("href", "/financeiro/fretes/f1");
     expect(screen.getByText(/de uma transportadora/)).toBeInTheDocument();
     expect(screen.queryByRole("row", { name: /^Frete/ })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["table", 1280],
+    ["list", 360],
+  ] as const)("reads a seed also by its whole packages, in the %s", async (role, width) => {
+    setViewportWidth(width);
+    serveNoInvoices();
+    serveMovements(() => [entry]);
+    const seed = (product_name: string, quantity: number, package_grams: number | null) =>
+      anInputPurchaseItem({ product_id: product_name, product_name, product_category: "seed", product_unit: "kilogram", quantity, package_grams });
+    serveInputPurchase(() =>
+      anInputPurchase({
+        items: [
+          seed("Semente A", 800_000, 20_000),
+          seed("Semente B", 25_000, 25_000),
+          seed("Semente C", 310_000, 20_000),
+          seed("Semente D", 800_000, null),
+        ],
+      }),
+    );
+    renderPage(<InputPurchasePage id={INPUT_PURCHASE_ID} />);
+
+    const items = await screen.findByRole(role, { name: "Itens da compra" });
+    const read = (name: string) =>
+      plain(within(items).getByRole("link", { name }).closest<HTMLElement>("tr, li")!);
+    expect(read("Semente A")).toContain("800 kg (40 embalagens de 20 kg)");
+    expect(read("Semente B")).toContain("25 kg (1 embalagem de 25 kg)");
+    expect(read("Semente C")).toContain("310 kg");
+    expect(read("Semente D")).toContain("800 kg");
+    expect(within(items).getAllByText(/embalage/)).toHaveLength(2);
   });
 
   it("waits for the stock while the entries do not exist", async () => {

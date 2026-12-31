@@ -31,7 +31,7 @@ function authorOf({ by_you, changed_by_name, by_integration }: Change): string {
 }
 
 function toNotice(change: Change): AppNotice {
-  const what = change.added ? "nova conta" : "conta alterada";
+  const what = change.added ? "nova conta cadastrada" : "conta alterada";
   return {
     id: `${ID}-${change.account_id}-${change.changed_at}`.replace(/[^\p{L}\p{N}]+/gu, "-"),
     category: "finance",

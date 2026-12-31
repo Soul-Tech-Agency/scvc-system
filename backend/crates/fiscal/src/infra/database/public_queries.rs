@@ -44,6 +44,7 @@ pub struct NoteForTitle {
     pub total: i64,
     /// `issuer` also for a note the company issued to itself.
     pub company_role: Option<String>,
+    pub cte: bool,
     pub counterpart_document: Option<String>,
     pub signature: Option<String>,
     pub source: Option<String>,
@@ -62,6 +63,7 @@ struct NoteRow {
     recorded_month: Option<NaiveDate>,
     total: i64,
     company_role: Option<String>,
+    cte: bool,
     issuer_document: String,
     recipient_document: Option<String>,
     signature: Option<String>,
@@ -81,6 +83,7 @@ pub async fn find_note_for_title(
         "SELECT i.id, i.number, i.issued_on, i.recorded_month, i.total,
                 CASE WHEN i.recipient_document = i.issuer_document THEN 'issuer'
                      ELSE d.company_role END AS company_role,
+                i.kind = 'cte' AS cte,
                 i.issuer_document, i.recipient_document, d.signature, d.source, o.operation, o.operation_id,
                 f.sha256 AS xml_sha256, i.deleted_at IS NULL AS active
          FROM fiscal.invoices i
@@ -117,6 +120,7 @@ pub async fn find_note_for_title(
         recorded_month: row.recorded_month,
         total: row.total,
         company_role: row.company_role,
+        cte: row.cte,
         counterpart_document,
         signature: row.signature,
         source: row.source,

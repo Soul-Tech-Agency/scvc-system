@@ -9,6 +9,7 @@ import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
 
 import { renderPage } from "../../test/helpers";
+import { anAttachment } from "../../test/signed-copies";
 import {
   CONTRACT_ID,
   STATEMENT_ID,
@@ -123,6 +124,17 @@ describe("ServiceContractPage", () => {
     expect(screen.getByRole("button", { name: "Reabrir contrato" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Editar" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Gerar medição" })).not.toBeInTheDocument();
+  });
+
+  it("leaves to the owner the removal of a closed contract's signed copy", async () => {
+    setup({ status: "closed", closed_at: "2026-12-01T12:00:00Z", signed: true, attachments: [anAttachment()] });
+    renderPage(<ServiceContractPage id={CONTRACT_ID} />, {
+      membership: restrictedTo("service_contract:read", "service_contract:update"),
+    });
+    expect(await screen.findByText("Contrato encerrado: só o dono remove uma via assinada.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Ações da via contrato-004-2026-1.pdf" }));
+    expect(await screen.findByRole("menuitem", { name: "Baixar" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Remover" })).not.toBeInTheDocument();
   });
 
   it("disables Remover while there are tickets or statements", async () => {

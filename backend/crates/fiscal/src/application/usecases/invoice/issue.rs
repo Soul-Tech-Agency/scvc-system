@@ -166,6 +166,7 @@ impl IssueInvoiceUseCase {
 pub(crate) mod tests {
     use serde_json::json;
     use shared_kernel::DomainError;
+    use shared_kernel::events::ActionPerformed;
     use shared_kernel::value_objects::Address;
 
     use super::*;
@@ -185,6 +186,7 @@ pub(crate) mod tests {
     use crate::application::repositories::fakes::partner_tax_profile_repository::FakePartnerTaxProfileRepository;
     use crate::application::repositories::fakes::product_tax_repository::FakeProductTaxRepository;
     use crate::application::repositories::fakes::tax_rule_repository::FakeTaxRuleRepository;
+    use crate::application::repositories::traits::invoice_repository::InvoiceRepository;
     use crate::application::usecases::fixtures::{
         BUYER_CNPJ, COMPANY_CNPJ, FARMER_CPF, certificate, member, partner, product_tax, profile,
         ready_profile, received_data, sale, tax_profile, tax_rule, taxes, without_document,
@@ -370,6 +372,20 @@ pub(crate) mod tests {
     }
 
     impl World {
+        pub async fn link_outside_note(&self, number: &str) {
+            let note = outside_note(self.company_id, 1, number, self.sale_id);
+            let action = ActionPerformed::new(
+                &actor(self.company_id),
+                "fiscal.invoice.attach",
+                "invoice",
+                note.id(),
+            );
+            self.invoices
+                .register_received(&note, &[], &action, None)
+                .await
+                .unwrap();
+        }
+
         async fn issue(&self) -> Result<Invoice, UseCaseError> {
             self.issue_confirming(false).await
         }
@@ -1262,6 +1278,7 @@ pub(crate) mod tests {
                     id: unsent.id(),
                     additional_info: None,
                     document_sha256: None,
+                    confirm_second_note: false,
                 },
             )
             .await

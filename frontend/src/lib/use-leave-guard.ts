@@ -38,8 +38,9 @@ export function useLeaveGuard(active: boolean) {
     document.addEventListener("click", ask, true);
     const forget = askBeforeLeaving((leave) => setAsked({ leave }));
     const forgetBack = watchBrowserBack((event) => {
+      const { key, url } = event.destination;
+      if (new URL(url).pathname === location.pathname) return;
       event.preventDefault();
-      const { key } = event.destination;
       setAsked({ leave: () => leaveTo(key) });
     });
     return () => {

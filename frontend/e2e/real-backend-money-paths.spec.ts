@@ -275,14 +275,14 @@ test("closes a harvest, refuses a purchase of it, and accepts it after reopening
   await checkAccessible(page);
   await page.getByRole("alertdialog").getByRole("button", { name: "Fechar safra" }).click();
   await expect(page).toHaveURL(/\/comercial\/fechamentos-de-safra\/[0-9a-f-]{36}$/);
-  await expect(page.getByRole("heading", { level: 1, name: "Fechamento da safra Safra E2E" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Fechamento da Safra E2E" })).toBeVisible();
 
   const typedAfter = { ...purchase, quantity: sacks(10), purchased_on: dayInBrasilia() };
   expect(await refusedCode(world, "/purchases", typedAfter)).toBe("harvest_closing_in_force");
 
   await page.getByRole("button", { name: "Mais ações do fechamento" }).click();
   await page.getByRole("menuitem", { name: "Reabrir safra" }).click();
-  const dialog = page.getByRole("dialog", { name: "Reabrir a safra Safra E2E?" });
+  const dialog = page.getByRole("dialog", { name: "Reabrir a Safra E2E?" });
   await dialog.getByRole("textbox", { name: "Motivo da reabertura" }).fill("Compra registrada depois");
   await dialog.getByRole("button", { name: "Reabrir safra" }).click();
   await expect(page.getByText("Este fechamento foi reaberto")).toBeVisible();
@@ -460,4 +460,84 @@ test("reverses an entry and a payment with their reasons: the balance goes back 
   expect(await balance()).toBe(100_000);
   await checkAccessible(page);
   await picture(page, "baixa-estornada");
+});
+
+test("calls who chooses the contract of a load until it is split, and not for a customer without one", async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  const world = await newWorld(page, "escolha");
+  const soy = await grain(world);
+  const line = { product_id: soy.productId, harvest_id: soy.harvestId };
+  const buyer = await newPartner(world, "Compradora E2E", "customer");
+  const other = await newPartner(world, "Sem Contrato E2E", "customer");
+  for (const [count, price, from] of [
+    [60, 13_000, -20],
+    [80, 14_000, -10],
+  ] as const) {
+    await api(world, "post", "/contracts", {
+      kind: "sale",
+      partner_id: buyer.id,
+      product_id: soy.productId,
+      harvest_id: soy.harvestId,
+      quantity: sacks(count),
+      pricing: "fixed",
+      price_per_sack: price,
+      payment_modality: "on_delivery",
+      delivery_from: dayInBrasilia(from),
+      delivery_until: dayInBrasilia(60),
+    });
+  }
+  await api(world, "post", "/movements", { kind: "entry", lines: [{ ...line, quantity: sacks(1000) }] });
+  for (const customer of [other, buyer]) {
+    await api(world, "post", "/movements", {
+      kind: "exit",
+      counterparty_id: customer.id,
+      lines: [{ ...line, quantity: sacks(100) }],
+    });
+  }
+  const all = () => api<{ id: string }[]>(world, "get", "/sales?per_page=100");
+  await expect.poll(async () => (await all()).length, { timeout: 30_000 }).toBe(2);
+  const waiting = () => api<{ id: string }[]>(world, "get", "/sales?awaiting_contract=true&per_page=100");
+  await expect.poll(async () => (await waiting()).length, { timeout: 30_000 }).toBe(1);
+  const [{ id: saleId }] = await waiting();
+
+  const bell = page.getByRole("banner").getByRole("button", { name: /^Avisos/ });
+  const notices = page.getByRole("dialog", { name: "Avisos" });
+  const notice = notices.getByRole("link", { name: /Cargas para escolher o contrato, 1\./ });
+  for (const [width, height] of [[390, 844], [1280, 720]] as const) {
+    await page.setViewportSize({ width, height });
+    await open(page, "/");
+    await bell.click();
+    await expect(notice).toBeVisible({ timeout: 30_000 });
+    await checkAccessible(page);
+    await picture(page, `escolha-01-sino-${width}`);
+    if (width === 390) await page.keyboard.press("Escape");
+  }
+  await notice.click();
+  await expect(page).toHaveURL(/\/comercial\/vendas\?escolher_contrato=1/);
+
+  const choose = page.getByRole("link", { name: /^Escolher o contrato/ }).filter({ visible: true });
+  for (const [width, height] of [[390, 844], [1280, 720]] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(choose).toHaveCount(1);
+    await expect(page.getByRole("main").getByText("Compradora E2E").filter({ visible: true }).first()).toBeVisible();
+    await expect(page.getByRole("main").getByText("Sem Contrato E2E")).toHaveCount(0);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
+    ).toBeLessThanOrEqual(1);
+    await checkAccessible(page);
+    await picture(page, `escolha-02-vendas-${width}`);
+  }
+
+  await page.evaluate(() => Object.assign(window, { notReloaded: true }));
+  await choose.click();
+  await expect(page.getByText("A divisão entre contratos é feita por você. Confira as quantidades.")).toBeVisible();
+  await page.getByRole("button", { name: "Salvar divisão" }).click();
+  await expect(page).toHaveURL(new RegExp(`/comercial/vendas/${saleId}$`));
+  await bell.click();
+  await expect(notices).toBeVisible();
+  await expect(notices.getByRole("link", { name: /Cargas para escolher o contrato/ })).toHaveCount(0);
+  await picture(page, "escolha-03-sino-sem-o-cartao");
+  expect(await page.evaluate(() => "notReloaded" in window)).toBe(true);
 });

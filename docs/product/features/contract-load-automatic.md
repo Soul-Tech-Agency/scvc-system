@@ -1,6 +1,6 @@
 # A load goes by itself to the customer's only sale contract (backlog #159, number proposed)
 
-**Status:** specified (2026-12-30); slices 1 to 3 can start; Q1 open, it doesn't block them · **Track:** Full (money) · **Modules:** `finance` (owner), frontend (`finance`, bell) · **Company kinds:** both, as sales · **Input:** user, 2026-12-29 (BAL-54, CON-P1, CON-23) · **Replaces:** "No automatic path puts a load on a contract" ([Allocations of a sale](../../../backend/crates/finance/docs/purchases-sales-withdrawals.md)) and "never by a contract" ([Barter, One hook](../../../backend/crates/finance/docs/contracts.md)) · **Rules:** those two files and [Closed month](../../../backend/crates/finance/docs/period-close.md)
+**Status:** slices 1 (the list, `awaiting_contract` of `GET /sales`) and 2 (its screens) built in code, not verified (2026-12-31), in the same version; next: slice 3; Q1 open, it doesn't block it · **Track:** Full (money) · **Modules:** `finance` (owner), frontend (`finance`, bell) · **Company kinds:** both, as sales · **Input:** user, 2026-12-29 (BAL-54, CON-P1, CON-23) · **Replaces:** "No automatic path puts a load on a contract" ([Allocations of a sale](../../../backend/crates/finance/docs/purchases-sales-withdrawals.md)) and "never by a contract" ([Barter, One hook](../../../backend/crates/finance/docs/contracts.md)) · **Rules:** those two files and [Closed month](../../../backend/crates/finance/docs/period-close.md)
 
 ## Problem
 
@@ -70,7 +70,7 @@ Nothing new is stored: the row is the one the split writes today, and an older v
 
 - One place: after `Sale::new` in `ApplyMovementUseCase::exit`, the engine of `sale/reallocation.rs`, in the same `Changes`. AC-3 comes from the contract's version (the event is delivered again and decides anew).
 - "A person had decided" is already stored on the ticket's earlier sale: `sale_allocations.ended_by`, two parts, or a typed price.
-- The card: a derived filter on `GET /sales`, read with `per_page=1` for `meta.total`. Docs in the same change: the two replaced sentences, `app-shell.md`, `sale-allocations.md`.
+- The card: a derived filter on `GET /sales`, `awaiting_contract=true` (the name the screens send), read with `per_page=1` for `meta.total`; it counts before the page is cut and joins the other filters. Docs in the same change: the two replaced sentences, `app-shell.md`, `sale-allocations.md`.
 
 ## Slices (each at most a day; none has a migration)
 

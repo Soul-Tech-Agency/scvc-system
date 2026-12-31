@@ -330,7 +330,9 @@ describe("ContractPage", () => {
     serveSaleContract();
     renderPage(<ContractPage id={SALE_CONTRACT_ID} />, { membership });
     await userEvent.click(await screen.findByRole("button", { name: "Remover a fixação de 10/03/2026" }));
-    expect(await screen.findByRole("alertdialog")).toHaveTextContent(`Com algum valor já recebido, ${step}`);
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent(`Com algum valor já recebido, ${step}`);
+    expect(dialog).toHaveTextContent("Se a comissão percentual do corretor já foi paga, o valor pago fica como devolução sugerida.");
   });
 
   it("removes a fixation and shows a refusal for money received", async () => {
@@ -349,6 +351,7 @@ describe("ContractPage", () => {
     renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
     await userEvent.click(await screen.findByRole("button", { name: "Remover a fixação de 12/03/2026" }));
     const dialog = await screen.findByRole("alertdialog", { name: /^Remover a fixação de 100,00\ssc a R\$\s130,00 \/ sc\?$/ });
+    expect(dialog).not.toHaveTextContent("corretor");
     await userEvent.type(within(dialog).getByRole("textbox", { name: /Motivo da remoção/ }), "Preço digitado errado.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
     const alert = await within(dialog).findByRole("alert");

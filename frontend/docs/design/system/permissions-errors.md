@@ -45,7 +45,7 @@ The client turns `{ error: { code, message, field } }` into an `ApiError` (`stat
 | 422 with another `code` (a business rule: `user_not_found`, `invalid_code`, `contact_unchanged`, `contact_in_use`, `harvest_overlap`, `harvest_has_stock`, `product_has_stock`, `movement_not_reversible`, `cancel_rejected`...) | a toast with the API's message, unless the spec names the code and says where it appears (a field, the form's or dialog's `Alert`, a state of the page) |
 | 403 `forbidden` on a task, an observation, or a run the person may not read (tasks) | `ForbiddenState` (the API answers 403 also for an id that does not exist, so the page never says which) |
 | 403 `forbidden` on a harvest's closing (finance) | `ForbiddenState` (first query); a toast on the close and the reopening |
-| 503 `busy` (any upload) | the file waits and tries again 3 times, then shows the API's message on its row with "Reenviar" (`screens/tasks/attachments.md`) |
+| 503 `busy` (any upload) | the file waits and tries again 3 times, then shows the API's message on its row with "Tentar de novo" (`screens/tasks/attachments.md`) |
 | 422 `area_in_use` (tasks) | `Alert` inside the removal dialog (`screens/tasks/areas-and-sectors.md`) |
 | 422 `task_concluded` (tasks) | `Alert` inside the cancel dialog (`screens/tasks/task-status-dialogs.md`) |
 | 422 `run_concluded` (tasks) | the page reads the run again and shows it concluded; what the person had marked and is not in it is listed on the page (`screens/tasks/routine-run.md`) |

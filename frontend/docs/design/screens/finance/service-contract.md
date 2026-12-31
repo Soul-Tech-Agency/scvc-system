@@ -215,11 +215,11 @@ The section `contract-signed-copies.md` ("The section", "Open and download", "Ad
 | Part | Here |
 |---|---|
 | Heading | `h2` `id="vias-assinadas"`, "Vias assinadas ({n})", after "Medições" |
-| Who | to see: owner or `service_contract:read`; to add and remove: owner or `service_contract:update` |
+| Who | to see: owner or `service_contract:read`; to add and remove: owner or `service_contract:update`; on a closed contract only the owner removes |
 | File name | the system's, `contrato-<número>-<n>.<ext>` (the API's `file_name`); the device's name is never shown |
 | The mark | **Assinado** / **Sem via assinada** in the header and in the list, as for contracts; **no home counter** and no card on the "Resumo" (S17) |
 | Calls | `POST /service-contracts/{id}/attachments`, `GET …/{attachment_id}` (and `/preview`), `DELETE …/{attachment_id}` |
-| A closed contract | still receives, shows, and loses files |
+| A closed contract | still receives and shows files; only the owner removes one, with the same line and texts |
 | Removing | the text of `contract-signed-copies.md`, "Remover esta via?" |
 
 ## Confirmations
@@ -231,7 +231,7 @@ The section `contract-signed-copies.md` ("The section", "Open and download", "Ad
 - **409 `conflict`:** the `Alert` of the stale page, inside the dialog, with "Atualizar".
 - A statement made on a closed contract is refused with 422 `service_contract_closed`, whose text says to reopen (`service-contract-messages.md`).
 
-**Remover (`simple`):** title "Remover o contrato de serviço 001/2026 com Prado Cereais?". Text "Ele sai da lista, com as vias assinadas. Esta ação não pode ser desfeita." Buttons "Cancelar" and "Remover" (pending "Removendo…"). Success: toast "Contrato removido." and the page goes to the list. `service_contract_in_use` shows its message in an `Alert` inside the dialog; the page reads the contract again so the item becomes disabled.
+**Remover (`simple`):** title "Remover o contrato de serviço 001/2026 com Prado Cereais?". Text "Ele sai da lista, com as vias assinadas. Esta ação não pode ser desfeita." Buttons "Cancelar" and "Remover" (pending "Removendo…"). Success: toast "Contrato removido." and the page goes to the list. `service_contract_in_use` shows its message in an `Alert` inside the dialog; the page reads the contract again so the item becomes disabled. A 403 also shows there, with only "Fechar" left; for a closed contract with signed copies, which only the owner removes: "Este contrato está encerrado e tem via assinada, que seria apagada de vez. Só o dono pode removê-lo, pela tela do contrato." (also in the list).
 
 **A stale page (409 `conflict`)** on any action of the page: "Este contrato de serviço foi alterado por outra pessoa. Atualize para ver o que mudou e tente de novo." with "Atualizar" (reads the contract, the links, and the statements again). As the contract's `version` changes with every link, unlink, statement, and close, the page reads the contract again after each of its own actions and does not poll.
 

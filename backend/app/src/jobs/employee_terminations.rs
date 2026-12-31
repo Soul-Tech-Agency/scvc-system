@@ -140,6 +140,7 @@ mod tests {
         let subscribers = party::subscribers(
             pool.clone(),
             std::sync::Arc::new(crate::adapters::StaffEmployeeLinks::new(pool.clone())),
+            std::sync::Arc::new(shared_kernel::storage::InMemoryFileStorage::default()),
         );
         let subscriber = subscribers
             .iter()

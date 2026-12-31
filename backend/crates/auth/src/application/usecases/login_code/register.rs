@@ -9,11 +9,14 @@ use super::{CodeOrder, IssuedCode, issue};
 use crate::application::ports::user_directory::UserDirectory;
 use crate::application::repositories::traits::login_code_repository::LoginCodeRepository;
 use crate::application::usecases::answer_floor::{ANSWER_FLOOR, wait_out};
+use crate::application::usecases::lockout_protection::LockoutProtection;
 use crate::enterprise::value_objects::contact::Contact;
 use crate::enterprise::value_objects::login_code::code_secret::CodeSecret;
 
 pub struct RegisterLoginCodeRequest {
     pub contact: String,
+    pub ip: Option<String>,
+    pub device: Option<String>,
 }
 
 pub struct RegisterLoginCodeResponse {
@@ -25,6 +28,7 @@ pub struct RegisterLoginCodeUseCase {
     user_directory: Arc<dyn UserDirectory>,
     code_secret: CodeSecret,
     answer_floor: Duration,
+    lockout_protection: Option<Arc<LockoutProtection>>,
 }
 
 impl RegisterLoginCodeUseCase {
@@ -38,7 +42,13 @@ impl RegisterLoginCodeUseCase {
             user_directory,
             code_secret,
             answer_floor: ANSWER_FLOOR,
+            lockout_protection: None,
         }
+    }
+
+    pub fn protected_by(mut self, lockout_protection: Option<Arc<LockoutProtection>>) -> Self {
+        self.lockout_protection = lockout_protection;
+        self
     }
 
     #[cfg(test)]
@@ -54,7 +64,7 @@ impl RegisterLoginCodeUseCase {
     ) -> Result<RegisterLoginCodeResponse, UseCaseError> {
         let started = Instant::now();
         let contact = Contact::parse(&request.contact)?;
-        let response = self.send(caller, &contact).await;
+        let response = self.send(caller, &contact, &request).await;
         wait_out(started, self.answer_floor, "login code request").await;
         response
     }
@@ -63,9 +73,18 @@ impl RegisterLoginCodeUseCase {
         &self,
         caller: &Caller,
         contact: &Contact,
+        request: &RegisterLoginCodeRequest,
     ) -> Result<RegisterLoginCodeResponse, UseCaseError> {
         let user = self.user_directory.find_by_contact(contact).await?;
-        let Some(user) = user.filter(|user| user.logs_in_with(contact)) else {
+        let user = user.filter(|user| user.logs_in_with(contact));
+        if let Some(protection) = &self.lockout_protection {
+            let user_id = user.as_ref().map(|user| user.id);
+            let (ip, device) = (request.ip.as_deref(), request.device.as_deref());
+            if !protection.allows_code_request(user_id, ip, device).await? {
+                return Ok(RegisterLoginCodeResponse { data: None });
+            }
+        }
+        let Some(user) = user else {
             return Ok(RegisterLoginCodeResponse { data: None });
         };
         let purpose = if user.confirmed {
@@ -105,12 +124,17 @@ mod tests {
     use super::*;
     use crate::application::ports::fakes::user_directory::FakeUserDirectory;
     use crate::application::ports::user_directory::DirectoryUser;
+    use crate::application::repositories::fakes::login_activity_repository::FakeLoginActivityRepository;
     use crate::application::repositories::fakes::login_code_repository::FakeLoginCodeRepository;
+    use crate::application::repositories::fakes::session_repository::FakeSessionRepository;
     use crate::application::usecases::fixtures::{
-        SlowDirectory, ana, anonymous, code_secret, codes_sent_by_email, directory_user,
-        sent_hours_ago,
+        OFFICE, SlowDirectory, ana, anonymous, code_secret, codes_sent_by_email, directory_user,
+        lockout_protection, sent_hours_ago,
     };
+    use crate::application::usecases::random_secret;
+    use crate::application::usecases::session::list::tests::session_of;
     use crate::enterprise::entities::login_code::{LoginCode, LoginCodeRecord};
+    use crate::enterprise::value_objects::secret::SecretHash;
 
     fn usecase(
         repository: &Arc<FakeLoginCodeRepository>,
@@ -127,7 +151,112 @@ mod tests {
     fn request(contact: &str) -> RegisterLoginCodeRequest {
         RegisterLoginCodeRequest {
             contact: contact.to_string(),
+            ip: Some(OFFICE.to_string()),
+            device: None,
         }
+    }
+
+    struct Protected {
+        codes: Arc<FakeLoginCodeRepository>,
+        activity: Arc<FakeLoginActivityRepository>,
+        usecase: RegisterLoginCodeUseCase,
+    }
+
+    fn protected(user: &DirectoryUser, sent: Vec<LoginCode>, device: &str) -> Protected {
+        let activity = Arc::new(FakeLoginActivityRepository::default());
+        let codes = FakeLoginCodeRepository::with(sent).protected_by(activity.clone());
+        let codes = Arc::new(codes);
+        let session = session_of(user.id).with_device(SecretHash::of(device));
+        let sessions = Arc::new(FakeSessionRepository::with(vec![session]));
+        Protected {
+            usecase: usecase(&codes, vec![user.clone()])
+                .protected_by(lockout_protection(&activity, &sessions)),
+            codes,
+            activity,
+        }
+    }
+
+    #[tokio::test]
+    async fn the_21st_request_from_an_address_in_24_hours_sends_nothing() {
+        let setup = protected(&ana(), vec![], "browser");
+        let ask = async |contact: &str, ip: &str| {
+            let request = RegisterLoginCodeRequest {
+                ip: Some(ip.to_string()),
+                ..request(contact)
+            };
+            let response = setup.usecase.handle(&anonymous(), request).await;
+            response.unwrap().data.is_some()
+        };
+        for number in 0..20 {
+            assert!(!ask(&format!("pessoa{number}@example.com"), OFFICE).await);
+        }
+
+        assert!(!ask("ana@example.com", OFFICE).await);
+        assert!(ask("ana@example.com", "198.51.100.4").await);
+        assert_eq!(setup.codes.all().len(), 1);
+        assert_eq!(setup.activity.code_requests().len(), 21);
+    }
+
+    #[tokio::test]
+    async fn a_browser_that_signed_in_to_the_account_has_its_own_twenty_requests() {
+        let known = random_secret().unwrap();
+        let setup = protected(&ana(), vec![], known.as_str());
+        for number in 0..20 {
+            let contact = format!("pessoa{number}@example.com");
+            let asked = setup.usecase.handle(&anonymous(), request(&contact)).await;
+            assert!(asked.unwrap().data.is_none());
+        }
+
+        for (device, sent) in [
+            (random_secret().unwrap().as_str(), false),
+            (known.as_str(), true),
+        ] {
+            let request = RegisterLoginCodeRequest {
+                device: Some(device.to_string()),
+                ..request("ana@example.com")
+            };
+            let response = setup.usecase.handle(&anonymous(), request).await;
+
+            assert_eq!(response.unwrap().data.is_some(), sent);
+        }
+    }
+
+    #[tokio::test]
+    async fn without_a_clients_address_no_request_is_counted_and_the_code_is_sent() {
+        let setup = protected(&ana(), vec![], "browser");
+        for number in 0..25 {
+            let request = RegisterLoginCodeRequest {
+                ip: Some("127.0.0.1".to_string()),
+                ..request(&format!("pessoa{number}@example.com"))
+            };
+            setup.usecase.handle(&anonymous(), request).await.unwrap();
+        }
+        let from_inside = RegisterLoginCodeRequest {
+            ip: None,
+            ..request("ana@example.com")
+        };
+
+        let response = setup.usecase.handle(&anonymous(), from_inside).await;
+
+        assert!(response.unwrap().data.is_some());
+        assert!(setup.activity.code_requests().is_empty());
+    }
+
+    #[tokio::test]
+    async fn with_the_protection_on_earlier_codes_and_wrong_tries_hold_no_login_code_back() {
+        let user = ana();
+        let sent = (1..=20)
+            .map(|hours| sent_hours_ago(user.id, hours))
+            .collect();
+        let setup = protected(&user, sent, "browser");
+        setup.codes.add_failed_tries(user.id, 20, Utc::now());
+
+        let response = setup
+            .usecase
+            .handle(&anonymous(), request("ana@example.com"))
+            .await;
+
+        assert!(response.unwrap().data.is_some());
     }
 
     #[tokio::test]

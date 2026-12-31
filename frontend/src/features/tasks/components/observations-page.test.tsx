@@ -13,7 +13,7 @@ import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
 import { renderInCompany, restrictedTo } from "@/test/render";
 
-import { TASK_ID, aSector, anArea, anObservation, asObservation, anOpenedTask } from "../test/factories";
+import { ANA, TASK_ID, aSector, anArea, anAttachment, anObservation, asObservation, anOpenedTask } from "../test/factories";
 import { errorJson, lastQuery, pageMeta, serveAreas, serveMe, serveMemberNames, serveSectors, type Served } from "../test/helpers";
 import { ObservationsPage, observationLinkLabel, situationParam } from "./observations-page";
 
@@ -173,6 +173,30 @@ describe("ObservationsPage", () => {
     const query = lastQuery(served);
     expect(query.get("task_id")).toBe(TASK_ID);
     expect(query.get("from")).toBeNull();
+  });
+
+  it("counts the photos and videos that were not removed, on a computer and on a phone", async () => {
+    const files = [
+      anAttachment(),
+      anAttachment({ id: "attachment-2", kind: "video" }),
+      anAttachment({ id: "attachment-3", removed_at: "2026-10-17T12:00:00Z", removed_by: ANA }),
+    ];
+    serveObservations([
+      anObservation({ attachments: files }),
+      anObservation({ id: "o2", text: "Porteira aberta", attachments: files.slice(0, 1) }),
+      anObservation({ id: "o3", text: "Tudo limpo" }),
+    ]);
+    const counts = () => screen.getAllByText(/^fotos? ou vídeos?$/).map((each) => each.parentElement?.textContent);
+    setViewportWidth(1280);
+    const table = renderPage(<ObservationsPage />);
+    expect(await screen.findByRole("columnheader", { name: "Fotos" })).toBeInTheDocument();
+    await waitFor(() => expect(counts()).toEqual(["2 fotos ou vídeos", "1 foto ou vídeo"]));
+    table.unmount();
+
+    setViewportWidth(360);
+    renderPage(<ObservationsPage />);
+    await waitFor(() => expect(counts()).toEqual(["2 fotos ou vídeos", "1 foto ou vídeo"]));
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });
 
   it("shows the task number as text to who can't read tasks", async () => {

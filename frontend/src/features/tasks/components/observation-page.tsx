@@ -35,6 +35,7 @@ import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
 import { ObservationSituationBadge, TaskSituationBadge, TaskStatusBadge } from "./task-badges";
 import { responsiblesText } from "../lib/person-label";
 import { canOpenTask } from "../lib/task-access";
+import { ObservationFiles } from "./observation-files";
 import { TextLink } from "@/components/shared/text-link";
 
 export function observationTitle(observation: Pick<Observation, "date">): string {
@@ -167,6 +168,7 @@ function ObservationView({ observation }: { observation: Observation }) {
         </Alert>
       ) : null}
       <OpenedTask observation={observation} />
+      <ObservationFiles key={observation.id} observation={observation} />
     </div>
   );
 }
@@ -182,7 +184,7 @@ export function ObservationPage({ id }: { id: string }) {
       <NotFoundState listName="Minhas tarefas" listHref={MY_TASKS_PATH} />
     );
   }
-  if (observation.isError) {
+  if (observation.isLoadingError) {
     return (
       <div className="mx-auto w-full max-w-3xl">
         <ErrorAlert message={observation.error.message} onRetry={() => void observation.refetch()} />

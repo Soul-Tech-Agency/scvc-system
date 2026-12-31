@@ -10,6 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useActiveCompany, useCan, useIsOwner } from "@/lib/account/active-company-context";
 import type { components } from "@/lib/api/schema";
 import { TOO_LARGE_VALUE_TEXT } from "@/lib/formatters";
+import { harvestText } from "@/lib/records/harvests";
 import { formatQuantity } from "@/lib/units";
 import { cn } from "@/lib/utils";
 
@@ -228,7 +229,9 @@ function CoverageStatus({ product, isClosed }: { product: FiguresProduct; isClos
   return (
     <div className="flex flex-col gap-1 border-t px-3 py-3 md:flex-row md:items-center md:justify-between">
       <span>{badge}</span>
-      <span className="text-sm text-muted-foreground tabular-nums">{coverageSum(product)}</span>
+      {uncovered > 0 ? (
+        <span className="text-sm text-muted-foreground tabular-nums">{coverageSum(product)}</span>
+      ) : null}
     </div>
   );
 }
@@ -281,7 +284,7 @@ export function HarvestProductFigures({
         <h3 className="sr-only">Resultado</h3>
         <div className="surface">
           <Table role="table" className={STACKED}>
-            <caption className="sr-only">{`Resultado de ${name} na safra ${harvestName}`}</caption>
+            <caption className="sr-only">{`Resultado de ${name} na ${harvestText(harvestName)}`}</caption>
             <TableHeader role="rowgroup">
               <TableRow role="row" className={cn("hover:bg-transparent", ROW)}>
                 <TableHead role="columnheader" scope="col" className={cn(head, "rounded-tl-lg")}>
@@ -297,7 +300,7 @@ export function HarvestProductFigures({
             </TableHeader>
             <TableBody role="rowgroup">
               <TableRow role="row" className={cn("hover:bg-transparent", ROW)}>
-                <TableHead role="rowheader" scope="row" className="px-3 align-top font-normal max-sm:block max-sm:h-auto max-sm:pt-2 max-sm:font-semibold">
+                <TableHead role="rowheader" scope="row" className="px-3 pt-2 align-top font-normal max-sm:block max-sm:h-auto max-sm:font-semibold">
                   Comprado
                 </TableHead>
                 <TableCell role="cell" data-label="Quantidade" className={cn("px-3 align-top whitespace-normal", PAIR)}>
@@ -323,7 +326,7 @@ export function HarvestProductFigures({
                 </TableRow>
               ) : null}
               <TableRow role="row" className={cn("hover:bg-transparent", ROW)}>
-                <TableHead role="rowheader" scope="row" className="px-3 align-top font-normal max-sm:block max-sm:h-auto max-sm:pt-2 max-sm:font-semibold">
+                <TableHead role="rowheader" scope="row" className="px-3 pt-2 align-top font-normal max-sm:block max-sm:h-auto max-sm:font-semibold">
                   Vendido
                 </TableHead>
                 <TableCell role="cell" data-label="Quantidade" className={cn("px-3 align-top whitespace-normal", PAIR)}>

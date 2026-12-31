@@ -30,7 +30,7 @@ Parcelas no cartão  [ 1 ]
     A compra entra no cartão Cartão Exemplo da Fazenda Modelo.
     Esta companhia fica devendo R$ 1.200,00 à Fazenda Modelo,
     com vencimento na data da baixa.
-    A Fazenda Modelo vê a descrição desta conta: «Peças do secador».
+    A Fazenda Modelo vê a descrição desta conta: “Peças do secador”.
 Valor pago [ R$ 1.200,00 ]     Data da baixa [ 20/01/2027 ]
 > Juros, multa ou desconto (opcional)
 Compra no Cartão Exemplo da Fazenda Modelo: R$ 1.200,00, em 3 parcelas
@@ -80,7 +80,7 @@ One `Dialog`, the same for both sides (extend the card's refund dialog with a ro
 
 ```
 Registrar reembolso
-Compra «Peças do secador», paga com Cartão Exemplo (B) / para a {B} (A)
+Compra “Peças do secador”, paga com Cartão Exemplo (B) / para a {B} (A)
 Pode reembolsar até R$ 1.200,00.
 Valor do reembolso [          ]      Data do reembolso [ 10/02/2027 ]
 (i) O reembolso diminui o que se deve entre as duas companhias.

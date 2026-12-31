@@ -1,9 +1,10 @@
 use std::sync::Arc;
 
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use shared_kernel::events::{ActionPerformed, ContactChangeConfirmed, EventEnvelope};
 use shared_kernel::value_objects::{Email, LoginCodePurpose, Phone};
 use shared_kernel::{Caller, UseCaseError};
+use tokio::time::Instant;
 use uuid::Uuid;
 
 use super::{PERSONAL_FIELDS, login_code_json, too_many_attempts, without_code};
@@ -11,6 +12,7 @@ use crate::application::repositories::traits::login_code_repository::{
     Attempt, LoginCodeRepository,
 };
 use crate::application::repositories::traits::session_repository::SessionRepository;
+use crate::application::usecases::lockout_protection::LockoutProtection;
 use crate::enterprise::entities::login_code::{LoginCode, invalid_code};
 use crate::enterprise::value_objects::contact::Contact;
 use crate::enterprise::value_objects::login_code::code_secret::CodeSecret;
@@ -25,6 +27,8 @@ pub struct ConfirmContactChangeRequest {
     pub contact: NewContact,
     pub code: String,
     pub current_session_id: Uuid,
+    pub ip: Option<String>,
+    pub device: Option<String>,
 }
 
 pub struct ConfirmContactChangeResponse {
@@ -35,6 +39,7 @@ pub struct ConfirmContactChangeUseCase {
     login_code_repository: Arc<dyn LoginCodeRepository>,
     session_repository: Arc<dyn SessionRepository>,
     code_secret: CodeSecret,
+    lockout_protection: Option<Arc<LockoutProtection>>,
 }
 
 impl ConfirmContactChangeUseCase {
@@ -47,7 +52,13 @@ impl ConfirmContactChangeUseCase {
             login_code_repository,
             session_repository,
             code_secret,
+            lockout_protection: None,
         }
+    }
+
+    pub fn protected_by(mut self, lockout_protection: Option<Arc<LockoutProtection>>) -> Self {
+        self.lockout_protection = lockout_protection;
+        self
     }
 
     pub async fn handle(
@@ -55,14 +66,16 @@ impl ConfirmContactChangeUseCase {
         caller: &Caller,
         request: ConfirmContactChangeRequest,
     ) -> Result<ConfirmContactChangeResponse, UseCaseError> {
+        let started = Instant::now();
         let user_id = caller.require_user()?;
         let contact = match &request.contact {
             NewContact::Email(value) => Contact::Email(Email::new(value)?),
             NewContact::Phone(value) => Contact::Phone(Phone::new(value)?),
         };
         let now = Utc::now();
+        let (ip, device) = (request.ip.as_deref(), request.device.as_deref());
 
-        let Some(mut code) = self
+        let Some(code) = self
             .login_code_repository
             .latest(user_id, &[LoginCodePurpose::ContactChange])
             .await?
@@ -73,9 +86,34 @@ impl ConfirmContactChangeUseCase {
                 code.channel() == contact.channel() && code.destination() == contact.as_str()
             })
         else {
+            if let Some(protection) = &self.lockout_protection {
+                protection.refuse_if_locked(user_id, ip, device).await?;
+            }
             return Err(without_code(self.login_code_repository.as_ref(), user_id).await);
         };
+        let Some(protection) = &self.lockout_protection else {
+            return self.confirm(caller, code, &request, now).await;
+        };
 
+        let (counted_try, delay) = protection.count_confirmation(user_id, ip, device).await?;
+        let code = code.tried_by(Some(counted_try));
+        let confirmed = self.confirm(caller, code, &request, now).await;
+        if confirmed.is_err() {
+            protection
+                .wait_out(started, delay, "contact change refusal")
+                .await;
+        }
+        confirmed
+    }
+
+    async fn confirm(
+        &self,
+        caller: &Caller,
+        mut code: LoginCode,
+        request: &ConfirmContactChangeRequest,
+        now: DateTime<Utc>,
+    ) -> Result<ConfirmContactChangeResponse, UseCaseError> {
+        let user_id = code.user_id();
         if !code.take_try(now) {
             return Err(invalid_code().into());
         }
@@ -133,10 +171,15 @@ mod tests {
     use shared_kernel::{CallerKind, DomainError};
 
     use super::*;
+    use crate::application::repositories::fakes::login_activity_repository::FakeLoginActivityRepository;
     use crate::application::repositories::fakes::login_code_repository::FakeLoginCodeRepository;
     use crate::application::repositories::fakes::session_repository::FakeSessionRepository;
-    use crate::application::usecases::fixtures::{code_secret, sent_hours_ago, user_caller};
+    use crate::application::usecases::fixtures::{
+        OFFICE, code_secret, confirmations_of, lockout_protection, sent_hours_ago, tries_from,
+        user_caller,
+    };
     use crate::application::usecases::session::list::tests::session_of;
+    use crate::enterprise::entities::login_activity::LoginActivity;
     use crate::enterprise::entities::login_code::LoginCodeRecord;
     use crate::enterprise::entities::session::Session;
     use crate::enterprise::value_objects::login_code::code::Code;
@@ -212,6 +255,8 @@ mod tests {
             contact: NewContact::Email(value.to_string()),
             code: code.to_string(),
             current_session_id: current.id(),
+            ip: Some(OFFICE.to_string()),
+            device: None,
         }
     }
 
@@ -238,6 +283,103 @@ mod tests {
             Err(other) => panic!("expected too_many_attempts, got {other:?}"),
             Ok(_) => panic!("expected too_many_attempts, got a confirmation"),
         }
+    }
+
+    fn protected(
+        code: &LoginCode,
+        current: &Session,
+        tries: Vec<LoginActivity>,
+    ) -> (Setup, Arc<FakeLoginActivityRepository>) {
+        let activity = Arc::new(FakeLoginActivityRepository::with(tries, vec![]));
+        let codes =
+            FakeLoginCodeRepository::with(vec![code.clone()]).protected_by(activity.clone());
+        let codes = Arc::new(codes);
+        let sessions = FakeSessionRepository::with_codes(codes.clone(), vec![current.clone()]);
+        let sessions = Arc::new(sessions);
+        let usecase =
+            ConfirmContactChangeUseCase::new(codes.clone(), sessions.clone(), code_secret())
+                .protected_by(lockout_protection(&activity, &sessions));
+        let setup = Setup {
+            codes,
+            sessions,
+            usecase,
+        };
+        (setup, activity)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn from_the_sixth_wrong_try_on_a_refusal_waits_and_the_right_code_never_does() {
+        let user_id = Uuid::now_v7();
+        let current = session_of(user_id);
+        let code = email_code(user_id, "nova@example.com", "123456");
+        let (setup, activity) = protected(&code, &current, confirmations_of(user_id, 4));
+        setup.codes.add_failed_tries(user_id, 20, Utc::now());
+        let caller = user_caller(user_id);
+
+        for (wrong, seconds) in [("000000", 0), ("111111", 2), ("222222", 4)] {
+            let started = Instant::now();
+            let refused = setup
+                .usecase
+                .handle(&caller, email("nova@example.com", wrong, &current))
+                .await;
+
+            assert_invalid_code(refused);
+            assert_eq!(started.elapsed().as_secs(), seconds, "{wrong}");
+        }
+        let started = Instant::now();
+        let confirmed = setup
+            .usecase
+            .handle(&caller, email("nova@example.com", "123456", &current))
+            .await;
+
+        assert!(confirmed.is_ok());
+        assert!(started.elapsed().is_zero());
+        assert_eq!(activity.all().len(), 7);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_locked_address_gets_too_many_attempts_at_once_whatever_the_contact() {
+        let user_id = Uuid::now_v7();
+        let current = session_of(user_id);
+        let code = email_code(user_id, "nova@example.com", "123456");
+        let (setup, activity) = protected(&code, &current, tries_from(OFFICE, 30));
+        let started = Instant::now();
+
+        for contact in ["nova@example.com", "outra@example.com"] {
+            let refused = setup
+                .usecase
+                .handle(&user_caller(user_id), email(contact, "123456", &current))
+                .await;
+
+            assert_too_many_attempts(refused);
+        }
+
+        assert!(started.elapsed().is_zero());
+        assert_eq!(setup.codes.stored(code.id()).unwrap().attempts(), 0);
+        assert_eq!(activity.all().len(), 30);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_contact_other_than_the_one_the_code_went_to_counts_nothing() {
+        let user_id = Uuid::now_v7();
+        let current = session_of(user_id);
+        let code = email_code(user_id, "nova@example.com", "123456");
+        let (setup, activity) = protected(&code, &current, vec![]);
+
+        for _ in 0..10 {
+            let refused = setup
+                .usecase
+                .handle(
+                    &user_caller(user_id),
+                    email("outra@example.com", "123456", &current),
+                )
+                .await;
+
+            assert_invalid_code(refused);
+        }
+
+        assert!(activity.all().is_empty());
+        assert_eq!(setup.codes.stored(code.id()).unwrap().attempts(), 0);
     }
 
     #[tokio::test]
@@ -543,6 +685,8 @@ mod tests {
                     contact: NewContact::Phone("(14) 97777-6666".to_string()),
                     code: "123456".to_string(),
                     current_session_id: current.id(),
+                    ip: None,
+                    device: None,
                 },
             )
             .await

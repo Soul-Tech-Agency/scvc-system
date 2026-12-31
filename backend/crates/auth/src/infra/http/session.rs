@@ -109,7 +109,7 @@ fn device_cookie(device: &Secret) -> Result<HeaderValue, UseCaseError> {
     ))
 }
 
-fn device_of(headers: &HeaderMap) -> Option<String> {
+pub(super) fn device_of(headers: &HeaderMap) -> Option<String> {
     headers
         .get_all(header::COOKIE)
         .iter()

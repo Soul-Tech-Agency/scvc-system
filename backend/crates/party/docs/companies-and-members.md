@@ -109,3 +109,4 @@ All tables live in the `party` schema (see Migrations in `backend/docs/database.
 | `party.companies` | companies; `kind` restricted by a `CHECK` constraint to the `CompanyKind` values |
 | `party.members` | links between users and companies |
 | `party.member_permissions` | permissions of each `Restricted` member |
+| `party.company_logos` | the logo of each company that has one (ADR 0035 D14 and A3.7): the file, its type, its size in pixels and bytes, its SHA-256, and who sent it and when; `company_id` is the primary key and references `party.companies`. Only the company's purge touches it: no route sends a logo yet |

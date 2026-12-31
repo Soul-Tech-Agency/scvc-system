@@ -312,7 +312,7 @@ describe("PurchaseRequestPage", () => {
 
     await user.click(await screen.findByRole("button", { name: "Adicionar cotação" }));
     const dialog = await screen.findByRole("dialog", { name: "Adicionar cotação" });
-    expect(within(dialog).getByText("Pedido 012/2026: 10 Saco de Cimento CP-II 50 kg.")).toBeInTheDocument();
+    expect(within(dialog).getByText("Pedido 012/2026: 10 sacos de Cimento CP-II 50 kg.")).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Salvar cotação" }));
     expect(await within(dialog).findByText("Informe a loja.")).toBeInTheDocument();
     expect(within(dialog).getByText("Informe o preço por unidade.")).toBeInTheDocument();

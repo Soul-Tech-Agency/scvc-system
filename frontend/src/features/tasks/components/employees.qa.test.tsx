@@ -410,7 +410,8 @@ describe("QA #77: a finding's action with several responsibles (AC-1, D-5)", () 
     await user.click(await screen.findByRole("option", { name: /Luiz Rocha/ }));
     await user.keyboard("{Escape}");
     expect(screen.getByText("Luiz Rocha (sem acesso)")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Registrar observação" }));
+    await user.click(screen.getByRole("button", { name: "Continuar" }));
+    await user.click(await screen.findByRole("button", { name: "Registrar observação" }));
 
     await waitFor(() => expect(bodies).toHaveLength(1));
     const action = bodies[0].action as Record<string, unknown>;

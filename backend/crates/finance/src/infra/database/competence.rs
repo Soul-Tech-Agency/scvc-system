@@ -589,7 +589,7 @@ async fn month_inputs(
         let withheld = withheld_total(conn, company_id, *tax_id, *month).await?;
         let rows = sqlx::query_as::<_, TitleRow>(
             "SELECT t.id, t.company_id, t.kind, t.partner_id, t.description, t.category_id,
-                    t.origin, t.origin_id, t.planting_id, t.purchase_request_id,
+                    t.origin, t.origin_id, t.planting_id, t.machine_id, t.purchase_request_id,
                     t.fiscal_invoice_id, t.version, t.created_at, t.deleted_at,
                     t.origin_seq, t.reversed_by_offset_id
              FROM finance.titles t

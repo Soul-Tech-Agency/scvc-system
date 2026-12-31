@@ -183,7 +183,7 @@ describe("ContractCreatePage, in steps", () => {
     await userEvent.click(screen.getByRole("button", { name: "Voltar" }));
     await stepHeading(STEP_NAMES.price);
     await userEvent.click(screen.getByRole("radio", { name: "Preço fixo" }));
-    expect(screen.getByText("A modalidade «Por fixação» só vale para preço a fixar. Escolha outra.")).toBeInTheDocument();
+    expect(screen.getByText("A modalidade “Por fixação” só vale para preço a fixar. Escolha outra.")).toBeInTheDocument();
     await userEvent.type(screen.getByRole("textbox", { name: "Preço por saca" }), "6000");
     await continueTo(STEP_NAMES.payment);
     expect(screen.getByRole("radio", { name: "Por fixação" })).toBeDisabled();

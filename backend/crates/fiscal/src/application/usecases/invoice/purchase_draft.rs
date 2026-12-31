@@ -3,17 +3,18 @@ use std::sync::Arc;
 use chrono::{DateTime, Utc};
 use shared_kernel::nfe::{FutureDelivery, NfeData, NoteDirection, NoteItem, NoteItems};
 use shared_kernel::storage::FileStorage;
-use shared_kernel::{Actor, Detailed, DetailedStatus, UseCaseError};
+use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::InvoiceLabels;
+use super::detail::purchase_of;
 use super::file_content::file_bytes;
 use super::payroll::ensure_visible;
 use super::ticket::ticket_of;
-use super::update::HAS_TITLE;
+use super::update::{HAS_TITLE, has_purchase};
 use crate::application::gateways::note_reader::NoteReader;
 use crate::application::ports::company_directory::CompanyDirectory;
-use crate::application::ports::finance_directory::FinanceDirectory;
+use crate::application::ports::finance_directory::{FinanceDirectory, PurchaseRef};
 use crate::application::ports::partner_directory::{PartnerDirectory, PartnerRef};
 use crate::application::ports::product_catalog::{ProductCatalog, ProductInfo};
 use crate::application::ports::ticket_directory::TicketDirectory;
@@ -139,7 +140,7 @@ impl PurchaseDraftUseCase {
                 "Só uma NF-e recebida de outro emitente abre uma compra.",
             ));
         }
-        self.refuse_used(company_id, &invoice).await?;
+        self.refuse_used(actor, &invoice).await?;
         invoices.check_month(company_id, invoice.id()).await?;
         let xml = self.xml_facts(company_id, invoice.id()).await?;
         if xml.is_entry {
@@ -192,27 +193,21 @@ impl PurchaseDraftUseCase {
         })
     }
 
-    /// A note opens one purchase, and none once it has a bill (AC-41).
-    async fn refuse_used(&self, company_id: Uuid, invoice: &Invoice) -> Result<(), UseCaseError> {
-        if let Some(InvoiceOperation::Purchase(purchase_id)) = invoice.operation() {
-            return Err(Detailed::new(
-                DetailedStatus::UnprocessableEntity,
-                "invoice_has_purchase",
-                "Esta nota já tem uma compra. Para usar a nota de novo, estorne a compra.",
-            )
-            .with_purchase(purchase_id)
-            .into());
+    /// A note opens one purchase at a time, and none while it has a bill (AC-41 and AC-43).
+    async fn refuse_used(&self, actor: &Actor, invoice: &Invoice) -> Result<(), UseCaseError> {
+        let finance = self.deps.finance.as_ref();
+        let purchase = purchase_of(finance, invoice).await?;
+        if let Some(purchase) = purchase.filter(PurchaseRef::holds_its_note) {
+            return Err(has_purchase(actor, purchase.id));
         }
-        let title = self
-            .deps
-            .finance
-            .title_by_fiscal_invoice(company_id, invoice.id())
+        let title = finance
+            .title_by_fiscal_invoice(actor.company_id(), invoice.id())
             .await?;
         if title.is_some() {
             return Err(rule("invoice_has_title", HAS_TITLE));
         }
         match invoice.operation() {
-            None => Ok(()),
+            None | Some(InvoiceOperation::Purchase(_)) => Ok(()),
             Some(InvoiceOperation::Title(_)) => Err(rule(
                 "invoice_linked_to_title",
                 "Esta nota já está ligada a uma conta.",
@@ -297,7 +292,7 @@ mod tests {
     use crate::application::repositories::fakes::product_tax_repository::FakeProductTaxRepository;
     use crate::application::repositories::traits::invoice_repository::NoteTicket;
     use crate::application::usecases::fixtures::{
-        COMPANY_CNPJ, FARMER_CPF, date, document, member, product_tax, received_data,
+        COMPANY_CNPJ, FARMER_CPF, date, document, member, product_tax, purchase, received_data,
     };
     use crate::application::usecases::import::tests::{SUPPLIER_CNPJ, nfe_key, xml};
     use crate::enterprise::entities::invoice::{IssuedDraft, ReceivedData};
@@ -520,37 +515,27 @@ mod tests {
     #[tokio::test]
     async fn a_note_already_used_is_refused_with_its_reason() {
         let id = Uuid::now_v7();
-        for (operation, has_title, code, purchase_id) in [
-            (
-                Some(InvoiceOperation::Purchase(id)),
-                false,
-                "invoice_has_purchase",
-                Some(id),
-            ),
-            (None, true, "invoice_has_title", None),
+        for (operation, has_title, code) in [
+            (None, true, "invoice_has_title"),
             (
                 Some(InvoiceOperation::Title(id)),
                 false,
                 "invoice_linked_to_title",
-                None,
             ),
             (
                 Some(InvoiceOperation::Sale(id)),
                 false,
                 "invoice_operation_has_title",
-                None,
             ),
             (
                 Some(InvoiceOperation::Freight(id)),
                 false,
                 "invoice_operation_has_title",
-                None,
             ),
             (
                 Some(InvoiceOperation::InputPurchase(id)),
                 false,
                 "invoice_operation_has_title",
-                None,
             ),
         ] {
             let mut world = World::new(note(operation), &note_xml(CORN));
@@ -568,7 +553,40 @@ mod tests {
                     ));
             }
 
-            assert_eq!(refusal(world.open().await), (code, purchase_id));
+            assert_eq!(refusal(world.open().await), (code, None));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_note_opens_another_purchase_only_once_the_last_one_is_canceled() {
+        let id = Uuid::now_v7();
+        let linked = Some(InvoiceOperation::Purchase(id));
+        for (operation, opened_from_note, status, refused) in [
+            (linked, true, "pending", true),
+            (linked, false, "pending", true),
+            (None, true, "pending", true),
+            (linked, true, "reverted", true),
+            (linked, true, "canceled", false),
+            (linked, false, "canceled", false),
+        ] {
+            for (granted, named) in [(None, None), (Some("purchase:read"), Some(id))] {
+                let mut world = World::new(note(operation), &note_xml(CORN));
+                let company_id = world.note.company_id();
+                world.deps.finance = Arc::new(FakeFinanceDirectory::default().with_purchase(
+                    company_id,
+                    opened_from_note.then_some(world.note.id()),
+                    purchase(id, status, opened_from_note),
+                ));
+                let granted: Vec<&str> = BOTH.into_iter().chain(granted).collect();
+
+                let opened = world.open_as(&member(company_id, &granted)).await;
+
+                if refused {
+                    assert_eq!(refusal(opened), ("invoice_has_purchase", named));
+                } else {
+                    assert_eq!(opened.unwrap().quantity_grams, Some(30_000_000), "{status}");
+                }
+            }
         }
     }
 

@@ -12,7 +12,10 @@ use crate::application::gateways::client_metadata::ClientMetadata;
 use crate::application::ports::assistant_companies::AssistantCompany;
 use crate::application::ports::fakes::user_directory::FakeUserDirectory;
 use crate::application::ports::user_directory::{DirectoryUser, UserDirectory};
+use crate::application::repositories::fakes::login_activity_repository::FakeLoginActivityRepository;
+use crate::application::repositories::fakes::session_repository::FakeSessionRepository;
 use crate::application::usecases::assistant::AssistantPolicy;
+use crate::application::usecases::lockout_protection::LockoutProtection;
 use crate::enterprise::entities::assistant_authorization::{
     AssistantAuthorization, AuthorizationParams, GrantCompany,
 };
@@ -20,7 +23,7 @@ use crate::enterprise::entities::assistant_connection::{
     AssistantConnection, AssistantToken, ConnectionCompany, TokenKind,
 };
 use crate::enterprise::entities::integration_key::IntegrationKey;
-use crate::enterprise::entities::login_activity::LoginActivity;
+use crate::enterprise::entities::login_activity::{LoginActivity, Source};
 use crate::enterprise::entities::login_code::{LoginCode, LoginCodeRecord};
 use crate::enterprise::value_objects::assistant_scope::AssistantScope;
 use crate::enterprise::value_objects::contact::Contact;
@@ -63,12 +66,62 @@ pub fn login_try(user_id: Uuid, at: DateTime<Utc>) -> LoginActivity {
     LoginActivity::login_try(&code_secret(), &contact, Some(user_id), None, at)
 }
 
+/// The address that the requests of the tests come from.
+pub const OFFICE: &str = "203.0.113.7";
+
+/// The lock-out protection turned on.
+pub fn lockout_protection(
+    login_activity: &Arc<FakeLoginActivityRepository>,
+    sessions: &Arc<FakeSessionRepository>,
+) -> Option<Arc<LockoutProtection>> {
+    Some(Arc::new(LockoutProtection::new(
+        login_activity.clone(),
+        sessions.clone(),
+        code_secret(),
+    )))
+}
+
+/// Tries sent from one address, each for another contact.
+pub fn tries_from(ip: &str, count: usize) -> Vec<LoginActivity> {
+    let source = Source::address(ip.parse().unwrap());
+    (0..count)
+        .map(|number| {
+            let contact = Contact::parse(&format!("pessoa{number}@example.com")).unwrap();
+            let now = shared_kernel::now();
+            LoginActivity::login_try(&code_secret(), &contact, None, source.as_ref(), now)
+        })
+        .collect()
+}
+
+/// Tries that strangers sent for one contact.
+pub fn tries_on(contact: &str, count: usize) -> Vec<LoginActivity> {
+    let contact = Contact::parse(contact).unwrap();
+    (0..count)
+        .map(|_| {
+            let now = shared_kernel::now();
+            LoginActivity::login_try(&code_secret(), &contact, None, None, now)
+        })
+        .collect()
+}
+
+pub fn confirmations_of(user_id: Uuid, count: usize) -> Vec<LoginActivity> {
+    (0..count)
+        .map(|_| {
+            LoginActivity::confirmation_try(&code_secret(), user_id, None, shared_kernel::now())
+        })
+        .collect()
+}
+
 pub fn sent_hours_ago(user_id: Uuid, hours: i64) -> LoginCode {
+    code_sent_hours_ago(user_id, LoginCodePurpose::Login, hours)
+}
+
+pub fn code_sent_hours_ago(user_id: Uuid, purpose: LoginCodePurpose, hours: i64) -> LoginCode {
     let created_at = shared_kernel::now() - TimeDelta::hours(hours);
     LoginCode::restore(LoginCodeRecord {
         id: Uuid::now_v7(),
         user_id,
-        purpose: LoginCodePurpose::Login,
+        purpose,
         purge_request_id: None,
         channel: Channel::Email,
         destination: format!("{}@example.com", Uuid::now_v7()),

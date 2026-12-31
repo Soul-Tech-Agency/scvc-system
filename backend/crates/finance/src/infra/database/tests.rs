@@ -440,6 +440,7 @@ async fn removing_a_category_while_a_title_is_registered_never_leaves_a_live_tit
                         amount: 1_000,
                     }],
                     planting_id: None,
+                    machine_id: None,
                     retry: None,
                     purchase_request_id: None,
                     purchase_request_version: None,
@@ -907,6 +908,7 @@ async fn recategorizing_a_title_while_its_new_category_is_removed_never_leaves_a
                     category_id: Some(target.id()),
                     installments: None,
                     planting_id: None,
+                    machine_id: None,
                     partner_id: None,
                 }
             ),
@@ -7258,6 +7260,7 @@ async fn a_planting_on_payables_and_outs_is_stored_filtered_and_read_as_its_expe
             },
         ],
         planting_id,
+        machine_id: None,
         retry: None,
         purchase_request_id: None,
         purchase_request_version: None,
@@ -7295,6 +7298,7 @@ async fn a_planting_on_payables_and_outs_is_stored_filtered_and_read_as_its_expe
                 category_id: None,
                 installments: None,
                 planting_id: Some(Some(talhao_b)),
+                machine_id: None,
                 partner_id: None,
             },
         )
@@ -7340,6 +7344,7 @@ async fn a_planting_on_payables_and_outs_is_stored_filtered_and_read_as_its_expe
                 origin: None,
                 origin_id: None,
                 planting_id: Some(talhao_a),
+                machine_id: None,
                 receipt: None,
                 invoice: None,
                 mismatch: None,
@@ -7436,6 +7441,83 @@ async fn a_planting_on_payables_and_outs_is_stored_filtered_and_read_as_its_expe
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_machine_is_stored_on_the_bill_and_changes_no_cost_of_the_talhao(pool: PgPool) {
+    use crate::infra::database::queries::{find_general_expenses, find_planting_expenses};
+
+    let pg = Pg::new(&pool).await;
+    let categories = pg.categories().await;
+    let planting = pg.kit.planting("Talhão A", false);
+    let machine = pg.kit.machine("Trator azul", true);
+    let mut of_field = pg.title(
+        TitleKind::Payable,
+        &categories[4],
+        &[("2026-04-10", 90_000)],
+    );
+    of_field.plant(Some(planting)).unwrap();
+    let mut of_none = pg.title(
+        TitleKind::Payable,
+        &categories[4],
+        &[("2026-04-12", 35_000)],
+    );
+    of_none.name_machine(Some(machine)).unwrap();
+    for title in [&of_field, &of_none] {
+        pg.save_title(title).await;
+    }
+    let costs = async || {
+        let expenses = find_planting_expenses(&pool, pg.company_id(), &[planting])
+            .await
+            .unwrap();
+        let general = find_general_expenses(
+            &pool,
+            pg.company_id(),
+            date("2026-04-01"),
+            date("2026-04-30"),
+        )
+        .await
+        .unwrap();
+        (
+            expenses.iter().map(|row| row.amount).collect::<Vec<_>>(),
+            general,
+        )
+    };
+    let before = costs().await;
+
+    let mut named = pg
+        .repositories
+        .titles
+        .find(pg.company_id(), of_field.id())
+        .await
+        .unwrap()
+        .unwrap();
+    named.name_machine(Some(machine)).unwrap();
+    let mut changes = pg.audited(of_field.id());
+    changes.titles.push(Stored::Changed(named));
+    pg.save(changes).await;
+
+    let listed = list_titles(
+        &pg.repositories,
+        pg.company_id(),
+        &TitleFilter {
+            machine_id: Some(machine),
+            ..TitleFilter::default()
+        },
+    )
+    .await;
+    assert_eq!(
+        listed.items.iter().map(Title::id).collect::<Vec<_>>(),
+        [of_field.id(), of_none.id()]
+    );
+    assert!(
+        listed
+            .items
+            .iter()
+            .all(|title| title.machine_id() == Some(machine))
+    );
+    assert_eq!(before.0, [90_000]);
+    assert_eq!(costs().await, before);
+}
+
+#[sqlx::test(migrations = false)]
 async fn planting_expenses_count_a_title_once_at_its_total_and_skip_removed_cleared_and_foreign_ones(
     pool: PgPool,
 ) {
@@ -7492,6 +7574,7 @@ async fn planting_expenses_count_a_title_once_at_its_total_and_skip_removed_clea
             },
         ],
         planting_id: Some(talhao),
+        machine_id: None,
         retry: None,
         purchase_request_id: None,
         purchase_request_version: None,
@@ -7536,6 +7619,7 @@ async fn planting_expenses_count_a_title_once_at_its_total_and_skip_removed_clea
                 category_id: None,
                 installments: None,
                 planting_id: Some(None),
+                machine_id: None,
                 partner_id: None,
             },
         )
@@ -7604,6 +7688,7 @@ async fn planting_expenses_count_a_title_once_at_its_total_and_skip_removed_clea
                 origin: None,
                 origin_id: None,
                 planting_id: Some(talhao),
+                machine_id: None,
                 receipt: None,
                 invoice: None,
                 mismatch: None,
@@ -8726,6 +8811,7 @@ mod barter {
                 amount: 85_000,
             }],
             planting_id: None,
+            machine_id: None,
             retry: None,
             purchase_request_id: None,
             purchase_request_version: None,

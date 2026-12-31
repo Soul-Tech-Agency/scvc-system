@@ -51,7 +51,7 @@ export const FARM_POSITION_TEXTS = {
   productionError: "Não foi possível carregar a produção.",
   contractsError: "Não foi possível carregar os contratos.",
   deliveredNote:
-    "Cargas que saíram direto da cerealista só entram em «Entregue» quando a venda é lançada nesta fazenda.",
+    "Cargas que saíram direto da cerealista só entram em “Entregue” quando a venda é lançada nesta fazenda.",
   byValueNote: "A vender desconta só o que já foi entregue nos contratos por valor.",
   closedContract: "contrato encerrado",
   tableTitle: "Contratos de venda desta safra",

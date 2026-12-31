@@ -134,7 +134,7 @@ describe("CameraPage", () => {
     const tokens = serveViewerToken({ data: aViewerToken() });
     renderCameras(<CameraPage id={CAMERA_ID} tab="live" />, { membership: membershipWith(["camera:read"], ["camera:read"]) });
     expect(await screen.findByText("Você pode ver o status desta câmera, mas não pode assistir.")).toBeInTheDocument();
-    expect(screen.getByText("Peça a um dono da companhia para liberar «Assistir às câmeras ao vivo».")).toBeInTheDocument();
+    expect(screen.getByText("Peça a um dono da companhia para liberar “Assistir às câmeras ao vivo”.")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: /Vídeo ao vivo/ })).not.toBeInTheDocument();
     expect(tokens.count).toBe(0);
   });

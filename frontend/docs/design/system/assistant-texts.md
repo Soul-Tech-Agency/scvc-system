@@ -155,7 +155,7 @@ Se forem várias, diga quais (por exemplo, "1 e 2").
 **After the member says it is done** (AC-9), from the read of the target's documents (metadata only):
 
 - Found: "Conferi: a baixa de 03/10/2026 (parcela 2, TX) tem agora o comprovante pix-tx-0310.pdf (Comprovante de pagamento)." Several files: one line per file. A divergence the read shows: "O comprovante diz R$ 48.000,00; a baixa pagou R$ 50.000,00. Confira na tela da conta." (the screen's sentence, document-attachments 2.1).
-- Not found: "Ainda não vejo o arquivo em {alvo}. Confira se a página mostrou «Pronto» ou se algum arquivo ficou como «Não enviado»; nesse caso, toque em «Tentar de novo» na página." Never "anexado" without the read (AC-13 included: while uploads fail, this is the answer).
+- Not found: "Ainda não vejo o arquivo em {alvo}. Confira se a página mostrou “Pronto” ou se algum arquivo ficou como “Não enviado”; nesse caso, toque em “Tentar de novo” na página." Never "anexado" without the read (AC-13 included: while uploads fail, this is the answer).
 
 **What the assistant does not offer** (AC-8, AC-10): opening, reading, or downloading a stored file ("Não consigo abrir o conteúdo dos arquivos guardados. Veja na tela da conta."); replacing, unlinking, linking an existing document, editing its fields, or removing it ("Isso é feito na tela da conta: {link da conta}.").
 

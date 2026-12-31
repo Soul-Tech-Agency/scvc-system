@@ -70,6 +70,16 @@ describe("EmployeeTimeSheetPage", () => {
     expect(within(table).getByText("3 dias com marcação")).toBeInTheDocument();
   });
 
+  it.each([
+    ["registered", "1 dia com marcação"],
+    ["day_laborer", "1 dia com marcação (dia trabalhado)"],
+  ] as const)("writes a single day in the singular (%s)", async (employee_kind, text) => {
+    serveSheet(aSheet({ employee_kind }), NOVEMBER);
+    renderPage(<EmployeeTimeSheetPage id={EMPLOYEE_ID} />, { searchParams: "?mes=2026-10" });
+    const table = await screen.findByRole("table", { name: "Ponto de outubro de 2026" });
+    expect(within(table).getByText(text)).toBeInTheDocument();
+  });
+
   it("says every reason a day is to check", async () => {
     const long = aPair("2026-10-13T09:00:00Z", "2026-10-13T23:00:00Z", { long: true });
     serveSheet(aSheet({ days: [aDay("2026-10-13", [{ ...long, entrada: { ...long.entrada, to_check: true } }])] }), NOVEMBER);
@@ -148,7 +158,7 @@ describe("EmployeeTimeSheetPage", () => {
     serveSheet(aSheet({ days: [aDay("2026-10-16", [picked, ...others])] }), NOVEMBER);
     renderPage(<EmployeeTimeSheetPage id={EMPLOYEE_ID} />, { searchParams: "?mes=2026-10" });
     const dialog = await openClosing(userEvent.setup());
-    expect(within(dialog).getByText("Falta conferir a Entrada ou Saída escolhida nestes dias. Confira e feche o mês de novo:")).toBeInTheDocument();
+    expect(within(dialog).getByText("Falta conferir a Entrada ou Saída escolhida neste dia. Confira e feche o mês de novo:")).toBeInTheDocument();
     expect(
       within(dialog).getByText(
         "O mês só fecha depois de conferir as escolhas do funcionário. Toque em “Voltar” e em “Ver o dia”, na lista de dias para conferir.",
@@ -164,7 +174,7 @@ describe("EmployeeTimeSheetPage", () => {
     renderPage(<EmployeeTimeSheetPage id={EMPLOYEE_ID} />, { searchParams: "?mes=2026-10" });
     const user = userEvent.setup();
     const dialog = await openClosing(user);
-    expect(within(dialog).getByText("Falta marcação nestes dias. Corrija o ponto e feche o mês de novo:")).toBeInTheDocument();
+    expect(within(dialog).getByText("Falta marcação neste dia. Corrija o ponto e feche o mês de novo:")).toBeInTheDocument();
     expect(
       within(dialog).getByText(
         "O mês só fecha com todas as entradas e saídas marcadas. Toque em “Voltar” e, nas ações do dia (três pontos), em “Ver as marcações”.",
@@ -173,6 +183,15 @@ describe("EmployeeTimeSheetPage", () => {
     expect(within(dialog).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["09/10/2026"]);
     expect(within(dialog).queryByRole("button", { name: "Fechar mês" })).not.toBeInTheDocument();
     expect(await seriousAxeViolations(document.body, { modalOpen: true })).toEqual([]);
+  });
+
+  it("says the missing days in the plural when they are more than one", async () => {
+    const before = aDay("2026-10-08", [aPair("2026-10-08T10:58:00Z", null, { incomplete: true })], { incomplete: true });
+    serveSheet(aSheet({ days: [before, MISSING] }), NOVEMBER);
+    renderPage(<EmployeeTimeSheetPage id={EMPLOYEE_ID} />, { searchParams: "?mes=2026-10" });
+    const dialog = await openClosing(userEvent.setup());
+    expect(within(dialog).getByText("Falta marcação nestes dias. Corrija o ponto e feche o mês de novo:")).toBeInTheDocument();
+    expect(within(dialog).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["08/10/2026", "09/10/2026"]);
   });
 
   it("reads the sheet again when the server finds a missing punch the page did not know", async () => {
@@ -188,7 +207,7 @@ describe("EmployeeTimeSheetPage", () => {
     const user = userEvent.setup();
     const dialog = await openClosing(user);
     await user.click(within(dialog).getByRole("button", { name: "Fechar mês" }));
-    expect(await within(dialog).findByText("Falta marcação nestes dias. Corrija o ponto e feche o mês de novo:")).toBeInTheDocument();
+    expect(await within(dialog).findByText("Falta marcação neste dia. Corrija o ponto e feche o mês de novo:")).toBeInTheDocument();
     expect(within(dialog).getByText("09/10/2026")).toBeInTheDocument();
     expect(notify.success).not.toHaveBeenCalled();
   });
@@ -351,6 +370,15 @@ describe("TimeSheetPrintPage", () => {
     expect(screen.queryByText(/REP/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Imprimir" })).toBeEnabled();
     expect(await seriousAxeViolations(document.body)).toEqual([]);
+  });
+
+  it.each([
+    ["registered", "Total do mês: 8h04 em 1 dia com marcação"],
+    ["day_laborer", "Total do mês: 8h04 em 1 dia com marcação (dia trabalhado)"],
+  ] as const)("writes a single day in the singular on the sheet to sign (%s)", async (employee_kind, total) => {
+    serveSheet(aSheet({ employee_kind }), NOVEMBER);
+    renderPage(<TimeSheetPrintPage id={EMPLOYEE_ID} month="2026-10" />);
+    expect(await screen.findByText(total)).toBeInTheDocument();
   });
 
   it("hides the rest of the paper only while it is the page on the screen", async () => {

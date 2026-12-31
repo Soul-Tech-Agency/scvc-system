@@ -77,7 +77,7 @@ mod tests {
     use crate::application::repositories::fakes::login_code_repository::FakeLoginCodeRepository;
     use crate::application::repositories::traits::login_code_repository::LoginCodeRepository;
     use crate::application::usecases::fixtures::{
-        code_secret, codes_sent_by_email, sent_hours_ago,
+        code_secret, code_sent_hours_ago, codes_sent_by_email, sent_hours_ago,
     };
     use crate::enterprise::entities::login_code::{LoginCode, LoginCodeRecord};
 
@@ -309,6 +309,29 @@ mod tests {
         assert!(response.data.is_none());
         assert_eq!(repository.all().len(), 5);
         assert!(repository.events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn with_the_protection_on_the_users_login_codes_no_longer_hold_a_contact_change_back() {
+        for (sent, issued) in [
+            (LoginCodePurpose::Login, true),
+            (LoginCodePurpose::ContactChange, false),
+        ] {
+            let user_id = Uuid::now_v7();
+            let sent = (1..=20).map(|hours| code_sent_hours_ago(user_id, sent, hours));
+            let codes = FakeLoginCodeRepository::with(sent.collect()).protected_by(Arc::default());
+            let repository = Arc::new(codes);
+
+            let response = usecase(&repository)
+                .handle(
+                    &Caller::system(None),
+                    request(user_id, Channel::Email, "nova@example.com"),
+                )
+                .await
+                .unwrap();
+
+            assert_eq!(response.data.is_some(), issued);
+        }
     }
 
     #[tokio::test]

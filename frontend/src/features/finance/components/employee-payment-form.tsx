@@ -313,7 +313,7 @@ export function consequenceText(
   }
   if (!values.kind || !isYearMonth(values.month) || !isCalendarDate(values.dueOn ?? "")) return null;
   const description = paymentTitleDescription(values.kind, values.month, days === null ? null : days / 2);
-  return `A conta a pagar será descrita como «${description}» e vence em ${formatCalendarDate(values.dueOn)}. ${salaryLaunchSentence(values, outcome)}${EMPLOYEE_PAYMENT_FORM_TEXTS.visibility}`;
+  return `A conta a pagar será descrita como “${description}” e vence em ${formatCalendarDate(values.dueOn)}. ${salaryLaunchSentence(values, outcome)}${EMPLOYEE_PAYMENT_FORM_TEXTS.visibility}`;
 }
 
 function useAsksPart(values: { kind?: string | null; employee?: string | null; month?: string; amount?: unknown }): boolean {

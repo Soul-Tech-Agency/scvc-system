@@ -57,6 +57,7 @@ fn finance_product(product: inventory::ProductSummary) -> finance::ProductInfo {
         category: product.category,
         subcategory: product.subcategory,
         unit: product.unit,
+        package_grams: product.package_grams,
     }
 }
 
@@ -316,6 +317,11 @@ mod tests {
             "kilogram",
         )
         .await;
+        sqlx::query("UPDATE inventory.products SET package_grams = 20000 WHERE id = $1")
+            .bind(soy)
+            .execute(&pool)
+            .await
+            .unwrap();
         let catalog = InventoryProductCatalog::new(pool);
 
         let finance = finance::ProductCatalog::find(&catalog, company_id, &[soy, other])
@@ -333,6 +339,7 @@ mod tests {
                 category: "grain".to_string(),
                 subcategory: Some("soybean".to_string()),
                 unit: "kilogram".to_string(),
+                package_grams: Some(20_000),
             }]
         );
         assert_eq!(

@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
+import { harvestText } from "@/lib/records/harvests";
 import { cn } from "@/lib/utils";
 
 import type { TotalsFigure, TotalsProduct, TotalsSide } from "../api/contracts-totals";
@@ -55,7 +56,7 @@ function rowsOf(product: TotalsProduct, farm: boolean): Row[] {
 }
 
 function harvestPhrase(harvest: string) {
-  return harvest === REMOVED_HARVEST_LABEL ? "em uma safra removida" : `na safra ${harvest}`;
+  return harvest === REMOVED_HARVEST_LABEL ? "em uma safra removida" : `na ${harvestText(harvest)}`;
 }
 
 function OpenTable({ product, harvest, rows, farm }: { product: TotalsProduct; harvest: string; rows: Row[]; farm: boolean }) {

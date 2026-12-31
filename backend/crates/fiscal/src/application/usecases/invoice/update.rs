@@ -3,7 +3,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::value_objects::capped_money;
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, Detailed, DetailedStatus, UseCaseError};
 use uuid::Uuid;
 
 use super::attach::{TypedFields, checked_operation, typed_data};
@@ -13,7 +13,7 @@ use crate::application::repositories::traits::import_repository::TitleGuard;
 use crate::application::repositories::traits::invoice_repository::InvoiceRepository;
 use crate::application::usecases::rule;
 use crate::enterprise::entities::invoice::Invoice;
-use crate::enterprise::value_objects::invoice::FileKind;
+use crate::enterprise::value_objects::invoice::{FileKind, InvoiceOperation};
 
 #[derive(Default)]
 pub struct UpdateInvoiceRequest {
@@ -31,19 +31,55 @@ pub struct UpdateInvoiceResponse {
 pub const HAS_TITLE: &str =
     "Esta nota já gerou uma conta. Remova a conta para ligar a nota a outra operação.";
 
-pub struct FinanceTitleGuard {
+/// The refusal of a note that a purchase holds. It names the purchase to who reads purchases.
+pub fn has_purchase(actor: &Actor, purchase_id: Uuid) -> UseCaseError {
+    let refusal = Detailed::new(
+        DetailedStatus::UnprocessableEntity,
+        "invoice_has_purchase",
+        "Esta nota já tem uma compra. Para usar a nota de novo, estorne a compra.",
+    );
+    if actor.has("purchase:read") {
+        refusal.with_purchase(purchase_id).into()
+    } else {
+        refusal.into()
+    }
+}
+
+pub struct FinanceTitleGuard<'a> {
     pub finance: Arc<dyn FinanceDirectory>,
-    pub company_id: Uuid,
+    pub actor: &'a Actor,
 }
 
 #[async_trait]
-impl TitleGuard for FinanceTitleGuard {
-    async fn holds_title(&self, invoice_id: Uuid) -> Result<bool, UseCaseError> {
-        Ok(self
+impl TitleGuard for FinanceTitleGuard<'_> {
+    /// The purchase opened from the note lets it be linked only to itself (#154, AC-42 and AC-47);
+    /// one it was linked to by hand locks nothing.
+    async fn check_link(
+        &self,
+        invoice_id: Uuid,
+        operation: Option<InvoiceOperation>,
+    ) -> Result<(), UseCaseError> {
+        let company_id = self.actor.company_id();
+        let purchase = self
             .finance
-            .title_by_fiscal_invoice(self.company_id, invoice_id)
-            .await?
-            .is_some())
+            .purchase_of_note(company_id, invoice_id, None)
+            .await?;
+        if let Some(purchase) = purchase
+            && purchase.holds_its_note()
+            && operation != Some(InvoiceOperation::Purchase(purchase.id))
+        {
+            return Err(has_purchase(self.actor, purchase.id));
+        }
+        if operation.is_some()
+            && self
+                .finance
+                .title_by_fiscal_invoice(company_id, invoice_id)
+                .await?
+                .is_some()
+        {
+            return Err(rule("invoice_has_title", HAS_TITLE));
+        }
+        Ok(())
     }
 }
 
@@ -169,7 +205,7 @@ impl UpdateInvoiceUseCase {
             .personal_fields(PERSONAL_FIELDS);
         let guard = FinanceTitleGuard {
             finance: self.finance.clone(),
-            company_id: actor.company_id(),
+            actor,
         };
         self.invoice_repository
             .save_received(
@@ -193,9 +229,9 @@ mod tests {
     use crate::application::ports::fakes::finance_directory::FakeFinanceDirectory;
     use crate::application::ports::finance_directory::{TitleKind, TitleRef};
     use crate::application::repositories::fakes::invoice_repository::FakeInvoiceRepository;
-    use crate::application::usecases::fixtures::{member, received};
+    use crate::application::usecases::fixtures::{member, purchase, received};
     use crate::application::usecases::invoice::issue::tests::{Options, ids, world};
-    use crate::enterprise::value_objects::invoice::{InvoiceOperation, OperationKind};
+    use crate::enterprise::value_objects::invoice::OperationKind;
 
     fn actor(company_id: Uuid) -> Actor {
         member(company_id, &["invoice:update"])
@@ -298,6 +334,67 @@ mod tests {
             }))
         ));
         assert!(invoices.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_purchase_opened_from_a_note_lets_it_be_linked_only_to_itself() {
+        let company_id = Uuid::now_v7();
+        let (own, other) = (Uuid::now_v7(), Uuid::now_v7());
+        for (opened_from_note, status, linked, wanted, refused) in [
+            (true, "pending", None, Some(own), false),
+            (true, "pending", None, Some(other), true),
+            (true, "pending", Some(own), None, true),
+            (true, "reverted", Some(own), Some(other), true),
+            (true, "canceled", Some(own), Some(other), false),
+            (false, "pending", Some(own), Some(other), false),
+            (false, "pending", Some(own), None, false),
+        ] {
+            let note = received(company_id, linked.map(InvoiceOperation::Purchase));
+            let invoices = Arc::new(FakeInvoiceRepository::with(vec![note.clone()]));
+            let finance = FakeFinanceDirectory::default()
+                .with_operation(company_id, OperationKind::Purchase, own)
+                .with_operation(company_id, OperationKind::Purchase, other)
+                .with_purchase(
+                    company_id,
+                    opened_from_note.then_some(note.id()),
+                    purchase(own, status, opened_from_note),
+                );
+
+            let usecase = UpdateInvoiceUseCase::new(invoices.clone(), Arc::new(finance));
+
+            for (granted, named) in [
+                (vec!["invoice:update"], None),
+                (vec!["invoice:update", "purchase:read"], Some(own)),
+            ] {
+                let saved = usecase
+                    .handle(
+                        &member(company_id, &granted),
+                        UpdateInvoiceRequest {
+                            id: note.id(),
+                            operation: Some(wanted.map(|_| "purchase".to_string())),
+                            operation_id: Some(wanted),
+                            ..UpdateInvoiceRequest::default()
+                        },
+                    )
+                    .await;
+
+                let refusal = match saved {
+                    Err(UseCaseError::Detailed(refusal)) => {
+                        Some((refusal.code, refusal.purchase_id))
+                    }
+                    saved => {
+                        saved.unwrap();
+                        None
+                    }
+                };
+                assert_eq!(
+                    refusal,
+                    refused.then_some(("invoice_has_purchase", named)),
+                    "opened {opened_from_note} {status}, from {linked:?} to {wanted:?}, {granted:?}"
+                );
+            }
+            assert_eq!(invoices.actions().is_empty(), refused);
+        }
     }
 
     #[tokio::test]

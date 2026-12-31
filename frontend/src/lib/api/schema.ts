@@ -11322,6 +11322,8 @@ export interface components {
             id: string;
             /** Format: date-time */
             ready_at?: string | null;
+            /** @description Why the file is not going to be built, in pt-BR, to show as it is; `null` otherwise */
+            refusal?: string | null;
             /**
              * Format: int64
              * @example 1048576
@@ -15748,6 +15750,12 @@ export interface components {
         InputPurchaseItemData: {
             /** Format: int64 */
             cost: number;
+            /**
+             * Format: int64
+             * @description Seeds in kg: grams per package, as they were when it was bought
+             * @example 20000
+             */
+            package_grams: number | null;
             /** @example fuel */
             product_category: string | null;
             /** Format: uuid */
@@ -16223,6 +16231,7 @@ export interface components {
             duplicatas: components["schemas"]["InvoiceDuplicatasData"] | null;
             link_suggestion: components["schemas"]["LinkSuggestionData"] | null;
             protocol: components["schemas"]["InvoiceProtocolData"] | null;
+            purchase?: components["schemas"]["InvoicePurchaseData"] | null;
             purge_on_removal: boolean;
             /** Format: date-time */
             signature_kept_at: string | null;
@@ -16318,6 +16327,18 @@ export interface components {
              * @example 100
              */
             status: number;
+        };
+        InvoicePurchaseData: {
+            /** Format: uuid */
+            id: string;
+            /** @description Registered from this note, which links to nothing else until the purchase is canceled. */
+            opened_from_note: boolean;
+            /** Format: date */
+            purchased_on: string;
+            /** @example priced */
+            status: string;
+        } | {
+            hidden: boolean;
         };
         InvoiceTicketBody: {
             data: components["schemas"]["InvoiceTicketData"];
@@ -17562,6 +17583,16 @@ export interface components {
              */
             before: number;
             /**
+             * Format: int64
+             * @example 600000
+             */
+            gross_result_after: number | null;
+            /**
+             * Format: int64
+             * @description Of the harvest's position; `null` too without a priced purchase and a priced sale
+             */
+            gross_result_before: number | null;
+            /**
              * Format: uuid
              * @description `null` for the grain sem safra
              */
@@ -17575,6 +17606,39 @@ export interface components {
             owner_id: string | null;
             /** @example João */
             owner_name: string | null;
+            /** Format: uuid */
+            product_id: string;
+            /** @example Milho */
+            product_name: string;
+            /**
+             * Format: int64
+             * @example 36000000
+             */
+            sold_after: number | null;
+            /**
+             * Format: int64
+             * @description What the company sold in the harvest; it and the three below are `null` for a partner's grain, for the grain sem safra, and when not known
+             * @example 0
+             */
+            sold_before: number | null;
+        };
+        OldExitClosingData: {
+            /**
+             * Format: int64
+             * @description What it would show if closed again now, with the exits it holds changed
+             * @example 0
+             */
+            after: number;
+            /**
+             * Format: int64
+             * @description What the closing keeps of the company's own grain; it never changes
+             * @example 15000000
+             */
+            before: number;
+            /** Format: uuid */
+            harvest_id: string;
+            /** @example Milho 2024 */
+            harvest_name: string | null;
             /** Format: uuid */
             product_id: string;
             /** @example Milho */
@@ -17646,7 +17710,7 @@ export interface components {
         OldExitsBody: {
             data: components["schemas"]["OldExitsData"];
         };
-        /** @description Every quantity is in grams */
+        /** @description Every quantity is in grams, and every result in cents */
         OldExitsData: {
             /** @description Every balance that would differ with all of them changed, by product, the company's first, then each owner's from the oldest harvest */
             balances: components["schemas"]["OldExitBalanceData"][];
@@ -17657,6 +17721,8 @@ export interface components {
              */
             change_count: number;
             changes: components["schemas"]["OldExitData"][];
+            /** @description The closings in force that hold some of the exits, by product, then from the oldest harvest; one whose stock is not known is absent */
+            closings: components["schemas"]["OldExitClosingData"][];
             kept: components["schemas"]["KeptOldExitData"][];
             /**
              * Format: int64
@@ -19487,6 +19553,7 @@ export interface components {
             competence_warnings: components["schemas"]["CompetenceWarningData"][];
             /** Format: date-time */
             created_at: string;
+            fiscal_note?: components["schemas"]["PurchaseFiscalNoteData"] | null;
             /**
              * Format: int64
              * @example 3000000
@@ -19634,6 +19701,12 @@ export interface components {
              * @example 3000000
              */
             total: number;
+        };
+        PurchaseFiscalNoteData: {
+            /** Format: uuid */
+            invoice_id: string;
+            /** @example 4821 */
+            number: string;
         };
         PurchaseItemData: {
             /** Format: int64 */
@@ -21337,6 +21410,11 @@ export interface components {
              * @description Only with `spot_price` and without `installments`: the payable's due date, not before the purchase's; without it, the company's term for producers (`GET /finance/default-due`)
              */
             due_on?: string | null;
+            /**
+             * Format: uuid
+             * @description The received note it is opened from; needs `invoice:read`
+             */
+            fiscal_invoice_id?: string | null;
             /** Format: uuid */
             harvest_id?: string | null;
             installments?: components["schemas"]["InstallmentBody"][] | null;
@@ -21759,6 +21837,8 @@ export interface components {
             installments: components["schemas"]["InstallmentBody"][];
             /** @example payable */
             kind: string;
+            /** Format: uuid */
+            machine_id?: string | null;
             /** Format: uuid */
             partner_id?: string | null;
             /** Format: uuid */
@@ -22486,11 +22566,15 @@ export interface components {
         };
         RetryInvoiceBody: {
             additional_info?: string | null;
+            /** @description `true`: the person saw the notes of `sale_has_outside_note` and wants another one */
+            confirm_second_note?: boolean;
             /** @example 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 */
             document_sha256?: string | null;
         };
         RetryPreviewBody: {
             additional_info?: string | null;
+            /** @description `true`: the person saw the notes of `sale_has_outside_note` and wants another one */
+            confirm_second_note?: boolean;
         };
         ReturnCustomerCreditBody: {
             /**
@@ -26032,6 +26116,10 @@ export interface components {
             intercompany_payment_id: string | null;
             /** @example payable */
             kind: string;
+            /** Format: uuid */
+            machine_id: string | null;
+            /** @example Trator azul */
+            machine_name: string | null;
             /** Format: date */
             next_due_on: string | null;
             /**
@@ -27693,6 +27781,8 @@ export interface components {
             category_id?: string | null;
             description?: string | null;
             installments?: components["schemas"]["InstallmentBody"][] | null;
+            /** Format: uuid */
+            machine_id?: string | null;
             /** Format: uuid */
             partner_id?: string | null;
             /** Format: uuid */
@@ -36660,7 +36750,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The exports of the purged companies the user owned when the purge was requested, newest first: `building` while the .zip is being built, `ready` while it can be downloaded (`size_bytes`, `ready_at`, and `expires_at`, 30 days later), and `expired` from `expires_at` on, even before its file is deleted, with `ready_at` and `expires_at` but no `size_bytes` */
+            /** @description The exports of the purged companies the user owned when the purge was requested, newest first: `building` while the .zip is being built, or with `refusal` when it is not going to be, `ready` while it can be downloaded (`size_bytes`, `ready_at`, and `expires_at`, 30 days later), and `expired` from `expires_at` on, even before its file is deleted, with `ready_at` and `expires_at` but no `size_bytes` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -38940,7 +39030,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `contract:update` (`forbidden`), or an integration key */
+            /** @description Missing `contract:update` (`forbidden`), an integration key, or, on a closed contract, anyone but the owner in person */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -48874,7 +48964,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Its receivable has settlements (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it), or its receivable has a settlement, live or reversed, of a non-barter offset (`title_has_offset_history`, only when no load uses it); a paid percentage commission of a load it priced refuses with `title_has_settlements` */
+            /** @description Its receivable has settlements (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it), or got its first Não cobrado or encontro at the same time (`title_has_offset_history`: ask again) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -54415,7 +54505,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description A removed note with this access key came back (`restored: true`); `ignored` lists what was sent and not used (`fields`, `xml`, `pdf`), and `data` has only the `id` for a caller without `invoice:read`, unless the note is as he sent it. Or the same `Idempotency-Key`, fields and files again: the note the first request saved or restored, as it is now, always with `restored: false` and `ignored` empty; nothing is saved */
+            /** @description A removed note with this access key came back (`restored: true`); `ignored` lists what was sent and not used (`fields`, `xml`, `pdf`). Or the same `Idempotency-Key`, fields and files again: the note the first request saved or restored, as it is now, always with `restored: false` and `ignored` empty; nothing is saved. For a caller without `invoice:read`, unless the note is as he sent it, `data` has only the `id`, and `ignored` never says `xml` nor `pdf` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -54478,7 +54568,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No file, a file too big, an XML that is not a readable NF-e or CT-e or contradicts the fields sent, `keep_unverified_signature` from an integration key, or invalid data (`invalid`, with `field`); an unverified XML added to a removed note without `keep_unverified_signature=true` (`signature_not_verified` on `xml`, with `reason`); a link to an operation of a note whose title exists (`invoice_has_title`); the `Idempotency-Key` already saved another note, or one changed since for a caller without `invoice:read` (`idempotency_key_reused`), or that note was removed since (`idempotency_record_removed`) */
+            /** @description No file, a file too big, an XML that is not a readable NF-e or CT-e or contradicts the fields sent, `keep_unverified_signature` from an integration key, or invalid data (`invalid`, with `field`); an unverified XML added to a removed note without `keep_unverified_signature=true` (`signature_not_verified` on `xml`, with `reason`); a link to an operation of a note whose title exists (`invoice_has_title`) or that has another purchase (`invoice_has_purchase`, with `purchase_id` for who has `purchase:read`); the `Idempotency-Key` already saved another note (`idempotency_key_reused`), or that note was removed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -54717,7 +54807,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The note, an issued one with its answers, cancellation, and correction letters (`corrections`, newest first: `status` sending, registered or rejected; `in_force` on the latest registered one); a received one with its signature, protocol, duplicatas, title, link suggestion and scale ticket (null without `ticket:read`) */
+            /** @description The note, an issued one with its answers, cancellation, and correction letters (`corrections`, newest first: `status` sending, registered or rejected; `in_force` on the latest registered one); a received one with its signature, protocol, duplicatas, title, purchase, link suggestion and scale ticket (null without `ticket:read`) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -54947,7 +55037,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description An issued note (`invoice_issued`), typed fields of a note read from its XML (`invoice_read_from_xml`), a link of a note that already made a bill (`invoice_has_title`), or invalid data (`invalid`, with `field`) */
+            /** @description An issued note (`invoice_issued`), typed fields of a note read from its XML (`invoice_read_from_xml`), a link of a note that already made a bill (`invoice_has_title`), a link changed or undone while the purchase registered from the note stands (`invoice_has_purchase`, with `purchase_id` for who has `purchase:read`), or invalid data (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -55593,7 +55683,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The note has a purchase (`invoice_has_purchase`, with `purchase_id`), made a bill (`invoice_has_title`), is linked to a bill (`invoice_linked_to_title`) or to another operation (`invoice_operation_has_title`), its month is closed (`period_closed`), it is another company's entry note (`fiscal_note_is_entry`), or it is a CT-e or the company's own (`invalid` on `fiscal_invoice_id`) */
+            /** @description The note has a purchase (`invoice_has_purchase`, with `purchase_id` for who has `purchase:read`), made a bill (`invoice_has_title`), is linked to a bill (`invoice_linked_to_title`) or to another operation (`invoice_operation_has_title`), its month is closed (`period_closed`), it is another company's entry note (`fiscal_note_is_entry`), or it is a CT-e or the company's own (`invalid` on `fiscal_invoice_id`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -55787,7 +55877,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not a rejected note (`invoice_not_rejected`), the codes of the issue (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `production_issuing_closed`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`) */
+            /** @description Not a rejected note (`invoice_not_rejected`), the codes of the issue (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `sale_has_outside_note` (a note issued outside the system is linked to the sale, and `confirm_second_note` isn't `true`), `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `production_issuing_closed`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -55882,7 +55972,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not a rejected note (`invoice_not_rejected`), the codes of the retry (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `production_issuing_closed`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`) */
+            /** @description Not a rejected note (`invoice_not_rejected`), the codes of the retry (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `sale_has_outside_note` (without `confirm_second_note`), `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `production_issuing_closed`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -64102,6 +64192,7 @@ export interface operations {
                 origin?: string;
                 origin_id?: string;
                 planting_id?: string;
+                machine_id?: string;
                 /**
                  * @description `with`: every active payment has a receipt; `without`: some has none (a title without payments: neither)
                  * @example without
@@ -64133,7 +64224,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The payable titles not removed and the bills that hold something, by the next open due date (settled ones last), then latest first. The filters are the ones of `GET /titles`; a filter by partner, category, origin, plantio, document, payroll or "Não cobrar" leaves the bills out, and `q` searches a bill by its card's name. `meta.totals` sums what is open in the whole filtered set, and the overdue part of it */
+            /** @description The payable titles not removed and the bills that hold something, by the next open due date (settled ones last), then latest first. The filters are the ones of `GET /titles`; a filter by partner, category, origin, plantio, machine, document, payroll or "Não cobrar" leaves the bills out, and `q` searches a bill by its card's name. `meta.totals` sums what is open in the whole filtered set, and the overdue part of it */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -75700,7 +75791,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `purchase:create` (`forbidden`) */
+            /** @description Missing `purchase:create`, or `invoice:read` with `fiscal_invoice_id` (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -75709,7 +75800,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The producer, the product, the harvest, the contract, the lousa entry, or a withholding tax doesn't exist in the company (`not_found`) */
+            /** @description The producer, the product, the harvest, the contract, the lousa entry, a withholding tax, or the received note doesn't exist in the company (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -75727,7 +75818,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A quantity above what the producer has of that product and harvest, less the purchases saved whose grain has not left his balance yet (`purchase_above_balance`, on `quantity`; its message has the figure only for a caller with `stock_balance:read`), a product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`) or with a closing in force (`harvest_closing_in_force`, with `error.harvest_id`), no lousa posted and no `price_per_sack` (`board_price_missing`), a named entry that is neither the last one nor in effect at `purchased_at` or, without it, that day (`board_price_not_in_effect`), a contract of another partner, product, or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), a quantity above what the contract still has without `confirm_over_contract: true` (`allocation_over_contract`), an inactive or removed tax (`withholding_tax_inactive`), installments that don't add up to the net value (`installments_total_mismatch`), or invalid data (`invalid`, with `field`: another price in a purchase the fixed-price contract still holds, on `price_per_sack`; another price for the sacks above it without `over_contract_quantity`, on that field; a tax named twice or rates adding up to 100% or more, or any tax with `without_note`, on `withholding_tax_ids`; no answer in a company with an active withholding tax, on `producer_note`; a tax left out without a reason of at least 10 characters, on `withholding_reason`); the `Idempotency-Key` already saved a purchase with another body, or one whose price, taxes withheld or `producer_note` changed since for a caller without `purchase:read` (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`); a closed month, the purchase's or the one its payable is due in (`period_closed`) */
+            /** @description A quantity above what the producer has of that product and harvest, less the purchases saved whose grain has not left his balance yet (`purchase_above_balance`, on `quantity`; its message has the figure only for a caller with `stock_balance:read`), a product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`) or with a closing in force (`harvest_closing_in_force`, with `error.harvest_id`), no lousa posted and no `price_per_sack` (`board_price_missing`), a named entry that is neither the last one nor in effect at `purchased_at` or, without it, that day (`board_price_not_in_effect`), a contract of another partner, product, or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), a quantity above what the contract still has without `confirm_over_contract: true` (`allocation_over_contract`), an inactive or removed tax (`withholding_tax_inactive`), installments that don't add up to the net value (`installments_total_mismatch`), or invalid data (`invalid`, with `field`: another price in a purchase the fixed-price contract still holds, on `price_per_sack`; another price for the sacks above it without `over_contract_quantity`, on that field; a tax named twice or rates adding up to 100% or more, or any tax with `without_note`, on `withholding_tax_ids`; no answer in a company with an active withholding tax, on `producer_note`, as any but `with_note` with `fiscal_invoice_id`; a CT-e, a note the company issued or any note in a farm, on `fiscal_invoice_id`; a tax left out without a reason of at least 10 characters, on `withholding_reason`); a note with a purchase (`invoice_has_purchase`, with `error.purchase_id` for a caller with `purchase:read`), with a bill (`invoice_has_title`, `invoice_linked_to_title`), linked to another operation (`invoice_operation_has_title`), or of an entry (`fiscal_note_is_entry`); the `Idempotency-Key` already saved a purchase with another body, or one whose price, taxes withheld or `producer_note` changed since for a caller without `purchase:read` (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`); a closed month, the purchase's, its note's or the one its payable is due in (`period_closed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -75833,7 +75924,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Prices a pending purchase: `spot_price` or `contract`, chosen as in `finance_purchase_register`; the purchase's own `purchased_at`, which never changes, only limits which entry may be named. `withholding_tax_ids` sets the purchase's whole new set of taxes withheld (a tax already on it keeps its copied name and rate, even if deactivated since; a tax newly added must be active and copies its current name and rate; in a farm none is added, a new one it names is ignored), while the purchase is pending or, once priced, while its payable has no settlement: the payable takes the new net value, keeping its due date when it has one installment; with several, `installments` must come in the same request, adding up to the new net value. `producer_note` changes the answer about the producer's note under the same conditions: `without_note` takes every tax off, `with_note` or `note_to_come` over `without_note` takes the producer's taxes unless `withholding_tax_ids` names them, and otherwise keeps the ones the purchase has; `null` or absent keeps the answer. A tax that leaves the purchase needs `withholding_reason`, which stays on it until a tax comes in, and tells the owners in the bell; `without_note` is its own reason and tells nobody, and a farm is not asked for one. `installments` only with `withholding_tax_ids`. Any other field answers 400 */
+        /** @description Prices a pending purchase: `spot_price` or `contract`, chosen as in `finance_purchase_register`; the purchase's own `purchased_at`, which never changes, only limits which entry may be named. `withholding_tax_ids` sets the purchase's whole new set of taxes withheld (a tax already on it keeps its copied name and rate, even if deactivated since; a tax newly added must be active and copies its current name and rate; in a farm none is added, a new one it names is ignored), while the purchase is pending or, once priced, while its payable has no settlement: the payable takes the new net value, keeping its due date when it has one installment; with several, `installments` must come in the same request, adding up to the new net value. `producer_note` changes the answer about the producer's note under the same conditions: `without_note` takes every tax off, `with_note` or `note_to_come` over `without_note` takes the producer's taxes unless `withholding_tax_ids` names them, and otherwise keeps the ones the purchase has; one opened from a received note takes only `with_note` (`invalid`); `null` or absent keeps the answer. A tax that leaves the purchase needs `withholding_reason`, which stays on it until a tax comes in, and tells the owners in the bell; `without_note` is its own reason and tells nobody, and a farm is not asked for one. `installments` only with `withholding_tax_ids`. Any other field answers 400 */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdatePurchaseBody"];
@@ -77486,6 +77577,8 @@ export interface operations {
                 movement_id?: string;
                 /** @example true */
                 unallocated?: boolean;
+                /** @example true */
+                awaiting_contract?: boolean;
                 /**
                  * @description `exit` (a sale from the company's stock) or `transfer` (a sale to a producer,
                  *     "Vendas a produtores")
@@ -77502,7 +77595,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's sales (they follow the stock's exits from the company's own stock and its sale transfers), latest first (`sold_on`, `created_at`, then `id`); `from` and `to` are dates on `sold_on`; `contract_id` keeps the sales with an active allocation to that contract; `unallocated=true` keeps the sales not canceled, other than sales to producers, with a quantity no contract takes (`unallocated_quantity` above 0, "Com saldo não alocado"), `unallocated=false` the others, before the page is cut; `movement_kind` is `exit` (sales from the company's stock) or `transfer` (sales to producers, "Vendas a produtores"), also before the page. Each one carries its `allocations` and `unallocated_quantity`, as in `finance_sale_get` */
+            /** @description The company's sales (they follow the stock's exits from the company's own stock and its sale transfers), latest first (`sold_on`, `created_at`, then `id`); `from` and `to` are dates on `sold_on`; `contract_id` keeps the sales with an active allocation to that contract; `unallocated=true` keeps the sales not canceled, other than sales to producers, with a quantity no contract takes (`unallocated_quantity` above 0, "Com saldo não alocado"), `unallocated=false` the others, before the page is cut; `awaiting_contract=true` keeps the loads a person must put in a contract (from the company's stock, without a price and in no contract, whose buyer has an open sale contract of their product and harvest), `awaiting_contract=false` the others, also before the page, and `meta.total` counts them; `movement_kind` is `exit` (sales from the company's stock) or `transfer` (sales to producers, "Vendas a produtores"), also before the page. Each one carries its `allocations` and `unallocated_quantity`, as in `finance_sale_get` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -77529,7 +77622,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `sale:read` (`forbidden`) */
+            /** @description Missing `sale:read`, or, with `awaiting_contract`, `sale:update` or `contract:read` (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -77538,7 +77631,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid page, status, period, `unallocated`, or `movement_kind` (`invalid`, with `field`) */
+            /** @description Invalid page, status, period, `unallocated`, `awaiting_contract`, or `movement_kind` (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -79753,7 +79846,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `service_contract:delete` (`forbidden`) */
+            /** @description Missing `service_contract:delete` (`forbidden`), or, on a closed contract with signed copies, which are deleted with it, anyone but the owner in person */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -80150,7 +80243,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `service_contract:update` (`forbidden`), or an integration key */
+            /** @description Missing `service_contract:update` (`forbidden`), an integration key, or, on a closed contract, anyone but the owner in person */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -89020,6 +89113,7 @@ export interface operations {
                 origin?: string;
                 origin_id?: string;
                 planting_id?: string;
+                machine_id?: string;
                 /**
                  * @description `with`: every active payment has a receipt; `without`: some has none (a title without payments: neither)
                  * @example without
@@ -89171,7 +89265,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The partner (when sent), the category, the plantio (`planting_id`, removed or of another company), or the purchase request (`purchase_request_id`) doesn't exist in the company (`not_found`) */
+            /** @description The partner (when sent), the category, the plantio (`planting_id`, removed or of another company), the machine (`machine_id`), or the purchase request (`purchase_request_id`) doesn't exist in the company (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -89189,7 +89283,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description An income category on a payable or an expense one on a receivable (`category_kind_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`), changed since the version sent (`purchase_request_changed`), or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`), such as a plantio (`planting_id`) or a purchase request (`purchase_request_id`) on a receivable or a missing partner (`partner_id`; `partner_id` is optional only on a manual payable); the `Idempotency-Key` already saved a title with another body (`idempotency_key_reused`), or that title was removed since (`idempotency_record_removed`) */
+            /** @description An income category on a payable or an expense one on a receivable (`category_kind_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`), changed since the version sent (`purchase_request_changed`), or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`), such as a plantio (`planting_id`), a machine (`machine_id`) or a purchase request (`purchase_request_id`) on a receivable, an inactive machine or a missing partner (`partner_id`; `partner_id` is optional only on a manual payable); the `Idempotency-Key` already saved a title with another body (`idempotency_key_reused`), or that title was removed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -89494,7 +89588,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Only the fields that change: the description, the category, a manual payable's plantio (`planting_id`, `null` clears it), a manual payable's payee (`partner_id`; `null` clears it, and a change replaces it, only while the title has no settlements; any other title keeps its partner), and the whole list of installments (only while none has a settlement; a generated title keeps its total; a broker's payable keeps its installments, whose date comes from the contract's brokerage). `version`, when sent, must be the title's current one */
+        /** @description Only the fields that change: the description, the category, a manual payable's plantio (`planting_id`, `null` clears it) or machine (`machine_id`, the same), a manual payable's payee (`partner_id`; `null` clears it, and a change replaces it, only while the title has no settlements; any other title keeps its partner), and the whole list of installments (only while none has a settlement; a generated title keeps its total; a broker's payable keeps its installments, whose date comes from the contract's brokerage). `version`, when sent, must be the title's current one */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateTitleBody"];
@@ -89537,7 +89631,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such title, category, plantio (removed or of another company), or partner (when sent) in the company (`not_found`) */
+            /** @description No such title, category, plantio (removed or of another company), machine, or partner (when sent) in the company (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -89555,7 +89649,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Installments with a settlement (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it), a generated title's total (`title_total_fixed`), the category of an inter-company title (`title_category_fixed`), a category of the other kind (`category_kind_mismatch`), or invalid data (`invalid`, with `field`), such as other installments for a broker's payable (`installments`) or a plantio on a title that isn't a manual payable (`planting_id`), or a partner change on a title that isn't a manual payable (`partner_id`) */
+            /** @description Installments with a settlement (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it), a generated title's total (`title_total_fixed`), the category of an inter-company title (`title_category_fixed`), a category of the other kind (`category_kind_mismatch`), or invalid data (`invalid`, with `field`), such as other installments for a broker's payable (`installments`) or a plantio or machine on a title that isn't a manual payable (`planting_id`, `machine_id`), an inactive machine (`machine_id`), or a partner change on a title that isn't a manual payable (`partner_id`) */
             422: {
                 headers: {
                     [name: string]: unknown;

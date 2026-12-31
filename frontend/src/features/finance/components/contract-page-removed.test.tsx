@@ -141,6 +141,42 @@ describe("The page of a removed contract", () => {
     expect(screen.queryByRole("button", { name: "Adicionar vias" })).not.toBeInTheDocument();
   });
 
+  describe("when it was closed before being removed", () => {
+    const OWNER_REMOVES = "Contrato encerrado: só o dono remove uma via assinada.";
+    const closed = { ...removed, status: "closed" as const, closed_at: "2026-12-20T12:00:00Z" };
+    const withCopy = { ...closed, signed: true, attachments: [anAttachment({ file_name: "contrato-902-2026-1.pdf" })] };
+    const openMenu = async () => {
+      await userEvent.click(await screen.findByRole("button", { name: "Ações da via contrato-902-2026-1.pdf" }));
+      await screen.findByRole("menuitem", { name: "Baixar" });
+    };
+
+    it("leaves the signed copy to the owner", async () => {
+      serve(() => withCopy);
+      show({ membership: restrictedTo("contract:read", "contract:update") });
+      expect(await screen.findByText(OWNER_REMOVES)).toBeInTheDocument();
+      await openMenu();
+      expect(screen.queryByRole("menuitem", { name: "Remover" })).not.toBeInTheDocument();
+    });
+
+    it("lets the owner erase it, saying that the contract is closed", async () => {
+      serve(() => withCopy);
+      show();
+      await openMenu();
+      expect(screen.queryByText(OWNER_REMOVES)).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole("menuitem", { name: "Remover" }));
+      expect(await screen.findByRole("alertdialog", { name: "Remover esta via?" })).toHaveAccessibleDescription(
+        "O contrato está encerrado. O arquivo contrato-902-2026-1.pdf é apagado de vez e não há como recuperá-lo. O contrato continua removido.",
+      );
+    });
+
+    it("says nothing about the owner when no copy was kept", async () => {
+      serve(() => closed);
+      show({ membership: restrictedTo("contract:read", "contract:update") });
+      expect(await screen.findByText("Nenhuma via guardada.")).toBeInTheDocument();
+      expect(screen.queryByText(OWNER_REMOVES)).not.toBeInTheDocument();
+    });
+  });
+
   it("sends who can't bring it back to the owner", async () => {
     serve(() => ({ ...removed, signed: true, attachments: [anAttachment({ file_name: "contrato-902-2026-1.pdf" })] }));
     show({ membership: restrictedTo("contract:read") });

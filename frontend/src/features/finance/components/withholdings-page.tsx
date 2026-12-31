@@ -75,7 +75,7 @@ export const WITHHOLDINGS_TEXTS = {
   revertedLine:
     "Revertido: a compra foi desfeita, ou deixou de reter o imposto, depois de a guia do mês ser paga, mesmo em parte. O valor continua nessa guia, para o contador compensar. O sistema não tira esse valor de outro mês.",
   canceledLine: "Compras desfeitas antes de o mês ser pago saem desta lista, e o valor sai da guia do mês.",
-  categoryLine: "O que já foi retido de cada compra também está em Contas a pagar, na categoria «Impostos retidos».",
+  categoryLine: "O que já foi retido de cada compra também está em Contas a pagar, na categoria “Impostos retidos”.",
   missingTax: "Imposto não encontrado",
   periodBy: "Período por",
   competence: "Competência",
@@ -500,7 +500,7 @@ function WithholdingsList() {
     helper.display({
       id: "product",
       header: "Produto",
-      meta: { className: "whitespace-normal wrap-anywhere" },
+      meta: { className: "whitespace-normal" },
       cell: (info) => info.row.original.product_name ?? REMOVED_PRODUCT_LABEL,
     }),
     helper.display({

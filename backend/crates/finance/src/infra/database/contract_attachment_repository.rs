@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use super::corrupt;
 use crate::application::repositories::traits::contract_attachment_repository::{
-    AttachmentAdded, ContractAttachmentRepository,
+    AttachmentAdded, AttachmentRemoved, ContractAttachmentRepository,
 };
 use crate::enterprise::entities::contract_attachment::{
     ContractAttachment, ContractAttachmentRecord, LIMIT, Removal,
@@ -221,13 +221,25 @@ impl ContractAttachmentRepository for PgContractAttachmentRepository {
         &self,
         attachment: &ContractAttachment,
         action: ActionPerformed,
-    ) -> Result<bool, RepositoryError> {
+        even_closed: bool,
+    ) -> Result<AttachmentRemoved, RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        if !mark_removed(&mut tx, attachment).await? {
-            return Ok(false);
+        let closed: Option<bool> = sqlx::query_scalar(
+            "SELECT closed_at IS NOT NULL FROM finance.contracts
+             WHERE company_id = $1 AND id = $2 FOR UPDATE",
+        )
+        .bind(attachment.company_id())
+        .bind(attachment.contract_id())
+        .fetch_optional(&mut *tx)
+        .await?;
+        if closed == Some(true) && !even_closed {
+            return Ok(AttachmentRemoved::ContractClosed);
+        }
+        if closed.is_none() || !mark_removed(&mut tx, attachment).await? {
+            return Ok(AttachmentRemoved::Gone);
         }
         outbox::enqueue(&mut tx, &action, &[]).await?;
         tx.commit().await?;
-        Ok(true)
+        Ok(AttachmentRemoved::Removed)
     }
 }

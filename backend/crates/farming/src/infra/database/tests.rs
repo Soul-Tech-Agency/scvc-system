@@ -10,6 +10,7 @@ use super::machine_repository::PgMachineRepository;
 use super::planting_repository::PgPlantingRepository;
 use super::property_repository::PgPropertyRepository;
 use super::testing::migrate;
+use crate::application::queries::machine::MachineSummary;
 use crate::application::queries::planting::{PlantingCost, PlantingYield};
 use crate::application::repositories::traits::company_data_repository::CompanyDataRepository;
 use crate::application::repositories::traits::field_repository::FieldRepository;
@@ -33,7 +34,7 @@ use crate::infra::database::dashboard_queries::{
     find_harvested_by_month, find_planting_costs, find_planting_yields,
 };
 use crate::infra::database::export::export_company;
-use crate::infra::database::queries::find_plantings;
+use crate::infra::database::queries::{find_machines, find_plantings};
 
 fn action(company_id: Uuid, id: Uuid) -> ActionPerformed {
     ActionPerformed::new(&Actor::system(None, company_id), "farming.test", "test", id)
@@ -505,6 +506,16 @@ async fn machines_are_filtered_versioned_and_keep_their_name_in_any_case(pool: P
             "{name}"
         );
     }
+    assert_eq!(
+        find_machines(&pool, company_id, &[truck.id(), elsewhere.id()])
+            .await
+            .unwrap(),
+        [MachineSummary {
+            id: truck.id(),
+            name: "Caminhão".to_string(),
+            active: false,
+        }]
+    );
     let insert = |name: &str, kind: &str| {
         format!(
             "INSERT INTO farming.machines (id, company_id, name, kind, created_at)

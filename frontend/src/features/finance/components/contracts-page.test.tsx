@@ -94,6 +94,16 @@ describe("ContractsPage", () => {
     expect(within(toFix).getAllByText("Preço a fixar").length).toBeGreaterThan(0);
   });
 
+  it("names the margin in the cell it shares with the coverage below 1280 px (#105)", async () => {
+    serveContracts(() => [saleFixed]);
+    renderPage(<ContractsPage />);
+    await screen.findByRole("table", { name: "Lista de contratos de compra e venda" });
+
+    const shared = within(rowOf("Empresa B")).getByText("Margem bruta").parentElement;
+    expect(shared).toHaveClass("xl:hidden");
+    expect(plain(shared)).toContain("R$ 5,00 / sc");
+  });
+
   it("lists a contract without a quantity with what was delivered and no total", async () => {
     serveContracts(() => [{ ...saleToBeFixed, ...WITHOUT_QUANTITY }, purchase]);
     renderPage(<ContractsPage />);
@@ -130,7 +140,7 @@ describe("ContractsPage", () => {
     serveContracts(() => [], (query) => (query.has("status") ? 0 : 4));
     const second = renderPage(<ContractsPage />);
     expect(await screen.findByRole("heading", { name: "Nenhum contrato aberto" })).toBeInTheDocument();
-    expect(screen.getByText("Os contratos encerrados aparecem em «Situação: Todos».")).toBeInTheDocument();
+    expect(screen.getByText("Os contratos encerrados aparecem em “Situação: Todos”.")).toBeInTheDocument();
     second.unmount();
 
     serveContracts(() => []);

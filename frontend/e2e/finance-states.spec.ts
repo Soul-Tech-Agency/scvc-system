@@ -408,7 +408,7 @@ test.describe("Lançamentos: filters, removal, and states", () => {
 
     await page.getByRole("button", { name: "Ações do lançamento Tarifa bancária" }).click();
     await page.getByRole("menuitem", { name: "Estornar" }).click();
-    const dialog = page.getByRole("alertdialog", { name: "Estornar o lançamento «Tarifa bancária»?" });
+    const dialog = page.getByRole("alertdialog", { name: "Estornar o lançamento “Tarifa bancária”?" });
     await expect(
       dialog.getByText("O saldo da conta volta ao que era, e o lançamento continua no extrato, marcado como Estornado. Esta ação não pode ser desfeita."),
     ).toBeVisible();

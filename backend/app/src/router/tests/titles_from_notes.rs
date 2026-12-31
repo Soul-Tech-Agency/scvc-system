@@ -364,7 +364,10 @@ async fn link_to(world: &World, note: &str, purchase: Uuid) -> (StatusCode, Valu
 }
 
 /// `POST /invoices`, the form that keeps a note by hand.
-async fn attach(world: &World, parts: &[(&str, Option<&str>, &[u8])]) -> (StatusCode, Value) {
+pub(super) async fn attach(
+    world: &World,
+    parts: &[(&str, Option<&str>, &[u8])],
+) -> (StatusCode, Value) {
     let body = multipart(parts);
     world
         .send(
@@ -404,7 +407,7 @@ async fn typed_note(world: &World) -> String {
     body["data"]["id"].as_str().unwrap().to_string()
 }
 
-async fn remove(world: &World, note: &str) {
+pub(super) async fn remove(world: &World, note: &str) {
     let (status, body) = world
         .call("DELETE", &format!("/invoices/{note}"), None)
         .await;

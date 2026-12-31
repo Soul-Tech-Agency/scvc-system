@@ -17,7 +17,7 @@ A `Dialog` (not an `AlertDialog`, because it has a field), `sm:max-w-md`.
 ```
 +--------------------------------------------------------------+
 | Cancelar o pedido 012/2026?                                  |
-| Cimento CP-II 50 kg, 10 Saco.                                |
+| Cimento CP-II 50 kg, 10 sacos.                               |
 |                                                              |
 | O pedido fica guardado com as cotações, mas não pode mais    |
 | ser comprado nem mudar. Esta ação não pode ser desfeita.     |

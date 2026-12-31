@@ -83,7 +83,7 @@ Each file is checked before it is queued, in this order. A refused file becomes 
 | Extension is `.xml`, `.pdf` or `.zip` | "Envie arquivos XML, PDF ou .zip." |
 | Empty | "O arquivo está vazio." |
 | Size: XML 1 MB, PDF 5 MB, zip 50 MB | "O XML passa de 1 MB." · "O PDF passa de 5 MB." · "O .zip passa de 50 MB." |
-| The batch's 100 files (loose files plus what is already in it) | the first files that fit are kept and an `Alert` (`warning`) says "Só cabem 100 arquivos em um lote. {n} ficaram de fora: envie em outro lote." with the names in a `Collapsible` |
+| The batch's 100 files (loose files plus what is already in it) | the first files that fit are kept and an `Alert` (`warning`) says "Só cabem 100 arquivos em um lote. {n} ficaram de fora: envie em outro lote." (for 1, "1 ficou de fora") with the names in a `Collapsible` |
 | The same bytes twice | not checked here: the API answers 200 with the existing row; a polite status says "{nome} já estava no lote." and no second row is drawn (AC-4). A file taken out of the batch can be sent again |
 
 Local rows, and a file the API refuses **before storing it** (422 `invalid` on `file`, or `invoice_import_limit`), do not exist on the server, so they are **not in the CSV**; the result says so (section 8). A file stored and then refused by the analysis is a `refused` row and is in the CSV (A6).
@@ -185,10 +185,10 @@ The API column is `result_code`, with `status` where it says more (Amendment 3, 
 
 ### 4.4 Progress
 
-- **`Progress` with words:** "{analisados} de {total} arquivos analisados" from `progress`, plus "Enviando {n} arquivos…" while the queue is running. It disappears when all is read, leaving the counts.
+- **`Progress` with words:** "{analisados} de {total} arquivos analisados", plus "Enviando {n} arquivos…" while the queue is running (for 1, "0 de 1 arquivo analisado" and "Enviando 1 arquivo…"). The numbers move with each file: they come from the rows and the queue, and {total} counts the files still being sent (`progress` is only read again when the queue ends). It disappears when all is read, leaving the counts.
 - **Queue:** at most **2 uploads at a time** (the server allows 2 per caller), one request per file with its own `Idempotency-Key`. Percent is written at most every 10 %, in the row only.
 - **Zip:** the answer is 202 with `expanding`. The page asks `GET /invoice-imports/{id}` every 3 seconds while a row is `expanding` (6.13), paused while the tab is hidden. After 2 minutes: "O .zip está demorando mais que o normal." and "Atualizar". Entries appear under their zip, whose line becomes "Expandido: {n} arquivos".
-- **Announced politely,** never per file: "{n} de {total} arquivos analisados." at each quarter, then "Análise concluída: {n} novas, {m} precisam de você, {k} recusados."
+- **Announced politely,** never per file: "{n} de {total} arquivos analisados." at each quarter, then "Análise concluída: {n} novas, {m} precisam de você, {k} recusados." (for 1, "1 nova", "1 precisa de você", "1 recusado"), with the numbers of the filters. The last one waits for the queue, the zips, the PDFs' key search, and the reading of the batch that follows. A batch that opens already read says nothing.
 
 **"Sair"** goes to `/fiscal/notas`; the batch stays open until it expires (section 6). **"Importar" is disabled while anything is sending or being read, a PDF's key search included,** with the visible line "Aguarde o fim da leitura para importar.", because a new row or a saved key changes `analysis_sha256`.
 
@@ -294,7 +294,7 @@ A failure is a toast with the API's message and the row stays. `invoice_import_c
 
 | Case | Checkbox | Help under it |
 |---|---|---|
-| Removed note (AC-4) | "Restaurar a nota removida" | "A nota volta para a lista com os arquivos que tinha, sem vínculo." (AC-36) |
+| Removed note (AC-4) | "Restaurar a nota removida" | "A nota volta para a lista com os arquivos que tinha. Se tinha uma compra de grão que ainda vale, volta ligada a ela. Outro vínculo não volta." (AC-36, and AC-47 of `docs/product/features/note-to-purchase.md`) |
 | Stronger XML (Amendment 1 M8) | "Usar este XML na nota" | "Os dados passam a vir do XML e não mudam mais. O arquivo antigo fica guardado." |
 
 Both start unchecked. Unchecked means "not imported", so the button's count only rises when a person checks it.
@@ -453,7 +453,7 @@ Sections appear only when non-empty. The batch closes on confirm (`invoice_impor
 |---|---|---|
 | `imported` | `success` "Importada" | "Ver a nota"; marks "Sem XML" or "Assinatura não verificada" when they apply; the suggestion of 8.2 |
 | `imported`, `attached_to` not empty | `success` "Importada" | "Importada; já era anexo da conta {descrição}" (link); several: "Importada; já era anexo de {n} contas" and the list; a member who may not see them: "Importada; já era anexo de uma conta", with no description, count or link (AC-33) |
-| `restored` | `success` "Restaurada" | "Ver a nota"; "Ela voltou sem vínculo." (AC-36, AC-38). No suggestion is assumed: the member links it again |
+| `restored` | `success` "Restaurada" | "Ver a nota"; "Se tinha uma compra de grão que ainda vale, voltou ligada a ela. Outro vínculo não volta." (AC-36, AC-38). No suggestion is assumed: the member links it again |
 | `upgraded` | `success` "Confirmada pelo XML" | "Ver a nota" |
 | `already_imported` | `secondary` "Já importada" | "Ver a nota" |
 | `already_imported`, a note the system issued | `secondary` "Já cadastrada" | "Esta nota foi emitida pelo sistema." "Ver a nota" (AC-37) |
@@ -473,7 +473,7 @@ Two equal notes come with the same suggestion, and the API accepts both. So the 
 - **"Baixar resumo (CSV)":** `GET /invoice-imports/{id}/summary.csv` (6.18, first case; "Baixando…", "Arquivo baixado."). The line under it, when there were local rows: "{n} arquivos não foram enviados e não aparecem no CSV." Available while the batch exists (it is deleted 7 days after confirmation; then the page is Not found).
 - **"Ver notas sem operação":** `/fiscal/notas?operacao=none&periodo=todos`. Shown with `invoice:read`.
 - **"Importar mais notas":** `/fiscal/importar`.
-- Polite status on arrival: "Importação concluída: {n} importadas, {m} recusadas."
+- Polite status on arrival: "Importação concluída: {n} importadas, {m} recusadas." (for 1, "1 importada" and "1 recusada")
 
 ### 8.4 Expired
 
@@ -707,7 +707,7 @@ The sentence of the stock ("Se o item entra no estoque…") shows only on a cont
 | Period still running | "Ela sai da lista e fica sem vínculo. Os arquivos ficam guardados até {data}. Até lá, importar ou anexar a nota de novo a traz de volta com os arquivos que já tinha, sem vínculo." |
 | Period already over (an old note) | "Ela sai da lista e fica sem vínculo. O prazo de guarda desta nota terminou em {data}: os arquivos serão apagados em definitivo em até um dia. Esta ação não pode ser desfeita." |
 
-A restored note comes back with no link. There is no purge action on these screens, so `invoice_retained` ("Esta nota fica guardada até {data} (prazo de guarda). Ela já está removida das telas.") is not expected here; if it comes, it is an `Alert` with the API's message. The words "prazo legal" are not used (U-1).
+A restored note comes back with no link, except the one to a purchase not canceled. There is no purge action on these screens, so `invoice_retained` ("Esta nota fica guardada até {data} (prazo de guarda). Ela já está removida das telas.") is not expected here; if it comes, it is an `Alert` with the API's message. The words "prazo legal" are not used (U-1).
 
 ## 12. Part B states
 

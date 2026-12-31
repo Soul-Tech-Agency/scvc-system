@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use chrono::Utc;
 use shared_kernel::events::{Event, EventEnvelope};
+use shared_kernel::storage::InMemoryFileStorage;
 use shared_kernel::value_objects::{
     Channel, CompanyKind, Document, Email, PartnerType, Permission, Phone,
 };
@@ -176,6 +177,10 @@ pub fn bank(number: &str) -> PaymentDetails {
 pub fn decode<E: Event>(envelope: &EventEnvelope) -> E {
     assert_eq!(envelope.event_type, E::TYPE);
     envelope.decode().unwrap()
+}
+
+pub fn no_files() -> Arc<InMemoryFileStorage> {
+    Arc::new(InMemoryFileStorage::default())
 }
 
 pub fn nothing_open() -> PartnerPurgeGuard {

@@ -90,7 +90,7 @@ test.describe("Baixa com conta de outra companhia (AC-1, AC-3, AC-4, AC-6, AC-11
     await option.click();
     await expect(select).toContainText(`Cartão SCVC · ${OTHER}`);
     await expect(dialog.getByText("Conta de outra companhia")).toBeVisible();
-    await expect(dialog.getByText(`A ${OTHER} vê a descrição desta conta: «Energia de setembro».`)).toBeVisible();
+    await expect(dialog.getByText(`A ${OTHER} vê a descrição desta conta: “Energia de setembro”.`)).toBeVisible();
     await expect(dialog.getByText(`Sai da conta Cartão SCVC da ${OTHER}: R$ 1.840,00`).first()).toBeVisible();
     expect(await wcagViolations(page)).toEqual([]);
     await dialog.getByRole("button", { name: "Dar baixa" }).click();

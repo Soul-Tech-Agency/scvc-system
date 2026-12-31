@@ -78,6 +78,7 @@ fn moved_title(title: &Title, origin: TitleOrigin) -> Title {
         category_id: title.category_id(),
         origin,
         planting_id: title.planting_id(),
+        machine_id: None,
         purchase_request_id: title.purchase_request_id(),
         fiscal_invoice_id: title.fiscal_invoice_id(),
         installments: title.installments().to_vec(),

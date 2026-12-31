@@ -1,6 +1,6 @@
 # Registrar ou editar observação
 
-**Route:** `/tarefas/observacoes/nova` (new, in steps; the link parameters `setor`, `tarefa`, `execucao`, `situacao` answer what they can) and `/tarefas/observacoes/{id}/editar` (edit, one page) · **Layout:** App · **Phone-first** (6.22) for the new one; the edit page is desktop-first · **Users:** who does the round, the responsible of a task or of a routine's run, the manager · **Permission to open:** new, owner or `observation:create`; with `tarefa` or `execucao`, also a responsible of that task or run (no permission); edit, owner or `observation:update`
+**Route:** `/tarefas/observacoes/nova` (new, in steps; the link parameters `setor`, `tarefa`, `execucao`, `situacao`, `fiz` answer what they can) and `/tarefas/observacoes/{id}/editar` (edit, one page) · **Layout:** App · **Phone-first** (6.22) for the new one; the edit page is desktop-first · **Users:** who does the round, the responsible of a task or of a routine's run, the manager · **Permission to open:** new, owner or `observation:create`; with `tarefa` or `execucao`, also a responsible of that task or run (no permission); edit, owner or `observation:update`
 
 Rules: `backend/crates/tasks/docs/observations.md` (Observation, A finding opens a task, The sector's score, Usecases), `backend/crates/tasks/docs/attachments.md`, `backend/crates/tasks/docs/routines.md` (Concluding a run), tasks-and-routines **AC-14**, **AC-17**, **AC-20**, decision 11. Patterns: `design-system.md` 6.20, 6.3, 6.9 (inspection), 6.12, 7.5, 8, 9, 6.17 (`attachments.md`).
 
@@ -12,12 +12,16 @@ One form serves three places: the **inspection** (a sector of the round), a **ta
 
 ## Context
 
-| Link | Context | Sector | Default situation | Where it returns after saving |
+| Link | Context | Sector | Default situation | Where it goes after saving, without files |
 |---|---|---|---|---|
-| `?setor={id}` | inspection | the one in the link, locked | none | `/tarefas/vistoria` |
-| no parameter | inspection | chosen in step 1 | none | `/tarefas/vistoria` |
+| `?setor={id}` | inspection | the one in the link, locked | none | the observation's page (`/tarefas/vistoria` once it exists) |
+| no parameter | inspection | chosen in step 1 | none | the same |
 | `?tarefa={id}` | task nº N | the task's sector, if it has one; optional | none | `/tarefas/{id}` |
 | `?execucao={id}` | run of a routine | the run's sector; chosen by the person when it has none or it was removed; required | **Feito** | `/tarefas/execucoes/{id}` |
+
+With files, it goes to the observation's page in every context, because that is where they are sent (`attachments.md`).
+
+**`fiz`** (only with `execucao`; ids of the run's items separated by commas) comes from "Registrar em uma observação" of the run's page (`routine-run.md`): the text opens as "Fiz também: Água, Ovos", with the items of the link that the concluded run does not have, in the run's order. That link also carries `etapa=1`, so the person reads the text before going on, though every question is already answered. Once saved, the marks the device kept for that run are cleared, so its page no longer shows the notice.
 
 Under the `h1` "Nova observação" a line of `text-muted-foreground` says where it belongs: "Na vistoria de hoje" · "Na tarefa nº 7: Trocar lâmpada da moega" · "Na rotina Tratar as galinhas, 17/10/2026". With `tarefa` or `execucao` the screen reads that record first (`GET /tasks/{id}` or `GET /routine-runs/{id}`); one the person cannot read answers 403 and the screen shows `ForbiddenState`; a run that does not exist shows `Not found` with "Voltar para Hoje".
 
@@ -44,15 +48,13 @@ flowchart TD
     TO --> F
     F -->|"Registrar observação"| P["POST /observations"]
     P -->|"201, sem arquivos"| R["toast e volta ao contexto"]
-    P -->|"201, com arquivos"| U["Painel: enviando cada arquivo"]
-    U -->|"todos enviados"| R
-    U -->|"algum falhou"| X["Reenviar, ou continuar sem ele"]
+    P -->|"201, com arquivos"| U["toast e a página da observação, que envia cada arquivo"]
     P -->|"422 com campo"| E["volta à etapa do campo"]
 ```
 
 - **`formId`** `observacao:{contexto}` where the context is `vistoria`, `tarefa:{id}`, or `execucao:{id}` (a draft belongs to its record, 6.20). `draftVersion` 1. **Sensitive:** the files (`file: true`). `hasPreset` is true when `setor`, `tarefa`, `execucao`, or `situacao` is in the link.
 - **It opens** on step 1 (the situation and the text are always empty).
-- **There is no "Registrar e adicionar outra"** in the form: the photos are sent after saving, so the button would clash with the progress panel. From the round the next observation in the same sector is one tap on its row; the panel below offers "Registrar outra neste setor".
+- **There is no "Registrar e adicionar outra"** in the form: the photos are sent after saving, on the observation's page. From the round the next observation in the same sector is one tap on its row.
 - **Phone:** the standard 6.20 layout. The step 1 radio for the situation is a grid (below); the text area is 4 rows; nothing needs scrolling sideways.
 
 ## Layout
@@ -108,29 +110,11 @@ Step 2 (Grave), phone:
 
 Step 3, phone: see `attachments.md` (the three buttons, the counter, the list).
 
-The panel after saving, when there are files (it replaces the form; the observation exists):
-
-```
-+--------------------------------+
-| Observação registrada          |
-| Tarefa nº 13 aberta.           |
-| Enviando 2 de 3 arquivos…      |
-|                                |
-| [img] Foto 1        ✓ Enviada  |
-| [img] Foto 2  [███░░] 60%      |
-| [ ▶ ] Vídeo 1   Não enviado.   |
-|        Sem conexão…  [Reenviar]|
-|                                |
-| [ Registrar outra neste setor ]|  (inspection only)
-| [      Voltar à vistoria     ] |
-+--------------------------------+
-```
-
-While a file is "Enviando" or "Aguardando" the two buttons are disabled with the line "Aguarde o envio terminar." When everything is sent the toast "Observação registrada." shows and the screen goes on to the context (or stays for a second with "Voltar"). With a file "Não enviada" the buttons are enabled; **"Voltar à vistoria"** (or "Voltar à tarefa", "Voltar à rotina") then opens a `simple` `ConfirmDialog`: title "Sair sem enviar {n} arquivo(s)?", text "Ele não foi enviado e não fica guardado. Você pode adicionar fotos e vídeos depois, na página da observação.", buttons "Continuar aqui" and "Sair mesmo assim".
+After saving with files, the person goes to the observation's page, which sends them (`attachments.md`, Sending).
 
 ## Components
 
-`PageHeader` with `Breadcrumb` (hidden: `Cancelar` is the way out, 6.20), `StepForm`, `Field`, `SectorCombobox` (local to `features/tasks`: a combobox of the sectors grouped by área, searchable, opening as a bottom `Sheet` on phones; 6.12), `Input`, `RadioGroup` (the situation, priority), `Textarea`, `Collapsible`, `DateInput`, `Checkbox`, `MemberCombobox`, `AttachmentsField` (`attachments.md`), `Progress`, `ConfirmDialog`, `Alert`, `Skeleton`, `Spinner`.
+`PageHeader` with `Breadcrumb` (hidden: `Cancelar` is the way out, 6.20), `StepForm`, `Field`, `SectorCombobox` (local to `features/tasks`: a combobox of the sectors grouped by área, searchable, opening as a bottom `Sheet` on phones; 6.12), `Input`, `RadioGroup` (the situation, priority), `Textarea`, `Collapsible`, `DateInput`, `Checkbox`, `MemberCombobox`, `MediaChooser` (`attachments.md`), `ConfirmDialog`, `Alert`, `Skeleton`, `Spinner`.
 
 ## Fields
 
@@ -151,17 +135,17 @@ While a file is "Enviando" or "Aguardando" the two buttons are disabled with the
 - **Changing the sector** (step 1) replaces the caretakers marked in "Responsáveis" only if the person has not touched that field.
 - **The task a finding opens** has the observation's área and setor, the requester is the author, and it is numbered by the company (`observations.md`). The consequence is one line at the end of step 2: "Ao registrar, abrimos uma tarefa para {responsáveis} e ela aparece em Minhas tarefas deles."
 - **The responsibles' picker** reads `GET /member-names`, which any member can read (Q124, 14.1), so the person who does the round needs no `member:read`. If the sector has caretakers they are marked by default (the API takes the caretakers when `responsible_ids` is not sent).
-- **No photo and no signal at the moment** (decision 11): the person records the observation later and sets "Foi em outro dia?"; the photo is attached from the gallery afterwards (`attachments.md`).
+- **No photo and no signal at the moment** (decision 11): the person records the observation later and sets "Foi em outro dia?"; the photo is added on the observation's page afterwards (`attachments.md`).
 
 ## Actions (new)
 
 | Action | What it does | Call |
 |---|---|---|
 | Continuar, Voltar, Cancelar | as 6.20 | none |
-| Registrar observação | saves the observation (and its task); then sends the files | `POST /observations` (`tasks_observation_register`) with `sector_id`, `point`, `text`, `situation`, `date` (only if changed), `task_id` or `routine_run_id` (from the link), `action: { title, responsible_ids, deadline, priority }` (only when the box is checked) → 201 with the observation and `opened_task` |
-| Send the files | one request per file, 2 at a time | `POST /observations/{id}/attachments` (`attachments.md`) |
+| Registrar observação | saves the observation (and its task) | `POST /observations` (`tasks_observation_register`) with `sector_id`, `point`, `text`, `situation`, `date` (only if changed), `task_id` or `routine_run_id` (from the link), `action: { title, responsible_ids, deadline, priority }` (only when the box is checked) → 201 with the observation and `opened_task` |
+| Send the files | on the observation's page, one request per file, one at a time | `POST /observations/{id}/attachments` (`attachments.md`) |
 
-On 201 without files: toast "Observação registrada." (with a task: "Observação registrada. Tarefa nº 13 aberta.") and the person goes to the context's page. With files: the panel above. The draft is cleared on the 201, not after the files.
+On 201 without files: toast "Observação registrada." (with a task: "Observação registrada. Tarefa nº 13 aberta.") and the person goes to the context's page. With files: the same toast, and the observation's page. Files that were refused do not count: with nothing else to send it is as without files. The draft is cleared on the 201, not after the files. Who left the form before the answer gets a toast that stays: "As fotos e os vídeos da observação ainda não foram enviados. Abra a observação para enviar.", with "Abrir observação" (`attachments.md`).
 
 **Errors and where they go:**
 
@@ -196,10 +180,9 @@ The same rules as in `../finance/title-form.md`, "Sending again". What is partic
 |---|---|
 | Loading the context or the sector | `Skeleton` where the line goes; the form is usable |
 | Submitting | "Registrando…" with `Spinner`; every control disabled |
-| Panel, sending | the rows with progress; "Enviando {k} de {n} arquivos…" |
-| Panel, a failure | `Alert` (warning) "{n} arquivo(s) não foram enviados. Reenvie ou saia sem eles." |
 | The record of the link is not found / not allowed | `Not found` / `ForbiddenState` |
 | Offline | the shell's banner; saving needs the signal |
+| Leaving by a link, the menu, the browser's Back, another company or "Sair" | asks first (`useLeaveGuard`) when something would be lost: files chosen, which no draft holds, or what was typed in a form opened with a parameter, which has no draft. "Sair sem registrar a observação?", with "As fotos e os vídeos que você escolheu serão perdidos.", "O que você digitou e as fotos e os vídeos que você escolheu serão perdidos." or "O que você digitou será perdido."; "Continuar editando" / "Sair desta tela". Refused files alone do not ask, and going back a step never does. While it saves: "Sair antes de terminar de salvar?" (6.3) |
 | Success | toasts above |
 
 ## Responsive
@@ -208,7 +191,7 @@ The same rules as in `../finance/title-form.md`, "Sending again". What is partic
 
 ## Accessibility
 
-6.20 in full. The situation is a `fieldset` with a legend, a real radio group, and the explanation tied by `aria-describedby`; selection is shown by border, tint, and `Check`, not by color alone. The locked checkbox of a Grave observation uses `aria-disabled="true"` (not `disabled`) so it stays in the tab order and its reason ("Uma observação grave sempre abre uma tarefa.", tied by `aria-describedby`) is read when it gets focus. The panel after saving is a labelled region with a polite status per file (`attachments.md`); `Aguarde o envio terminar.` is text next to the disabled buttons.
+6.20 in full. The situation is a `fieldset` with a legend, a real radio group, and the explanation tied by `aria-describedby`; selection is shown by border, tint, and `Check`, not by color alone. The locked checkbox of a Grave observation uses `aria-disabled="true"` (not `disabled`) so it stays in the tab order and its reason ("Uma observação grave sempre abre uma tarefa.", tied by `aria-describedby`) is read when it gets focus. The files' step follows `attachments.md`.
 
 ## Acceptance criteria covered
 
@@ -218,3 +201,4 @@ The same rules as in `../finance/title-form.md`, "Sending again". What is partic
 
 - Decided (14.1): no one-tap "Tudo certo" for now (Q126); the author cannot edit his own observation without `observation:update` (Q128).
 - The draft of the step form holds the text of the observation (not a `sensitive` field: free text is kept, 6.20); the photos never.
+- "Registrar em uma observação" and `fiz` were not in the first design (2026-12-31).

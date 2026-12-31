@@ -70,6 +70,24 @@ pub async fn export_company_page(
     Ok(files)
 }
 
+/// The company's change records or, when it is more, the KB of its largest month.
+pub async fn count_export_rows(pool: &PgPool, company_id: Uuid) -> Result<i64, RepositoryError> {
+    Ok(sqlx::query_scalar(
+        "SELECT COALESCE(GREATEST(sum(records), max(kilobytes)), 0)::bigint
+         FROM (
+           SELECT count(*) AS records,
+                  sum(COALESCE(octet_length(before::text), 0)
+                      + COALESCE(octet_length(after::text), 0)) / 1024 AS kilobytes
+           FROM audit.change_records
+           WHERE company_id = $1
+           GROUP BY date_trunc('month', occurred_at AT TIME ZONE 'America/Sao_Paulo')
+         ) months",
+    )
+    .bind(company_id)
+    .fetch_one(pool)
+    .await?)
+}
+
 async fn snapshot(pool: &PgPool) -> Result<Transaction<'static, Postgres>, RepositoryError> {
     let mut tx = pool.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
@@ -276,7 +294,7 @@ mod tests {
     use sqlx::PgPool;
     use uuid::Uuid;
 
-    use super::{change_records, export_company, export_company_page, month};
+    use super::{change_records, count_export_rows, export_company, export_company_page, month};
     use crate::enterprise::entities::change_record::{ANONYMIZED, RESTRICTED};
     use crate::infra::database::partitions::{self, Partitioned};
     use crate::infra::database::testing::migrate;
@@ -814,6 +832,35 @@ mod tests {
         assert_eq!(files[1].0, FEBRUARY);
         assert_eq!(column(&files[1].1, 1), ["01/02/2026 00:00:00".to_string()]);
         assert_eq!(files.len(), 2);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn counts_the_records_of_the_company_or_the_kb_of_its_largest_month(pool: PgPool) {
+        migrate(&pool).await;
+        let (small, large) = (Uuid::now_v7(), Uuid::now_v7());
+        let text = |kilobytes: usize| Some(json!({ "notes": "a".repeat(kilobytes * 1024) }));
+        for (company, before, after, occurred_at) in [
+            (small, None, None, "2026-01-10T12:00:00Z"),
+            (small, None, text(1), "2026-01-11T12:00:00Z"),
+            (small, None, None, "2026-03-10T12:00:00Z"),
+            (large, None, text(4), "2026-01-10T12:00:00Z"),
+            (large, text(4), text(3), "2026-02-10T12:00:00Z"),
+            (large, None, text(2), "2026-02-11T12:00:00Z"),
+        ] {
+            insert(
+                &pool,
+                &Change {
+                    before,
+                    after,
+                    ..Change::of(Some(company), occurred_at)
+                },
+            )
+            .await;
+        }
+
+        assert_eq!(count_export_rows(&pool, small).await.unwrap(), 3);
+        assert_eq!(count_export_rows(&pool, large).await.unwrap(), 9);
+        assert_eq!(count_export_rows(&pool, Uuid::now_v7()).await.unwrap(), 0);
     }
 
     #[sqlx::test(migrations = false)]

@@ -10,6 +10,7 @@ import { restrictedTo } from "@/test/render";
 import type { Purchase } from "../api/purchases";
 import { PURCHASE_ID, TITLE_ID, aPurchase, aTitle } from "../test/factories";
 import { renderPage, serveNoInvoices, servePurchase, serveTitle } from "../test/helpers";
+import { NOTE_ID } from "../test/purchase-draft";
 import { PurchasePage } from "./purchase-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -84,6 +85,31 @@ describe("PurchasePage: where the note is", () => {
     expect(screen.queryByText(ON_BILL)).not.toBeInTheDocument();
   });
 
+  const fromNote: Purchase = {
+    ...billed,
+    producer_note: "with_note",
+    fiscal_note: { invoice_id: NOTE_ID, number: "4821" },
+  };
+
+  it("waits for the note it was registered from instead of saying that there is none", async () => {
+    servePurchase(() => fromNote);
+    serveNoInvoices();
+    serveBill(true);
+    renderPage(<PurchasePage id={PURCHASE_ID} />);
+
+    expect(await screen.findByText("Ligando a nota 4821…")).toBeInTheDocument();
+    expect(screen.queryByText(NONE)).not.toBeInTheDocument();
+  });
+
+  it("no longer waits for the note of a reversed purchase, which is free again", async () => {
+    servePurchase(() => ({ ...fromNote, status: "canceled", title_status: "reversed", title_next_due_on: null }));
+    serveNoInvoices();
+    renderPage(<PurchasePage id={PURCHASE_ID} />);
+
+    expect(await screen.findByText(NONE)).toBeInTheDocument();
+    expect(screen.queryByText(/^Ligando a nota/)).not.toBeInTheDocument();
+  });
+
   it("doesn't take a reversed bill, which never misses a note, for one with the note", async () => {
     servePurchase(() => ({ ...billed, status: "canceled", title_status: "reversed", title_next_due_on: null }));
     serveNoInvoices();
@@ -112,7 +138,7 @@ describe("PurchasePage: where the note is", () => {
     ["with_note", "Tem nota"],
     ["without_note", "Não tem nota"],
     [null, "Não informado"],
-  ] as const)("with a note linked, shows the answer %s as «%s»", async (answer, label) => {
+  ] as const)("with a note linked, shows the answer %s as “%s”", async (answer, label) => {
     servePurchase(() => ({ ...billed, producer_note: answer }));
     const bill = serveBill(false);
     server.use(

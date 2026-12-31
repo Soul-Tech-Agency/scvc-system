@@ -3325,6 +3325,7 @@ mod tests {
             std::sync::Arc::new(
                 crate::application::ports::fakes::employee_directory::FakeEmployeeDirectory(true),
             ),
+            crate::application::usecases::fixtures::no_files(),
         );
         subscribers
             .iter()

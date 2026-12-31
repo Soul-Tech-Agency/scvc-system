@@ -24,6 +24,7 @@ configure({ asyncUtilTimeout: 5_000 });
 const OURS = { owner_id: null, owner_name: null };
 const JOAO = { owner_id: "joao", owner_name: "João" };
 const CORN = { product_id: "milho", product_name: "Milho" };
+const NO_SALES = { sold_before: null, sold_after: null, gross_result_before: null, gross_result_after: null };
 
 const REPORT: OldExits = {
   change_count: 2,
@@ -40,11 +41,12 @@ const REPORT: OldExits = {
     }),
   ],
   balances: [
-    { ...CORN, ...OURS, ...CORN_2025, before: 60_000_000, after: 24_000_000 },
-    { ...CORN, ...OURS, ...CORN_2026, before: 12_000_000, after: 48_000_000 },
-    { ...CORN, ...JOAO, ...CORN_2025, before: 18_000_000, after: 0 },
-    { ...CORN, ...JOAO, ...CORN_2026, before: 6_000_000, after: 24_000_000 },
+    { ...CORN, ...OURS, ...CORN_2025, ...NO_SALES, before: 60_000_000, after: 24_000_000 },
+    { ...CORN, ...OURS, ...CORN_2026, ...NO_SALES, before: 12_000_000, after: 48_000_000 },
+    { ...CORN, ...JOAO, ...CORN_2025, ...NO_SALES, before: 18_000_000, after: 0 },
+    { ...CORN, ...JOAO, ...CORN_2026, ...NO_SALES, before: 6_000_000, after: 24_000_000 },
   ],
+  closings: [],
   kept_count: 2,
   kept: [
     aKeptExit({
@@ -73,7 +75,7 @@ const REPORT: OldExits = {
     }),
   ],
 };
-const NOTHING: OldExits = { change_count: 0, changes: [], balances: [], kept_count: 0, kept: [] };
+const NOTHING: OldExits = { change_count: 0, changes: [], balances: [], closings: [], kept_count: 0, kept: [] };
 
 const CHANGES = "2 saídas mudariam de safra";
 const KEPT = "Ficam como estão (2)";

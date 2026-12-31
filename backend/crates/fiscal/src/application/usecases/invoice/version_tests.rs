@@ -324,6 +324,7 @@ async fn a_retry_chooses_the_version_again_by_its_own_day() {
                 id: rejected.id(),
                 additional_info: None,
                 document_sha256: None,
+                confirm_second_note: false,
             },
         )
         .await

@@ -404,6 +404,16 @@ impl TitleDraftFromFiscalNoteUseCase {
     ) -> Result<TitleDraftResponse, UseCaseError> {
         authorize(actor)?;
         let note = note(&self.deps, actor, request.invoice_id).await?;
+        let purchase = self
+            .deps
+            .titles
+            .purchase_using(
+                actor.company_id(),
+                request.invoice_id,
+                note.linked_purchase(),
+            )
+            .await?;
+        let note = note.used_by(purchase);
         let draft = NoteTitleDraft::of(&note)?;
         let reading = self
             .deps
@@ -518,14 +528,16 @@ impl CreateTitleFromFiscalNoteUseCase {
         // keep the order below.
         let prepared = self.prepare(actor, &request).await?;
         // Fiscal's link reads finance under the same lock: neither side reads the other until
-        // the first one commits (Amendment 2 L6). Only the note and the live title are read
-        // under it.
+        // the first one commits (Amendment 2 L6). Only the note, the purchase that uses it and the
+        // live title are read under it.
         let mut lock = self
             .deps
             .titles
-            .lock(company_id, request.invoice_id)
+            .lock(company_id, request.invoice_id, &[])
             .await?;
         let note = note(&self.deps, actor, request.invoice_id).await?;
+        let purchase = lock.purchase_using(note.linked_purchase()).await?;
+        let note = note.used_by(purchase);
         if let Some(existing) = lock.live_title().await? {
             drop(lock);
             return self.existing(actor, existing).await;
@@ -580,10 +592,7 @@ impl CreateTitleFromFiscalNoteUseCase {
             .personal_fields(["/description"])
             .subject_ids([partner_id]);
         let mut periods = due_months(&title);
-        periods.push(PeriodTouch::month(
-            company_id,
-            note.recorded_month.unwrap_or(note.issued_on),
-        ));
+        periods.push(PeriodTouch::month(company_id, note.month()));
         match lock.create(&title, &periods, &action).await? {
             TitleFromNote::Created => {}
             TitleFromNote::Existing(existing) => return self.existing(actor, existing).await,
@@ -620,11 +629,19 @@ impl CreateTitleFromFiscalNoteUseCase {
             .categories
             .find(company_id, request.category_id)
             .await?;
-        let note = self
+        let mut note = self
             .deps
             .notes
             .note_for_title(company_id, request.invoice_id)
             .await?;
+        if let Some(read) = note {
+            let purchase = self
+                .deps
+                .titles
+                .purchase_using(company_id, request.invoice_id, read.linked_purchase())
+                .await?;
+            note = Some(read.used_by(purchase));
+        }
         let mut reading = Ok(None);
         let mut unconfirmed = None;
         if let Some(note) = &note
@@ -758,8 +775,9 @@ mod tests {
     use crate::application::repositories::fakes::fiscal_note_title_repository::{
         FakeFiscalNoteTitles, FakeRegistered,
     };
-    use crate::application::usecases::fixtures::{Kit, date, personal_values};
+    use crate::application::usecases::fixtures::{Kit, date, personal_values, sacks};
     use crate::enterprise::entities::category::Category;
+    use crate::enterprise::entities::purchase::{Purchase, PurchaseDraft, PurchaseNote};
     use crate::enterprise::value_objects::category_kind::CategoryKind;
 
     const CREATOR: [&str; 2] = ["title:create", "invoice:read"];
@@ -939,6 +957,7 @@ mod tests {
                 recorded_month: None,
                 total: 300_000,
                 company_role: CompanyRole::Recipient,
+                cte: false,
                 partner_id: Some(self.kit.supplier),
                 duplicatas: vec![
                     duplicata(1, "2026-12-30", 150_000),
@@ -1415,6 +1434,46 @@ mod tests {
             assert_eq!(rule_code(error), code);
         }
         assert!(case.kit.store.live_titles().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_purchase_opened_from_the_note_refuses_the_bill_before_its_link_until_canceled() {
+        let case = Case::new();
+        let note = case.note();
+        let mut purchase = Purchase::new(PurchaseDraft {
+            company_id: case.kit.company_id,
+            producer_id: case.kit.producer,
+            product_id: case.kit.soybean.id,
+            quantity: sacks(10),
+            purchased_on: date("2026-11-01"),
+            purchased_at: None,
+            harvest_id: Some(case.kit.harvest.id),
+        })
+        .unwrap()
+        .with_fiscal_note(Some(PurchaseNote {
+            invoice_id: note.invoice_id,
+            number: note.number.clone(),
+        }));
+        let store = |purchase: &Purchase| {
+            let stored = vec![purchase.clone()];
+            case.kit.store.seed(|state| state.purchases = stored);
+        };
+        let owner = case.kit.owner();
+        let hash = NoteTitleDraft::of(&note).unwrap().sha256();
+
+        store(&purchase);
+        let error = case.draft(&owner, note.invoice_id).await.unwrap_err();
+        assert_eq!(rule_code(error), "invoice_operation_has_title");
+        let error = case.insist(note.invoice_id, hash).await.unwrap_err();
+        assert_eq!(rule_code(error), "invoice_operation_has_title");
+
+        purchase.undo(false, None);
+        store(&purchase);
+        case.notes
+            .change(case.kit.company_id, note.invoice_id, |note| {
+                note.operation = Some((NoteOperationKind::Purchase, purchase.id()));
+            });
+        assert!(case.confirm(&owner, note.invoice_id).await.created);
     }
 
     #[tokio::test]

@@ -92,7 +92,7 @@ describe("EmployeePaymentFormPage", () => {
     const month = addMonths(currentMonthInBrasilia(), -1);
     const [year, monthNumber] = month.split("-");
     expect(plain(screen.getByText(/^A conta a pagar será descrita/, { ignore: "[role=status]" }))).toMatch(
-      new RegExp(`^A conta a pagar será descrita como «Salário ${monthNumber}/${year}» e vence em \\d{2}/\\d{2}/\\d{4}\\. Quem vê Contas a pagar vê este pagamento\\.$`),
+      new RegExp(`^A conta a pagar será descrita como “Salário ${monthNumber}/${year}” e vence em \\d{2}/\\d{2}/\\d{4}\\. Quem vê Contas a pagar vê este pagamento\\.$`),
     );
     await userEvent.click(screen.getByRole("button", { name: "Registrar pagamento" }));
 
