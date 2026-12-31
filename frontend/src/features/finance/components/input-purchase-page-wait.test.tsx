@@ -116,7 +116,7 @@ describe("InputPurchasePage: waiting for the stock", () => {
     const reads = serve({ entries: () => false, purchase });
     renderPage(<InputPurchasePage id={INPUT_PURCHASE_ID} />);
 
-    await screen.findByText(/^Falta receber/);
+    await screen.findAllByText(/^Falta receber:/);
     const settled = { ...reads };
     await vi.advanceTimersByTimeAsync(12_000);
     expect(reads).toEqual(settled);
