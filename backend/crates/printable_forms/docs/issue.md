@@ -5,7 +5,7 @@
 Order (`IssueDocumentUseCase`), never changed without the ADR:
 
 1. Same `(company, request_id)` already issued: 200 with it.
-2. Template by company and id (404), a document, not archived (`template_archived`), the newest published version (`template_version_changed`).
+2. Template by company and id, read without its draft (404), a document, not archived (`template_archived`), the newest published version (`template_version_changed`).
 3. Record permission from the version, before any record is read: `partner:read` for a partner, `contract:read` for a contract, plus `partner:read` when the version prints a `partner.*` key other than `partner.name` (M-25).
 4. The record through its port: unknown or another company's is 404, a contract of the other kind is 404, a removed one is `record_unavailable`; a contract's partner prints even when removed.
 5. Free values (`check_free_values`); empty required fields: `invalid` "Corrija os campos marcados." (warnings in the issue preview).
