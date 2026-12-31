@@ -1117,8 +1117,6 @@ mod tests {
         assert_eq!(created["data"]["net_weight_kg"], 18000);
         assert_eq!(created["data"]["final_weight_kg"], "17460");
         assert_eq!(created["data"]["discounts"][0]["measured_value"], "18");
-        assert_eq!(created["data"]["scale_name"], "Balança da matriz");
-        assert_eq!(created["data"]["scale_responsible_name"], "Ana Souza");
         api.link(&created).await;
         crate::infra::jobs::request_ticket_stock(
             pool.clone(),
@@ -1139,10 +1137,15 @@ mod tests {
         let mut plate = api.ticket();
         plate["tractor_plate"] = json!("XYZ9A87");
         let (updated, by_scale) = api.send(&scale["id"], plate).await;
+        let (_, corrected) = api
+            .owner(Method::GET, &format!("/tickets/{id}"), None)
+            .await;
         let (_, scales) = api.owner(Method::GET, "/scales", None).await;
 
         assert_eq!(status, StatusCode::OK);
         assert_eq!(ticket["data"]["stock_status"], "requested");
+        assert_eq!(ticket["data"]["scale_name"], "Balança da matriz");
+        assert_eq!(ticket["data"]["scale_responsible_name"], "Ana Souza");
         assert_eq!(ticket["data"]["product"]["product_name"], "Soja");
         assert_eq!(ticket["data"]["product"]["external_id"], "3");
         assert_eq!(
@@ -1160,14 +1163,66 @@ mod tests {
         assert_eq!(updated, StatusCode::OK, "{by_scale}");
         assert_eq!(by_scale["data"]["tractor_plate"], "XYZ9A87");
         assert_eq!(by_scale["data"]["corrected"], true);
-        assert_eq!(by_scale["data"]["corrections"][0]["user_id"], Value::Null);
-        assert_eq!(by_scale["data"]["corrections"][0]["user_name"], Value::Null);
-        assert_eq!(
-            by_scale["data"]["corrections"][0]["reason"],
-            "Corrigido pela balança"
-        );
+        let correction = &corrected["data"]["corrections"][0];
+        assert_eq!(correction["user_id"], Value::Null);
+        assert_eq!(correction["user_name"], Value::Null);
+        assert_eq!(correction["reason"], "Corrigido pela balança");
         assert!(scales["data"][0]["last_ticket_at"].is_string());
         assert_eq!(published::<TicketStockRequested>(&pool).await.len(), 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_key_that_only_sends_gets_no_name_and_nothing_people_wrote(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let mut sent = api.ticket();
+        sent["scale_id"] = scale["id"].clone();
+        let (_, created) = api.send(&scale["id"], sent.clone()).await;
+        api.link(&created).await;
+        let id = &created["data"]["id"];
+        let (status, corrected) = api
+            .owner(
+                Method::PATCH,
+                &format!("/tickets/{}", id.as_str().unwrap()),
+                Some(json!({ "reason": "Placa digitada errada", "tractor_plate": "XYZ9A87" })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{corrected}");
+        let resend = async |permissions: &'static [&'static str]| {
+            let (status, answer) = api
+                .call(
+                    As::Key(permissions),
+                    Method::POST,
+                    "/tickets",
+                    Some(sent.clone()),
+                )
+                .await;
+            assert_eq!(status, StatusCode::OK, "{answer}");
+            answer["data"].clone()
+        };
+
+        let sender = resend(&["ticket:create"]).await;
+        let reader = resend(&["ticket:create", "ticket:read"]).await;
+
+        assert_eq!(sender["id"], *id);
+        assert_eq!(sender["stock_status"], reader["stock_status"]);
+        assert_eq!(sender["product"]["external_id"], "3");
+        assert_eq!(
+            sender["participants"][0]["name"],
+            api.ticket()["participants"][0]["name"]
+        );
+        assert_eq!(sender["corrected"], true);
+        assert_eq!(sender["corrections"], json!([]));
+        assert_eq!(reader["corrections"][0]["reason"], "Placa digitada errada");
+        for pointer in [
+            "/scale_name",
+            "/scale_responsible_name",
+            "/product/product_name",
+            "/participants/0/partner_name",
+        ] {
+            assert_eq!(sender.pointer(pointer), Some(&Value::Null), "{pointer}");
+            assert!(reader.pointer(pointer).unwrap().is_string(), "{pointer}");
+        }
     }
 
     #[sqlx::test(migrations = false)]
@@ -2310,7 +2365,16 @@ mod tests {
                 Some(json!({ "product_id": api.world.soybean })),
             )
             .await;
-        let (resent_status, resent) = api.send(&scale["id"], api.ticket()).await;
+        let mut again = api.ticket();
+        again["scale_id"] = scale["id"].clone();
+        let (resent_status, resent) = api
+            .call(
+                As::Key(&["ticket:create", "ticket:read"]),
+                Method::POST,
+                "/tickets",
+                Some(again),
+            )
+            .await;
         let (_, corrected) = api
             .call(
                 As::Member(&["ticket:update"]),
