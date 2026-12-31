@@ -114,7 +114,9 @@ impl ActionNames {
 }
 
 /// The owner of the company, in person: never a key nor the assistant.
-pub(super) fn owner_in_person(actor: &Actor) -> Result<Uuid, UseCaseError> {
+pub(in crate::application::usecases) fn owner_in_person(
+    actor: &Actor,
+) -> Result<Uuid, UseCaseError> {
     let user_id = actor.caller().require_user()?;
     if actor.caller().assistant_connection_id().is_some() {
         return Err(UseCaseError::Forbidden("owner"));

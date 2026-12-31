@@ -32,7 +32,7 @@ Today an outbound ticket takes the most recent harvest where the owner has enoug
 - **AC-5** Given a harvest closing of 2024/25 records a sobra, when `weighing` reposts the sobra's tickets, then they are posted in 2024/25 (the closed harvest), not by FIFO. (Q-H3; [finance, The sobra técnica](../../../backend/crates/finance/docs/harvest-position.md#the-sobra-técnica))
 - **AC-6** Given an outbound ticket, then its screens and the user's `repost` offer no harvest choice; the system's own reposts pin a harvest (the sobra técnica's, AC-5; the automatic redo, AC-9). Given a member with `ticket:update`, when he corrects the ticket's harvest with a reason, then it is applied and audited with the reason; without the reason: 422 `invalid` on `reason`; without the permission: 403 `forbidden`. (Q-H5; [weighing, Stock](../../../backend/crates/weighing/docs/stock.md#stock))
 - **AC-7** Given the movement left two harvests, then `finance` records the withdrawal (or sale) per harvest, so each harvest's position stays right.
-- **AC-8** Given tickets posted before the release, then none changes until a dry-run list was shown to the user and he said "pode aplicar".
+- **AC-8** Given tickets posted before the release, then none changes until a dry-run list was shown to the user and he said "pode aplicar". The list and the order are [old-exits-harvest](old-exits-harvest.md) (#175).
 - **AC-9** Given an outbound ticket posted by FIFO in 2024/25 and 2025/26, when it is changed at the scale and the system redoes it automatically (revert, apply, repost; ADR 0008 Delta 1), then the new movement takes the original lines' harvests, not a new FIFO run. (User, 2026-12-03, answer 4; ADR 0008 §R2, §R11; [ticket-correction](ticket-correction.md) AC-26)
 
 ## Out of scope

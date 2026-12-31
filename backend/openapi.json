@@ -39851,6 +39851,89 @@
         ]
       }
     },
+    "/movements/old-exits": {
+      "get": {
+        "tags": [
+          "inventory"
+        ],
+        "operationId": "inventory_movement_old_exits",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The exits of tickets that by today's rule, the oldest grain first, would have left a place that still has that grain, from the oldest, and the ones that would but stay, each with why. Counted again at each call; nothing is written. A ticket with a harvest of its own, an exit typed by hand and one undone are in neither. Grain merchants only",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OldExitsBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only the company's owner, in person: a member, an integration key or an assistant connection gets `forbidden`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The active company is not a grain merchant (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/movements/{id}": {
       "get": {
         "tags": [
@@ -107154,6 +107237,65 @@
           }
         }
       },
+      "KeptOldExitData": {
+        "type": "object",
+        "required": [
+          "exit",
+          "reason",
+          "fits",
+          "closed_harvest_id",
+          "closed_harvest_name",
+          "closed_month",
+          "contracts"
+        ],
+        "properties": {
+          "closed_harvest_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Only of a `closed_harvest`"
+          },
+          "closed_harvest_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Milho 2025"
+          },
+          "closed_month": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Only of a `closed_month`",
+            "example": "2026-11"
+          },
+          "contracts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OldExitContractData"
+            },
+            "description": "The contracts its sale delivers to, whatever the reason"
+          },
+          "exit": {
+            "$ref": "#/components/schemas/OldExitData"
+          },
+          "fits": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Only of a `partial`: the most of the load one older place has",
+            "example": 24000000
+          },
+          "reason": {
+            "$ref": "#/components/schemas/OldExitKeptReasonData"
+          }
+        }
+      },
       "KeyLabelData": {
         "type": "object",
         "required": [
@@ -110321,6 +110463,276 @@
           "invoice_id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "OldExitBalanceData": {
+        "type": "object",
+        "required": [
+          "product_id",
+          "product_name",
+          "owner_id",
+          "owner_name",
+          "harvest_id",
+          "harvest_name",
+          "before",
+          "after"
+        ],
+        "properties": {
+          "after": {
+            "type": "integer",
+            "format": "int64",
+            "example": 0
+          },
+          "before": {
+            "type": "integer",
+            "format": "int64",
+            "example": 18000000
+          },
+          "harvest_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "`null` for the grain sem safra"
+          },
+          "harvest_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Milho 2025"
+          },
+          "owner_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "`null` for the company's own grain"
+          },
+          "owner_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "João"
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_name": {
+            "type": "string",
+            "example": "Milho"
+          }
+        }
+      },
+      "OldExitContractData": {
+        "type": "object",
+        "required": [
+          "number",
+          "harvest_id",
+          "harvest_name"
+        ],
+        "properties": {
+          "harvest_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "harvest_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Milho 2026"
+          },
+          "number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "901/2026"
+          }
+        }
+      },
+      "OldExitData": {
+        "type": "object",
+        "required": [
+          "ticket_id",
+          "ticket_code",
+          "movement_id",
+          "day",
+          "product_id",
+          "product_name",
+          "owner_id",
+          "owner_name",
+          "quantity",
+          "harvest_id",
+          "harvest_name",
+          "would_leave"
+        ],
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date",
+            "description": "The exit's day in Brasília",
+            "example": "2026-10-02"
+          },
+          "harvest_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The harvest it left"
+          },
+          "harvest_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Milho 2026"
+          },
+          "movement_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "owner_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "`null` for the company's own grain"
+          },
+          "owner_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "João"
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_name": {
+            "type": "string",
+            "example": "Milho"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "example": 30000000
+          },
+          "ticket_code": {
+            "type": "string",
+            "example": "48101"
+          },
+          "ticket_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "would_leave": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OldExitPortionData"
+            },
+            "description": "Where it would leave, the first place first, with what would stay in its harvest; empty when no older place has the company's whole load"
+          }
+        }
+      },
+      "OldExitKeptReasonData": {
+        "type": "string",
+        "enum": [
+          "stock_working",
+          "partial",
+          "contract",
+          "closed_harvest",
+          "closed_month"
+        ]
+      },
+      "OldExitPortionData": {
+        "type": "object",
+        "required": [
+          "harvest_id",
+          "harvest_name",
+          "quantity"
+        ],
+        "properties": {
+          "harvest_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "`null` for the grain sem safra"
+          },
+          "harvest_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Milho 2025"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "example": 18000000
+          }
+        }
+      },
+      "OldExitsBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OldExitsData"
+          }
+        }
+      },
+      "OldExitsData": {
+        "type": "object",
+        "description": "Every quantity is in grams",
+        "required": [
+          "change_count",
+          "changes",
+          "balances",
+          "kept_count",
+          "kept"
+        ],
+        "properties": {
+          "balances": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OldExitBalanceData"
+            },
+            "description": "Every balance that would differ with all of them changed, by product, the company's first, then each owner's from the oldest harvest"
+          },
+          "change_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many would change; `changes` has the 500 oldest",
+            "example": 2
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OldExitData"
+            }
+          },
+          "kept": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KeptOldExitData"
+            }
+          },
+          "kept_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many would change but stay; `kept` has the 500 oldest",
+            "example": 2
           }
         }
       },

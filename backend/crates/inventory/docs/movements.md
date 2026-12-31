@@ -126,7 +126,7 @@ Backlog #161, slices 1 and 2 (`docs/product/features/farm-grain-notice.md`, at t
 
 ## Routes
 
-The standard routes (`/products`, `/harvests`, `/movements`, `/stock-balances`), plus `GET /harvests/{id}/costs`, `GET /movements/at-grain-merchants` (see Exits at a linked cerealista), `POST /movements/{id}/reverse`, and, for a ticket's entry already used, `GET /movements/{id}/reversal-preview` and `POST /movements/{id}/reversal-acceptance`. Movements have no update, remove, or purge route, and balances only `GET /stock-balances`.
+The standard routes (`/products`, `/harvests`, `/movements`, `/stock-balances`), plus `GET /harvests/{id}/costs`, `GET /movements/at-grain-merchants` (see Exits at a linked cerealista), `GET /movements/old-exits` (see Old exits that would leave the oldest harvest in `docs/tickets-and-purchases.md`), `POST /movements/{id}/reverse`, and, for a ticket's entry already used, `GET /movements/{id}/reversal-preview` and `POST /movements/{id}/reversal-acceptance`. Movements have no update, remove, or purge route, and balances only `GET /stock-balances`.
 
 - `GET /stock-balances` and `GET /movements` take `company_stock=true` (only the company's own stock) and `without_harvest=true` (only stock without harvest) besides `owner_id` and `harvest_id`; an `owner_id` with `company_stock`, or a `harvest_id` with `without_harvest`, is `invalid`. In movements, `product_id`, the owner, and the harvest match one same line of the active company; `from` and `to` are ISO 8601 times with an offset on `occurred_at`, both included; `origin_id` needs `origin`.
 - Movements are ordered by `created_at DESC, id DESC`. A movement carries `reversed_by_id`, the reversal that undid it; a reversal's `origin_id` is the movement it undid.
