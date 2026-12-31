@@ -118,13 +118,13 @@ Shown, in place of "Fica de fora" (and of the data notice only when no ticked co
 - "Acesso completo em: {empresas}." (the ticked ones, by name) and, when others are ticked, "Em {empresas}, o assistente só consulta."
 - "O assistente poderá fazer tudo o que você faz no sistema, dentro das suas permissões em cada empresa: consultar, cadastrar, editar, remover e dar baixa, emitir NF-e e, se você puder, gerenciar membros, permissões, chaves de integração, sessões e contas de pagamento."
 - **Owner line**, only when the member is owner of at least one "Acesso completo" company: "Em {empresas}, você é proprietário: o assistente também poderá fazer o que só o proprietário faz, exceto apagar de forma definitiva." (the names are those companies only).
-- "Isso inclui dados de funcionários e o ponto: os dados pessoais de funcionários, como documentos, CPF e batidas, serão enviados ao provedor de IA que você usa."
+- "Dados de funcionários e o ponto ficam de fora: o assistente não lê nem altera, e nada deles é enviado ao provedor de IA."
 - "Nada é apagado de forma definitiva: o assistente nunca exclui para sempre, nem apaga a empresa nem purga um registro. Um registro removido fica registrado, mas não volta para as telas."
 - "Alguns tipos de registro, quando removidos, não poderão ser recuperados. O assistente avisa na prévia."
 - "Antes de cada alteração, o assistente mostra uma prévia do que vai mudar, e só grava depois da sua confirmação. Cada prévia mostra a empresa."
 - "O assistente nunca pode mais do que você. Se você ganhar uma permissão, ele passa a poder usá-la; se perder, ele deixa de poder na hora. Você pode revogar este acesso, ou tirar uma empresa dele, a qualquer momento."
 - "Não é o assistente que decide: um texto dentro de um documento que ele lê não é uma ordem. Leia cada prévia e confira a empresa antes de confirmar." (with several companies, a text read in one company can try to drive an action in another: the reminder names it as "a empresa da prévia").
-- Last line, what stays out (AC-38, AC-38a): "Fica de fora: apagar de forma definitiva, criar companhia, mudar seu contato de login, remover sua conta e enviar o certificado A1."
+- Last line, what stays out (AC-38, AC-38a): "Fica de fora: funcionários e ponto, apagar de forma definitiva, criar companhia, mudar seu contato de login, remover sua conta e enviar o certificado A1."
 
 The consent is never collapsed or cut: on a phone it scrolls with the page, and `Dar acesso completo` is below it. The member confirms by pressing `Dar acesso completo`; there is no pre-checked box and no extra checkbox (Maestro, F5).
 

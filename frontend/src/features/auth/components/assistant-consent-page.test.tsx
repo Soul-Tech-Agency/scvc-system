@@ -417,7 +417,7 @@ describe("AssistantConsentPage", { timeout: 30_000 }, () => {
     expect(screen.getByText("Dar acesso completo ao assistente")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Dar acesso completo" })).toBeInTheDocument();
     expect(
-      screen.getByText(/Fica de fora: apagar de forma definitiva, criar companhia, mudar seu contato de login/),
+      screen.getByText(/Fica de fora: funcionários e ponto, apagar de forma definitiva, criar companhia, mudar seu contato de login/),
     ).toBeInTheDocument();
     expect(screen.getByText(/Você pode revogar este acesso, ou tirar uma empresa dele, a qualquer momento\./)).toBeInTheDocument();
   });
