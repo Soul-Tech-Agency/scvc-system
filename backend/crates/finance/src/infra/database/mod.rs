@@ -339,7 +339,7 @@ pub(crate) mod testing {
         crate::migrate(pool).await.unwrap();
     }
 
-    const LATEST: [(&str, &str, &str); 64] = [
+    const LATEST: [(&str, &str, &str); 68] = [
         (
             "20261202100000",
             include_str!(
@@ -798,6 +798,36 @@ pub(crate) mod testing {
             include_str!("../../../migrations/20270312100000_create_purchase_fiscal_notes.up.sql"),
             include_str!(
                 "../../../migrations/20270312100000_create_purchase_fiscal_notes.down.sql"
+            ),
+        ),
+        (
+            "20270313100000",
+            include_str!("../../../migrations/20270313100000_add_titles_machine.up.sql"),
+            include_str!("../../../migrations/20270313100000_add_titles_machine.down.sql"),
+        ),
+        (
+            "20270313110000",
+            include_str!("../../../migrations/20270313110000_add_contracts_former_partners.up.sql"),
+            include_str!(
+                "../../../migrations/20270313110000_add_contracts_former_partners.down.sql"
+            ),
+        ),
+        (
+            "20270313120000",
+            include_str!(
+                "../../../migrations/20270313120000_add_input_purchase_items_package.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20270313120000_add_input_purchase_items_package.down.sql"
+            ),
+        ),
+        (
+            "20270313130000",
+            include_str!(
+                "../../../migrations/20270313130000_add_harvest_closing_products_company_withdrawn.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20270313130000_add_harvest_closing_products_company_withdrawn.down.sql"
             ),
         ),
     ];
