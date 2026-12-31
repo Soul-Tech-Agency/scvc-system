@@ -31,9 +31,9 @@ jobs:
           workspaces: backend
           cache-on-failure: true
       - working-directory: backend
-        run: cargo test -p finance --locked --no-run
+        run: cargo test -p weighing --locked --no-run
       - working-directory: backend
         run: |
           failed=0
-          for i in $(seq 1 1); do cargo test -p finance --locked --no-fail-fast -- sale_split_tests:: statement_http_tests::post_line || failed=1; done
+          for i in $(seq 1 6); do cargo test -p weighing --locked --no-fail-fast -- infra::jobs::tests:: ticket_alerts:: dispatch_awaiting_alerts || failed=1; done
           exit $failed
