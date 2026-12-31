@@ -3407,6 +3407,7 @@ mod tests {
                     "bought": 1_200_000,
                     "sold": 0,
                     "donated": 0,
+                    "without_buyer": 0,
                     "used": 0,
                     "corrections": 0,
                     "other": 0,

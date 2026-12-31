@@ -21278,7 +21278,7 @@ export interface components {
             ever_produced: boolean;
             products: components["schemas"]["ResidueReportProductData"][];
         };
-        /** @description In grams: `closing` is `opening + produced + bought - sold - donated - used + corrections + other` */
+        /** @description In grams: `closing` is `opening + produced + bought - sold - donated - without_buyer - used + corrections + other` */
         ResidueReportProductData: {
             /**
              * Format: int64
@@ -21336,10 +21336,16 @@ export interface components {
             sold: number;
             /**
              * Format: int64
-             * @description Left without a buyer, or lost
+             * @description Left by hand without a buyer, or lost
              * @example 120000
              */
             used: number;
+            /**
+             * Format: int64
+             * @description Left on the scale with no buyer: the load named none, or one whose code was not linked
+             * @example 0
+             */
+            without_buyer: number;
         };
         ResidueSettingData: {
             /** Format: uuid */
@@ -73884,7 +73890,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The residue of the cleaning in the company's own stock, by Brasília's days, `from` and `to` included. One row per product that receives a grain's residue now, by name, and per other one that ever did, while it shows a figure. A movement undone and the one that undid it count in none. Partners' balances are in `GET /grain-debts`. Grain merchants only */
+            /** @description The residue of the cleaning in the company's own stock, by Brasília's days, `from` and `to` included. One row per product that receives a grain's residue now, by name, and, while it shows a figure, per other one that a cleaning ever entered or that a partner still owes: residue only typed by hand leaves the report once no grain goes into its product. A movement undone and the one that undid it count in none. Partners' balances are in `GET /grain-debts`. Grain merchants only */
             200: {
                 headers: {
                     [name: string]: unknown;

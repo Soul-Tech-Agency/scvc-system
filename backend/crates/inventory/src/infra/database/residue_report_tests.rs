@@ -113,9 +113,14 @@ impl World {
     }
 
     async fn sold(&self, sacks: i64, on: &str) -> Movement {
+        self.loaded(Some(Uuid::now_v7()), sacks, on).await
+    }
+
+    /// Sacks that left on the scale, to this buyer when its code was linked.
+    async fn loaded(&self, buyer: Option<Uuid>, sacks: i64, on: &str) -> Movement {
         let origin = MovementOrigin::Ticket(Uuid::now_v7());
         let draft = MovementDraft {
-            counterparty_id: Some(Uuid::now_v7()),
+            counterparty_id: buyer,
             ..self.draft(MovementKind::Exit, origin, on)
         };
         self.moved(draft, None, -sacks).await
@@ -168,6 +173,7 @@ impl World {
             bought: 0,
             sold: 0,
             donated: 0,
+            without_buyer: 0,
             used: 0,
             corrections: 0,
             other: 0,
@@ -224,6 +230,32 @@ async fn produced_100_sold_60_and_used_10_leaves_30(pool: PgPool) {
     );
     assert_eq!(report.products[0].closing(), 30 * SACK);
     assert_eq!(world.held().await, 30 * SACK);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_load_with_no_linked_buyer_is_neither_sold_nor_used(pool: PgPool) {
+    let world = World::new(&pool).await;
+    world.cleaned(100, "2025-03-05T10:00:00-03:00").await;
+    world.sold(30, "2025-03-10T10:00:00-03:00").await;
+    world.loaded(None, 20, "2025-03-11T10:00:00-03:00").await;
+    world
+        .by_hand(MovementKind::Exit, -5, "2025-03-12T10:00:00-03:00")
+        .await;
+
+    let figures = world.figures("2025-03-01", "2025-03-31").await;
+
+    assert_eq!(
+        figures,
+        ResidueFigures {
+            produced: 100 * SACK,
+            sold: 30 * SACK,
+            without_buyer: 20 * SACK,
+            used: 5 * SACK,
+            ..world.nothing()
+        }
+    );
+    assert_eq!(figures.closing(), 45 * SACK);
+    assert_eq!(world.held().await, 45 * SACK);
 }
 
 #[sqlx::test(migrations = false)]
@@ -416,7 +448,7 @@ async fn the_parts_of_random_movements_always_add_up_to_the_balance(pool: PgPool
             1 + dice.below(28),
             dice.below(24)
         );
-        let movement = match dice.below(10) {
+        let movement = match dice.below(11) {
             0 | 1 => world.cleaned(sacks, &on).await,
             2 => world.by_hand(MovementKind::Entry, sacks, &on).await,
             3 => world.sold(sacks, &on).await,
@@ -430,6 +462,7 @@ async fn the_parts_of_random_movements_always_add_up_to_the_balance(pool: PgPool
                     .transferred((debt, TransferPurpose::DebtWaived), (own, joao), sacks, &on)
                     .await
             }
+            9 => world.loaded(None, sacks, &on).await,
             _ => {
                 let purchase = MovementOrigin::Purchase(Uuid::now_v7());
                 world
@@ -463,6 +496,7 @@ async fn the_parts_of_random_movements_always_add_up_to_the_balance(pool: PgPool
             bought: first.bought + second.bought,
             sold: first.sold + second.sold,
             donated: first.donated + second.donated,
+            without_buyer: first.without_buyer + second.without_buyer,
             used: first.used + second.used,
             corrections: first.corrections + second.corrections,
             ..world.nothing()
