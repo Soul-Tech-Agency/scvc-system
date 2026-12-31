@@ -129,6 +129,13 @@ pub trait ShareholderRepository: Send + Sync {
         limit: usize,
     ) -> Result<PositionSnapshot, RepositoryError>;
 
+    /// What is open of the receivables another company owes this one (a payment made for it, or a
+    /// refund it kept), by that company; only above zero.
+    async fn owed_by_companies(
+        &self,
+        company_id: Uuid,
+    ) -> Result<Vec<(Uuid, i128)>, RepositoryError>;
+
     async fn price(
         &self,
         company_id: Uuid,

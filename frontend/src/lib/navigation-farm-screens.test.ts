@@ -13,7 +13,6 @@ function hrefs(kind: "farm" | "grain_merchant", membership: Membership = owner):
 describe("navigation by company kind", () => {
   it.each([
     "/comercial/lousa",
-    "/comercial/retiradas",
     "/comercial/compras",
     "/financeiro/impostos-retidos",
     "/financeiro/configuracoes",
@@ -22,11 +21,12 @@ describe("navigation by company kind", () => {
     expect(hrefs("grain_merchant")).toContain(href);
   });
 
-  it("keeps the sales, contracts, and the rest of finance on a farm", () => {
+  it("keeps the sales, withdrawals, contracts, and the rest of finance on a farm", () => {
     expect(hrefs("farm")).toEqual(
       expect.arrayContaining([
         "/comercial/contratos",
         "/comercial/vendas",
+        "/comercial/retiradas",
         "/comercial/posicao-da-safra",
         "/financeiro/contas-a-pagar",
         "/fiscal/notas",

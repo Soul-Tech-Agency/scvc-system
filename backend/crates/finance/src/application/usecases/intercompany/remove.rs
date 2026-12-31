@@ -12,11 +12,14 @@ use crate::application::repositories::traits::document_repository::RefundProof;
 use crate::application::repositories::traits::unit_of_work::{Changes, HeldRefundProof, Stored};
 use crate::application::usecases::card::{bill_touches, purchase_has_refund, purchase_to_undo};
 use crate::application::usecases::paid_by_other::installment_marked;
-use crate::application::usecases::refund_proof::{REFUND_PROOF_ACTIVE, asks_proof, require};
+use crate::application::usecases::payment_load::PaidLoad;
+use crate::application::usecases::refund_proof::{
+    REFUND_PROOF_ACTIVE, asks_proof, reason_of_reversal, require,
+};
 use crate::application::usecases::reversal::retire_undone;
 use crate::application::usecases::sharing::{SHARED_ACCOUNT_USE, Sharing, both_companies};
 use crate::enterprise::entities::intercompany_payment::PaymentSide;
-use crate::enterprise::entities::settlement::reversal_reason;
+use crate::enterprise::entities::settlement::told_reversal;
 use crate::enterprise::value_objects::period_touch::PeriodTouch;
 
 pub struct RemoveIntercompanyPaymentRequest {
@@ -28,6 +31,7 @@ pub struct RemoveIntercompanyPaymentUseCase {
     sharing: Sharing,
     refund_proof: bool,
     refund_amount_confirmed: bool,
+    no_money_moved: bool,
 }
 
 fn may_reverse_as_expense(actor: &Actor) -> Result<(), UseCaseError> {
@@ -41,12 +45,20 @@ impl RemoveIntercompanyPaymentUseCase {
             sharing,
             refund_proof: REFUND_PROOF_ACTIVE,
             refund_amount_confirmed: false,
+            no_money_moved: false,
         }
     }
 
     /// The person saw that the proof's amount is not the payment's and reverses anyway.
     pub fn confirming_refund_amount(mut self, confirmed: bool) -> Self {
         self.refund_amount_confirmed = confirmed;
+        self
+    }
+
+    /// The person states that the payment was typed by mistake: no money left the account, so
+    /// there is no proof to ask for.
+    pub fn stating_no_money_moved(mut self, stated: bool) -> Self {
+        self.no_money_moved = stated;
         self
     }
 
@@ -63,7 +75,7 @@ impl RemoveIntercompanyPaymentUseCase {
         if may_reverse_as_expense(actor).is_err() {
             actor.require_owner()?;
         }
-        let reason = reversal_reason(&request.reason)?;
+        let reason = reason_of_reversal(&request.reason, self.no_money_moved)?;
         let company_id = actor.company_id();
         let repositories = &self.sharing.repositories;
         let mut payment = repositories
@@ -154,7 +166,10 @@ impl RemoveIntercompanyPaymentUseCase {
                 PaymentSide::Account => " na outra empresa",
             }));
         }
-        let proof = if self.refund_proof && asks_proof(expense_title.origin(), &settlement) {
+        let proof = if self.refund_proof
+            && !self.no_money_moved
+            && asks_proof(expense_title.origin(), &settlement)
+        {
             Some(
                 repositories
                     .documents
@@ -167,20 +182,17 @@ impl RemoveIntercompanyPaymentUseCase {
         let paid = settlement.net();
         expense_title.unsettle(settlement.installment_number(), settlement.amount())?;
         settlement.remove(&reason);
-        transaction.remove();
+        if self.no_money_moved {
+            settlement.state_no_money_moved();
+        }
+        transaction.reverse(Some(told_reversal(reason.clone(), self.no_money_moved)));
         payable.remove();
         receivable.remove();
         payment.reverse(user_id, Utc::now());
 
         let other = payment.other_company_id(side).unwrap_or(company_id);
         let copy = |own_side: PaymentSide, ids: serde_json::Value| {
-            ActionPerformed::new(
-                actor,
-                "finance.intercompany_payment.remove",
-                "intercompany_payment",
-                payment.id(),
-            )
-            .after(json!({
+            let mut after = json!({
                 "side": side.as_str(),
                 "other_company_name": payment.other_company_name(own_side),
                 "account_name": payment.snapshots().account_name,
@@ -189,7 +201,17 @@ impl RemoveIntercompanyPaymentUseCase {
                 "settled_on": payment.settled_on(),
                 "records": ids,
                 "reversal_reason": reason,
-            }))
+            });
+            if self.no_money_moved {
+                after["no_money_moved"] = json!(true);
+            }
+            ActionPerformed::new(
+                actor,
+                "finance.intercompany_payment.remove",
+                "intercompany_payment",
+                payment.id(),
+            )
+            .after(after)
             .personal_fields(["/description", "/account_name", "/reversal_reason"])
             .read_permission(audit_readers(payment.payroll()))
         };
@@ -253,7 +275,7 @@ impl RemoveIntercompanyPaymentUseCase {
             entry.reverse();
             changes.credit.entries.push(Stored::Changed(entry));
         }
-        retire_undone(repositories, actor, &mut changes).await?;
+        retire_undone(repositories, actor, PaidLoad::Named(None), &mut changes).await?;
         counterparties.check(repositories, &changes).await?;
         if let Some(proof) = proof {
             let there = match side {

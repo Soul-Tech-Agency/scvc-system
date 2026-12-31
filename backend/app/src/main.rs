@@ -34,7 +34,7 @@ use crate::adapters::{
     FarmingPlantingDirectory, FinanceClosedMonths, FinanceSalaryDirectory, FinanceUndoGuard,
     InventoryHarvestCatalog, InventoryProductCatalog, InventoryStockDirectory,
     PartyCompanyDirectory, PartyMemberDirectory, PartyPartnerDirectory, PartyRecipientDirectory,
-    ProcurementPurchaseRequestDirectory, WeighingTicketDirectory,
+    ProcurementPurchaseRequestDirectory, StaffEmployeeLinks, WeighingTicketDirectory,
 };
 use crate::config::{Config, Messaging};
 use crate::dispatcher::Dispatcher;
@@ -296,7 +296,15 @@ fn subscribers(
     gateways: &Gateways,
 ) -> Vec<Arc<dyn EventSubscriber>> {
     let mut subscribers = upload_events::subscribers(pool.clone(), gateways.file_storage.clone());
-    subscribers.extend(party::subscribers(pool.clone()));
+    subscribers.push(Arc::new(
+        adapters::time_clock_limits::MemberRemovedSubscriber::new(
+            gateways.time_clock_limits.clone(),
+        ),
+    ));
+    subscribers.extend(party::subscribers(
+        pool.clone(),
+        Arc::new(StaffEmployeeLinks::new(pool.clone())),
+    ));
     subscribers.extend(auth::subscribers(pool.clone(), config.auth.clone()));
     subscribers.extend(notification::subscribers(
         pool.clone(),
@@ -683,7 +691,7 @@ mod tests {
         assert!(parse(&["requeue-failed", "--id", "42"]).is_err());
     }
 
-    fn awaiting_link_consumers(overrides: &[(&str, &str)]) -> Vec<&'static str> {
+    fn registered(overrides: &[(&str, &str)]) -> Vec<(&'static str, &'static str)> {
         let mut variables: std::collections::HashMap<&str, &str> = [
             ("DATABASE_URL", "postgres://nobody@localhost:1/none"),
             ("BIND_ADDRESS", "127.0.0.1:0"),
@@ -714,6 +722,7 @@ mod tests {
                 shared_kernel::typeset::DEFAULT_CONCURRENCY,
             )
             .unwrap(),
+            time_clock_limits: Arc::new(crate::adapters::time_clock_limits::TimeClockLimits::new()),
         };
         let pool = PgPool::connect_lazy(&config.database_url).unwrap();
 
@@ -724,15 +733,27 @@ mod tests {
             &gateways,
         )
         .iter()
-        .map(|subscriber| subscriber.event_type())
-        .filter(|event_type| {
-            [
-                shared_kernel::events::TicketAwaitingLinkDetected::TYPE,
-                shared_kernel::events::TicketsAwaitingLinkSummarized::TYPE,
-            ]
-            .contains(event_type)
-        })
+        .map(|subscriber| (subscriber.name(), subscriber.event_type()))
         .collect()
+    }
+
+    fn awaiting_link_consumers(overrides: &[(&str, &str)]) -> Vec<&'static str> {
+        registered(overrides)
+            .into_iter()
+            .map(|(_, event_type)| event_type)
+            .filter(|event_type| {
+                [
+                    shared_kernel::events::TicketAwaitingLinkDetected::TYPE,
+                    shared_kernel::events::TicketsAwaitingLinkSummarized::TYPE,
+                ]
+                .contains(event_type)
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn the_end_of_a_membership_reaches_the_time_clock_limits() {
+        assert!(registered(&[]).contains(&("time_clock_limits.MemberRemoved", "MemberRemoved")));
     }
 
     #[tokio::test]
@@ -769,6 +790,9 @@ mod tests {
                     shared_kernel::typeset::DEFAULT_CONCURRENCY,
                 )
                 .unwrap(),
+                time_clock_limits: Arc::new(
+                    crate::adapters::time_clock_limits::TimeClockLimits::new(),
+                ),
             };
             let pool = PgPool::connect_lazy(&config.database_url).unwrap();
             subscribers(

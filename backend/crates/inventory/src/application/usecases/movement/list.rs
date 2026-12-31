@@ -6,6 +6,7 @@ use shared_kernel::{Actor, DomainError, PageMeta, PageRequest, UseCaseError};
 use uuid::Uuid;
 
 use super::movement_labels;
+use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
 use crate::application::repositories::traits::movement_repository::{
@@ -45,6 +46,7 @@ pub struct ListMovementsUseCase {
     product_repository: Arc<dyn ProductRepository>,
     harvest_repository: Arc<dyn HarvestRepository>,
     partner_directory: Arc<dyn PartnerDirectory>,
+    company_directory: Arc<dyn CompanyDirectory>,
 }
 
 impl ListMovementsUseCase {
@@ -53,12 +55,14 @@ impl ListMovementsUseCase {
         product_repository: Arc<dyn ProductRepository>,
         harvest_repository: Arc<dyn HarvestRepository>,
         partner_directory: Arc<dyn PartnerDirectory>,
+        company_directory: Arc<dyn CompanyDirectory>,
     ) -> Self {
         Self {
             movement_repository,
             product_repository,
             harvest_repository,
             partner_directory,
+            company_directory,
         }
     }
 
@@ -95,6 +99,7 @@ impl ListMovementsUseCase {
             self.product_repository.as_ref(),
             self.harvest_repository.as_ref(),
             self.partner_directory.as_ref(),
+            Some(self.company_directory.as_ref()),
             actor.company_id(),
             &movements.items,
         )
@@ -114,6 +119,7 @@ mod tests {
     use shared_kernel::value_objects::TransferPurpose;
 
     use super::*;
+    use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
     use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
     use crate::application::repositories::fakes::harvest_repository::FakeHarvestRepository;
     use crate::application::repositories::fakes::movement_repository::FakeMovementRepository;
@@ -213,6 +219,7 @@ mod tests {
             Arc::new(FakeProductRepository::with(vec![soybean, diesel])),
             Arc::new(FakeHarvestRepository::with(vec![harvest.clone()])),
             Arc::new(FakePartnerDirectory::default().with(company_id, joao, "João")),
+            Arc::new(FakeCompanyDirectory::default().named(other_company, "Cerealista Filial")),
         );
         Ledger {
             company_id,
@@ -359,6 +366,11 @@ mod tests {
         assert!(response.labels.harvest(ledger.harvest).is_some());
         let foreign_product = ledger.incoming.lines()[0].product_id();
         assert!(response.labels.product(foreign_product).is_none());
+        assert_eq!(
+            response.labels.company(ledger.incoming.company_id()),
+            Some("Cerealista Filial")
+        );
+        assert_eq!(response.labels.company(ledger.company_id), None);
     }
 
     #[tokio::test]

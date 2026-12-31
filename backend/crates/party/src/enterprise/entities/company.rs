@@ -158,6 +158,13 @@ impl Company {
             .find(|member| member.is_active() && member.user_id() == user_id)
     }
 
+    pub fn membership_ended_after(&self, user_id: Uuid, at: DateTime<Utc>) -> bool {
+        self.members
+            .iter()
+            .filter(|member| member.user_id() == user_id)
+            .any(|member| member.deleted_at().is_some_and(|ended_at| ended_at > at))
+    }
+
     pub fn purge_request(&self) -> Option<&CompanyPurgeRequest> {
         self.purge_request.as_ref()
     }

@@ -116,6 +116,7 @@ describe("ApplicationFormPage", () => {
     expect(plain(screen.getByRole("list", { name: "Despesas deste talhão" }))).toBe(
       "15/11/2025 · Pulverização aérea · Serviços · R$ 12.000,00",
     );
+    expect(screen.getByText("Os valores abaixo já estão sem os descontos das contas.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Registrar aplicação" })).toBeEnabled();
     unmount();
 

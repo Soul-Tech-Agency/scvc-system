@@ -5,6 +5,9 @@ import type { DuplicateCheckBody } from "../lib/manual-ticket";
 
 export type ScaleListParams = NonNullable<operations["weighing_scale_list"]["parameters"]["query"]>;
 export type TicketListParams = NonNullable<operations["weighing_ticket_list"]["parameters"]["query"]>;
+export type RefusedTicketListParams = NonNullable<
+  operations["weighing_ticket_refused_list"]["parameters"]["query"]
+>;
 export type ParticipantAliasListParams = NonNullable<
   operations["weighing_participant_alias_list"]["parameters"]["query"]
 >;
@@ -37,6 +40,7 @@ export const ticketKeys = {
   all: [...ROOT, "tickets"] as const,
   lists: () => [...ticketKeys.all, "list"] as const,
   list: (params: TicketListParams) => [...ticketKeys.lists(), params] as const,
+  refused: (params: RefusedTicketListParams) => [...ticketKeys.lists(), "refused", params] as const,
   counts: () => [...ticketKeys.all, "count"] as const,
   count: (status: string) => [...ticketKeys.counts(), status] as const,
   details: () => [...ticketKeys.all, "detail"] as const,

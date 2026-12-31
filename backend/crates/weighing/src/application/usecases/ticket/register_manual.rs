@@ -1,6 +1,7 @@
 use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, Utc};
+use rust_decimal::Decimal;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, key_reused, once, record_removed};
 use shared_kernel::value_objects::PartnerType;
@@ -9,8 +10,8 @@ use uuid::Uuid;
 
 use super::awaiting_alert::{Clock, system_clock};
 use super::{
-    TicketAliasMap, TicketLabels, TicketSources, ensure_harvest_open, personal_fields,
-    stock_requested, ticket_json,
+    TicketAliasMap, TicketLabels, TicketSources, ensure_harvest_open, manual_ticket_discounts,
+    personal_fields, stock_requested, ticket_json,
 };
 use crate::application::repositories::traits::ticket_repository::{
     Admission, ManualChoices, ManualSlot, TicketRepository,
@@ -20,18 +21,25 @@ use crate::enterprise::entities::ticket::{
     POSSIBLE_DUPLICATE, Participant, Ticket, TicketDraft, TicketProduct,
 };
 use crate::enterprise::value_objects::direction::Direction;
+use crate::enterprise::value_objects::manual_discount::{
+    ManualDiscount, ManualDiscountKind, manual_discounts,
+};
 use crate::enterprise::value_objects::manual_ticket::{
-    MANUAL_OWN_STOCK_CODE, ManualReason, ManualTicketData, SourceDocument,
+    MANUAL_OWN_STOCK_CODE, ManualApproval, ManualReason, ManualTicketData, SourceDocument,
     WEIGHT_CONFIRMATION_MESSAGE, WEIGHT_CONFIRMATION_REQUIRED, check_manual_gross,
-    check_not_future, manual_code, manual_trailer_plates, needs_weight_confirmation,
+    check_not_future, manual_code, manual_tractor_plate, manual_trailer_plates,
+    needs_weight_confirmation,
 };
 use crate::enterprise::value_objects::plate::Plate;
 use crate::enterprise::value_objects::ticket_import::{
-    CodeDraft, ImportDraft, ParticipantDraft, TicketImport,
+    CodeDraft, DiscountDraft, ImportDraft, ParticipantDraft, TicketImport,
 };
 use crate::enterprise::value_objects::weights::{check_weighings, check_weights, moment};
 
 pub const MANUAL_TICKET_PERMISSION: &str = "manual_ticket:create";
+/// Whether a new manual ticket waits for a responsible person. Off until no version that can't read
+/// the approval runs: such a version lets anyone with `ticket:update` post a waiting ticket.
+pub const MANUAL_APPROVAL_ACTIVE: bool = false;
 const NOT_IN_KILOGRAMS: &str = "O ticket só aceita produto medido em quilos.";
 const PRODUCER_OR_OWN_STOCK: &str = "Escolha o produtor ou o estoque da companhia.";
 
@@ -42,6 +50,8 @@ pub struct RegisterManualTicketRequest {
     pub own_stock: bool,
     pub gross_weight_kg: i32,
     pub tare_weight_kg: i32,
+    /// The percentages typed; the kilograms are worked out here.
+    pub discounts: Vec<(ManualDiscountKind, Decimal)>,
     pub first_weighing_at: Option<DateTime<Utc>>,
     pub second_weighing_at: DateTime<Utc>,
     pub tractor_plate: Option<String>,
@@ -65,6 +75,7 @@ pub struct RegisterManualTicketUseCase {
     ticket_repository: Arc<dyn TicketRepository>,
     sources: TicketSources,
     clock: Clock,
+    approval_active: bool,
 }
 
 struct ManualDraft {
@@ -74,9 +85,10 @@ struct ManualDraft {
     own_stock: bool,
     gross_weight_kg: i32,
     tare_weight_kg: i32,
+    discounts: Vec<ManualDiscount>,
     first_weighing_at: DateTime<Utc>,
     second_weighing_at: DateTime<Utc>,
-    tractor_plate: Option<Plate>,
+    tractor_plate: Plate,
     trailer_plates: Vec<Plate>,
     harvest_id: Option<Uuid>,
     reason: ManualReason,
@@ -92,12 +104,7 @@ fn invalid(field: &'static str, message: &str) -> DomainError {
 
 fn shape(request: &RegisterManualTicketRequest) -> Result<ManualDraft, DomainError> {
     let direction = request.direction.parse::<Direction>()?;
-    let tractor_plate = request
-        .tractor_plate
-        .as_deref()
-        .map(|plate| Plate::parse("tractor_plate", plate))
-        .transpose()?
-        .flatten();
+    let tractor_plate = manual_tractor_plate(request.tractor_plate.as_deref())?;
     let trailer_plates = manual_trailer_plates(&request.trailer_plates)?;
     let reason = ManualReason::parse(request.reason.as_deref(), request.reason_text.as_deref())?;
     let source_document = SourceDocument::parse(request.source_document.as_deref())?;
@@ -115,6 +122,14 @@ fn shape(request: &RegisterManualTicketRequest) -> Result<ManualDraft, DomainErr
         own_stock: request.own_stock,
         gross_weight_kg: request.gross_weight_kg,
         tare_weight_kg: request.tare_weight_kg,
+        discounts: manual_discounts(
+            direction,
+            request
+                .gross_weight_kg
+                .saturating_sub(request.tare_weight_kg)
+                .max(0),
+            &request.discounts,
+        )?,
         first_weighing_at: moment(
             request
                 .first_weighing_at
@@ -169,10 +184,7 @@ fn fingerprint(draft: &ManualDraft, scale_id: Uuid, code: &str) -> Result<String
         gross_weight_kg: draft.gross_weight_kg,
         first_weighing_at: draft.first_weighing_at,
         second_weighing_at: draft.second_weighing_at,
-        tractor_plate: draft
-            .tractor_plate
-            .as_ref()
-            .map(|plate| plate.as_str().to_string()),
+        tractor_plate: Some(draft.tractor_plate.as_str().to_string()),
         trailer_plates: draft
             .trailer_plates
             .iter()
@@ -183,7 +195,17 @@ fn fingerprint(draft: &ManualDraft, scale_id: Uuid, code: &str) -> Result<String
             name: String::new(),
         }),
         participants,
-        discounts: Vec::new(),
+        discounts: draft
+            .discounts
+            .iter()
+            .map(|discount| DiscountDraft {
+                external_id: discount.kind.code().to_string(),
+                name: discount.kind.label().to_string(),
+                measured_value: None,
+                discount_percentage: Some(discount.percentage),
+                weight_kg: discount.weight.kg(),
+            })
+            .collect(),
         third_party: false,
     })?;
     Ok(import.fingerprint())
@@ -233,6 +255,7 @@ fn admit(
     user_id: Uuid,
     ticket_id: Uuid,
     draft: &ManualDraft,
+    approval: ManualApproval,
     slot: &ManualSlot<'_>,
 ) -> Result<Admission, DomainError> {
     let aliases = slot.aliases;
@@ -271,11 +294,11 @@ fn admit(
             gross_weight_kg: draft.gross_weight_kg,
             first_weighing_at: draft.first_weighing_at,
             second_weighing_at: draft.second_weighing_at,
-            tractor_plate: draft.tractor_plate.clone(),
+            tractor_plate: Some(draft.tractor_plate.clone()),
             trailer_plates: draft.trailer_plates.clone(),
             product: Some(TicketProduct::new(None, product.id())?),
             participants,
-            discounts: Vec::new(),
+            discounts: manual_ticket_discounts(&draft.discounts, aliases)?,
             third_party: false,
             sent_fingerprint: fingerprint(draft, slot.scale.id(), &code)?,
         },
@@ -285,6 +308,7 @@ fn admit(
             source_document: draft.source_document.clone(),
             created_by_user_id: user_id,
             via_assistant: actor.caller().assistant_connection_id().is_some(),
+            approval,
         },
     )?;
     let map = TicketAliasMap::from_aliases(aliases);
@@ -317,7 +341,14 @@ impl RegisterManualTicketUseCase {
             ticket_repository,
             sources,
             clock: system_clock(),
+            approval_active: MANUAL_APPROVAL_ACTIVE,
         }
+    }
+
+    #[cfg(test)]
+    pub fn with_approval(mut self) -> Self {
+        self.approval_active = true;
+        self
     }
 
     #[cfg(test)]
@@ -409,11 +440,21 @@ impl RegisterManualTicketUseCase {
             product_id: Some(draft.product_id),
             partners: draft.partners.clone(),
             own_stock: draft.own_stock,
+            discounts: draft
+                .discounts
+                .iter()
+                .map(|discount| discount.kind)
+                .collect(),
         };
         let ticket_id = Uuid::now_v7();
         let failure: Mutex<Option<DomainError>> = Mutex::new(None);
         let admission = |slot: &ManualSlot<'_>| {
-            admit(actor, user_id, ticket_id, &draft, slot)
+            let approval = if self.approval_active {
+                ManualApproval::Waiting
+            } else {
+                ManualApproval::NotRequired
+            };
+            admit(actor, user_id, ticket_id, &draft, approval, slot)
                 .inspect_err(|error| keep(&failure, error))
         };
         let result = self
@@ -541,6 +582,7 @@ mod tests {
             own_stock: false,
             gross_weight_kg: 45_000,
             tare_weight_kg: 15_000,
+            discounts: Vec::new(),
             first_weighing_at: None,
             second_weighing_at: "2026-12-15T09:20:00-03:00".parse().unwrap(),
             tractor_plate: Some("abc-1d23".to_string()),
@@ -613,6 +655,64 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn with_the_approval_off_a_new_ticket_goes_to_the_stock_and_needs_none() {
+        let world = World::new();
+
+        let ticket = create(&world, manual(&world)).await;
+
+        assert_eq!(ticket.stock().status(), StockStatus::Requested);
+        assert_eq!(
+            ticket.manual().unwrap().approval,
+            ManualApproval::NotRequired
+        );
+    }
+
+    #[tokio::test]
+    async fn a_retry_answers_a_ticket_already_approved_as_it_was_created() {
+        let world = World::new();
+        let actor = creator(&world);
+        let request = || RegisterManualTicketRequest {
+            retry: Some(shared_kernel::idempotency::RequestKey {
+                key: Uuid::nil(),
+                request_hash: "hash".to_string(),
+            }),
+            ..manual(&world)
+        };
+        let waiting = usecase(&world)
+            .with_approval()
+            .handle(&actor, request())
+            .await
+            .unwrap()
+            .data;
+        world.store.update_ticket(waiting.id(), |ticket| {
+            let links = crate::enterprise::entities::ticket::TicketLinks {
+                product_id: Some(world.soybean),
+                producer:
+                    crate::enterprise::value_objects::participant_link::ParticipantLink::Partner(
+                        world.magno,
+                    ),
+                ..Default::default()
+            };
+            ticket
+                .approve_manual(Uuid::now_v7(), now(), &links)
+                .unwrap();
+        });
+
+        let replayed = usecase(&world)
+            .with_approval()
+            .handle(&actor, request())
+            .await
+            .unwrap();
+
+        assert!(replayed.replayed);
+        assert!(replayed.data.waits_for_approval());
+        assert_eq!(
+            replayed.data.manual().unwrap().approval,
+            ManualApproval::Waiting
+        );
+    }
+
+    #[tokio::test]
     async fn an_assistant_connection_of_a_member_with_the_permission_is_recorded() {
         let world = World::new();
         let connection = Uuid::now_v7();
@@ -663,6 +763,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_weights_the_plate_the_product_the_client_and_the_date_are_enough() {
+        let world = World::new();
+
+        let ticket = create(
+            &world,
+            RegisterManualTicketRequest {
+                partners: vec![(PartnerType::Producer, world.magno)],
+                trailer_plates: Vec::new(),
+                reason: None,
+                source_document: None,
+                ..manual(&world)
+            },
+        )
+        .await;
+
+        assert_eq!(ticket.stock().status(), StockStatus::Requested);
+        assert_eq!(
+            ticket.manual().unwrap().reason,
+            ManualReason::Other("Não informado".to_string())
+        );
+    }
+
+    #[tokio::test]
     async fn an_outbound_own_stock_ticket_has_no_owner_and_names_its_customer_and_harvest() {
         let world = World::new();
 
@@ -701,6 +824,74 @@ mod tests {
 
         assert_eq!(ticket.stock().status(), StockStatus::Skipped);
         assert!(world.store.published::<TicketStockRequested>().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_entry_takes_the_percentages_typed_and_goes_to_the_stock_by_the_final_weight() {
+        let world = World::new();
+        let request = || RegisterManualTicketRequest {
+            discounts: vec![
+                (ManualDiscountKind::Impurity, Decimal::ONE),
+                (ManualDiscountKind::Moisture, Decimal::from(4)),
+            ],
+            ..manual(&world)
+        };
+
+        let ticket = create(&world, request()).await;
+        let second = create(&world, request()).await;
+
+        let shown: Vec<_> = ticket
+            .discounts()
+            .iter()
+            .map(|discount| {
+                (
+                    discount.name(),
+                    discount.discount_percentage(),
+                    discount.weight_grams(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                (Some("Umidade"), Some(Decimal::from(4)), 1_200_000),
+                (Some("Impureza"), Some(Decimal::ONE), 300_000),
+            ]
+        );
+        assert_eq!(
+            world.store.published::<TicketStockRequested>()[0].quantity_grams,
+            28_500_000
+        );
+        let aliases = world.store.discount_aliases();
+        assert_eq!(aliases.len(), 2, "the second ticket uses the same kinds");
+        assert_eq!(
+            ticket.discounts()[0].alias_id(),
+            second.discounts()[0].alias_id()
+        );
+        for alias in aliases {
+            assert_eq!(alias.scale_id(), ticket.scale_id());
+            assert_eq!(alias.moisture(), alias.external_id() == "moisture");
+            assert_eq!(alias.impurity(), alias.external_id() == "impurity");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_exit_with_a_discount_is_refused_and_nothing_is_written() {
+        let world = World::new();
+        let refused = usecase(&world)
+            .handle(
+                &creator(&world),
+                RegisterManualTicketRequest {
+                    direction: "outbound".to_string(),
+                    discounts: vec![(ManualDiscountKind::Moisture, Decimal::ONE)],
+                    ..manual(&world)
+                },
+            )
+            .await;
+
+        assert_eq!(invalid_field(refused), "manual_discounts");
+        assert!(world.store.tickets().is_empty());
+        assert!(world.store.discount_aliases().is_empty());
     }
 
     #[tokio::test]
@@ -890,10 +1081,10 @@ mod tests {
             ),
             (
                 RegisterManualTicketRequest {
-                    reason: None,
+                    tractor_plate: None,
                     ..manual(&world)
                 },
-                "reason",
+                "tractor_plate",
             ),
             (
                 RegisterManualTicketRequest {
@@ -1006,6 +1197,7 @@ mod tests {
         for field in [
             "/manual/reason_text",
             "/manual/source_document",
+            "/manual/approval/reason",
             "/tractor_plate",
             "/trailer_plates/0",
             "/participants/0/name",
@@ -1134,10 +1326,10 @@ mod tests {
             ),
             (
                 RegisterManualTicketRequest {
-                    reason: None,
+                    tractor_plate: Some(" - ".to_string()),
                     ..manual(&world)
                 },
-                "Escolha o motivo.",
+                "Informe a placa do cavalo.",
             ),
             (
                 RegisterManualTicketRequest {
@@ -1215,7 +1407,7 @@ mod tests {
         let world = World::new();
         let bad = RegisterManualTicketRequest {
             gross_weight_kg: 1,
-            reason: None,
+            tractor_plate: None,
             ..manual(&world)
         };
         assert!(matches!(
@@ -1336,7 +1528,7 @@ mod tests {
                 ..manual(&world)
             },
             RegisterManualTicketRequest {
-                reason: None,
+                tractor_plate: None,
                 ..manual(&world)
             },
             RegisterManualTicketRequest {

@@ -8,7 +8,7 @@ Rules: `backend/crates/finance/docs/accounts-and-transactions.md` (Account, Tran
 
 Register money that moved in an account without a conta behind it: a deposit, a bank fee, an interest earned, cash taken to pay a small expense, or money moved between two accounts of the company. One page, three kinds, and the form shows only the fields of the kind chosen (the same way `movement-form.md` does).
 
-A payment of a conta is not made here: it is a baixa on the conta (`settlement-dialog.md`), which makes its own lançamento. A lançamento registered here is removed from the extrato (`transactions.md`) or edited in place (`transaction-edit.md`).
+A payment of a conta is not made here: it is a baixa on the conta (`settlement-dialog.md`), which makes its own lançamento. A lançamento registered here is reversed in the extrato (`transactions.md`) or edited in place (`transaction-edit.md`).
 
 ## Layout
 
@@ -68,7 +68,7 @@ The transfer, desktop:
 | Data | all | `DateInput` | yes | today | "Informe a data." · "Data inválida. Use dd/mm/aaaa." · from the API: "A data não pode ser antes da abertura da conta (01/10/2026)." | `occurred_on` |
 | Descrição | all | `Input`, text, max 200 characters (the API's limit; no control characters) | yes | empty for entrada and saída; "Transferência entre contas" for a transfer | "Informe a descrição." | `description` |
 | Categoria | entrada, saída | `CategorySelect` of receitas (entrada) or despesas (saída) | yes | empty | "Escolha a categoria." · from the API: `category_kind_mismatch` | `category_id` |
-| Safra, Talhão (opcional) | saída, inside "Mais detalhes (opcional)" | `PlantingPicker` (6.12): a `HarvestSelect` "Safra" (default the safra in progress; its clear option "Limpar safra"; changing or clearing it clears the talhão, with the polite status of 6.12) then the talhão combobox (clear option "Limpar talhão"); helper "Escolha o talhão se esta despesa é só dele (pulverização aérea, colheita terceirizada). Ela entra no custo do talhão pelo valor total, paga ou não."; a farm company and a member with `field:read` | no | the safra in progress, no talhão | from the API: 404 `not_found` (a plantio removed meanwhile, `screens/farming/planting.md`) | `planting_id` (set only when registered) |
+| Safra, Talhão (opcional) | saída, inside "Mais detalhes (opcional)" | `PlantingPicker` (6.12): a `HarvestSelect` "Safra" (default the safra in progress; its clear option "Limpar safra"; changing or clearing it clears the talhão, with the polite status of 6.12) then the talhão combobox (clear option "Limpar talhão"); helper "Escolha o talhão se esta despesa é só dele (pulverização aérea, colheita terceirizada). Ela entra no custo do talhão, paga ou não, menos os descontos. Juros e multas não entram."; a farm company and a member with `field:read` | no | the safra in progress, no talhão | from the API: 404 `not_found` (a plantio removed meanwhile, `screens/farming/planting.md`) | `planting_id` (set only when registered) |
 
 **Expense that may count twice** (2026-12-29; `components/double-count-warning.tsx`). With a talhão chosen (by the category only), an `Alert` (`warning`, `role="status"`) under it when `GET /input-purchases/alike` finds something: "Esta despesa pode contar duas vezes no custo do talhão", then "Nos últimos 120 dias há {n} compras de insumo do mesmo fornecedor ou da mesma categoria. Se for o mesmo gasto, ele já entra no custo quando o produto é aplicado. Você pode registrar mesmo assim." ("há 1 compra de insumo"), and the list "{data} · {fornecedor} · {categoria} · {valor}", up to 10, then "e mais {n}". Without `input_purchase:read` there is no list and no number (the server does not tell how many): "Nos últimos 120 dias há compra de insumo do mesmo fornecedor ou da mesma categoria. …". It never blocks, and when the read fails nothing is shown.
 
@@ -125,7 +125,7 @@ The three kinds follow `title-form.md`, "Sending again", with one key for the fo
 
 ## Acceptance criteria covered
 
-None (no feature spec). Derived from Transaction and Account: a manual lançamento has an account, a direction, an amount above zero, a date not before the account's opening, a description, and a category of the matching kind; a transfer makes two lançamentos (`Out` and `In`) with the same transfer id, between two accounts of the company; both are removed together.
+None (no feature spec). Derived from Transaction and Account: a manual lançamento has an account, a direction, an amount above zero, a date not before the account's opening, a description, and a category of the matching kind; a transfer makes two lançamentos (`Out` and `In`) with the same transfer id, between two accounts of the company; both are reversed together.
 
 ## Open points
 

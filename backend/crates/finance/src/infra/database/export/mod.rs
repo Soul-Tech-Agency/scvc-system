@@ -1,4 +1,5 @@
 mod commission_reversals;
+mod contract_advances;
 mod contract_attachments;
 mod credit_cards;
 mod documents;
@@ -6,6 +7,7 @@ mod intercompany_settlements;
 mod labels;
 mod paid_by_other;
 mod partner_attachments;
+mod partner_credits;
 mod repeating_salary_lines;
 mod sale_allocations;
 mod service;
@@ -33,6 +35,7 @@ use super::corrupt;
 use super::salary_lines::SalaryLineRow;
 use crate::application::usecases::hundredths;
 use crate::enterprise::entities::settings::Settings;
+use crate::enterprise::entities::settlement::told_reversal;
 use crate::enterprise::value_objects::account_kind::AccountKind;
 use crate::enterprise::value_objects::calendar::{format_month, format_time};
 use crate::enterprise::value_objects::card_kind::CardKind;
@@ -182,6 +185,9 @@ pub async fn export_company(
         paid_by_other::labels(&mut tx, company_id).await?,
         paid_by_other::uses(&mut tx, company_id).await?,
         paid_by_other::reimbursements(&mut tx, company_id).await?,
+        partner_credits::moves(&mut tx, company_id).await?,
+        contract_advances::advances(&mut tx, company_id).await?,
+        contract_advances::moves(&mut tx, company_id).await?,
     ];
     let attachments = contract_attachments::attachments(&mut tx, company_id).await?;
     let partner_attachments = partner_attachments::attachments(&mut tx, company_id).await?;
@@ -449,6 +455,7 @@ struct TransactionRow {
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
     paid_for: Option<String>,
+    reversal_reason: Option<String>,
 }
 
 /// The payment made for another company is labelled as in the statement (ADR 0025, AC-20), with the
@@ -471,12 +478,13 @@ async fn transactions(
         "Criado em",
         "Removido em",
         "Pagamento para outra companhia",
+        "Motivo do estorno",
     ]);
     each_row(
         conn,
         "SELECT t.id, t.account_id, t.direction, t.amount, t.occurred_on, t.description, t.origin,
                 t.origin_id, t.category_id, t.planting_id, t.created_at, t.deleted_at,
-                p.expense_company_name AS paid_for
+                p.expense_company_name AS paid_for, t.reversal_reason
          FROM finance.transactions t
          LEFT JOIN finance.intercompany_payments p
            ON t.origin = 'intercompany' AND t.direction = 'out' AND p.id = t.origin_id
@@ -508,6 +516,7 @@ async fn transactions(
                 CsvField::date_time(row.created_at),
                 removal(row.deleted_at),
                 paid_for.map(CsvField::text).unwrap_or_default(),
+                row.reversal_reason.map(CsvField::text).unwrap_or_default(),
             ]);
             Ok(())
         },
@@ -722,6 +731,8 @@ enum ExportPurpose {
     Ledger,
     PaidByOther,
     IntercompanyRefund,
+    CreditUse,
+    ContractAdvance,
 }
 
 impl ExportPurpose {
@@ -738,6 +749,8 @@ impl ExportPurpose {
             "ledger" => Self::Ledger,
             "paid_by_other" => Self::PaidByOther,
             "intercompany_refund" => Self::IntercompanyRefund,
+            "credit_use" => Self::CreditUse,
+            "contract_advance" => Self::ContractAdvance,
             other => {
                 return Err(corrupt(DomainError::Invalid {
                     field: "purpose",
@@ -761,6 +774,8 @@ impl ExportPurpose {
             Self::Ledger => "Conta corrente de sócios",
             Self::PaidByOther => "Pago com cartão de outra pessoa",
             Self::IntercompanyRefund => "Reembolso entre companhias",
+            Self::CreditUse => "Crédito do cliente usado",
+            Self::ContractAdvance => "Adiantamento de contrato",
         }
     }
 
@@ -810,6 +825,7 @@ struct SettlementRow {
     deleted_at: Option<DateTime<Utc>>,
     other_account: Option<String>,
     reversal_reason: Option<String>,
+    no_money_moved: bool,
     adjustment_reason: Option<String>,
     credited: bool,
 }
@@ -848,7 +864,7 @@ async fn settlements(
                  WHERE x.company_id = s.company_id AND x.origin = 'settlement'
                    AND x.origin_id = s.id) AS card_id,
                 p.account_name || ' (' || p.account_company_name || ')' AS other_account,
-                s.reversal_reason, s.adjustment_reason,
+                s.reversal_reason, s.no_money_moved, s.adjustment_reason,
                 EXISTS (SELECT 1 FROM finance.partner_credits c
                         WHERE c.settlement_id = s.id AND c.company_id = s.company_id) AS credited
          FROM finance.settlements s
@@ -863,6 +879,9 @@ async fn settlements(
         Uuid::nil(),
         |row: &SettlementRow| row.id,
         |row: SettlementRow| {
+            let reversal_reason = row
+                .reversal_reason
+                .map(|reason| told_reversal(reason, row.no_money_moved));
             csv.row([
                 CsvField::uuid(row.id),
                 CsvField::uuid(row.title_id),
@@ -882,7 +901,7 @@ async fn settlements(
                 row.offset_id.map(CsvField::uuid).unwrap_or_default(),
                 row.card_id.map(CsvField::uuid).unwrap_or_default(),
                 row.other_account.map(CsvField::text).unwrap_or_default(),
-                row.reversal_reason.map(CsvField::text).unwrap_or_default(),
+                reversal_reason.map(CsvField::text).unwrap_or_default(),
                 row.adjustment_reason
                     .map(CsvField::text)
                     .unwrap_or_default(),
@@ -1274,11 +1293,19 @@ async fn purchase_items(
     ]);
     each_row(
         conn,
-        "SELECT i.purchase_id, i.line, i.quantity, i.price_per_sack, i.board_price_id, i.value
+        "SELECT i.purchase_id, part.line, part.quantity, part.price_per_sack, part.board_price_id,
+                part.value
          FROM finance.purchase_items i
          JOIN finance.purchases p ON p.id = i.purchase_id
-         WHERE p.company_id = $1 AND (i.purchase_id, i.line) > ($2, $3)
-         ORDER BY i.purchase_id, i.line
+         LEFT JOIN finance.purchase_over_contracts o ON o.purchase_id = i.purchase_id
+         CROSS JOIN LATERAL (VALUES
+           (i.line, i.quantity - COALESCE(o.quantity, 0),
+            COALESCE(o.contract_price_per_sack, i.price_per_sack), i.board_price_id,
+            i.value - COALESCE(o.value, 0)),
+           (2::smallint, o.quantity, o.price_per_sack, NULL, o.value)
+         ) AS part (line, quantity, price_per_sack, board_price_id, value)
+         WHERE p.company_id = $1 AND (i.purchase_id, part.line) > ($2, $3) AND part.quantity > 0
+         ORDER BY i.purchase_id, part.line
          LIMIT $4",
         company_id,
         FIRST_LINE,
@@ -1474,6 +1501,7 @@ async fn withdrawals(
         "Quantidade isenta (kg)",
         "Quantidade cobrada (kg)",
         "Isenção da taxa",
+        "Quantidade coberta pelo saldo (kg)",
     ]);
     each_row(
         conn,
@@ -1532,6 +1560,7 @@ async fn withdrawals(
                 exemption
                     .map(|exemption| CsvField::text(labels::fee_exemption(exemption)))
                     .unwrap_or_default(),
+                row.covered_quantity.map(kilograms).unwrap_or_default(),
             ]);
             Ok(())
         },

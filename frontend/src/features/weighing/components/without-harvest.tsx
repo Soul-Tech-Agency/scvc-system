@@ -13,11 +13,13 @@ import { notify } from "@/lib/notify";
 import type { Ticket } from "../api/tickets";
 import { useChooseWithoutHarvest, type TicketChoice } from "../api/without-harvest";
 import { ticketCountText } from "../lib/labels";
+import { MANUAL_APPROVAL_OFFERED, isManualTicket } from "../lib/manual-ticket";
 import { WITHOUT_HARVEST_ACTIVE } from "../lib/without-harvest";
 
 export const LEAVE_WITHOUT_HARVEST = "Deixar sem safra";
 export const UNDO_WITHOUT_HARVEST = "Desfazer «Sem safra»";
 export const SELECT_TICKETS_HELP = "Marque os tickets que ficam sem safra.";
+export const ASKS_APPROVAL_AGAIN = "Os tickets manuais voltam a esperar a aprovação de um responsável.";
 export const NOTHING_TO_CHANGE = "Nenhum dos tickets marcados pode mudar agora.";
 const IN_STOCK: readonly Ticket["stock_status"][] = ["requested", "posted", "reversal_requested"];
 
@@ -25,12 +27,12 @@ function codes(tickets: readonly { scale_code: string | null }[]): string {
   return tickets.map((ticket) => ticket.scale_code ?? "ticket removido").join(", ");
 }
 
-export function useTicketSelection(rows: readonly Ticket[]) {
+export function useTicketSelection(rows: readonly Ticket[], offered = WITHOUT_HARVEST_ACTIVE) {
   const canUpdate = useCan("ticket:update");
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const selectable = rows.filter((ticket) => !ticket.removal);
   return {
-    active: WITHOUT_HARVEST_ACTIVE && canUpdate,
+    active: offered && canUpdate,
     selectable,
     chosen: selectable.filter((ticket) => selected.has(ticket.id)),
     toggle: (id: string, checked: boolean) =>
@@ -77,17 +79,19 @@ export function WithoutHarvestBar({ selection }: { selection: TicketSelection })
   const saved = useRef(false);
   const [leaving, setLeaving] = useState(true);
   const [open, setOpen] = useState(false);
+  const [asked, setAsked] = useState<readonly Ticket[]>([]);
   const [refused, setRefused] = useState<TicketChoice[]>([]);
   if (!selection.active) return null;
 
   const { chosen } = selection;
-  const inStock = chosen.filter((ticket) => IN_STOCK.includes(ticket.stock_status));
-  const changing = chosen.filter(
+  const inStock = asked.filter((ticket) => IN_STOCK.includes(ticket.stock_status));
+  const changing = asked.filter(
     (ticket) => !IN_STOCK.includes(ticket.stock_status) && Boolean(ticket.without_harvest) !== leaving,
   );
   const ask = (next: boolean) => {
     saved.current = false;
     setRefused([]);
+    setAsked(chosen);
     setLeaving(next);
     setOpen(true);
   };
@@ -96,7 +100,13 @@ export function WithoutHarvestBar({ selection }: { selection: TicketSelection })
       ticket_ids: changing.map((ticket) => ticket.id),
       without_harvest: leaving,
     });
-    const failed = choices.filter((choice) => !choice.ok);
+    const failed = choices
+      .filter((choice) => !choice.ok)
+      .map((choice) =>
+        choice.code === "internal"
+          ? { ...choice, scale_code: changing.find((ticket) => ticket.id === choice.ticket_id)?.scale_code ?? null }
+          : choice,
+      );
     const done = choices.length - failed.length;
     saved.current = true;
     setRefused(failed);
@@ -160,11 +170,16 @@ export function WithoutHarvestBar({ selection }: { selection: TicketSelection })
               : "O estoque volta a escolher a safra quando o ticket for lançado."
         }
         notice={
-          inStock.length > 0 ? (
-            <p className="text-sm wrap-anywhere">
-              {`Ficam como estão, porque já foram para o estoque: ${codes(inStock)}. Para mudar, desfaça o lançamento antes.`}
-            </p>
-          ) : null
+          <>
+            {MANUAL_APPROVAL_OFFERED && changing.some(isManualTicket) ? (
+              <p className="text-sm">{ASKS_APPROVAL_AGAIN}</p>
+            ) : null}
+            {inStock.length > 0 ? (
+              <p className="text-sm wrap-anywhere">
+                {`Ficam como estão, porque já foram para o estoque: ${codes(inStock)}. Para mudar, desfaça o lançamento antes.`}
+              </p>
+            ) : null}
+          </>
         }
         confirmLabel={leaving ? LEAVE_WITHOUT_HARVEST : UNDO_WITHOUT_HARVEST}
         pendingLabel="Salvando…"

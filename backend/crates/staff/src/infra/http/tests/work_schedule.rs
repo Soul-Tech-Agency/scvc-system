@@ -1,0 +1,177 @@
+use super::*;
+use crate::application::usecases::fixtures::FULL_WEEK;
+
+fn schedule_uri(employee_id: Uuid, starts_on: &str) -> String {
+    format!("/employees/{employee_id}/work-schedules/{starts_on}")
+}
+
+async fn set(api: &Api, who: As, employee_id: Uuid, starts_on: &str) -> (StatusCode, Value) {
+    api.call(
+        who,
+        Method::PUT,
+        &schedule_uri(employee_id, starts_on),
+        Some(json!({ "minutes": FULL_WEEK })),
+    )
+    .await
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_schedule_is_set_listed_and_removed(pool: PgPool) {
+    let api = api(&pool).await;
+    let jose = api.world.jose.id();
+    let list = format!("/employees/{jose}/work-schedules");
+
+    let (saved, first) = set(&api, As::Owner, jose, "2026-10-01").await;
+    set(&api, As::Owner, jose, "2026-11-01").await;
+    let (_, both) = api.owner(Method::GET, &list, None).await;
+    let last = schedule_uri(jose, "2026-11-01");
+    let (removed, _) = api.owner(Method::DELETE, &last, None).await;
+    let (again, missing) = api.owner(Method::DELETE, &last, None).await;
+    let (_, one) = api.owner(Method::GET, &list, None).await;
+
+    let october = json!({ "starts_on": "2026-10-01", "minutes": FULL_WEEK });
+    assert_eq!(saved, StatusCode::OK, "{first}");
+    assert_eq!(first["data"], october);
+    assert_eq!(both["data"][0]["starts_on"], "2026-11-01");
+    assert_eq!(both["data"][1], october);
+    assert_eq!(removed, StatusCode::NO_CONTENT);
+    assert_eq!(again, StatusCode::NOT_FOUND, "{missing}");
+    assert_eq!(one["data"], json!([october]));
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_sheet_and_his_own_compare_the_hours_and_say_nothing_without_a_schedule(pool: PgPool) {
+    let api = api(&pool).await;
+    let jose = api.world.jose.id();
+    for time in ["07:58", "11:30", "13:00", "17:32"] {
+        api.store_punch(jose, at(date("2025-10-16"), time)).await;
+    }
+    let uri = format!("/employees/{jose}/time-sheets/2025-10");
+
+    let (_, before) = api.owner(Method::GET, &uri, None).await;
+    set(&api, As::Owner, jose, "2025-10-01").await;
+    let (_, sheet) = api.owner(Method::GET, &uri, None).await;
+    let (status, own) = api
+        .call(
+            As::User(api.world.jose_user),
+            Method::GET,
+            "/employees/me/time-sheets/2025-10",
+            None,
+        )
+        .await;
+
+    let line = |sheet: &Value, day: usize| {
+        let day = &sheet["data"]["days"][day - 1];
+        json!([
+            day["expected_minutes"],
+            day["difference_minutes"],
+            day["situation"]
+        ])
+    };
+    assert_eq!(before["data"]["totals"], Value::Null);
+    assert_eq!(line(&before, 16), json!([null, null, null]));
+    assert_eq!(line(&sheet, 12), json!([0, 0, "holiday"]));
+    assert_eq!(line(&sheet, 16), json!([480, 4, null]));
+    assert_eq!(line(&sheet, 17), json!([480, -480, "missing"]));
+    assert_eq!(
+        sheet["data"]["totals"],
+        json!({
+            "until": "2025-10-31",
+            "hours": {
+                "from": "2025-10-01",
+                "expected_minutes": 12_000,
+                "worked_minutes": 484,
+                "difference_minutes": -11_516
+            },
+            "situations": [
+                { "situation": "holiday", "days": 1 },
+                { "situation": "missing", "days": 26 }
+            ]
+        })
+    );
+    assert_eq!(sheet["data"]["total_minutes"], 484);
+    assert_eq!(status, StatusCode::OK, "{own}");
+    assert_eq!(own["data"]["days"], sheet["data"]["days"]);
+    assert_eq!(own["data"]["totals"], sheet["data"]["totals"]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn refuses_with_a_code_what_cannot_be_saved(pool: PgPool) {
+    let api = api(&pool).await;
+    let (jose, antonio) = (api.world.jose.id(), api.world.antonio.id());
+    let month = last_month();
+    let (closed, answer) = api
+        .owner(
+            Method::POST,
+            &format!("/employees/{jose}/time-sheets/{}/close", month.label()),
+            Some(json!({ "signed_on": days_ago(0) })),
+        )
+        .await;
+    assert_eq!(closed, StatusCode::OK, "{answer}");
+
+    let (in_closed, month_closed) =
+        set(&api, As::Owner, jose, &month.first_day().to_string()).await;
+    let (day_laborer, only_registered) = set(&api, As::Owner, antonio, "2026-10-01").await;
+    let uri = schedule_uri(jose, "2026-10-01");
+    let bodies = [
+        json!({ "minutes": [1441, 0, 0, 0, 0, 0, 0] }),
+        json!({ "minutes": FULL_WEEK, "tolerance": 10 }),
+    ];
+    let mut refused = Vec::new();
+    for body in bodies {
+        let (status, answer) = api.owner(Method::PUT, &uri, Some(body)).await;
+        refused.push((status, answer["error"]["code"].clone()));
+    }
+    let (malformed, _) = set(&api, As::Owner, jose, "outubro").await;
+
+    assert_eq!(in_closed, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(month_closed["error"]["code"], "month_closed");
+    assert_eq!(day_laborer, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(only_registered["error"]["code"], "only_registered");
+    assert_eq!(
+        refused,
+        [
+            (StatusCode::UNPROCESSABLE_ENTITY, json!("invalid")),
+            (StatusCode::BAD_REQUEST, json!("bad_request")),
+        ]
+    );
+    assert_eq!(malformed, StatusCode::BAD_REQUEST);
+}
+
+#[sqlx::test(migrations = false)]
+async fn only_who_adjusts_the_punches_sets_and_removes_and_another_company_finds_nobody(
+    pool: PgPool,
+) {
+    let api = api(&pool).await;
+    let jose = api.world.jose.id();
+    let list = format!("/employees/{jose}/work-schedules");
+    let (saved, _) = set(&api, As::Member(&["time_punch:update"]), jose, "2026-10-01").await;
+    assert_eq!(saved, StatusCode::OK);
+
+    let himself = api.world.jose_user;
+    let refused = || {
+        [
+            (As::Member(&["time_punch:read"]), StatusCode::FORBIDDEN),
+            (As::Key(&["time_punch:update"]), StatusCode::FORBIDDEN),
+            (As::User(himself), StatusCode::FORBIDDEN),
+            (As::Stranger, StatusCode::NOT_FOUND),
+        ]
+    };
+    for (who, expected) in refused() {
+        assert_eq!(set(&api, who, jose, "2026-10-01").await.0, expected);
+    }
+    for (who, expected) in refused() {
+        let uri = schedule_uri(jose, "2026-10-01");
+        assert_eq!(api.call(who, Method::DELETE, &uri, None).await.0, expected);
+    }
+    let readers = [
+        (As::Member(&["time_punch:read"]), StatusCode::OK),
+        (As::Key(&["time_punch:read"]), StatusCode::OK),
+        (As::Member(&["time_punch:update"]), StatusCode::FORBIDDEN),
+        (As::User(himself), StatusCode::NOT_FOUND),
+        (As::Stranger, StatusCode::NOT_FOUND),
+    ];
+    for (who, expected) in readers {
+        assert_eq!(api.call(who, Method::GET, &list, None).await.0, expected);
+    }
+}

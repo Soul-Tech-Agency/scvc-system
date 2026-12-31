@@ -86,6 +86,9 @@ pub struct ForecastPendingData {
     contracts_to_deliver: Option<i64>,
     #[schema(required = true, example = 0)]
     contracts_to_receive: Option<i64>,
+    /// Customers' credits with a balance: no one knows when each will be used or returned
+    #[schema(example = 0)]
+    customer_credits: i64,
 }
 
 impl From<VisiblePending> for ForecastPendingData {
@@ -95,6 +98,7 @@ impl From<VisiblePending> for ForecastPendingData {
             sales: pending.sales,
             contracts_to_deliver: pending.contracts_to_deliver,
             contracts_to_receive: pending.contracts_to_receive,
+            customer_credits: pending.customer_credits,
         }
     }
 }
@@ -145,7 +149,7 @@ pub struct CashForecastBody {
     security(("session" = []), ("integration_key" = [])),
     params(CashForecastQuery),
     responses(
-        (status = 200, description = "What is expected to come into and go out of the company's cash, computed now (FIN-S4): a forecast, never stored, which changes no balance. `balance` is today's sum of the accounts not removed, without the credit cards. `lines` has each day, week (Monday to Sunday) or month with something due between `from` and `to`, cut to them: the open part of the installments of titles not removed (`receivable`, `payable`; the credit cards' bills by their due date are in `payable`), and `balance`, what is expected at the end of the line without the overdue. `before` is what falls due from today until the day before `from`, already in every `balance`. `lowest_balance` is the lowest end of day from today to `to` (today's balance included), on `lowest_on`, whatever the `group`. Apart, and in no balance: `overdue`, due before today in Brasília; and `undone`, the open part of titles whose operation was canceled or reversed, of any date. What was settled, reversed or not charged is never open. `payroll_hidden` is true when payroll amounts due until `to` were left out of every figure, for who has no `payroll:read`. `pending` counts, never values, what has no price or date yet: purchases and sales without a price, and open contracts still to deliver (sale) and to receive (purchase), except those whose missing part was accepted by `Tolerar diferença`; each is `null` without `purchase:read`, `sale:read` or `contract:read`. Money in cents", body = CashForecastBody),
+        (status = 200, description = "What is expected to come into and go out of the company's cash, computed now (FIN-S4): a forecast, never stored, which changes no balance. `balance` is today's sum of the accounts not removed, without the credit cards. `lines` has each day, week (Monday to Sunday) or month with something due between `from` and `to`, cut to them: the open part of the installments of titles not removed (`receivable`, `payable`; the credit cards' bills by their due date are in `payable`), and `balance`, what is expected at the end of the line without the overdue. `before` is what falls due from today until the day before `from`, already in every `balance`. `lowest_balance` is the lowest end of day from today to `to` (today's balance included), on `lowest_on`, whatever the `group`. Apart, and in no balance: `overdue`, due before today in Brasília; and `undone`, the open part of titles whose operation was canceled or reversed, of any date. What was settled, reversed or not charged is never open. `payroll_hidden` is true when payroll amounts due until `to` were left out of every figure, for who has no `payroll:read`. `pending` counts, never values, what has no price or date yet: purchases and sales without a price, and open contracts still to deliver (sale) and to receive (purchase), except those whose missing part was accepted by `Tolerar diferença`; each is `null` without `purchase:read`, `sale:read` or `contract:read`; and `customer_credits`, the customers' credits not used nor returned whole. Money in cents", body = CashForecastBody),
         (status = 400, description = "Malformed query or a missing parameter (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `title:read` or `account:read` (`forbidden`)", body = ErrorBody),

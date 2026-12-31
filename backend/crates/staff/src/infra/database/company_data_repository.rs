@@ -34,7 +34,8 @@ impl CompanyDataRepository for PgCompanyDataRepository {
             employee_salaries,
             salary_launches,
             write_idempotency,
-        ): (i64, i64, i64, i64, i64, i64, i64) = sqlx::query_as(
+            time_clock_invitations,
+        ): (i64, i64, i64, i64, i64, i64, i64, i64) = sqlx::query_as(
             "SELECT
                (SELECT count(*) FROM staff.employees WHERE company_id = $1),
                (SELECT count(*) FROM staff.time_punches WHERE company_id = $1),
@@ -42,7 +43,8 @@ impl CompanyDataRepository for PgCompanyDataRepository {
                (SELECT count(*) FROM staff.time_sheet_closings WHERE company_id = $1),
                (SELECT count(*) FROM staff.employee_salaries WHERE company_id = $1),
                (SELECT count(*) FROM staff.salary_launches WHERE company_id = $1),
-               (SELECT count(*) FROM staff.write_idempotency WHERE company_id = $1)",
+               (SELECT count(*) FROM staff.write_idempotency WHERE company_id = $1),
+               (SELECT count(*) FROM staff.time_clock_invitations WHERE company_id = $1)",
         )
         .bind(company_id)
         .fetch_one(&self.pool)
@@ -55,6 +57,7 @@ impl CompanyDataRepository for PgCompanyDataRepository {
             employee_salaries,
             salary_launches,
             write_idempotency,
+            time_clock_invitations,
         })
     }
 
@@ -82,6 +85,7 @@ impl CompanyDataRepository for PgCompanyDataRepository {
             "DELETE FROM staff.salary_stops WHERE company_id = $1",
             "DELETE FROM staff.employee_salary_history WHERE company_id = $1",
             "DELETE FROM staff.employee_salaries WHERE company_id = $1",
+            "DELETE FROM staff.time_clock_invitations WHERE company_id = $1",
             "DELETE FROM staff.employees WHERE company_id = $1",
         ] {
             sqlx::query(statement)
@@ -154,6 +158,16 @@ impl CompanyDataRepository for PgCompanyDataRepository {
             "DELETE FROM staff.employee_salaries s
              USING staff.employees e
              WHERE s.employee_id = e.id AND s.company_id = e.company_id
+               AND e.company_id = $1 AND e.partner_id = $2",
+        )
+        .bind(company_id)
+        .bind(partner_id)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "DELETE FROM staff.time_clock_invitations i
+             USING staff.employees e
+             WHERE i.employee_id = e.id AND i.company_id = e.company_id
                AND e.company_id = $1 AND e.partner_id = $2",
         )
         .bind(company_id)

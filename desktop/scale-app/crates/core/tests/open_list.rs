@@ -2,6 +2,7 @@ mod common;
 
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use common::{FakeApi, FakeSource, brt, finished, open, scale_id, start, ticket};
+use scale_core::answer::PauseCause;
 use scale_core::api::TicketApi;
 use scale_core::engine::{Command, Engine, EngineConfig, Overall, SendStep};
 use scale_core::open_list::{self, MAX_OPEN_LISTED};
@@ -222,6 +223,34 @@ async fn nothing_goes_while_the_person_paused_the_sending() {
     assert!(!report(&mut e, &api, now()).await);
     e.store().set_manual_pause(false).unwrap();
     assert!(report(&mut e, &api, now()).await);
+}
+
+#[tokio::test]
+async fn a_pause_written_with_the_clock_ahead_does_not_hold_the_list() {
+    let source = FakeSource::default();
+    let api = FakeApi::default();
+    let mut e = following(&source, &api).await;
+    for (hours, goes) in [(1, false), (5, true)] {
+        let until = now() + Duration::hours(hours);
+        e.store()
+            .set_pause(Some(PauseCause::Offline), Some(until), 1)
+            .unwrap();
+        assert_eq!(report(&mut e, &api, now()).await, goes, "{hours}");
+    }
+}
+
+#[tokio::test]
+async fn the_list_goes_on_when_a_clock_that_was_ahead_is_corrected() {
+    let ahead = now() + Duration::hours(5);
+    for status in [503, 204] {
+        let source = FakeSource::default();
+        let api = FakeApi::default();
+        api.0.lock().unwrap().open_list_status = Some(status);
+        let mut e = following(&source, &api).await;
+        assert!(report(&mut e, &api, ahead).await);
+        assert!(!report(&mut e, &api, ahead).await, "{status}: it waits");
+        assert!(report(&mut e, &api, now()).await, "{status}: corrected");
+    }
 }
 
 async fn read_until(

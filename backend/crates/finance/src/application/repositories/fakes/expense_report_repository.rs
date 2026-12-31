@@ -73,6 +73,7 @@ impl ExpenseReportRepository for FakeFinance {
                     Some(
                         OffsetPurpose::NotCharged
                         | OffsetPurpose::IntercompanyNotCharged
+                        | OffsetPurpose::ContractAdvance
                         | OffsetPurpose::Reversal,
                     ) => {}
                     Some(OffsetPurpose::PaidByOther) => {

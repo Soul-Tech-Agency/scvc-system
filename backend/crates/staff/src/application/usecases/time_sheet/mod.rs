@@ -19,9 +19,11 @@ use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::time_punch_repository::TimePunchRepository;
 use crate::application::repositories::traits::time_sheet_closing_repository::TimeSheetClosingRepository;
+use crate::application::repositories::traits::work_schedule_repository::WorkScheduleRepository;
 use crate::enterprise::entities::employee::Employee;
 use crate::enterprise::entities::time_sheet_closing::TimeSheetClosing;
-use crate::enterprise::value_objects::calendar::{end_of, start_of};
+use crate::enterprise::value_objects::calendar::{date_of, end_of, start_of};
+use crate::enterprise::value_objects::expected_hours::ExpectedHours;
 use crate::enterprise::value_objects::month::Month;
 use crate::enterprise::value_objects::time_sheet::{SheetDay, TimeSheet};
 
@@ -29,6 +31,7 @@ use crate::enterprise::value_objects::time_sheet::{SheetDay, TimeSheet};
 pub struct SheetSources {
     pub punches: Arc<dyn TimePunchRepository>,
     pub closings: Arc<dyn TimeSheetClosingRepository>,
+    pub schedules: Arc<dyn WorkScheduleRepository>,
     pub partners: Arc<dyn PartnerDirectory>,
     pub memberships: Arc<dyn MembershipDirectory>,
     pub companies: Arc<dyn CompanyDirectory>,
@@ -149,7 +152,12 @@ pub(crate) async fn time_sheet(
         .await?
         .remove(&employee.id())
         .unwrap_or_default();
-    let sheet = TimeSheet::compute(month, &punches, &closed, now);
+    let schedules = sources
+        .schedules
+        .of_employees(company_id, &[employee.id()])
+        .await?;
+    let sheet = TimeSheet::compute(month, &punches, &closed, now)
+        .expecting(&ExpectedHours::new(&employee, schedules), date_of(now));
     let adjusted = adjusted_punches(
         sources.punches.as_ref(),
         company_id,

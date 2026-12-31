@@ -68,8 +68,8 @@ mod tests {
     use crate::application::ports::fakes::actor_directory::FakeActorDirectory;
     use crate::application::repositories::fakes::change_record_repository::FakeChangeRecordRepository;
     use crate::application::usecases::fixtures::{
-        change_record, change_record_fields, minutes_ago, owner_of, payment_account_record,
-        restricted_in,
+        change_record, change_record_fields, minutes_ago, movement_line, movement_record, owner_of,
+        payment_account_record, restricted_in,
     };
     use crate::enterprise::entities::change_record::RESTRICTED;
 
@@ -275,6 +275,141 @@ mod tests {
         assert_eq!(hidden.after().unwrap()["number"], "001/2026");
         assert_eq!(on_screen, record);
         assert_eq!(other_protected, payment);
+    }
+
+    #[tokio::test]
+    async fn the_line_of_the_other_company_hides_its_ids_from_every_reader_in_both_directions() {
+        let (matriz, filial) = (Uuid::now_v7(), Uuid::now_v7());
+
+        for (company_id, other) in [(matriz, filial), (filial, matriz)] {
+            let (own, foreign) = (movement_line(company_id), movement_line(other));
+            let record = movement_record(
+                company_id,
+                serde_json::json!([own, foreign]),
+                minutes_ago(1),
+            );
+            let mut hidden = foreign.clone();
+            for field in ["product_id", "owner_id", "harvest_id"] {
+                hidden[field] = serde_json::json!(RESTRICTED);
+            }
+            let expected = serde_json::json!([own, hidden]);
+            let owner = owner_of(company_id);
+
+            for reader in [
+                owner.clone().with_assistant_connection(Uuid::now_v7()),
+                owner,
+                restricted_in(company_id, &["change_record:read"]),
+                Actor::integration(
+                    None,
+                    Uuid::now_v7(),
+                    company_id,
+                    ["change_record:read".to_string()].into(),
+                ),
+            ] {
+                let read = read_by(&reader, record.clone()).await;
+
+                assert_eq!(read.before().unwrap()["lines"], expected);
+                assert_eq!(read.after().unwrap()["lines"], expected);
+                assert_eq!(read.after().unwrap()["kind"], "transfer");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn the_balance_the_other_company_was_left_with_hides_its_ids_and_its_quantity() {
+        let company_id = Uuid::now_v7();
+        let (own, foreign) = (movement_line(company_id), movement_line(Uuid::now_v7()));
+        let mut unplaced = foreign.clone();
+        unplaced.as_object_mut().unwrap().remove("company_id");
+        let mut fields = change_record_fields(
+            Some(company_id),
+            CallerKind::User(Uuid::now_v7()),
+            minutes_ago(1),
+        );
+        fields.action = "inventory.movement.reverse".to_string();
+        fields.after = Some(serde_json::json!({
+            "lines": [foreign],
+            "negative_balances": [own, foreign, unplaced]
+        }));
+        let record = ChangeRecord::new(fields).unwrap();
+        let hide = |entry: &serde_json::Value, fields: &[&str]| {
+            let mut hidden = entry.clone();
+            for field in fields {
+                hidden[*field] = serde_json::json!(RESTRICTED);
+            }
+            hidden
+        };
+        let ids = ["product_id", "owner_id", "harvest_id"];
+        let balance = ["product_id", "owner_id", "harvest_id", "quantity"];
+
+        let read = read_by(&owner_of(company_id), record).await;
+
+        assert_eq!(
+            read.after(),
+            Some(&serde_json::json!({
+                "lines": [hide(&foreign, &ids)],
+                "negative_balances": [own, hide(&foreign, &balance), hide(&unplaced, &balance)]
+            }))
+        );
+    }
+
+    #[tokio::test]
+    async fn the_company_stock_of_the_other_company_stays_null() {
+        let company_id = Uuid::now_v7();
+        let mut foreign = movement_line(Uuid::now_v7());
+        foreign["owner_id"] = serde_json::Value::Null;
+        let record = movement_record(company_id, serde_json::json!([foreign]), minutes_ago(1));
+
+        let read = read_by(&owner_of(company_id), record).await;
+
+        let line = &read.after().unwrap()["lines"][0];
+        assert_eq!(line["owner_id"], serde_json::Value::Null);
+        assert_eq!(line["product_id"], RESTRICTED);
+    }
+
+    #[tokio::test]
+    async fn a_malformed_movement_line_never_fails_and_hides_what_it_does_not_place() {
+        let company_id = Uuid::now_v7();
+        let own = movement_line(company_id);
+        let lines = serde_json::json!([
+            null,
+            42,
+            "line",
+            {},
+            { "product_id": "p1" },
+            { "company_id": 7, "harvest_id": "h1" },
+            { "company_id": "not an id", "owner_id": "o1" },
+            own
+        ]);
+
+        let read = read_by(
+            &owner_of(company_id),
+            movement_record(company_id, lines, minutes_ago(1)),
+        )
+        .await;
+
+        assert_eq!(
+            read.after().unwrap()["lines"],
+            serde_json::json!([
+                null,
+                42,
+                "line",
+                {},
+                { "product_id": RESTRICTED },
+                { "company_id": 7, "harvest_id": RESTRICTED },
+                { "company_id": "not an id", "owner_id": RESTRICTED },
+                own
+            ])
+        );
+        for lines in [
+            serde_json::Value::Null,
+            serde_json::json!("lines"),
+            serde_json::json!({}),
+        ] {
+            let record = movement_record(company_id, lines, minutes_ago(1));
+
+            assert_eq!(read_by(&owner_of(company_id), record.clone()).await, record);
+        }
     }
 
     #[tokio::test]

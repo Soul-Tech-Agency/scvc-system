@@ -340,8 +340,8 @@ The partner **never blocks the import** (Decision 3, "enrichment never blocks"),
 
 - **The draft is not in the URL.** Document, address and phone must not reach browser history and logs. The form reads `partner_draft` with `GET /invoice-imports/{id}` when it sees `lote` and `arquivo`. The behaviour is in `partner-form.md`, "What the link can preset".
 - **Pre-filled and editable:** name (the suggested form of Decision 6 and Errata 1), CPF or CNPJ, types, state registration, address, phone. A line on top: "Dados da nota. O nome foi ajustado para maiúsculas e minúsculas: confira." Saved through the normal `POST /partners`; all party rules apply (AC-6, AC-28). The form's own draft in `sessionStorage` is ignored when `lote` is present.
-- **Each CNPJ is its own partner:** no suggestion of the head office for a branch. The form's 409 `partner_document_in_use` shows as today, under the field.
-- **Coming back.** Save adds `parceiro={id}` to `retorno`. The batch page refetches and clears the parameter (`replace`), and says politely "Parceiro cadastrado." The partner is matched at read time, so every row with that document now shows the name, and this never causes a 409 (A4). "Cancelar" returns with nothing created. The queue in memory is empty on return, so the button is **disabled while the queue is running**, with the title "Aguarde o fim do envio."
+- **Each CNPJ is its own partner:** no suggestion of the head office for a branch. The form's 409 `partner_document_in_use` shows as today, under the field, with the way back with that partner chosen.
+- **Coming back.** Save adds `parceiro={id}` to `retorno`. When it comes, the batch page refetches, clears the parameter (`replace`), and says politely "Parceiro cadastrado." The partner is matched at read time, so every row with that document now shows the name, and this never causes a 409 (A4). "Cancelar" returns without it: nothing created, nothing said, the decisions kept. The queue in memory is empty on return, so the button is **disabled while the queue is running**, with the title "Aguarde o fim do envio."
 - **Decisions kept across the hand-off:** decisions live in memory (4.2), so this navigation would lose them. They are written to `sessionStorage` under the 6.20 draft key (user, company, batch) only for this hand-off, and read and erased on return. They hold row ids and booleans, no file content and no typed data.
 
 ### 5.7 Link suggestion in the review
@@ -674,13 +674,18 @@ Opening: `GET /fiscal-notes/{invoice_id}/title-draft`, `Skeleton`; nothing is cr
 |---|---|
 | `total_differs` | `Alert` `warning`, as drawn: **a warning, not a stop** (AC-25) |
 | `past_due { count }` | `Alert` `warning`: "{n} parcelas têm vencimento no passado." |
-| `partner_missing`, or 422 `partner_missing` | `Alert` `warning`: "Cadastre o parceiro da nota antes de criar a conta." with "Cadastrar parceiro", to `/parceiros/novo?nota={invoice_id}&retorno=/fiscal/notas/{invoice_id}` (`partner-form.md`, A8; with `partner:create` or owner); confirm disabled. On return the note says politely "Parceiro cadastrado.", and the member opens the action again |
+| `registered` | `Alert` `warning`, above the others: "Este parceiro já tem registro com este valor:", one line per item ("Compra de 10/11/2026: R$ 21.960,00"; an account also ", lançada em 12/11/2026"; one the member may not read, of any kind, "Um registro que você não pode ver: R$ 21.000,00, de 12/11/2026"), and "Se for o mesmo negócio, não crie outra conta. Para ligar a nota a uma compra, venda ou frete, use Editar." |
+| `from_producer` | `Alert` `warning`: "Nota de produtor: esta conta sai sem o desconto do Funrural. Compra de grão se registra em Compras." |
+| `file_unread` | `Alert` `warning`: "Não foi possível ler o arquivo guardado desta nota. Confira no DANFE se ela não é uma nota de entrada antes de criar a conta." |
+| `partner_missing`, or 422 `partner_missing` | `Alert` `warning`: "Cadastre o parceiro da nota antes de criar a conta." with "Cadastrar parceiro", to `/parceiros/novo?nota={invoice_id}&retorno=/fiscal/notas/{invoice_id}` (`partner-form.md`, A8; with `partner:create` or owner); confirm disabled. On return with `parceiro` the note clears the parameter (`replace`), reads itself again and says politely "Parceiro cadastrado.", and the member opens the action again; "Cancelar" returns and says nothing |
 | `existing_title` | no form: "Esta nota já gerou a conta {descrição}." and "Ver a conta" |
 | Submit | disabled from the first press, "Criando…"; Esc and `X` blocked |
 | 201 | closes; toast "Conta criada." (no action: `notify` has none, and the focus already lands on the conta's link in "Duplicatas"; accepted deviation, S7 9e7918d3); the section reloads; focus on the conta's link |
 | 200 `created: false` | closes; toast "Esta nota já tinha uma conta." (no action, as above); focus on the conta's link. Never a duplicate |
 | 409 `fiscal_note_draft_changed` | the draft reloads; `Alert`: "A nota mudou. Confira as parcelas e confirme de novo." Category and description stay |
 | 409 `possible_duplicate_title` | the dialog "Esta conta parece repetida" of `finance/title-form.md`, over this one; "Salvar assim mesmo" creates the conta, "Voltar" keeps what was typed |
+| 409 `possible_duplicate_title` without `duplicates`, or `fiscal_note_unread` | the same dialog as "Confira antes de criar a conta", with the API's message |
+| 422 `fiscal_note_is_entry` | the API's message, in place of the preview |
 | 422 `invoice_operation_has_title` | `Alert`: "Esta nota está ligada a uma compra/venda/frete que já gera a conta." |
 | 422 `invoice_linked_to_title` | `Alert` with the API's message and "Ver a conta" |
 | 422 `fiscal_note_without_duplicatas` | `Alert` with the API's message and "Atualizar" |

@@ -140,7 +140,7 @@ Phone (360 px): the pairs stack; the title area is two lines (the kind and the p
 | Primary button (one at most) | a sale contract a fixar, open: "Registrar fixação" (owner or `fixation:create`) · a purchase contract, open: "Registrar compra" (a contract a fixar: "Registrar fixação"; owner or `purchase:create`), which goes to `/comercial/compras/nova?contrato={id}` · any other open contract: "Ligar a contrato de {venda\|compra}" (owner or `contract_link:create`) |
 | Button "Editar" | `outline`; owner or `contract:update`; goes to `/comercial/contratos/{id}/editar` |
 | Button "Imprimir contrato" | `outline`, `Printer`, **after "Editar"**; owner or (`contract:read` and `printable_form:issue`), and only when the company has a published, not archived document template for this contract's kind; one template goes to its issue with this contract chosen, several ask "Qual modelo?"; **also on a closed contract**. Specified in `contract-print.md` (#87 v6, AC-65) |
-| Menu "Mais ações" | "Ligar a contrato de …" (when it is not already the primary); "Encerrar contrato" (owner or `contract:update`; open); "Ver as compras (vendas) deste contrato" (goes to `/comercial/compras?contrato={id}&periodo=todos`, or vendas; with `purchase:read` or `sale:read`); "Ver histórico" (owner or `change_record:read`); a `Separator`; "Remover" (owner or `contract:delete`, `text-destructive`; disabled with the second line "Tem entregas ou fixações." when `delivered` or `fixed` is above zero) |
+| Menu "Mais ações" | "Ligar a contrato de …" (when it is not already the primary); "Encerrar contrato" (owner or `contract:update`; open); "Ver as compras (vendas) deste contrato" (goes to `/comercial/compras?contrato={id}&periodo=todos`, or vendas; with `purchase:read` or `sale:read`); "Ver histórico" (owner or `change_record:read`); a `Separator`; "Remover" (owner or `contract:delete`, `text-destructive`; disabled with the second line "Tem entregas ou fixações." when `delivered` or `fixed` is above zero, or "Tem adiantamento." while an advance is not reversed) |
 
 On a closed contract there is no primary button, no "Editar", no "Registrar", no "Ligar", and no "Encerrar". It keeps "Imprimir contrato" (a closed contract can be printed, M-13 of #87 v6) and the broker's payment date ("Definir a data de pagamento" in the section "Corretor e comissão", Q120, decided), because a broker may be paid after the contract is closed. It keeps a second one, the contract's number (`contract-number-dialog.md`), which is changed at any time, also on a closed contract.
 
@@ -158,6 +158,10 @@ Above "O contrato", only the ones that apply (each an `Alert`, `role="status"`):
 
 ## Content
 
+### Adiantamentos
+
+`contract-advances.md`, sections 1 to 3. With any advance, live or reversed, it is the first section, right after the notices; with none, it comes after "Andamento".
+
 ### O contrato
 
 | Label | Content | API field |
@@ -170,6 +174,7 @@ Above "O contrato", only the ones that apply (each an `Alert`, `role="status"`):
 | Preço | "R$ 65,00 / sc"; or the badge "A fixar" and, for a purchase contract, "Última lousa lançada mais R$ 1,00 / sc" | `pricing`, `price_per_sack`, `premium` |
 | Pagamento | the sentence of `contract-form.md`, "How the payment is told" | `payment_modality`, `payment_term_days`, `payment_due_on` |
 | Entrega | "{de} a {até}" and, when the period is over and the contract is open, "O prazo de entrega passou." | `delivery_from`, `delivery_until` |
+| Cobrança da diferença | only on a contract closed with a charge (#148): the amount and the link "Ver a conta a receber" | `shortfall.amount`, `shortfall.title_id` |
 | Observações | the text; "—" when none | `notes` |
 
 ### Padrão de classificação (a sale contract)
@@ -255,7 +260,7 @@ Purchase contract a fixar, "Fixações":
 
 **Dividir ticket** (`outline`, `Split`; owner or `sale:update` and `sale:read`; open sale contracts only) sits where purchases have "Registrar compra": it opens the dialog of `sale-split.md` ("Dividir ticket from a contract"), which picks an existing sale of this contract's product and harvest, of one of its buyers, and opens the editor with this contract's line. It never creates a sale (AC-28).
 
-A purchase or sale with a fixed price: "Entregas", the same without "Lousa usada" and "Adicional"; a sale shows "Preço" and "Valor" as "—" while Pendente (`value` and the item's `price_per_sack` are `null`). A sale's columns come from `sold_on`, `quantity`, `price_per_sack` (or its items' prices when a fixation priced it), `value`, `status`, and `unpriced_quantity`. When fixations at **different** prices priced one sale, "Preço" shows "—" (a single figure would be wrong; the sale's own page lists each price and the list of sales says "Vários preços"), and "Valor" still shows the total of the priced part. When every priced item has the same price, that price shows. A canceled one stays in the list with its badge (it does not count in "Entregue").
+A purchase or sale with a fixed price: "Entregas", the same without "Lousa usada" and "Adicional"; a purchase with two prices (`over_contract`) shows a line for each part in "Preço" ("300,00 sc a R$ 110,00 (preço do contrato)", "100,00 sc a R$ 120,00 (acima do contrato)"), never their average; a sale shows "Preço" and "Valor" as "—" while Pendente (`value` and the item's `price_per_sack` are `null`). A sale's columns come from `sold_on`, `quantity`, `price_per_sack` (or its items' prices when a fixation priced it), `value`, `status`, and `unpriced_quantity`. When fixations at **different** prices priced one sale, "Preço" shows "—" (a single figure would be wrong; the sale's own page lists each price and the list of sales says "Vários preços"), and "Valor" still shows the total of the priced part. When every priced item has the same price, that price shows. A canceled one stays in the list with its badge (it does not count in "Entregue").
 
 The button "Registrar compra" (or "Registrar fixação") above the table goes to `/comercial/compras/nova?contrato={id}`. Sales are never created here: they follow the stock; the only sale button is "Dividir ticket" (above).
 
@@ -297,7 +302,8 @@ Under the table: "A ligação é só de planejamento: não muda estoque, compras
 | Ligar a contrato, Alterar a quantidade | opens the dialog | see `contract-link-dialog.md` |
 | Remover a ligação | the confirmation above | `DELETE /contract-links/{id}` (finance, contract link remove) |
 | Remover a fixação | the confirmation above | `DELETE /fixations/{id}` (finance, fixation remove) |
-| Encerrar contrato | `simple` `ConfirmDialog` as in `contracts.md` (pending "Encerrando…"); success: toast "Contrato encerrado." and the page reloads as closed | `POST /contracts/{id}/close` |
+| Registrar adiantamento, Estornar (an advance) | opens the dialog | see `contract-advances.md` |
+| Encerrar contrato | `simple` `ConfirmDialog` as in `contracts.md`, with "Cobrar a diferença" on a purchase contract closed short (pending "Encerrando…"); success: toast "Contrato encerrado." or "Contrato encerrado. Cobrança de {valor} criada." ("Contrato encerrado. Já há uma cobrança de {valor}." when another person charged it first) and the page reloads as closed | `POST /contracts/{id}/close` |
 | Remover | `simple` `ConfirmDialog` as in `contracts.md`; success: toast "Contrato removido." and back to the list. When the contract has a broker, the text adds "O corretor, as comissões e a conta a pagar dele também saem." If the API refuses with `title_has_settlements` (the broker's conta already has a baixa, AC-13), its message shows in an `Alert` inside the dialog, with the line "A conta a pagar do corretor já tem pagamento. Estorne a baixa dela antes de remover o contrato." and the link "Ver a conta a pagar" | `DELETE /contracts/{id}` |
 | Definir ou mudar a data de pagamento ao corretor | opens the dialog | see `broker-due-date-dialog.md` |
 | Ver as comissões deste contrato | navigates | none |
@@ -394,7 +400,7 @@ Stories: "As an owner, I want to link purchase contracts to sale contracts, so t
 
 ## Open points
 
-- Answered by the API as built: the figures `effective_price` and `unpriced_delivered` (Q42) and the filter `contract_id` on the delivery lists (Q36) exist. Still open in `design-system.md`, 14.2: reopening a contract (Q44) and a quantity above the contract (Q45). The API refuses a fixation above the contract (`fixation_exceeds_contract`); the module names no refusal for a purchase or a sale above the contract's quantity, so the warning "As entregas passam do que o contrato prevê" stays.
+- Answered by the API as built: the figures `effective_price` and `unpriced_delivered` (Q42) and the filter `contract_id` on the delivery lists (Q36) exist. Still open in `design-system.md`, 14.2: reopening a contract (Q44). The API refuses a fixation above the contract (`fixation_exceeds_contract`); a purchase above it is saved after a confirmation (Q45; `purchase-form.md`), so the warning "As entregas passam do que o contrato prevê" stays.
 - A sale fixation removal that the API refuses (money received) is shown as above; `contract_in_use` on removing the contract is in `contracts.md`.
 ## On a farm
 

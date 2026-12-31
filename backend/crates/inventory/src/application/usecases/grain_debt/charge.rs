@@ -12,7 +12,6 @@ use uuid::Uuid;
 use super::history::GrainDebtHistoryResponse;
 use crate::application::ports::board_price_directory::BoardPriceDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
-use crate::application::ports::shareholder_directory::ShareholderDirectory;
 use crate::application::ports::user_directory::UserDirectory;
 use crate::application::repositories::traits::grain_debt_repository::{
     ChargeOutcome, GrainDebtRepository,
@@ -22,8 +21,10 @@ use crate::application::repositories::traits::movement_repository::{
     MovementRecords, NegativeBalance, Shortfall,
 };
 use crate::application::repositories::traits::product_repository::ProductRepository;
+use crate::application::usecases::movement::reverse::GRAIN_DEBT_CHARGE_REVERSAL_ACTIVE;
 use crate::application::usecases::movement::{
-    balance_overflow, brasilia_date, movement_json, movement_registered_payload, period_closed,
+    balance_overflow, brasilia_date, movement_json, movement_registered_payload,
+    negative_balances_json, period_closed,
 };
 use crate::application::usecases::{LabelIds, load_labels, rule};
 use crate::enterprise::entities::grain_debt_action::{
@@ -37,8 +38,11 @@ use crate::enterprise::value_objects::movement::origin::MovementOrigin;
 
 pub const GRAIN_DEBT: &str = "grain_debt";
 
-pub const CONFIRMATION_REQUIRED: &str =
-    "Por enquanto esta cobrança não pode ser estornada. Confira quantidade e preço.";
+pub const CONFIRMATION_REQUIRED: &str = if GRAIN_DEBT_CHARGE_REVERSAL_ACTIVE {
+    "Confira quantidade e preço antes de cobrar."
+} else {
+    "Por enquanto esta cobrança não pode ser estornada. Confira quantidade e preço."
+};
 
 pub struct ChargeGrainDebtRequest {
     pub owner_id: Uuid,
@@ -54,6 +58,8 @@ pub struct ChargeGrainDebtRequest {
 
 pub struct ChargeGrainDebtResponse {
     pub data: GrainDebtHistoryResponse,
+    /// The company's own balance the charge left below zero, if any.
+    pub negative_balance: Option<NegativeBalance>,
     /// The charge an earlier request with the same key saved; this one saved nothing.
     pub replayed: bool,
 }
@@ -63,7 +69,6 @@ pub struct ChargeGrainDebtUseCase {
     product_repository: Arc<dyn ProductRepository>,
     harvest_repository: Arc<dyn HarvestRepository>,
     partner_directory: Arc<dyn PartnerDirectory>,
-    shareholder_directory: Arc<dyn ShareholderDirectory>,
     board_price_directory: Arc<dyn BoardPriceDirectory>,
     user_directory: Arc<dyn UserDirectory>,
 }
@@ -81,7 +86,7 @@ pub fn sacks_text(grams: i64) -> String {
     format!("{grouped},{:02}", hundredths % 100)
 }
 
-fn harvest_label(harvest: Option<&Harvest>) -> String {
+pub(super) fn harvest_label(harvest: Option<&Harvest>) -> String {
     harvest.map_or_else(
         || "sem safra".to_string(),
         |harvest| harvest.name().to_string(),
@@ -94,7 +99,6 @@ impl ChargeGrainDebtUseCase {
         product_repository: Arc<dyn ProductRepository>,
         harvest_repository: Arc<dyn HarvestRepository>,
         partner_directory: Arc<dyn PartnerDirectory>,
-        shareholder_directory: Arc<dyn ShareholderDirectory>,
         board_price_directory: Arc<dyn BoardPriceDirectory>,
         user_directory: Arc<dyn UserDirectory>,
     ) -> Self {
@@ -103,7 +107,6 @@ impl ChargeGrainDebtUseCase {
             product_repository,
             harvest_repository,
             partner_directory,
-            shareholder_directory,
             board_price_directory,
             user_directory,
         }
@@ -132,7 +135,9 @@ impl ChargeGrainDebtUseCase {
         )
         .await?;
         match outcome {
-            Outcome::Saved(action) => self.respond(actor, action, false).await,
+            Outcome::Saved((action, negative)) => {
+                self.respond(actor, action, negative, false).await
+            }
             Outcome::Replayed(id) => {
                 let action = self
                     .grain_debt_repository
@@ -140,7 +145,7 @@ impl ChargeGrainDebtUseCase {
                     .await?
                     .filter(|action| action.reversal().is_none())
                     .ok_or_else(record_removed)?;
-                self.respond(actor, action, true).await
+                self.respond(actor, action, None, true).await
             }
         }
     }
@@ -151,7 +156,7 @@ impl ChargeGrainDebtUseCase {
         user_id: Uuid,
         request: ChargeGrainDebtRequest,
         attempt: Option<&Attempt>,
-    ) -> Result<GrainDebtAction, UseCaseError> {
+    ) -> Result<(GrainDebtAction, Option<NegativeBalance>), UseCaseError> {
         let now = Utc::now();
         check_charge(
             request.quantity,
@@ -187,17 +192,6 @@ impl ChargeGrainDebtUseCase {
             return Err(rule(
                 "grain_debt_charge_not_grain",
                 "Só dívidas de grão são cobradas em dinheiro.",
-            ));
-        }
-        if self
-            .shareholder_directory
-            .shareholder_ids(company_id)
-            .await?
-            .contains(&request.owner_id)
-        {
-            return Err(rule(
-                "shareholder_debt_in_account",
-                "A dívida de sócio é cobrada na conta corrente dele.",
             ));
         }
 
@@ -258,10 +252,10 @@ impl ChargeGrainDebtUseCase {
         )?;
 
         let category = product.category().category();
-        let records = |settled: &[Movement], _: &[NegativeBalance]| {
+        let records = |settled: &[Movement], negatives: &[NegativeBalance]| {
             let actions = settled
                 .iter()
-                .map(|movement| charge_action(actor, &action, movement))
+                .map(|movement| charge_action(actor, &action, movement, negatives))
                 .collect();
             let events = settled
                 .iter()
@@ -287,7 +281,7 @@ impl ChargeGrainDebtUseCase {
             )
             .await?
         {
-            ChargeOutcome::Charged(_) => Ok(action),
+            ChargeOutcome::Charged(_, negative) => Ok((action, negative.map(|negative| *negative))),
             ChargeOutcome::DebtNotFound => Err(UseCaseError::NotFound(GRAIN_DEBT)),
             ChargeOutcome::DebtChanged => Err(UseCaseError::Conflict {
                 code: "grain_debt_changed",
@@ -320,6 +314,7 @@ impl ChargeGrainDebtUseCase {
         &self,
         actor: &Actor,
         action: GrainDebtAction,
+        negative_balance: Option<NegativeBalance>,
         replayed: bool,
     ) -> Result<ChargeGrainDebtResponse, UseCaseError> {
         let company_id = actor.company_id();
@@ -351,6 +346,7 @@ impl ChargeGrainDebtUseCase {
                 shows_people: true,
                 meta: PageMeta::new(&page, 1),
             },
+            negative_balance,
             replayed,
         })
     }
@@ -425,7 +421,12 @@ fn own_stock_short(
     }
 }
 
-fn charge_action(actor: &Actor, action: &GrainDebtAction, movement: &Movement) -> ActionPerformed {
+fn charge_action(
+    actor: &Actor,
+    action: &GrainDebtAction,
+    movement: &Movement,
+    negatives: &[NegativeBalance],
+) -> ActionPerformed {
     let reference = action.reference();
     ActionPerformed::new(
         actor,
@@ -446,6 +447,7 @@ fn charge_action(actor: &Actor, action: &GrainDebtAction, movement: &Movement) -
         "reference_board_price_id": reference.board_price_id,
         "reference_price_per_sack": reference.price_per_sack,
         "movement": movement_json(movement),
+        "negative_balances": negative_balances_json(negatives),
     }))
     .subject_ids([action.owner_id()])
 }
@@ -459,7 +461,6 @@ mod tests {
     use super::*;
     use crate::application::ports::fakes::board_price_directory::FakeBoardPriceDirectory;
     use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
-    use crate::application::ports::fakes::shareholder_directory::FakeShareholderDirectory;
     use crate::application::ports::fakes::user_directory::FakeUserDirectory;
     use crate::application::repositories::fakes::grain_debt_repository::FakeGrainDebtRepository;
     use crate::application::repositories::fakes::harvest_repository::FakeHarvestRepository;
@@ -506,7 +507,7 @@ mod tests {
         let debts = Arc::new(
             FakeGrainDebtRepository::default()
                 .with_balance(key(&soybean, Some(partner)), -300 * SACK)
-                .with_balance(key(&soybean, Some(socio)), -10 * SACK)
+                .with_balance(key(&soybean, Some(socio)), -200 * SACK)
                 .with_balance(key(&soybean, None), own)
                 .with_balance((company_id, quirera.id(), Some(partner), None), -5 * SACK)
                 .with_balance((company_id, quirera.id(), None, None), 50 * SACK)
@@ -526,7 +527,6 @@ mod tests {
                     .with(company_id, partner, "João da Silva")
                     .with(company_id, socio, "Sócio Um"),
             ),
-            Arc::new(FakeShareholderDirectory::default().with(company_id, socio)),
             Arc::new(FakeBoardPriceDirectory::default().with(
                 company_id,
                 soybean.id(),
@@ -768,7 +768,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn refuses_a_residue_product_a_non_grain_product_and_a_socio() {
+    async fn refuses_a_residue_product_and_a_non_grain_product() {
         let world = world();
         let cases = [
             (
@@ -791,15 +791,6 @@ mod tests {
                 },
                 "grain_debt_charge_not_grain",
             ),
-            (
-                ChargeGrainDebtRequest {
-                    owner_id: world.socio,
-                    expected_open_quantity: 10 * SACK,
-                    quantity: SACK,
-                    ..request(&world)
-                },
-                "shareholder_debt_in_account",
-            ),
         ];
 
         for (request, expected) in cases {
@@ -810,6 +801,46 @@ mod tests {
             );
         }
         assert_nothing_written(&world);
+    }
+
+    #[tokio::test]
+    async fn a_socios_debt_is_charged_like_anyones() {
+        let world = world();
+
+        let response = charge(
+            &world,
+            &world.owner,
+            ChargeGrainDebtRequest {
+                owner_id: world.socio,
+                quantity: 200 * SACK,
+                price_per_sack: 6_000,
+                expected_open_quantity: 200 * SACK,
+                ..request(&world)
+            },
+        )
+        .await
+        .unwrap();
+
+        let action = &response.data.data[0];
+        assert_eq!(action.owner_id(), world.socio);
+        assert_eq!(action.value(), Some(1_200_000));
+        assert!(response.negative_balance.is_none());
+        assert_eq!(world.debts.charges().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn switched_on_a_charge_past_the_company_stock_is_accepted_and_says_so() {
+        let _next_release = crate::enterprise::stock_policy::company_negative::switch_on();
+        let world = world_with(80 * SACK);
+
+        let response = charge(&world, &world.owner, request(&world)).await.unwrap();
+
+        let negative = response.negative_balance.unwrap();
+        assert_eq!(negative.owner_id, None);
+        assert_eq!(negative.quantity, -20 * SACK);
+        let records = world.debts.records();
+        let after = records[0].actions[0].after.as_ref().unwrap();
+        assert_eq!(after["negative_balances"][0]["quantity"], -20 * SACK);
     }
 
     #[tokio::test]

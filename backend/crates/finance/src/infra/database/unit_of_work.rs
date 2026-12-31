@@ -39,10 +39,10 @@ use super::withholding_tax_repository::lock_tax;
 use super::{INBOX, WRITE_IDEMPOTENCY, conflict, corrupt, write_error};
 use crate::application::repositories::traits::unit_of_work::ContractMark;
 use crate::application::repositories::traits::unit_of_work::{
-    Changes, MonthlyWithholdingChange, PERIOD_CLOSED, PURCHASE_REQUEST_HAS_EXPENSE,
-    RecalculatedTax, RepeatingLinesGuard, SALARY_MONTH_CHANGED, SalaryMonthGuard, SettingsChange,
-    Stored, TITLE_HAS_CARD_HISTORY, TITLE_HAS_OFFSET_HISTORY, UnitOfWork, UnsettledTitles,
-    closed_period_of, launches_salary, period_closed_conflict,
+    Changes, HARVEST_CLOSED, MonthlyWithholdingChange, PERIOD_CLOSED, PRODUCER_GRAIN_CHANGED,
+    PURCHASE_REQUEST_HAS_EXPENSE, RecalculatedTax, RepeatingLinesGuard, SALARY_MONTH_CHANGED,
+    SalaryMonthGuard, SettingsChange, Stored, TITLE_HAS_CARD_HISTORY, TITLE_HAS_OFFSET_HISTORY,
+    UnitOfWork, UnsettledTitles, closed_period_of, launches_salary, period_closed_conflict,
 };
 use crate::application::usecases::employee_payment::salary_settled::{
     settled_event, settled_payables,
@@ -73,6 +73,7 @@ use crate::enterprise::entities::withdrawal::Withdrawal;
 use crate::enterprise::entities::withholding_tax::WithholdingTax;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
 use crate::enterprise::value_objects::period_touch::{ClosedPeriod, PeriodCheck, PeriodTouch};
+use crate::enterprise::value_objects::producer_grain::ProducerGrain;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
@@ -412,7 +413,8 @@ async fn write_transaction(
             let updated = sqlx::query(
                 "UPDATE finance.transactions
                  SET account_id = $3, amount = $4, occurred_on = $5, description = $6,
-                     category_id = $7, planting_id = $8, deleted_at = $9, version = version + 1
+                     category_id = $7, planting_id = $8, deleted_at = $9, reversal_reason = $11,
+                     version = version + 1
                  WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL AND version = $10",
             )
             .bind(transaction.id())
@@ -425,6 +427,7 @@ async fn write_transaction(
             .bind(transaction.planting_id())
             .bind(transaction.deleted_at())
             .bind(transaction.version())
+            .bind(transaction.reversal_reason())
             .execute(&mut *conn)
             .await
             .map_err(write_error)?;
@@ -1171,7 +1174,8 @@ async fn write_settlement(
             let updated = sqlx::query(
                 "UPDATE finance.settlements
                  SET deleted_at = $3, account_id = $4, amount = $5, interest = $6, discount = $7,
-                     settled_on = $8, reversal_reason = $9, adjustment_reason = $10
+                     settled_on = $8, reversal_reason = $9, adjustment_reason = $10,
+                     no_money_moved = $11
                  WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL",
             )
             .bind(settlement.id())
@@ -1184,6 +1188,7 @@ async fn write_settlement(
             .bind(settlement.settled_on())
             .bind(settlement.reversal_reason())
             .bind(settlement.adjustment_reason())
+            .bind(settlement.no_money_moved())
             .execute(&mut *conn)
             .await
             .map_err(write_error)?;
@@ -1622,6 +1627,25 @@ async fn write_purchase_parts(
         .bind(purchase.id())
         .bind(lousa.board_price_id)
         .bind(lousa.board_price)
+        .execute(&mut *conn)
+        .await
+        .map_err(write_error)?;
+    }
+    sqlx::query("DELETE FROM finance.purchase_over_contracts WHERE purchase_id = $1")
+        .bind(purchase.id())
+        .execute(&mut *conn)
+        .await?;
+    if let Some(over) = purchase.over_contract() {
+        sqlx::query(
+            "INSERT INTO finance.purchase_over_contracts
+               (purchase_id, contract_price_per_sack, quantity, price_per_sack, value)
+             VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(purchase.id())
+        .bind(over.contract_price_per_sack)
+        .bind(over.quantity)
+        .bind(over.price_per_sack)
+        .bind(over.value)
         .execute(&mut *conn)
         .await
         .map_err(write_error)?;
@@ -2425,8 +2449,10 @@ async fn write_withdrawal(
                 "INSERT INTO finance.withdrawals
                    (id, company_id, movement_id, ticket_id, producer_id, product_id, quantity,
                     withdrawn_on, harvest_id, status, version, created_at,
-                    waived_by_service_contract_id, waived_quantity, fee_exemption)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
+                    waived_by_service_contract_id, waived_quantity, fee_exemption,
+                    covered_quantity)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
+                         $16)",
             )
             .bind(withdrawal.id())
             .bind(withdrawal.company_id())
@@ -2447,6 +2473,7 @@ async fn write_withdrawal(
                     .fee_exemption()
                     .map(|exemption| exemption.as_str()),
             )
+            .bind(withdrawal.covered_quantity())
             .execute(&mut *conn)
             .await?;
             allocations::write(
@@ -2978,6 +3005,10 @@ impl PgUnitOfWork {
             return Ok(false);
         }
         lock_purchase_requests(&mut tx, &mut changes).await?;
+        lock_harvests(&mut tx, &changes).await?;
+        if let Some((grain, read)) = &changes.grain_bought {
+            lock_grain_bought(&mut tx, grain, *read).await?;
+        }
         lock_names(&mut tx, &changes).await?;
         lock_reversed_payments(&mut tx, &changes).await?;
         lock_intercompany_settlements(&mut tx, &changes).await?;
@@ -3290,6 +3321,7 @@ impl PgUnitOfWork {
             .execute(&mut *tx)
             .await?;
             super::partner_credits::forget_reasons(&mut tx, company_id, partner_id).await?;
+            super::contract_advances::forget_texts(&mut tx, company_id, partner_id).await?;
         }
         write_uses(&mut tx, &changes.paid_by_other.used).await?;
         write_reimbursements(&mut tx, &changes.paid_by_other.reimbursements).await?;
@@ -3327,6 +3359,8 @@ impl PgUnitOfWork {
         for change in &changes.transactions {
             write_transaction(&mut tx, change).await?;
         }
+        super::partner_credits::write_moves(&mut tx, &changes.partner_credit_moves).await?;
+        super::contract_advances::write(&mut tx, &changes.contract_advances).await?;
         for mark in &changes.card_marks {
             write_mark(&mut tx, mark).await?;
         }
@@ -3409,6 +3443,101 @@ async fn lock_purchase_requests(
         if event.event_type == PurchaseRequestExpenseChanged::TYPE {
             event.occurred_at = checked_at;
         }
+    }
+    Ok(())
+}
+
+/// The advisory lock key of a harvest's closing.
+pub(crate) fn harvest_closing_key(company_id: Uuid, harvest_id: Uuid) -> String {
+    format!("finance.harvest_closing:{company_id}:{harvest_id}")
+}
+
+/// New purchases share their harvest's lock and a new closing takes it whole, so a purchase is
+/// either saved before the closing or sees it: the check is its own statement, after the lock.
+async fn lock_harvests(conn: &mut PgConnection, changes: &Changes) -> Result<(), RepositoryError> {
+    let bought = changes.harvests_bought();
+    let closed: Vec<(Uuid, Uuid)> = changes
+        .harvest_closings
+        .iter()
+        .filter_map(|change| match change {
+            Stored::New(closing) => Some((closing.company_id(), closing.harvest_id())),
+            Stored::Changed(_) => None,
+        })
+        .collect();
+    if bought.is_empty() && closed.is_empty() {
+        return Ok(());
+    }
+    sqlx::query("SET LOCAL lock_timeout = '10s'")
+        .execute(&mut *conn)
+        .await?;
+    for (company_id, harvest_id) in bought {
+        sqlx::query("SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 0))")
+            .bind(harvest_closing_key(company_id, harvest_id))
+            .execute(&mut *conn)
+            .await?;
+        let in_force: bool = sqlx::query_scalar(
+            "SELECT EXISTS (
+                      SELECT 1 FROM finance.harvest_closings
+                      WHERE company_id = $1 AND harvest_id = $2 AND reopened_at IS NULL)",
+        )
+        .bind(company_id)
+        .bind(harvest_id)
+        .fetch_one(&mut *conn)
+        .await?;
+        if in_force {
+            return Err(RepositoryError::Conflict(HARVEST_CLOSED.to_string()));
+        }
+    }
+    for (company_id, harvest_id) in closed {
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(harvest_closing_key(company_id, harvest_id))
+            .execute(&mut *conn)
+            .await?;
+    }
+    Ok(())
+}
+
+/// The advisory lock key of the purchases of one producer's grain.
+pub(crate) fn producer_grain_key(grain: &ProducerGrain) -> String {
+    let ProducerGrain {
+        company_id,
+        producer_id,
+        product_id,
+        harvest_id,
+    } = grain;
+    let harvest = harvest_id.map_or_else(|| "-".to_string(), |id| id.to_string());
+    format!("finance.producer_grain:{company_id}:{producer_id}:{product_id}:{harvest}")
+}
+
+/// Two purchases never take the same grain: the one that waits counts one more than the use case
+/// read (`read`) and is decided again on what is left.
+async fn lock_grain_bought(
+    conn: &mut PgConnection,
+    grain: &ProducerGrain,
+    read: i64,
+) -> Result<(), RepositoryError> {
+    sqlx::query("SET LOCAL lock_timeout = '10s'")
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(producer_grain_key(grain))
+        .execute(&mut *conn)
+        .await?;
+    let saved: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM finance.purchases
+         WHERE company_id = $1 AND producer_id = $2 AND product_id = $3
+           AND harvest_id IS NOT DISTINCT FROM $4",
+    )
+    .bind(grain.company_id)
+    .bind(grain.producer_id)
+    .bind(grain.product_id)
+    .bind(grain.harvest_id)
+    .fetch_one(&mut *conn)
+    .await?;
+    if saved != read {
+        return Err(RepositoryError::Conflict(
+            PRODUCER_GRAIN_CHANGED.to_string(),
+        ));
     }
     Ok(())
 }

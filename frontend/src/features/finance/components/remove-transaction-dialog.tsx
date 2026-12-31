@@ -8,20 +8,21 @@ import { useRemoveTransaction, type Transaction } from "../api/transactions";
 import { REMOVED_ACCOUNT_LABEL } from "../lib/labels";
 import { isNotFound } from "../lib/page-errors";
 import { titlePath } from "../lib/paths";
+import { EXPLAINED_REVERSAL_REASON } from "../lib/reversal-reason";
 import { TextLink } from "@/components/shared/text-link";
 
 export const REMOVE_TRANSACTION_TEXTS = {
   manualDescription:
-    "Ele sai do extrato e o saldo da conta volta ao que era. Esta ação não pode ser desfeita.",
-  transferTitle: "Remover a transferência?",
+    "O saldo da conta volta ao que era, e o lançamento continua no extrato, marcado como Estornado. Esta ação não pode ser desfeita.",
+  transferTitle: "Estornar a transferência?",
   settlementHint: "Para desfazer este lançamento, estorne a baixa na página da conta.",
-  removed: "Lançamento removido.",
-  transferRemoved: "Transferência removida.",
+  removed: "Lançamento estornado.",
+  transferRemoved: "Transferência estornada.",
 };
 
 export function removeTransactionTitle(transaction: Transaction): string {
   if (transaction.origin === "transfer") return REMOVE_TRANSACTION_TEXTS.transferTitle;
-  return `Remover o lançamento «${transaction.description}»?`;
+  return `Estornar o lançamento «${transaction.description}»?`;
 }
 
 export function transferSides(transaction: Transaction): { from: string; to: string } {
@@ -33,7 +34,7 @@ export function transferSides(transaction: Transaction): { from: string; to: str
 export function removeTransactionDescription(transaction: Transaction): string {
   if (transaction.origin !== "transfer") return REMOVE_TRANSACTION_TEXTS.manualDescription;
   const { from, to } = transferSides(transaction);
-  return `Os dois lados saem: a saída de ${from} e a entrada em ${to}. Os dois saldos voltam ao que eram. Esta ação não pode ser desfeita.`;
+  return `Os dois lados são estornados: a saída de ${from} e a entrada em ${to}. Os dois saldos voltam ao que eram, e os dois lançamentos continuam no extrato, marcados como Estornado. Esta ação não pode ser desfeita.`;
 }
 
 function SettlementHint({ transaction }: { transaction: Transaction }) {
@@ -77,16 +78,22 @@ export function RemoveTransactionDialog({
       onOpenChange={onOpenChange}
       title={target ? removeTransactionTitle(target) : ""}
       description={target ? removeTransactionDescription(target) : ""}
-      confirmLabel="Remover"
-      pendingLabel="Removendo…"
-      codes={["transaction_from_settlement", "transaction_on_card", "transaction_of_card_bill"]}
+      confirmLabel="Estornar"
+      pendingLabel="Estornando…"
+      codes={[
+        "transaction_from_settlement",
+        "transaction_on_card",
+        "transaction_of_card_bill",
+        "transaction_of_contract_advance",
+      ]}
       codeHints={{
         transaction_from_settlement: target ? <SettlementHint transaction={target} /> : null,
       }}
-      onConfirm={async () => {
+      reason={EXPLAINED_REVERSAL_REASON}
+      onConfirm={async (reason) => {
         if (!target) return;
         try {
-          await remove.mutateAsync(target.id);
+          await remove.mutateAsync({ id: target.id, reason });
         } catch (error) {
           if (!isNotFound(error)) throw error;
           onGone();

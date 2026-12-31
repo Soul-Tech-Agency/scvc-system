@@ -10,6 +10,16 @@ import { useOnlineStatus } from "@/lib/use-online-status";
 const GESTURES = ["click", "keydown"] as const;
 export const PURGE_SIGNAL = "purge";
 
+type Reading = Pick<NoticeSignal, "count" | "items">;
+
+function arrivedSince(before: Reading, { count, items }: Reading, key: string): Pick<Rise, "key" | "count">[] {
+  const { items: known } = before;
+  if (items && known) {
+    return items.filter((item) => !known.includes(item)).map((item) => ({ key: `${key}:${item}`, count: 1 }));
+  }
+  return count > before.count ? [{ key, count }] : [];
+}
+
 function useAllowedTones(): void {
   const isOn = useNoticeSoundOn();
   useEffect(() => {
@@ -28,7 +38,7 @@ export function useNoticeSound(
   onArrival: (arrivals: NoticeArrival[]) => void,
 ) {
   const isOnline = useOnlineStatus();
-  const seen = useRef(new Map<string, { count: number; at: number }>());
+  const seen = useRef(new Map<string, Reading & { at: number }>());
   const [isMoving, setIsMoving] = useState(false);
   const read = JSON.stringify(signals);
 
@@ -43,15 +53,17 @@ export function useNoticeSound(
     ];
     const rises: Rise[] = [];
     const arrivals: NoticeArrival[] = [];
-    for (const { id, count, tone, readAt, toastFor } of current) {
+    for (const { id, count, items, tone, readAt, toastFor, toastTitle } of current) {
       if (readAt === 0) continue;
       const before = seen.current.get(id);
-      seen.current.set(id, { count, at: readAt });
-      if (!before || count <= before.count) continue;
+      seen.current.set(id, { count, items, at: readAt });
+      if (!before) continue;
       const key = id === OFFLINE_SIGNAL ? id : `${companyId}:${id}`;
-      const rise: Rise = { key, count, tone, lowerAt: before.at, at: now };
-      rises.push(rise);
-      if (toastFor) arrivals.push({ ...rise, noticeId: toastFor });
+      for (const arrived of arrivedSince(before, { count, items }, key)) {
+        const rise: Rise = { ...arrived, tone, lowerAt: before.at, at: now };
+        rises.push(rise);
+        if (toastFor) arrivals.push({ ...rise, noticeId: toastFor, toastTitle });
+      }
     }
     if (rises.length === 0) return;
     soundFor(rises);

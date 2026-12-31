@@ -2,23 +2,33 @@ import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { draftKey, writeDraft } from "@/lib/drafts";
 import { notify } from "@/lib/notify";
-import { aPartner } from "@/test/factories";
+import { aHarvest, aPartner } from "@/test/factories";
 import { resetNavigation, router } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
 
+import { manualTicketDefaults } from "../schemas/manual-ticket-schema";
+import { ME_ID } from "../test/factories";
+import { activeCompany } from "../test/helpers";
 import {
   MANUAL_TICKET_ID,
   aManualTicket,
+  chooseReason,
   fillStepOne,
-  fillStepThree,
   fillStepTwo,
   joao,
+  magno,
+  moreData,
   next,
+  openMoreData,
+  pick,
   reachReview,
   renderManual,
+  safra,
   serveManual,
   serveRecords,
+  soja,
   stepHeading,
 } from "../test/manual";
 import { ManualTicketPage } from "./manual-ticket-form";
@@ -64,16 +74,46 @@ describe("ManualTicketPage", () => {
     expect(await screen.findByText("Escolha o sentido.")).toBeInTheDocument();
     expect(screen.getByText("Escolha o produto.")).toBeInTheDocument();
     expect(screen.getByText("Escolha o produtor ou o estoque da companhia.")).toBeInTheDocument();
+    expect(screen.getByText("Informe a placa do cavalo.")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Placa do cavalo" })).toBeRequired();
   });
 
   it("shows the harvest only for an inbound grain product, and the plain line for an outbound one", async () => {
     renderManual(<ManualTicketPage />);
     await fillStepOne();
+    await next("As pesagens");
+    await openMoreData();
     expect(await screen.findByRole("combobox", { name: /Safra/ })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Voltar" }));
+    await stepHeading("O ticket");
     await userEvent.click(screen.getByRole("radio", { name: "Saída" }));
-    expect(await screen.findByText("Na saída, o estoque escolhe a safra.")).toBeInTheDocument();
+    await next("As pesagens");
+    await openMoreData();
+    expect(screen.getByText("Na saída, o estoque escolhe a safra.")).toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: /Safra/ })).not.toBeInTheDocument();
-    expect(screen.getByText("Campos da safra ocultos")).toBeInTheDocument();
+  });
+
+  it("asks who receives the grain of an exit on step 1, without requiring it", async () => {
+    const served = serveManual();
+    renderManual(<ManualTicketPage />);
+    await fillStepOne();
+    expect(screen.getByText("O dono do grão que entra.")).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: /^Cliente/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("radio", { name: "Saída" }));
+    expect(await screen.findByText("Campo do cliente mostrado")).toBeInTheDocument();
+    expect(screen.getByText("O dono do grão que sai.")).toBeInTheDocument();
+    await next("As pesagens");
+    await openMoreData();
+    expect(screen.queryByRole("combobox", { name: /^Cliente/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Voltar" }));
+    await stepHeading("O ticket");
+    await pick("Cliente (opcional)", /Magno Antonio/);
+    await next("As pesagens");
+    await fillStepTwo();
+    await next("Conferir");
+    await userEvent.click(screen.getByRole("button", { name: "Registrar ticket" }));
+    await waitFor(() => expect(served.created).toHaveLength(1));
+    expect(served.created[0].partners).toEqual({ producer: joao.id, customer: magno.id });
   });
 
   it("validates the weights and the times of step 2", async () => {
@@ -106,10 +146,9 @@ describe("ManualTicketPage", () => {
     await fillStepOne();
     await next("As pesagens");
     await fillStepTwo();
-    await next("Motivo e documento");
-    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
-    expect(await screen.findByText("Escolha o motivo.")).toBeInTheDocument();
-    await fillStepThree("Outro");
+    await openMoreData();
+    expect(screen.getByRole("radio", { name: "Não informado" })).toBeChecked();
+    await chooseReason("Outro");
     expect(await screen.findByText("Campo do motivo mostrado")).toBeInTheDocument();
     const text = screen.getByRole("textbox", { name: "Explique o motivo" });
     await userEvent.type(text, "curto");
@@ -118,7 +157,37 @@ describe("ManualTicketPage", () => {
     expect(screen.queryByText(/^5\//)).not.toBeInTheDocument();
   });
 
-  it("registers with the review, the consequence line, and goes to the new ticket", async () => {
+  it("takes the discounts of an entry by percentage and shows the kilograms and the final weight", async () => {
+    const served = serveManual();
+    renderManual(<ManualTicketPage />);
+    await fillStepOne();
+    await next("As pesagens");
+    await fillStepTwo();
+    await openMoreData();
+    await userEvent.type(screen.getByRole("textbox", { name: "Umidade" }), "4");
+    await userEvent.type(screen.getByRole("textbox", { name: "Impureza" }), "1");
+    expect(screen.getByRole("textbox", { name: "Umidade" })).toHaveAccessibleDescription(/^720\skg$/);
+    expect(screen.getByText(/^Total dos descontos: 900\skg · Peso final 17\.100\skg$/)).toBeInTheDocument();
+    await next("Conferir");
+
+    expect(screen.getByText("Umidade 4%, Impureza 1%")).toBeInTheDocument();
+    expect(await screen.findByText(/o estoque lança a entrada de 17\.100\skg de Soja/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Registrar ticket" }));
+    await waitFor(() => expect(served.created).toHaveLength(1));
+    expect(served.created[0].manual_discounts).toEqual({ moisture: "4", impurity: "1" });
+  });
+
+  it("asks for no discount on an exit", async () => {
+    renderManual(<ManualTicketPage />);
+    await fillStepOne({ direction: "Saída" });
+    await next("As pesagens");
+    expect(moreData()).toHaveTextContent("1ª pesagem, motivo, documento e transporte.");
+    expect(moreData()).not.toHaveTextContent(/descontos|safra/i);
+    await openMoreData();
+    expect(screen.queryByRole("textbox", { name: "Umidade" })).not.toBeInTheDocument();
+  });
+
+  it("registers with only the required fields, the review and the consequence line, and goes to the new ticket", async () => {
     const success = vi.spyOn(notify, "success").mockImplementation(() => 1);
     const served = serveManual();
     renderManual(<ManualTicketPage />);
@@ -129,6 +198,7 @@ describe("ManualTicketPage", () => {
       await screen.findByText("Ao registrar, o estoque lança a entrada de 18.000 kg de Soja. O ticket recebe o número na hora."),
     ).toBeInTheDocument();
     expect(screen.getByText("15/12/2026 09:12 (igual à 2ª)")).toBeInTheDocument();
+    expect(screen.getByText("Não informado")).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Registrar ticket" }));
 
@@ -145,7 +215,6 @@ describe("ManualTicketPage", () => {
         tare_weight_kg: 14500,
         second_weighing_at: "2026-12-15T09:12:00-03:00",
         tractor_plate: "ABC1D23",
-        reason: "other_scale",
         weight_confirmed: false,
       },
     ]);
@@ -157,9 +226,6 @@ describe("ManualTicketPage", () => {
     await fillStepOne({ producer: /Estoque da companhia/ });
     await next("As pesagens");
     await fillStepTwo();
-    await next("Motivo e documento");
-    await fillStepThree();
-    await next("Transporte e partes (opcional)");
     await next("Conferir");
     await userEvent.click(screen.getByRole("button", { name: "Registrar ticket" }));
     await waitFor(() => expect(served.created).toHaveLength(1));
@@ -248,7 +314,7 @@ describe("ManualTicketPage", () => {
       expect(success).toHaveBeenCalledWith("Ticket manual M-12 registrado. Formulário limpo.");
       expect(router.push).not.toHaveBeenCalled();
       expect(screen.getByRole("radio", { name: "Entrada" })).toBeChecked();
-      expect(screen.getByText("Ticket manual M-12 registrado. Formulário limpo. Etapa 1 de 5.")).toBeInTheDocument();
+      expect(screen.getByText("Ticket manual M-12 registrado. Formulário limpo. Etapa 1 de 3.")).toBeInTheDocument();
       expect(queryClient.getQueryData(["weighing", "tickets", "detail", MANUAL_TICKET_ID])).toBeUndefined();
     });
 
@@ -344,30 +410,27 @@ describe("ManualTicketPage", () => {
     expect(screen.queryByRole("link", { name: /Ver o ticket/ })).not.toBeInTheDocument();
   });
 
-  it("does not check duplicates without a tractor plate", async () => {
-    const served = serveManual({ duplicates: () => ({ count: 3 }) });
-    renderManual(<ManualTicketPage />);
-    await reachReview();
-    expect(served.checks).toHaveLength(0);
-    expect(screen.queryByText(/pode ser o mesmo caminhão/)).not.toBeInTheDocument();
-  });
-
   it("registers and keeps direction, product, reason and day for the next one", async () => {
     const success = vi.spyOn(notify, "success").mockImplementation(() => 1);
     serveManual();
     renderManual(<ManualTicketPage />);
-    await reachReview();
+    await reachReview({ reason: "Ticket antigo em papel" });
     await userEvent.click(screen.getAllByRole("button", { name: "Registrar e adicionar outro" })[0]);
 
     await stepHeading("O ticket");
     expect(screen.getByRole("radio", { name: "Entrada" })).toBeChecked();
     expect(screen.getByRole("combobox", { name: "Produto" })).toHaveTextContent("Soja");
     expect(screen.getByRole("combobox", { name: "Produtor" })).not.toHaveTextContent("João da Silva");
+    expect(screen.getByRole("textbox", { name: "Placa do cavalo" })).toHaveValue("");
     expect(await screen.findByText(/Ticket manual M-12 registrado. Formulário limpo./)).toBeInTheDocument();
     expect(router.push).not.toHaveBeenCalled();
     expect(success).toHaveBeenCalledWith("Ticket manual M-12 registrado. Formulário limpo.", {
       action: { label: "Ver ticket", onClick: expect.any(Function) },
     });
+    await pick("Produtor", /João da Silva/);
+    await userEvent.type(screen.getByRole("textbox", { name: "Placa do cavalo" }), "ABC1D23");
+    await next("As pesagens");
+    expect(screen.getByRole("radio", { name: "Ticket antigo em papel" })).toBeChecked();
   });
 
   it("opens the ticket from the toast after the form was left", async () => {
@@ -405,10 +468,7 @@ describe("ManualTicketPage", () => {
     renderManual(<ManualTicketPage />);
     await fillStepOne();
     await next("As pesagens");
-    await fillStepTwo();
-    await next("Motivo e documento");
-    await fillStepThree();
-    await next("Transporte e partes (opcional)");
+    await openMoreData();
     const add = screen.getByRole("button", { name: "Adicionar placa da carreta" });
     for (let index = 0; index < 5; index += 1) await userEvent.click(add);
     expect(screen.getAllByRole("textbox", { name: /Placa \d da carreta/ })).toHaveLength(5);
@@ -420,11 +480,7 @@ describe("ManualTicketPage", () => {
     renderManual(<ManualTicketPage />);
     await fillStepOne();
     await next("As pesagens");
-    await fillStepTwo();
-    await next("Motivo e documento");
-    await fillStepThree();
-    await next("Transporte e partes (opcional)");
-    await userEvent.type(screen.getByRole("textbox", { name: /Placa do cavalo/ }), "ABC1D23");
+    await chooseReason("Pesado em outra balança");
     await waitFor(
       () => {
         const stored = Object.keys(sessionStorage).map((key) => sessionStorage.getItem(key) ?? "");
@@ -434,5 +490,205 @@ describe("ManualTicketPage", () => {
     );
     const stored = Object.keys(sessionStorage).map((key) => sessionStorage.getItem(key) ?? "").join("");
     expect(stored).not.toContain("ABC1D23");
+  });
+
+  describe("Mais dados (opcional)", () => {
+    it("starts closed, names what it holds, and comes back open once something in it was filled", async () => {
+      renderManual(<ManualTicketPage />);
+      await fillStepOne();
+      await next("As pesagens");
+      expect(moreData()).toHaveAttribute("aria-expanded", "false");
+      expect(moreData()).toHaveTextContent("Descontos, safra, 1ª pesagem, motivo, documento, cliente e transporte.");
+      expect(screen.queryByRole("radio", { name: "Não informado" })).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Voltar" }));
+      await stepHeading("O ticket");
+      await next("As pesagens");
+      expect(moreData()).toHaveAttribute("aria-expanded", "false");
+      await openMoreData();
+      await userEvent.type(screen.getByRole("textbox", { name: /Nº do documento de origem/ }), "8841");
+      await userEvent.click(screen.getByRole("button", { name: "Voltar" }));
+      await stepHeading("O ticket");
+      await next("As pesagens");
+      expect(moreData()).toHaveAttribute("aria-expanded", "true");
+      expect(screen.getByRole("textbox", { name: /Nº do documento de origem/ })).toHaveValue("8841");
+    });
+
+    it("opens on an error inside it with the focus on the field, and closes only by hand once it is fixed", async () => {
+      renderManual(<ManualTicketPage />);
+      await fillStepOne();
+      await next("As pesagens");
+      await fillStepTwo();
+      await openMoreData();
+      await userEvent.type(screen.getByRole("textbox", { name: "Hora da 1ª pesagem" }), "08:00");
+      await userEvent.click(moreData());
+      expect(moreData()).toHaveAttribute("aria-expanded", "false");
+
+      await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+      expect(await screen.findByText("Informe a data e a hora juntas.")).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByRole("textbox", { name: /^1ª pesagem/ })).toHaveFocus());
+      await userEvent.click(moreData());
+      expect(moreData()).toHaveAttribute("aria-expanded", "true");
+
+      await userEvent.type(screen.getByRole("textbox", { name: /^1ª pesagem/ }), "15122026");
+      await waitFor(() => expect(screen.queryByText("Informe a data e a hora juntas.")).not.toBeInTheDocument());
+      expect(moreData()).toHaveAttribute("aria-expanded", "true");
+      await userEvent.click(moreData());
+      expect(moreData()).toHaveAttribute("aria-expanded", "false");
+    });
+
+    it("opens when the date falls in more than one harvest, so the warning is read, and closes by hand", async () => {
+      serveRecords({
+        harvests: [
+          safra,
+          aHarvest({
+            id: "01960000-0000-7000-8000-0000000000f2",
+            name: "Soja tardia 2026/27",
+            starts_on: "2026-12-10",
+            ends_on: "2027-05-31",
+          }),
+        ],
+      });
+      renderManual(<ManualTicketPage />);
+      await fillStepOne();
+      await next("As pesagens");
+      await waitFor(() => expect(moreData()).toHaveAttribute("aria-expanded", "true"));
+      expect(screen.getByRole("combobox", { name: /Safra/ })).toHaveAccessibleDescription(
+        /Esta data cai em mais de uma safra de soja\./,
+      );
+      await userEvent.click(moreData());
+      expect(moreData()).toHaveAttribute("aria-expanded", "false");
+
+      const date = screen.getByRole("textbox", { name: "2ª pesagem" });
+      await userEvent.clear(date);
+      await userEvent.type(date, "01122026");
+      expect(moreData()).toHaveAttribute("aria-expanded", "false");
+      const regions = screen.getAllByRole("status");
+      const isSaid = () => regions.some((region) => region.textContent?.includes("Esta data cai em mais de uma safra de soja."));
+      expect(isSaid()).toBe(false);
+      await userEvent.clear(date);
+      await userEvent.type(date, "14122026");
+      expect(moreData()).toHaveAttribute("aria-expanded", "true");
+      expect(isSaid()).toBe(true);
+      expect(date).toHaveFocus();
+    });
+
+    it("shows the refusal of a server that still requires the reason, and sends the one chosen", async () => {
+      const served = serveManual({
+        answer: (body) =>
+          body.reason
+            ? { status: 201, ticket: aManualTicket() }
+            : { status: 422, code: "invalid", message: "Escolha o motivo.", field: "reason" },
+      });
+      renderManual(<ManualTicketPage />);
+      await reachReview();
+      await userEvent.click(screen.getByRole("button", { name: "Registrar ticket" }));
+      await stepHeading("As pesagens");
+      expect(await screen.findByText("Escolha o motivo.")).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByRole("radio", { name: "Não informado" })).toHaveFocus());
+
+      await chooseReason("Ticket antigo em papel");
+      await waitFor(() => expect(screen.queryByText("Escolha o motivo.")).not.toBeInTheDocument());
+      await next("Conferir");
+      await userEvent.click(screen.getByRole("button", { name: "Registrar ticket" }));
+      await waitFor(() => expect(router.push).toHaveBeenCalledWith(`/balanca/tickets/${MANUAL_TICKET_ID}`));
+      expect(served.created.map((body) => body.reason)).toEqual([undefined, "paper_ticket"]);
+    });
+
+    it("lets the person undo the reason", async () => {
+      const served = serveManual();
+      renderManual(<ManualTicketPage />);
+      await reachReview({ reason: "Balança fora do ar" });
+      expect(screen.getByText("Balança fora do ar")).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Editar etapa As pesagens" }));
+      await stepHeading("As pesagens");
+      await userEvent.click(screen.getByRole("radio", { name: "Não informado" }));
+      await userEvent.click(screen.getByRole("button", { name: "Voltar à conferência" }));
+      await stepHeading("Conferir");
+      await userEvent.click(screen.getByRole("button", { name: "Registrar ticket" }));
+      await waitFor(() => expect(served.created).toHaveLength(1));
+      expect(served.created[0]).not.toHaveProperty("reason");
+    });
+
+    it("opens when the restored draft left out the trailer plates, so they are typed again", async () => {
+      writeDraft(draftKey(ME_ID, activeCompany.id, "ticket-manual"), {
+        version: 1,
+        savedAt: "2026-12-15T14:50:00.000Z",
+        step: "ticket",
+        furthest: "pesagens",
+        values: {
+          ...manualTicketDefaults("2026-12-15"),
+          direction: "inbound",
+          product_id: soja.id,
+          producer: joao.id,
+          tractor_plate: undefined,
+          trailer_plates: undefined,
+        },
+        omitted: ["tractor_plate", "trailer_plates"],
+      });
+      renderManual(<ManualTicketPage />);
+      await stepHeading("O ticket");
+      await userEvent.type(screen.getByRole("textbox", { name: "Placa do cavalo" }), "ABC1D23");
+      await next("As pesagens");
+      expect(moreData()).toHaveAttribute("aria-expanded", "true");
+      expect(screen.getByRole("button", { name: "Adicionar placa da carreta" })).toBeInTheDocument();
+    });
+
+    it("restores a draft of the longer form with everything typed, and asks only for the plates again", async () => {
+      const served = serveManual();
+      writeDraft(draftKey(ME_ID, activeCompany.id, "ticket-manual"), {
+        version: 1,
+        savedAt: "2026-12-15T14:50:00.000Z",
+        step: "transporte",
+        furthest: "transporte",
+        values: {
+          ...manualTicketDefaults("2026-12-15"),
+          direction: "inbound",
+          product_id: soja.id,
+          producer: joao.id,
+          customer: magno.id,
+          harvest_id: safra.id,
+          gross_weight_kg: 32_500,
+          tare_weight_kg: 14_500,
+          manual_discounts: { moisture: "4", impurity: "", burnt: "", broken: "", damaged: "" },
+          second_time: "09:12",
+          first_date: "2026-12-15",
+          first_time: "08:00",
+          reason: "other",
+          reason_text: "Balança sem energia",
+          source_document: "8841",
+          carrier: joao.id,
+          tractor_plate: undefined,
+          trailer_plates: undefined,
+        },
+        omitted: ["tractor_plate"],
+      });
+      renderManual(<ManualTicketPage />);
+      await stepHeading("O ticket");
+      expect(screen.getByText("Por segurança, não guardamos: placa do cavalo. Preencha de novo.")).toBeInTheDocument();
+      await userEvent.type(screen.getByRole("textbox", { name: "Placa do cavalo" }), "ABC1D23");
+      await next("As pesagens");
+      expect(moreData()).toHaveAttribute("aria-expanded", "true");
+      expect(screen.getByRole("textbox", { name: "Umidade" })).toHaveValue("4");
+      await next("Conferir");
+      await userEvent.click(screen.getByRole("button", { name: "Registrar ticket" }));
+      await waitFor(() => expect(served.created).toHaveLength(1));
+      expect(served.created[0]).toEqual({
+        direction: "inbound",
+        product_id: soja.id,
+        partners: { producer: joao.id, customer: magno.id, carrier: joao.id },
+        own_stock: false,
+        harvest_id: safra.id,
+        gross_weight_kg: 32_500,
+        tare_weight_kg: 14_500,
+        manual_discounts: { moisture: "4" },
+        first_weighing_at: "2026-12-15T08:00:00-03:00",
+        second_weighing_at: "2026-12-15T09:12:00-03:00",
+        tractor_plate: "ABC1D23",
+        reason: "other",
+        reason_text: "Balança sem energia",
+        source_document: "8841",
+        weight_confirmed: false,
+      });
+    });
   });
 });

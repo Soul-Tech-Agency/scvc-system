@@ -270,7 +270,10 @@ describe("transactions api", () => {
         bodies.push(await request.json());
         return response(201).json({ data: aTransaction() });
       }),
-      http.delete("/transactions/{id}", ({ response }) => response(200).json({ data: aTransaction() })),
+      http.delete("/transactions/{id}", async ({ request, response }) => {
+        bodies.push(await request.json());
+        return response(200).json({ data: aTransaction() });
+      }),
     );
     const client = createTestQueryClient();
     const invalidate = vi.spyOn(client, "invalidateQueries");
@@ -314,7 +317,8 @@ describe("transactions api", () => {
 
     invalidate.mockClear();
     const remove = renderHook(() => useRemoveTransaction(), { wrapper });
-    await remove.result.current.mutateAsync("t1");
+    await remove.result.current.mutateAsync({ id: "t1", reason: "Lançada em duplicidade." });
+    expect(bodies.at(-1)).toEqual({ reason: "Lançada em duplicidade." });
     expect(invalidatedKeys(invalidate)).toEqual([
       cardKeys.all,
       cardBillKeys.all,
@@ -339,7 +343,9 @@ describe("transactions api", () => {
         ),
       ),
     );
-    await expect(removeTransaction("t1")).rejects.toMatchObject({ code: "transaction_from_settlement" });
+    await expect(removeTransaction({ id: "t1", reason: "Lançada em duplicidade." })).rejects.toMatchObject({
+      code: "transaction_from_settlement",
+    });
     await expect(
       registerTransaction(
         {

@@ -4,7 +4,7 @@ import { aCompany, aPartner, pageOf } from "@/test/factories";
 
 import { wcagViolations } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
-import { horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany } from "./support/mock-api";
+import { horizontalOverflow, mockApi, nothingOpen, owner, signedIn, storeActiveCompany } from "./support/mock-api";
 
 const joao = aPartner({ id: "p1" });
 const alfa = aPartner({
@@ -126,7 +126,7 @@ test.describe("Parceiros", () => {
 
   test("opens a partner to edit, with the removal in the header", { tag: "@visual" }, async ({ page }) => {
     await storeActiveCompany(page, owner.id);
-    const calls = await mockApi(page, partnersApi());
+    const calls = await mockApi(page, { ...partnersApi(), ...nothingOpen });
     await page.goto("/parceiros/p2");
 
     await expect(page.getByRole("heading", { level: 1, name: "Transportes Alfa" })).toBeVisible();
@@ -138,6 +138,7 @@ test.describe("Parceiros", () => {
     await waitForHydration(page);
     await page.getByRole("button", { name: "Remover parceiro" }).click();
     const dialog = page.getByRole("alertdialog", { name: "Remover o parceiro Transportes Alfa?" });
+    await expect(dialog.getByRole("button", { name: "Remover" })).toBeEnabled();
     expect(await wcagViolations(page)).toEqual([]);
     await dialog.getByRole("button", { name: "Remover" }).click();
 

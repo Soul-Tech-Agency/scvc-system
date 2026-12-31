@@ -126,13 +126,17 @@ async function withGrain(session: Session, kind: Kind) {
   if (kind === "farm") return soy;
   await created(session, "/board-prices", { product_id: productId, price_per_sack: 12_000 });
   const producer = await withProducer(session);
+  await created(session, "/movements", {
+    kind: "entry",
+    reason: "Teste QA",
+    lines: [{ product_id: productId, harvest_id: harvestId, owner_id: producer, quantity: 100 * 60_000 }],
+  });
   await created(session, "/purchases", {
     producer_id: producer,
     product_id: productId,
     harvest_id: harvestId,
     quantity: 100 * 60_000,
     purchased_on: today(),
-    confirm_negative_balance: true,
   });
   return soy;
 }

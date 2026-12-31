@@ -17,8 +17,8 @@ const ACTIONS: [&str; 11] = [
 ];
 
 /// Permissions only an owner may grant to a member (ADR 0025 D1.2, ADR 0042 D8.1, ADR 0049 D5,
-/// ADR 0045 R4.3 Q-32, the accountant's guides, FOL F13, and the fiscal ones,
-/// `accountant-tax-rules` AC-7 and AC-8, with the changes to the withheld taxes).
+/// ADR 0045 R4.3 Q-32, the accountant's guides, FOL F13, undoing a linked ticket, BAL-P2, and the
+/// fiscal ones, `accountant-tax-rules` AC-7 and AC-8, with the changes to the withheld taxes).
 /// Integration keys never carry them. Removing one stays open to whoever may update the member,
 /// since it narrows access.
 pub const OWNER_GRANTED_PERMISSIONS: &[&str] = &[
@@ -26,6 +26,8 @@ pub const OWNER_GRANTED_PERMISSIONS: &[&str] = &[
     "shareholder_account:read",
     "shareholder_account:post",
     "manual_ticket:create",
+    "manual_ticket:manage",
+    "linked_ticket:manage",
     "bank_statement:create",
     "bank_statement:reconcile",
     "payroll_guide:manage",
@@ -49,13 +51,17 @@ const NO_PRINTABLE_FORMS: &str =
 
 /// Permission prefixes an integration key never holds, each with the text that refuses it (ADR
 /// 0033 D8.1, ADR 0049 D5, ADR 0045 R2.9 F9, B11): cameras and their recordings, the manual
-/// ticket, and the bank statements are reached only by members.
+/// ticket, undoing a linked ticket, and the bank statements are reached only by members.
 pub const KEY_FORBIDDEN_PERMISSION_PREFIXES: &[(&str, &str)] = &[
     ("camera:", NO_CAMERAS),
     ("camera_recording:", NO_CAMERAS),
     (
         "manual_ticket:",
         "Chaves de integração não criam ticket manual.",
+    ),
+    (
+        "linked_ticket:",
+        "Chaves de integração não desfazem ticket ligado a nota, contrato ou conta.",
     ),
     ("printable_form:", NO_PRINTABLE_FORMS),
     ("printable_form_template:", NO_PRINTABLE_FORMS),
@@ -354,7 +360,25 @@ mod tests {
 
     #[test]
     fn only_an_owner_grants_the_manual_ticket() {
-        assert!(OWNER_GRANTED_PERMISSIONS.contains(&"manual_ticket:create"));
+        for permission in ["manual_ticket:create", "manual_ticket:manage"] {
+            assert!(
+                OWNER_GRANTED_PERMISSIONS.contains(&permission),
+                "{permission}"
+            );
+            assert!(key_forbidden_message(permission).is_some(), "{permission}");
+        }
+    }
+
+    #[test]
+    fn only_an_owner_grants_undoing_a_linked_ticket_and_no_other_permission_carries_it() {
+        assert!(OWNER_GRANTED_PERMISSIONS.contains(&"linked_ticket:manage"));
+        assert_eq!(
+            key_forbidden_message("linked_ticket:manage"),
+            Some("Chaves de integração não desfazem ticket ligado a nota, contrato ou conta.")
+        );
+        for (implier, implied) in IMPLIED_PERMISSIONS {
+            assert!(!implied.contains(&"linked_ticket:manage"), "{implier}");
+        }
     }
 
     #[test]

@@ -38,6 +38,7 @@ export function anEmployee(
     salary_starts_month: null,
     salary_informed_paid_month: null,
     expected_to_punch: null,
+    cost_center_id: null,
     ...overrides,
   };
 }
@@ -66,6 +67,9 @@ export function aDay(date: string, pairs: S["PairData"][] = [], overrides: Parti
     disregarded: [],
     incomplete: false,
     minutes: pairs.reduce((sum, pair) => sum + pair.minutes, 0),
+    expected_minutes: null,
+    difference_minutes: null,
+    situation: null,
     ...overrides,
   };
 }
@@ -91,7 +95,8 @@ export function aSheet(overrides: Partial<S["TimeSheetData"]> = {}): S["TimeShee
     days,
     days_with_punches: days.filter((day) => day.pairs.length > 0).length,
     total_minutes: days.reduce((sum, day) => sum + day.minutes, 0),
-    roles_to_check_refuse: false,
+    roles_to_check_refuse: true,
+    totals: null,
     ...overrides,
   };
 }

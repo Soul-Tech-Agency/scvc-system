@@ -34,15 +34,28 @@ export const STOCK_STATUS_LABELS: Readonly<Record<StockStatus, string>> = {
   reverted: "Lançamento desfeito",
 };
 
-export type Situation = StockStatus | "conferir_duplicado" | "nao_lancado";
+export type Situation =
+  | StockStatus
+  | "conferir_duplicado"
+  | "nao_lancado"
+  | "esperando_aprovacao"
+  | "aprovacao_recusada";
 export type SituationTicket = Pick<Ticket, "stock_status" | "stock_rejection" | "do_not_post">;
 
-export const SITUATIONS: readonly Situation[] = [...STOCK_STATUSES, "conferir_duplicado", "nao_lancado"];
+export const SITUATIONS: readonly Situation[] = [
+  ...STOCK_STATUSES,
+  "conferir_duplicado",
+  "nao_lancado",
+  "esperando_aprovacao",
+  "aprovacao_recusada",
+];
 
 export const SITUATION_LABELS: Readonly<Record<Situation, string>> = {
   ...STOCK_STATUS_LABELS,
   conferir_duplicado: "Conferir duplicado",
   nao_lancado: "Não lançado",
+  esperando_aprovacao: "Esperando aprovação",
+  aprovacao_recusada: "Recusado na aprovação",
 };
 
 export const SITUATION_PARAMS: Readonly<Record<Situation, TicketListParams>> = {
@@ -50,19 +63,29 @@ export const SITUATION_PARAMS: Readonly<Record<Situation, TicketListParams>> = {
   awaiting_links: { stock_status: "awaiting_links" },
   requested: { stock_status: "requested" },
   posted: { stock_status: "posted" },
-  rejected: { stock_status: "rejected", possible_duplicate: false, awaiting_month: false },
+  rejected: { stock_status: "rejected", possible_duplicate: false, awaiting_month: false, manual_approval: "none" },
   reversal_requested: { stock_status: "reversal_requested" },
   reverted: { stock_status: "reverted" },
   conferir_duplicado: { possible_duplicate: true },
   nao_lancado: { do_not_post: true },
+  esperando_aprovacao: { manual_approval: "waiting" },
+  aprovacao_recusada: { manual_approval: "refused" },
 };
 
 export const POSSIBLE_DUPLICATE = "possible_duplicate";
+export const AWAITING_APPROVAL = "awaiting_approval";
+export const APPROVAL_REFUSED = "approval_refused";
+
+const REJECTED_SITUATIONS: ReadonlyMap<string | null, Situation> = new Map<string | null, Situation>([
+  [POSSIBLE_DUPLICATE, "conferir_duplicado"],
+  [AWAITING_APPROVAL, "esperando_aprovacao"],
+  [APPROVAL_REFUSED, "aprovacao_recusada"],
+]);
 
 export function situationOf(ticket: SituationTicket): Situation {
   if (ticket.do_not_post) return "nao_lancado";
-  if (ticket.stock_status === "rejected" && ticket.stock_rejection === POSSIBLE_DUPLICATE) return "conferir_duplicado";
-  return ticket.stock_status;
+  if (ticket.stock_status !== "rejected") return ticket.stock_status;
+  return REJECTED_SITUATIONS.get(ticket.stock_rejection) ?? "rejected";
 }
 
 export const DIRECTIONS: readonly Direction[] = ["inbound", "outbound"];
@@ -102,13 +125,16 @@ export const MANUAL_REASON_LABELS: Readonly<Record<ManualReason, string>> = {
   other: "Outro",
 };
 
+export const REASON_NOT_GIVEN = "Não informado";
+
 export const MANUAL_PERMISSION = "manual_ticket:create";
 export const NEW_MANUAL_TICKET_LABEL = "Novo ticket manual";
 export const MANUAL_MARK = "Manual";
 export const MANUAL_MARK_TITLE = "Ticket lançado manualmente, sem balança.";
 
 export function manualReasonText(reason: ManualReason, text: string | null): string {
-  return reason === "other" && text ? `Outro: ${text}` : MANUAL_REASON_LABELS[reason];
+  if (reason !== "other" || !text) return MANUAL_REASON_LABELS[reason];
+  return text === REASON_NOT_GIVEN ? REASON_NOT_GIVEN : `Outro: ${text}`;
 }
 
 export const IN_STOCK_STATUSES: readonly StockStatus[] = ["requested", "posted", "reversal_requested"];

@@ -102,6 +102,7 @@ const salaryShape = {
   salary_category_id: z.string(),
   previous_month_paid: z.enum(["paid", "unpaid"]),
   expected_to_punch: z.boolean().nullable(),
+  cost_center_id: z.string().nullable(),
 };
 
 export function employeeSchema({ dayLaborer, found }: { dayLaborer: boolean; found: boolean }) {

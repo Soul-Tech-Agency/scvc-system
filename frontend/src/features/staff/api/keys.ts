@@ -14,6 +14,7 @@ export const employeeKeys = {
   list: (params: EmployeeListParams) => [...employeeKeys.lists(), params] as const,
   details: () => [...employeeKeys.all, "detail"] as const,
   detail: (id: string) => [...employeeKeys.details(), id] as const,
+  timeClock: (id: string) => [...employeeKeys.detail(id), "time-clock"] as const,
   own: (companyId: string) => [...employeeKeys.all, "own", companyId] as const,
 };
 
@@ -33,6 +34,10 @@ export const salaryKeys = {
   preview: (params: unknown) => [...salaryKeys.all, "preview", params] as const,
   launches: (employeeId: string) => [...salaryKeys.all, "launches", employeeId] as const,
   categories: () => [...salaryKeys.all, "categories"] as const,
+};
+
+export const costCenterKeys = {
+  list: () => [...ROOT, "cost-centers"] as const,
 };
 
 export const memberKeys = {

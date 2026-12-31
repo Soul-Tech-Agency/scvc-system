@@ -38,6 +38,29 @@ pub async fn find_employee_partner_ids(
     .await?)
 }
 
+/// Whether the employee is linked to this account and still works on `today`: not removed, and not
+/// terminated before it. An admission still to come counts.
+pub async fn is_employee_linked(
+    pool: &PgPool,
+    company_id: Uuid,
+    employee_id: Uuid,
+    user_id: Uuid,
+    today: NaiveDate,
+) -> Result<bool, RepositoryError> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (
+           SELECT 1 FROM staff.employees
+           WHERE company_id = $1 AND id = $2 AND user_id = $3 AND deleted_at IS NULL
+             AND (terminated_on IS NULL OR terminated_on >= $4))",
+    )
+    .bind(company_id)
+    .bind(employee_id)
+    .bind(user_id)
+    .bind(today)
+    .fetch_one(pool)
+    .await?)
+}
+
 /// The ids among `ids` of employees of the company that have salary terms (ADR 0015,
 /// Erratum 3: the assistant gate refuses writes on them).
 pub async fn find_employee_salary_flags(
@@ -126,6 +149,51 @@ mod tests {
         .execute(pool)
         .await
         .unwrap();
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_employee_is_linked_until_the_last_day_and_only_to_his_account(pool: PgPool) {
+        migrate(&pool).await;
+        let (company, id, user) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let day = |day| NaiveDate::from_ymd_opt(2026, 6, day).unwrap();
+        sqlx::query(
+            "INSERT INTO staff.employees
+               (id, company_id, partner_id, user_id, kind, job_title, admitted_on, terminated_on,
+                version, created_at)
+             VALUES ($1, $2, $3, $4, 'registered', 'Operador', '2025-01-01', $5, 1, now())",
+        )
+        .bind(id)
+        .bind(company)
+        .bind(Uuid::now_v7())
+        .bind(user)
+        .bind(day(10))
+        .execute(&pool)
+        .await
+        .unwrap();
+        let other = Uuid::now_v7();
+
+        for (company_id, employee_id, user_id, today, expected) in [
+            (company, id, user, day(10), true),
+            (company, id, user, day(11), false),
+            (company, id, other, day(10), false),
+            (company, other, user, day(10), false),
+            (other, id, user, day(10), false),
+        ] {
+            let linked = is_employee_linked(&pool, company_id, employee_id, user_id, today)
+                .await
+                .unwrap();
+            assert_eq!(linked, expected);
+        }
+
+        sqlx::query("UPDATE staff.employees SET deleted_at = now()")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert!(
+            !is_employee_linked(&pool, company, id, user, day(10))
+                .await
+                .unwrap()
+        );
     }
 
     #[sqlx::test(migrations = false)]

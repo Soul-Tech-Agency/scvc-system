@@ -5,6 +5,7 @@ pub mod awaiting_alert;
 pub mod check_duplicates;
 pub mod check_weight;
 pub mod covering_exits;
+pub mod decide_manual;
 pub mod decide_scale_change;
 pub mod dispatch_awaiting_alerts;
 #[cfg(test)]
@@ -13,6 +14,7 @@ pub mod get;
 pub mod keep_scale_removal;
 pub mod links;
 pub mod list;
+pub mod list_refused;
 pub mod mark_do_not_post;
 #[cfg(test)]
 mod mark_do_not_post_tests;
@@ -44,9 +46,13 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Datelike, Days, NaiveDate, Utc};
 use serde_json::{Value, json};
-use shared_kernel::events::{ActionPerformed, EventEnvelope, TicketStockRequested};
+use shared_kernel::events::{
+    ActionPerformed, EventEnvelope, TicketStockRequested, TicketStockReversalRequested,
+};
 use shared_kernel::value_objects::PartnerType;
-use shared_kernel::{Actor, Detailed, DetailedStatus, PathMessage, PeriodScope, UseCaseError};
+use shared_kernel::{
+    Actor, Detailed, DetailedStatus, DomainError, PathMessage, PeriodScope, UseCaseError,
+};
 use uuid::Uuid;
 
 use super::{rule, unique};
@@ -61,7 +67,8 @@ use crate::application::repositories::traits::participant_alias_repository::Part
 use crate::application::repositories::traits::product_alias_repository::ProductAliasRepository;
 use crate::application::repositories::traits::scale_repository::ScaleRepository;
 use crate::application::repositories::traits::ticket_repository::{
-    CoveringExit, PossibleDuplicate, Recorded, RedoView, TicketAliases, TicketRepository,
+    CoveringExit, HeldTicket, PossibleDuplicate, Recorded, RedoView, TicketAliases,
+    TicketRepository,
 };
 use crate::enterprise::entities::discount_alias::DiscountAlias;
 use crate::enterprise::entities::participant_alias::ParticipantAlias;
@@ -69,15 +76,26 @@ use crate::enterprise::entities::product_alias::ProductAlias;
 use crate::enterprise::entities::scale::Scale;
 use crate::enterprise::entities::scale_change::ScaleChange;
 use crate::enterprise::entities::scale_removal::ScaleRemoval;
-use crate::enterprise::entities::ticket::{RemovalChange, StockRequest, Ticket, TicketLinks};
+use crate::enterprise::entities::ticket::{
+    Discount, RemovalChange, StockRequest, Ticket, TicketLinks,
+};
 use crate::enterprise::entities::ticket_change::FieldValue;
 use crate::enterprise::value_objects::deletion_reason::DeletionReason;
+use crate::enterprise::value_objects::direction::Direction;
 use crate::enterprise::value_objects::do_not_post::CoveringExitKind;
-use crate::enterprise::value_objects::manual_ticket::{ManualTicketData, SourceDocument};
+use crate::enterprise::value_objects::manual_discount::ManualDiscount;
+use crate::enterprise::value_objects::manual_ticket::{
+    ManualApproval, ManualTicketData, SourceDocument,
+};
 use crate::enterprise::value_objects::participant_link::ParticipantLink;
 use crate::enterprise::value_objects::plate::Plate;
+use crate::enterprise::value_objects::residue::{ResidueAnswer, skipped_code};
 use crate::enterprise::value_objects::weights::kilograms;
 use shared_kernel::events::{ScaleReviewKind, TicketScaleRemovalToReview};
+
+/// Off until `inventory` posts the grain and its residue together and reverses both: while it is
+/// off no ticket says how much impurity it had.
+pub const RESIDUE_ACTIVE: bool = false;
 
 #[derive(Clone)]
 pub struct AliasReaders {
@@ -106,10 +124,10 @@ pub async fn ensure_old_one_reviewed(
         .await?
         .first()
     {
-        Some((_, old_code)) => Err(rule(
+        Some(HeldTicket { old_code, .. }) => Err(rule(
             "old_ticket_in_review",
             &format!(
-                "Este ticket pode ser o refeito do ticket {old_code}, excluído na balança e ainda no estoque. Revise o ticket {old_code} antes de relançar, para a carga não contar duas vezes."
+                "Este ticket pode ser o refeito do ticket {old_code}, excluído na balança e ainda no estoque. Revise o ticket {old_code} em «Para revisar», na aba «Exclusões», antes de relançar, para a carga não contar duas vezes."
             ),
         )),
         None => Ok(()),
@@ -137,6 +155,21 @@ pub struct TicketSources {
     pub harvests: Arc<dyn HarvestCatalog>,
     pub memberships: Arc<dyn MembershipDirectory>,
     pub closed_harvests: Arc<dyn ClosedHarvests>,
+}
+
+impl TicketSources {
+    /// The products of the company's codes that usually come with discounts.
+    pub async fn discounted_products(&self, company_id: Uuid) -> Result<Vec<Uuid>, UseCaseError> {
+        let linked = self.aliases.products.linked_product_ids(company_id).await?;
+        Ok(self
+            .products
+            .find(company_id, &linked)
+            .await?
+            .into_iter()
+            .filter(CatalogProduct::expects_discounts)
+            .map(|product| product.id)
+            .collect())
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -322,7 +355,25 @@ impl TicketAliasMap {
                 .product()
                 .and_then(|product| self.product(product.alias_id()))
                 .is_some_and(ProductAlias::no_stock),
+            impurity_grams: self.impurity_grams(ticket, RESIDUE_ACTIVE),
         }
+    }
+
+    /// The impurity discounted from a load that came in, which becomes the company's residue.
+    fn impurity_grams(&self, ticket: &Ticket, active: bool) -> Option<i64> {
+        if !active || ticket.direction() != Direction::Inbound {
+            return None;
+        }
+        let grams: i64 = ticket
+            .discounts()
+            .iter()
+            .filter(|discount| {
+                self.discount(discount.alias_id())
+                    .is_some_and(DiscountAlias::impurity)
+            })
+            .map(Discount::weight_grams)
+            .sum();
+        (grams > 0).then_some(grams)
     }
 
     pub fn partner_ids(&self, ticket: &Ticket) -> Vec<Uuid> {
@@ -369,7 +420,13 @@ impl TicketLabels {
             aliases
                 .products
                 .values()
-                .filter_map(ProductAlias::product_id),
+                .filter_map(ProductAlias::product_id)
+                .chain(
+                    tickets
+                        .iter()
+                        .filter_map(|ticket| ticket.stock().residue())
+                        .map(|residue| residue.product_id()),
+                ),
         );
         let partner_ids = unique(
             aliases
@@ -427,7 +484,12 @@ impl TicketLabels {
                     tickets
                         .iter()
                         .filter_map(|ticket| ticket.manual())
-                        .map(|manual| manual.created_by_user_id),
+                        .flat_map(|manual| {
+                            let decision = manual.approval.decision();
+                            [manual.created_by_user_id]
+                                .into_iter()
+                                .chain(decision.map(|decision| decision.user_id))
+                        }),
                 )
                 .chain(
                     tickets
@@ -548,6 +610,16 @@ impl TicketLabels {
         self.products.get(&id)
     }
 
+    /// The ticket's product usually comes with discounts, so none is checked by a person.
+    pub fn expects_discounts(&self, ticket: &Ticket) -> bool {
+        ticket
+            .product()
+            .and_then(|product| self.aliases.product(product.alias_id()))
+            .and_then(ProductAlias::product_id)
+            .and_then(|id| self.product(id))
+            .is_some_and(CatalogProduct::expects_discounts)
+    }
+
     pub fn product_name(&self, id: Uuid) -> Option<&str> {
         self.product(id).map(|product| product.name.as_str())
     }
@@ -565,14 +637,54 @@ impl TicketLabels {
     }
 }
 
+/// The discounts of a manual ticket, each on the alias of its kind.
+pub fn manual_ticket_discounts(
+    discounts: &[ManualDiscount],
+    aliases: &TicketAliases,
+) -> Result<Vec<Discount>, DomainError> {
+    discounts
+        .iter()
+        .map(|discount| {
+            let alias =
+                aliases
+                    .discount(discount.kind.code())
+                    .ok_or_else(|| DomainError::Invalid {
+                        field: "manual_discounts",
+                        message: "Tipo de desconto não encontrado.".to_string(),
+                    })?;
+            Discount::new(
+                Some(discount.kind.label()),
+                alias.id(),
+                None,
+                Some(discount.percentage),
+                discount.weight,
+            )
+        })
+        .collect()
+}
+
 pub fn manual_json(manual: &ManualTicketData) -> Value {
-    json!({
+    let mut value = json!({
         "number": manual.number,
         "reason": manual.reason.code(),
         "reason_text": manual.reason.text(),
         "source_document": manual.source_document.as_ref().map(SourceDocument::text),
         "created_by_user_id": manual.created_by_user_id,
         "via_assistant": manual.via_assistant,
+    });
+    if manual.approval.is_required() {
+        value["approval"] = approval_json(&manual.approval);
+    }
+    value
+}
+
+pub fn approval_json(approval: &ManualApproval) -> Value {
+    let decision = approval.decision();
+    json!({
+        "status": approval.as_str(),
+        "decided_at": decision.map(|decision| decision.at),
+        "decided_by_user_id": decision.map(|decision| decision.user_id),
+        "reason": approval.refusal_reason(),
     })
 }
 
@@ -946,7 +1058,7 @@ fn possible_duplicate_message(others: &[PossibleDuplicate]) -> String {
 
 pub fn stock_json(ticket: &Ticket) -> Value {
     let stock = ticket.stock();
-    json!({
+    let mut value = json!({
         "stock_status": stock.status().as_str(),
         "stock_movement_id": stock.movement_id(),
         "stock_rejection": stock.rejection(),
@@ -958,7 +1070,21 @@ pub fn stock_json(ticket: &Ticket) -> Value {
         "negative_balance_harvest_id": stock
             .negative_balance()
             .and_then(|balance| balance.harvest_id()),
-    })
+    });
+    match stock.residue_answer() {
+        Some(ResidueAnswer::Recorded(residue)) => {
+            value["residue"] = json!({
+                "movement_id": residue.movement_id(),
+                "product_id": residue.product_id(),
+                "weight_kg": residue.kg().to_string(),
+            });
+        }
+        Some(ResidueAnswer::Skipped(skipped)) => {
+            value["residue_skipped"] = json!(skipped_code(skipped));
+        }
+        None => {}
+    }
+    value
 }
 
 pub const MARK_REASON: &str = "/do_not_post/reason";
@@ -989,7 +1115,11 @@ fn stock_and_mark_json(ticket: &Ticket) -> Value {
     value
 }
 
-pub const MANUAL_PERSONAL_FIELDS: [&str; 2] = ["/manual/reason_text", "/manual/source_document"];
+pub const MANUAL_PERSONAL_FIELDS: [&str; 3] = [
+    "/manual/reason_text",
+    "/manual/source_document",
+    "/manual/approval/reason",
+];
 
 pub fn personal_fields(tickets: &[&Ticket]) -> Vec<String> {
     if tickets.iter().any(|ticket| ticket.manual().is_some()) {
@@ -1033,7 +1163,7 @@ pub fn stock_requested(actor: &Actor, ticket: &Ticket, request: StockRequest) ->
     EventEnvelope::new(
         actor,
         &TicketStockRequested {
-            impurity_grams: None,
+            impurity_grams: request.impurity_grams,
             without_harvest: ticket.stock().without_harvest(),
             ticket_id: ticket.id(),
             company_id: ticket.company_id(),
@@ -1044,6 +1174,19 @@ pub fn stock_requested(actor: &Actor, ticket: &Ticket, request: StockRequest) ->
             harvest_id: request.harvest_id,
             quantity_grams: request.quantity_grams,
             occurred_at: request.occurred_at,
+        },
+    )
+}
+
+/// Asks the stock to undo the ticket's movement, with the entry of residue that came with it.
+pub fn reversal_requested(actor: &Actor, ticket: &Ticket, movement_id: Uuid) -> EventEnvelope {
+    EventEnvelope::new(
+        actor,
+        &TicketStockReversalRequested {
+            residue_movement_id: ticket.stock().residue_movement_id(),
+            ticket_id: ticket.id(),
+            company_id: ticket.company_id(),
+            movement_id,
         },
     )
 }
@@ -1076,6 +1219,83 @@ mod tests {
         for field in &fields {
             assert!(json.pointer(field).is_some(), "{field}");
         }
+    }
+
+    #[tokio::test]
+    async fn only_the_impurity_of_an_inbound_load_becomes_residue_and_only_when_switched_on() {
+        let world = World::new().linked();
+        let ticket = world.import(&owner(world.company_id)).await;
+        let mut aliases = TicketAliasMap::load(&world.aliases(), world.company_id, &[&ticket])
+            .await
+            .unwrap();
+        assert!(ticket.discount_weight_grams() > 0);
+        assert_eq!(aliases.impurity_grams(&ticket, true), None);
+
+        for alias in aliases.discounts.values_mut() {
+            alias.mark(true, false).unwrap();
+        }
+        assert_eq!(aliases.impurity_grams(&ticket, true), None);
+
+        for alias in aliases.discounts.values_mut() {
+            alias.mark(false, true).unwrap();
+        }
+        assert_eq!(
+            aliases.impurity_grams(&ticket, true),
+            Some(ticket.discount_weight_grams())
+        );
+        assert_eq!(aliases.impurity_grams(&ticket, false), None);
+
+        let mut request = world.request();
+        request.external_id = "9002".to_string();
+        request.direction = "outbound".to_string();
+        let outbound = world.import_request(request).await;
+        assert_eq!(aliases.impurity_grams(&outbound, true), None);
+    }
+
+    #[tokio::test]
+    async fn a_load_relaunched_after_its_impurity_was_corrected_sends_the_new_weight() {
+        use crate::application::usecases::fixtures::decimal;
+        use crate::application::usecases::ticket::update::{
+            DiscountChoice, UpdateTicketRequest, UpdateTicketUseCase,
+        };
+        use crate::enterprise::value_objects::stock_status::StockStatus;
+
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Reverted).await;
+        let clerk = owner(world.company_id);
+        UpdateTicketUseCase::new(world.store.clone(), world.sources())
+            .handle(
+                &clerk,
+                UpdateTicketRequest {
+                    discounts: Some(vec![DiscountChoice {
+                        alias_id: ticket.discounts()[0].alias_id(),
+                        measured_value: None,
+                        discount_percentage: Some(decimal("2.125")),
+                        weight_kg: decimal("382.5"),
+                    }]),
+                    ..UpdateTicketRequest::new(ticket.id(), "Impureza digitada errada")
+                },
+            )
+            .await
+            .unwrap();
+        let mut ticket = world.store.ticket(ticket.id()).unwrap();
+        let mut aliases = TicketAliasMap::load(&world.aliases(), world.company_id, &[&ticket])
+            .await
+            .unwrap();
+        for alias in aliases.discounts.values_mut() {
+            alias.mark(false, true).unwrap();
+        }
+        let links = TicketLinks {
+            impurity_grams: aliases.impurity_grams(&ticket, true),
+            ..aliases.links(&ticket)
+        };
+
+        let request = ticket.repost(None, &links).unwrap().unwrap();
+
+        let sent: TicketStockRequested =
+            stock_requested(&clerk, &ticket, request).decode().unwrap();
+        assert_eq!(sent.impurity_grams, Some(382_500));
+        assert_eq!(sent.quantity_grams, 17_617_500);
     }
 
     #[tokio::test]
@@ -1837,7 +2057,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_stock_records_hold_only_the_stock_state_and_name_no_one() {
+    async fn the_stock_records_hold_only_the_stock_state_and_an_undo_its_reason_and_partners() {
         use std::collections::BTreeSet;
 
         use crate::enterprise::value_objects::stock_status::StockStatus;
@@ -1898,7 +2118,12 @@ mod tests {
             let undone = action.action == "weighing.ticket.revert";
             let personal: &[&str] = if undone { &["/undo_reason"] } else { &[] };
             assert_eq!(action.personal_fields, personal, "{}", action.action);
-            assert!(action.subject_ids.is_empty(), "{}", action.action);
+            let partners = if undone {
+                vec![posted.magno]
+            } else {
+                Vec::new()
+            };
+            assert_eq!(action.subject_ids, partners, "{}", action.action);
             for state in [&action.before, &action.after].into_iter().flatten() {
                 let keys: BTreeSet<&str> = state
                     .as_object()

@@ -110,7 +110,7 @@ macro_rules! select_settlements {
     () => {
         "SELECT id, company_id, title_id, installment_number, account_id, offset_id,
                 intercompany_payment_id, amount, interest, discount, settled_on, created_at,
-                deleted_at, reversal_reason, adjustment_reason
+                deleted_at, reversal_reason, no_money_moved, adjustment_reason
          FROM finance.settlements"
     };
 }
@@ -141,6 +141,7 @@ struct SettlementRow {
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
     reversal_reason: Option<String>,
+    no_money_moved: bool,
     adjustment_reason: Option<String>,
 }
 
@@ -161,6 +162,7 @@ impl SettlementRow {
             created_at: self.created_at,
             deleted_at: self.deleted_at,
             reversal_reason: self.reversal_reason,
+            no_money_moved: self.no_money_moved,
             adjustment_reason: self.adjustment_reason,
         })
         .map_err(corrupt)
@@ -240,7 +242,19 @@ impl SettlementRepository for PgSettlementRepository {
         company_id: Uuid,
         partner_id: Uuid,
     ) -> Result<Vec<PartnerCreditLine>, RepositoryError> {
-        super::partner_credits::of_partner(&self.pool, company_id, partner_id).await
+        super::partner_credits::find(&self.pool, company_id, Some(partner_id), None).await
+    }
+
+    async fn partner_credit(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<PartnerCreditLine>, RepositoryError> {
+        Ok(
+            super::partner_credits::find(&self.pool, company_id, None, Some(id))
+                .await?
+                .pop(),
+        )
     }
 
     async fn find(
@@ -306,6 +320,26 @@ impl SettlementRepository for PgSettlementRepository {
             select_settlements!(),
             " WHERE company_id = $1 AND title_id = $2 AND deleted_at IS NULL
               ORDER BY settled_on, created_at, id"
+        ))
+        .bind(company_id)
+        .bind(title_id)
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(SettlementRow::into_settlement)
+        .collect()
+    }
+
+    async fn reversed_payments(
+        &self,
+        company_id: Uuid,
+        title_id: Uuid,
+    ) -> Result<Vec<Settlement>, RepositoryError> {
+        sqlx::query_as::<_, SettlementRow>(concat!(
+            select_settlements!(),
+            " WHERE company_id = $1 AND title_id = $2 AND deleted_at IS NOT NULL
+                AND offset_id IS NULL
+              ORDER BY deleted_at, id"
         ))
         .bind(company_id)
         .bind(title_id)

@@ -6,6 +6,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 
+import { ApiError } from "@/lib/api/api-error";
 import { api, companyHeaders, dataOf } from "@/lib/api/client";
 import { refuseUnexpectedRepeat, useRegisterKey } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
@@ -22,6 +23,7 @@ import {
 import { ANOTHER_MODULE_WINDOW, useWaitWindow } from "@/lib/wait-window";
 
 export const ATTACH_INVOICE_PATH = "/invoices";
+export const ALREADY_LINKED_MESSAGE = "Esta nota já foi ligada. Atualize para ver.";
 
 export type UpdateInvoiceBody = components["schemas"]["UpdateInvoiceBody"];
 export type CorrectInvoiceBody = components["schemas"]["CorrectInvoiceBody"];
@@ -165,6 +167,16 @@ export function useCorrectInvoice(id: string) {
 
 export function useUpdateInvoice(id: string) {
   return useInvoiceMutation((body: UpdateInvoiceBody) => updateInvoice(id, body));
+}
+
+export function useLinkInvoice(id: string) {
+  return useInvoiceMutation(async (body: UpdateInvoiceBody) => {
+    const current = await fetchInvoice(id);
+    if (current.operation_id) {
+      throw new ApiError({ status: 409, code: "conflict", message: ALREADY_LINKED_MESSAGE });
+    }
+    return updateInvoice(id, body);
+  });
 }
 
 export function useAttachInvoice() {

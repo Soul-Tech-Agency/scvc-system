@@ -52,11 +52,26 @@ pub struct QualityItemDraft<'a> {
     pub limit: QualityLimitParts<'a>,
 }
 
+type ReadLimit = fn(&'static str, QualityLimitParts<'_>) -> Result<QualityLimit, DomainError>;
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct QualityItems(Vec<QualityItem>);
 
 impl QualityItems {
     pub fn new(field: &'static str, drafts: &[QualityItemDraft<'_>]) -> Result<Self, DomainError> {
+        Self::reading(field, drafts, QualityLimit::new)
+    }
+
+    /// Reads the saved items, also those whose text a newer version wrote.
+    pub fn restore(drafts: &[QualityItemDraft<'_>]) -> Result<Self, DomainError> {
+        Self::reading("items", drafts, QualityLimit::restore)
+    }
+
+    fn reading(
+        field: &'static str,
+        drafts: &[QualityItemDraft<'_>],
+        read: ReadLimit,
+    ) -> Result<Self, DomainError> {
         if drafts.len() > MAX_ITEMS {
             return Err(invalid(field, "O padrão pode ter no máximo 50 itens."));
         }
@@ -67,7 +82,7 @@ impl QualityItems {
             if items.iter().any(|item| item.name.to_lowercase() == key) {
                 return Err(invalid(field, "Este item já está no padrão."));
             }
-            let limit = QualityLimit::new(field, draft.limit)?;
+            let limit = read(field, draft.limit)?;
             items.push(QualityItem {
                 position,
                 name,

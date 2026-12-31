@@ -3,8 +3,10 @@ pub mod employee;
 #[cfg(test)]
 pub(crate) mod fixtures;
 pub mod salary;
+pub mod time_clock;
 pub mod time_punch;
 pub mod time_sheet;
+pub mod work_schedule;
 
 use std::collections::HashMap;
 
@@ -217,6 +219,7 @@ mod tests {
                 salary_category_id: None,
                 previous_month_paid: None,
                 expected_to_punch: None,
+                cost_center_id: None,
             },
         )
         .await

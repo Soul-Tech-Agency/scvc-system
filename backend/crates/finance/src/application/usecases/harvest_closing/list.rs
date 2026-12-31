@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use uuid::Uuid;
 
-use super::{ClosingView, Known, view};
+use super::{ClosingView, Known, mark_outdated, view};
 use crate::application::repositories::traits::harvest_closing_repository::HarvestClosingFilter;
 use crate::application::usecases::{Ports, Repositories, page, parse};
 
@@ -64,6 +64,7 @@ impl ListHarvestClosingsUseCase {
                 .await?,
             );
         }
+        mark_outdated(&self.ports, actor.company_id(), &mut data).await?;
         Ok(ListHarvestClosingsResponse {
             data,
             meta: PageMeta::new(&page, found.total),

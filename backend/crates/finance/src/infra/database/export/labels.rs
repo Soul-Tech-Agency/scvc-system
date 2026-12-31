@@ -65,6 +65,7 @@ pub fn transaction_origin(origin: TransactionOrigin, direction: CashDirection) -
         TransactionOrigin::Intercompany(_) => "Pagamento com conta de outra companhia",
         TransactionOrigin::CardBill(_) => "Pagamento de fatura",
         TransactionOrigin::CardRefund(_) => "Reembolso no cartão",
+        TransactionOrigin::CreditReturn(_) => "Devolução a cliente",
     }
 }
 

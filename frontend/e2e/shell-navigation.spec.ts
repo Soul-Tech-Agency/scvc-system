@@ -132,7 +132,7 @@ test.describe("Menu and home by kind of company and permission", () => {
       "Companhia",
       "Auditoria",
     ]);
-    expect(texts(groups, "Comercial")).toEqual(["Contratos", "Compras", "Vendas", "Posição da safra"]);
+    expect(texts(groups, "Comercial")).toEqual(["Contratos", "Compras", "Vendas", "Retiradas", "Posição da safra"]);
   });
 
   test("tells a farm that the weighing pages are not available, by the address too, and leads it home", { tag: "@visual" }, async ({
@@ -255,6 +255,8 @@ test.describe("Menu and home by kind of company and permission", () => {
       { text: "Encargos", href: "/folha/encargos" },
       { text: "Provisões", href: "/folha/provisoes" },
       { text: "Conciliação", href: "/folha/conciliacao" },
+      { text: "Rateio", href: "/folha/rateio" },
+      { text: "Custo por setor", href: "/folha/relatorios/centros-de-custo" },
       { text: "Configurações", href: "/folha/configuracoes" },
     ]);
     expect(await wcagViolations(page)).toEqual([]);
@@ -262,7 +264,7 @@ test.describe("Menu and home by kind of company and permission", () => {
     const menu = page.getByRole("navigation", { name: "Menu principal" });
     const rates = menu.getByRole("link", { name: "Configurações" });
     await menu.getByRole("link", { name: "Folhas" }).focus();
-    await tabTo(page, rates, 5);
+    await tabTo(page, rates, 6);
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/\/folha\/configuracoes$/);
     await expect(page.getByText("Confirme com o contador").filter({ visible: true }).first()).toBeVisible();

@@ -114,7 +114,7 @@ Chosen "Por um contrato" (a contract a fixar), the price block becomes:
 | Lousa usada: R$ 120,00 · em vigor às 11:00 de 10/03/2026         |
 ```
 
-With a fixed-price contract the block shows the contract's price read-only: "Preço do contrato: R$ 60,00 / sc."
+With a fixed-price contract the block shows the contract's price read-only: "Preço do contrato: R$ 60,00 / sc." When the purchase passes what is left of it, the sacks above may have another price ("The sacks above a fixed-price contract", at the end).
 
 Phone (360 px): one column; the three price options stack as 44 px rows; the quantity's unit `Select` sits beside the number; "Resumo" sits right above the sticky bar.
 
@@ -149,7 +149,7 @@ Phone (360 px): one column; the three price options stack as 44 px rows; the qua
 
 - **A purchase belongs to a harvest or to none,** and a contract belongs to one harvest: with "Sem safra", "Por um contrato" is disabled with the line "Contratos são de uma safra. Escolha a safra da compra." (AC-2). Only contracts of the chosen harvest are offered; the API refuses another (`contract_harvest_mismatch`, "A safra da compra ou da venda não é a safra do contrato.").
 - **The balance:** the producer needs the quantity in that harvest. With `stock_balance:read` the line "Disponível: 600,00 sc" shows under the quantity and "Usar tudo" fills it; a quantity above it shows "O produtor tem 600,00 sc nesta safra." as a hint (the API decides, AC-8: `insufficient_stock`). Without the permission the line is absent.
-- **A contract's quantity:** a purchase above what the contract still has ("Falta entregar") shows a non-blocking line "Esta compra passa do que falta no contrato: {x} sc." until Q45 is decided.
+- **A contract's quantity:** a purchase above what the contract still has ("Falta entregar") shows a non-blocking line "Esta compra passa do que falta no contrato: {x} sc."; the API then asks for a confirmation ("The sacks above a fixed-price contract", at the end).
 - **The installments** exist only when the purchase is priced at once; "Definir depois" hides the whole block. They replace the contract's own term: with a contract and "Parcelar", the line says "As parcelas que você definir valem no lugar do prazo do contrato."
 - **The adicional of a contract a fixar** is the contract's, not typed: it is shown as text ("Adicional do contrato: R$ 1,00 / sc").
 - **The producer's note:** with "Não tem nota" the block "Impostos retidos" is hidden, the request goes with `withholding_tax_ids: []` (also from a member who cannot read the taxes), and the parcelas must add up to the gross value. The taxes the clerk had checked come back if the answer changes to one of the "Sim". Before there is a price or a quantity the text is "O produtor recebe o valor cheio da compra, calculado quando houver preço e quantidade. Nada vai para a guia do governo."
@@ -241,6 +241,7 @@ The **due line** says when the conta falls due, from the table of "Titles". It s
 | 422 `board_price_missing` | under "Lousa usada": the API's message and the button "Lançar lousa" |
 | 422 `board_price_not_in_effect` | under "Lousa usada": the API's message and "Confira o preço e envie de novo."; the list is fetched again and the line and the price updated; nothing is sent by itself |
 | 422 `contract_harvest_mismatch`, `contract_mismatch`, `contract_closed` | under "Contrato": the API's message; the contracts are fetched again |
+| 422 `harvest_closing_in_force` | the form's `Alert`: the API's message, which names the closed harvest and says to reopen it; what was typed stays |
 | 422 `installments_total_mismatch` ("O total das parcelas deve ser igual ao valor a pagar ao produtor (o valor da compra menos os impostos retidos).") | under the sum line: the API's message |
 | 422 `withholding_tax_inactive` ("O imposto {nome} está inativo e não é retido em novas compras.") | under "Impostos retidos": the API's message; the taxes are fetched again (an owner turned one off while the form was open) |
 | 422 `invalid` on `withholding_tax_ids` ("Os impostos retidos somam 100% ou mais do valor da compra.") | under "Impostos retidos": the API's message |
@@ -327,7 +328,7 @@ The review keeps the consequence sentence (what the stock and the conta do). **D
 
 ## Open points
 
-- The list of the day's lousa entries (Q36) is answered by `in_effect_on`. The due date after a contract's fixed date (Q40) and a quantity above the contract (Q45) stay open in `design-system.md`, 14.2.
+- The list of the day's lousa entries (Q36) is answered by `in_effect_on`. The due date after a contract's fixed date (Q40) stays open in `design-system.md`, 14.2. A quantity above the contract (Q45) is answered at the end.
 - The harvest suggestion (the largest balance of the producer) is the screen's convenience, not a rule; the field always lets the person choose.
 - The installments' count limit (60) is the screen's.
 
@@ -338,3 +339,32 @@ Wins over the text above, on the form and on "Definir preço":
 - "Preço por saca" replaces "Adicional por saca": filled with that lousa (plus the contract's adicional for one a fixar), editable above or below; a different price shows "R$ 1,50 por saca abaixo da lousa." (or "acima"). Empty without any lousa, and it may be typed. Errors: "Informe o preço por saca.", "Lance a lousa ou digite o preço.".
 - "Registrar e adicionar outra" also drops a typed price: the next purchase starts from the last lousa.
 - Read-only without "Negociar preço" is written and off until CVR-04 is answered.
+
+## The sacks above a fixed-price contract (user, 2026-12-29 and 2026-12-30)
+
+Wins over the text above, on the form and on "Definir preço". Rule: `backend/crates/finance/docs/purchases-sales-withdrawals.md`, "Above a fixed-price contract". Example: 400 sc bought, 300 sc left in contract 015.
+
+```
+| Contrato                                                         |
+| [ Contrato de compra 015 · João da Silva                     v ] |
+| Preço do contrato: R$ 110,00 / sc.                               |
+| Esta compra passa do que falta no contrato: 300,00 sc.           |
+| Preço das sacas acima do contrato                                |
+| [ R$ 120,00 ] por saca                                           |
+| São 100,00 sc.                                                   |
+```
+
+- **The field** "Preço das sacas acima do contrato" exists only with a fixed-price contract and a quantity above what is left of it. It starts filled in with the contract's price; empty or zero is "Informe o preço por saca.". Another contract starts from that contract's price. "Negociar preço", while off, does not lock it; once on, it does, as for "Preço por saca".
+- **Resumo:** with two prices, "Preço" has a line for each part ("300,00 sc a R$ 110,00 (preço do contrato)", "100,00 sc a R$ 120,00 (acima do contrato)") and "Valor" is the sum, each part rounded on its own. The taxes and the parcelas use that sum. A part with no sack (a contract already full) is not shown. "Definir preço" says the same in its one line: "Preço: 300,00 sc a R$ 110,00 (preço do contrato) e 100,00 sc a R$ 120,00 (acima do contrato) · Valor: R$ 45.000,00".
+- **The request** gains `price_per_sack` and `over_contract_quantity` (the grams above the contract that the screen shows), only when the price typed is not the contract's.
+- A person without `contract:read` never sees the field: the contract cannot be chosen.
+
+| State | What the user sees |
+|---|---|
+| 422 `allocation_over_contract` | the dialog "Lançar acima do contrato?" with the API's message and, for a fixed-price contract, "Ficam 300,00 sc a R$ 110,00 (preço do contrato) e 100,00 sc a R$ 120,00 (acima do contrato): total R$ 45.000,00." ("Ficam 400,00 sc a R$ 110,00 (preço do contrato): total R$ 44.000,00." with one price). "Lançar assim mesmo" sends the same request with `confirm_over_contract: true`; "Cancelar" saves nothing |
+| 409 `over_contract_changed` (another purchase entered, or was undone, meanwhile) | the contract is read again and the same dialog comes back with the API's message and the new parts and total; confirming sends the new grams. "Cancelar" saves nothing and leaves the new figures on the screen. When the contract can't be read, only the message, in a toast |
+| The refusal came and the field was not on the screen (another purchase entered first) | no question: the API's message in a toast, and the field, now on the screen, takes the focus |
+| The total changed and the purchase has parcelas | no question: the API's message in a toast, and "A soma das parcelas deve ser igual a R$ 48.000,00." in the parcelas |
+| 422, and the contract was never read (it can't be read now either) | the question with the API's message alone |
+| 422 `invalid` on `price_per_sack` with a fixed-price contract (nothing passes it any more) | the API's message in the `Alert` at the top; the contract is read again and the field goes away |
+| Lost answer | the figures that were sent stay on the screen, although the contract read again may already count the purchase, so the same request goes again |

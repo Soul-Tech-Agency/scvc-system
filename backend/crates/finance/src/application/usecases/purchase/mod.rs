@@ -65,6 +65,12 @@ pub fn purchase_json(purchase: &Purchase) -> serde_json::Value {
             "board_price_id": lousa.board_price_id,
             "board_price": lousa.board_price,
         })),
+        "over_contract": purchase.over_contract().map(|over| json!({
+            "contract_price_per_sack": over.contract_price_per_sack,
+            "quantity": over.quantity,
+            "price_per_sack": over.price_per_sack,
+            "value": over.value,
+        })),
         "items": [{
             "quantity": item.quantity(),
             "price_per_sack": item.price_per_sack(),

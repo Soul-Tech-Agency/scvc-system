@@ -3,9 +3,11 @@ use std::convert::Infallible;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use crate::application::usecases::contract_advance::settlement_of_advance;
 use crate::application::usecases::intercompany::settlement_of_refund;
 use crate::application::usecases::not_charged::reverse::offset_is_intercompany;
 use crate::application::usecases::paid_by_other::settlement_paid_by_other;
+use crate::application::usecases::partner_credit::settlement_of_credit;
 use crate::application::usecases::reversal::waits_only_for_its_payments;
 use crate::application::usecases::settlement::remove::CORRECTION_OF_UNDONE;
 use crate::application::usecases::{Repositories, rule};
@@ -79,6 +81,18 @@ impl UpdateSettlementUseCase {
                 .any(|offset| offset.purpose() == OffsetPurpose::IntercompanyNotCharged)
             {
                 return Err(offset_is_intercompany());
+            }
+            if offsets
+                .iter()
+                .any(|offset| offset.purpose() == OffsetPurpose::CreditUse)
+            {
+                return Err(settlement_of_credit());
+            }
+            if offsets
+                .iter()
+                .any(|offset| offset.purpose() == OffsetPurpose::ContractAdvance)
+            {
+                return Err(settlement_of_advance());
             }
         }
         settlement.check_correctable()?;

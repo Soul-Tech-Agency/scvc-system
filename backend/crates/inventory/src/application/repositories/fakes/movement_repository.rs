@@ -27,7 +27,7 @@ use crate::enterprise::entities::movement::{Movement, MovementLine};
 use crate::enterprise::entities::product::Product;
 use crate::enterprise::stock_policy::{self, NegativePolicy};
 use crate::enterprise::value_objects::movement::line_cost::LineCost;
-use crate::enterprise::value_objects::movement::origin::MovementOrigin;
+use crate::enterprise::value_objects::movement::origin::{MovementOrigin, OriginKind};
 
 pub type BalanceKey = (Uuid, Uuid, Option<Uuid>, Option<Uuid>);
 
@@ -44,6 +44,7 @@ pub struct FakeMovementRepository {
     events: Mutex<Vec<EventEnvelope>>,
     attempts: Mutex<Vec<(Attempt, Uuid)>>,
     covering: Mutex<HashMap<(Uuid, Uuid), (Uuid, String)>>,
+    moves: Mutex<HashMap<Uuid, Uuid>>,
     held: Mutex<Vec<UndoAccounts>>,
 }
 
@@ -100,6 +101,12 @@ impl FakeMovementRepository {
     pub fn with_movement(self, movement: Movement) -> Self {
         self.movements.lock().unwrap().push(movement);
         self
+    }
+
+    /// A correction that moved the grain of this ticket's entry.
+    pub fn with_move_of(self, entry_id: Uuid, correction: Movement) -> Self {
+        self.moves.lock().unwrap().insert(correction.id(), entry_id);
+        self.with_movement(correction)
     }
 
     pub fn balance(&self, key: BalanceKey) -> (i64, i64) {
@@ -160,6 +167,14 @@ impl FakeMovementRepository {
         confirmation: Confirmation,
     ) -> Result<Result<Staged, Registration>, RepositoryError> {
         let mut balances = self.balances.lock().unwrap().clone();
+        let grains: HashSet<Uuid> = self
+            .products
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|product| product.is_grain())
+            .map(Product::id)
+            .collect();
         let mut settled = Vec::new();
         let mut negatives = Vec::new();
         let mut lines = Vec::new();
@@ -176,6 +191,7 @@ impl FakeMovementRepository {
             }
             let costs = match Self::apply(
                 &mut balances,
+                &grains,
                 index,
                 movement,
                 &mut negatives,
@@ -204,6 +220,7 @@ impl FakeMovementRepository {
 
     fn apply(
         balances: &mut HashMap<BalanceKey, (i64, i64)>,
+        grains: &HashSet<Uuid>,
         index: usize,
         movement: &Movement,
         negatives: &mut Vec<NegativeBalance>,
@@ -214,7 +231,11 @@ impl FakeMovementRepository {
         let mut origin_cost = 0;
         for (number, line) in movement.lines().iter().enumerate() {
             let balance = balances.entry(line.balance_key()).or_insert((0, 0));
-            let policy = stock_policy::negative_policy(movement, number);
+            let policy = stock_policy::negative_policy(
+                movement,
+                number,
+                grains.contains(&line.product_id()),
+            );
             let (company_id, product_id, owner_id, harvest_id) = line.balance_key();
             let shortfall = Shortfall {
                 index,
@@ -251,13 +272,15 @@ impl FakeMovementRepository {
                 let Some(left) = balance.0.checked_add(line.quantity()) else {
                     return Err(Registration::Overflow(index, number));
                 };
-                // Like Pg: the average cost while covered, the whole remaining
-                // value when the exit crosses zero, and no value at or below 0.
+                // Like Pg: the average cost while covered (none for a ticket's residue), the
+                // whole remaining value when the exit crosses zero, and no value at or below 0.
                 let moved = -line.quantity();
-                let taken = if balance.0 > moved {
-                    average_cost(balance.1, moved, balance.0)
-                } else {
+                let taken = if balance.0 <= moved {
                     balance.1
+                } else if movement.reversed_origin() == Some(OriginKind::TicketResidue) {
+                    0
+                } else {
+                    average_cost(balance.1, moved, balance.0)
                 };
                 balance.1 = if balance.0 > moved {
                     balance.1 - taken
@@ -366,6 +389,26 @@ impl MovementRepository for FakeMovementRepository {
             .collect();
         movements.sort_by_key(|movement| (movement.created_at(), movement.id()));
         Ok(movements)
+    }
+
+    async fn find_moves_of(
+        &self,
+        company_id: Uuid,
+        entry_id: Uuid,
+    ) -> Result<Vec<Movement>, RepositoryError> {
+        let moves = self.moves.lock().unwrap().clone();
+        let mut corrections: Vec<Movement> = self
+            .stored()
+            .into_iter()
+            .filter(|movement| {
+                movement.company_id() == company_id
+                    && movement.reversed_by_id().is_none()
+                    && moves.get(&movement.id()) == Some(&entry_id)
+            })
+            .collect();
+        corrections
+            .sort_by_key(|movement| std::cmp::Reverse((movement.created_at(), movement.id())));
+        Ok(corrections)
     }
 
     async fn list(

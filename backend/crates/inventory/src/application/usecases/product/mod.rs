@@ -33,7 +33,7 @@ fn residue_product_refusal(grain_name: &str) -> shared_kernel::UseCaseError {
     super::rule(
         "product_is_residue_product",
         &format!(
-            "Este produto é o resíduo da limpeza de {grain_name}. Tire-o da configuração antes de remover."
+            "Este produto é o resíduo da limpeza de {grain_name}. Tire-o da página Resíduo da limpeza antes de remover."
         ),
     )
 }

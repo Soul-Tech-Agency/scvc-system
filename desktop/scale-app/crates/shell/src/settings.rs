@@ -194,7 +194,7 @@ pub enum SaveResult {
     NeedsConfirmation {
         confirm: Confirm,
         title: String,
-        message: &'static str,
+        message: String,
     },
     Refused {
         message: &'static str,
@@ -535,6 +535,17 @@ pub enum Checked {
     Answer(SaveResult),
 }
 
+fn source_change_text(unsent: u64) -> String {
+    if unsent == 0 {
+        return String::new();
+    }
+    crate::view::tickets(
+        unsent,
+        "ticket saiu da fila sem ser enviado e ainda está em Com erro. Se você continuar, ele some dessa lista. Para enviar antes, clique em Voltar e use Reenviar.",
+        "tickets saíram da fila sem ser enviados e ainda estão em Com erro. Se você continuar, eles somem dessa lista. Para enviar antes, clique em Voltar e use Reenviar em cada um.",
+    )
+}
+
 pub fn check(
     store: &Store,
     path: &Path,
@@ -552,7 +563,7 @@ pub fn check(
                 return Ok(Checked::Answer(SaveResult::NeedsConfirmation {
                     confirm: Confirm::Overwrite,
                     title: CONFIRM_OVERWRITE.to_string(),
-                    message: "",
+                    message: String::new(),
                 }));
             }
             None
@@ -584,7 +595,7 @@ pub fn check(
             return Ok(Checked::Answer(SaveResult::NeedsConfirmation {
                 confirm: Confirm::SourceChange,
                 title: CONFIRM_SOURCE_CHANGE.to_string(),
-                message: "",
+                message: source_change_text(store.unsent()?),
             }));
         }
     }
@@ -596,7 +607,7 @@ pub fn check(
                 "Começar a enviar os tickets desde {}?",
                 format_date(settings.start_date)
             ),
-            message: CONFIRM_START_TEXT,
+            message: CONFIRM_START_TEXT.to_string(),
         }));
     }
     Ok(Checked::Ready(Plan {

@@ -33,6 +33,7 @@ describe("audit fields", () => {
     expect(fieldLabelText(["bank_account_id"])).toBe("Conta do débito");
     expect(fieldLabelText(["purchased_at"])).toBe("Hora da compra");
     expect(fieldLabelText(["card_id"])).toBe("Cartão");
+    expect(fieldLabelText(["residue_product_id"])).toBe("Produto do resíduo");
   });
 
   it("flattens nested objects and lists of objects, and keeps lists of plain values whole", () => {

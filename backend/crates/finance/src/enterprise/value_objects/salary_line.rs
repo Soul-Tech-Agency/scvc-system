@@ -70,6 +70,19 @@ impl SalaryLine {
         })
     }
 
+    /// Reads a saved line, also one whose remark a newer version wrote.
+    pub fn restore(
+        name: &str,
+        kind: SalaryLineKind,
+        amount: i64,
+        notes: Option<&str>,
+    ) -> Result<Self, DomainError> {
+        Ok(Self {
+            notes: NOTES.stored(notes)?,
+            ..Self::new(name, kind, amount, None)?
+        })
+    }
+
     /// The same line, as one that came from the employee's repeating lines.
     pub fn repeated(self) -> Self {
         Self {
@@ -90,7 +103,7 @@ impl SalaryLine {
             name: NAME.required(name)?,
             kind,
             amount: rate.amount_of(gross)?,
-            notes: NOTES.optional(notes)?,
+            notes: NOTES.stored(notes)?,
             repeating: true,
             rate: Some(rate),
         })

@@ -6,6 +6,7 @@ export const accountKeys = {
   companies: () => [ACCOUNT_SCOPE, "companies"] as const,
   removedCompanies: () => [ACCOUNT_SCOPE, "removed-companies"] as const,
   removedCompaniesPresence: () => [ACCOUNT_SCOPE, "removed-companies", "presence"] as const,
+  paymentAccountChanges: () => [ACCOUNT_SCOPE, "payment-account-changes"] as const,
   companyExports: () => [ACCOUNT_SCOPE, "company-exports"] as const,
   companyExportsPresence: () => [ACCOUNT_SCOPE, "company-exports", "presence"] as const,
 };

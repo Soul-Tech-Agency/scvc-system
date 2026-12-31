@@ -496,10 +496,14 @@ async function grainRecords(world: Awaited<ReturnType<typeof setup>>, type: stri
   return { partnerId, productId, harvestId };
 }
 
-test("a purchase that leaves the balance negative and whose answer was lost moves the grain once, also after a reload", async ({ page }) => {
+test("a purchase whose answer was lost moves the grain once, also after a reload", async ({ page }) => {
   test.setTimeout(150_000);
   const world = await setup(page);
-  const { productId } = await grainRecords(world, "producer");
+  const { partnerId, productId, harvestId } = await grainRecords(world, "producer");
+  await world.create("/movements", {
+    kind: "entry",
+    lines: [{ product_id: productId, harvest_id: harvestId, owner_id: partnerId, quantity: 36_000_000 }],
+  });
   await world.create("/board-prices", { product_id: productId, price_per_sack: 12_000 });
   const count = async () => ({
     purchases: (await world.read<Row[]>("/purchases?per_page=100")).length,
@@ -508,7 +512,6 @@ test("a purchase that leaves the balance negative and whose answer was lost move
   const grain = async () =>
     (await world.read<{ quantity: number }[]>("/stock-balances?company_stock=true&per_page=100")).map((row) => row.quantity);
   const submit = page.getByRole("button", { name: "Registrar compra", exact: true });
-  const confirm = page.getByRole("button", { name: "Lançar assim" });
   const fill = async () => {
     await choose(page, page, "Produtor", /^Parceiro do Grão/);
     await choose(page, page, "Produto", /^Soja Reenvio/);
@@ -520,10 +523,8 @@ test("a purchase that leaves the balance negative and whose answer was lost move
   for (const { reload, saved } of ROUNDS) {
     await open(page, "/comercial/compras/nova");
     await fill();
-    await submit.click();
-    await expect(confirm).toBeVisible();
     const answers = await loseNextAnswer(page, "/purchases");
-    await confirm.click();
+    await submit.click();
     await expect(page.getByRole("alert").filter({ hasText: LOST })).toBeFocused();
     expect(answers).toEqual([201]);
     if (reload) {
@@ -537,7 +538,6 @@ test("a purchase that leaves the balance negative and whose answer was lost move
     await expect.poll(grain, { timeout: 30_000 }).toEqual([12_000_000 * saved]);
   }
   await registerAsNew(page);
-  await confirm.click();
   await expect(page.getByText("Compra registrada.")).toBeVisible();
   expect(await count()).toEqual({ purchases: 3, titles: 3 });
   await expect.poll(grain, { timeout: 30_000 }).toEqual([36_000_000]);
@@ -795,18 +795,23 @@ test("a manual ticket whose answer was lost enters the stock once, also after a 
       reload,
       fill: async () => {
         const submit = page.getByRole("button", { name: "Registrar ticket", exact: true });
-        if (await atLastStep(page, submit)) return submit;
+        const plate = page.getByRole("textbox", { name: "Placa do cavalo" });
+        if (await atLastStep(page, submit)) {
+          await page.getByRole("button", { name: "Editar etapa O ticket" }).click();
+          await plate.fill("ABC1D23");
+          await page.getByRole("button", { name: "Voltar à conferência" }).click();
+          return submit;
+        }
         await page.getByRole("radio", { name: "Entrada" }).click();
         await choose(page, page, "Produto", /^Soja Reenvio/);
         await choose(page, page, "Produtor", /^Parceiro do Grão/);
+        await plate.fill("ABC1D23");
         await nextStep(page);
         await page.getByRole("textbox", { name: "Peso bruto" }).fill("32500");
         await page.getByRole("textbox", { name: "Tara" }).fill("14500");
         await page.getByRole("textbox", { name: "Hora da 2ª pesagem" }).fill("00:01");
-        await nextStep(page);
+        await page.getByRole("button", { name: /^Mais dados/ }).click();
         await page.getByRole("radio", { name: "Pesado em outra balança" }).click();
-        await nextStep(page);
-        await expect(page.getByRole("heading", { level: 2, name: "Transporte e partes (opcional)" })).toBeVisible();
         await nextStep(page);
         return submit;
       },

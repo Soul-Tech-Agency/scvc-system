@@ -348,6 +348,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_fee_set_later_charges_only_the_covered_part_of_a_pending_withdrawal() {
+        let kit = Kit::new();
+        kit.withdrawal(500, "2026-03-10T15:00:00Z");
+        kit.store
+            .seed(|state| state.withdrawals[0].cover(Some(sacks(400))));
+
+        UpdateSettingsUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(&kit.owner(), request(None, Some(200)))
+            .await
+            .unwrap();
+
+        let state = kit.store.state();
+        assert_eq!(state.withdrawals[0].status(), CommercialStatus::Priced);
+        assert_eq!(state.withdrawals[0].charge().unwrap().value(), 80_000);
+        assert_eq!(state.titles.len(), 1);
+        assert_eq!(state.titles[0].amount(), 80_000);
+    }
+
+    #[tokio::test]
     async fn setting_the_fee_leaves_the_withdrawals_of_a_closed_month_pending() {
         let kit = Kit::new();
         let withdrawal = |occurred_at: &str| {

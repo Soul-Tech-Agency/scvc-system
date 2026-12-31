@@ -113,6 +113,7 @@ struct EmployeeRow {
     salary_category_id: Option<Uuid>,
     informed_paid_month: Option<NaiveDate>,
     expected_to_punch: Option<bool>,
+    cost_center_id: Option<Uuid>,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
 }
@@ -124,7 +125,8 @@ async fn employees(
     let rows: Vec<EmployeeRow> = sqlx::query_as(
         "SELECT e.id, e.partner_id, e.kind, e.job_title, e.admitted_on, e.terminated_on,
                 e.user_id, e.notes, e.created_at, e.deleted_at, s.amount AS salary, s.pay_day,
-                s.category_id AS salary_category_id, s.informed_paid_month, e.expected_to_punch
+                s.category_id AS salary_category_id, s.informed_paid_month, e.expected_to_punch,
+                e.cost_center_id
          FROM staff.employees e
          LEFT JOIN staff.employee_salaries s
            ON s.employee_id = e.id AND s.company_id = e.company_id
@@ -151,6 +153,7 @@ async fn employees(
         "Id da categoria do salário",
         "Mês informado como pago",
         "Aparece no ponto sem marcação",
+        "Id do centro de custo",
     ]);
     for row in rows {
         csv.row([
@@ -175,6 +178,7 @@ async fn employees(
             row.expected_to_punch
                 .map(CsvField::boolean)
                 .unwrap_or_default(),
+            optional_uuid(row.cost_center_id),
         ]);
     }
     csv.finish(EMPLOYEES).map_err(corrupt)

@@ -1,6 +1,12 @@
 use uuid::Uuid;
 
 use crate::application::usecases::fixtures::{Kit, date};
+use crate::enterprise::entities::intercompany_payment::{
+    AccountSide, ExpenseSide, IntercompanyPayment, IntercompanyPaymentData, PaymentSnapshots,
+};
+use crate::enterprise::entities::intercompany_refund::{
+    IntercompanyRefund, RefundAccountSide, RefundExpenseSide,
+};
 use crate::enterprise::entities::settings::Settings;
 use crate::enterprise::entities::settlement::{Settlement, SettlementDraft};
 use crate::enterprise::entities::shareholder_bill_mark::ShareholderBillMark;
@@ -153,6 +159,86 @@ impl Shareholders {
             .store
             .seed(|state| state.shareholder_marks.push(mark.clone()));
         mark
+    }
+
+    /// What another company owes for a payment made for it with an account of this one.
+    pub fn paid_for(&self, other: Uuid, amount: i64) -> (Title, IntercompanyPayment) {
+        let id = Uuid::now_v7();
+        let title = self.title(
+            TitleKind::Receivable,
+            None,
+            TitleOrigin::IntercompanyReceivable(id),
+            amount,
+        );
+        let payment = IntercompanyPayment::new(IntercompanyPaymentData {
+            id,
+            link_id: None,
+            expense: Some(ExpenseSide {
+                company_id: other,
+                settlement_id: Uuid::now_v7(),
+                payable_title_id: Uuid::now_v7(),
+            }),
+            account: Some(AccountSide {
+                company_id: self.kit.company_id,
+                account_id: self.account,
+                transaction_id: Uuid::now_v7(),
+                receivable_title_id: title.id(),
+            }),
+            snapshots: PaymentSnapshots {
+                expense_company_name: "Fazenda Exemplo".to_string(),
+                account_company_name: "Cerealista Exemplo".to_string(),
+                account_name: "Caixa".to_string(),
+                description: "Peças".to_string(),
+            },
+            net_amount: amount,
+            settled_on: date("2026-09-01"),
+            payroll: Some(false),
+            created_by: self.clerk,
+            created_at: chrono::Utc::now(),
+            reversal: None,
+        });
+        self.kit
+            .store
+            .seed(|state| state.intercompany_payments.push(payment.clone()));
+        (title, payment)
+    }
+
+    /// What another company owes for a refund it kept of something this one bought.
+    pub fn refund_kept_by(&self, other: Uuid, amount: i64) -> (Title, IntercompanyRefund) {
+        let id = Uuid::now_v7();
+        let title = self.title(
+            TitleKind::Receivable,
+            None,
+            TitleOrigin::IntercompanyRefundReceivable(id),
+            amount,
+        );
+        let refund = IntercompanyRefund {
+            id,
+            payment_id: Uuid::now_v7(),
+            amount,
+            reduced_amount: 0,
+            payroll: false,
+            refunded_on: date("2026-09-02"),
+            expense: Some(RefundExpenseSide {
+                company_id: self.kit.company_id,
+                refund_id: Uuid::now_v7(),
+                reduction_id: None,
+                receivable_id: Some(title.id()),
+            }),
+            account: Some(RefundAccountSide {
+                company_id: other,
+                transaction_id: Uuid::now_v7(),
+                reduction_id: None,
+                payable_id: Some(Uuid::now_v7()),
+            }),
+            created_by: self.clerk,
+            created_at: chrono::Utc::now(),
+            reversal: None,
+        };
+        self.kit
+            .store
+            .seed(|state| state.intercompany_refunds.push(refund.clone()));
+        (title, refund)
     }
 
     pub fn grain_debt(&self, partner_id: Uuid, balance: i64) {

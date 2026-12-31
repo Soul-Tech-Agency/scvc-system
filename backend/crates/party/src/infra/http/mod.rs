@@ -16,6 +16,7 @@ use utoipa::openapi::{Ref, RefOr};
 use utoipa::{Modify, OpenApi};
 
 use crate::application::ports::partner_purge_guard::PartnerPurgeGuard;
+use crate::application::ports::payment_account_change_directory::PaymentAccountChangeDirectory;
 use crate::application::repositories::traits::company_link_repository::CompanyLinkRepository;
 use crate::application::repositories::traits::company_repository::CompanyRepository;
 use crate::application::repositories::traits::contact_change_repository::ContactChangeRepository;
@@ -53,6 +54,8 @@ use crate::application::usecases::partner_document::list::ListPartnerDocumentsUs
 use crate::application::usecases::partner_document::register::RegisterPartnerDocumentUseCase;
 use crate::application::usecases::partner_document::remove::RemovePartnerDocumentUseCase;
 use crate::application::usecases::partner_document::update::UpdatePartnerDocumentUseCase;
+use crate::application::usecases::payment_account::changes::ListPaymentAccountChangesUseCase;
+use crate::application::usecases::payment_account::count_changes::CountPaymentAccountChangesUseCase;
 use crate::application::usecases::payment_account::get::GetPaymentAccountUseCase;
 use crate::application::usecases::payment_account::list::ListPaymentAccountsUseCase;
 use crate::application::usecases::payment_account::register::RegisterPaymentAccountUseCase;
@@ -113,6 +116,8 @@ struct UseCases {
     get_payment_account: GetPaymentAccountUseCase,
     update_payment_account: UpdatePaymentAccountUseCase,
     remove_payment_account: RemovePaymentAccountUseCase,
+    list_payment_account_changes: ListPaymentAccountChangesUseCase,
+    count_payment_account_changes: CountPaymentAccountChangesUseCase,
 }
 
 type PartyState = axum::extract::State<Arc<UseCases>>;
@@ -121,6 +126,7 @@ pub fn router(
     pool: PgPool,
     permission_catalog: Arc<[&'static str]>,
     purge_guard: PartnerPurgeGuard,
+    payment_account_changes: Arc<dyn PaymentAccountChangeDirectory>,
 ) -> Router {
     let users: Arc<dyn UserRepository> = Arc::new(PgUserRepository::new(pool.clone()));
     let companies: Arc<dyn CompanyRepository> = Arc::new(PgCompanyRepository::new(pool.clone()));
@@ -136,6 +142,15 @@ pub fn router(
         Arc::new(PgPaymentAccountRepository::new(pool));
 
     let usecases = UseCases {
+        list_payment_account_changes: ListPaymentAccountChangesUseCase::new(
+            payment_account_changes.clone(),
+            partners.clone(),
+            members.clone(),
+        ),
+        count_payment_account_changes: CountPaymentAccountChangesUseCase::new(
+            payment_account_changes,
+            companies.clone(),
+        ),
         register_user: RegisterUserUseCase::new(users.clone()),
         get_user: GetUserUseCase::new(users.clone()),
         update_user: UpdateUserUseCase::new(users.clone()),
@@ -275,6 +290,11 @@ pub fn router(
                 .patch(payment_account::update)
                 .delete(payment_account::remove),
         )
+        .route("/payment-account-changes", get(payment_account::changes))
+        .route(
+            "/payment-account-changes/companies",
+            get(payment_account::count_changes),
+        )
         .with_state(Arc::new(usecases))
 }
 
@@ -322,6 +342,8 @@ pub fn router(
         payment_account::get,
         payment_account::update,
         payment_account::remove,
+        payment_account::changes,
+        payment_account::count_changes,
     ),
     components(schemas(
         shared_kernel::value_objects::Channel,
@@ -399,6 +421,10 @@ pub fn router(
         payment_account::PaymentAccountData,
         payment_account::PaymentAccountBody,
         payment_account::PaymentAccountListBody,
+        payment_account::PaymentAccountChangeData,
+        payment_account::PaymentAccountChangeListBody,
+        payment_account::PaymentAccountChangeCountData,
+        payment_account::PaymentAccountChangeCountBody,
     )),
     modifiers(&ActiveCompanyHeader),
     tags((name = "party", description = "Users, companies, members, and partners"))
@@ -407,7 +433,7 @@ pub struct ApiDoc;
 
 const COMPANY_HEADER: &str = "#/components/parameters/XCompanyId";
 
-const COMPANY_PATHS: [&str; 17] = [
+const COMPANY_PATHS: [&str; 18] = [
     "/company",
     "/company-links",
     "/company-links/{id}",
@@ -425,6 +451,7 @@ const COMPANY_PATHS: [&str; 17] = [
     "/partners/{id}/documents/{document_id}",
     "/partners/{id}/payment-accounts",
     "/partners/{id}/payment-accounts/{account_id}",
+    "/payment-account-changes",
 ];
 
 struct ActiveCompanyHeader;
@@ -466,7 +493,7 @@ mod tests {
 
     use super::*;
     use crate::application::usecases::fixtures::{
-        CATALOG, ana, anonymous, bruno, company_owned_by, jose, nothing_open,
+        CATALOG, ana, anonymous, bruno, company_owned_by, jose, no_account_changes, nothing_open,
     };
     use crate::enterprise::entities::company::Company;
     use crate::enterprise::entities::user::User;
@@ -533,10 +560,15 @@ mod tests {
             }
         }
 
-        let response = router(pool.clone(), CATALOG.into(), nothing_open())
-            .oneshot(request)
-            .await
-            .unwrap();
+        let response = router(
+            pool.clone(),
+            CATALOG.into(),
+            nothing_open(),
+            no_account_changes(),
+        )
+        .oneshot(request)
+        .await
+        .unwrap();
         let status = response.status();
         let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let body = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
@@ -2731,6 +2763,48 @@ mod tests {
         assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
     }
 
+    #[sqlx::test(migrations = false)]
+    async fn only_an_owner_reads_the_changes_of_payment_accounts(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, ana, company) = seed(&pool).await;
+        let uri = "/payment-account-changes";
+
+        let (status, body) = send(
+            &pool,
+            As::Owner(owner.id(), company.id()),
+            Method::GET,
+            uri,
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body, json!({ "data": [], "total": 0 }));
+
+        for refused in [
+            As::Member(ana.id(), company.id(), CATALOG),
+            As::Key(Uuid::now_v7(), company.id(), CATALOG),
+        ] {
+            let (status, _) = send(&pool, refused, Method::GET, uri, None).await;
+            assert_eq!(status, StatusCode::FORBIDDEN);
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_changes_of_the_companies_are_counted_for_a_user_and_not_for_a_key(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, _, company) = seed(&pool).await;
+        let uri = "/payment-account-changes/companies";
+
+        let (status, body) = send(&pool, As::User(owner.id()), Method::GET, uri, None).await;
+        assert_eq!((status, body), (StatusCode::OK, json!({ "data": [] })));
+
+        let key = As::Key(Uuid::now_v7(), company.id(), CATALOG);
+        let (status, _) = send(&pool, key, Method::GET, uri, None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let (status, _) = send(&pool, As::Anonymous, Method::GET, uri, None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+
     fn documented_operations() -> Vec<(Method, String)> {
         let spec = serde_json::to_value(ApiDoc::openapi()).unwrap();
         spec["paths"]
@@ -2764,7 +2838,7 @@ mod tests {
             .extensions_mut()
             .insert(Caller::new(None, CallerKind::Anonymous));
 
-        router(pool, CATALOG.into(), nothing_open())
+        router(pool, CATALOG.into(), nothing_open(), no_account_changes())
             .oneshot(request)
             .await
             .unwrap()
@@ -2775,7 +2849,7 @@ mod tests {
     async fn every_documented_operation_is_routed() {
         let operations = documented_operations();
 
-        assert_eq!(operations.len(), 41);
+        assert_eq!(operations.len(), 43);
         for (method, path) in operations {
             let status = status_without_credentials(&method, &path).await;
             assert!(
@@ -3231,7 +3305,12 @@ mod tests {
                 user_id: user.id(),
             },
         );
-        let subscribers = crate::infra::events::subscribers(pool.clone());
+        let subscribers = crate::infra::events::subscribers(
+            pool.clone(),
+            std::sync::Arc::new(
+                crate::application::ports::fakes::employee_directory::FakeEmployeeDirectory(true),
+            ),
+        );
         subscribers
             .iter()
             .find(|subscriber| subscriber.name() == "party.CompanyPurgeConfirmed")

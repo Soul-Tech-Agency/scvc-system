@@ -25,7 +25,7 @@ flowchart TD
 
 ## First dialog: the reversal
 
-"Corrigir" is not offered on the conta of an undone operation (`origin_status` `reverted`), whose last estorno closes it; `?baixa=` answers with the toast "A operação desta conta foi desfeita: a baixa não pode ser corrigida, só estornada.". The confirm sends `to_correct: true` (a plain "Estornar" sends `false`, also when it keeps the money as a credit), so the API refuses it too (`correction_of_undone_operation`) when the operation was undone after the page was read.
+"Corrigir" is not offered on the conta of an undone operation (`origin_status` `reverted`), whose last estorno closes it; `?baixa=` answers with the toast "A operação desta conta foi desfeita: a baixa não pode ser corrigida, só estornada.". The confirm sends `to_correct: true` (a plain "Estornar" sends `false`, also when it keeps the money as a credit), so the API refuses it too (`correction_of_undone_operation`) when the operation was undone after the page was read. On a fixation's receivable where an undone load waits, "Corrigir" is offered and the API refuses it: the dialog shows its text, which says to use "Estornar" and then register the right baixa, or, when every load of the conta is undone, that the conta would take no other.
 
 The `ConfirmDialog` of "Estornar" (`title.md`), with the title "Estornar a baixa de {data} e lançar de novo?", the field "Motivo do estorno" (required), one more sentence, "Em seguida abre a nova baixa, já preenchida. Enquanto ela não for registrada, a conta fica em aberto.", and the button "Estornar e lançar de novo". Its refusals are those of the estorno; the second dialog opens only after the reversal is saved and the conta was read again.
 

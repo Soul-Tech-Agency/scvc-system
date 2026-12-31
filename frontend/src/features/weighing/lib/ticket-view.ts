@@ -18,27 +18,27 @@ export type RejectionCause = {
 const REJECTIONS: Readonly<Record<string, Omit<RejectionCause, "code">>> = {
   insufficient_stock: {
     text: "O estoque recusou este ticket pela regra antiga, quando o saldo do parceiro não podia ficar negativo. Relance o ticket: ele entra no estoque e, se faltar saldo, o saldo fica negativo com um aviso em Estoque.",
-    short: "recusado pela regra antiga de saldo; relance o ticket.",
+    short: "o saldo do parceiro não podia ficar negativo (regra antiga).",
     fix: null,
   },
   product_not_found: {
     text: "O produto vinculado não existe mais no estoque. Vincule o código da balança a outro produto e relance o ticket.",
-    short: "o produto vinculado não existe mais no estoque.",
+    short: "o produto vinculado não existia mais no estoque.",
     fix: "product",
   },
   product_unit_not_kilogram: {
     text: "O produto vinculado não é medido em quilos, e a balança pesa em quilos. Vincule o código a um produto em quilos e relance o ticket.",
-    short: "o produto vinculado não é medido em quilos, e a balança pesa em quilos.",
+    short: "o produto vinculado não era medido em quilos, e a balança pesa em quilos.",
     fix: "product",
   },
   owner_not_found: {
     text: "O produtor vinculado não existe mais no sistema. Vincule o código do produtor a outro parceiro e relance o ticket.",
-    short: "o produtor vinculado não existe mais no sistema.",
+    short: "o produtor vinculado não existia mais no sistema.",
     fix: "producer",
   },
   harvest_not_found: {
     text: "A safra escolhida para o ticket não existe mais. Relance o ticket e escolha outra safra.",
-    short: "a safra escolhida para o ticket não existe mais.",
+    short: "a safra escolhida para o ticket não existia mais.",
     fix: null,
   },
   period_closed: {
@@ -64,8 +64,8 @@ const REJECTIONS: Readonly<Record<string, Omit<RejectionCause, "code">>> = {
 };
 
 const OWN_STOCK_REFUSAL: Omit<RejectionCause, "code"> = {
-  text: "O estoque da companhia não tem essa quantidade. Se o grão saiu mesmo, o ticket entra na sobra técnica no fechamento da safra.",
-  short: "o estoque da companhia não tem essa quantidade.",
+  text: "O estoque da companhia não tem essa quantidade. Se o grão saiu mesmo, escolha no fechamento da safra: sobra técnica ou a entrada que faltou lançar.",
+  short: "o estoque da companhia não tinha essa quantidade.",
   fix: null,
 };
 
@@ -77,17 +77,17 @@ const MANUAL_REJECTIONS: Readonly<Record<string, Omit<RejectionCause, "code">>> 
   },
   product_not_found: {
     text: "O produto do ticket não existe mais no estoque. Corrija o ticket, escolha outro produto e relance.",
-    short: "o produto do ticket não existe mais no estoque.",
+    short: "o produto do ticket não existia mais no estoque.",
     fix: "manual",
   },
   product_unit_not_kilogram: {
     text: "O produto do ticket não é medido em quilos. Corrija o ticket, escolha um produto em quilos e relance.",
-    short: "o produto do ticket não é medido em quilos.",
+    short: "o produto do ticket não era medido em quilos.",
     fix: "manual",
   },
   owner_not_found: {
     text: "O produtor do ticket não existe mais no sistema. Corrija o ticket, escolha outro produtor e relance.",
-    short: "o produtor do ticket não existe mais no sistema.",
+    short: "o produtor do ticket não existia mais no sistema.",
     fix: "manual",
   },
 };
@@ -174,6 +174,10 @@ export function decimalWithComma(value: string | null): string | null {
 
 export function discountsTotal(ticket: Pick<Ticket, "discounts">): number {
   return ticket.discounts.reduce((sum, discount) => sum + (kgDecimalToGrams(discount.weight_kg) ?? 0), 0);
+}
+
+export function hasNoDiscount(ticket: Pick<Ticket, "discounts">): boolean {
+  return discountsTotal(ticket) === 0;
 }
 
 export const SENT_BEFORE_RULE = "Lançado pelo peso líquido (regra anterior).";

@@ -1216,6 +1216,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/contract-advances/{id}/reverse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_contract_advance_reverse"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/contract-links": {
         parameters: {
             query?: never;
@@ -1310,6 +1326,22 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["finance_contract_update"];
+        trace?: never;
+    };
+    "/contracts/{id}/advances": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_contract_advance_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/contracts/{id}/attachments": {
@@ -1582,6 +1614,22 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["weighing_discount_alias_update"];
+        trace?: never;
+    };
+    "/discount-aliases/{id}/received-tickets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["weighing_discount_alias_received_tickets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/documents": {
@@ -2224,6 +2272,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/employees/{id}/time-clock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["staff_time_clock_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/employees/{id}/time-clock/account-name": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["staff_time_clock_show_account_name"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/employees/{id}/time-clock/invitation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["staff_time_clock_invite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/employees/{id}/time-clock/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["staff_time_clock_release"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/employees/{id}/time-punches": {
         parameters: {
             query?: never;
@@ -2283,6 +2395,38 @@ export interface paths {
         put?: never;
         post: operations["staff_time_sheet_reopen"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/employees/{id}/work-schedules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["staff_work_schedule_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/employees/{id}/work-schedules/{starts_on}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["staff_work_schedule_set"];
+        post?: never;
+        delete: operations["staff_work_schedule_remove"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2528,6 +2672,22 @@ export interface paths {
         patch: operations["finance_settings_update"];
         trace?: never;
     };
+    "/fiscal-notes/{invoice_id}/title-draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_fiscal_note_title_draft"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/fiscal-profile": {
         parameters: {
             query?: never;
@@ -2714,6 +2874,38 @@ export interface paths {
         get: operations["inventory_grain_debt_summary"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/grain-debts/waive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["inventory_grain_debt_waive"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/grain-debts/waivers/{action_id}/reverse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["inventory_grain_debt_waive_reverse"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3572,6 +3764,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/manual-tickets/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["weighing_manual_ticket_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/manual-tickets/{id}/refuse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["weighing_manual_ticket_refuse"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me": {
         parameters: {
             query?: never;
@@ -4292,6 +4516,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/partner-credits/{id}/moves/{move_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["finance_partner_credit_undo"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/partner-credits/{id}/return": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_partner_credit_return"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/partner-credits/{id}/use": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_partner_credit_use"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/partner-tax-profiles": {
         parameters: {
             query?: never;
@@ -4445,6 +4717,38 @@ export interface paths {
         };
         /** @description Contas a pagar: what the company owes, the payable titles and the credit cards' bills together. A bill is no expense: the purchases in it already are. */
         get: operations["finance_payable_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/payment-account-changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["party_payment_account_change_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/payment-account-changes/companies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["party_payment_account_change_count"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4813,6 +5117,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["payroll_reconciliation_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/payroll/reports/cost-centers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["payroll_cost_center_report"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6871,6 +7191,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/stock-balances/at-grain-merchants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["inventory_stock_balance_at_grain_merchants"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/stock-balances/dismiss-negative": {
         parameters: {
             query?: never;
@@ -6911,6 +7247,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["tasks_task_list_mine"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/mine/notice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["tasks_task_notice"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7041,6 +7393,22 @@ export interface paths {
         get: operations["tasks_task_file_preview"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{id}/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["tasks_task_seen"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7233,6 +7601,22 @@ export interface paths {
         get: operations["weighing_ticket_list"];
         put?: never;
         post: operations["weighing_ticket_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tickets/refused": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["weighing_ticket_refused_list"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -7603,6 +7987,22 @@ export interface paths {
         get: operations["finance_title_list"];
         put?: never;
         post: operations["finance_title_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/titles/from-fiscal-note": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_title_from_fiscal_note"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8109,6 +8509,19 @@ export interface components {
             /** @description Of the whole company, not of the page */
             totals: components["schemas"]["AccountTotalsData"];
         };
+        AccountNameBody: {
+            data: components["schemas"]["AccountNameData"];
+        };
+        AccountNameData: {
+            /** @description The first name and the initials of the surnames. */
+            name: string;
+            phone: string;
+            /**
+             * Format: uuid
+             * @description Sent back by the release; valid for 10 minutes, once.
+             */
+            reference: string;
+        };
         AccountPeriodCloseBody: {
             data: components["schemas"]["AccountPeriodCloseData"];
         };
@@ -8202,6 +8615,12 @@ export interface components {
         AdjustmentDirectionData: "increase" | "decrease";
         /** @enum {string} */
         AdjustmentKindData: "add" | "change" | "disregard";
+        AdvanceReversalData: {
+            /** Format: date-time */
+            at: string;
+            by_name?: string | null;
+            reason: string;
+        };
         AlikeInputPurchaseData: {
             /** @example Combustível */
             category_name: string | null;
@@ -8235,6 +8654,18 @@ export interface components {
             data: components["schemas"]["AllocationRowData"][];
         };
         AllocationRowData: {
+            /**
+             * Format: uuid
+             * @description The recorded division in effect, `null` when the cost goes by the sector or to
+             *     Administrativo. A `month` save sends it back in `expected_allocation_id`.
+             */
+            allocation_id: string | null;
+            /**
+             * Format: uuid
+             * @description The default in effect, also in a month with a division of its own, or `null`. A `default`
+             *     save sends it back in `expected_allocation_id`.
+             */
+            default_allocation_id: string | null;
             /** Format: uuid */
             employee_id: string;
             employee_name: string | null;
@@ -8420,6 +8851,13 @@ export interface components {
             quote_id: string | null;
             /** @example Loja C */
             store_name: string;
+        };
+        ApproveManualTicketBody: {
+            /**
+             * Format: int32
+             * @example 3
+             */
+            version: number;
         };
         ApproveShortfallChargeBody: {
             /**
@@ -8741,6 +9179,12 @@ export interface components {
              */
             used_last_24h: number;
         };
+        BalanceHarvestData: {
+            /** Format: uuid */
+            harvest_id: string | null;
+            /** @example Soja 2025/26 */
+            harvest_name: string | null;
+        };
         BalancesData: {
             /**
              * Format: date
@@ -8954,8 +9398,16 @@ export interface components {
             previous_due_on?: string | null;
             rate?: components["schemas"]["RateBody"] | null;
         };
-        BulkAllocationBody: components["schemas"]["SetAllocationBody"] & {
+        BulkAllocationBody: {
             employee_ids: string[];
+            lines: components["schemas"]["ShareData"][];
+            /** @example default */
+            scope: string;
+            /**
+             * Format: date
+             * @example 2026-11-01
+             */
+            valid_from: string;
         };
         BuyBody: {
             /**
@@ -10130,6 +10582,13 @@ export interface components {
             quantity: number;
         };
         ClosingProductBody: {
+            /** @example missing_entry */
+            beyond_stock?: string | null;
+            /**
+             * Format: int64
+             * @example 20799000
+             */
+            beyond_stock_quantity?: number | null;
             excluded_ticket_ids?: string[];
             /** Format: uuid */
             product_id: string;
@@ -10177,7 +10636,7 @@ export interface components {
             house_total: number | null;
             /**
              * Format: int64
-             * @description Grams short of an entry; `null` for a grain with sobra técnica.
+             * @description Grams beyond the stock short of an entry; `null` when they are sobra técnica.
              * @example 5799000
              */
             missing_quantity: number | null;
@@ -10680,6 +11139,60 @@ export interface components {
             /** Format: uuid */
             id: string;
         };
+        ContractAdvanceData: {
+            /** @description Only with `account:read` */
+            account_name?: string | null;
+            /** Format: int64 */
+            amount: number;
+            /** Format: int64 */
+            balance: number;
+            /** Format: date-time */
+            created_at: string;
+            created_by_name?: string | null;
+            /** Format: uuid */
+            id: string;
+            /** @description The entry already existed: undoing leaves it in the account */
+            linked: boolean;
+            moves: components["schemas"]["ContractAdvanceMoveData"][];
+            notes?: string | null;
+            /** Format: date */
+            paid_on: string;
+            reversal?: components["schemas"]["AdvanceReversalData"] | null;
+        };
+        ContractAdvanceMoveData: {
+            /** @description Of a return, only with `account:read` */
+            account_name?: string | null;
+            /** Format: int64 */
+            amount: number;
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description `deduction` or `return`
+             * @example deduction
+             */
+            kind: string;
+            /** Format: date */
+            moved_on: string;
+            reversal?: components["schemas"]["AdvanceReversalData"] | null;
+            /**
+             * Format: uuid
+             * @description The bill of a deduction
+             */
+            title_id?: string | null;
+        };
+        /** @description The money advanced on the contract, in cents; reversed ones count in no figure */
+        ContractAdvancesData: {
+            /** Format: int64 */
+            advanced: number;
+            /** Format: int64 */
+            balance: number;
+            /** Format: int64 */
+            deducted: number;
+            /** @description Oldest money first, reversed ones included */
+            items: components["schemas"]["ContractAdvanceData"][];
+            /** Format: int64 */
+            returned: number;
+        };
         ContractAttachmentBody: {
             data: components["schemas"]["ContractAttachmentData"];
         };
@@ -10774,6 +11287,13 @@ export interface components {
         ContractData: {
             /** @example 2 */
             additional_buyers_count: number;
+            /**
+             * Format: int64
+             * @description Advanced and neither deducted nor returned; absent at zero and without `title:read`
+             * @example 2000000
+             */
+            advance_balance?: number | null;
+            advances?: components["schemas"]["ContractAdvancesData"] | null;
             /**
              * Format: int64
              * @example 10000000
@@ -11324,6 +11844,27 @@ export interface components {
             /** @example Contrato de compra de grãos */
             name: string;
         };
+        CreateTitleFromFiscalNoteBody: {
+            /**
+             * Format: uuid
+             * @description An expense category for a payable, an income one for a receivable
+             */
+            category_id: string;
+            /**
+             * @description `true`: the person saw what `possible_duplicate_title` or `fiscal_note_unread` warns about
+             *     and saves anyway
+             */
+            confirm_duplicate?: boolean;
+            /**
+             * @description Defaults to "NF-e {número} – {parceiro}"
+             * @example NF-e 1234 – Posto Estrada
+             */
+            description?: string | null;
+            /** @description The `draft_sha256` of the preview the member confirmed */
+            draft_sha256: string;
+            /** Format: uuid */
+            invoice_id: string;
+        };
         CreditData: {
             /** Format: uuid */
             account_id: string;
@@ -11356,6 +11897,20 @@ export interface components {
              * @description What is owed, never below zero
              */
             owed: number;
+        };
+        CustomerCreditMoveBody: {
+            data: components["schemas"]["CustomerCreditMoveData"];
+        };
+        /** @description What was used or returned; the title answers the credit's balance */
+        CustomerCreditMoveData: {
+            /** Format: int64 */
+            amount: number;
+            /** Format: uuid */
+            credit_id: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            moved_on: string;
         };
         DailyReportBody: {
             data: components["schemas"]["DailyReportData"];
@@ -11982,6 +12537,8 @@ export interface components {
             minutes: number;
             pairs: components["schemas"]["PairData"][];
         };
+        /** @enum {string} */
+        DaySituationData: "holiday" | "missing";
         DayToCheckData: {
             /** Format: date */
             date: string;
@@ -12241,6 +12798,8 @@ export interface components {
             /** Format: date-time */
             linked_at: string;
             linked_by: components["schemas"]["DocumentMemberData"];
+            /** @description Of a proof of a refund: the money came back on it, so it is not unlinked, replaced nor edited */
+            proves_refund: boolean;
             /** Format: uuid */
             settlement_id: string | null;
             /** @description "baixa estornada": the receipt stays, and no longer counts */
@@ -12334,11 +12893,80 @@ export interface components {
             /** Format: uuid */
             partner_id: string;
         };
+        DraftInstallmentData: {
+            /**
+             * Format: int64
+             * @example 150000
+             */
+            amount: number;
+            /**
+             * Format: date
+             * @example 2026-12-10
+             */
+            due_on: string;
+            /**
+             * Format: int32
+             * @example 1
+             */
+            number: number;
+        };
         DraftPartnerData: {
             /** Format: uuid */
             id: string;
-            name: string;
-            removed: boolean;
+            /** @example Posto Estrada */
+            name: string | null;
+        };
+        DraftPastDueData: {
+            /**
+             * @description Installments due before today (an old note)
+             * @example 2
+             */
+            count: number;
+        };
+        /** @description A purchase, sale, input purchase, freight or account the note's partner already has */
+        DraftRegisteredData: {
+            /**
+             * Format: int64
+             * @example 300000
+             */
+            amount: number;
+            /**
+             * Format: date
+             * @example 2026-12-10
+             */
+            date: string;
+            /**
+             * Format: uuid
+             * @description `null` without the permission to read its kind
+             */
+            id: string | null;
+            /**
+             * @description `purchase`, `sale`, `input_purchase`, `freight`, or `title` for an account typed by hand
+             * @example purchase
+             */
+            kind: string;
+            /**
+             * @description `null` without the permission to read its kind
+             * @example Compra de 10/12/2026
+             */
+            label: string | null;
+        };
+        DraftWarningsData: {
+            /**
+             * @description The kept file can't be read any more, so nothing says whether this is an entry note:
+             *     creating the account needs `confirm_duplicate`
+             */
+            file_unread: boolean;
+            /** @description The bill of a producer: the account comes out without the Funrural */
+            from_producer: boolean;
+            past_due: components["schemas"]["DraftPastDueData"] | null;
+            /**
+             * @description Registered with the same partner for the note's amount, up to 30 days from its date: maybe
+             *     the same bill, so creating the account needs `confirm_duplicate`
+             */
+            registered: components["schemas"]["DraftRegisteredData"][];
+            /** @description The installments' sum differs from the note's total */
+            total_differs: boolean;
         };
         DroppedMatchData: {
             /** @example 1 */
@@ -12491,6 +13119,11 @@ export interface components {
              *     started (`null` without `employee_payment:read`).
              */
             canceled_months?: string[] | null;
+            /**
+             * Format: uuid
+             * @description His sector, a cost center of payroll; `null` without one.
+             */
+            cost_center_id: string | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -13023,6 +13656,18 @@ export interface components {
             id: string;
         };
         /**
+         * @description The title already made from the note: `{ id, kind, description }`, or `{ hidden: true }`
+         *     without `title:read` (or a payroll title without `payroll:read`).
+         */
+        ExistingTitleData: {
+            description?: string | null;
+            hidden?: boolean | null;
+            /** Format: uuid */
+            id?: string | null;
+            /** @example payable */
+            kind?: string | null;
+        };
+        /**
          * @description Cents. `offset_paid` is the part of `paid` that came from barter offsets; `paid_by_other`, the
          *     part paid with someone else's card that the company will not pay back (ADR 0053); `encontro_paid`,
          *     the part settled by an encontro de contas.
@@ -13122,6 +13767,25 @@ export interface components {
             none: components["schemas"]["NoPayeeData"] | null;
             others: components["schemas"]["OtherSuppliersData"] | null;
             top: components["schemas"]["TopSupplierData"][];
+        };
+        FarmDebtLine: {
+            /** @example Fazenda Exemplo */
+            farm_name: string;
+            /**
+             * Format: int64
+             * @example 1250000
+             */
+            open_amount: number;
+        };
+        FarmNotLinked: {
+            /** @example Fazenda Exemplo */
+            farm_name: string;
+            /**
+             * @description `other_cpf`: no sócio has its CPF; `several_partners` or `other_partner`: a sócio has it, and
+             *     the farm's own Settings name more than one sócio, or one with another CPF
+             * @example other_cpf
+             */
+            reason: string;
         };
         /**
          * @description Why a withdrawal was created without the fee: `shareholder`, a sócio's (ADR 0039)
@@ -13302,6 +13966,12 @@ export interface components {
             contracts_to_receive: number | null;
             /**
              * Format: int64
+             * @description Customers' credits with a balance: no one knows when each will be used or returned
+             * @example 0
+             */
+            customer_credits: number;
+            /**
+             * Format: int64
              * @example 2
              */
             purchases: number | null;
@@ -13426,6 +14096,8 @@ export interface components {
         };
         GrainDebtActionBody: {
             data: components["schemas"]["GrainDebtHistoryEntryData"];
+            /** @description The company's own balance the action left below zero; absent when none. */
+            negative_balances?: components["schemas"]["NegativeBalanceData"][];
         };
         GrainDebtActionsData: {
             charge: boolean;
@@ -13613,6 +14285,50 @@ export interface components {
         };
         /** @enum {string} */
         GrainMerchantAccessData: "ok" | "forbidden" | "partner_removed";
+        GrainMerchantBalanceData: {
+            grain_merchant: components["schemas"]["GrainMerchantSideData"];
+            harvests: components["schemas"]["GrainMerchantHarvestData"][];
+            /** Format: uuid */
+            link_id: string;
+            /**
+             * Format: int64
+             * @example 900000000
+             */
+            quantity: number | null;
+            status: components["schemas"]["GrainMerchantBalanceStatusData"];
+        };
+        /** @enum {string} */
+        GrainMerchantBalanceStatusData: "ok" | "forbidden" | "partner_removed" | "document_mismatch" | "no_matching_harvest";
+        GrainMerchantBalancesBody: {
+            data: components["schemas"]["GrainMerchantBalancesData"];
+        };
+        GrainMerchantBalancesData: {
+            lines: components["schemas"]["GrainMerchantBalanceData"][];
+            /**
+             * Format: int64
+             * @example 900000000
+             */
+            quantity: number;
+        };
+        GrainMerchantHarvestData: {
+            /** Format: date */
+            ends_on: string;
+            /** @example Soja 25/26 */
+            name: string;
+            /**
+             * Format: int64
+             * @example 900000000
+             */
+            quantity: number;
+            /** Format: date */
+            starts_on: string;
+        };
+        GrainMerchantSideData: {
+            /** Format: uuid */
+            id: string;
+            /** @example Cerealista Central */
+            name: string;
+        };
         GrainMerchantTicketData: {
             /** @example 4521 */
             code: string;
@@ -13767,6 +14483,8 @@ export interface components {
             harvest_starts_on: string | null;
             /** Format: uuid */
             id: string;
+            /** @description Something entered or left the harvest's stock after this closing in force */
+            outdated: boolean;
             partial: boolean;
             products: components["schemas"]["ClosingProductData"][];
             reopen_reason: string | null;
@@ -13803,6 +14521,12 @@ export interface components {
             partial: boolean;
             products: components["schemas"]["PreviewProductData"][];
             /**
+             * Format: int64
+             * @description The harvest's tickets typed by hand that wait for approval: a closing goes without them
+             * @example 0
+             */
+            tickets_awaiting_approval: number;
+            /**
              * @description The refused tickets left out: each may redo one deleted at the scale and not reviewed yet
              * @example 0
              */
@@ -13836,6 +14560,12 @@ export interface components {
             harvest_id: string;
             /** @example Soja 2025/26 */
             harvest_name: string;
+            /**
+             * Format: int64
+             * @description The interest and fines paid on the plantios' expenses. In no other figure.
+             * @example 15000
+             */
+            interest_total: number;
             /** @description Payroll is in no figure for this reader (no `payroll:read`, or the assistant). */
             payroll_hidden: boolean;
             rows: components["schemas"]["HarvestComparisonRowData"][];
@@ -14581,6 +15311,9 @@ export interface components {
             /** @example read */
             scope: string;
         };
+        InviteBody: {
+            phone: string;
+        };
         InvoiceBody: {
             data: components["schemas"]["InvoiceData"];
         };
@@ -15072,6 +15805,39 @@ export interface components {
             data: components["schemas"]["MachineData"][];
             meta: components["schemas"]["PageMeta"];
         };
+        /** @description Where a manual ticket is in the approval by a responsible person. */
+        ManualApprovalData: {
+            /** Format: date-time */
+            decided_at: string | null;
+            /** @example Ana Souza */
+            decided_by_name: string | null;
+            /** Format: uuid */
+            decided_by_user_id: string | null;
+            /**
+             * @description Why it was refused
+             * @example O peso não confere com o papel
+             */
+            reason: string | null;
+            status: components["schemas"]["ManualApprovalStatusData"];
+            /**
+             * Format: int32
+             * @description What the approval or the refusal sends back: who decides answers for what they read
+             * @example 3
+             */
+            version: number;
+        };
+        /** @enum {string} */
+        ManualApprovalStatusData: "waiting" | "approved" | "refused";
+        /** @description Percentages of the net weight; the system works out the kilograms. */
+        ManualDiscountsBody: {
+            broken?: string | null;
+            burnt?: string | null;
+            damaged?: string | null;
+            /** @example 1 */
+            impurity?: string | null;
+            /** @example 4 */
+            moisture?: string | null;
+        };
         ManualPartnersBody: {
             /** Format: uuid */
             carrier?: string | null;
@@ -15431,6 +16197,12 @@ export interface components {
             /** Format: uuid */
             company_id: string;
             /**
+             * @description The other company's name, on the line of another company; `null` on the active company's
+             *     lines and when that company was removed.
+             * @example Cerealista Filial
+             */
+            company_name: string | null;
+            /**
              * Format: int64
              * @example -732000
              */
@@ -15446,8 +16218,11 @@ export interface components {
             /** Format: uuid */
             owner_id: string | null;
             owner_name: string | null;
-            /** Format: uuid */
-            product_id: string;
+            /**
+             * Format: uuid
+             * @description `null` on the line of another company, like `owner_id` and `harvest_id`.
+             */
+            product_id: string | null;
             /** @example Diesel S10 */
             product_name: string | null;
             /**
@@ -15854,6 +16629,12 @@ export interface components {
             access_key: string | null;
             /** Format: uuid */
             invoice_id: string;
+        };
+        OldTicketInReviewData: {
+            /** @example 48213 */
+            scale_code: string;
+            /** Format: uuid */
+            ticket_id: string;
         };
         OpenReceivablesData: {
             items: components["schemas"]["TitleLine"][];
@@ -16556,7 +17337,7 @@ export interface components {
             data: components["schemas"]["PartnerDraftData"];
         };
         PartnerDraftData: {
-            partner: components["schemas"]["DraftPartnerData"] | null;
+            partner: components["schemas"]["PartnerDraftPartnerData"] | null;
             partner_draft: components["schemas"]["PartnerDraftFieldsData"] | null;
         };
         PartnerDraftFieldsData: {
@@ -16573,6 +17354,12 @@ export interface components {
              *     ]
              */
             types: string[];
+        };
+        PartnerDraftPartnerData: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            removed: boolean;
         };
         PartnerListBody: {
             data: components["schemas"]["PartnerListItemData"][];
@@ -16735,6 +17522,53 @@ export interface components {
         };
         PaymentAccountBody: {
             data: components["schemas"]["PaymentAccountData"];
+        };
+        PaymentAccountChangeCountBody: {
+            data: components["schemas"]["PaymentAccountChangeCountData"][];
+        };
+        PaymentAccountChangeCountData: {
+            /** Format: uuid */
+            company_id: string;
+            /**
+             * Format: int64
+             * @description The `total` of `GET /payment-account-changes` in this company, never 0
+             * @example 2
+             */
+            total: number;
+        };
+        PaymentAccountChangeData: {
+            /** Format: uuid */
+            account_id: string;
+            /** @description Registered by this author in the period; false when he only changed it */
+            added: boolean;
+            /** @description Changed by an integration key */
+            by_integration: boolean;
+            /** @description Changed by who is asking */
+            by_you: boolean;
+            /** Format: date-time */
+            changed_at: string;
+            /** @description Null for an integration key and for who left the company */
+            changed_by_name: string | null;
+            method: components["schemas"]["PartnerPaymentMethod"];
+            /** Format: uuid */
+            partner_id: string;
+            /**
+             * @description Null when the partner was purged
+             * @example João da Silva
+             */
+            partner_name: string | null;
+            /** @description Removed or purged */
+            partner_removed: boolean;
+        };
+        PaymentAccountChangeListBody: {
+            /** @description Newest first */
+            data: components["schemas"]["PaymentAccountChangeData"][];
+            /**
+             * Format: int64
+             * @description How many there are in the period, shown here or not
+             * @example 23
+             */
+            total: number;
         };
         PaymentAccountData: {
             bank_account: components["schemas"]["PartnerBankAccountData"] | null;
@@ -16926,6 +17760,12 @@ export interface components {
              * @example 1200000
              */
             expenses_total: number;
+            /**
+             * Format: int64
+             * @description The interest and fines paid on the expenses. In no other figure.
+             * @example 15000
+             */
+            interest_total: number;
             /** @description Payroll is in no figure for this reader (no `payroll:read`, or the assistant). */
             payroll_hidden: boolean;
             planting: components["schemas"]["PlantingData"];
@@ -17581,6 +18421,7 @@ export interface components {
              * @example 2951100
              */
             net_value: number | null;
+            over_contract?: components["schemas"]["PurchaseOverContractData"] | null;
             /** Format: uuid */
             producer_id: string;
             /** @example João da Silva */
@@ -17653,6 +18494,33 @@ export interface components {
              * @example -3600000
              */
             quantity: number | null;
+        };
+        /** @description The two prices of a purchase above a fixed-price contract; the rest of the quantity and of the value is the part inside it. */
+        PurchaseOverContractData: {
+            /**
+             * Format: int64
+             * @description The price of the sacks inside the contract
+             * @example 11000
+             */
+            contract_price_per_sack: number;
+            /**
+             * Format: int64
+             * @description The price typed for the sacks above the contract
+             * @example 12000
+             */
+            price_per_sack: number;
+            /**
+             * Format: int64
+             * @description Grams above the contract; `null` for a caller without `contract:read`
+             * @example 6000000
+             */
+            quantity: number | null;
+            /**
+             * Format: int64
+             * @description The value of the sacks above the contract; `null` for a caller without `contract:read`
+             * @example 1200000
+             */
+            value: number | null;
         };
         PurchaseRequestBody: {
             data: components["schemas"]["PurchaseRequestData"];
@@ -17947,6 +18815,22 @@ export interface components {
              *     ]
              */
             temperatures: (string | null)[];
+        };
+        ReceivedTicketsBody: {
+            data: components["schemas"]["ReceivedTicketsData"];
+        };
+        ReceivedTicketsData: {
+            /**
+             * Format: int64
+             * @example 200
+             */
+            tickets: number;
+            /**
+             * Format: int64
+             * @description Of them, the ones that would have two moistures: their drying is no longer billed
+             * @example 3
+             */
+            with_two_moistures: number;
         };
         ReceivingCapacityBody: {
             data: components["schemas"]["ReceivingCapacityData"];
@@ -18266,6 +19150,30 @@ export interface components {
         ReferencePriceResponseBody: {
             data: components["schemas"]["ReferencePrice"];
         };
+        RefuseManualTicketBody: {
+            /** @example O peso não confere com o papel */
+            reason: string;
+            /**
+             * Format: int32
+             * @example 3
+             */
+            version: number;
+        };
+        RefusedTicketData: {
+            /** @example -7460 */
+            balance_after_kg: string | null;
+            balance_harvests: components["schemas"]["BalanceHarvestData"][] | null;
+            /** @example 10000 */
+            balance_kg: string | null;
+            can_repost: boolean;
+            /** @example insufficient_stock */
+            repost_blocker: string | null;
+            ticket: components["schemas"]["TicketData"];
+        };
+        RefusedTicketListBody: {
+            data: components["schemas"]["RefusedTicketData"][];
+            meta: components["schemas"]["PageMeta"];
+        };
         RegisterAccountBody: {
             bank?: components["schemas"]["BankBody"] | null;
             /** @example bank */
@@ -18445,6 +19353,28 @@ export interface components {
             /** Format: uuid */
             partner_id: string;
         };
+        RegisterContractAdvanceBody: {
+            /**
+             * Format: uuid
+             * @description One of the company's bank or cash accounts
+             */
+            account_id: string;
+            /**
+             * Format: int64
+             * @description Cents, above 0
+             * @example 2000000
+             */
+            amount: number;
+            /** @description It passes what the contract is still worth and the person saw it */
+            confirm_above_contract?: boolean;
+            notes?: string | null;
+            /**
+             * Format: date
+             * @description Today (Brasília) or earlier, not before the account's opening
+             * @example 2027-02-05
+             */
+            paid_on: string;
+        };
         RegisterContractBody: {
             additional_buyer_ids?: string[] | null;
             barter?: components["schemas"]["BarterBody"] | null;
@@ -18559,6 +19489,11 @@ export interface components {
              * @example 2024-03-01
              */
             admitted_on?: string | null;
+            /**
+             * Format: uuid
+             * @description His sector: a cost center of payroll, where his cost goes from the next month recorded.
+             */
+            cost_center_id?: string | null;
             /**
              * @description Whether he appears on the day view even without a punch; absent or `null` follows his
              *     kind (only `registered` appears).
@@ -18892,6 +19827,7 @@ export interface components {
             gross_weight_kg: number;
             /** Format: uuid */
             harvest_id?: string | null;
+            manual_discounts?: components["schemas"]["ManualDiscountsBody"] | null;
             own_stock?: boolean | null;
             partners?: components["schemas"]["ManualPartnersBody"] | null;
             /** Format: uuid */
@@ -19126,7 +20062,7 @@ export interface components {
             name?: string;
         };
         RegisterPurchaseBody: {
-            /** @description Required (`true`) to register a purchase that leaves the producer's balance below zero. */
+            /** @description No longer used: accepted, and nothing changes. Above what the producer has, the purchase is refused */
             confirm_negative_balance?: boolean;
             /** @description Required (`true`) to buy above what the purchase contract still has */
             confirm_over_contract?: boolean;
@@ -19136,7 +20072,13 @@ export interface components {
             installments?: components["schemas"]["InstallmentBody"][] | null;
             /**
              * Format: int64
-             * @description The price typed in place of the lousa plus the premium; with `spot_price` or a contract to be fixed
+             * @description Required with another price for the sacks above a fixed-price contract: how many grams of this purchase pass it, as shown to the person. Another figure by now answers 409
+             * @example 6000000
+             */
+            over_contract_quantity?: number | null;
+            /**
+             * Format: int64
+             * @description The price typed in place of the lousa plus the premium; with `spot_price` or a contract to be fixed. With a fixed-price contract, that of the sacks above it
              * @example 11800
              */
             price_per_sack?: number | null;
@@ -19632,7 +20574,12 @@ export interface components {
         };
         RegisteredPurchaseBody: {
             data: components["schemas"]["PurchaseData"];
+            /** @description Always empty: no purchase leaves the producer's balance below zero */
             negative_balances: components["schemas"]["PurchaseNegativeBalanceData"][];
+        };
+        ReleaseBody: {
+            /** Format: uuid */
+            reference: string;
         };
         RemovalActorData: {
             kind: components["schemas"]["EventActorKindData"];
@@ -19659,6 +20606,8 @@ export interface components {
         RemoveIntercompanyPaymentBody: {
             /** @description `true`: reverses despite `refund_proof_amount_differs` */
             confirm_refund_amount?: boolean;
+            /** @description `true`: typed by mistake, no money moved: no proof is asked, `reason` takes 10 characters */
+            no_money_moved?: boolean;
             /**
              * @description Why the payment is reversed: required, any text with line breaks. Kept with the reversal and in the audit of both companies
              * @example Lançada em duplicidade.
@@ -19671,6 +20620,13 @@ export interface components {
             /** @description `true`: a sale's money stays in the account as the customer's credit */
             keep_as_credit?: boolean;
             /**
+             * Format: uuid
+             * @description One of the title's `payment_loads`
+             */
+            load_sale_id?: string | null;
+            /** @description `true`: typed by mistake, no money moved: no proof is asked, `reason` takes 10 characters */
+            no_money_moved?: boolean;
+            /**
              * @description Why, with line breaks if any. Kept with the reversal and in the audit
              * @example Lançada em duplicidade.
              */
@@ -19681,6 +20637,9 @@ export interface components {
         RemoveTicketBody: {
             /** @example Pesagem repetida */
             reason: string;
+        };
+        RemoveTransactionBody: {
+            reason?: string | null;
         };
         RemovedAccountData: components["schemas"]["AccountData"] & {
             /**
@@ -20070,6 +21029,8 @@ export interface components {
         ResidueSettingListBody: {
             data: components["schemas"]["ResidueSettingData"][];
         };
+        /** @enum {string} */
+        ResidueSkippedData: "no_residue_product" | "residue_product_unavailable";
         ResponsibleData: {
             access: boolean;
             /** Format: uuid */
@@ -20125,6 +21086,32 @@ export interface components {
         RetryPreviewBody: {
             additional_info?: string | null;
         };
+        ReturnCustomerCreditBody: {
+            /**
+             * Format: uuid
+             * @description The company's account the money leaves
+             */
+            account_id: string;
+            /**
+             * Format: int64
+             * @description Cents, above 0, at most the credit's balance
+             * @example 100000
+             */
+            amount: number;
+            /** @description The proof's amount is not this one and the person saw it */
+            confirm_refund_amount?: boolean;
+            /**
+             * Format: uuid
+             * @description The proof of this return: a `refund` document of the credit's payment no live return uses
+             */
+            refund_document_id: string;
+            /**
+             * Format: date
+             * @description Today (Brasília) or earlier, not before the money came in
+             * @example 2026-12-14
+             */
+            returned_on: string;
+        };
         RevenueCodeBody: {
             data: components["schemas"]["RevenueCodeData"];
         };
@@ -20152,6 +21139,17 @@ export interface components {
              * @example 4
              */
             version: number;
+        };
+        ReverseContractAdvanceBody: {
+            /**
+             * @description Trimmed; 10 to 200 characters
+             * @example Lançado no contrato errado
+             */
+            reason: string;
+        };
+        ReverseGrainDebtWaiverBody: {
+            /** @example Lançado na dívida errada */
+            reason: string;
         };
         ReverseIntercompanySettlementBody: {
             /**
@@ -20186,6 +21184,11 @@ export interface components {
             reason?: string | null;
         };
         ReverseOffsetBody: {
+            /**
+             * Format: uuid
+             * @description One of the title's `payment_loads`
+             */
+            load_sale_id?: string | null;
             /**
              * @description The reason of the reversal, 10 to 200 characters
              * @example Lançado na conta errada.
@@ -20683,6 +21686,8 @@ export interface components {
             commission: components["schemas"]["DeliveryCommissionData"] | null;
             /** Format: date-time */
             created_at: string;
+            /** @description Charges a grain debt: undone only in the debts' history, never here */
+            grain_debt_charge?: boolean;
             /** Format: uuid */
             harvest_id: string | null;
             /** @example Soja 2025/26 */
@@ -20761,6 +21766,22 @@ export interface components {
             definition: Record<string, never>;
             /** Format: int64 */
             row_version: number;
+        };
+        SavedContractAdvanceBody: {
+            data: components["schemas"]["SavedContractAdvanceData"];
+        };
+        /** @description The advance alone; the contract answers its figures */
+        SavedContractAdvanceData: {
+            /** Format: int64 */
+            amount: number;
+            /** Format: int64 */
+            balance: number;
+            /** Format: uuid */
+            contract_id: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            paid_on: string;
         };
         ScaleBody: {
             data: components["schemas"]["ScaleData"];
@@ -20845,14 +21866,6 @@ export interface components {
         };
         /** @enum {string} */
         ScaleProgramStatusData: "not_configured" | "not_published" | "available";
-        ScaleRedoCandidateData: {
-            /** @example 120 */
-            difference_kg: string;
-            /** @example 1201 */
-            scale_code: string;
-            /** Format: uuid */
-            ticket_id: string;
-        };
         ScaleRedoData: {
             confirmed_by: components["schemas"]["RemovalActorData"] | null;
             /** @example 120 */
@@ -20939,6 +21952,12 @@ export interface components {
         ScaleReviewSummaryData: {
             /**
              * Format: int64
+             * @description Absent without any
+             * @example 1
+             */
+            awaiting_approval?: number;
+            /**
+             * Format: int64
              * @example 2
              */
             awaiting_links: number;
@@ -20973,9 +21992,63 @@ export interface components {
              * @example 3
              */
             removals: number;
+            /**
+             * Format: int64
+             * @example 2
+             */
+            single_discounts?: number;
+            ticket_ids?: components["schemas"]["ScaleReviewTicketIdsData"];
+        };
+        /** @description The tickets behind each count: the last 200 to enter, the newest first */
+        ScaleReviewTicketIdsData: {
+            awaiting_approval: string[];
+            awaiting_links: string[];
+            changes: string[];
+            months_closed: string[];
+            possible_duplicates: string[];
+            reasons_pending: string[];
+            rejected: string[];
+            removals: string[];
+            single_discounts: string[];
         };
         SectorBody: {
             data: components["schemas"]["SectorData"];
+        };
+        SectorCostBody: {
+            data: components["schemas"]["SectorCostData"][];
+            meta: components["schemas"]["SectorCostMeta"];
+        };
+        /** @description The employer cost of one sector (cost center) in the month. */
+        SectorCostData: {
+            /**
+             * Format: int64
+             * @description Cents.
+             * @example 520000
+             */
+            amount: number;
+            /** Format: uuid */
+            cost_center_id: string;
+            /** @example silo */
+            kind: string;
+            /** @example Silo 3 */
+            name: string;
+            /** @description Someone here has no sector nor division, or a default with a removed sector. */
+            pending: boolean;
+            /** @description The sector was removed after it had a cost. */
+            removed: boolean;
+            /** @description The whole cost is one person's. */
+            single_person: boolean;
+        };
+        SectorCostMeta: {
+            /** Format: date */
+            competence: string;
+            /** @description Some charge of the month still has no guide. */
+            estimated: boolean;
+            /**
+             * Format: int64
+             * @description The sum of the sectors, in cents.
+             */
+            total: number;
         };
         SectorData: {
             area: components["schemas"]["RefData"];
@@ -21270,6 +22343,13 @@ export interface components {
             meta: components["schemas"]["PageMeta"];
         };
         SetAllocationBody: {
+            /**
+             * Format: uuid
+             * @description What the list of the month `valid_from` gave for this employee, `null` included:
+             *     `default_allocation_id` for the scope `default`, `allocation_id` for `month`. With another
+             *     one now, 409. Without the field nothing is checked, and the last save wins.
+             */
+            expected_allocation_id?: string | null;
             lines: components["schemas"]["ShareData"][];
             /** @example default */
             scope: string;
@@ -21343,6 +22423,21 @@ export interface components {
              * @example 3
              */
             version: number;
+        };
+        SetWorkScheduleBody: {
+            /**
+             * @description The minutes expected from Monday to Sunday, 0 to 1440 each; all 0 ends the expected hours
+             * @example [
+             *       480,
+             *       480,
+             *       480,
+             *       480,
+             *       480,
+             *       240,
+             *       0
+             *     ]
+             */
+            minutes: number[];
         };
         SettingsBody: {
             data: components["schemas"]["SettingsData"];
@@ -21531,7 +22626,7 @@ export interface components {
             offset_id: string | null;
             /**
              * @description Kind `offset`: its offset's purpose (`barter`, `encontro`, `not_charged`, `creditor_forgave`,
-             *     `intercompany_not_charged`, `paid_by_other`, `intercompany_refund`), `null` otherwise
+             *     `intercompany_not_charged`, `paid_by_other`, `intercompany_refund`, `credit_use`, `contract_advance`), `null` otherwise
              * @example not_charged
              */
             offset_purpose: string | null;
@@ -21643,6 +22738,10 @@ export interface components {
             /** Format: date */
             as_of: string;
             company_owes: components["schemas"]["CompanyOwesData"];
+            /** @description What each farm with the sócio's CPF owes this company in bills; in no total */
+            farm_debts?: components["schemas"]["FarmDebtLine"][];
+            /** @description Farms that owe this company and are linked to no sócio; for the screen, not for his paper */
+            farms_not_linked?: components["schemas"]["FarmNotLinked"][];
             net: components["schemas"]["PositionNetData"];
             /** @description Empty until the waiver slices ship */
             not_charged: components["schemas"]["NotChargedLine"][];
@@ -21708,11 +22807,48 @@ export interface components {
         SheetDayData: {
             /** Format: date */
             date: string;
+            /**
+             * Format: int64
+             * @description `minutes` less `expected_minutes`; `null` too while the day isn't over: today, a coming day, or an Entrada in progress
+             */
+            difference_minutes: number | null;
             disregarded: components["schemas"]["DisregardedPunchData"][];
+            /**
+             * Format: int64
+             * @description `null` when nothing is compared: not registered, no schedule in force, or out of his employment
+             */
+            expected_minutes: number | null;
             incomplete: boolean;
             /** Format: int64 */
             minutes: number;
             pairs: components["schemas"]["PairData"][];
+            situation: components["schemas"]["DaySituationData"] | null;
+        };
+        SheetHoursData: {
+            /** Format: int64 */
+            difference_minutes: number;
+            /** Format: int64 */
+            expected_minutes: number;
+            /**
+             * Format: date
+             * @description The first day with expected hours
+             */
+            from: string;
+            /**
+             * Format: int64
+             * @description Of the days with expected hours only
+             */
+            worked_minutes: number;
+        };
+        SheetTotalsData: {
+            hours: components["schemas"]["SheetHoursData"] | null;
+            /** @description How many days of each situation until then, without the ones with none */
+            situations: components["schemas"]["SituationDaysData"][];
+            /**
+             * Format: date
+             * @description The last day counted: the month's last, or the last one already over
+             */
+            until: string;
         };
         ShiftBody: {
             data: components["schemas"]["ShiftData"];
@@ -21934,6 +23070,10 @@ export interface components {
         SiloListBody: {
             data: components["schemas"]["SiloData"][];
             meta: components["schemas"]["PageMeta"];
+        };
+        SituationDaysData: {
+            days: number;
+            situation: components["schemas"]["DaySituationData"];
         };
         SocialSecurityData: components["schemas"]["ChargeGroupData"] & {
             employee_inss: components["schemas"]["WithholdingData"];
@@ -22328,7 +23468,7 @@ export interface components {
             /** Format: date */
             occurred_on: string;
             /**
-             * @description `manual`, `settlement`, `transfer`, `intercompany`, `card_bill` (the payment of a credit card's bill) or `card_refund` (a refund on a credit card)
+             * @description `manual`, `settlement`, `transfer`, `intercompany`, `card_bill` (the payment of a credit card's bill), `card_refund` (a refund on a credit card) or `credit_return` (a customer's credit given back)
              * @example settlement
              */
             origin: string;
@@ -22375,6 +23515,8 @@ export interface components {
             description: string | null;
             /** Format: uuid */
             id: string;
+            /** @description Someone else gave the caller this open task and he hasn't opened it (`POST /tasks/{id}/seen`). */
+            is_new: boolean;
             notes: string | null;
             /** Format: int64 */
             number: number;
@@ -22415,6 +23557,22 @@ export interface components {
         TaskListBody: {
             data: components["schemas"]["TaskData"][];
             meta: components["schemas"]["PageMeta"];
+        };
+        TaskNoticeBody: {
+            data: components["schemas"]["TaskNoticeData"];
+        };
+        TaskNoticeData: {
+            /** Format: int64 */
+            due_today: number;
+            /** Format: int64 */
+            new: number;
+            /** Format: int64 */
+            overdue: number;
+            /**
+             * Format: int64
+             * @description Each task once, even when it is new and late.
+             */
+            total: number;
         };
         TaskOriginData: {
             /** @example manual */
@@ -22745,12 +23903,18 @@ export interface components {
              * @example 18000
              */
             net_weight_kg: number;
+            /** @description The ticket this one may redo, deleted at the scale, still in the stock and waiting for a person's review: until then this one stays out of the stock, with its month open too. Only in the reads (`GET`), on a ticket refused with `period_closed` or marked "Não lançar"; absent otherwise */
+            old_ticket_in_review?: components["schemas"]["OldTicketInReviewData"];
             origin: components["schemas"]["TicketOriginData"];
             participants: components["schemas"]["TicketParticipantData"][];
             possible_duplicates?: components["schemas"]["TicketPossibleDuplicateData"][];
             product: components["schemas"]["TicketProductData"] | null;
             /** @description Why and by whom the ticket was removed; absent on a ticket that was not removed */
             removal?: components["schemas"]["TicketRemovalData"];
+            /** @description The impurity of the load, in the company's own stock of the residue product while the ticket is in the stock; absent without one */
+            residue?: components["schemas"]["TicketResidueData"];
+            /** @description Why the impurity of the load made no residue; absent otherwise */
+            residue_skipped?: components["schemas"]["ResidueSkippedData"];
             scale_change: components["schemas"]["ScaleChangeData"] | null;
             scale_changes?: components["schemas"]["ScaleChangeData"][];
             /** @example 48213 */
@@ -22759,7 +23923,6 @@ export interface components {
             scale_id: string | null;
             /** @example Balança da matriz */
             scale_name: string | null;
-            scale_redo_candidates?: components["schemas"]["ScaleRedoCandidateData"][];
             scale_redos?: components["schemas"]["ScaleRedoData"][];
             scale_removal: components["schemas"]["ScaleRemovalData"] | null;
             scale_removals?: components["schemas"]["ScaleRemovalData"][];
@@ -22769,7 +23932,7 @@ export interface components {
             scale_responsible_user_id: string | null;
             /** Format: date-time */
             second_weighing_at: string;
-            /** @description Only on an inbound ticket with one kind of discount above 0 kg: without an `approval` it waits to be checked */
+            /** @description Only on an inbound ticket with one kind of discount above 0 kg, or with none when its product is corn or soybean: without an `approval` it waits to be checked */
             single_discount?: components["schemas"]["TicketSingleDiscountData"];
             /** Format: uuid */
             stock_movement_id: string | null;
@@ -22911,6 +24074,8 @@ export interface components {
          *     field.
          */
         TicketManualData: {
+            /** @description Absent on a ticket typed before the approval existed, which counts as approved */
+            approval?: components["schemas"]["ManualApprovalData"];
             /** @example Ana Souza */
             created_by_name?: string | null;
             /** Format: uuid */
@@ -22991,6 +24156,16 @@ export interface components {
             /** @example Ana Souza */
             user_name: string | null;
         };
+        TicketResidueData: {
+            /** Format: uuid */
+            movement_id: string;
+            /** Format: uuid */
+            product_id: string;
+            /** @example Resíduo de Milho */
+            product_name: string | null;
+            /** @example 600 */
+            weight_kg: string;
+        };
         TicketSingleDiscountApprovalData: {
             /** Format: date-time */
             approved_at: string;
@@ -23032,6 +24207,22 @@ export interface components {
             /** @example Ana Souza */
             user_name: string | null;
         };
+        TimeClockAccessBody: {
+            data: components["schemas"]["TimeClockAccessData"];
+        };
+        TimeClockAccessData: {
+            /** Format: date-time */
+            invited_at?: string | null;
+            phone?: string | null;
+            /**
+             * Format: date
+             * @description The admission, while it is in the future.
+             */
+            ready_from?: string | null;
+            state: components["schemas"]["TimeClockStateData"];
+        };
+        /** @enum {string} */
+        TimeClockStateData: "not_invited" | "invited" | "registered" | "ready" | "not_a_member";
         TimePunchBody: {
             data: components["schemas"]["TimePunchData"];
         };
@@ -23082,6 +24273,7 @@ export interface components {
             roles_to_check_refuse: boolean;
             /** Format: int64 */
             total_minutes: number;
+            totals: components["schemas"]["SheetTotalsData"] | null;
         };
         TimeSheetDayBody: {
             data: components["schemas"]["TimeSheetDayData"];
@@ -23195,11 +24387,25 @@ export interface components {
         TitleCustomerCreditData: {
             /** Format: int64 */
             amount: number;
+            /**
+             * Format: int64
+             * @description What is left of it, after what was used and returned
+             */
+            balance: number;
+            /** @description Whether the caller may give it back now; the server still checks */
+            can_return: boolean;
+            /** @description Whether the caller may use it on this bill now; the server still checks */
+            can_use: boolean;
             /** Format: date-time */
             created_at: string;
             created_by_name: string | null;
             /** Format: uuid */
             id: string;
+            /**
+             * @description What was used and returned of it, oldest first, undone ones included; the returns only with
+             *     `transaction:read`
+             */
+            moves: components["schemas"]["TitleCustomerCreditMoveData"][];
             /** @description `null` without `change_record:read`, as `created_by_name` */
             reason: string | null;
             /**
@@ -23207,12 +24413,46 @@ export interface components {
              * @description The day the money came in
              */
             settled_on: string;
+            /**
+             * Format: uuid
+             * @description The reversed payment it came from: the proof of a return is attached to it
+             */
+            settlement_id: string | null;
             title_description: string;
             /**
              * Format: uuid
              * @description The bill it had paid
              */
             title_id: string;
+        };
+        TitleCustomerCreditMoveData: {
+            /** Format: int64 */
+            amount: number;
+            created_by_name: string | null;
+            /** @description The proof of a return */
+            document_ids: string[];
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description `use`, on a bill, or `return`, of the money
+             * @example use
+             */
+            kind: string;
+            /** Format: date */
+            moved_on: string;
+            title_description: string | null;
+            /**
+             * Format: uuid
+             * @description The bill it paid; `null` of a return
+             */
+            title_id: string | null;
+            undone: components["schemas"]["TitleCustomerCreditUndoneData"] | null;
+        };
+        TitleCustomerCreditUndoneData: {
+            /** Format: date-time */
+            at: string;
+            by_name: string | null;
+            reason: string | null;
         };
         TitleData: (components["schemas"]["TitleDocumentsData"] | null) & {
             /** Format: int64 */
@@ -23356,6 +24596,48 @@ export interface components {
             /** @description A payroll title: its documents follow the Folha permission */
             payroll: boolean;
         };
+        TitleDraftBody: {
+            data: components["schemas"]["TitleDraftData"];
+        };
+        TitleDraftData: {
+            /**
+             * @description The default description, "NF-e {número} – {parceiro}"
+             * @example NF-e 1234 – Posto Estrada
+             */
+            description: string;
+            /** @description Sent back by the confirm; a different draft answers 409 `fiscal_note_draft_changed` */
+            draft_sha256: string;
+            existing_title: components["schemas"]["ExistingTitleData"] | null;
+            /** @description The duplicatas, by due date, numbered 1..n */
+            installments: components["schemas"]["DraftInstallmentData"][];
+            /** Format: uuid */
+            invoice_id: string;
+            /**
+             * @description `payable` when the company is the note's recipient, `receivable` when its issuer
+             * @example payable
+             */
+            kind: string;
+            /**
+             * @description The note's mark next to the installments: `verified`, `signature_not_verified`
+             *     ("Assinatura não verificada"), or `without_xml` ("Sem XML")
+             * @example verified
+             */
+            note_mark: string;
+            /**
+             * Format: int64
+             * @example 300000
+             */
+            note_total: number;
+            partner: components["schemas"]["DraftPartnerData"] | null;
+            /** @description No partner of the company has the note's document: register it first */
+            partner_missing: boolean;
+            /**
+             * Format: int64
+             * @example 300000
+             */
+            total: number;
+            warnings: components["schemas"]["DraftWarningsData"];
+        };
         TitleEncontroCounterpartData: {
             /** @description `null` on a payroll title for who can't see it */
             description: string | null;
@@ -23386,6 +24668,11 @@ export interface components {
             at: string;
             by_name: string | null;
             reason: string | null;
+        };
+        TitleFromFiscalNoteBody: {
+            /** @description `false`: the note had a title already, answered instead of a second one */
+            created: boolean;
+            data: components["schemas"]["TitleDetailData"] | null;
         };
         /** @description ADR 0016 Decision 3: derived, computed over every document (Folha-restricted included). */
         TitleIndicatorsData: {
@@ -23478,6 +24765,66 @@ export interface components {
             /** @example document */
             key_type: string;
         };
+        /** @description A load a fixation's receivable charges */
+        TitlePaymentLoadData: {
+            /**
+             * Format: int64
+             * @description Grams of it priced by the fixation
+             * @example 30000000
+             */
+            quantity: number;
+            /** Format: uuid */
+            sale_id: string;
+            /** Format: date */
+            sold_on: string;
+            /** @description Its exit was reversed: it leaves the contract once its payments are reversed */
+            undone: boolean;
+            /**
+             * Format: int64
+             * @description Cents of it in the receivable
+             * @example 6000000
+             */
+            value: number;
+        };
+        /** @description What took back the title, or a part of it: "Estorno da conta", no payment */
+        TitleReversalData: {
+            /**
+             * @description `null` when the system did it, or when the member is no longer found
+             * @example Maria
+             */
+            by_name: string | null;
+            /** @example Venda cancelada */
+            reason: string;
+        };
+        /** @description A payment that was reversed: the installment owes it again */
+        TitleReversedPaymentData: {
+            /**
+             * @description `null` when it was paid with another company's account
+             * @example Caixa
+             */
+            account_name: string | null;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: int32
+             * @example 1
+             */
+            installment_number: number;
+            /**
+             * Format: int64
+             * @description Cents that had left or entered the account
+             * @example 1000000
+             */
+            net: number;
+            /** @description Who reversed it stated that it was typed by mistake: no money had left or entered */
+            no_money_moved: boolean;
+            /** @description `null` without `change_record:read`, and when nobody said */
+            reason: string | null;
+            /** Format: date-time */
+            reversed_at: string;
+            /** Format: date */
+            settled_on: string;
+        };
         /** @enum {string} */
         TitleRoleData: "purchase_payable" | "sale_receivable" | "withdrawal_fee" | "other";
         TitleSettlementData: components["schemas"]["SettlementData"] & {
@@ -23493,6 +24840,7 @@ export interface components {
             receipt_missing?: boolean | null;
             /** @description Only in `GET /titles/{id}`, and only `true`: reversing this payment needs the proof that the money came back, and there is none yet. Send it with `POST /documents`, `refund=true`, before the reversal */
             refund_proof_required?: boolean | null;
+            reversal?: components["schemas"]["TitleReversalData"] | null;
         };
         /**
          * @description "Pago em nome do sócio" (ADR 0042 D8.4): the title's live mark, for an owner or a caller with
@@ -23591,6 +24939,13 @@ export interface components {
             /** @description Every "Encontro de contas" of the title, live and reversed, oldest first */
             encontros: components["schemas"]["TitleEncontroData"][];
             partner_payment_account: components["schemas"]["TitlePaymentAccountData"] | null;
+            /**
+             * @description On a fixation's receivable more than one load shares, one of them undone: whose payment is
+             *     reversed is chosen among them (`load_sale_id`); absent otherwise
+             */
+            payment_loads?: components["schemas"]["TitlePaymentLoadData"][];
+            /** @description The payments that were reversed, the first reversed first; absent without one */
+            reversed_payments?: components["schemas"]["TitleReversedPaymentData"][];
             shareholder_mark: components["schemas"]["TitleShareholderMark"] | null;
         };
         TokenBody: {
@@ -23748,7 +25103,7 @@ export interface components {
             /** Format: date */
             occurred_on: string;
             /**
-             * @description `manual`, `settlement`, `transfer`, `intercompany` (another company's payment from this account, ADR 0025, or with `direction` `in` its refund, ADR 0053), `card_bill` (the payment of a credit card's bill, ADR 0053) or `card_refund` (a refund on a credit card)
+             * @description `manual`, `settlement`, `transfer`, `intercompany` (another company's payment from this account, ADR 0025, or with `direction` `in` its refund, ADR 0053), `card_bill` (the payment of a credit card's bill, ADR 0053), `card_refund` (a refund on a credit card) or `credit_return` (a customer's credit given back)
              * @example manual
              */
             origin: string;
@@ -23758,6 +25113,8 @@ export interface components {
             planting_id: string | null;
             /** @example Talhão A · Soja 2025/26 */
             planting_name: string | null;
+            /** @description Only in the list: why a reversed one was reversed; absent without `change_record:read`, and when nobody said */
+            reversal_reason?: string | null;
             /** Format: uuid */
             title_id: string | null;
             /**
@@ -23842,6 +25199,18 @@ export interface components {
         TransferPurpose: "purchase" | "sale" | "correction" | "debt_waived";
         TransferResultBody: {
             data: components["schemas"]["TransferData"];
+        };
+        UndoCustomerCreditMoveBody: {
+            /**
+             * Format: uuid
+             * @description One of the title's `payment_loads`
+             */
+            load_sale_id?: string | null;
+            /**
+             * @description Trimmed; 10 to 200 characters
+             * @example Usado na conta errada
+             */
+            reason: string;
         };
         UndoDoNotPostBody: {
             /** @example A venda digitada era de outra carga */
@@ -24013,6 +25382,16 @@ export interface components {
         UpdateDiscountAliasBody: {
             impurity?: boolean | null;
             moisture?: boolean | null;
+            /**
+             * Format: int32
+             * @description The moisture mark counts for the tickets already received too: how many `GET /discount-aliases/{id}/received-tickets` says would change (`tickets`). Only a person may send it, never an integration key
+             */
+            received_tickets?: number | null;
+            /**
+             * Format: int32
+             * @description Goes with `received_tickets`, never alone: how many of them that answer says would have two moistures (`with_two_moistures`)
+             */
+            received_with_two_moistures?: number | null;
         };
         UpdateDryerBody: {
             name?: string | null;
@@ -24021,6 +25400,11 @@ export interface components {
         UpdateEmployeeBody: {
             /** Format: date */
             admitted_on?: string | null;
+            /**
+             * Format: uuid
+             * @description As in the register; `null` leaves him without a sector.
+             */
+            cost_center_id?: string | null;
             /** @description As in the register; `null` follows his kind again. */
             expected_to_punch?: boolean | null;
             job_title?: string | null;
@@ -24323,7 +25707,13 @@ export interface components {
             installments?: components["schemas"]["InstallmentBody"][] | null;
             /**
              * Format: int64
-             * @description The price typed in place of the lousa plus the premium; with `spot_price` or a contract to be fixed
+             * @description Required with another price for the sacks above a fixed-price contract: how many grams of this purchase pass it, as shown to the person. Another figure by now answers 409
+             * @example 6000000
+             */
+            over_contract_quantity?: number | null;
+            /**
+             * Format: int64
+             * @description The price typed in place of the lousa plus the premium; with `spot_price` or a contract to be fixed. With a fixed-price contract, that of the sacks above it
              * @example 11800
              */
             price_per_sack?: number | null;
@@ -24609,6 +25999,7 @@ export interface components {
             first_weighing_at?: string | null;
             /** Format: int32 */
             gross_weight_kg?: number | null;
+            manual_discounts?: components["schemas"]["ManualDiscountsBody"] | null;
             own_stock?: boolean | null;
             participants?: components["schemas"]["ParticipantChoicesBody"] | null;
             partners?: components["schemas"]["ParticipantChoicesBody"] | null;
@@ -24796,6 +26187,25 @@ export interface components {
              */
             state: string;
         };
+        UseCustomerCreditBody: {
+            /**
+             * Format: int64
+             * @description Cents, above 0, at most the credit's balance and the title's open amount
+             * @example 100000
+             */
+            amount: number;
+            /**
+             * Format: uuid
+             * @description A receivable of the same customer, with an open amount
+             */
+            title_id: string;
+            /**
+             * Format: int64
+             * @description The title's version the screen read
+             * @example 3
+             */
+            version: number;
+        };
         UserBody: {
             data: components["schemas"]["UserData"];
         };
@@ -24982,6 +26392,26 @@ export interface components {
             /** @example Números pulados na troca de sistema */
             reason: string;
         };
+        WaiveGrainDebtBody: {
+            /**
+             * Format: int64
+             * @example 300000
+             */
+            expected_open_quantity: number;
+            /** Format: uuid */
+            harvest_id: string | null;
+            /** Format: uuid */
+            owner_id: string;
+            /** Format: uuid */
+            product_id: string;
+            /**
+             * Format: int64
+             * @example 300000
+             */
+            quantity: number;
+            /** @example Sobra pequena, acertada com o produtor */
+            reason: string;
+        };
         /**
          * @description Grams: the linked tickets' measured final weight, what the client's withdrawals took with the
          *     waiver, and the difference (signed: below 0 when more was waived than is measured now)
@@ -25036,7 +26466,7 @@ export interface components {
             charge: components["schemas"]["WithdrawalChargeData"] | null;
             /**
              * Format: int64
-             * @description Grams that pay the withdrawal fee: `quantity − waived_quantity`
+             * @description Grams that pay the withdrawal fee: `quantity − uncovered_quantity − waived_quantity`
              */
             charged_quantity: number;
             /** Format: date-time */
@@ -25075,6 +26505,12 @@ export interface components {
             ticket_id: string | null;
             /** @example 000123 */
             ticket_scale_code: string | null;
+            /**
+             * Format: int64
+             * @description Grams the producer did not have: grain he has to buy, which pays no fee. 0 when it was all
+             *     his or was not recorded
+             */
+            uncovered_quantity: number;
             waived_by_service_contract: components["schemas"]["WithdrawalWaiverData"] | null;
             /**
              * Format: int64
@@ -25333,6 +26769,33 @@ export interface components {
         WithoutHarvestBody: {
             ticket_ids: string[];
             without_harvest: boolean;
+        };
+        WorkScheduleBody: {
+            data: components["schemas"]["WorkScheduleData"];
+        };
+        WorkScheduleData: {
+            /**
+             * @description The minutes expected from Monday to Sunday; all 0 ends the expected hours
+             * @example [
+             *       480,
+             *       480,
+             *       480,
+             *       480,
+             *       480,
+             *       240,
+             *       0
+             *     ]
+             */
+            minutes: number[];
+            /**
+             * Format: date
+             * @description In force from this day until the next schedule's
+             * @example 2026-10-01
+             */
+            starts_on: string;
+        };
+        WorkScheduleListBody: {
+            data: components["schemas"]["WorkScheduleData"][];
         };
         XmlPreviewBody: {
             data: components["schemas"]["XmlPreviewData"];
@@ -32317,7 +33780,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's change records, newest first (`occurred_at`, then `id`). `from` and `to` are ISO 8601 times with an offset (`+` encoded as `%2B`), both included and both optional; the text filters match the whole value. A record that needs a permission the caller lacks to show its personal values (a partner's payment account without `partner_payment_account:read`) has each of them, in `before` and `after`, as `"[restricted]"` */
+            /** @description The company's change records, newest first. `from` and `to` are ISO 8601 times with an offset (`+` encoded as `%2B`), both included and both optional; the text filters match the whole value. A personal value the caller may not see (a partner's payment account without `partner_payment_account:read`) is `"[restricted]"` in `before` and `after`. A movement's ids (product, owner, harvest) and balance of another company are `"[restricted]"` for every reader */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -32389,7 +33852,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The change record. When it needs a permission the caller lacks to show its personal values (a partner's payment account without `partner_payment_account:read`), each of them, in `before` and `after`, is `"[restricted]"` */
+            /** @description The change record. When it needs a permission the caller lacks to show its personal values (a partner's payment account without `partner_payment_account:read`), each of them, in `before` and `after`, is `"[restricted]"`. A movement's ids (product, owner, harvest) and balance of another company (a transfer between companies) are `"[restricted]"` for every reader */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -33856,6 +35319,100 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    finance_contract_advance_reverse: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The advance's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReverseContractAdvanceBody"];
+            };
+        };
+        responses: {
+            /** @description The advance, reversed and kept in the history: its transaction is removed, or stays in the account when it was only linked */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedContractAdvanceBody"];
+                };
+            };
+            /** @description Malformed id or body (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `settlement:delete`, `contract:read` or `title:read`, or not a person on screen (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such advance in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description It was used or reversed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `invalid` on `reason`, or on `account_id` (the account was removed: restore it before undoing); `contract_advance_in_use`: a live deduction or return of it; `contract_advance_reversed`; in a closed month (`period_closed`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     finance_contract_link_list: {
         parameters: {
             query?: {
@@ -34602,7 +36159,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description With its `quality_items` (a sale contract's classification standard, in order; empty for none) and its figures: `delivered` (the purchases or sales not canceled allocated to it; in a contract by value, without the reversed ones either), `missing` (`max(quantity - delivered, 0)`, what a close leaves undelivered), `fixed`, `covered`, `uncovered`, `effective_price` (the fixed price, or the average price of a purchase contract's purchases, of a sale contract's fixations, or of the sales of a sale contract at the lousa; null while nothing is priced), `unpriced_delivered` (a sale contract a fixar: delivered grams waiting for a fixation; a contract by value: delivered grams without a price), `average_linked_price`, and the gross margin (`margin_per_sack`, `margin_total`, null with nothing priced on a side; `margin_partial` while a side isn't priced for all of the linked quantity); its current `brokerage` (`null` without a broker): the broker, his `rate` (`kind` `per_sack` or `fixed` with `value` in cents, or `percentage` with `value` a decimal string), and his `due_on` (`null` while none is agreed), read with `contract:read`, and what the company owes him, `commissions_total` (its earned and reverted commissions) and its payable (`title_id`, `title_status`, `title_amount`, `title_has_settlements`), all `null` for a caller without `commission:read`; `commission_per_sack` (`null` without a broker), and the margin after both sides' commissions (`margin_after_commission_per_sack`, `margin_after_commission_total`, `null` when the margin is); `additional_buyers_count` and, on a sale contract only, `buyers` (the principal first, `principal: true`, then the additional buyers by name, compared without case or accents, each with its `partner_id`, `name`, and `document`, digits only; `document` is `null` for a caller without `partner:read` and when the stored document is not valid; `name` and `document` are `null` for a partner removed since); a purchase contract has no `buyers`. A contract **by value** has an `agreed_value` in cents instead of a `quantity`: `delivered_value` is the gross value of its priced loads and `missing_value` is `max(agreed_value - delivered_value, 0)`, the three `null` in a contract by quantity; `quantity`, `missing`, and `uncovered` are `null`, `complete` and `over_delivered` compare the values, and a `fixed` commission has no `commission_per_sack`. `pricing` `board_price` is only of a sale contract by value: each sale takes the lousa in effect at its moment plus `premium` */
+            /** @description With its `quality_items` (a sale contract's classification standard) and its figures: `delivered` (the purchases or sales not canceled allocated to it), `missing` (what a close leaves undelivered), `fixed`, `covered`, `uncovered`, `effective_price` (the fixed price, or the average price of a purchase contract's purchases, of a sale contract's fixations, or of the sales of a sale contract at the lousa; null while nothing is priced), `unpriced_delivered` (a sale contract a fixar: delivered grams waiting for a fixation; a contract by value: delivered grams without a price), `average_linked_price`, and the gross margin (`margin_per_sack`, `margin_total`, null with nothing priced on a side; `margin_partial` while a side isn't priced for all of the linked quantity); its current `brokerage` (`null` without a broker): the broker, his `rate` (`kind` `per_sack` or `fixed` with `value` in cents, or `percentage` with `value` a decimal string), and his `due_on` (`null` while none is agreed), read with `contract:read`, and what the company owes him, `commissions_total` (its earned and reverted commissions) and its payable (`title_id`, `title_status`, `title_amount`, `title_has_settlements`), all `null` for a caller without `commission:read`; `commission_per_sack` (`null` without a broker), and the margin after both sides' commissions (`margin_after_commission_per_sack`, `margin_after_commission_total`, `null` when the margin is); `additional_buyers_count` and, on a sale contract only, `buyers` (the principal first, `principal: true`; `document` is `null` without `partner:read` or when not valid, and `name` and `document` for a partner removed since). A contract **by value** has an `agreed_value` in cents instead of a `quantity`: `delivered_value` is the gross value of its priced loads and `missing_value` is `max(agreed_value - delivered_value, 0)`, the three `null` in a contract by quantity; `quantity`, `missing`, and `uncovered` are `null`, `complete` and `over_delivered` compare the values, and a `fixed` commission has no `commission_per_sack`. `pricing` `board_price` is only of a sale contract by value: each sale takes the lousa in effect at its moment plus `premium` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -34824,6 +36381,111 @@ export interface operations {
                 };
             };
             /** @description The terms after an allocation or fixation (`contract_in_use`), removing the broker or switching his commission to or from `fixed` when that would delete a commission kept in the history of an old sale (`contract_in_use`), the harvest while linked (`contract_linked`), a quantity below what is used (`contract_quantity_below_used`), a harvest of another crop (`harvest_crop_mismatch`), other `quality_items` on a closed contract (`contract_closed`), a `fixed` commission below what its payable already paid (`commission_below_paid`, with "Estorne o Não cobrado antes." when only a live Não cobrado puts it below), the date of a `fixed` commission whose payable has a payment (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it), or invalid data (`invalid`, with `field`): a `number` empty, `null` once the contract has one, past 30 characters, or with a control character, `quality_items` on a purchase contract or with an invalid item, a new broker without `broker_id` or `rate`, or a commission of 0 or less, or a percentage above 100 or with more than 2 decimal places (`rate`), `additional_buyer_ids` as in `finance_contract_register`, or `pricing` `to_be_fixed` on a contract with additional buyers; a barter part with additional buyers (`barter_several_buyers`); removing a buyer that a sale of the contract not canceled names (`contract_buyer_in_use`); a commission or the broker's bill, old or new, in a closed month (`period_closed`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_contract_advance_register: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional: a UUID per advance, sent again with every retry of the same request. For 7 days, the same key and body answer the advance the first request saved, and save nothing */
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                /** @description The contract's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterContractAdvanceBody"];
+            };
+        };
+        responses: {
+            /** @description The same `Idempotency-Key` and body again: the advance the first request saved; nothing is saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedContractAdvanceBody"];
+                };
+            };
+            /** @description The advance: one transaction of the account, out on a purchase contract and in on a sale one; no title */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedContractAdvanceBody"];
+                };
+            };
+            /** @description Malformed id, body or `Idempotency-Key` (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `settlement:create`, `contract:read` or `title:read`, or not a person on screen (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such contract or account in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The contract changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `contract_advance_unavailable`; `invalid` on `amount`, `paid_on`, `account_id` (a card) or `notes`; `contract_closed`; `advance_above_contract`: above what the contract is still worth, sent again with `confirm_above_contract`; the account of a credit card (`card_has_bills`); in a closed month (`period_closed`); `idempotency_key_reused` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -36510,7 +38172,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description `{ moisture: true }` marks the code as moisture (umidade), `{ moisture: false }` unmarks it, only for the tickets received afterwards; `drying` counts a ticket with a moisture discount above 0 kg as grain that went through the dryer. `{ impurity: true }` and `{ impurity: false }` do the same for impurity (impureza); a code is never both. Nothing else changes */
+        /** @description `{ moisture: true }` marks the code as moisture (umidade), `{ moisture: false }` unmarks it, only for the tickets received afterwards unless `received_tickets` and `received_with_two_moistures` come with it (or without it, for the mark the code has); `drying` counts a ticket with a moisture discount above 0 kg as grain that went through the dryer. `{ impurity: true }` and `{ impurity: false }` do the same for impurity (impureza); a code is never both. Nothing else changes */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateDiscountAliasBody"];
@@ -36544,7 +38206,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `discount_alias:update` (`forbidden`) */
+            /** @description Missing `discount_alias:update`, or an integration key with the received tickets (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -36562,7 +38224,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The code was changed at the same time (`conflict`) */
+            /** @description The code was changed at the same time (`conflict`), or either number of received tickets is another now, told in the message, and nothing was written (`received_tickets_changed`) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -36571,8 +38233,82 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Moisture and impurity at once (`discount_mark_conflict`) */
+            /** @description Moisture and impurity at once (`discount_mark_conflict`), or only one of the two numbers of received tickets (`invalid`, with `field`) */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    weighing_discount_alias_received_tickets: {
+        parameters: {
+            query: {
+                moisture: boolean;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The discount alias's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How many tickets already received would change with the mark `moisture` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReceivedTicketsBody"];
+                };
+            };
+            /** @description Malformed id or query (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `discount_alias:update`, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such discount kind in the company (`not_found`) */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -37097,7 +38833,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `invalid` on a field, `field_read_from_file`, or `refund_proof_kept` (the proof of a reversed payment) */
+            /** @description `invalid` on a field, `field_read_from_file`, or `refund_proof_kept` (the proof a refund was made on) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -37353,7 +39089,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The proof of the refund of a reversed payment (`refund_proof_kept`) */
+            /** @description The proof a refund was made on (`refund_proof_kept`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -37529,7 +39265,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `invalid` on `file` (both or neither of `file` and `upload_id` included), `upload_corrupt`, `signature_not_verified`, `idempotency_key_reused`, or `refund_proof_kept` (the proof of a reversed payment) */
+            /** @description `invalid` on `file` (both or neither of `file` and `upload_id` included), `upload_corrupt`, `signature_not_verified`, `idempotency_key_reused`, or `refund_proof_kept` (the proof a refund was made on) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -39976,7 +41712,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such partner in the company, or removed, or a `user_id` that is no account (`not_found`) */
+            /** @description No such partner or cost center in the company, or removed, or a `user_id` that is no account (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -40494,7 +42230,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Only the fields that change: `job_title`, `admitted_on`, `notes`, `user_id` (`null` unlinks), `terminated_on` (`null` undoes a termination), `salary`, `salary_starts_reference_month` (with a new amount), `pay_day`, `salary_category_id` (a first salary needs the whole group), `previous_month_paid` (with a first salary or an earlier `admitted_on`), `expected_to_punch` (`null` follows the kind), and the `version` read; any other field, `kind` included, answers 400 */
+        /** @description Only the fields that change: `job_title`, `admitted_on`, `notes`, `user_id` (`null` unlinks), `terminated_on` (`null` undoes a termination), `salary`, `salary_starts_reference_month` (with a new amount), `pay_day`, `salary_category_id` (a first salary needs the whole group), `previous_month_paid` (with a first salary or an earlier `admitted_on`), `expected_to_punch` (`null` follows the kind), `cost_center_id` (`null` leaves no sector), and the `version` read; any other field, `kind` included, answers 400 */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateEmployeeBody"];
@@ -40537,7 +42273,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such employee in the company, or removed, or a `user_id` that is no account (`not_found`) */
+            /** @description No such employee or cost center in the company, or removed, or a `user_id` that is no account (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -41224,6 +42960,374 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    staff_time_clock_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The employee's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How far the employee is from punching the clock on his phone; never the name of the account */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimeClockAccessBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description An integration key, or missing `employee:read`, `employee:update`, `time_punch:update`, or `member:create` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such employee in the company, or removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too many requests (`too_many_requests`) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    staff_time_clock_show_account_name: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The employee's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The name of the account of the invited phone, cut, with the reference the release sends back */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountNameBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description An integration key, or missing `employee:read`, `employee:update`, `time_punch:update`, or `member:create` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such employee in the company, or removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The employee has no invitation in force, the phone has no confirmed account, or the employee is linked or terminated (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too many requests (`too_many_requests`) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    staff_time_clock_invite: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The employee's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InviteBody"];
+            };
+        };
+        responses: {
+            /** @description The invitation recorded, in place of an earlier one; nothing is sent, and no account or member is created */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimeClockAccessBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description An integration key, or missing `employee:read`, `employee:update`, `time_punch:update`, or `member:create` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such employee in the company, or removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The employee is linked to an account, terminated, or without a partner, removed or purged (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid phone (`invalid`, with `field` `phone`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too many requests (`too_many_requests`) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    staff_time_clock_release: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The employee's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReleaseBody"];
+            };
+        };
+        responses: {
+            /** @description The account shown is linked to the employee; it becomes a member without permissions right after, or keeps the access it already has */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimeClockAccessBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description An integration key, or missing `employee:read`, `employee:update`, `time_punch:update`, or `member:create` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such employee in the company, or removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The reference is over or was used, the invitation or its account changed, the employee is linked or terminated (`conflict`), or the account is linked to another employee (`employee_account_in_use`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too many requests (`too_many_requests`) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     staff_time_punch_add: {
         parameters: {
             query?: never;
@@ -41349,7 +43453,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The employee's monthly sheet: the header, one line per day with its pairs (each on the Brasília day of its Entrada) and disregarded punches, the totals, and the closing; a punch recorded after the closing of its open Entrada's month starts a new pair; `employee_document` and `company_document` are `null` unless the caller is the employee himself, an owner, or a member with `employee:read`; `meta.server_time` tells whether the month has ended */
+            /** @description The employee's monthly sheet: the header, one line per day with its pairs (each on the Brasília day of its Entrada) and disregarded punches, the totals, and the closing; with a schedule, also the hours expected of a registered employee, their difference, and the situation of each day; a punch recorded after the closing of its open Entrada's month starts a new pair; `employee_document` and `company_document` are `null` unless the caller is the employee himself, an owner, or a member with `employee:read`; `meta.server_time` tells whether the month has ended */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -41493,7 +43597,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The month hasn't ended (`month_not_ended`), an Entrada has no Saída (`month_incomplete`, its message lists the days), a pair over 12 hours is not confirmed (`long_nights_unconfirmed`, `long_days_unconfirmed`), a role the employee picked is still to check and not confirmed (`roles_to_check_unconfirmed`, its message has the count), or invalid data (`invalid`, with `field`: `month`, `signed_on`, `reason`) */
+            /** @description The month hasn't ended (`month_not_ended`), an Entrada has no Saída (`month_incomplete`, its message lists the days), a pair over 12 hours is not confirmed (`long_nights_unconfirmed`, `long_days_unconfirmed`), a role the employee picked is still to check, confirmed or not (`roles_to_check_unconfirmed`, its message has the count), or invalid data (`invalid`, with `field`: `month`, `signed_on`, `reason`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -41593,6 +43697,270 @@ export interface operations {
                 };
             };
             /** @description Invalid data (`invalid`, with `field`: `month`, `reason`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    staff_work_schedule_list: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The employee's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The hours expected of a registered employee on each weekday, newest first; not paginated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkScheduleListBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `time_punch:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such employee in the company, or removed; also to an employee without `time_punch:read` (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    staff_work_schedule_set: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The employee's id */
+                id: string;
+                /**
+                 * @description The first day of the schedule, `yyyy-mm-dd`
+                 * @example 2026-10-01
+                 */
+                starts_on: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetWorkScheduleBody"];
+            };
+        };
+        responses: {
+            /** @description The schedule in force from `starts_on`, in place of one with the same day; it only shows the difference, and changes no payment */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkScheduleBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `time_punch:update`, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such employee in the company, or removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A month was closed or reopened, or his schedules or absences changed, at the same time (`conflict`); try again */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not a registered employee (`only_registered`), a closed month would change (`month_closed`, its message has the month and the first day allowed), or not 7 amounts of 0 to 1440 (`invalid`, with `field` `minutes`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    staff_work_schedule_remove: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The employee's id */
+                id: string;
+                /**
+                 * @description The first day of the schedule, `yyyy-mm-dd`
+                 * @example 2026-10-01
+                 */
+                starts_on: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed: its days go back to the schedule before it, or to none */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Malformed id or date (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `time_punch:update`, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such employee in the company, or schedule of his from that day (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A month was closed or reopened, or his schedules or absences changed, at the same time (`conflict`); try again */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A closed month would change (`month_closed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -42675,7 +45043,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description What is expected to come into and go out of the company's cash, computed now (FIN-S4): a forecast, never stored, which changes no balance. `balance` is today's sum of the accounts not removed, without the credit cards. `lines` has each day, week (Monday to Sunday) or month with something due between `from` and `to`, cut to them: the open part of the installments of titles not removed (`receivable`, `payable`; the credit cards' bills by their due date are in `payable`), and `balance`, what is expected at the end of the line without the overdue. `before` is what falls due from today until the day before `from`, already in every `balance`. `lowest_balance` is the lowest end of day from today to `to` (today's balance included), on `lowest_on`, whatever the `group`. Apart, and in no balance: `overdue`, due before today in Brasília; and `undone`, the open part of titles whose operation was canceled or reversed, of any date. What was settled, reversed or not charged is never open. `payroll_hidden` is true when payroll amounts due until `to` were left out of every figure, for who has no `payroll:read`. `pending` counts, never values, what has no price or date yet: purchases and sales without a price, and open contracts still to deliver (sale) and to receive (purchase), except those whose missing part was accepted by `Tolerar diferença`; each is `null` without `purchase:read`, `sale:read` or `contract:read`. Money in cents */
+            /** @description What is expected to come into and go out of the company's cash, computed now (FIN-S4): a forecast, never stored, which changes no balance. `balance` is today's sum of the accounts not removed, without the credit cards. `lines` has each day, week (Monday to Sunday) or month with something due between `from` and `to`, cut to them: the open part of the installments of titles not removed (`receivable`, `payable`; the credit cards' bills by their due date are in `payable`), and `balance`, what is expected at the end of the line without the overdue. `before` is what falls due from today until the day before `from`, already in every `balance`. `lowest_balance` is the lowest end of day from today to `to` (today's balance included), on `lowest_on`, whatever the `group`. Apart, and in no balance: `overdue`, due before today in Brasília; and `undone`, the open part of titles whose operation was canceled or reversed, of any date. What was settled, reversed or not charged is never open. `payroll_hidden` is true when payroll amounts due until `to` were left out of every figure, for who has no `payroll:read`. `pending` counts, never values, what has no price or date yet: purchases and sales without a price, and open contracts still to deliver (sale) and to receive (purchase), except those whose missing part was accepted by `Tolerar diferença`; each is `null` without `purchase:read`, `sale:read` or `contract:read`; and `customer_credits`, the customers' credits not used nor returned whole. Money in cents */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -42835,7 +45203,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The totals of **all** the contracts the filters select (not a page), one group per safra (`starts_on` descending, then name) and, inside it, one block per product (by name); sacas and reais of different products are never added. Takes exactly the filters of `GET /contracts` except paging; `status` decides the sections, not the groups: a safra and product appears when any of its contracts passes the other filters, `open` is `null` with `status=closed`, `closed` is `null` with `status=open`, and `has_closed` says whether a closed contract passes every filter but `status`. Each `Figure` is `quantity` and `unpriced_quantity` in grams and `value` in cents of the priced part only, rounded once per group, side and basis (`null` when it does not fit a 64-bit integer); the figure is partial while `unpriced_quantity` is above 0. `open.*.contracted` is the contracted quantity and `open.*.to_move` what is still to deliver (sale) or receive (purchase), the same as `to_deliver`/`to_receive` of the harvest position; a contract delivered above its quantity counts 0 in `to_move`. A contract by value adds nothing to these figures: `open.*.by_value` has how many open ones still lack something (`contracts`) and how much, in cents (`value`). `closed.*` carries the contracted figure only. `situation` compares the open sale and purchase in grams (`direction` and a non-negative `difference`), never in reais; it is `null` with `situation_unavailable` `farm`, `closed_only` (`status=closed`) or `kind_filter` (`kind` set). A farm sees only sale (`purchase` is `null` everywhere). Removed contracts never count. Nothing is written */
+            /** @description The totals of **all** the contracts the filters of `GET /contracts` select (not a page), one group per safra and, inside it, one block per product; different products are never added. `status` decides the sections, not the groups: `open` is `null` with `status=closed`, `closed` is `null` with `status=open`, and `has_closed` says whether a closed contract passes the other filters. Each `Figure` is `quantity` and `unpriced_quantity` in grams and `value` in cents of the priced part only (`null` when it does not fit); it is partial while `unpriced_quantity` is above 0. `open.*.to_move` is what is still to deliver (sale) or receive (purchase), never below 0. A contract by value is only in `open.*.by_value`: how many open ones still lack something (`contracts`) and how much, in cents (`value`). `closed.*` has the contracted figure only. `situation` compares the open sale and purchase in grams; it is `null` with `situation_unavailable` `farm`, `closed_only` or `kind_filter`. On a farm `purchase` is `null`. Removed contracts never count. Nothing is written */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -42989,7 +45357,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The harvest's trading position, computed now: one block per grain product with a purchase, a sale, an open contract, or a balance of the harvest, ordered by name. Purchases and sales not canceled or reverted count; `bought_unpriced` and `sold_unpriced` are the quantities without a price; the averages are per saca of the priced items, gross (before withheld taxes, without freight, drying, or commissions), `null` without priced items; `gain_per_sack` and `gross_result` (the smaller priced quantity times the gain, from the exact averages) are `null` when either average is; `to_deliver` and `to_receive` are the open contracts' remainders, without the contracts by value, whose remainder is in `to_deliver_by_value` and `to_receive_by_value`: how many open ones still lack something (`contracts`) and how much, in cents (`value`); `uncovered` = `to_deliver − (company_stock + to_receive)`: positive is short, negative is grain without destination. Quantities in grams, prices and money in cents. `owners` lists every balance of the product in the harvest other than 0 (a producer's balance may be negative: grain that left beyond what he had, until a transfer covers it), `owner_id` `null` for the company, `group` `house` (the company and the sócios of the settings) or `third_party`, the house first (the company first), then by `owner_name`; `house_total` and `third_party_total` sum only the positive balances of their group, `owing_total` sums the negative ones (zero or less), and `silo_total` is net: `house_total + third_party_total + owing_total`; `owners`, the totals, and `owing_total` (also in `totals` with `silo_total`) come only for the owner or a member who also has `stock_balance:read`, `null` otherwise. `closing` is the harvest's closing in force (`id`, `closed_at`, `partial`), `null` when there is none or it was reopened: the figures here stay live */
+            /** @description The harvest's trading position, computed now: one block per grain product with a purchase, a sale, an open contract, or a balance of the harvest. Purchases and sales not canceled or reverted count; `bought_unpriced` and `sold_unpriced` are the quantities without a price; the averages are per saca of the priced items, gross (before withheld taxes, freight, drying, or commissions), `null` without priced items; `gain_per_sack` and `gross_result` (the smaller priced quantity times the gain) are `null` when either average is; `to_deliver` and `to_receive` are the open contracts' remainders; those by value are in `to_deliver_by_value` and `to_receive_by_value`: how many open ones still lack something (`contracts`) and how much, in cents (`value`); `uncovered` = `to_deliver − (company_stock + to_receive)`: positive is short, negative is grain without destination. Quantities in grams, prices and money in cents. `owners` lists every balance of the product in the harvest other than 0 (a producer's may be negative: grain that left beyond what he had), `owner_id` `null` for the company, `group` `house` (the company and the sócios of the settings) or `third_party`; `house_total` and `third_party_total` sum the positive balances (house: also the company's negative), `owing_total` partners' negatives, and `silo_total` is the three together; `owners` and these totals come only for the owner or a member who also has `stock_balance:read`, `null` otherwise. `closing` is the harvest's closing in force, `null` without one: the figures here stay live */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -43067,7 +45435,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description How much grain the company can still receive from third parties, computed now: `cash` (every account not removed, each in `accounts`) + `receivable` (`receivable_titles`, the open amount of the receivables of sales and fixations, plus `contracts_to_deliver`, the open sale contracts' priced quantity still to deliver and what is left of the value of those by value) − `producer_payables` (`producer_payable_titles`, the open payables of purchases, plus `pending_purchases_value`, the purchases without a price at the lousa in effect) − the value of `third_party` (per grain product, the balances of every harvest and sem safra whose owner is neither the company, nor a sócio, nor the client of an open service contract of that product, at the lousa in effect). `service_clients` lists, per client and product, the grams left out of `third_party` because of an open service contract (balances above 0 of every harvest and sem safra, never valued), by product name, then client name; empty when there is none. `per_product` is the `capacity` in grams at each lousa in effect; `no_cash` is true when `capacity` is below 0. While `missing_board_prices` lists a product with third-party grain or a purchase without a price and no lousa in effect, `capacity`, `per_product`, and `no_cash` are `null` (and `pending_purchases_value` and `producer_payables` when that product has a purchase without a price). `terms` is `null` while either payment term isn't set; dates are business days (Monday to Friday) from today in Brasília. Money in cents, quantities in grams */
+            /** @description How much grain the company can still receive from third parties, computed now: `cash` (every account, each in `accounts`) + `receivable` (`receivable_titles`, the open receivables of sales and fixations, plus `contracts_to_deliver`, the priced part the open sale contracts still have to deliver) − `producer_payables` (`producer_payable_titles`, the open payables of purchases, plus `pending_purchases_value`, the purchases without a price at the lousa in effect) − the value of `third_party` (per grain product, the balances whose owner is neither the company, nor a sócio, nor the client of an open service contract of that product, at the lousa in effect). `service_clients` lists, per client and product, the grams left out of `third_party` because of an open service contract. `per_product` is the `capacity` in grams at each lousa in effect; `no_cash` is true when `capacity` is below 0. While `missing_board_prices` lists a product with third-party grain or a purchase without a price and no lousa in effect, `capacity`, `per_product`, and `no_cash` are `null` (and `pending_purchases_value` and `producer_payables` when that product has a purchase without a price). `terms` is `null` while either payment term isn't set; dates are business days (Monday to Friday) from today in Brasília. Money in cents, quantities in grams */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -43257,6 +45625,96 @@ export interface operations {
             };
             /** @description Unexpected error (`internal`) */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_fiscal_note_title_draft: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The fiscal note's id */
+                invoice_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The preview of the title the note's duplicatas would make; nothing is created */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TitleDraftBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not the owner and missing `title:create` or `invoice:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such note in the company, or removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The note has no duplicatas (`fiscal_note_without_duplicatas`), is an entry note, its issuer's purchase (`fiscal_note_is_entry`), is linked to a purchase, sale, input purchase or freight that makes its own title (`invoice_operation_has_title`), or to a manual account (`invoice_linked_to_title`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The fiscal module did not answer (`gateway_error`) */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -44452,7 +46910,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The open grain debts of the active company: each partner's balance below zero, of any product, per product and harvest (`harvest_id` null is "Sem safra"), ordered by `open_quantity` (grams, positive) from the largest, then by owner name. `is_residue` marks a product that is some grain's residue product; `owner_is_shareholder` a sócio. `actions` says what the caller may start on the row (the server still checks every write): `charge` for a grain that is not residue nor a sócio's debt, by the owner, in person; `offset` for a grain, only by the owner, in person; `waive` only by the owner; all false for an integration key or an assistant connection */
+            /** @description The open grain debts of the active company: each partner's balance below zero, of any product, per product and harvest (`harvest_id` null is "Sem safra"), ordered by `open_quantity` (grams, positive) from the largest, then by owner name. `is_residue` marks a product that is some grain's residue product; `owner_is_shareholder` a sócio. `actions` says what the caller may start on the row (the server still checks every write): `charge` for a grain that is not residue, by the owner, in person; `offset` for a grain, only by the owner, in person; `waive` only by the owner; all false for an integration key or an assistant connection */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -44591,7 +47049,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `invalid` (with `field`); `grain_debt_charge_unconfirmed` without `confirmed: true`; `grain_debt_charge_value_too_small` when quantity × price is under R$ 0,01; `residue_debt_grain_only` for a residue product; `grain_debt_charge_not_grain`; `shareholder_debt_in_account` for a sócio; `grain_debt_exceeded` (field `quantity`); `insufficient_stock` when the company's own stock of the product in the harvest is short (with `balance`); `period_closed`, with the month, when the current month is closed in the financeiro; the `Idempotency-Key` already saved a charge with another body (`idempotency_key_reused`), or that charge was reversed since (`idempotency_record_removed`). Nothing is written */
+            /** @description `invalid` (with `field`); `grain_debt_charge_unconfirmed` without `confirmed: true`; `grain_debt_charge_value_too_small` when quantity × price is under R$ 0,01; `residue_debt_grain_only` for a residue product; `grain_debt_charge_not_grain`; `grain_debt_exceeded` (field `quantity`); `insufficient_stock` when the company's own stock of the product in the harvest is short (with `balance`); `period_closed`, with the month, when the current month is closed in the financeiro; the `Idempotency-Key` already saved a charge with another body (`idempotency_key_reused`), or that charge was reversed since (`idempotency_record_removed`). Nothing is written */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -44797,7 +47255,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description One row per product of the active company with an open debt or a negative company-wide total, by product name, ignoring the list filters, with the product's `category` as stored (`grain` is shown in sacks): `open_quantity` is the sum of the partners' balances below zero (grams, positive or 0) and `system_total_quantity` the signed sum of every balance of the product (the company's own and every partner's, every harvest) */
+            /** @description One row per product of the active company with an open debt, by product name, ignoring the list filters, with the product's `category` as stored (`grain` is shown in sacks): `open_quantity` is the sum of the partners' balances below zero (grams, positive or 0) and `system_total_quantity` the signed sum of every balance of the product (the company's own and every partner's, every harvest) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -44826,6 +47284,192 @@ export interface operations {
             };
             /** @description Missing `stock_balance:read` (`forbidden`) */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    inventory_grain_debt_waive: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Lets part or all of one open debt go with a reason ("Não cobrar"), of any product: the company's own stock takes the loss and no account is created. `quantity` in the product's smallest unit, at most the debt; `reason` has 10 to 200 characters once trimmed; `expected_open_quantity` is the open quantity the screen showed. Any other field answers 400 */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WaiveGrainDebtBody"];
+            };
+        };
+        responses: {
+            /** @description The waiver, as a history entry with its `reason` and the board price of the moment: one `debt_waived` transfer from the company's own stock to the partner. Undone by the owner, by `POST /grain-debts/waivers/{action_id}/reverse` */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GrainDebtActionBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Only the company's owner, in person: a member, an integration key or an assistant connection gets `forbidden` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The partner, the product or the harvest (of the product's crop) is not in the company (`not_found`), or the balance is no longer below zero (`grain_debt_not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The open quantity is no longer `expected_open_quantity` (`grain_debt_changed`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `invalid` (with `field`); `grain_debt_exceeded` (field `quantity`); `insufficient_stock` when the company's own stock of the product in the harvest is short (with `balance`); `period_closed`, with the month, when the current month is closed in the financeiro. Nothing is written */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    inventory_grain_debt_waive_reverse: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The waiver's `action_id` in the history */
+                action_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReverseGrainDebtWaiverBody"];
+            };
+        };
+        responses: {
+            /** @description The waiver, now with `reversed`: the grain is back in the company's own stock and the debt is open again */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GrainDebtActionBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Only the company's owner, in person: a member, an integration key or an assistant connection gets `forbidden` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The company has no waiver with this id (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The waiver was undone at the same time (`conflict`); nothing was written */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `invalid` on `reason` (10 to 200 characters); `movement_not_reversible` when it is already undone; `period_closed`, with the month, when the waiver's month is closed in the financeiro. Nothing is written */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -44936,7 +47580,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The closing kept: the harvest's figures at this moment, never recomputed, and its sobra técnica. `products` carries, for each product with a sobra, its `surplus_price_per_sack` and the proposed tickets the owner leaves out (`excluded_ticket_ids`, which stay refused). A sobra above 0 is `requested` until the stock records it (`recorded`, with `surplus_movement_id`) or refuses it (`rejected`, with `surplus_rejection_code`). Soybean's loads stay refused while `missing_quantity` is above 0. `status` `closed`; `total_result` adds the gross results and the sobras */
+            /** @description The closing kept: the harvest's figures at this moment, never recomputed, and its sobra técnica. `products` carries, for each product with grain beyond the stock (the preview's `missing_quantity`), of any kind of grain, `beyond_stock`: `technical_surplus`, the owner only, with its `surplus_price_per_sack`; or `missing_entry`, which records no sobra and leaves its loads refused, with `missing_quantity`. With it goes `beyond_stock_quantity`, the grams beyond the stock seen before closing, the loads left out not counted (absent, 0). It also carries the proposed tickets left out (`excluded_ticket_ids`, which stay refused). A sobra above 0 is `requested` until the stock records it (`recorded`, with `surplus_movement_id`) or refuses it (`rejected`, with `surplus_rejection_code`). `status` `closed`; `total_result` adds the gross results and the sobras */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -44963,7 +47607,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `harvest_closing:create` (`forbidden`) */
+            /** @description Missing `harvest_closing:create`, or `technical_surplus` from someone who isn't an owner (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -44990,7 +47634,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The harvest has a closing in force (`harvest_already_closed`); a sobra without a price above 0 (`invalid`, field `products.<index>.surplus_price_per_sack`); a left-out id that isn't a proposed ticket (`invalid`, field `products.<index>.excluded_ticket_ids`); a product given twice (`invalid`, field `products.<index>.product_id`); more than 100 products (`invalid`, field `products`); no `harvest_id` (`invalid`) */
+            /** @description The harvest has a closing in force (`harvest_already_closed`); grain beyond the stock without `beyond_stock` or with another value (`invalid`, field `products.<index>.beyond_stock`, or `products` when the product wasn't sent); a `beyond_stock_quantity` that isn't what the server computes now (`invalid`, field `products.<index>.beyond_stock`: read the preview again), nothing saved; a sobra without a price above 0 (`invalid`, field `products.<index>.surplus_price_per_sack`); a left-out id that isn't a proposed ticket (`invalid`, field `products.<index>.excluded_ticket_ids`); a product given twice (`invalid`, field `products.<index>.product_id`); more than 100 products (`invalid`, field `products`); no `harvest_id` (`invalid`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -45025,7 +47669,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description What a closing of the harvest would keep now, writing nothing: the position's figures per grain product (as `GET /finance/reports/harvest-position`), the sobra técnica proposed from the company's own-stock exits the stock refused for lack of balance (`tickets`, weighed from the harvest's start to now, with their buyer; `tickets_in_review` counts the ones left out because the old ticket each may redo, deleted at the scale, wasn't reviewed), `surplus_quantity` = the tickets' final weight minus the company's own balance, valued at the lousa in effect (`board_price_id`, `price_per_sack`, both `null` without one), the sobra carried from reopened closings, and `total_result`. A sobra without a lousa has no value yet: its `surplus_value` is `null`, never 0, and so are `total_result` and `totals.total_result`; without a sobra, `surplus_value` is 0. Soybean has no sobra: `missing_quantity` is what lacks an entry. `partial` is true with unpriced purchases or sales. `owners` and their totals only for the owner or a member who also has `stock_balance:read`. Quantities in grams, prices and money in cents */
+            /** @description What a closing of the harvest would keep now, writing nothing: the position's figures per grain product, the company's own-stock exits the stock refused for lack of balance (`tickets`, weighed from the harvest's start to now, with their buyer; `tickets_in_review` counts the ones left out because the old ticket each may redo, deleted at the scale, wasn't reviewed), `missing_quantity` = the tickets' final weight minus the company's own balance, which adds when it is negative: grain that went out beyond the stock, sent to close as `beyond_stock_quantity`, less the tickets left out. `surplus_quantity` is 0 and `total_result` and `totals.total_result` are `null`. `board_price_id` and `price_per_sack` are the lousa in effect, the sobra's suggested price, or `null`. `partial` is true with unpriced purchases or sales. `owners` and their totals only for the owner or a member who also has `stock_balance:read`. Quantities in grams, money in cents */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -47548,7 +50192,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `invalid` on `reason`: no reason, or only spaces; the other company was purged (`intercompany_payment_side_purged`); side expense only: the two companies no longer share an owner (`account_not_offered`); an inter-company title has a settlement (`intercompany_title_has_settlements`); a refund stands (`card_purchase_has_refund`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); the month of the payment closed in the paying company or, unless it was paid with a credit card, in the account's company (`period_closed`); side expense: what the card refuses, whatever the reason (`card_unavailable_in_other_company`); side account: a bill with a payment (`card_bill_has_payment`) or the card removed (`card_removed`); `invalid` on `account_id` (the account was removed: restore it before undoing); `refund_proof_required`: no proof that the money came back, or `refund_proof_is_payment_proof` */
+            /** @description `invalid` on `reason`: no reason, or only spaces; with `no_money_moved`, fewer than 10 characters; the other company was purged (`intercompany_payment_side_purged`); side expense only: the two companies no longer share an owner (`account_not_offered`); an inter-company title has a settlement (`intercompany_title_has_settlements`); a refund stands (`card_purchase_has_refund`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); the month of the payment closed in the paying company or, unless it was paid with a credit card, in the account's company (`period_closed`); side expense: what the card refuses, whatever the reason (`card_unavailable_in_other_company`); side account: a bill with a payment (`card_bill_has_payment`) or the card removed (`card_removed`); `invalid` on `account_id` (the account was removed: restore it before undoing); `refund_proof_required`: no proof that the money came back nor `no_money_moved`, or `refund_proof_is_payment_proof` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -51096,7 +53740,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description A ticket typed by a person, with no scale. The product and partners come from the company's registries. The producer is `partners.producer` or `own_stock: true`, never both and never neither; `broker`, `employee`, and `supplier` are not roles here (400). `first_weighing_at` absent is the second weighing's. `reason`: `scale_down`, `other_scale`, `paper_ticket`, or `other`; `reason_text` only with `other`, at least 10 characters, technical ceiling of 10.000, one line. `source_document` is optional, up to 60 characters, with at least one letter or digit. At most 5 trailer plates. From 60.000 kg of gross weight, `weight_confirmed: true` is required; above 100.000 kg it is refused */
+        /** @description A ticket typed by a person, with no scale. The product and partners come from the company's registries. The producer is `partners.producer` or `own_stock: true`, never both and never neither; `broker`, `employee`, and `supplier` are not roles here (400). `tractor_plate` is required, with at least one digit. `first_weighing_at` absent is the second weighing's. `reason` is optional: `scale_down`, `other_scale`, `paper_ticket`, or `other`; absent or `null`, the ticket keeps `other` with the text "Não informado". `reason_text` only with `other`, at least 10 characters, technical ceiling of 10.000, one line. `source_document` is optional, up to 60 characters, with at least one letter or digit. `manual_discounts`, on an entry only: the percentage of each kind, 0 to 100 with up to 3 decimal places; the kilograms are worked out as the scale's. At most 5 trailer plates. From 60.000 kg of gross weight, `weight_confirmed: true` is required; above 100.000 kg it is refused */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RegisterManualTicketBody"];
@@ -51112,7 +53756,7 @@ export interface operations {
                     "application/json": components["schemas"]["TicketBody"];
                 };
             };
-            /** @description The manual ticket, numbered `M-{n}` in `scale_code` and `external_id`, with `origin: manual` and its `manual` data; it went to the stock (`requested`), waits for a person because a scale ticket of the same load is in the stock (`rejected` with `possible_duplicate`), or never goes (`skipped`, final weight 0) */
+            /** @description The manual ticket, numbered `M-{n}` in `scale_code` and `external_id`, with `origin: manual` and its `manual` data; it went to the stock (`requested`), waits for a person because a scale ticket of the same load is in the stock (`rejected` with `possible_duplicate`), waits for the approval of a responsible person (`rejected` with `awaiting_approval`), or never goes (`skipped`, final weight 0) */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -51166,7 +53810,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data (`invalid`, with `field`: a weight, a time after now, the reason or its text, the document, a plate, more than 5 trailer plates, `partners.producer`); the gross weight from 60.000 kg without `weight_confirmed` (`weight_confirmation_required`, `field` `gross_weight_kg`); a product not measured in kilograms (`product_not_in_kilograms`); a date in a harvest with a closing in force (`manual_ticket_harvest_closed`, with `harvest_id`). Nothing is written; the `Idempotency-Key` already saved a ticket with another body, or one corrected since for a caller without `ticket:read` (`idempotency_key_reused`), or that ticket was removed since (`idempotency_record_removed`) */
+            /** @description Invalid data (`invalid`, with `field`: a weight, a time after now, the reason or its text, the document, a plate or no tractor plate, more than 5 trailer plates, `partners.producer`, `manual_discounts` on an exit or above 100%, `manual_discounts.<kind>`); the gross weight from 60.000 kg without `weight_confirmed` (`weight_confirmation_required`, `field` `gross_weight_kg`); a product not measured in kilograms (`product_not_in_kilograms`); a date in a harvest with a closing in force (`manual_ticket_harvest_closed`, with `harvest_id`). Nothing is written; the `Idempotency-Key` already saved a ticket with another body, or one corrected since for a caller without `ticket:read` (`idempotency_key_reused`), or that ticket was removed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -51251,6 +53895,196 @@ export interface operations {
             };
             /** @description More than 60 checks a minute by the user (`too_many_requests`) */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    weighing_manual_ticket_approve: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The ticket's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description `version`: the one in `manual.approval` of the ticket the person read */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApproveManualTicketBody"];
+            };
+        };
+        responses: {
+            /** @description The manual ticket, approved by the caller, and on its way to the stock (`requested`), unless it needs a person for another reason. A ticket refused before can be approved too */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `manual_ticket:manage` or `ticket:read`, or not a person: an integration key or the assistant (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such ticket in the company, or it was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The ticket changed since `version` was read, or someone decided at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The ticket is not waiting (`manual_ticket_not_waiting`), or its date or harvest has a closing in force (`manual_ticket_harvest_closed`, with `harvest_id`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    weighing_manual_ticket_refuse: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The ticket's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description `version`: the one in `manual.approval` of the ticket the person read; `reason`: 3 to 10.000 characters */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefuseManualTicketBody"];
+            };
+        };
+        responses: {
+            /** @description The manual ticket, refused with its reason; it is kept, out of the stock, and any correction puts it back to wait */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `manual_ticket:manage` or `ticket:read`, or not a person: an integration key or the assistant (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such ticket in the company, or it was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The ticket changed since `version` was read, or someone decided at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The ticket is not waiting (`manual_ticket_not_waiting`), or invalid reason (`invalid`, with `field`) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -52299,7 +55133,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The movements with a line in the active company (a transfer between companies shows in both), newest registered first (`created_at`, then `id`), with their lines. `product_id`, `owner_id` or `company_stock=true` (the company's own stock), and `harvest_id` or `without_harvest=true` match one same line of the active company. `from` and `to` are ISO 8601 times with an offset (`+` encoded as `%2B`) on `occurred_at`, both included. `origin_id` needs `origin`. Names and units come only for lines of the active company */
+            /** @description The movements with a line in the active company (a transfer between companies shows in both), newest registered first, with their lines. `product_id`, `owner_id` or `company_stock=true` (the company's own stock), and `harvest_id` or `without_harvest=true` match one same line of the active company. `from` and `to` are ISO 8601 times with an offset (`+` encoded as `%2B`) on `occurred_at`, both included. `origin_id` needs `origin`. On the line of another company, `product_id`, `owner_id`, `harvest_id` and the names are `null` and `company_name` is that company's name */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -52438,7 +55272,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A balance would go negative where that is not allowed (`insufficient_stock`: the company's own stock, with or without the flag, or a loss or a `sale` origin), an exit, a correction, or a decrease of a partner's balance beyond it without `confirm_negative_balance: true` (`negative_balance_unconfirmed`); both carry `error.balance` with the balance key and, for the owner or a member with `stock_balance:read`, its `current` and `resulting` quantities (otherwise null), the companies have different owners (`companies_not_same_owner`), `application_required` (in a Farm, a manual exit of the company's own `agrochemical` or `fertilizer` stock without a buyer, or with `used_in_harvest_id`: record the field application instead), or invalid data (`invalid`, with `field`, such as `lines.0.quantity`, `transfer_purpose`, or `reason`); the `Idempotency-Key` already saved a movement with another body (`idempotency_key_reused`), or that movement was reversed since (`idempotency_record_removed`) */
+            /** @description A balance would go negative where that is not allowed (`insufficient_stock`: the company's own stock, with or without the flag, or a loss or a `sale` origin), an exit, a correction, or a decrease of a partner's balance beyond it without `confirm_negative_balance: true` (`negative_balance_unconfirmed`); both carry `error.balance` with the balance key and, for the owner or a member with `stock_balance:read`, its `current` and `resulting` quantities (otherwise null), the companies have different owners (`companies_not_same_owner`), a partner's grain withdrawn from a harvest with a closing in force (`harvest_closing_in_force`, with `error.harvest_id`; reopen it first), `application_required` (in a Farm, a manual exit of the company's own `agrochemical` or `fertilizer` stock without a buyer, or an exit or loss with `used_in_harvest_id`: record the field application instead), or invalid data (`invalid`, with `field`, such as `lines.0.quantity`, `transfer_purpose`, or `reason`); the `Idempotency-Key` already saved a movement with another body (`idempotency_key_reused`), or that movement was reversed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -52622,7 +55456,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description What the write would answer, with `index`: `insufficient_stock` with `balance` (the company's stock and the other flows that never go below zero), `application_required` (in a Farm, a manual exit of the company's own `agrochemical` or `fertilizer` stock without a buyer, or with `used_in_harvest_id`: record the field application instead), `invalid` (for example a `reason` over 200 characters), or 0 or more than 50 movements */
+            /** @description What the write would answer, with `index`: `insufficient_stock` with `balance` (the company's stock and the other flows that never go below zero), `harvest_closing_in_force`, `application_required` (in a Farm, a manual exit of the company's own `agrochemical` or `fertilizer` stock without a buyer, or an exit or loss with `used_in_harvest_id`: record the field application instead), `invalid` (for example a `reason` over 200 characters), or 0 or more than 50 movements */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -52727,7 +55561,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The movement with its lines; `reversed_by_id` is the reversal that undid it, and a reversal's `origin_id` is the movement it undid */
+            /** @description The movement with its lines; `reversed_by_id` is the reversal that undid it, and a reversal's `origin_id` is the movement it undid. On the line of another company (a transfer between companies), `product_id`, `owner_id`, `harvest_id` and the names are `null` and `company_name` is that company's name */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -52858,7 +55692,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `grain_debt_charge_reversal_unavailable` for a grain-debt charge (not reversible yet, nothing written); `period_closed`, with the month, when the original's month is closed in the financeiro (nothing written; an owner reopens it first); `movement_not_reversible` with `error.reason` (`already_reversed`, `is_reversal` or `not_reversible`); `harvest_closing_in_force` with `error.harvest_id` (manual reversals only: a closing in force, partial included, on the original's `used_in_harvest_id` or a line's `harvest_id`); `exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details` (a manual exit that covers a ticket marked "Não lançar"; undo the mark first); `title_has_settlements` when the purchase, input purchase, sale or withdrawal it undoes still has a payment, receipt or other baixa (reverse it first), with the account's name in the message and `title_id` and `title_kind` (`payable` or `receivable`) in `error.details` for who has `title:read`; `negative_balance_unconfirmed` with `error.balance` (a manual reversal taking a partner's balance below zero without `confirm_negative_balance`); `insufficient_stock` (with `error.balance` on a manual reversal of the company's own stock, flag or not; as today on the other reversals); `invalid` on `reason`, or with `field` `lines.<index>.quantity` when a balance would pass the largest quantity or value it holds */
+            /** @description `grain_debt_charge_reversal_unavailable` for a grain-debt charge (not reversible yet, nothing written); `period_closed`, with the month, when the original's month is closed in the financeiro (nothing written; an owner reopens it first); `movement_not_reversible` with `error.reason` (`already_reversed`, `is_reversal` or `not_reversible`); `harvest_closing_in_force` with `error.harvest_id` (manual reversals and purchases: a closing in force, partial included, on the original's `used_in_harvest_id` or a line's `harvest_id`); `exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details` (a manual exit that covers a ticket marked "Não lançar"; undo the mark first); `title_has_settlements` when the purchase, input purchase, sale or withdrawal it undoes still has a payment, receipt or other baixa (reverse it first), with the account's name in the message and `title_id` and `title_kind` (`payable` or `receivable`) in `error.details` for who has `title:read`; `negative_balance_unconfirmed` with `error.balance` (a manual reversal taking a partner's balance below zero without `confirm_negative_balance`); `insufficient_stock` (with `error.balance` on a manual reversal of the company's own stock, flag or not; as today on the other reversals); `invalid` on `reason`, or with `field` `lines.<index>.quantity` when a balance would pass the largest quantity or value it holds */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -56328,6 +59162,290 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    finance_partner_credit_undo: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The credit's id */
+                id: string;
+                /** @description The use's or the return's id */
+                move_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UndoCustomerCreditMoveBody"];
+            };
+        };
+        responses: {
+            /** @description What was undone: the bill owes the amount again, or the transaction is removed; the credit has the amount back */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerCreditMoveBody"];
+                };
+            };
+            /** @description Malformed id or body (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `settlement:delete`, or not a person on screen (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such credit, or use or return of it, in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The title changed, or it was undone, at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `invalid` on `reason`, or on `account_id` (the account was removed: restore it before undoing); `customer_credit_move_undone`; in a closed month (`period_closed`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_partner_credit_return: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The credit's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReturnCustomerCreditBody"];
+            };
+        };
+        responses: {
+            /** @description What was returned: one transaction (`credit_return`) out of the account, with the chosen proof */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerCreditMoveBody"];
+                };
+            };
+            /** @description Malformed id or body (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `settlement:delete` or `transaction:read`, or not a person on screen (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such credit or account in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The credit was used or returned, or its proof changed, at the same time (`conflict`), or the proof's amount is another and `confirm_refund_amount` was not sent (`refund_proof_amount_differs`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `customer_credit_unavailable`; `invalid` on `amount`, `returned_on` or `refund_document_id` (not attached to the credit's payment, or of another live return); `customer_credit_exceeded` (above the balance); `refund_proof_required`: no proof that the money was given back (`POST /documents`, `refund=true`, on the credit's `settlement_id`), or `refund_proof_is_payment_proof`; the account of a credit card (`card_has_bills`); in a closed month (`period_closed`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_partner_credit_use: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The credit's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UseCustomerCreditBody"];
+            };
+        };
+        responses: {
+            /** @description What was used: one offset (`credit_use`) dated today that settles the title, earliest due first; no account and no transaction */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerCreditMoveBody"];
+                };
+            };
+            /** @description Malformed id or body (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `settlement:create`, or not a person on screen (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such credit or title in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The title changed since its `version`, or the credit was used or returned at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `customer_credit_unavailable`; `invalid` on `amount`; `customer_credit_other_partner` (not a receivable of the same customer), `customer_credit_bill_undone`, `customer_credit_exceeded` (above the balance), `settlement_exceeds_installment` (above what is open); in a closed month (`period_closed`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     fiscal_partner_tax_profile_list: {
         parameters: {
             query?: {
@@ -58014,6 +61132,132 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    party_payment_account_change_list: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The partners' payment accounts added or changed in the last 30 days, by anyone, one item for each account and author with the newest change, at most the 20 newest, and how many there are, without the key or the account. Not paged */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentAccountChangeListBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Only an owner, signed in (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The audit could not be read (`gateway_error`) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    party_payment_account_change_count: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The companies the user owns that have payment accounts added or changed in the last 30 days, and how many in each. Takes no active company. Not paged */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentAccountChangeCountBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The caller is not a user, signed in (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The audit could not be read (`gateway_error`) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     payroll_allocation_list: {
         parameters: {
             query: {
@@ -58216,6 +61460,15 @@ export interface operations {
             };
             /** @description No such employee or cost center (`not_found`) */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `expected_allocation_id` was sent and the division is another one now (`allocation_changed`) */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -60238,6 +63491,81 @@ export interface operations {
                 };
             };
             /** @description Invalid competência or run type (termination is not reconciled) (`invalid`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    payroll_cost_center_report: {
+        parameters: {
+            query: {
+                /**
+                 * @description The first day of the month.
+                 * @example 2026-10-01
+                 */
+                competence: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The month's employer cost (earnings, charges and provisions) of each sector with one, by name; no employee is named */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SectorCostBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `payroll:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not the first day of a month (`invalid`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -65852,7 +69180,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A balance of the product is not zero (`product_has_stock`) */
+            /** @description A balance of the product is not zero (`product_has_stock`), or it is a grain's residue product (`product_is_residue_product`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -66037,7 +69365,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The product is in a movement line (`product_in_use`) */
+            /** @description The product is in a movement line (`product_in_use`), or is or was a grain's residue product (`product_is_residue_product`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -66912,7 +70240,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The whole request: `task` (the task it was born in, `null` without one; its `title` is `null` for who can't open the task), `number` (`NNN/AAAA`), `quantity` (a decimal string), `status`, `pending_expense` (bought without an expense recorded, or whose expense was undone), its `quotes` in the order they were registered (each with its `link`, `model`, `quantity` (`null` for the request's), `freight`, `notes`, its `total`, the quantity (the quote's own, or the request's) times both unit prices, rounded half up to the cent, plus the freight, and `lowest` for the lowest total of the request, any model, every tie marked), `lowest_total` (`null` without quotes), `mark` (the quote marked "Escolhida", `null` without one; `marked_by` is `null` for an integration key), `choice` (`quote_id` and `lowest` `null` for a store and value typed without a quote), `approval`, `bought`, `cancellation`, and `expense` (its `payment`, read from the account to pay each time, is `open` with nothing paid, `partial`, or `paid` only when it is fully settled; what was not charged or forgiven doesn't count as paid, what was settled in a barter does; `null` when the expense was undone or its account isn't found). For a caller without `quote:read` who isn't, now, a responsible of its task, `quotes`, `lowest_total`, `mark`, `choice`, `approval`, and `expense` come `null`. `product_name`, `marked_by_name`, `chosen_by_name`, and `decided_by_name` are `null` when the other module no longer finds them */
+            /** @description The whole request: `task` (the task it was born in, `null` without one; its `title` is `null` for who can't open the task), `number` (`NNN/AAAA`), `quantity` (a decimal string), `status`, `pending_expense` (bought without an expense recorded, or whose expense was undone), its `quotes` in the order they were registered (`quantity` is `null` for the request's; `total` is the quantity times both unit prices plus the freight; `lowest` marks the lowest total, any model, every tie marked), `lowest_total`, `mark` (the quote marked "Escolhida"; `marked_by` is `null` for an integration key), `choice` (`quote_id` and `lowest` `null` for a store and value typed without a quote), `approval`, `bought`, `cancellation`, and `expense` (its `payment`, read from the account to pay each time, is `open`, `partial`, or `paid` only when fully settled; what was not charged or forgiven doesn't count as paid, what was settled in a barter does; `null` when the expense was undone). For a caller without `quote:read` who isn't, now, a responsible of its task, `quotes`, `lowest_total`, `mark`, `choice`, `approval`, and `expense` come `null` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -68999,7 +72327,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description A purchase of a producer's grain he has in the warehouse, priced by `spot_price` (the last lousa entry posted, whatever the date of the purchase, plus the typed premium; an entry named in `board_price_id` must be that one or one in effect at `purchased_at` or, without it, at some moment of `purchased_on`), by `contract` (an open purchase contract of the producer for the product and the purchase's harvest: its price, or the last lousa plus the contract's premium for one a fixar), with `price_per_sack` any price above zero typed in place of the lousa (not for a fixed-price contract, nor together with `premium`), or neither, to be priced later. `withholding_tax_ids` names the taxes withheld (possibly none); without it, the producer's: each active tax his setting withholds or, without a setting, withheld by default. A list that leaves one of those out needs `withholding_reason` (except with `without_note`, its own reason) and tells the owners in the bell. `producer_note` answers whether the purchase has the producer's note: with `with_note` (it is already here) or `note_to_come` the taxes are chosen as above; `without_note` withholds nothing, even without `withholding_tax_ids`, and refuses a tax named with it. Required when the company has an active withholding tax; in any other company, `null` or absent leaves it unanswered. A farm withholds nothing: the taxes it names are ignored, and it is asked for neither the answer nor the reason. `installments` only with a price, adding up to its net value (the value minus the taxes withheld) */
+        /** @description A purchase of a producer's grain he has in the warehouse, priced by `spot_price` (the last lousa entry posted, whatever the date of the purchase, plus the typed premium; an entry named in `board_price_id` must be that one or one in effect at `purchased_at` or, without it, at some moment of `purchased_on`), by `contract` (an open purchase contract of the producer for the product and the purchase's harvest: its price, or the last lousa plus the contract's premium for one a fixar), with `price_per_sack` any price above zero typed in place of the lousa (not together with `premium`; with a fixed-price contract, only the sacks above its quantity take it, and `over_contract` has the two parts of the one bill), or neither, to be priced later. `withholding_tax_ids` names the taxes withheld (possibly none); without it, the producer's: each active tax his setting withholds or, without a setting, withheld by default. A list that leaves one of those out needs `withholding_reason` (except with `without_note`, its own reason) and tells the owners in the bell. `producer_note` answers whether the purchase has the producer's note: with `with_note` (it is already here) or `note_to_come` the taxes are chosen as above; `without_note` withholds nothing, even without `withholding_tax_ids`, and refuses a tax named with it. Required when the company has an active withholding tax; in any other company, `null` or absent leaves it unanswered. A farm withholds nothing: the taxes it names are ignored, and it is asked for neither the answer nor the reason. `installments` only with a price, adding up to its net value (the value minus the taxes withheld) */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RegisterPurchaseBody"];
@@ -69015,7 +72343,7 @@ export interface operations {
                     "application/json": components["schemas"]["RegisteredPurchaseBody"];
                 };
             };
-            /** @description The purchase, with its withholdings (each tax's name and rate copied) and its `gross_value`, `withheld_value`, and `net_value`; once priced, its payable to the producer is generated for the net value, and each amount withheld joins its tax's payable of the month (`{tax} retido em {mm/aaaa}`). `inventory` then moves the grain (`stock_movement_id` is set); a producer's grain purchase may leave his balance below zero (confirmed with `confirm_negative_balance`), so it is no longer refused for lack of stock. `negative_balances` lists the balance the purchase is expected to leave below zero (`quantity` < 0 grams after the purchase, `null` unless the caller has `stock_balance:read`; empty when none), computed from the balance read at registration */
+            /** @description The purchase, with its withholdings (each tax's name and rate copied) and its `gross_value`, `withheld_value`, and `net_value`; once priced, its payable to the producer is generated for the net value, and each amount withheld joins its tax's payable of the month (`{tax} retido em {mm/aaaa}`). `inventory` then moves the grain (`stock_movement_id` is set) */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -69060,7 +72388,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The contract, or a month's withheld-tax payable, changed at the same time (`conflict`) */
+            /** @description The contract, a month's withheld-tax payable, or the purchases of the same grain changed at the same time (`conflict`), or the grams above a fixed-price contract are no longer `over_contract_quantity` (`over_contract_changed`, with today's in `error.over_contract[0].excess`, omitted for a caller without `contract:read`): nothing is saved, ask the person again */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -69069,7 +72397,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The purchase would leave the producer's balance of that harvest below zero and the body lacks `confirm_negative_balance: true` (`negative_balance_unconfirmed`), a product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`), no lousa posted and no `price_per_sack` (`board_price_missing`), a named entry that is neither the last one nor in effect at `purchased_at` or, without it, that day (`board_price_not_in_effect`), a contract of another partner, product, or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), an inactive or removed tax (`withholding_tax_inactive`), installments that don't add up to the net value (`installments_total_mismatch`), or invalid data (`invalid`, with `field`: a tax named twice or rates adding up to 100% or more, or any tax with `without_note`, on `withholding_tax_ids`; no answer in a company with an active withholding tax, on `producer_note`; a tax left out without a reason of at least 10 characters, on `withholding_reason`); the `Idempotency-Key` already saved a purchase with another body, or one whose price, taxes withheld or `producer_note` changed since for a caller without `purchase:read` (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`) */
+            /** @description A quantity above what the producer has of that product and harvest, less the purchases saved whose grain has not left his balance yet (`purchase_above_balance`, on `quantity`; its message has the figure only for a caller with `stock_balance:read`), a product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`) or with a closing in force (`harvest_closing_in_force`, with `error.harvest_id`), no lousa posted and no `price_per_sack` (`board_price_missing`), a named entry that is neither the last one nor in effect at `purchased_at` or, without it, that day (`board_price_not_in_effect`), a contract of another partner, product, or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), a quantity above what the contract still has without `confirm_over_contract: true` (`allocation_over_contract`), an inactive or removed tax (`withholding_tax_inactive`), installments that don't add up to the net value (`installments_total_mismatch`), or invalid data (`invalid`, with `field`: another price in a purchase the fixed-price contract still holds, on `price_per_sack`; another price for the sacks above it without `over_contract_quantity`, on that field; a tax named twice or rates adding up to 100% or more, or any tax with `without_note`, on `withholding_tax_ids`; no answer in a company with an active withholding tax, on `producer_note`; a tax left out without a reason of at least 10 characters, on `withholding_reason`); the `Idempotency-Key` already saved a purchase with another body, or one whose price, taxes withheld or `producer_note` changed since for a caller without `purchase:read` (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -69227,7 +72555,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description It, the contract, its payable, or a month's withheld-tax payable changed at the same time (`conflict`) */
+            /** @description It, the contract, its payable, or a month's withheld-tax payable changed at the same time (`conflict`), or the grams above the contract changed since the person saw them (`over_contract_changed`, as in `finance_purchase_register`) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -70579,7 +73907,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description "Não é este" / "Desfazer ligação": the pair is `rejected` (never suggested again); answers the old ticket (the one deleted at the scale) */
+            /** @description "Não é este" / "Desfazer ligação": the pair is `rejected`; answers the old ticket (the one deleted at the scale) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -70666,7 +73994,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's on-screen warning: `removals` counts the tickets not removed whose deletion episode is `in_review` (`GET /tickets?scale_review=removal`); `changes` the changes at the scale to review, with the ones still `open` after 10 minutes (`scale_review=change`); `reasons_pending` the tickets not removed with an episode not returned and no deletion reason (`scale_review=reason_pending`); `months_closed` the tickets that wait for their month to be reopened in the financeiro (`scale_review=month_closed`); `awaiting_links` the tickets not removed that wait for a link (`stock_status=awaiting_links`) and `rejected` the ones the stock refused, without the ones in `months_closed` and the possible duplicates (`stock_status=rejected&possible_duplicate=false&awaiting_month=false`), which `possible_duplicates` counts (`possible_duplicate=true`), whatever `can_decide` says; `can_decide`: the caller is a user who can decide them (owner or `ticket:update`) */
+            /** @description What waits for a person, each count with its filter in `GET /tickets`: `removals`, deleted at the scale, to review (`scale_review=removal`); `changes`, changed at the scale, to review (`scale_review=change`); `reasons_pending`, deleted without a reason (`scale_review=reason_pending`); `months_closed`, waiting for their month to be reopened in the financeiro (`scale_review=month_closed`); `awaiting_links`, waiting for a link (`stock_status=awaiting_links`); `rejected`, refused by the stock, without the closed months, possible duplicates and manual tickets not approved (`stock_status=rejected&possible_duplicate=false&awaiting_month=false&manual_approval=none`) nor, as in `GET /tickets/refused`, the ones whose deletion at the scale was accepted; `possible_duplicates` (`possible_duplicate=true`); `awaiting_approval` (`manual_approval=waiting`); `single_discounts`, entries with one discount or none to check (`single_discount_waiting=true`). `ticket_ids`: the last 200 of each count. `can_decide`: the caller is a user who can decide them (owner or `ticket:update`) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -74010,7 +77338,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The settlement, removed (estorno da baixa): its installment owes the amount again and its transaction is removed; on an offset (`kind: offset`), every settlement of that offset, on the sale's receivable and on the inputs' payables, is reversed with it; with `keep_as_credit`, the transaction stays */
+            /** @description The settlement, removed (estorno da baixa): its installment owes the amount again and its transaction is removed, except with `keep_as_credit`; an offset (`kind: offset`) is reversed whole */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -74037,7 +77365,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `settlement:delete`, or `keep_as_credit` without a person on screen (`forbidden`) */
+            /** @description Missing `settlement:delete`, `keep_as_credit` without `transaction:read` or without a person on screen, or `no_money_moved` from an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -74064,7 +77392,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `invalid` on `reason`: no reason, or only spaces; paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); in a closed month (`period_closed`); `refund_proof_required`: no proof that the money came back (`POST /documents`, `refund=true`), or `refund_proof_is_payment_proof`; `keep_as_credit`: `customer_credit_not_allowed` or `customer_credit_unavailable`; on the bill of an undone operation, `to_correct` absent (`invalid`) or `true` (`correction_of_undone_operation`); `invalid` on `account_id` (the account was removed: restore it before undoing) */
+            /** @description `invalid` on `reason`: no reason, or only spaces; with `no_money_moved`, fewer than 10 characters; `invalid` on `no_money_moved`: with `keep_as_credit`, or on an offset; paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`); paid with a customer's credit (`settlement_of_customer_credit`): undo the use in the credit; settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); in a closed month (`period_closed`); `refund_proof_required`: no proof that the money came back (`POST /documents`, `refund=true`) nor `no_money_moved`, or `refund_proof_is_payment_proof`; `keep_as_credit`: `customer_credit_not_allowed` or `customer_credit_unavailable`; on the bill of an undone operation, `to_correct` absent (`invalid`) or `true` (`correction_of_undone_operation`); `load_sale_id` absent with `payment_loads` on the title, or not one of its loads (`invalid`); `invalid` on `account_id` (the account was removed: restore it before undoing) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -75611,7 +78939,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's balances, by product name, then owner and harvest; zero balances only with `include_zero=true`; `company_stock=true` keeps the company's own stock and `without_harvest=true` the stock without harvest; `negative=true` keeps only the balances below zero (a partner's balance of any product, after a ticket exit, a withdrawal, or a purchase beyond the balance; never the company's own stock). `quantity` is in the product's smallest unit and is below zero only for a partner's balance; `negative` is `quantity < 0`; `value` is in cents (0 for grain and for a negative balance); `average_cost` is in cents per kilogram, liter, or unit, rounded half up, and `null` for grain and for an empty or negative balance */
+            /** @description The company's balances, by product name, then owner and harvest; zero balances only with `include_zero=true`; `company_stock=true` keeps the company's own stock and `without_harvest=true` the stock without harvest; `negative=true` keeps only the balances below zero. `quantity` is in the product's smallest unit, below zero when more left than there was; `value` is in cents (0 for grain and for a negative balance); `average_cost` is in cents per kilogram, liter, or unit, and `null` for grain and for an empty or negative balance */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -75649,6 +78977,77 @@ export interface operations {
             };
             /** @description Invalid page, category, sub-item, or filters that exclude each other (`invalid`, with `field`) */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    inventory_stock_balance_at_grain_merchants: {
+        parameters: {
+            query: {
+                harvest_id: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The farm's own grain at each grain merchant linked to it, one line per link, for a harvest of the farm (the active company). `status` is the first that applies: `forbidden` (the reader lacks `stock_balance:read` there), `partner_removed`, `document_mismatch` (the linked partner no longer has the farm's document), `no_matching_harvest`, or `ok`. `harvests` has the grain merchant's harvests of the same crop whose dates overlap (and of the same season when both have one), each counted whole, only when `ok`. Quantities are in grams and may be below zero; a line's `quantity` is `null` for `forbidden`, `partner_removed`, and `document_mismatch`, and 0 for `no_matching_harvest`; the top `quantity` sums the others */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GrainMerchantBalancesBody"];
+                };
+            };
+            /** @description Malformed query, `harvest_id` missing included (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `stock_balance:read`, or not a user, such as an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such harvest in the company, or it was removed (`not_found`) */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -75761,6 +79160,7 @@ export interface operations {
                 status?: components["schemas"]["TaskStatusData"][];
                 situation?: components["schemas"]["TaskSituationData"];
                 area_id?: string;
+                without_area?: boolean;
                 sector_id?: string;
                 responsible_kind?: components["schemas"]["PersonKindData"];
                 responsible_id?: string;
@@ -75781,7 +79181,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's tasks by `number` descending; `status` repeats; `situation` is computed with today in Brasília time; `former_responsible=true` keeps the tasks with a responsible no longer a member; `from` and `to` are on the created date; `search` is the number or a part of the title */
+            /** @description The company's tasks by `number` descending; `status` repeats; `situation` is computed with today in Brasília time; `former_responsible=true` keeps the tasks with a responsible no longer a member; `without_area=true` keeps the tasks without an area; `from` and `to` are on the created date; `search` is the number or a part of the title */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -76005,6 +79405,66 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    tasks_task_notice: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How many of the calling user's open tasks are new (someone else gave him the task and he hasn't opened it), due today, and overdue, with today in Brasília time; `total` counts each task once */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskNoticeBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description An integration key has no tasks of its own (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     tasks_task_people: {
         parameters: {
             query?: {
@@ -76092,7 +79552,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The month's summary (the current month in Brasília by default) for the whole company, per responsible (by name), and per area (by name), removed areas and members who left included while they have tasks in the figures; `open`, `overdue`, and `due_today` are as of now; `on_time_percent` is `null` without tasks concluded in the month with a deadline */
+            /** @description The month's summary (the current month in Brasília by default) for the whole company, per responsible (by name), and per area (by name, the tasks without an area last, with `id` and `name` `null`), removed areas and members who left included while they have tasks in the figures; `open`, `overdue`, and `due_today` are as of now; `on_time_percent` is `null` without tasks concluded in the month with a deadline */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -76234,7 +79694,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Only the fields that change; `null` clears `description`, `notes`, `sector_id`, and `deadline`; any other field answers 400; the status changes only through `POST /tasks/{id}/status` */
+        /** @description Only the fields that change; `null` clears `description`, `notes`, `sector_id`, and `deadline`, and is refused on `area_id`; any other field answers 400; the status changes only through `POST /tasks/{id}/status` */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateTaskBody"];
@@ -76295,7 +79755,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data (`invalid`, with `field`): a new requester or responsible who isn't a member, a removed area, or a sector not active in the area */
+            /** @description Invalid data (`invalid`, with `field`): a new requester or responsible who isn't a member, a removed or `null` area, or a sector not active in the area */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -77007,6 +80467,76 @@ export interface operations {
             };
             /** @description The file storage failed (`gateway`) */
             502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    tasks_task_seen: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The task's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The task is no longer new to the calling user; nothing changes when it wasn't, or when he isn't responsible for it */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Without `task:read`, a task he isn't responsible for, or one that doesn't exist (`forbidden`); an integration key */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description With `task:read`, no such task in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -78858,9 +82388,11 @@ export interface operations {
                 /** @example manual */
                 origin?: string;
                 possible_duplicate?: boolean;
+                /** @example waiting */
+                manual_approval?: string;
                 awaiting_month?: boolean;
                 do_not_post?: boolean;
-                /** @description `true`: only the tickets with a single kind of discount that nobody approved yet */
+                /** @description `true`: only the tickets with one kind of discount, or none, that nobody approved yet */
                 single_discount_waiting?: boolean;
                 /** @description `true`: only the scale tickets of 60.000 kg gross or more that nobody checked yet */
                 weight_check_waiting?: boolean;
@@ -78876,7 +82408,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's tickets not removed, latest second weighing first (`second_weighing_at`, then `id`). `from` and `to` bound `second_weighing_at`, both included (URL-encode the `+` of an offset). `scale_code` matches the whole code. `product_id` keeps the tickets whose product code is linked to that product; `partner_id` those where any participant's code is linked to that partner, only in the role `partner_type` when given. `search` matches part of the ticket code, the scale's ticket id, a plate, or a participant's or product's name (without accents or capitals). `negative_balance=true` keeps the tickets whose posting left the producer's grain balance below zero (`stock_negative_balance` set). `possible_duplicate=true` keeps the tickets waiting for a person because one of the same load is marked "Não lançar", or is in the stock and one of the two was typed by hand (`rejected` with `possible_duplicate`). `awaiting_month=true` keeps the tickets refused because their month is closed (`rejected` with `period_closed`). `do_not_post=true` keeps the tickets marked "Não lançar". `false` in any of these four keeps the others. `stock_negative_balance.quantity_kg` (the balance after the posting) is `null` unless the caller is an owner or has `stock_balance:read`. `do_not_post` is the mark "Não lançar", `null` without one; its `exit` is the exit that covers the ticket (`code` only for a manual ticket), absent when no longer found, and its partner and quantities are `null` without `movement:read` for a manual `Exit`, or `ticket:read` for a manual ticket */
+            /** @description The company's tickets not removed, latest second weighing first. `from` and `to` bound `second_weighing_at`, both included (URL-encode the `+` of an offset). `scale_code` matches the whole code. `product_id` keeps the tickets whose product code is linked to that product; `partner_id` those where any participant's code is linked to that partner, only in the role `partner_type` when given. `search` matches part of the ticket code, the scale's ticket id, a plate, or a participant's or product's name (without accents or capitals). `negative_balance=true` keeps the tickets whose posting left the producer's grain balance below zero. `possible_duplicate=true` keeps the tickets waiting for a person because one of the same load is marked "Não lançar", or is in the stock and one of the two was typed by hand. `awaiting_month=true` keeps the tickets refused because their month is closed. `do_not_post=true` keeps the tickets marked "Não lançar". `false` in any of these four keeps the others. `stock_negative_balance.quantity_kg` is `null` unless the caller is an owner or has `stock_balance:read`. `do_not_post` is the mark "Não lançar"; its `exit` is the exit that covers the ticket, absent when no longer found, its partner and quantities `null` without `movement:read` (`Exit`) or `ticket:read` (manual ticket) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -79036,6 +82568,80 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    weighing_ticket_refused_list: {
+        parameters: {
+            query?: {
+                /** @example 1 */
+                page?: number;
+                /** @example 20 */
+                per_page?: number;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The tickets the stock refused (`ticket.stock_rejection`) and nobody removed, latest second weighing first (`second_weighing_at`, then `id`), each as in `GET /tickets` without `scale_redos`; the ones that wait for a person before going to the stock (`possible_duplicate`, `awaiting_approval`, `approval_refused`) and the ones whose deletion at the scale was accepted are left out. `ticket.closed_month` is set while the ticket's month is closed: sent again, it waits and is posted by itself once the month reopens. `balance_kg` is what the stock has today of the ticket's product and owner where the ticket would be posted: the harvest chosen for it, sem safra when a person chose so, the harvest of its date for an inbound ticket, and sem safra plus the harvests started by its date for an outbound one. `balance_after_kg` is that balance once only this ticket is posted, by its `final_weight_kg`. `balance_harvests` names where that balance is, in the order an exit takes it: sem safra (both fields `null`), then the oldest harvest; it is empty when the product isn't grain. The three are `null` unless the caller is an owner or has `stock_balance:read`, and while the product or the producer isn't linked, or the stock has nowhere to post the ticket. `can_repost` tells whether posting it now can work; when `false`, `repost_blocker` is why, as a code: `ticket_removed_at_scale` (its deletion at the scale waits for a person), `old_ticket_in_review` (it may redo a ticket deleted at the scale, `ticket.old_ticket_in_review`, which waits for a person), `possible_duplicate` (`ticket.possible_duplicates`), `awaiting_links` (the product or the producer isn't linked), `ticket_not_for_stock` (its product is marked as never going to the stock), `insufficient_stock` (it takes more than a balance that can't go below zero), `application_required` (a farm's own agrochemical or fertilizer without a buyer leaves only by a field application), `product_not_found`, `product_unit_not_kilogram`, `owner_not_found` or `harvest_not_found`. A manual ticket of a closed harvest isn't checked here: `POST /tickets/{id}/repost` refuses it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefusedTicketListBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `ticket:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid page (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     weighing_ticket_without_harvest: {
         parameters: {
             query?: never;
@@ -79053,7 +82659,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description One result per ticket, in the order sent. A ticket with `ok` false was not changed: `ticket_in_stock`, `ticket_removed_at_scale`, `manual_ticket_harvest_closed`, `conflict` or `not_found` */
+            /** @description One result per ticket, in the order sent. A ticket with `ok` false was not changed: `ticket_in_stock`, `ticket_removed_at_scale`, `manual_ticket_harvest_closed`, `conflict` or `not_found`; `internal`: not confirmed, an error stopped the batch */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -79298,7 +82904,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description A correction: `reason` (3 to 10,000 characters) and only the fields that change. `product`, each role in `participants`, and each discount take an alias id of the ticket's scale (`null` removes the product or the participant); `discounts` is the whole new list, each `weight_kg` with up to 3 decimal places, as a number or a string. `tractor_plate` `null` clears it; `trailer_plates` is the whole new list. A manual ticket takes registry ids instead: `product_id`, `partners` (each role a partner id or `null`; the producer or `own_stock: true`, never both), `source_document` (`null` clears it), and at most 5 trailer plates. On any ticket, `weight_confirmed: true` when the gross weight changes to 60.000 kg or more (above 100.000 kg it is refused); on a manual ticket `scale_code`, `third_party`, `product`, `participants`, and `discounts` are `invalid`, and on a scale ticket the manual fields are `invalid`. Any other field answers 400 */
+        /** @description A correction: `reason` (3 to 10,000 characters) and only the fields that change. `product`, each role in `participants`, and each discount take an alias id of the ticket's scale (`null` removes the product or the participant); `discounts` is the whole new list, each `weight_kg` with up to 3 decimal places, as a number or a string. `tractor_plate` `null` clears it, except on a manual ticket that has one, where a new plate has at least one digit (`invalid`); `trailer_plates` is the whole new list. A manual ticket takes registry ids instead: `product_id`, `partners` (each role a partner id or `null`; the producer or `own_stock: true`, never both), `source_document` (`null` clears it), at most 5 trailer plates, and `manual_discounts`: the whole new list by percentage, the kilograms worked out by the system, as they are again when the weights change. On any ticket, `weight_confirmed: true` when the gross weight changes to 60.000 kg or more (above 100.000 kg it is refused); on a manual ticket `scale_code`, `third_party`, `product`, `participants`, and `discounts` are `invalid`, and on a scale ticket the manual fields are `invalid`. Any other field answers 400 */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateTicketBody"];
@@ -81094,7 +84700,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The manager's day (Brasília's today when `date` is absent): each employee current on it, by name, with the day's pairs and minutes (registered employees always, diaristas only when they punched), and the days of the last 30 days, in months not closed, with a pair over 12 hours or incomplete, newest first; not paginated */
+            /** @description The manager's day (Brasília's today when `date` is absent): each employee current on it, by name, with the day's pairs and minutes (who punched always; without a punch, by `expected_to_punch`, or only registered employees when it is `null`), and the days to check, newest first: of the last 30 days, in months not closed, with a pair over 12 hours or incomplete, and of any date with a picked role not checked; not paginated */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -81254,7 +84860,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's titles not removed, by the next open due date (settled ones last), then latest first. `status`: `open` (anything left to settle, partial and overdue included), `overdue` (an open installment past its due date), `settled`, `not_charged` (closed only by "Não cobrar", never in `settled`), or `reversed` ("Estornado": closed only by a reversal, in neither of the two); `not_charged=true` keeps the titles with a live "Não cobrar"; `from` and `to` keep the titles with an installment due in the period; `origin` is `manual`, `purchase`, `sale`, `fixation`, `withdrawal`, `freight`, `input_purchase`, `brokerage`, `monthly_withholding`, or another origin a title answers; `origin=sale` also keeps the receivables of a sale's allocations (`sale_allocation`), one "Venda" filter. `origin_id` matches the title's own `origin_id` exactly: a sale's id finds its `sale` receivable (the priced remainder) but not the receivables of its allocations, whose `origin_id` is the allocation's id (filter those by `origin=sale_allocation`, or read them on the sale's `allocations`). Each title carries `origin_sale_id`, the sale of a `sale_allocation` title (`null` for every other origin). `meta.totals` sums what is left to settle in the whole filtered set, and the overdue part of it */
+            /** @description The company's titles not removed, by the next open due date (settled ones last), then latest first. `status`: `open` (anything left to settle, partial and overdue included), `overdue`, `settled`, `not_charged` (closed only by "Não cobrar", never in `settled`), or `reversed` ("Estornado": closed only by a reversal); `not_charged=true` keeps the titles with a live "Não cobrar"; `from` and `to` keep the titles with an installment due in the period; `origin` is `manual`, `purchase`, `sale` (with the receivables of its allocations), `sale_allocation`, `fixation`, `withdrawal`, `freight`, `input_purchase`, `brokerage`, `monthly_withholding`, or another origin a title answers. `origin_id` matches the title's own: a sale's id finds its `sale` receivable, not those of its allocations (read them on the sale's `allocations`). `origin_sale_id` is the sale of a `sale_allocation` title. `meta.totals` sums what is left to settle in the whole filtered set, and the overdue part of it */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -81403,6 +85009,115 @@ export interface operations {
             };
             /** @description Unexpected error (`internal`) */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_title_from_fiscal_note: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateTitleFromFiscalNoteBody"];
+            };
+        };
+        responses: {
+            /** @description The note already had a live title: that title, `created: false`; never a second one */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TitleFromFiscalNoteBody"];
+                };
+            };
+            /** @description The manual title made from the note's duplicatas (`created: true`), one installment per duplicata, numbered by due date */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TitleFromFiscalNoteBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not the owner and missing `title:create` or `invoice:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such note in the company or removed, or the category or the partner doesn't exist in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The draft changed since the preview (`fiscal_note_draft_changed`), `confirm_duplicate` was not sent and a live title looks the same (`possible_duplicate_title`, with `duplicates`), something is already registered with the note's amount (`possible_duplicate_title`) or the note's kept file can't be read (`fiscal_note_unread`), or the category was removed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No partner with the note's document (`partner_missing`), no duplicatas (`fiscal_note_without_duplicatas`), an entry note, its issuer's purchase (`fiscal_note_is_entry`), linked to an operation that makes its own title (`invoice_operation_has_title`) or to a manual account (`invoice_linked_to_title`), an income category on a payable or an expense one on a receivable (`category_kind_mismatch`), or invalid data (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The fiscal module did not answer (`gateway_error`) */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -82334,6 +86049,8 @@ export interface operations {
                 direction?: string;
                 category_id?: string;
                 planting_id?: string;
+                /** @description `true`: also the reversed ones (`deleted_at`), which count as zero */
+                include_reversed?: boolean;
             };
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
@@ -82588,9 +86305,14 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        /** @description Optional for now: why it is reversed, 10 characters or more, kept with the transaction and in the history */
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RemoveTransactionBody"] | null;
+            };
+        };
         responses: {
-            /** @description The transaction, removed (a transfer's side removes both sides); `balance_after` and the names are null */
+            /** @description The transaction, reversed (a transfer's, both sides): it counts no more; `balance_after` and the names are null */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -82599,7 +86321,7 @@ export interface operations {
                     "application/json": components["schemas"]["TransactionBody"];
                 };
             };
-            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            /** @description Malformed id or body (`bad_request`) or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -82644,7 +86366,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A settlement's transaction, removed only with its settlement (`transaction_from_settlement`); another company's payment from this account, reversed only with the payment (`transaction_from_intercompany_payment`); `invalid` on `account_id` (the account was removed: restore it before undoing) */
+            /** @description `invalid` on `reason`: fewer than 10 characters; a settlement's transaction, removed only with its settlement (`transaction_from_settlement`); another company's payment from this account, reversed only with the payment (`transaction_from_intercompany_payment`); a customer's credit given back, undone in the credit (`transaction_of_customer_credit`); `invalid` on `account_id` (the account was removed: restore it before undoing) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -82738,7 +86460,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A settlement's transaction (`transaction_from_settlement`); another company's payment from this account (`transaction_from_intercompany_payment`); another account, amount, date or direction (`transaction_edit_ended`); `invalid` on a field of the other shape, on `description` or `planting_id`; `category_kind_mismatch` */
+            /** @description A settlement's transaction (`transaction_from_settlement`); another company's payment from this account (`transaction_from_intercompany_payment`); a customer's credit given back (`transaction_of_customer_credit`); another account, amount, date or direction (`transaction_edit_ended`); `invalid` on a field of the other shape, on `description` or `planting_id`; `category_kind_mismatch` */
             422: {
                 headers: {
                     [name: string]: unknown;

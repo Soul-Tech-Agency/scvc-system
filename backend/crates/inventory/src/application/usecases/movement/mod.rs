@@ -17,9 +17,12 @@ use serde_json::json;
 use shared_kernel::events::{
     ActionPerformed, BalanceChange, EventEnvelope, MovementRegistered, ORIGIN_GRAIN_DEBT,
 };
+use shared_kernel::value_objects::MovementKind;
 use shared_kernel::{Actor, DomainError, PeriodScope, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
+use crate::application::ports::company_directory::CompanyDirectory;
+use crate::application::ports::harvest_closing_directory::HarvestClosingDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::ports::undo_check::UndoneOperations;
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
@@ -27,8 +30,8 @@ use crate::application::repositories::traits::movement_repository::{
     ClosedMonth, NegativeBalance, Registration,
 };
 use crate::application::repositories::traits::product_repository::ProductRepository;
-use crate::application::usecases::{LabelIds, Labels, load_labels, rule};
-use crate::enterprise::entities::movement::Movement;
+use crate::application::usecases::{LabelIds, Labels, load_labels, rule, unique};
+use crate::enterprise::entities::movement::{Movement, MovementLine};
 use crate::enterprise::value_objects::movement::origin::MovementOrigin;
 
 pub const PRODUCT_NOT_FOUND: &str = "product_not_found";
@@ -41,6 +44,7 @@ pub const NEGATIVE_BALANCE_UNCONFIRMED: &str = "negative_balance_unconfirmed";
 pub const INVALID: &str = "invalid";
 pub const APPLICATION_REQUIRED: &str = "application_required";
 pub const PERIOD_CLOSED: &str = "period_closed";
+pub const HARVEST_CLOSING_IN_FORCE: &str = "harvest_closing_in_force";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
@@ -48,6 +52,41 @@ pub enum Outcome {
     Rejected(&'static str),
     AlreadyReversed(Uuid),
     Duplicate,
+}
+
+/// ADR 0032 D3.4, EST-P6: a withdrawal typed by hand, and the undoing of what was typed, are refused
+/// while a harvest they touch has a closing in force. Read just before the write; the race with a
+/// closing committed in the same instant is accepted (D8).
+async fn refuse_a_closed_harvest(
+    closings: &dyn HarvestClosingDirectory,
+    harvests: &dyn HarvestRepository,
+    company_id: Uuid,
+    movement: &Movement,
+    action: &str,
+) -> Result<(), UseCaseError> {
+    let touched = movement.touched_harvests();
+    if touched.is_empty() {
+        return Ok(());
+    }
+    let closed = closings.in_force(company_id, &touched).await?;
+    let Some(harvest_id) = touched.into_iter().find(|id| closed.contains(id)) else {
+        return Ok(());
+    };
+    let name = harvests
+        .find_any(company_id, harvest_id)
+        .await?
+        .map_or_else(
+            || harvest_id.to_string(),
+            |harvest| harvest.name().to_string(),
+        );
+    Err(UseCaseError::Refused {
+        code: HARVEST_CLOSING_IN_FORCE,
+        message: format!(
+            "A safra {name} está fechada. Reabra o fechamento da safra antes de {action}."
+        ),
+        reason: None,
+        harvest_id: Some(harvest_id),
+    })
 }
 
 /// The purchase of a transfer or of the entries of an input purchase goes by its own id: finance
@@ -92,7 +131,7 @@ pub(super) fn movement_json(movement: &Movement) -> serde_json::Value {
     })
 }
 
-fn negative_balances_json(negatives: &[NegativeBalance]) -> serde_json::Value {
+pub(super) fn negative_balances_json(negatives: &[NegativeBalance]) -> serde_json::Value {
     serde_json::Value::Array(
         negatives
             .iter()
@@ -153,7 +192,7 @@ fn movement_batch_action(
     .subject_ids(movement.partner_ids())
 }
 
-fn movement_registered(
+pub(super) fn movement_registered(
     actor: &Actor,
     movement: &Movement,
     category: &str,
@@ -163,6 +202,34 @@ fn movement_registered(
         actor,
         &movement_registered_payload(movement, category, reversed),
     )
+}
+
+/// EST-18: what left a partner beyond his balance is grain he has to buy, so the event says how
+/// much of the exit was his. `negatives` are those of the write, read under the balance's lock.
+fn movement_registered_with_coverage(
+    actor: &Actor,
+    movement: &Movement,
+    category: &str,
+    negatives: &[NegativeBalance],
+) -> EventEnvelope {
+    EventEnvelope::new(
+        actor,
+        &MovementRegistered {
+            covered_quantity: covered_quantity(movement, negatives),
+            ..movement_registered_payload(movement, category, None)
+        },
+    )
+}
+
+fn covered_quantity(movement: &Movement, negatives: &[NegativeBalance]) -> Option<i64> {
+    let line = movement.first_line();
+    if movement.kind() != MovementKind::Exit || line.owner_id().is_none() {
+        return None;
+    }
+    let below_zero = NegativeBalance::of(negatives, movement.id())
+        .first()
+        .map_or(0, |negative| negative.quantity);
+    Some((below_zero - line.quantity()).max(0))
 }
 
 pub(super) fn movement_registered_payload(
@@ -193,12 +260,13 @@ pub(super) fn movement_registered_payload(
     };
 
     MovementRegistered {
-        reverses_transfer_purpose: None,
+        reverses_transfer_purpose: reversed.and_then(Movement::transfer_purpose),
         origin: matches!(movement.origin(), MovementOrigin::GrainDebtAction(_))
             .then(|| ORIGIN_GRAIN_DEBT.to_string()),
         price_per_sack: movement.price_per_sack(),
         residue_of_ticket_id,
-        actor_user_id: None,
+        actor_user_id: movement.reversed_by_user(),
+        covered_quantity: None,
         due_on: None,
         grain_debt_action_id,
         movement_id: movement.id(),
@@ -254,7 +322,7 @@ pub(super) fn balance_overflow(line: usize) -> UseCaseError {
     })
 }
 
-fn registered(
+pub(super) fn registered(
     registration: Registration,
 ) -> Result<(Vec<Movement>, Vec<NegativeBalance>), UseCaseError> {
     match registration {
@@ -316,6 +384,7 @@ async fn movement_labels(
     products: &dyn ProductRepository,
     harvests: &dyn HarvestRepository,
     partners: &dyn PartnerDirectory,
+    companies: Option<&dyn CompanyDirectory>,
     company_id: Uuid,
     movements: &[Movement],
 ) -> Result<Labels, UseCaseError> {
@@ -339,15 +408,32 @@ async fn movement_labels(
             ids.partners.extend(movement.counterparty_id());
         }
     }
-    load_labels(products, harvests, Some(partners), company_id, ids).await
+    let mut labels = load_labels(products, harvests, Some(partners), company_id, ids).await?;
+    let others = unique(
+        movements
+            .iter()
+            .flat_map(Movement::lines)
+            .map(MovementLine::company_id)
+            .filter(|id| *id != company_id)
+            .collect(),
+    );
+    if let Some(companies) = companies
+        && !others.is_empty()
+    {
+        labels.companies = companies.names(&others).await?;
+    }
+    Ok(labels)
 }
 
 #[cfg(test)]
 mod tests {
     use chrono::TimeZone;
+    use shared_kernel::value_objects::TransferPurpose;
 
     use super::*;
-    use crate::application::usecases::fixtures::{decode, diesel, entry, member};
+    use crate::application::usecases::fixtures::{decode, diesel, entry, member, soybean};
+    use crate::enterprise::entities::movement::{MovementDraft, MovementLine};
+    use crate::enterprise::value_objects::movement::line_cost::LineCost;
 
     #[test]
     fn the_grain_debt_origin_is_the_stored_origin_text() {
@@ -391,6 +477,46 @@ mod tests {
     }
 
     #[test]
+    fn the_undo_of_a_waiver_says_what_it_undoes_and_who_did_it() {
+        let product = soybean(Uuid::now_v7());
+        let company_id = product.company_id();
+        let line = |owner_id, quantity| {
+            MovementLine::new(
+                company_id,
+                product.id(),
+                owner_id,
+                None,
+                quantity,
+                LineCost::Known(0),
+            )
+        };
+        let waiver = Movement::new(MovementDraft {
+            company_id,
+            kind: MovementKind::Transfer,
+            origin: MovementOrigin::GrainDebtAction(Uuid::now_v7()),
+            transfer_purpose: Some(TransferPurpose::DebtWaived),
+            reason: None,
+            counterparty_id: None,
+            used_in_harvest_id: None,
+            occurred_at: Utc::now(),
+            lines: vec![line(None, -600), line(Some(Uuid::now_v7()), 600)],
+        })
+        .unwrap();
+        let user = Uuid::now_v7();
+        let reversal = Movement::reversal(&waiver, Utc::now())
+            .unwrap()
+            .reversing_as(Some(user));
+
+        let event = movement_registered_payload(&reversal, "grain", Some(&waiver));
+
+        assert_eq!(
+            event.reverses_transfer_purpose,
+            Some(TransferPurpose::DebtWaived)
+        );
+        assert_eq!(event.actor_user_id, Some(user));
+    }
+
+    #[test]
     fn movement_registered_carries_the_ids_of_the_reversed_movement() {
         let product = diesel(Uuid::now_v7());
         let original = entry(&product, None, None, 10, 5);
@@ -408,5 +534,6 @@ mod tests {
         assert_eq!(event.category, "fuel");
         assert_eq!(event.changes[0].delta, -10);
         assert_eq!(event.source_ticket_id, None);
+        assert_eq!(event.covered_quantity, None);
     }
 }

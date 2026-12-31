@@ -53,6 +53,13 @@ fn lousa(kit: &Kit, price: i64) {
 }
 
 async fn receive(kit: &Kit, contract_id: Uuid, count: i64) {
+    kit.stock.set(
+        kit.company_id,
+        kit.soybean.id,
+        Some(kit.producer),
+        Some(kit.harvest.id),
+        sacks(10_000),
+    );
     RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
         .handle(
             &kit.owner(),
@@ -74,7 +81,6 @@ async fn receive(kit: &Kit, contract_id: Uuid, count: i64) {
                 withholding_tax_ids: Some(Vec::new()),
                 withholding_reason: None,
                 installments: None,
-                confirm_negative_balance: true,
             },
         )
         .await
@@ -384,15 +390,21 @@ fn shareholders(kit: &Kit, ids: Vec<Uuid>) {
 }
 
 async fn position(kit: &Kit) -> Result<ShareholderPosition, UseCaseError> {
-    GetShareholderPositionUseCase::new(kit.repositories.clone(), kit.ports.clone())
-        .handle(
-            &kit.owner(),
-            GetShareholderPositionRequest {
-                partner_id: kit.producer,
-            },
-        )
-        .await
-        .map(|response| response.data)
+    GetShareholderPositionUseCase::new(
+        kit.repositories.clone(),
+        kit.ports.clone(),
+        std::sync::Arc::new(
+            crate::application::ports::fakes::owner_directory::FakeOwnerDirectory::default(),
+        ),
+    )
+    .handle(
+        &kit.owner(),
+        GetShareholderPositionRequest {
+            partner_id: kit.producer,
+        },
+    )
+    .await
+    .map(|response| response.data)
 }
 
 #[tokio::test]

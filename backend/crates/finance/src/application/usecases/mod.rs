@@ -14,6 +14,7 @@ pub mod commercial;
 pub mod commission;
 pub mod company;
 pub mod contract;
+pub mod contract_advance;
 pub mod contract_attachment;
 pub mod contract_link;
 pub mod contracts_totals;
@@ -36,6 +37,7 @@ pub mod not_charged;
 pub mod paid_by_other;
 pub mod partner_contract;
 pub mod partner_credit;
+pub mod payment_load;
 pub mod period_close;
 pub mod period_lock;
 #[cfg(test)]
@@ -215,6 +217,23 @@ pub fn rule(code: &'static str, message: &str) -> UseCaseError {
     })
 }
 
+/// The user with the permission who acts on screen, never an integration key nor the assistant.
+pub fn require_on_screen(
+    actor: &Actor,
+    permission: &'static str,
+    message: &str,
+) -> Result<Uuid, UseCaseError> {
+    actor.require(permission)?;
+    let user_id = actor.caller().require_user()?;
+    if actor.caller().assistant_connection_id().is_some() {
+        return Err(UseCaseError::ForbiddenBecause {
+            permission,
+            message: message.to_string(),
+        });
+    }
+    Ok(user_id)
+}
+
 /// The attempt of a request that came with an `Idempotency-Key`. Call it after the permission
 /// checks.
 pub fn attempt_of(
@@ -224,6 +243,14 @@ pub fn attempt_of(
     retry
         .map(|retry| Attempt::new(actor, retry.clone()))
         .transpose()
+}
+
+/// Whether a typed reason is shown to the caller: only to who could already read it in the audit, a
+/// user with `change_record:read`, not through the assistant.
+pub fn reads_reasons(actor: &Actor) -> bool {
+    actor.has("change_record:read")
+        && actor.user_id().is_some()
+        && actor.caller().assistant_connection_id().is_none()
 }
 
 pub fn conflict(code: &'static str, message: &str) -> UseCaseError {
@@ -1070,6 +1097,13 @@ pub async fn load_labels(
             .await?;
     }
     let mut members = ids.members;
+    members.extend(
+        labels
+            .offsets
+            .values()
+            .filter(|offset| offset.is_reversal())
+            .filter_map(Offset::created_by),
+    );
     let mut share_ids = ids.not_charged_amounts;
     share_ids.extend(ids.not_charged_titles.iter().copied());
     share_ids.extend(labels.titles.values().map(Title::id));

@@ -1773,7 +1773,9 @@ mod purge_and_defaults {
         InputPurchase, InputPurchaseDraft, InputPurchaseItem,
     };
     use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
-    use crate::enterprise::entities::partner_credit::PartnerCredit;
+    use crate::enterprise::entities::partner_credit::{
+        CreditMoveTarget, PartnerCredit, PartnerCreditMove,
+    };
     use crate::enterprise::entities::producer_withholding::ProducerWithholding;
     use crate::enterprise::entities::purchase::{Purchase, PurchaseDraft, SpotPrice};
     use crate::enterprise::entities::sale::{Sale, SaleDraft};
@@ -1794,7 +1796,7 @@ mod purge_and_defaults {
     use crate::enterprise::value_objects::withholding_reason::WithholdingReason;
     use crate::infra::database::company_data_repository::PgCompanyDataRepository;
 
-    const TABLES: [&str; 37] = [
+    const TABLES: [&str; 39] = [
         "withholding_notices",
         "brokerages",
         "commissions",
@@ -1808,7 +1810,9 @@ mod purge_and_defaults {
         "transactions",
         "titles",
         "installments",
+        "partner_credit_moves",
         "partner_credits",
+        "contract_advances",
         "settlements",
         "board_prices",
         "settings",
@@ -1936,8 +1940,36 @@ mod purge_and_defaults {
         })
         .unwrap();
         changes.titles.push(Stored::New(payable));
+        let (credit_id, return_id) = (Uuid::now_v7(), Uuid::now_v7());
+        let returned = Transaction::new(TransactionDraft {
+            company_id,
+            account_id: bank.id(),
+            direction: CashDirection::Out,
+            amount: 10,
+            occurred_on: date("2026-04-11"),
+            description: "Energia",
+            origin: TransactionOrigin::CreditReturn(return_id),
+        })
+        .unwrap();
+        changes
+            .partner_credit_moves
+            .push(Stored::New(PartnerCreditMove {
+                id: return_id,
+                company_id,
+                credit_id,
+                target: CreditMoveTarget::Return {
+                    transaction_id: returned.id(),
+                    document_ids: vec![Uuid::now_v7()],
+                },
+                amount: 10,
+                moved_on: date("2026-04-11"),
+                created_by: Uuid::now_v7(),
+                created_at: shared_kernel::now(),
+                undone: None,
+            }));
+        changes.transactions.push(Stored::New(returned));
         changes.partner_credits.push(PartnerCredit {
-            id: Uuid::now_v7(),
+            id: credit_id,
             company_id,
             partner_id: supplier,
             settlement_id: Some(settlement.id()),
@@ -1992,6 +2024,26 @@ mod purge_and_defaults {
         let selling = contract(ContractKind::Sale, buyer);
         changes.contracts.push(Stored::New(buying.clone()));
         changes.contracts.push(Stored::New(selling.clone()));
+        let advanced = Transaction::new(TransactionDraft {
+            company_id,
+            account_id: bank.id(),
+            direction: CashDirection::Out,
+            amount: 200,
+            occurred_on: date("2026-03-02"),
+            description: "Adiantamento",
+            origin: TransactionOrigin::Manual(category(SystemCategory::GrainPurchase)),
+        })
+        .unwrap();
+        changes.contract_advances.push(Stored::New(
+            crate::enterprise::entities::contract_advance::ContractAdvance::register(
+                &buying,
+                &advanced,
+                None,
+                Uuid::now_v7(),
+            )
+            .unwrap(),
+        ));
+        changes.transactions.push(Stored::New(advanced));
         let brokerage = crate::enterprise::entities::brokerage::Brokerage::new(
             company_id,
             selling.id(),
@@ -3389,7 +3441,6 @@ mod withholdings {
         ListCategoriesRequest, ListCategoriesUseCase,
     };
     use crate::application::usecases::fixtures::{inbox, moment};
-    use crate::application::usecases::purchase::SpotPriceInput;
     use crate::application::usecases::purchase::register::{
         RegisterPurchaseRequest, RegisterPurchaseUseCase,
     };
@@ -3399,6 +3450,7 @@ mod withholdings {
     use crate::application::usecases::purchase::update::{
         UpdatePurchaseRequest, UpdatePurchaseUseCase,
     };
+    use crate::application::usecases::purchase::{ContractInput, SpotPriceInput};
     use crate::enterprise::entities::board_price::{BoardPrice, BoardPriceRecord};
     use crate::enterprise::entities::producer_withholding::ProducerWithholding;
     use crate::enterprise::entities::purchase::Purchase;
@@ -3461,7 +3513,6 @@ mod withholdings {
         RegisterPurchaseRequest {
             farm: false,
             retry: None,
-            confirm_negative_balance: false,
             producer_id: pg.kit.producer,
             product_id: pg.kit.soybean.id,
             harvest_id: Some(pg.kit.harvest.id),
@@ -3760,6 +3811,88 @@ mod withholdings {
             assert_eq!(stored, purchase);
             assert_eq!(stored.withholdings()[0].tax_id(), funrural.id());
         }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_purchase_above_its_contract_is_read_back_and_exported_in_its_two_prices(
+        pool: PgPool,
+    ) {
+        let (pg, _) = ready(&pool).await;
+        let company_id = pg.company_id();
+        let contract = Contract::new(
+            company_id,
+            ContractTerms {
+                kind: ContractKind::Purchase,
+                partner_id: pg.kit.producer,
+                product_id: pg.kit.soybean.id,
+                harvest_id: pg.kit.harvest.id,
+                quantity: Some(sacks(300)),
+                agreed_value: None,
+                pricing: Pricing::Fixed(11_000),
+                premium: None,
+                payment_modality: PaymentModality::OnDelivery,
+                payment_term_days: None,
+                payment_due_on: None,
+                delivery_from: date("2026-01-01"),
+                delivery_until: date("2026-06-30"),
+                notes: None,
+            },
+        )
+        .unwrap();
+        pg.save_contract(&contract).await;
+
+        let purchase = RegisterPurchaseUseCase::new(pg.repositories.clone(), pg.ports())
+            .typing_price(Some(12_000))
+            .confirming_over_contract(true)
+            .seeing_over_contract(Some(sacks(200)))
+            .handle(
+                &pg.owner(),
+                RegisterPurchaseRequest {
+                    contract: Some(ContractInput {
+                        contract_id: contract.id(),
+                        board_price_id: None,
+                    }),
+                    ..purchase_request(&pg, "2026-03-11", false)
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        let stored = pg
+            .repositories
+            .purchases
+            .find(company_id, purchase.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(stored, purchase);
+        assert_eq!(stored.over_contract().unwrap().quantity, sacks(200));
+        let totals = pg
+            .repositories
+            .contracts
+            .totals(company_id, &[contract.id()])
+            .await
+            .unwrap();
+        let delivered = &totals[&contract.id()];
+        assert_eq!(delivered.delivered, sacks(500));
+        assert_eq!(delivered.delivered_value, 3_300_000 + 2_400_000);
+
+        let files = crate::infra::database::export::export_company(&pool, company_id)
+            .await
+            .unwrap();
+        let items = files
+            .iter()
+            .find(|file| file.path() == "financeiro/itens_das_compras.csv")
+            .unwrap();
+        let text = String::from_utf8(items.bytes().to_vec()).unwrap();
+        assert_eq!(
+            text.lines().skip(1).collect::<Vec<_>>(),
+            [
+                format!("{};1;18000;110,00;;33000,00", purchase.id()),
+                format!("{};2;12000;120,00;;24000,00", purchase.id()),
+            ]
+        );
     }
 
     #[sqlx::test(migrations = false)]
@@ -5232,6 +5365,58 @@ mod quality_standards {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn texts_longer_than_what_can_be_typed_are_read(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let soybean = pg.kit.soybean.id;
+        set_standard(&pg, soybean, soybean_standard()).await;
+        let contract = pg.sale_contract(100);
+        pg.save_contract(&contract).await;
+        let mut changes = pg.audited(contract.id());
+        changes.contract_qualities.push(
+            ContractQuality::new(
+                &contract,
+                quality_items("quality_items", &soybean_standard()).unwrap(),
+            )
+            .unwrap(),
+        );
+        pg.save(changes).await;
+        let long = "é".repeat(10_000);
+        for write in [
+            "UPDATE finance.contracts SET notes = $1",
+            "UPDATE finance.quality_standard_items SET text = $1 WHERE limit_kind = 'text'",
+            "UPDATE finance.contract_quality_items SET text = $1 WHERE limit_kind = 'text'",
+        ] {
+            sqlx::query(write).bind(&long).execute(&pool).await.unwrap();
+        }
+
+        let read = pg
+            .repositories
+            .contracts
+            .find(pg.company_id(), contract.id())
+            .await
+            .unwrap()
+            .unwrap();
+        let standard = pg
+            .repositories
+            .quality_standards
+            .find(pg.company_id(), soybean)
+            .await
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(read.notes(), Some(long.as_str()));
+        for items in [
+            standard.into_items(),
+            contract_items(&pg, contract.id()).await,
+        ] {
+            assert_eq!(items.items()[4].limit().text(), Some(long.as_str()));
+        }
+        let typed = [text("Tipo de produto", &long)];
+        assert!(quality_items("quality_items", &typed).is_err());
+        assert!(contract.clone().set_notes(Some(&long)).is_err());
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn the_items_of_another_company_are_never_read_or_replaced(pool: PgPool) {
         let pg = Pg::new(&pool).await;
         let contract = pg.sale_contract(100);
@@ -6565,13 +6750,17 @@ mod harvest_closings {
 
     use super::*;
     use crate::application::repositories::traits::harvest_closing_repository::HarvestClosingFilter;
+    use crate::application::repositories::traits::unit_of_work::HARVEST_CLOSED;
     use crate::enterprise::entities::harvest_closing::{
         ClosingFigures, ClosingOwner, ClosingProduct, ClosingSurplus, ClosingTicket,
         HarvestClosing, HarvestClosingDraft, RefusedLoad, SurplusAnswer,
     };
+    use crate::enterprise::entities::purchase::{Purchase, PurchaseDraft};
     use crate::enterprise::value_objects::closing_status::ClosingStatus;
     use crate::enterprise::value_objects::owner_group::OwnerGroup;
     use crate::enterprise::value_objects::surplus_status::SurplusStatus;
+    use crate::infra::database::harvest_closing_repository::insert_closing;
+    use crate::infra::database::unit_of_work::harvest_closing_key;
 
     fn closing(pg: &Pg, harvest_id: Uuid, minutes_ago: i64) -> HarvestClosing {
         let product_id = pg.kit.soybean.id;
@@ -6704,6 +6893,113 @@ mod harvest_closings {
 
         assert_eq!(posted, [kept.tickets()[0].ticket_id]);
         assert_eq!(left, 0);
+    }
+
+    fn purchase(pg: &Pg) -> Purchase {
+        Purchase::new(PurchaseDraft {
+            company_id: pg.company_id(),
+            producer_id: pg.kit.producer,
+            product_id: pg.kit.soybean.id,
+            quantity: sacks(10),
+            purchased_on: date("2026-03-10"),
+            purchased_at: None,
+            harvest_id: Some(pg.kit.harvest.id),
+        })
+        .unwrap()
+    }
+
+    async fn buy(pg: &Pg) -> Result<bool, RepositoryError> {
+        let purchase = purchase(pg);
+        let mut changes = pg.audited(purchase.id());
+        changes.purchases.push(Stored::New(purchase));
+        pg.repositories.unit_of_work.commit(changes).await
+    }
+
+    async fn wait_for_a_waiter(pg: &Pg) {
+        tokio::time::timeout(std::time::Duration::from_secs(8), async {
+            while pg
+                .count(
+                    "SELECT count(*) FROM pg_locks
+                     WHERE locktype = 'advisory' AND NOT granted AND $1 IS NOT NULL
+                       AND database = (SELECT oid FROM pg_database
+                                       WHERE datname = current_database())",
+                    pg.company_id(),
+                )
+                .await
+                == 0
+            {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("nobody waited on the harvest's lock");
+    }
+
+    const BOUGHT: &str = "SELECT count(*) FROM finance.purchases WHERE company_id = $1";
+
+    #[sqlx::test(migrations = false)]
+    async fn a_purchase_saved_while_the_harvest_closes_sees_the_closing(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let mut kept = closing(&pg, pg.kit.harvest.id, 0);
+        let mut closing_tx = pool.begin().await.unwrap();
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(harvest_closing_key(pg.company_id(), pg.kit.harvest.id))
+            .execute(&mut *closing_tx)
+            .await
+            .unwrap();
+        insert_closing(&mut closing_tx, &kept).await.unwrap();
+
+        let (late, ()) = tokio::join!(buy(&pg), async {
+            wait_for_a_waiter(&pg).await;
+            closing_tx.commit().await.unwrap();
+        });
+
+        assert!(matches!(late, Err(RepositoryError::Conflict(code)) if code == HARVEST_CLOSED));
+        assert_eq!(pg.count(BOUGHT, pg.company_id()).await, 0);
+
+        kept.apply_surplus(SurplusAnswer::Rejected("invalid"));
+        kept.reopen(Uuid::now_v7(), "Compra registrada depois", Utc::now())
+            .unwrap();
+        let mut changes = pg.audited(kept.id());
+        changes.harvest_closings.push(Stored::Changed(kept));
+        pg.save(changes).await;
+        buy(&pg).await.unwrap();
+        assert_eq!(pg.count(BOUGHT, pg.company_id()).await, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_closing_waits_for_the_purchase_being_saved_and_two_purchases_do_not_wait(
+        pool: PgPool,
+    ) {
+        let pg = Pg::new(&pool).await;
+        let mut buying = pool.begin().await.unwrap();
+        sqlx::query("SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 0))")
+            .bind(harvest_closing_key(pg.company_id(), pg.kit.harvest.id))
+            .execute(&mut *buying)
+            .await
+            .unwrap();
+        buy(&pg).await.unwrap();
+        let kept = closing(&pg, pg.kit.harvest.id, 0);
+
+        let (closed, ()) = tokio::join!(store(&pg, &kept), async {
+            wait_for_a_waiter(&pg).await;
+            assert_eq!(
+                pg.count(
+                    "SELECT count(*) FROM finance.harvest_closings WHERE company_id = $1",
+                    pg.company_id()
+                )
+                .await,
+                0
+            );
+            buying.commit().await.unwrap();
+        });
+
+        closed.unwrap();
+        assert!(matches!(
+            buy(&pg).await,
+            Err(RepositoryError::Conflict(code)) if code == HARVEST_CLOSED
+        ));
+        assert_eq!(pg.count(BOUGHT, pg.company_id()).await, 1);
     }
 
     #[sqlx::test(migrations = false)]

@@ -25,6 +25,7 @@ pub struct Labels {
     products: HashMap<Uuid, Product>,
     harvests: HashMap<Uuid, Harvest>,
     partners: HashMap<Uuid, String>,
+    companies: HashMap<Uuid, String>,
 }
 
 impl Labels {
@@ -38,6 +39,10 @@ impl Labels {
 
     pub fn partner(&self, id: Uuid) -> Option<&str> {
         self.partners.get(&id).map(String::as_str)
+    }
+
+    pub fn company(&self, id: Uuid) -> Option<&str> {
+        self.companies.get(&id).map(String::as_str)
     }
 }
 

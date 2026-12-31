@@ -4,7 +4,7 @@ use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use crate::enterprise::entities::offset::Offset;
-use crate::enterprise::entities::partner_credit::PartnerCredit;
+use crate::enterprise::entities::partner_credit::{PartnerCredit, PartnerCreditMove};
 use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::value_objects::period::DatePeriod;
 
@@ -125,6 +125,27 @@ pub struct PartnerCreditLine {
     pub title_description: String,
     pub settled_on: NaiveDate,
     pub reason: Option<String>,
+    /// What was used or returned of it, oldest first, undone ones included.
+    pub moves: Vec<CreditMoveLine>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CreditMoveLine {
+    pub entry: PartnerCreditMove,
+    /// The bill a use paid; `None` of a return.
+    pub title: Option<(Uuid, String)>,
+}
+
+impl PartnerCreditLine {
+    pub fn balance(&self) -> i64 {
+        let moved: i64 = self
+            .moves
+            .iter()
+            .filter(|used| used.entry.is_live())
+            .map(|used| used.entry.amount)
+            .sum();
+        self.credit.amount - moved
+    }
 }
 
 #[async_trait]
@@ -140,6 +161,14 @@ pub trait SettlementRepository: Send + Sync {
     ) -> Result<Page<Settlement>, RepositoryError>;
 
     async fn of_title(
+        &self,
+        company_id: Uuid,
+        title_id: Uuid,
+    ) -> Result<Vec<Settlement>, RepositoryError>;
+
+    /// The title's payments reversed since, the first reversed first. An offset has no money to
+    /// go back.
+    async fn reversed_payments(
         &self,
         company_id: Uuid,
         title_id: Uuid,
@@ -250,6 +279,12 @@ pub trait SettlementRepository: Send + Sync {
         company_id: Uuid,
         partner_id: Uuid,
     ) -> Result<Vec<PartnerCreditLine>, RepositoryError>;
+
+    async fn partner_credit(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<PartnerCreditLine>, RepositoryError>;
 
     /// The members who recorded an encontro or entered its payable.
     async fn encontro_authors(

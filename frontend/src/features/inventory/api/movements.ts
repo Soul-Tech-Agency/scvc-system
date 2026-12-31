@@ -84,6 +84,7 @@ function refreshAfterRegister(queryClient: QueryClient) {
     queryClient.invalidateQueries({ queryKey: movementKeys.lists() }),
     queryClient.invalidateQueries({ queryKey: stockBalanceKeys.all }),
     queryClient.invalidateQueries({ queryKey: harvestCostKeys.all }),
+    queryClient.invalidateQueries({ queryKey: harvestClosingKeys.all }),
   ]);
 }
 
@@ -110,7 +111,7 @@ export function useReverseManualMovement(id: string) {
         queryClient.invalidateQueries({ queryKey: stockBalanceKeys.all }),
         queryClient.invalidateQueries({ queryKey: harvestCostKeys.all }),
         queryClient.invalidateQueries({ queryKey: plantingCostKeys.all }),
-        queryClient.invalidateQueries({ queryKey: harvestClosingKeys.previews() }),
+        queryClient.invalidateQueries({ queryKey: harvestClosingKeys.all }),
       ]),
   });
 }

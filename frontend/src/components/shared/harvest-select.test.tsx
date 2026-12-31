@@ -208,6 +208,7 @@ describe("HarvestSelect", () => {
 
     expect(onPick).toHaveBeenCalledWith(null, null);
     expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Escolha a safra");
+    expect(screen.getByRole("combobox", { name: "Safra" })).toHaveFocus();
   });
 
   it("is replaced by a sentence for who may not read harvests", () => {

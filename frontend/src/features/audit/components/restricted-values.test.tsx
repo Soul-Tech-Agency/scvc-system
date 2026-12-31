@@ -62,6 +62,23 @@ describe("ChangeRecordPage with restricted values", () => {
     expect(screen.getByRole("region", { name: "Quem e quando" })).toHaveTextContent("RegistroParceiro · Conta Bradesco");
   });
 
+  it("says, even to the owner, that the ids of the other line of a transfer are the other company's", async () => {
+    serveChangeRecord(
+      aChangeRecord({
+        action: "inventory.movement.register",
+        before: null,
+        after: { lines: [{ owner_id: "o1" }, { owner_id: "[restricted]" }], notes: "[restricted]" },
+      }),
+    );
+    renderPage(<ChangeRecordPage id="cr1" />);
+
+    const rows = await rowsOf("Dados cadastrados");
+    expect(rows).toHaveLength(3);
+    expect(within(rows[0]).queryByText("Dado restrito")).toBeNull();
+    expect(within(rows[1]).getByText("Dado restrito")).toHaveAttribute("title", "Este dado é da outra companhia.");
+    expect(within(rows[2]).getByText("Dado restrito")).toHaveAttribute("title", RESTRICTED_TITLE);
+  });
+
   it("shows a purge with restricted values as the last data", async () => {
     serveChangeRecord(
       aChangeRecord({

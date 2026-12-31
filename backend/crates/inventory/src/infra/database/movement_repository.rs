@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -27,6 +27,7 @@ use crate::application::repositories::traits::movement_repository::{
 };
 use crate::enterprise::entities::movement::{Movement, MovementLine, MovementRecord};
 use crate::enterprise::stock_policy::{self, NegativePolicy};
+use crate::enterprise::value_objects::grain_debt_reason::FORGOTTEN_REASON;
 use crate::enterprise::value_objects::movement::line_cost::LineCost;
 use crate::enterprise::value_objects::movement::origin::{MovementOrigin, OriginKind};
 
@@ -241,13 +242,14 @@ async fn decrease(
 
 /// Lowers a balance that may end below zero. Returns the quantity left and the
 /// cost taken out, or `None` on overflow. While the balance covers the exit the
-/// cost is the average cost; when the exit crosses zero it is all the value
-/// that remained, and `value` ends at 0 (a negative row must carry no value,
-/// see `stock_balances_quantity_check`).
+/// cost is `fixed_cost` or the average cost; when the exit crosses zero it is all
+/// the value that remained, and `value` ends at 0 (a negative row must carry no
+/// value, see `stock_balances_quantity_check`).
 async fn decrease_below_zero(
     conn: &mut PgConnection,
     key: Key,
     moved: i64,
+    fixed_cost: Option<i64>,
 ) -> Result<Option<(i64, i64)>, RepositoryError> {
     // The row must exist so the next statement can lock it and read the value
     // it takes the cost from, even when another transaction creates it now.
@@ -274,7 +276,8 @@ async fn decrease_below_zero(
          UPDATE inventory.stock_balances b
          SET quantity = b.quantity - $5,
              value = CASE WHEN b.quantity > $5
-                          THEN b.value - round(b.value::numeric * $5 / b.quantity)::bigint
+                          THEN b.value - COALESCE($6::bigint,
+                                                  round(b.value::numeric * $5 / b.quantity)::bigint)
                           ELSE 0 END
          FROM current c
          WHERE b.company_id = c.company_id AND b.product_id = c.product_id
@@ -288,6 +291,7 @@ async fn decrease_below_zero(
     .bind(key.2)
     .bind(key.3)
     .bind(moved)
+    .bind(fixed_cost)
     .fetch_optional(&mut *conn)
     .await?)
 }
@@ -515,8 +519,8 @@ async fn lock_products(
         return Ok(HashMap::new());
     }
     let (companies, ids): (Vec<Uuid>, Vec<Uuid>) = keys.into_iter().unzip();
-    let rows: Vec<(Uuid, Uuid, bool)> = sqlx::query_as(
-        "SELECT p.company_id, p.id, p.deleted_at IS NULL
+    let rows: Vec<(Uuid, Uuid, bool, bool)> = sqlx::query_as(
+        "SELECT p.company_id, p.id, p.deleted_at IS NULL, p.category = 'grain'
          FROM inventory.products p
          WHERE (p.company_id, p.id) IN (SELECT * FROM unnest($1::uuid[], $2::uuid[]))
          ORDER BY p.id FOR SHARE",
@@ -527,16 +531,23 @@ async fn lock_products(
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(company_id, id, active)| ((company_id, id), active))
+        .map(|(company_id, id, active, grain)| ((company_id, id), LockedProduct { active, grain }))
         .collect())
 }
 
-type ProductLocks = HashMap<(Uuid, Uuid), bool>;
+struct LockedProduct {
+    active: bool,
+    grain: bool,
+}
+
+type ProductLocks = HashMap<(Uuid, Uuid), LockedProduct>;
+/// The `grain` products of the movements, by company and id.
+pub(super) type Grains = HashSet<(Uuid, Uuid)>;
 
 pub(super) async fn lock_references(
     conn: &mut PgConnection,
     movements: &[Movement],
-) -> Result<Result<(), &'static str>, RepositoryError> {
+) -> Result<Result<Grains, &'static str>, RepositoryError> {
     let lines = || movements.iter().flat_map(|movement| movement.lines());
     let products = lock_products(
         conn,
@@ -561,7 +572,7 @@ pub(super) async fn lock_references(
         if movement.lines().iter().any(|line| {
             !products
                 .get(&(line.company_id(), line.product_id()))
-                .is_some_and(|active| *active || !needs_active)
+                .is_some_and(|product| product.active || !needs_active)
         }) {
             return Ok(Err("product"));
         }
@@ -575,7 +586,10 @@ pub(super) async fn lock_references(
             return Ok(Err("harvest"));
         }
     }
-    Ok(Ok(()))
+    Ok(Ok(products
+        .into_iter()
+        .filter_map(|(key, product)| product.grain.then_some(key))
+        .collect()))
 }
 
 async fn shortfall(
@@ -639,6 +653,7 @@ async fn was_below_zero(
 async fn apply_lines(
     conn: &mut PgConnection,
     movements: &[Movement],
+    grains: &Grains,
     confirmation: Confirmation,
 ) -> Result<Result<Applied, Registration>, RepositoryError> {
     let mut order: Vec<(Key, usize, usize)> = movements
@@ -664,13 +679,18 @@ async fn apply_lines(
     for (key, index, number) in order {
         let movement = &movements[index];
         let line = &movement.lines()[number];
-        let policy = stock_policy::negative_policy(movement, number);
+        let grain = grains.contains(&(key.0, key.1));
+        let policy = stock_policy::negative_policy(movement, number, grain);
         let confirmed =
             movement.negative_balance_confirmed() || confirmation == Confirmation::Assume;
         let below_zero = policy == NegativePolicy::Always
             || (policy == NegativePolicy::OnConfirmation && confirmed);
         if below_zero {
-            let Some((left, taken)) = decrease_below_zero(conn, key, -line.quantity()).await?
+            // The residue entered at no cost, so undoing it leaves the value of the rest alone.
+            let fixed =
+                (movement.reversed_origin() == Some(OriginKind::TicketResidue)).then_some(0);
+            let Some((left, taken)) =
+                decrease_below_zero(conn, key, -line.quantity(), fixed).await?
             else {
                 return Ok(Err(Registration::Overflow(index, number)));
             };
@@ -833,11 +853,13 @@ pub(super) async fn stage(
     if let Some(closed) = closed_month(conn, movements, closed_months, accepted).await? {
         return Ok(Err(Registration::PeriodClosed(closed)));
     }
-    if let Err(entity) = lock_references(conn, movements).await? {
-        return Ok(Err(Registration::Unavailable(entity)));
-    }
+    let grains = match lock_references(conn, movements).await? {
+        Ok(grains) => grains,
+        Err(entity) => return Ok(Err(Registration::Unavailable(entity))),
+    };
     insert_headers(conn, movements).await?;
-    let (costs, negatives, balances) = match apply_lines(conn, movements, confirmation).await? {
+    let applied = apply_lines(conn, movements, &grains, confirmation).await?;
+    let (costs, negatives, balances) = match applied {
         Ok(applied) => applied,
         Err(refused) => return Ok(Err(refused)),
     };
@@ -880,7 +902,9 @@ async fn record_grain_debt_reversals(
         };
         let updated = sqlx::query(
             "UPDATE inventory.grain_debt_actions
-             SET reversal_movement_id = $3, reversed_by = $4, reversed_at = $5
+             SET reversal_movement_id = $3, reversed_by = $4, reversed_at = $5,
+                 reversal_reason = CASE
+                   WHEN $6::text IS NOT NULL AND reason = $7 THEN $7 ELSE $6 END
              WHERE company_id = $1 AND movement_id = $2 AND reversed_at IS NULL",
         )
         .bind(line.company_id())
@@ -888,6 +912,8 @@ async fn record_grain_debt_reversals(
         .bind(reversal.id())
         .bind(user_id)
         .bind(reversal.created_at())
+        .bind(reversal.waiver_reversal_reason())
+        .bind(FORGOTTEN_REASON)
         .execute(&mut *conn)
         .await?;
         if updated.rows_affected() != 1 {
@@ -984,6 +1010,25 @@ impl MovementRepository for PgMovementRepository {
         .bind(company_id)
         .bind(origin.kind().as_str())
         .bind(origin.id())
+        .fetch_all(&self.pool)
+        .await?;
+        self.with_lines(rows).await
+    }
+
+    async fn find_moves_of(
+        &self,
+        company_id: Uuid,
+        entry_id: Uuid,
+    ) -> Result<Vec<Movement>, RepositoryError> {
+        let rows: Vec<MovementRow> = sqlx::query_as(concat!(
+            select_movements!(),
+            " WHERE m.company_id = $1 AND m.moved_entry_id = $2 AND r.id IS NULL
+                AND m.created_at >= (SELECT e.created_at FROM inventory.movements e
+                                     WHERE e.company_id = $1 AND e.id = $2)
+              ORDER BY m.created_at DESC, m.id DESC"
+        ))
+        .bind(company_id)
+        .bind(entry_id)
         .fetch_all(&self.pool)
         .await?;
         self.with_lines(rows).await
@@ -4548,7 +4593,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn the_database_keeps_the_company_stock_and_valued_balances_from_going_negative(
+    async fn the_database_keeps_an_unknown_product_and_valued_balances_from_going_negative(
         pool: PgPool,
     ) {
         migrate(&pool).await;

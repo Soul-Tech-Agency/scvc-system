@@ -139,6 +139,18 @@ describe("SalesPage", () => {
     expect(await screen.findByRole("dialog", { name: "Definir o comprador e o preço" })).toBeInTheDocument();
   });
 
+  it("points the sale of a grain-debt charge to the debts' history instead of offering the estorno", async () => {
+    serveSales((query) => (query.get("per_page") === "1" ? [] : [{ ...transfer, grain_debt_charge: true }]));
+    renderPage(<SalesPage />);
+    await userEvent.click(await screen.findByRole("button", { name: /^Ações da venda de/ }));
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).queryByRole("menuitem", { name: "Estornar venda" })).not.toBeInTheDocument();
+    expect(within(menu).getByRole("menuitem", { name: "Ver o histórico das dívidas" })).toHaveAttribute(
+      "href",
+      "/estoque/dividas-de-grao?aba=historico",
+    );
+  });
+
   it("shows only what the member may do", async () => {
     serveSales((query) => (query.get("per_page") === "1" ? [] : [noBuyer]));
     renderPage(<SalesPage />, { membership: restrictedTo("sale:read") });

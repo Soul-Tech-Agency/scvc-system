@@ -1295,6 +1295,7 @@ mod tests {
             TimeSheetClosing, TimeSheetClosingRecord,
         };
         use crate::infra::database::time_sheet_closing_repository::PgTimeSheetClosingRepository;
+        use crate::infra::database::work_schedule_repository::PgWorkScheduleRepository;
 
         let pg = stored(&pool).await;
         let closings = Arc::new(PgTimeSheetClosingRepository::new(pool.clone()));
@@ -1337,6 +1338,7 @@ mod tests {
                 SheetSources {
                     punches: repository.clone(),
                     closings: closings.clone(),
+                    schedules: Arc::new(PgWorkScheduleRepository::new(pool.clone())),
                     partners: Arc::new(pg.world.partners()),
                     memberships: Arc::new(pg.world.memberships()),
                     companies: Arc::new(pg.world.companies()),

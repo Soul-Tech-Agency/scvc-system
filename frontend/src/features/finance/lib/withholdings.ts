@@ -109,24 +109,78 @@ export function competenceText(competence: string): string {
   return `Competência ${monthText(competence)}`;
 }
 
-export function pendingCompetenceText(competence: string): string {
-  return `Passa para ${monthText(competence)}`;
-}
+export type TaxMonth = {
+  competence: string;
+  competence_pending: string | null;
+  competence_pending_reason: string | null;
+};
 
-export function pendingCompetenceHint(competence: string): string {
-  return `As notas fiscais indicam a competência ${monthText(competence)}, mas esta compra ainda não foi movida para lá.`;
-}
+export type TaxMonthNotice = { mark: string; sentence: string; movesTo: string | null };
 
-export const UNDONE_HELD_TEXT = "Compra desfeita";
+export function taxMonthNotice(source: TaxMonth, closedNow?: boolean): TaxMonthNotice | null {
+  const { competence, competence_pending: pending, competence_pending_reason: reason } = source;
+  if (!pending) return null;
+  const month = monthText(competence);
+  const noteMonth = monthText(pending);
+  const paid = reason === "held_leaving_settled" || reason === "emptying_settled_month";
+  const held = (mark: string, sentence: string): TaxMonthNotice => ({ mark, sentence, movesTo: null });
 
-export function undoneHeldHint(competence: string, reason: string | null): string {
-  if (reason === "held_leaving_settled" || reason === "emptying_settled_month") {
-    return `Esta compra foi desfeita, mas a guia de ${monthText(competence)} já foi paga, então o valor continua no mês. No recálculo forçado, a diferença paga a mais fica à parte, como Revertido.`;
+  if (pending === competence) {
+    if (paid) {
+      return held(
+        "Compra desfeita",
+        `Esta compra foi desfeita, mas a guia de ${month} já foi paga, então o valor continua no mês. Confira com o contador.`,
+      );
+    }
+    if (reason === "held_installments") {
+      return held(
+        "Compra desfeita",
+        `Esta compra foi desfeita, mas as parcelas da conta de ${month} não permitem tirar o valor. Acerte as parcelas e simule de novo.`,
+      );
+    }
+    let next = "Com o mês aberto, o dono simula a mudança.";
+    if (closedNow === true) next = "O dono precisa reabrir o mês e simular a mudança.";
+    if (closedNow === false) next = "O mês já foi reaberto: falta o dono confirmar a mudança.";
+    return held(
+      "Compra desfeita",
+      `Esta compra foi desfeita depois que o mês ${month} fechou, e o valor continua na conta do mês. ${next}`,
+    );
+  }
+
+  const stays = `O imposto desta compra continua em ${month}, porque`;
+  if (paid) {
+    return held(
+      "Mantida no mês já pago",
+      `${stays} a guia desse mês já tinha pagamento. Pela nota, o mês seria ${noteMonth}.`,
+    );
+  }
+  if (reason === "held_entering_settled") {
+    return held(
+      "Não mudou de mês",
+      `${stays} a guia de ${noteMonth} já tinha pagamento. Pela nota, o mês seria ${noteMonth}.`,
+    );
   }
   if (reason === "held_installments") {
-    return `Esta compra foi desfeita, mas as parcelas da conta de ${monthText(competence)} não permitem tirar o valor. Acerte as parcelas e peça o recálculo de novo.`;
+    return held(
+      "Não mudou de mês",
+      `${stays} as parcelas da conta desse mês não deixam tirar o valor. Acerte as parcelas e simule de novo.`,
+    );
   }
-  return `Esta compra foi desfeita depois que o mês ${monthText(competence)} fechou, e o valor continua na conta do mês. Para tirar, o dono precisa reabrir o mês e pedir o recálculo.`;
+  const months = `um dos dois meses, ${month} ou ${noteMonth},`;
+  if (reason === "held_period_closed" && closedNow === true) {
+    return held("Mês fechado", `${stays} ${months} está fechado. O dono precisa reabrir o mês e simular a mudança.`);
+  }
+  if (reason === "held_period_closed" && closedNow === undefined) {
+    return held("Não mudou de mês", `${stays} ${months} estava fechado. Com os dois abertos, o dono simula a mudança.`);
+  }
+  return {
+    mark: `Passa para ${noteMonth}`,
+    sentence:
+      reason === "awaiting_recompute" || reason === "held_period_closed"
+        ? `Pela nota, o mês é ${noteMonth}. Falta o dono confirmar a mudança.`
+        : `As notas fiscais indicam a competência ${noteMonth}, mas esta compra ainda não foi movida para lá.`,
+    movesTo: pending,
+  };
 }
 
 export function monthsRedoneText(recalculated: number, kept: number): string {

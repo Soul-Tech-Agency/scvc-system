@@ -1,7 +1,9 @@
 use std::collections::{BTreeMap, HashMap};
 
 use chrono::NaiveDate;
-use shared_kernel::{Actor, DomainError, UseCaseError};
+use shared_kernel::{
+    Actor, Detailed, DetailedStatus, DomainError, ErrorOverContract, UseCaseError,
+};
 use uuid::Uuid;
 
 use super::brokerage::sale_commission_origins;
@@ -516,7 +518,17 @@ pub async fn undo_sale(
             .iter()
             .any(|origin| settled.contains(origin));
         let items = sale.allocation_items(allocation.id());
-        if paid || release_fixation_items(items, sale.id(), &titles, cause, changes).is_err() {
+        let kept_by = if paid {
+            None
+        } else {
+            release_fixation_items(items, sale.id(), &titles, cause, changes).err()
+        };
+        if paid || kept_by.is_some() {
+            let kept = titles
+                .values()
+                .map(|(title, _)| title)
+                .filter(|title| Some(title.id()) == kept_by);
+            changes.titles.extend(kept.cloned().map(Stored::Changed));
             standing.push(allocation.id());
         } else {
             commissions.extend(allocation_commission_origins(&sale, allocation.id()));
@@ -919,11 +931,16 @@ async fn reference_of(
 /// Off until the user answers CVR-04 (who starts with "Negociar preço").
 pub(crate) const NEGOTIATION_ENFORCED: bool = false;
 
+/// The price typed for the sacks above a fixed-price contract counts when it isn't the contract's.
 pub fn check_negotiation(
     actor: &Actor,
     purchase: &Purchase,
+    contract: Option<&Contract>,
     typed: Option<i64>,
 ) -> Result<(), UseCaseError> {
+    let typed = typed.filter(|price| {
+        contract.is_none_or(|contract| contract.pricing() != Pricing::Fixed(*price))
+    });
     let differs = purchase
         .spot_price()
         .map_or(typed.is_some(), |spot| spot.premium() != 0);
@@ -979,10 +996,95 @@ fn excess_text(grams: i64) -> String {
     )
 }
 
+/// The contract's number, to follow "contrato"; empty while it has none.
+fn numbered(contract: &Contract) -> String {
+    contract
+        .number()
+        .map(|number| format!(" {}", number.as_str()))
+        .unwrap_or_default()
+}
+
+/// Another purchase moved the sacks above the contract after the person saw them. Only a caller
+/// with `contract:read` is told the new figure.
+fn over_contract_changed(actor: &Actor, contract: &Contract, above: i64) -> UseCaseError {
+    let number = numbered(contract);
+    let mut message = format!(
+        "O que passa do contrato{number} mudou. Confira com quem vê o contrato e confirme de novo."
+    );
+    let mut now = Vec::new();
+    if actor.has("contract:read") {
+        message = format!(
+            "O que passa do contrato{number} mudou: agora são {}. Confira o total e confirme de novo.",
+            excess_text(above)
+        );
+        now.push(ErrorOverContract {
+            contract_id: contract.id(),
+            number: contract
+                .number()
+                .map_or("sem número", |number| number.as_str())
+                .to_string(),
+            excess: above,
+        });
+    }
+    Detailed::new(DetailedStatus::Conflict, "over_contract_changed", message)
+        .with_field("over_contract_quantity")
+        .with_over_contract(now)
+        .into()
+}
+
+/// What a purchase passes of its contract, in grams, once confirmed. Above a fixed price, those
+/// sacks take the price a person typed (CVR-08); without one, or with the contract's, nothing
+/// changes. Two prices need the grams above it the person saw (`seen`), so that a purchase saved
+/// in between never moves more sacks to the typed price unseen.
+pub async fn price_over_contract(
+    repositories: &Repositories,
+    actor: &Actor,
+    purchase: &mut Purchase,
+    contract: Option<&Contract>,
+    typed: Option<i64>,
+    confirmed: bool,
+    seen: Option<i64>,
+) -> Result<Option<i64>, UseCaseError> {
+    let Some(contract) = contract else {
+        return Ok(None);
+    };
+    let excess = check_over_purchase_contract(
+        repositories,
+        actor,
+        contract,
+        purchase.quantity(),
+        confirmed,
+    )
+    .await?;
+    if let (Pricing::Fixed(price), Some(typed)) = (contract.pricing(), typed)
+        && typed != price
+    {
+        let Some(excess) = excess else {
+            return Err(super::invalid(
+                "price_per_sack",
+                "O preço desta compra é o do contrato. Só as sacas acima da quantidade dele \
+                 aceitam outro preço.",
+            ));
+        };
+        let above = excess.min(purchase.quantity());
+        let Some(seen) = seen else {
+            return Err(super::invalid(
+                "over_contract_quantity",
+                "Confirme quantas sacas passam do contrato: só elas ficam com o preço digitado.",
+            ));
+        };
+        if seen != above {
+            return Err(over_contract_changed(actor, contract, above));
+        }
+        purchase.price_over_contract(price, above, typed)?;
+    }
+    Ok(excess)
+}
+
 /// COR V7: a purchase above its contract is accepted at the contract's price once confirmed. The
 /// excess, in grams, or the question to confirm; a member without `contract:read` is not told by
 /// how much. A contract by value has no quantity and asks nothing.
-pub async fn check_over_purchase_contract(
+async fn check_over_purchase_contract(
     repositories: &Repositories,
     actor: &Actor,
     contract: &Contract,
@@ -1005,10 +1107,7 @@ pub async fn check_over_purchase_contract(
     if confirmed {
         return Ok(Some(excess));
     }
-    let number = contract
-        .number()
-        .map(|number| format!(" {}", number.as_str()))
-        .unwrap_or_default();
+    let number = numbered(contract);
     let by = if actor.has("contract:read") {
         format!(" em {}", excess_text(excess))
     } else {
@@ -1020,6 +1119,40 @@ pub async fn check_over_purchase_contract(
             "Esta compra passa a quantidade do contrato{number}{by}. Confirme para lançar assim."
         ),
     ))
+}
+
+/// The origins of the bills of a sale contract: its loads', or its fixations'.
+pub async fn sale_bill_origins(
+    repositories: &Repositories,
+    company_id: Uuid,
+    contract_id: Uuid,
+) -> Result<Vec<TitleOrigin>, UseCaseError> {
+    let mut origins = Vec::new();
+    for sale in repositories
+        .sales
+        .of_contract(company_id, contract_id)
+        .await?
+    {
+        if sale.contract_id() == Some(contract_id) {
+            origins.push(TitleOrigin::Sale(sale.id()));
+        }
+        origins.extend(
+            sale.allocations()
+                .active()
+                .iter()
+                .filter(|allocation| allocation.target_id() == contract_id)
+                .map(|allocation| TitleOrigin::SaleAllocation(allocation.id())),
+        );
+    }
+    origins.extend(
+        repositories
+            .fixations
+            .of_contract(company_id, contract_id)
+            .await?
+            .iter()
+            .map(|fixation| TitleOrigin::Fixation(fixation.id())),
+    );
+    Ok(origins)
 }
 
 pub async fn price_purchase(
@@ -1088,12 +1221,6 @@ pub async fn price_purchase(
                         return Err(super::invalid(
                             "board_price_id",
                             "Um contrato de preço fixo não usa a lousa.",
-                        ));
-                    }
-                    if typed.is_some() {
-                        return Err(super::invalid(
-                            "price_per_sack",
-                            "Um contrato de preço fixo não aceita outro preço.",
                         ));
                     }
                     purchase.price_by_contract(contract.id(), price, None)?;
