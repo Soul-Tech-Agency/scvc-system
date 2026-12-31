@@ -26,7 +26,8 @@ export const CONFIRM_FROM_NET_GRAMS = 60 * 1_000 * GRAMS_PER_KG;
 export const WEIGHT_UNITS = ["kg", "sc"] as const;
 export type WeightUnit = (typeof WEIGHT_UNITS)[number];
 
-export type ChosenTicket = Omit<components["schemas"]["HarvestRecordTicketData"], "state">;
+/** Only a ticket just chosen in the list brings its id: a saved colheita doesn't return it. */
+export type ChosenTicket = Omit<components["schemas"]["HarvestRecordTicketData"], "state"> & { id?: string };
 
 export type HarvestRecordFormInput = {
   harvest: string | null;

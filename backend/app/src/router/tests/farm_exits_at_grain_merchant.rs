@@ -246,7 +246,7 @@ async fn the_exits_stop_as_soon_as_the_partner_the_membership_or_the_link_change
     assert_eq!(world.exits().await[0]["status"], "ok");
 
     world.change_the_document().await;
-    assert_eq!(world.exits().await, json!([]));
+    assert_eq!(world.exits().await, without_exits("document_mismatch"));
 
     world
         .change(

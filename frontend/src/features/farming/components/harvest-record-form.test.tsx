@@ -502,7 +502,6 @@ describe("the ticket of the cerealista", () => {
   const CHOSEN = {
     grain_merchant_id: MERCHANT_ID,
     grain_merchant_name: "Cerealista Boa Safra",
-    id: TICKET_ID,
     code: "4521",
     weighed_on: "2026-03-10",
     net_grams: 30_000_000,

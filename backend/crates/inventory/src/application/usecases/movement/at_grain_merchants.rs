@@ -37,6 +37,8 @@ pub struct GrainMerchantLine {
 pub enum GrainMerchantExits {
     Forbidden,
     PartnerRemoved,
+    /// The link's partner no longer has the farm's document.
+    DocumentMismatch,
     Found {
         /// Of the last days, whatever the period asked.
         count: OwnerExitCount,
@@ -99,42 +101,39 @@ impl ExitsAtGrainMerchantsUseCase {
             let exits = self
                 .exits(actor.company_id(), user_id, &link, &period)
                 .await?;
-            if let Some(exits) = exits {
-                data.push(GrainMerchantLine {
-                    grain_merchant_name: link.grain_merchant_name,
-                    exits,
-                });
-            }
+            data.push(GrainMerchantLine {
+                grain_merchant_name: link.grain_merchant_name,
+                exits,
+            });
         }
         Ok(ExitsAtGrainMerchantsResponse { data })
     }
 
     /// Each check comes before the reads it protects: the first that fails is all the farm learns.
-    /// `None` when the link's partner no longer has the farm's document.
     async fn exits(
         &self,
         farm_company_id: Uuid,
         user_id: Uuid,
         link: &CompanyLinkSummary,
         period: &Period,
-    ) -> Result<Option<GrainMerchantExits>, UseCaseError> {
+    ) -> Result<GrainMerchantExits, UseCaseError> {
         let grain_merchant = link.grain_merchant_company_id;
         if !self
             .membership_directory
             .allows(grain_merchant, user_id, PERMISSION)
             .await?
         {
-            return Ok(Some(GrainMerchantExits::Forbidden));
+            return Ok(GrainMerchantExits::Forbidden);
         }
         if link.partner_removed {
-            return Ok(Some(GrainMerchantExits::PartnerRemoved));
+            return Ok(GrainMerchantExits::PartnerRemoved);
         }
         if !self
             .company_link_directory
             .partner_is_the_farm(farm_company_id, link)
             .await?
         {
-            return Ok(None);
+            return Ok(GrainMerchantExits::DocumentMismatch);
         }
 
         let count = self
@@ -152,7 +151,7 @@ impl ExitsAtGrainMerchantsUseCase {
         let more = exits.newest.len() > usize::from(MAX_LINES);
         exits.newest.truncate(usize::from(MAX_LINES));
         let codes = self.codes(user_id, grain_merchant, &exits.newest).await?;
-        Ok(Some(GrainMerchantExits::Found {
+        Ok(GrainMerchantExits::Found {
             count,
             lines: exits
                 .newest
@@ -168,7 +167,7 @@ impl ExitsAtGrainMerchantsUseCase {
                 .collect(),
             more,
             totals: exits.totals,
-        }))
+        })
     }
 
     /// Only for who also reads the tickets there.
@@ -406,7 +405,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_record_with_another_document_is_left_out() {
+    async fn a_record_with_another_document_stops_before_the_exits() {
         let link = link("Cerealista Exemplo");
         let actor = owner(Uuid::now_v7());
         let farm = farm_read_by(
@@ -423,7 +422,7 @@ mod tests {
             FakeTicketCodes::default(),
         );
 
-        assert!(farm.read_between(None, None).await.unwrap().is_empty());
+        assert_eq!(farm.read_one().await, GrainMerchantExits::DocumentMismatch);
         assert!(farm.exits.asked().is_empty());
     }
 

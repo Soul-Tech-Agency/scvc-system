@@ -60,11 +60,12 @@ An exit undone there (`undone`) keeps its line, with the badge "Desfeita" (`Undo
 | Nothing in the period | "Nenhuma saída neste período. Escolha um período maior para ver as anteriores.", inside the block |
 | No access there (`forbidden`) | "Para ver as saídas em {cerealista}, peça acesso ao dono.", with no figure and no hint of whether there are any |
 | Record removed there (`partner_removed`) | "O cadastro da fazenda na cerealista foi removido." |
+| Its document changed there (`document_mismatch`) | "O cadastro da fazenda nesta cerealista está com outro documento." |
 | More than 100 lines (`more`) | "Mostrando as 100 saídas mais recentes; o total é do período inteiro. Escolha um período menor para ver as outras.", and the total |
 | Failed | "Não foi possível carregar as saídas na cerealista." and "Tentar de novo"; never shown as empty |
 | 403, or without `movement:read` | `ForbiddenState`; without the permission nothing is asked |
 
-A cerealista whose link was undone, or whose record no longer has the farm's document, isn't in the answer.
+A cerealista whose link was undone isn't in the answer.
 
 ## Phone, accessibility, dark theme
 

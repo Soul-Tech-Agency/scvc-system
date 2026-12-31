@@ -50,7 +50,7 @@ Maria has access to both companies; Pedro only to the farm.
 - **AC-5** Given the exit is undone there, then it leaves the count and the total, and its line stays, marked "Desfeita". Corrected to 490,00 sc: the old line "Desfeita" and a new one.
 - **AC-6** Given a load of 02/01 typed on 20/01, then it is in the bell until 27/01 and on the page at 02/01.
 - **AC-7** Given Pedro, then he has no card, and the page says "Para ver as saídas em Cerealista Exemplo, peça acesso ao dono.", without a figure and without saying whether there are any.
-- **AC-8** Given the farm's record was removed there, then "O cadastro da fazenda na cerealista foi removido.". Given its document is no longer the farm's, or the link was undone, then that cerealista isn't listed. In none of them is an exit read.
+- **AC-8** Given the farm's record was removed there, then "O cadastro da fazenda na cerealista foi removido.". Given its document is no longer the farm's, then "O cadastro da fazenda nesta cerealista está com outro documento." (default, told to the owner on 2026-12-31). Given the link was undone, then that cerealista isn't listed. In none of them is an exit read.
 - **AC-9** Given an integration key of either company, or the assistant, then 403 `forbidden` and nothing is read.
 - **AC-10** Never listed nor counted: another producer's or another farm's load, the purchase of the farm's grain, a loss, an adjustment, a correction, a pesagem avulsa, and a ticket still waiting there.
 - **AC-11** Given a farm without a link, then no card; the page says "Nenhuma cerealista vinculada." and, to the owner, how to link one.
