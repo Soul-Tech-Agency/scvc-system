@@ -70,6 +70,8 @@ pub struct KeyedNote {
     pub signature: Option<String>,
     pub signed_digest: Option<String>,
     pub source: Option<String>,
+    /// The purchase the note is linked to, which it keeps while it is removed.
+    pub purchase_id: Option<Uuid>,
 }
 
 impl KeyedNote {

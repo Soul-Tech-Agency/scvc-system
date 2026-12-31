@@ -1,12 +1,13 @@
 //! The purchase of a received note: the link its message brings, what the note's page says of it,
-//! and the note free again once it is canceled, through the real router, the real dispatcher and a
-//! real database (#154, AC-17, AC-42 and AC-43).
+//! the note free again once it is canceled, and the note removed and sent again, through the real
+//! router, the real dispatcher and a real database (#154, AC-17, AC-42, AC-43 and AC-47).
 #![allow(clippy::unwrap_used)]
 
 use shared_kernel::events::{EventEnvelope, PurchaseRegistered};
 use shared_kernel::{Caller, outbox};
 
 use super::fix_invoice_detail_matching::{World, access_key, note_xml_of};
+use super::titles_from_notes::{attach, remove};
 use super::*;
 
 async fn import(world: &World, number: u32) -> String {
@@ -92,6 +93,49 @@ async fn a_note_linked_to_a_freight_keeps_its_link_when_its_purchase_arrives(poo
     assert_eq!(shown["data"]["operation_id"], freight.to_string());
 }
 
+async fn cancel(world: &World, purchase: Uuid) {
+    sqlx::query("UPDATE finance.purchases SET status = 'canceled' WHERE id = $1")
+        .bind(purchase)
+        .execute(&world.api.pool)
+        .await
+        .unwrap();
+}
+
+#[sqlx::test]
+async fn a_note_sent_again_opens_no_second_purchase_until_the_one_it_had_is_canceled(pool: PgPool) {
+    let world = World::start(pool).await;
+    for (number, canceled) in [(4821, false), (4822, true)] {
+        let note = import(&world, number).await;
+        let page = format!("/invoices/{note}");
+        let purchase = world.purchase().await;
+        let link = json!({ "operation": "purchase", "operation_id": purchase });
+        let (linked, body) = world.call("PATCH", &page, Some(link)).await;
+        assert_eq!(linked, StatusCode::OK, "{body}");
+        remove(&world, &note).await;
+        if canceled {
+            cancel(&world, purchase).await;
+        }
+        let xml = note_xml_of(&access_key(number), "30000.00", "");
+
+        let (sent, restored) = attach(&world, &[("xml", Some("nota.xml"), &xml)]).await;
+        let (_, shown) = world.call("GET", &page, None).await;
+        let (opened, draft) = world
+            .call("GET", &format!("{page}/purchase-draft"), None)
+            .await;
+
+        assert_eq!(sent, StatusCode::OK, "{restored}");
+        assert_eq!(restored["data"]["id"], note.as_str());
+        if canceled {
+            assert_eq!(shown["data"]["operation_id"], Value::Null, "{shown}");
+            assert_eq!(opened, StatusCode::OK, "{draft}");
+        } else {
+            assert_eq!(shown["data"]["operation_id"], purchase.to_string());
+            assert_eq!(opened, StatusCode::UNPROCESSABLE_ENTITY, "{draft}");
+            assert_eq!(draft["error"]["code"], "invoice_has_purchase");
+        }
+    }
+}
+
 #[sqlx::test]
 async fn who_does_not_read_purchases_only_knows_that_one_holds_the_note(pool: PgPool) {
     let world = World::start(pool).await;
@@ -107,11 +151,7 @@ async fn who_does_not_read_purchases_only_knows_that_one_holds_the_note(pool: Pg
 
     let (_, held) = world.call_with_key(&reader, "GET", &page).await;
     let (_, read) = world.call_with_key(&buyer, "GET", &page).await;
-    sqlx::query("UPDATE finance.purchases SET status = 'canceled' WHERE id = $1")
-        .bind(purchase)
-        .execute(&world.api.pool)
-        .await
-        .unwrap();
+    cancel(&world, purchase).await;
     let (_, free) = world.call_with_key(&reader, "GET", &page).await;
 
     let data = unlinked["data"].as_object().unwrap();

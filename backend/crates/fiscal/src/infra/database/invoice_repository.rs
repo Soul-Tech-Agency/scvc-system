@@ -382,9 +382,11 @@ impl PgInvoiceRepository {
         .bind(invoice.deleted_at())
         .execute(&mut *tx)
         .await?;
-        write_operation(&mut tx, invoice).await?;
         if invoice.deleted_at().is_some() {
+            leave_only_the_purchase(&mut tx, invoice.id()).await?;
             ticket_writes::untie(&mut tx, invoice.id()).await?;
+        } else {
+            write_operation(&mut tx, invoice).await?;
         }
         write_issue(&mut tx, invoice).await?;
         write_files(&mut tx, invoice.id(), files).await?;
@@ -544,6 +546,21 @@ async fn write_operation(
                 .await?;
         }
     }
+    Ok(())
+}
+
+/// A removed note keeps the link to its purchase, also one made after the note was read.
+async fn leave_only_the_purchase(
+    conn: &mut PgConnection,
+    invoice_id: Uuid,
+) -> Result<(), RepositoryError> {
+    sqlx::query(
+        "DELETE FROM fiscal.invoice_operations
+         WHERE invoice_id = $1 AND operation <> 'purchase'",
+    )
+    .bind(invoice_id)
+    .execute(&mut *conn)
+    .await?;
     Ok(())
 }
 
@@ -1691,6 +1708,7 @@ mod tests {
     use crate::enterprise::value_objects::destination::Destination;
     use crate::infra::database::customer_tax_profile_repository::PgCustomerTaxProfileRepository;
     use crate::infra::database::fiscal_profile_repository::PgFiscalProfileRepository;
+    use crate::infra::database::note_writes::link;
     use crate::infra::database::tax_rule_repository::PgTaxRuleRepository;
     use crate::infra::database::testing::{action, migrate, outbox_types};
 
@@ -2118,6 +2136,77 @@ mod tests {
             Err(UseCaseError::Repository(RepositoryError::Conflict(_)))
         ));
         assert!(found.is_none());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_removal_keeps_only_a_purchase_linked_after_the_note_was_read(pool: PgPool) {
+        let (read, repository) = registered(&pool).await;
+        let mut removed = read.clone();
+        removed.remove().unwrap();
+        let purchase = InvoiceOperation::Purchase(Uuid::now_v7());
+
+        for (meanwhile, kept) in [
+            (InvoiceOperation::Freight(Uuid::now_v7()), None),
+            (purchase, Some(purchase)),
+        ] {
+            let mut conn = pool.acquire().await.unwrap();
+            link(&mut conn, read.id(), Some(meanwhile)).await.unwrap();
+            drop(conn);
+            repository
+                .save(&removed, None, &[], &action(read.id()))
+                .await
+                .unwrap();
+            let stored = repository
+                .find_any(read.company_id(), read.id())
+                .await
+                .unwrap()
+                .unwrap();
+
+            assert_eq!(stored.operation(), kept, "{meanwhile:?}");
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_restored_note_has_only_the_link_it_was_restored_with(pool: PgPool) {
+        let (read, repository) = registered(&pool).await;
+        let mut removed = read.clone();
+        removed.remove().unwrap();
+        let [old, new] = [(); 2].map(|()| InvoiceOperation::Purchase(Uuid::now_v7()));
+
+        for with in [None, Some(new)] {
+            let mut conn = pool.acquire().await.unwrap();
+            link(&mut conn, read.id(), Some(old)).await.unwrap();
+            drop(conn);
+            repository
+                .save(&removed, None, &[], &action(read.id()))
+                .await
+                .unwrap();
+            let restore = NoteWrite::Change {
+                invoice_id: read.id(),
+                restore: true,
+                xml: None,
+                details: None,
+                pdf: None,
+                link: with,
+            };
+            repository
+                .restore_received(
+                    read.company_id(),
+                    &restore,
+                    &NoTitle,
+                    &[action(read.id())],
+                    None,
+                )
+                .await
+                .unwrap();
+            let restored = repository
+                .find_by_id(read.company_id(), read.id())
+                .await
+                .unwrap()
+                .unwrap();
+
+            assert_eq!(restored.operation(), with);
+        }
     }
 
     /// The received notes 4820 and 4821 of one company.

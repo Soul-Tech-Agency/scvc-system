@@ -404,6 +404,10 @@ impl InvoiceRepository for FakeInvoiceRepository {
                         signature: None,
                         signed_digest: None,
                         source: None,
+                        purchase_id: match invoice.operation() {
+                            Some(InvoiceOperation::Purchase(id)) => Some(id),
+                            _ => None,
+                        },
                     }
                 })
             })

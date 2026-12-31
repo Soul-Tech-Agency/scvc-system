@@ -37,9 +37,10 @@ use crate::application::usecases::invoice::attach::{
     AttachInvoiceRequest, AttachInvoiceResponse, AttachInvoiceUseCase, AttachOutcome, TypedFields,
 };
 use crate::application::usecases::invoice::hand_restore::AttachRefusal;
+use crate::application::usecases::invoice::remove::{RemoveInvoiceRequest, RemoveInvoiceUseCase};
 use crate::enterprise::entities::invoice_import::{Decision, ImportBatch};
 use crate::enterprise::value_objects::import::signature_message;
-use crate::enterprise::value_objects::invoice::OperationKind;
+use crate::enterprise::value_objects::invoice::{InvoiceOperation, OperationKind};
 use crate::infra::database::import_repository::PgImportRepository;
 use crate::infra::database::invoice_repository::PgInvoiceRepository;
 use crate::infra::database::testing::{migrate, outbox_types};
@@ -1624,13 +1625,14 @@ async fn suggestion_in(world: &World, batch: Uuid) -> Value {
     world.get(batch).await["files"][0]["link_suggestion"].clone()
 }
 
-async fn link_elsewhere(world: &World, note: Uuid) {
+async fn link(world: &World, note: Uuid, operation: InvoiceOperation) {
     sqlx::query(
         "INSERT INTO fiscal.invoice_operations (invoice_id, operation, operation_id)
-         VALUES ($1, 'freight', $2)",
+         VALUES ($1, $2, $3)",
     )
     .bind(note)
-    .bind(Uuid::now_v7())
+    .bind(operation.kind().as_str())
+    .bind(operation.id())
     .execute(&world.pool)
     .await
     .unwrap();
@@ -1688,7 +1690,7 @@ async fn an_imported_row_suggests_nothing_while_its_note_can_not_be_linked(pool:
     let with_a_purchase = suggestion_in(&world, id).await;
     let world = matched_by(world, &purchase, None);
     let free = suggestion_in(&world, id).await;
-    link_elsewhere(&world, note).await;
+    link(&world, note, InvoiceOperation::Freight(Uuid::now_v7())).await;
     let linked = suggestion_in(&world, id).await;
     sqlx::query("DELETE FROM fiscal.invoice_operations")
         .execute(&pool)
@@ -1737,7 +1739,12 @@ async fn the_xml_of_a_typed_note_suggests_nothing_once_that_note_is_linked(pool:
     let id = world.batch().await;
 
     let (_, row) = world.upload(id, "n.xml", bytes).await.unwrap();
-    link_elsewhere(&world, typed.data.id()).await;
+    link(
+        &world,
+        typed.data.id(),
+        InvoiceOperation::Freight(Uuid::now_v7()),
+    )
+    .await;
     let linked = suggestion_in(&world, id).await;
 
     assert_eq!(row["result_code"], "upgrade_available");
@@ -1824,15 +1831,19 @@ fn attach_usecase(world: &World) -> AttachInvoiceUseCase {
     )
 }
 
-async fn removed_import(world: &World, bytes: Vec<u8>) -> Uuid {
+/// The note of the XML, imported now or restored.
+async fn imported(world: &World, bytes: Vec<u8>) -> Uuid {
     let id = world.batch().await;
     let (_, row) = world.upload(id, "n.xml", bytes).await.unwrap();
-    let invoice_id: Uuid =
-        world.confirm(id, vec![import(&row["id"])]).await.unwrap()[0]["invoice_id"]
-            .as_str()
-            .unwrap()
-            .parse()
-            .unwrap();
+    world.confirm(id, vec![import(&row["id"])]).await.unwrap()[0]["invoice_id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap()
+}
+
+async fn removed_import(world: &World, bytes: Vec<u8>) -> Uuid {
+    let invoice_id = imported(world, bytes).await;
     sqlx::query("UPDATE fiscal.invoices SET deleted_at = now() WHERE id = $1")
         .bind(invoice_id)
         .execute(&world.pool)
@@ -1903,6 +1914,161 @@ async fn a_members_hand_attach_restores_a_removed_note_and_says_what_it_ignored(
             .await,
         0
     );
+}
+
+/// Imports the note of the XML, links it to `operation`, and removes it.
+async fn removed_with(world: &World, bytes: Vec<u8>, operation: InvoiceOperation) -> Uuid {
+    let note = imported(world, bytes).await;
+    link(world, note, operation).await;
+    RemoveInvoiceUseCase::new(world.deps.invoices.clone())
+        .handle(
+            &member(world.company_id, &["invoice:delete"]),
+            RemoveInvoiceRequest { id: note },
+        )
+        .await
+        .unwrap();
+    note
+}
+
+async fn link_of(world: &World, note: Uuid) -> Option<InvoiceOperation> {
+    world
+        .deps
+        .invoices
+        .find_by_id(world.company_id, note)
+        .await
+        .unwrap()
+        .unwrap()
+        .operation()
+}
+
+/// The links of two notes removed with `operation` and sent again, one in an import and the other
+/// by hand.
+async fn links_once_sent_again(
+    world: &World,
+    numbers: [u32; 2],
+    operation: InvoiceOperation,
+) -> [Option<InvoiceOperation>; 2] {
+    let [in_a_batch, by_hand] = numbers.map(|number| received_xml(number).1);
+    let first = removed_with(world, in_a_batch.clone(), operation).await;
+    let second = removed_with(world, by_hand.clone(), operation).await;
+    let request = AttachInvoiceRequest {
+        xml: Some(by_hand),
+        ..AttachInvoiceRequest::default()
+    };
+
+    assert_eq!(imported(world, in_a_batch).await, first);
+    let attached = attach_usecase(world).attach(&world.actor, request).await;
+
+    assert!(saved(attached.unwrap()).restored);
+    [link_of(world, first).await, link_of(world, second).await]
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_note_sent_again_is_linked_to_its_purchase_unless_it_was_canceled(pool: PgPool) {
+    let mut world = world(&pool).await;
+    for (numbers, status) in [
+        ([101, 102], "pending"),
+        ([103, 104], "reverted"),
+        ([105, 106], "canceled"),
+    ] {
+        let purchase = fixtures::purchase(Uuid::now_v7(), status, false);
+        let link = InvoiceOperation::Purchase(purchase.id);
+        let finance =
+            FakeFinanceDirectory::default().with_purchase(world.company_id, None, purchase);
+        world = with_finance(world, supplier(), finance);
+
+        let links = links_once_sent_again(&world, numbers, link).await;
+
+        let kept = (status != "canceled").then_some(link);
+        assert_eq!(links, [kept; 2], "{status}");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_note_sent_again_comes_without_any_other_link(pool: PgPool) {
+    let world = world(&pool).await;
+    let id = Uuid::now_v7();
+    for (numbers, operation) in [
+        ([111, 112], InvoiceOperation::Title(id)),
+        ([113, 114], InvoiceOperation::Sale(id)),
+        ([115, 116], InvoiceOperation::Freight(id)),
+        ([117, 118], InvoiceOperation::InputPurchase(id)),
+    ] {
+        let links = links_once_sent_again(&world, numbers, operation).await;
+
+        assert_eq!(links, [None; 2], "{operation:?}");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_note_removed_before_its_purchase_arrived_comes_back_linked_to_it(pool: PgPool) {
+    let world = world(&pool).await;
+    let bytes = received_xml(121).1;
+    let note = removed_import(&world, bytes.clone()).await;
+    let purchase = fixtures::purchase(Uuid::now_v7(), "pending", true);
+    let link = InvoiceOperation::Purchase(purchase.id);
+    let finance =
+        FakeFinanceDirectory::default().with_purchase(world.company_id, Some(note), purchase);
+    let world = with_finance(world, supplier(), finance);
+
+    let restored = imported(&world, bytes).await;
+
+    assert_eq!(restored, note);
+    assert_eq!(link_of(&world, note).await, Some(link));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_note_sent_again_goes_to_no_other_operation_than_its_purchase(pool: PgPool) {
+    let world = world(&pool).await;
+    let company_id = world.company_id;
+    let [own, other] = [(); 2].map(|()| Uuid::now_v7());
+    let finance = FakeFinanceDirectory::default()
+        .with_purchase(company_id, None, fixtures::purchase(own, "pending", false))
+        .with_operation(company_id, OperationKind::Purchase, own)
+        .with_operation(company_id, OperationKind::Purchase, other);
+    let world = with_finance(world, supplier(), finance);
+    let bytes = received_xml(122).1;
+    let note = removed_with(&world, bytes.clone(), InvoiceOperation::Purchase(own)).await;
+    let usecase = attach_usecase(&world);
+    let linked_to = |purchase: Uuid| AttachInvoiceRequest {
+        xml: Some(bytes.clone()),
+        operation: Some("purchase".to_string()),
+        operation_id: Some(purchase),
+        ..AttachInvoiceRequest::default()
+    };
+
+    let refused = usecase.attach(&world.actor, linked_to(other)).await;
+    let restored_by_the_refusal = live(&world, note).await;
+    let restored = usecase.attach(&world.actor, linked_to(own)).await;
+
+    assert!(matches!(
+        refused,
+        Err(UseCaseError::Detailed(refusal)) if refusal.code == "invoice_has_purchase"
+    ));
+    assert!(!restored_by_the_refusal);
+    assert_eq!(
+        saved(restored.unwrap()).data.operation(),
+        Some(InvoiceOperation::Purchase(own))
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_history_of_a_note_sent_again_says_which_link_it_lost(pool: PgPool) {
+    let world = world(&pool).await;
+    let gone = Uuid::now_v7();
+
+    links_once_sent_again(&world, [123, 124], InvoiceOperation::Purchase(gone)).await;
+
+    let ended: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM outbox.events
+         WHERE payload->'payload'->'before'->>'operation_id' = $1
+           AND payload->'payload'->'after'->'operation_id' = 'null'",
+    )
+    .bind(gone.to_string())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(ended, 2);
 }
 
 #[sqlx::test(migrations = false)]

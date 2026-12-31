@@ -39,10 +39,10 @@ The upload and the zip job store an object before its row. When the save answers
 
 ## Confirm
 
-- Each XML is analysed again on confirm. New verified notes are kept; an unverified signature is kept only with `keep_unverified_signature` (the member's word, stored as `signature_kept_by`); a removed key comes back only with `restore`; `upgrade` replaces a typed or unverified note's XML with a verified one (once).
+- Each XML is analysed again on confirm. New verified notes are kept; an unverified signature is kept only with `keep_unverified_signature` (the member's word, stored as `signature_kept_by`); a removed key comes back only with `restore`, linked to its purchase or to nothing (`docs/invoices.md`, The purchase registered from a note); `upgrade` replaces a typed or unverified note's XML with a verified one (once).
 - **Integration keys (K-B, user decision K-1 (a)):** a key's stored decisions never hold `keep_unverified_signature` or `restore`; they are stripped when the confirm writes them and again on resume (G-3). A key batch's row that needs one ends `refused` with `signature_not_verified` or `removed_note_needs_member`; the member re-sends those files in a batch of their own.
 - The same rule on the hand attach (G-1): from a key, `keep_unverified_signature` is ignored, a **new** note whose XML signature is not valid answers 422 `signature_not_verified` on `xml` with `reason` (nothing stored), and a removed key answers 409 `removed_note_needs_member`, restoring nothing. A member's hand attach of a new note does not check the signature (unchanged).
-- Audit: `fiscal.invoice_import.create` and `.confirm` carry `source`; each note's `fiscal.invoice.import` / `.restore` carries `batch_source` (its `source` field is the note's: `xml` or `pdf_typed`).
+- Audit: `fiscal.invoice_import.create` and `.confirm` carry `source`; each note's `fiscal.invoice.import` / `.restore` carries `batch_source` (its `source` field is the note's: `xml` or `pdf_typed`), and `.restore` the link before and after.
 
 ## Hand attach restore (A10, members only)
 
@@ -55,7 +55,8 @@ The answer shows the restored note to a caller with `invoice:read`, or when its 
 | XML | no XML | added with its details; unverified needs `keep_unverified_signature=true`, else 422 `signature_not_verified` on `xml` with `reason` |
 | PDF | a PDF / none | `ignored: ["pdf"]` / added |
 | typed fields | any | `ignored: ["fields"]` |
-| `operation` + `operation_id` | no link | applied, or refused with `invoice_has_title` or `invoice_has_purchase`; a refusal restores nothing |
+| `operation` + `operation_id` | no purchase | applied, or refused with `invoice_has_title`; a refusal restores nothing |
+| `operation` + `operation_id`, or none | a purchase not canceled | comes back linked to it; another operation is refused with `invoice_has_purchase`, and nothing is restored |
 
 ## Link suggestion
 

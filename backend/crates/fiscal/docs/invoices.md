@@ -65,6 +65,7 @@ What only an issued note has. Exists only inside an `Invoice`.
 
 - `PurchaseRegistered` names the note a purchase was registered from (`fiscal_invoice_id`), and the note is then linked to it, in the place of a link to another purchase (#154, AC-17 and AC-43). A link to a bill, a sale, a freight, or an input purchase stays: the log says so, and the note's page still shows the purchase. The link moves no stock, and no month is asked: the purchase was accepted before (AC-35). Nothing changes when the note was removed, already has this link, or the purchase was canceled before its message arrived, so a late message never takes the place of the next purchase.
 - Until it is `canceled`, that purchase holds the note, also while its link is on the way: the note can only be linked to it, and not unlinked (422 `invoice_has_purchase`). One left `reverted`, with a payment still on its bill, keeps its note. A purchase linked by hand holds the note only against opening another one: its link is still changed or undone in "Editar" (*proposed*). Removing the note is never refused.
+- A removed note keeps the link to its purchase and no other. It counts nowhere meanwhile: not in the lists, not among the notes of that purchase, not in the month of its Funrural; the data export shows the link beside the date of the removal. Imported or attached again, it comes back linked to its purchase, the one registered from it or the one it was linked to by hand, unless that one was canceled meanwhile (AC-47). So a note never opens a second purchase by leaving and coming back. One removed by an earlier version lost its link and comes back without it.
 - The get shows `purchase { id, purchased_on, status, opened_from_note }`: the purchase registered from the note, or the one it is linked to, also a canceled one; `null` without one. Who has no `purchase:read` gets `{ hidden: true }`, and `null` once it is canceled.
 
 ## The note's scale ticket
@@ -95,7 +96,7 @@ What only an issued note has. Exists only inside an `Invoice`.
 | invoice tie ticket / untie ticket | owner, or `invoice:update` with `ticket:read` | only a `Received` one: see The note's scale ticket |
 | invoice purchase draft | owner, or `purchase:create` with `invoice:read` | only a `Received` one of another issuer: see The purchase a note fills |
 | invoice link purchase | the system, on `PurchaseRegistered` | see The purchase registered from a note |
-| invoice remove | owner or `invoice:delete` | only a `Received` one |
+| invoice remove | owner or `invoice:delete` | only a `Received` one; of its links, only the one to its purchase stays |
 | invoice purge | owner only | only a `Received` one; issued notes are never deleted while the company exists |
 
 ## Routes
@@ -110,7 +111,7 @@ What only an issued note has. Exists only inside an `Invoice`.
 | `invoice_read_from_xml` | 422 | Os dados desta nota vieram do XML e não mudam. Se é a nota errada, remova-a e anexe a certa. | update of the typed fields of a note with an XML |
 | `conflict` | 409 | Esta nota já foi ligada. Atualize para ver. / A ligação desta nota foi desfeita. Atualize para ver. | update whose `expected_operation_id` is no longer the note's operation |
 | `ticket_has_invoice` | 422 | Este ticket já está ligado à nota 4820. | tying a ticket that another note has |
-| `invoice_has_purchase` | 422 | Esta nota já tem uma compra. Para usar a nota de novo, estorne a compra. | opening a purchase from a note that has one not canceled; linking a note elsewhere, or unlinking it, while the purchase registered from it holds it; `purchase_id` is that purchase, only for who has `purchase:read` |
+| `invoice_has_purchase` | 422 | Esta nota já tem uma compra. Para usar a nota de novo, estorne a compra. | opening a purchase from a note that has one not canceled; linking a note elsewhere, or unlinking it, while the purchase registered from it holds it; attaching a removed note again with another operation than its purchase; `purchase_id` is that purchase, only for who has `purchase:read` |
 | `fiscal_note_is_entry` | 422 | Esta é uma nota de entrada de outra empresa e não abre uma compra. Se ela comprou de você, registre a venda. | opening a purchase from an entry note of another company |
 
 ## Tables
@@ -118,7 +119,7 @@ What only an issued note has. Exists only inside an `Invoice`.
 | Table | Description |
 |---|---|
 | `fiscal.invoices` | the fields every note has; unique `(company_id, access_key)` among those not removed; unique `(company_id, environment, series, number)` for `issued` (`invoices_environment_number_key`, ADR 0050 D3.3, N2: the same series and number may exist once in homologation and once in production; notes already issued keep their numbers); `environment` is set exactly on issued notes (`invoices_issued_environment` check); `version BIGINT NOT NULL DEFAULT 0` (ADR 0016/0018: bumped on every write that publishes `FiscalNoteChanged`, including the startup snapshot job `publish_fiscal_note_snapshots`, whose events carry `replay: true`; ADR 0028 D6) |
-| `fiscal.invoice_operations` | the operation of each invoice linked to one, 1:1 (primary key `invoice_id`): `operation` and `operation_id`; index on `(operation, operation_id)` |
+| `fiscal.invoice_operations` | the operation of each invoice linked to one, 1:1 (primary key `invoice_id`): `operation` and `operation_id`; index on `(operation, operation_id)`; a removed note keeps its row only for a purchase, so a query that counts notes also asks for `deleted_at IS NULL` |
 | `fiscal.invoice_tickets` | the scale ticket of a received note: `ticket_id` and `ticket_code`, for when the ticket is removed at the scale; primary key `(invoice_id, ticket_id)`, index on `(company_id, ticket_id)`; one to one is kept by the write, not by the table; deleted with the note |
 | `fiscal.issued_invoices` | the issue data of each issued note, 1:1 (primary key `invoice_id`): `sale_id` (the note's sale, also in `invoice_operations`, kept here for the index below), `status`, `environment`, `tax_rule_id`, `processing_since`, and `additional_info` (the user's text, its only nullable column); unique `sale_id` among the notes `processing` or `authorized` |
 | `fiscal.sefaz_answers` | every answer SEFAZ gave about an issued note, in order; primary key `(invoice_id, answered_at)`; `reference` is the only nullable column |

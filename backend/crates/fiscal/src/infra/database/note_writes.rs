@@ -579,7 +579,10 @@ async fn apply_write(
                         });
                     }
                     Err(error) => return Err(RepositoryError::from(error).into()),
-                    Ok(_) => untie(conn, *invoice_id).await?,
+                    Ok(_) => {
+                        untie(conn, *invoice_id).await?;
+                        link(conn, *invoice_id, None).await?;
+                    }
                 }
             } else if removed {
                 return Ok(Applied {
