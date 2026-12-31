@@ -79,12 +79,7 @@ export function RemoveTransactionDialog({
       description={target ? removeTransactionDescription(target) : ""}
       confirmLabel="Remover"
       pendingLabel="Removendo…"
-      codes={[
-        "transaction_from_settlement",
-        "transaction_on_card",
-        "transaction_of_card_bill",
-        "transaction_of_contract_advance",
-      ]}
+      codes={["transaction_from_settlement", "transaction_on_card", "transaction_of_card_bill"]}
       codeHints={{
         transaction_from_settlement: target ? <SettlementHint transaction={target} /> : null,
       }}

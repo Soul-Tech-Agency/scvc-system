@@ -10,9 +10,6 @@ pub mod category_repository;
 pub mod commission_repository;
 pub mod company_data_repository;
 pub mod competence;
-#[cfg(test)]
-mod contract_advance_tests;
-mod contract_advances;
 pub mod contract_attachment_repository;
 pub mod contract_link_repository;
 pub mod contract_print;
@@ -261,8 +258,6 @@ mod partner_open_items_tests;
 mod payable_payment_tests;
 #[cfg(test)]
 mod period_lock_tests;
-#[cfg(test)]
-mod purchase_balance_tests;
 #[cfg(test)]
 mod purchase_request_expense_tests;
 #[cfg(test)]

@@ -53,16 +53,6 @@ describe("the closing in the harvest list", () => {
     expect(menu.queryByRole("menuitem", { name: "Fechar safra" })).toBeNull();
   });
 
-  it("marks only the harvest whose closing is outdated", async () => {
-    serveHarvests(() => [open, closed]);
-    serveHarvestClosings(() => [aHarvestClosing({ id: "c2", harvest_id: "h2", outdated: true })]);
-    renderPage(<HarvestsPage />);
-
-    const badge = await screen.findByText("Desatualizado");
-    expect(badge.closest("tr")).toHaveTextContent("Milho 2025");
-    expect(await seriousAxeViolations(document.body)).toEqual([]);
-  });
-
   it("offers only the closing to who may read the reports and not close", async () => {
     serveHarvests(() => [open, closed]);
     serveHarvestClosings(() => [aHarvestClosing({ id: "c2", harvest_id: "h2" })]);
@@ -128,7 +118,7 @@ describe("the closings of who reads the reports and not the harvests", () => {
   it("lists every closing on Safras, without asking for the harvests", async () => {
     const harvests = serveHarvests(() => [open]);
     const served = serveHarvestClosings(() => [
-      aHarvestClosing({ id: "c1", partial: true, outdated: true }),
+      aHarvestClosing({ id: "c1", partial: true }),
       aHarvestClosing({ id: "c2", harvest_name: "Milho 2025", status: "reopened" }),
     ]);
     renderPage(<HarvestsPage />, { membership: restrictedTo("finance_report:read") });
@@ -141,7 +131,6 @@ describe("the closings of who reads the reports and not the harvests", () => {
     expect(screen.getByText("Em vigor")).toBeInTheDocument();
     expect(screen.getByText("Parcial")).toBeInTheDocument();
     expect(screen.getByText("Reaberto")).toBeInTheDocument();
-    expect(screen.getAllByText("Desatualizado")).toHaveLength(1);
     expect(lastQuery(served).get("status")).toBeNull();
     expect(harvests.queries).toHaveLength(0);
     expect(await seriousAxeViolations(document.body)).toEqual([]);
@@ -180,11 +169,10 @@ describe("the closing in a harvest", () => {
 
   it("marks a closed harvest and links its closing", async () => {
     serveHarvest();
-    serveHarvestClosings(() => [aHarvestClosing({ partial: true, outdated: true })]);
+    serveHarvestClosings(() => [aHarvestClosing({ partial: true })]);
     renderPage(<HarvestEditPage id="h1" />);
 
     expect(await screen.findByText("Safra fechada em 30/04/2026")).toBeInTheDocument();
-    expect(screen.getByText("Desatualizado")).toBeInTheDocument();
     expect(screen.getByText("Parcial")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ver o fechamento" })).toHaveAttribute(
       "href",

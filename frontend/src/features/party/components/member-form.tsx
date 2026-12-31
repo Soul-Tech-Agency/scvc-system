@@ -37,10 +37,7 @@ import { useSharingLinks } from "@/lib/sharing-links";
 import { SharedAccountUseField } from "@/components/shared/shared-account-use-field";
 import {
   ACCOUNTANT_PERMISSIONS,
-  BANK_STATEMENT_PERMISSIONS,
   FISCAL_OWNER_GRANTED,
-  LINKED_TICKET_UNDO_PERMISSION,
-  MANUAL_TICKET_APPROVE_PERMISSION,
   MANUAL_TICKET_PERMISSION,
   PAYROLL_GUIDE_PERMISSION,
   SHARED_ACCOUNT_USE,
@@ -173,20 +170,9 @@ function MemberForm({ member }: { member: Member | null }) {
       ? SHAREHOLDER_PERMISSIONS.filter((permission) => permissionCatalog.includes(permission.code))
       : [];
   const hasSharedAccount = Boolean(permissionCatalog?.includes(SHARED_ACCOUNT_USE));
-  const ownerOnlyPermissions = [
-    MANUAL_TICKET_PERMISSION,
-    MANUAL_TICKET_APPROVE_PERMISSION,
-    LINKED_TICKET_UNDO_PERMISSION,
-    PAYROLL_GUIDE_PERMISSION,
-  ].filter(
-    (permission) =>
-      (isOwner || permission === LINKED_TICKET_UNDO_PERMISSION) && permissionCatalog?.includes(permission.code),
+  const ownerOnlyPermissions = [MANUAL_TICKET_PERMISSION, PAYROLL_GUIDE_PERMISSION].filter(
+    (permission) => isOwner && permissionCatalog?.includes(permission.code),
   );
-  const ownerGrantedPermissions = [
-    ...shareholderPermissions,
-    ...BANK_STATEMENT_PERMISSIONS.filter((permission) => permissionCatalog?.includes(permission.code)),
-    ...ownerOnlyPermissions,
-  ];
   const canOfferAccountant =
     isOwner && ACCOUNTANT_PERMISSIONS.every((code) => permissionCatalog?.includes(code));
   const accountantHelpId = useId();
@@ -368,7 +354,7 @@ function MemberForm({ member }: { member: Member | null }) {
                 grantable={grantable}
                 error={fieldState.error?.message}
                 footer={
-                  hasSharedAccount || ownerGrantedPermissions.length > 0 ? (
+                  hasSharedAccount || shareholderPermissions.length > 0 || ownerOnlyPermissions.length > 0 ? (
                     <>
                       {hasSharedAccount ? (
                         <SharedAccountUseField
@@ -384,7 +370,7 @@ function MemberForm({ member }: { member: Member | null }) {
                           }
                         />
                       ) : null}
-                      {ownerGrantedPermissions.map((permission) => (
+                      {[...shareholderPermissions, ...ownerOnlyPermissions].map((permission) => (
                         <OwnerGrantedField
                           key={permission.code}
                           permission={permission}

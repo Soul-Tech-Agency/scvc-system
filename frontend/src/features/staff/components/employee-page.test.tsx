@@ -47,7 +47,7 @@ describe("EmployeePage", () => {
     expect(screen.getByText("Operador de secador · admitido em 01/03/2024")).toBeInTheDocument();
     expect(screen.getByText("Turno da noite na safra.")).toBeInTheDocument();
     expect(screen.getByText("529.982.247-25")).toBeInTheDocument();
-    expect(await screen.findByText("Pronto para bater ponto, com o celular (14) 99999-9999.")).toBeInTheDocument();
+    expect(await screen.findByText("Acesso pelo celular")).toBeInTheDocument();
     expect(await screen.findByRole("link", { name: "Ver as permissões" })).toHaveAttribute("href", "/membros/m1");
     expect(screen.getByRole("button", { name: "Trocar a conta" })).toBeInTheDocument();
     expect(await seriousAxeViolations(document.body)).toEqual([]);
@@ -85,16 +85,6 @@ describe("EmployeePage", () => {
     expect(await screen.findByText("Você pode ver estes dados, mas não pode alterá-los.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Dar acesso" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Editar" })).not.toBeInTheDocument();
-  });
-
-  it.each([
-    { kind: "registered" as const, choice: null, text: "Conforme o tipo: aparece mesmo sem marcação" },
-    { kind: "contractor" as const, choice: null, text: "Conforme o tipo: aparece só quando bate o ponto" },
-    { kind: "registered" as const, choice: false, text: "Aparece só quando bate o ponto" },
-  ])("says whether the day's list follows the kind or a choice: $kind, $choice", async ({ kind, choice, text }) => {
-    serveEmployee(anEmployee({ kind, expected_to_punch: choice }));
-    renderPage(<EmployeePage id={anEmployee().id} />, { membership: restrictedTo("employee:read") });
-    expect(await screen.findByText(text)).toBeInTheDocument();
   });
 
   it("hides giving, switching, and unlinking the account without time_punch:update", async () => {

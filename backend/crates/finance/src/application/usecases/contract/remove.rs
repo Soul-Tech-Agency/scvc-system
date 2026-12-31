@@ -13,7 +13,6 @@ use crate::application::repositories::traits::unit_of_work::{ContractMark, Contr
 use crate::application::usecases::brokerage::{
     Book, books_json, brokers, linked_refusal, remove_brokerages, write_books,
 };
-use crate::application::usecases::contract_advance::has_live_advance;
 use crate::application::usecases::contract_attachment::{delete_objects, removal_action, remover};
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels, rule};
 use crate::enterprise::entities::contract_attachment::ContractAttachment;
@@ -85,12 +84,6 @@ impl RemoveContractUseCase {
             return Err(rule(
                 "contract_in_use",
                 "O contrato tem uma cobrança da diferença e não pode ser removido.",
-            ));
-        }
-        if has_live_advance(&self.repositories, &stored).await? {
-            return Err(rule(
-                "contract_in_use",
-                "O contrato tem adiantamento e não pode ser removido. Estorne o adiantamento antes.",
             ));
         }
         let current = view(&self.repositories, actor.company_id(), stored.clone()).await?;

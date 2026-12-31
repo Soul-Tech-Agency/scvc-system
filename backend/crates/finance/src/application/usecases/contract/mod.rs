@@ -31,7 +31,7 @@ use figures::ContractView;
 
 pub const IN_USE: &str = "O contrato já tem compras, vendas ou fixações: o preço, o adicional, a modalidade de pagamento e a safra não mudam mais.";
 
-pub(super) fn kind_name(kind: ContractKind) -> &'static str {
+fn kind_name(kind: ContractKind) -> &'static str {
     match kind {
         ContractKind::Purchase => "compra",
         ContractKind::Sale => "venda",
@@ -133,23 +133,6 @@ pub fn contract_json(contract: &Contract) -> serde_json::Value {
 
 pub fn detail_label_ids(actor: &Actor, view: &ContractView) -> LabelIds {
     let mut ids = label_ids(std::iter::once(view));
-    let lines = view.advances.as_deref().unwrap_or_default();
-    for line in lines {
-        ids.members.push(line.advance.created_by);
-        ids.members
-            .extend(line.advance.reversed.as_ref().map(|reversed| reversed.by));
-        for used in &line.moves {
-            ids.members.push(used.entry.created_by);
-            ids.members
-                .extend(used.entry.reversed.as_ref().map(|reversed| reversed.by));
-        }
-    }
-    if actor.has("account:read") {
-        ids.accounts.extend(lines.iter().flat_map(|line| {
-            let returns = line.moves.iter().filter_map(|used| used.account_id);
-            std::iter::once(line.account_id).chain(returns)
-        }));
-    }
     if view.contract.kind() != ContractKind::Sale {
         return ids;
     }

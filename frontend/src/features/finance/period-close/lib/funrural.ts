@@ -54,20 +54,15 @@ function keptReason(month: PlanMonth, items: PlanItem[]): KeptReason {
   return reasons.find((reason) => reason !== undefined) ?? "other_paid";
 }
 
-type Simulate = (purchaseIds?: string[]) => Promise<RecomputePlan>;
-
-export type RecomputeTarget = { month: string } | { purchaseId: string };
-
-async function purchasesOfMonth(month: string, simulate: Simulate): Promise<string[]> {
+export async function previewFunrural(
+  month: string,
+  simulate: (purchaseIds?: string[]) => Promise<RecomputePlan>,
+): Promise<FunruralPreview> {
   const competence = `${month}-01`;
   const company = await simulate();
-  return company.items
+  const purchaseIds = company.items
     .filter((item) => item.competence === competence || item.resolved === competence)
     .map((item) => item.purchase_id);
-}
-
-export async function previewFunrural(target: RecomputeTarget, simulate: Simulate): Promise<FunruralPreview> {
-  const purchaseIds = "month" in target ? await purchasesOfMonth(target.month, simulate) : [target.purchaseId];
   if (purchaseIds.length === 0) return { purchaseIds, planDigest: null, changed: [], kept: [] };
 
   const plan = await simulate(purchaseIds);

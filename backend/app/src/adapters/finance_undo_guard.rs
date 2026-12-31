@@ -29,36 +29,6 @@ impl inventory::UndoCheck for FinanceUndoGuard {
         };
         finance::check_undo(&self.pool, actor, &targets).await
     }
-
-    /// The message is read before the sale: finance saves the sale before the message leaves the
-    /// queue, so there is no moment in which both seem to be missing.
-    async fn unapplied_charge(
-        &self,
-        company_id: Uuid,
-        movement_id: Uuid,
-    ) -> Result<Option<inventory::UnappliedCharge>, UseCaseError> {
-        let gave_up: Option<bool> = sqlx::query_scalar(
-            "SELECT failed_at IS NOT NULL FROM outbox.events
-             WHERE event_type = 'MovementRegistered'
-               AND payload -> 'payload' ->> 'movement_id' = $1
-               AND payload -> 'payload' ->> 'company_id' = $2",
-        )
-        .bind(movement_id.to_string())
-        .bind(company_id.to_string())
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(RepositoryError::from)?;
-        let Some(gave_up) = gave_up else {
-            return Ok(None);
-        };
-        let sale =
-            finance::find_sale_titles_by_movement(&self.pool, company_id, &[movement_id]).await?;
-        Ok(match (sale.is_empty(), gave_up) {
-            (false, _) => None,
-            (true, true) => Some(inventory::UnappliedCharge::GaveUp),
-            (true, false) => Some(inventory::UnappliedCharge::Waiting),
-        })
-    }
 }
 
 #[async_trait]

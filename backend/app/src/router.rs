@@ -17,17 +17,16 @@ use utoipa::ToSchema;
 use utoipa_scalar::{Scalar, Servable};
 
 use crate::adapters::{
-    AuditPaymentAccountChanges, AuditStockChanges, AuditTaxRuleHistory, DashboardCatalogOptions,
-    DashboardEvaluationSources, DashboardSavedCards, FarmingFieldDirectory,
-    FarmingGrainMerchantTickets, FarmingPlantingDirectory, FinanceClosedMonths,
-    FinanceCostDirectory, FinanceExpensePaymentDirectory, FinanceGrainDebtDirectory,
-    FinanceHarvestClosingDirectory, FinancePayrollDirectory, FinancePlantingExpenses,
-    FinanceSalaryDirectory, FinanceTicketLinkDirectory, FinanceUndoGuard, FiscalNoteDirectory,
-    FiscalNoteReader, InventoryFinanceClosedHarvests, InventoryHarvestCatalog,
-    InventoryManualExits, InventoryProductCatalog, InventoryStockDirectory,
-    PartyAssistantCompanyDirectory, PartyAuthActorDirectory, PartyCompanyDirectory,
-    PartyCompanyLinkDirectory, PartyMemberDirectory, PartyMembershipDirectory, PartyOwnerCount,
-    PartyOwnerDirectory, PartyPartnerDirectory, PartyUserDirectory, PayrollCostCenterDirectory,
+    AuditStockChanges, AuditTaxRuleHistory, DashboardCatalogOptions, DashboardEvaluationSources,
+    DashboardSavedCards, FarmingFieldDirectory, FarmingGrainMerchantTickets,
+    FarmingPlantingDirectory, FinanceClosedMonths, FinanceCostDirectory,
+    FinanceExpensePaymentDirectory, FinanceGrainDebtDirectory, FinanceHarvestClosingDirectory,
+    FinancePayrollDirectory, FinancePlantingExpenses, FinanceSalaryDirectory,
+    FinanceTicketLinkDirectory, FinanceUndoGuard, FiscalNoteDirectory,
+    InventoryFinanceClosedHarvests, InventoryHarvestCatalog, InventoryManualExits,
+    InventoryProductCatalog, InventoryStockDirectory, PartyAssistantCompanyDirectory,
+    PartyAuthActorDirectory, PartyCompanyDirectory, PartyMemberDirectory, PartyMembershipDirectory,
+    PartyOwnerCount, PartyOwnerDirectory, PartyPartnerDirectory, PartyUserDirectory,
     ProcurementPurchaseRequestDirectory, StaffEmployeeDirectory, StaffPayrollEmployeeDirectory,
     TasksTaskDirectory, WeighingCoveredTickets, WeighingTicketDirectory, fiscal_ports,
     partner_purge_guard, printable_forms_ports,
@@ -358,12 +357,7 @@ fn api_routes(
             config.cameras().is_some(),
         )))
         .merge(company_kind::serving(
-            party::router(
-                pool.clone(),
-                catalog.clone(),
-                partner_purge_guard(&pool),
-                Arc::new(AuditPaymentAccountChanges::new(pool.clone())),
-            ),
+            party::router(pool.clone(), catalog.clone(), partner_purge_guard(&pool)),
             party::COMPANY_KINDS,
         ))
         .merge(company_kind::serving(
@@ -392,14 +386,6 @@ fn api_routes(
                     board_prices: grain_debt_finance,
                 },
                 Arc::new(AuditStockChanges::new(pool.clone())),
-            ),
-            inventory::COMPANY_KINDS,
-        ))
-        .merge(company_kind::serving(
-            inventory::grain_merchant_balances_router(
-                pool.clone(),
-                memberships.clone(),
-                Arc::new(PartyCompanyLinkDirectory::new(pool.clone())),
             ),
             inventory::COMPANY_KINDS,
         ))
@@ -502,21 +488,6 @@ fn api_routes(
             finance::COMPANY_KINDS,
         ))
         .merge(company_kind::serving(
-            finance::fiscal_note_titles_router(
-                pool.clone(),
-                partners.clone(),
-                products.clone(),
-                harvests.clone(),
-                Arc::new(WeighingTicketDirectory::new(pool.clone())),
-                Arc::new(InventoryStockDirectory::new(pool.clone())),
-                Arc::new(PartyMemberDirectory::new(pool.clone())),
-                Arc::new(FarmingPlantingDirectory::new(pool.clone())),
-                Arc::new(ProcurementPurchaseRequestDirectory::new(pool.clone())),
-                Arc::new(FiscalNoteReader::new(&pool, gateways.file_storage.clone())),
-            ),
-            finance::COMPANY_KINDS,
-        ))
-        .merge(company_kind::serving(
             finance::card_preview_router(
                 pool.clone(),
                 Arc::new(DashboardSavedCards::new(pool.clone())),
@@ -576,8 +547,6 @@ fn api_routes(
                 memberships.clone(),
                 Arc::new(PartyCompanyDirectory::new(pool.clone())),
                 Arc::new(FinanceSalaryDirectory::new(pool.clone())),
-                Arc::new(PayrollCostCenterDirectory::new(pool.clone())),
-                gateways.time_clock_limits.clone(),
             ),
             staff::COMPANY_KINDS,
         ))
@@ -686,7 +655,6 @@ fn api_routes(
             Arc::new(FarmingPlantingDirectory::new(pool.clone())),
             Arc::new(ProcurementPurchaseRequestDirectory::new(pool.clone())),
             gateways.file_storage.clone(),
-            Arc::new(PartyOwnerDirectory::new(pool.clone())),
         ),
         finance::SHAREHOLDER_COMPANY_KINDS,
     ));
@@ -815,10 +783,8 @@ mod tests {
     mod documents_app_integration;
     mod documents_in_parts;
     mod e2e_nfe_approval;
-    mod farm_balance_at_grain_merchant;
     mod fix_invoice_detail_matching;
     mod int84_flags;
-    mod linked_ticket_permission;
     mod partner_incomplete;
     mod partner_purge_blocks;
     mod printable_forms_qa;
@@ -836,9 +802,6 @@ mod tests {
     mod qa_s2_small_upload;
     mod service_contracts_served;
     mod tasks_purchase_requests;
-    mod time_clock_invitation;
-    mod titles_from_notes;
-    mod two_at_once;
 
     use axum::body::{Body, to_bytes};
     use axum::http::{HeaderValue, Request, StatusCode};
@@ -901,7 +864,6 @@ mod tests {
                 shared_kernel::typeset::DEFAULT_CONCURRENCY,
             )
             .unwrap(),
-            time_clock_limits: Arc::new(crate::adapters::time_clock_limits::TimeClockLimits::new()),
         }
     }
 
@@ -2116,60 +2078,36 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn the_owners_are_told_of_a_partners_new_payment_account_only_in_the_bell(pool: PgPool) {
+    async fn the_owners_are_told_of_a_partners_new_payment_account_through_the_dispatcher(
+        pool: PgPool,
+    ) {
         let api = Running::start(pool).await;
         let token = api.sign_up_and_log_in().await;
         let company = api.company_of(&token).await;
 
         partner_with_pix(&api, &token, &company).await;
 
-        assert!(
-            api.sent_with("payment_account_changed").await.is_empty(),
-            "the bell tells it"
-        );
-        let (status, _, told) = api
-            .call(
-                "GET",
-                "/payment-account-changes",
-                Some(&token),
-                Some(&company),
-                None,
-            )
-            .await;
-        assert_eq!(status, StatusCode::OK, "{told}");
-        assert_eq!(told["total"], 1);
-        assert_eq!(told["data"][0]["partner_name"], "João da Silva");
-        assert_eq!(told["data"][0]["method"], "pix");
-        assert_eq!(told["data"][0]["added"], true);
-        assert_eq!(told["data"][0]["by_you"], true);
-        assert!(!told.to_string().contains("52998224725"));
-        let (status, _, farm) = api
-            .call(
-                "POST",
-                "/companies",
-                Some(&token),
-                None,
-                Some(json!({
-                    "name": "Fazenda Santa Luzia",
-                    "document": "11.444.777/0001-61",
-                    "kind": "farm"
-                })),
-            )
-            .await;
-        assert_eq!(status, StatusCode::CREATED, "{farm}");
-        let (status, _, counts) = api
-            .call(
-                "GET",
-                "/payment-account-changes/companies",
-                Some(&token),
-                farm["data"]["id"].as_str(),
-                None,
-            )
-            .await;
-        assert_eq!(status, StatusCode::OK, "{counts}");
+        let sent = api.sent_with("payment_account_changed").await;
+        let mut channels: Vec<(String, String)> = sent
+            .iter()
+            .map(|message| {
+                (
+                    message.channel.as_str().to_string(),
+                    message.destination.clone(),
+                )
+            })
+            .collect();
+        channels.sort();
         assert_eq!(
-            counts,
-            json!({ "data": [{ "company_id": company, "total": 1 }] })
+            channels,
+            [
+                ("email".to_string(), "dora@example.com".to_string()),
+                ("whatsapp".to_string(), "+5514955555555".to_string()),
+            ]
+        );
+        assert!(
+            sent.iter()
+                .all(|message| !message.body.contains("52998224725"))
         );
         let pending: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM outbox.events WHERE event_type = 'PartnerPaymentAccountChanged'",
@@ -4821,7 +4759,7 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn a_producer_negative_on_a_ticket_sells_nothing_and_is_covered_by_a_correction_and_a_sale(
+    async fn a_producer_goes_negative_on_a_ticket_and_a_purchase_and_is_covered_by_a_correction_and_a_sale(
         pool: PgPool,
     ) {
         let api = Running::start(pool).await;
@@ -4883,20 +4821,24 @@ mod tests {
             "{position}"
         );
 
-        let purchase = |producer: &str, confirm: bool| json!({ "producer_id": producer, "product_id": world.soy, "quantity": 5_000_000, "purchased_on": chrono::Utc::now().with_timezone(&chrono_tz::America::Sao_Paulo).date_naive().to_string(), "harvest_id": world.harvest, "confirm_negative_balance": confirm });
-        for confirm in [false, true] {
-            let (status, refused) = world
-                .call("POST", "/purchases", Some(purchase(&joao, confirm)))
-                .await;
-            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
-            assert_eq!(refused["error"]["code"], "purchase_above_balance");
-        }
+        let purchase = |confirm: Option<bool>| {
+            let mut body = json!({ "producer_id": joao, "product_id": world.soy, "quantity": 5_000_000, "purchased_on": chrono::Utc::now().with_timezone(&chrono_tz::America::Sao_Paulo).date_naive().to_string(), "harvest_id": world.harvest });
+            if let Some(confirm) = confirm {
+                body["confirm_negative_balance"] = json!(confirm);
+            }
+            body
+        };
+        let (status, refused) = world.call("POST", "/purchases", Some(purchase(None))).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+        assert_eq!(refused["error"]["code"], "negative_balance_unconfirmed");
+        assert_eq!(world.balance_of(Some(&joao)).await, -10_000_000);
         let none = world.get(&format!("/purchases?producer_id={joao}")).await;
         assert_eq!(none["meta"]["total"], 0, "{none}");
         let (status, bought) = world
-            .call("POST", "/purchases", Some(purchase(&maria, false)))
+            .call("POST", "/purchases", Some(purchase(Some(true))))
             .await;
         assert_eq!(status, StatusCode::CREATED, "{bought}");
+        assert_eq!(bought["negative_balances"][0]["quantity"], -15_000_000);
         api.dispatcher.deliver_pending().await;
         let stored = world
             .get(&format!(
@@ -4907,10 +4849,9 @@ mod tests {
         assert_ne!(stored["data"]["status"], "canceled", "{stored}");
         assert!(stored["data"]["stock_movement_id"].is_string(), "{stored}");
         assert!(stored["data"]["rejection_code"].is_null(), "{stored}");
-        assert_eq!(world.balance_of(Some(&joao)).await, -10_000_000);
-        assert_eq!(world.balance_of(Some(&maria)).await, 15_000_000);
+        assert_eq!(world.balance_of(Some(&joao)).await, -15_000_000);
         assert_eq!(world.balance_of(None).await, 5_000_000);
-        assert_eq!(world.position().await["owing_total"], -10_000_000);
+        assert_eq!(world.position().await["owing_total"], -15_000_000);
 
         let (status, from_negative) = world
             .call(
@@ -4938,12 +4879,12 @@ mod tests {
             .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{loss}");
         assert_eq!(loss["error"]["code"], "insufficient_stock");
-        assert_eq!(world.balance_of(Some(&joao)).await, -10_000_000);
+        assert_eq!(world.balance_of(Some(&joao)).await, -15_000_000);
 
         world
             .created(
                 "/movements",
-                world.transfer("correction", Some(&maria), Some(&joao), 5_000_000),
+                world.transfer("correction", Some(&maria), Some(&joao), 10_000_000),
             )
             .await;
         assert_eq!(world.balance_of(Some(&joao)).await, -5_000_000);
@@ -5078,7 +5019,6 @@ mod tests {
     mod qa_negative_manual_s2;
     mod qa_negstock;
     mod undo_with_money;
-    mod withdrawal_fee;
 
     fn code_in(message: &notification::Message) -> String {
         message
@@ -8872,10 +8812,7 @@ mod tests {
                 StatusCode::FORBIDDEN,
                 "{id} {method} {path} {answer}"
             );
-            if id.ends_with("_purge")
-                && !id.starts_with("fiscal_")
-                && id != "party_company_cancel_purge"
-            {
+            if id.ends_with("_purge") && !id.starts_with("fiscal_") {
                 assert_eq!(
                     answer["error"]["message"],
                     "O assistente não apaga nada de forma definitiva. Para excluir de vez, faça pelo sistema.",
@@ -11935,7 +11872,6 @@ mod tests {
             "/companies",
             "/auth/sessions",
             "/me/contact-changes",
-            "/payment-account-changes/companies",
             "/company-exports",
             "/assistant-connections?view=own",
             "/members",

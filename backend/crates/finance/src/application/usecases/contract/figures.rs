@@ -3,12 +3,9 @@ use std::collections::HashMap;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use crate::application::repositories::traits::contract_repository::{
-    ContractAdvanceLine, ContractTotals,
-};
+use crate::application::repositories::traits::contract_repository::ContractTotals;
 use crate::application::usecases::Repositories;
 use crate::application::usecases::barter::{BarterView, barter_views};
-use crate::application::usecases::contract_advance::sees_advances;
 use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::commission::Commission;
 use crate::enterprise::entities::contract::Contract;
@@ -74,8 +71,6 @@ pub struct ContractView {
     pub quality_items: QualityItems,
     pub barter: Option<BarterView>,
     pub attachments: Vec<ContractAttachment>,
-    /// Only for who reads contracts and titles.
-    pub advances: Option<Vec<ContractAdvanceLine>>,
 }
 
 impl ContractView {
@@ -97,7 +92,6 @@ impl ContractView {
             quality_items,
             barter: None,
             attachments,
-            advances: None,
         }
     }
 
@@ -381,7 +375,6 @@ pub async fn views(
                 brokerage: brokerages.get(&contract.id()).cloned(),
                 barter: barters.remove(&contract.id()),
                 attachments: attachments.remove(&contract.id()).unwrap_or_default(),
-                advances: None,
                 owed: None,
                 shortfall_title_id: None,
                 tolerated: tolerances
@@ -397,32 +390,6 @@ pub async fn views(
             }
         })
         .collect())
-}
-
-async fn find_advances(
-    repositories: &Repositories,
-    actor: &Actor,
-    views: &mut [ContractView],
-) -> Result<(), UseCaseError> {
-    if !sees_advances(actor) {
-        return Ok(());
-    }
-    let ids: Vec<Uuid> = views.iter().map(|view| view.contract.id()).collect();
-    let mut advances: HashMap<Uuid, Vec<ContractAdvanceLine>> = HashMap::new();
-    for line in repositories
-        .contracts
-        .advances(actor.company_id(), &ids)
-        .await?
-    {
-        advances
-            .entry(line.advance.contract_id)
-            .or_default()
-            .push(line);
-    }
-    for view in views.iter_mut() {
-        view.advances = Some(advances.remove(&view.contract.id()).unwrap_or_default());
-    }
-    Ok(())
 }
 
 async fn find_shortfall_titles(
@@ -452,15 +419,14 @@ async fn find_shortfall_titles(
     Ok(())
 }
 
-/// What the contracts left to pay or to receive that the caller may see: the broker's part, the
-/// account of the difference, and the advances.
+/// What the contracts left to pay or to receive that the caller may see: the broker's part and
+/// the account of the difference.
 pub async fn owe(
     repositories: &Repositories,
     actor: &Actor,
     views: &mut [ContractView],
 ) -> Result<(), UseCaseError> {
     find_shortfall_titles(repositories, actor, views).await?;
-    find_advances(repositories, actor, views).await?;
     if !actor.has("commission:read") {
         return Ok(());
     }

@@ -14,7 +14,6 @@ import type { VersionedTransaction } from "../api/correction-contract";
 import {
   ACCOUNT_ID,
   CASH_ID,
-  CONTRACT_ID,
   EXPENSE_ID,
   INCOME_ID,
   PLANTING_ID,
@@ -199,44 +198,6 @@ describe("Editar lançamento (finance-entry-correction S1)", () => {
     await save();
     await waitFor(() =>
       expect(screen.getByRole("combobox", { name: "Categoria" })).toHaveAccessibleDescription("A categoria é de outro tipo."),
-    );
-  });
-
-  it("shows the category of an advance's lançamento as text, and still corrects the description", async () => {
-    const entry = {
-      ...tx({ category_name: "Compra de grão" }),
-      contract_advance: { contract_id: CONTRACT_ID, linked: false },
-    };
-    setup(() => entry);
-    const served = serveTransactionUpdate((id, body) => ({ ...tx(), ...body, id, version: 1 }) as VersionedTransaction);
-    renderPage(<TransactionEditPage id={TX_ID} />, {
-      membership: restrictedTo("transaction:read", "transaction:update", "account:read", "contract:read"),
-    });
-    await ready();
-    expect(screen.getByText("Compra de grão")).toBeInTheDocument();
-    expect(screen.queryByRole("combobox", { name: "Categoria" })).not.toBeInTheDocument();
-    expect(
-      screen.getByText("Este lançamento é de um adiantamento. Estorne o adiantamento no contrato."),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Ver o contrato" })).toHaveAttribute(
-      "href",
-      `/comercial/contratos/${CONTRACT_ID}`,
-    );
-    await retype("Descrição", "Sinal da safra");
-    await save();
-    await waitFor(() => expect(served.bodies).toEqual([{ version: 0, description: "Sinal da safra" }]));
-  });
-
-  it("puts the API's refusal of an advance's category under Categoria", async () => {
-    const message = "Este lançamento é de um adiantamento. Estorne o adiantamento no contrato.";
-    setup();
-    serveTransactionUpdate(() => ({ status: 422, code: "transaction_of_contract_advance", message }));
-    renderPage(<TransactionEditPage id={TX_ID} />);
-    await ready();
-    await choose("Categoria", "Manutenção");
-    await save();
-    await waitFor(() =>
-      expect(screen.getByRole("combobox", { name: "Categoria" })).toHaveAccessibleDescription(message),
     );
   });
 

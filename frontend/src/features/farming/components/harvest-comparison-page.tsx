@@ -42,7 +42,7 @@ export const HARVEST_COMPARISON_TEXTS = {
   title: "Comparação da safra",
   description: "Quanto cada talhão custou e produziu na safra.",
   addPlanting: "Adicionar plantio",
-  note: "O custo é o que o talhão gastou na safra: os produtos das aplicações lançadas no estoque e as despesas ligadas a ele, pagas ou não, menos os descontos e o que o fornecedor não cobrou. A produtividade e o custo por saca usam o peso final, depois dos descontos.",
+  note: "O custo é o que o talhão gastou na safra: os produtos das aplicações lançadas no estoque e as despesas ligadas a ele, pagas ou não. A produtividade e o custo por saca usam o peso final, depois dos descontos.",
   totalNote:
     "A produtividade do total conta a área de todos os talhões da safra, inclusive os que ainda não têm colheita.",
   noHarvestTitle: "Nenhuma safra cadastrada",
@@ -53,11 +53,10 @@ export const HARVEST_COMPARISON_TEXTS = {
   total: "Total da safra",
   outside: "Fora dos talhões",
   outsideNote:
-    "Destes valores, só os produtos aplicados entram no custo dos talhões. As despesas gerais são as contas a pagar e as saídas sem talhão, com data dentro da safra. Outra safra no mesmo período mostra as mesmas despesas. Uma entrada no estoque com custo e a conta dela digitada à parte contam nas duas linhas.",
+    "Estes valores não entram no custo por área nem no custo por saca. As despesas gerais são as contas a pagar e as saídas sem talhão, com data dentro da safra. Outra safra no mesmo período mostra as mesmas despesas. Uma entrada no estoque com custo e a conta dela digitada à parte contam nas duas linhas.",
   applicationsTotal: "Produtos aplicados nos talhões",
   usedOutsideFields: "Usado na safra, fora dos talhões",
   generalExpenses: "Despesas gerais do período",
-  interest: "Juros e multas das contas dos talhões",
   payrollHidden: "Sem os gastos com pessoal: você não tem permissão para ver.",
   withoutProperty: "Sem propriedade",
   noRecord: "sem colheita",
@@ -139,7 +138,7 @@ function OutsideFields({ comparison }: { comparison: HarvestComparison }) {
       <h2 id="fora-dos-talhoes" className="text-lg font-semibold">
         {HARVEST_COMPARISON_TEXTS.outside}
       </h2>
-      <dl className="grid grid-cols-1 gap-3 surface p-3 md:grid-cols-2 lg:grid-cols-4">
+      <dl className="grid grid-cols-1 gap-3 surface p-3 md:grid-cols-3">
         <Pair label={HARVEST_COMPARISON_TEXTS.applicationsTotal}>
           <Money value={comparison.applications_total} />
         </Pair>
@@ -148,9 +147,6 @@ function OutsideFields({ comparison }: { comparison: HarvestComparison }) {
         </Pair>
         <Pair label={HARVEST_COMPARISON_TEXTS.generalExpenses}>
           <Money value={comparison.general_expenses} />
-        </Pair>
-        <Pair label={HARVEST_COMPARISON_TEXTS.interest}>
-          <Money value={comparison.interest_total} />
         </Pair>
       </dl>
       <p className="text-sm text-muted-foreground">{HARVEST_COMPARISON_TEXTS.outsideNote}</p>

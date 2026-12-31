@@ -123,8 +123,6 @@ pub fn stock_rejection(code: &str) -> &str {
         "product_unit_not_kilogram" => "Produto não está em quilos",
         "movement_not_found" => "Movimento não encontrado",
         "possible_duplicate" => "Possível duplicado",
-        "awaiting_approval" => "Esperando aprovação",
-        "approval_refused" => "Recusado na aprovação",
         "application_required" => "Só sai por aplicação",
         "title_has_settlements" => "Conta com baixa",
         other => other,
@@ -265,8 +263,6 @@ mod tests {
                 "product_unit_not_kilogram",
                 "movement_not_found",
                 "possible_duplicate",
-                "awaiting_approval",
-                "approval_refused",
                 "application_required",
                 "title_has_settlements",
             ]
@@ -280,8 +276,6 @@ mod tests {
                 "Produto não está em quilos",
                 "Movimento não encontrado",
                 "Possível duplicado",
-                "Esperando aprovação",
-                "Recusado na aprovação",
                 "Só sai por aplicação",
                 "Conta com baixa",
             ]

@@ -266,8 +266,8 @@ function Forecast() {
           <Section heading={TEXTS.pending} help={TEXTS.pendingHelp}>
             <ul className="flex flex-col gap-2">
               {pending.map((item) => (
-                <li key={item.text}>
-                  {item.href ? <TextLink href={item.href}>{item.text}</TextLink> : item.text}
+                <li key={item.href}>
+                  <TextLink href={item.href}>{item.text}</TextLink>
                 </li>
               ))}
             </ul>

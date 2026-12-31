@@ -172,7 +172,7 @@ Changes to `withdrawal.md` and `withdrawals.md` (written there; replaces section
 
 | Case | Sentence |
 |---|---|
-| All waived (`charged_quantity` 0 with `waived_quantity` above 0) | title **Isenta pelo contrato de serviço**: "A taxa de secagem e limpeza não foi cobrada: as {x} sc saíram dentro do saldo de isenção do contrato de serviço {número}." (without `service_contract:read`: "…de um contrato de serviço."); link "Ver o contrato". No "Definir taxa" (the allocations never change, AC-20a; the fee has no sacas to apply to) |
+| All waived (`charged_quantity` 0) | title **Isenta pelo contrato de serviço**: "A taxa de secagem e limpeza não foi cobrada: as {x} sc saíram dentro do saldo de isenção do contrato de serviço {número}." (without `service_contract:read`: "…de um contrato de serviço."); link "Ver o contrato". No "Definir taxa" (the allocations never change, AC-20a; the fee has no sacas to apply to) |
 | Part waived, fee set | the usual "Taxa definida" sentence on the charged part: "A retirada está registrada: {valor} a receber de {produtor}, com a taxa de {taxa} por saca sobre {cobrada} sc. {isenta} sc saíram com isenção do contrato de serviço {número}." |
 | Part waived, no fee yet | the usual "Sem taxa", with "O que falta:" "A taxa de secagem e limpeza por saca, sobre {cobrada} sc." |
 

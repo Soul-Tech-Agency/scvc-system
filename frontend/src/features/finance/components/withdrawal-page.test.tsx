@@ -3,15 +3,13 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
-import { seriousAxeViolations } from "@/test/axe";
 import { errorBody } from "@/test/factories";
-import { setViewportWidth } from "@/test/match-media";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
 
-import { MOVEMENT_ID, TICKET_ID, TITLE_ID, WITHDRAWAL_ID, aWithdrawal, sacks, someSettings } from "../test/factories";
-import { farmCompany, renderPage, serveWithdrawal } from "../test/helpers";
+import { MOVEMENT_ID, TICKET_ID, TITLE_ID, WITHDRAWAL_ID, aWithdrawal, someSettings } from "../test/factories";
+import { renderPage, serveWithdrawal } from "../test/helpers";
 import { WithdrawalPage } from "./withdrawal-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -108,17 +106,20 @@ describe("WithdrawalPage", () => {
     expect(screen.getByRole("heading", { level: 2, name: "Situação: Taxa definida" })).toHaveFocus();
   });
 
-  it("sends the fee the retirada already has, and says it cannot change after a baixa", async () => {
+  it("says the fee cannot change after a baixa and sends nothing for an unchanged fee", async () => {
     serveSettingsOf(300);
     const success = vi.spyOn(notify, "success");
     serveWithdrawal(() => aWithdrawal());
-    const bodies: unknown[] = [];
+    const calls: string[] = [];
+    let fail = true;
     server.use(
-      http.patch("/withdrawals/{id}", async ({ request, response }) => {
-        bodies.push(await request.json());
-        return bodies.length === 1
-          ? response(200).json({ data: aWithdrawal() })
-          : response(422).json(errorBody("title_has_settlements", "A conta já tem baixas. Estorne as baixas antes."));
+      http.patch("/withdrawals/{id}", ({ response }) => {
+        calls.push("patch");
+        if (fail) {
+          fail = false;
+          return response(422).json(errorBody("title_has_settlements", "A conta já tem baixas. Estorne as baixas antes."));
+        }
+        return response(200).json({ data: aWithdrawal() });
       }),
     );
     renderPage(<WithdrawalPage id={WITHDRAWAL_ID} />);
@@ -126,9 +127,8 @@ describe("WithdrawalPage", () => {
     await userEvent.click(within(status as HTMLElement).getByRole("button", { name: "Definir taxa" }));
     let dialog = await screen.findByRole("dialog");
     await userEvent.click(within(dialog).getByRole("button", { name: "Definir taxa" }));
-    await waitFor(() => expect(success).toHaveBeenCalledWith("Taxa definida."));
-    expect(bodies).toEqual([{ fee_per_sack: 300 }]);
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Alterações salvas."));
+    expect(calls).toEqual([]);
 
     await userEvent.click(within(status as HTMLElement).getByRole("button", { name: "Definir taxa" }));
     dialog = await screen.findByRole("dialog");
@@ -182,12 +182,7 @@ describe("WithdrawalPage", () => {
       await screen.findByText("A conta a receber já tem baixa. Para mudar a taxa, estorne a baixa antes."),
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Definir taxa" })).not.toBeInTheDocument();
-    expect(
-      screen.getByText("Esta saída foi registrada à mão. Para desfazer, abra o movimento e use Estornar."),
-    ).toBeInTheDocument();
-    const movements = screen.getAllByRole("link", { name: "Ver o movimento" });
-    expect(movements).toHaveLength(2);
-    for (const link of movements) expect(link).toHaveAttribute("href", `/estoque/movimentos/${MOVEMENT_ID}`);
+    expect(screen.getByRole("link", { name: "Registrar ajuste" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Mais ações" }));
     const menu = await screen.findByRole("menu");
     expect(within(menu).getByRole("menuitem", { name: /^Definir taxa/ })).toHaveAttribute("aria-disabled", "true");
@@ -219,82 +214,5 @@ describe("WithdrawalPage", () => {
     renderPage(<WithdrawalPage id={WITHDRAWAL_ID} />, { membership: restrictedTo("withdrawal:read") });
     expect(await screen.findByText("Peça a um dono da companhia para definir a taxa padrão.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Definir taxa" })).not.toBeInTheDocument();
-  });
-});
-
-describe("WithdrawalPage on a farm", () => {
-  function serveCountedSettings() {
-    const settings = vi.fn();
-    server.use(
-      http.get("/finance/settings", ({ response }) => {
-        settings();
-        return response(200).json({ data: someSettings({ drying_cleaning_fee_per_sack: null }) });
-      }),
-    );
-    return settings;
-  }
-
-  it("says the grain left, what passed the balance, and how to undo it, with no word about the fee", async () => {
-    setViewportWidth(320);
-    const settings = serveCountedSettings();
-    serveWithdrawal(() =>
-      aWithdrawal({
-        ...pending,
-        charged_quantity: sacks(200),
-        uncovered_quantity: sacks(100),
-        partner_contract_linkable: true,
-      }),
-    );
-    renderPage(<WithdrawalPage id={WITHDRAWAL_ID} />, { company: farmCompany });
-    expect(await screen.findByRole("heading", { level: 2, name: "Situação: Registrada" })).toBeInTheDocument();
-    expect(screen.getByText("O grão deste produtor saiu do estoque da fazenda.")).toBeInTheDocument();
-    expect(plain(screen.getByText(/^Na hora da saída/))).toBe(
-      "Na hora da saída, 100,00 sc passaram do saldo do produtor. Se ele ainda dever, a dívida está em Dívidas de grão.",
-    );
-    expect(
-      screen.getByText("Esta saída foi registrada à mão. Para desfazer, abra o movimento e use Estornar."),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Ver o movimento" })).toHaveAttribute("href", `/estoque/movimentos/${MOVEMENT_ID}`);
-    expect(screen.getByText("Além do saldo")).toBeInTheDocument();
-    expect(document.body).not.toHaveTextContent(/taxa|cobra|conta a receber|contrato de sócio|a comprar|R\$/i);
-    expect(settings).not.toHaveBeenCalled();
-    expect(await seriousAxeViolations()).toEqual([]);
-
-    await userEvent.click(screen.getByRole("button", { name: "Mais ações" }));
-    const menu = await screen.findByRole("menu");
-    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
-      "Ver o movimento",
-      "Ver histórico",
-    ]);
-  });
-
-  it.each([
-    ["with the way to the movement", undefined, 1],
-    ["without the way for who may not see the movements", restrictedTo("withdrawal:read"), 0],
-  ])("explains a canceled one %s", async (_name, membership, links) => {
-    serveCountedSettings();
-    serveWithdrawal(() => aWithdrawal({ ...pending, status: "canceled" }));
-    renderPage(<WithdrawalPage id={WITHDRAWAL_ID} />, { company: farmCompany, membership });
-    expect(await screen.findByRole("heading", { level: 2, name: "Situação: Cancelada" })).toBeInTheDocument();
-    expect(
-      screen.getByText("Esta retirada foi cancelada. O movimento dela mostra se o grão voltou ao estoque."),
-    ).toBeInTheDocument();
-    expect(screen.queryAllByRole("link", { name: "Ver o movimento" })).toHaveLength(links);
-    expect(document.body).not.toHaveTextContent(/taxa|cobra|conta a receber/i);
-  });
-
-  it.each([
-    ["priced" as const, "Situação: Registrada"],
-    ["reverted" as const, "Situação: Desfeita"],
-  ])("keeps the way to the bill a %s withdrawal already has", async (status, heading) => {
-    serveCountedSettings();
-    serveWithdrawal(() => aWithdrawal({ status, ticket_id: null, ticket_scale_code: null, title_has_settlements: true }));
-    renderPage(<WithdrawalPage id={WITHDRAWAL_ID} />, { company: farmCompany });
-    expect(await screen.findByRole("heading", { level: 2, name: heading })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Taxa de secagem e limpeza de Milho em 14/10/2026" })).toHaveAttribute(
-      "href",
-      `/financeiro/contas-a-receber/${TITLE_ID}`,
-    );
-    expect(screen.queryByRole("button", { name: /Definir taxa|Não cobrar/ })).not.toBeInTheDocument();
   });
 });

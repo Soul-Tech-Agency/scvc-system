@@ -23,7 +23,6 @@ describe("audit labels", () => {
   it("composes an action from the usecase noun and the kind of record", () => {
     expect(actionLabel("party.partner.register")).toBe("Cadastro de parceiro");
     expect(actionLabel("party.member.update")).toBe("Alteração de membro");
-    expect(actionLabel("party.partner_payment_account.update")).toBe("Alteração de conta para pagamento do parceiro");
     expect(actionLabel("auth.integration_key.remove")).toBe("Remoção de chave de integração");
     expect(actionLabel("inventory.product.purge")).toBe("Apagamento de produto");
     expect(actionLabel("weighing.ticket.repost")).toBe("Relançamento de ticket");
@@ -36,10 +35,7 @@ describe("audit labels", () => {
     expect(actionLabel("weighing.ticket.do_not_post")).toBe("Marcado «Não lançar»");
     expect(actionLabel("weighing.ticket.do_not_post_undone")).toBe("«Não lançar» desfeito");
     expect(actionLabel("weighing.ticket.do_not_post_moved")).toBe("Saída passou para outro ticket");
-    expect(actionLabel("weighing.ticket.single_discount_approved")).toBe("Desconto conferido");
     expect(actionLabel("weighing.ticket.possible_duplicate")).toBe("Esperando conferência de duplicado");
-    expect(actionLabel("weighing.ticket.manual_approved")).toBe("Ticket manual aprovado");
-    expect(actionLabel("weighing.ticket.manual_refused")).toBe("Ticket manual recusado");
     expect(actionLabel("finance.withdrawal.cancel")).toBe("Não cobrança de retirada");
     expect(actionLabel("audit.records.anonymize")).toBe("Anonimização de dados pessoais");
   });
@@ -74,35 +70,6 @@ describe("audit labels", () => {
       "finance.transaction.update",
       "finance.transaction.remove",
     ]);
-  });
-
-  it("names the advances of a contract, offered with the contract's own actions", () => {
-    expect(actionLabel("finance.contract_advance.register")).toBe("Registro de adiantamento de contrato");
-    expect(actionLabel("finance.contract_advance.reverse")).toBe("Estorno de adiantamento de contrato");
-    expect(actionFitsEntity("finance.contract_advance.register", "contract")).toBe(true);
-    expect(actionOptions("contract").map((option) => option.value)).toEqual([
-      "finance.contract.register",
-      "finance.contract.update",
-      "finance.contract.close",
-      "finance.contract.remove",
-      "finance.contract_advance.register",
-      "finance.contract_advance.reverse",
-    ]);
-  });
-
-  it("names the choice of a grain's residue product, offered with the product's own actions", () => {
-    expect(actionLabel("inventory.residue_setting.update")).toBe("Alteração do produto do resíduo");
-    expect(actionOptions("product").map((option) => option.value)).toEqual([
-      "inventory.product.register",
-      "inventory.product.update",
-      "inventory.product.remove",
-      "inventory.product.purge",
-      "inventory.residue_setting.update",
-    ]);
-  });
-
-  it("names a task marked as seen", () => {
-    expect(actionLabel("tasks.task.seen")).toBe("Tarefa marcada como vista");
   });
 
   it("shows an unknown action as it came", () => {

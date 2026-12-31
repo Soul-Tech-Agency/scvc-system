@@ -6,8 +6,7 @@ use std::sync::Arc;
 use axum::body::{Body, to_bytes};
 use axum::http::{Method, Request, StatusCode};
 use serde_json::{Value, json};
-use shared_kernel::nfe::{CompanyRole, Duplicata, NoteDirection};
-use shared_kernel::value_objects::PartnerType;
+use shared_kernel::nfe::{CompanyRole, Duplicata};
 use shared_kernel::{Actor, Caller, CallerKind};
 use sqlx::PgPool;
 use tower::ServiceExt;
@@ -50,7 +49,6 @@ fn note(invoice_id: Uuid, partner_id: Option<Uuid>) -> NoteForTitle {
         ],
         operation: None,
         mark: NoteMark::WithoutXml,
-        xml_sha256: None,
         active: true,
     }
 }
@@ -201,16 +199,8 @@ async fn the_draft_previews_and_the_confirm_creates_once(pool: PgPool) {
         ])
     );
     assert_eq!(data["note_mark"], "without_xml");
-    assert_eq!(
-        data["warnings"],
-        json!({
-            "total_differs": false,
-            "past_due": { "count": 1 },
-            "registered": [],
-            "from_producer": false,
-            "file_unread": false,
-        })
-    );
+    assert_eq!(data["warnings"]["total_differs"], false);
+    assert_eq!(data["warnings"]["past_due"]["count"], 1);
     assert_eq!(data["existing_title"], Value::Null);
     assert_eq!(data["description"], "NF-e 981 – Posto Estrada");
 
@@ -378,42 +368,6 @@ async fn the_refusals_carry_their_codes(pool: PgPool) {
     let (status, error) = api.draft(OWNER, bare).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(error["error"]["code"], "fiscal_note_without_duplicatas");
-
-    let entry = api.note(Some(api.docs.kit.supplier));
-    api.notes.set_direction(entry, Some(NoteDirection::Inbound));
-    let (status, error) = api.draft(OWNER, entry).await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(error["error"]["code"], "fiscal_note_is_entry");
-}
-
-#[sqlx::test(migrations = false)]
-async fn a_producer_s_note_without_a_readable_file_warns_and_waits_for_the_person(pool: PgPool) {
-    let api = Api::new(&pool).await;
-    let producer = api.docs.kit.producer;
-    api.docs
-        .kit
-        .partners
-        .set_types(api.docs.company_id(), producer, &[PartnerType::Producer]);
-    let invoice_id = api.note(Some(producer));
-    api.notes.set_direction(invoice_id, None);
-
-    let (status, draft) = api.draft(CREATOR, invoice_id).await;
-    assert_eq!(status, StatusCode::OK, "{draft}");
-    assert_eq!(draft["data"]["warnings"]["from_producer"], true);
-    assert_eq!(draft["data"]["warnings"]["file_unread"], true);
-
-    let mut body = json!({
-        "invoice_id": invoice_id,
-        "category_id": api.docs.expense.id(),
-        "draft_sha256": draft["data"]["draft_sha256"],
-    });
-    let (status, error) = api.create(CREATOR, body.clone()).await;
-    assert_eq!(status, StatusCode::CONFLICT, "{error}");
-    assert_eq!(error["error"]["code"], "fiscal_note_unread");
-
-    body["confirm_duplicate"] = json!(true);
-    let (status, created) = api.create(CREATOR, body).await;
-    assert_eq!(status, StatusCode::CREATED, "{created}");
 }
 
 #[test]

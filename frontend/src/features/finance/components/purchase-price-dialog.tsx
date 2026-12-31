@@ -2,7 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { useForm, useWatch } from "react-hook-form";
 
 import { CANCEL_LABEL } from "@/components/shared/confirm-dialog";
@@ -25,30 +25,20 @@ import { useReturnFocus } from "@/lib/use-return-focus";
 
 import { boardPriceKeys, contractKeys, purchaseKeys } from "../api/keys";
 import { useUpdatePurchase, type Purchase } from "../api/purchases";
-import {
-  contractDueSentence,
-  partsText,
-  producerName,
-  purchaseMomentText,
-  sacksText,
-  spotDueSentence,
-} from "../lib/commercial";
+import { contractDueSentence, producerName, purchaseMomentText, sacksText, spotDueSentence } from "../lib/commercial";
 import { termsOf } from "../lib/contracts";
 import { usePoliteText } from "../lib/use-polite-text";
 import {
   EMPTY_PRICE,
-  PURCHASE_MESSAGES,
-  aboveContractOf,
   pricePerSackOf,
-  purchaseGrossOf,
-  purchasePartsOf,
+  purchasePriceAtMomentSchema,
   purchasePriceSchema,
+  purchaseValueOf,
   type PurchasePriceInput,
   type PurchasePriceValues,
 } from "../schemas/purchase-schema";
 import { RefreshAlert } from "./detail-parts";
-import { isOverContract } from "./over-contract-confirm";
-import { remainingOfContract, useContractRemaining, usePurchaseOverContract } from "./purchase-over-contract";
+import { isOverContract, useOverContractConfirm } from "./over-contract-confirm";
 import { PurchasePriceFields, announcementFor, useChosenContract } from "./purchase-price-fields";
 
 export const PURCHASE_PRICE_DIALOG_TEXTS = {
@@ -81,11 +71,6 @@ const API_ERRORS: ApiErrorOptions<PurchasePriceInput> = {
   },
 };
 
-const FIXED_CONTRACT_ERRORS: ApiErrorOptions<PurchasePriceInput> = {
-  ...API_ERRORS,
-  fields: { ...API_ERRORS.fields, price_per_sack: undefined },
-};
-
 export function purchasePriceTitle(purchase: Pick<Purchase, "product_name">): string {
   return purchase.product_name
     ? `Definir o preço da compra de ${purchase.product_name}`
@@ -116,18 +101,8 @@ function PriceForm({
   onCancel: () => void;
 }) {
   const queryClient = useQueryClient();
-  const remainingOf = useContractRemaining();
-  const schema = useMemo(
-    () =>
-      purchasePriceSchema(
-        purchase.quantity,
-        remainingOf,
-        purchase.purchased_at ? PURCHASE_MESSAGES.noBoardPriceInDialog : undefined,
-      ),
-    [purchase.quantity, purchase.purchased_at, remainingOf],
-  );
   const form = useForm<PurchasePriceInput, unknown, PurchasePriceValues>({
-    resolver: zodResolver(schema),
+    resolver: zodResolver(purchase.purchased_at ? purchasePriceAtMomentSchema : purchasePriceSchema),
     mode: "onTouched",
     defaultValues: { ...EMPTY_PRICE, pricing: "spot" },
   });
@@ -147,9 +122,9 @@ function PriceForm({
       ],
     });
   const [blocking, setBlocking] = useState<Blocking | null>(null);
+  const overContract = useOverContractConfirm();
   const [announcement, setAnnouncement] = useState("");
   const chosen = useChosenContract(pricing === "contract" ? contract : null).data ?? null;
-  const remaining = remainingOfContract(contract, chosen);
   const input: PurchasePriceInput = {
     pricing,
     boardPrice,
@@ -161,13 +136,9 @@ function PriceForm({
     contractPricing,
     contractPrice,
     contractPremium,
-    above: aboveContractOf({ pricing, contractPricing }, purchase.quantity, remaining),
   };
-  const { isSubmitting } = form.formState;
-  const overContract = usePurchaseOverContract(input.above ?? 0, isSubmitting, () => form.setFocus("price"));
   const price = pricePerSackOf(input);
-  const parts = purchasePartsOf(input, purchase.quantity);
-  const value = purchaseGrossOf(input, purchase.quantity);
+  const value = purchaseValueOf(purchase.quantity, price);
   const terms = pricing === "contract" && chosen ? termsOf(chosen) : null;
   const due =
     pricing === "spot"
@@ -177,7 +148,7 @@ function PriceForm({
         : null;
   const summary =
     price !== null && value !== null
-      ? `Preço: ${parts ? partsText(parts) : `${formatMoney(price)} / sc`} · Valor: ${formatMoney(value)}`
+      ? `Preço: ${formatMoney(price)} / sc · Valor: ${formatMoney(value)}`
       : null;
   const polite = usePoliteText([summary, due].filter(Boolean).join(" "));
 
@@ -189,21 +160,13 @@ function PriceForm({
     if (closes) onCancel();
   };
 
-  const save = async (body: PurchasePriceValues, left: number | null): Promise<void> => {
-    try {
-      await update.mutateAsync(body);
-    } catch (refusal) {
-      if (!isOverContract(refusal)) throw refusal;
-      const seen = await overContract.ask(refusal, form.getValues(), purchase.quantity, { left });
-      if (!seen) throw refusal;
-      await save({ ...body, ...seen.price, confirm_over_contract: true }, seen.remaining ?? left);
-    }
-  };
-
   const onSubmit = async (body: PurchasePriceValues) => {
     setBlocking(null);
     try {
-      await save(body, remaining);
+      await update.mutateAsync(body).catch(async (refusal: unknown) => {
+        if (!isOverContract(refusal) || !(await overContract.ask(refusal.message))) throw refusal;
+        await update.mutateAsync({ ...body, confirm_over_contract: true });
+      });
     } catch (error) {
       if (isApiError(error)) {
         if (error.code === "purchase_not_pending") setBlocking({ message: error.message, closes: true });
@@ -211,12 +174,7 @@ function PriceForm({
         if (error.code === "board_price_not_in_effect" || error.code === "board_price_missing") {
           void queryClient.invalidateQueries({ queryKey: boardPriceKeys.all });
         }
-        if (
-          error.code.startsWith("contract_") ||
-          error.status === 404 ||
-          error.field === "price_per_sack" ||
-          isOverContract(error)
-        ) {
+        if (error.code.startsWith("contract_") || error.status === 404) {
           void queryClient.invalidateQueries({ queryKey: contractKeys.all });
         }
       }
@@ -228,13 +186,7 @@ function PriceForm({
 
   return (
     <>
-      <Form
-        form={form}
-        onSubmit={onSubmit}
-        apiErrors={contractPricing === "fixed" ? FIXED_CONTRACT_ERRORS : API_ERRORS}
-        warnOnLeave={false}
-        className="gap-4"
-      >
+      <Form form={form} onSubmit={onSubmit} apiErrors={API_ERRORS} warnOnLeave={false} className="gap-4">
         {blocking ? <RefreshAlert message={blocking.message} onRefresh={refresh} /> : null}
         <PurchasePriceFields
           producerId={purchase.producer_id}
@@ -245,7 +197,6 @@ function PriceForm({
           date={purchase.purchased_on}
           at={purchase.purchased_at ? Date.parse(purchase.purchased_at) : undefined}
           quantity={purchase.quantity}
-          remaining={remaining}
           allowLater={false}
           insideDialog
           onPricingChange={(next) => setAnnouncement(announcementFor(next))}

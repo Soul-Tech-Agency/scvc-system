@@ -1,12 +1,8 @@
-use std::sync::Arc;
-
 use chrono::NaiveDate;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::farm_debts::{FarmDebts, farm_debts};
 use super::{LINE_LIMIT, PositionDetail, detail, load_names, require_read};
-use crate::application::ports::owner_directory::OwnerDirectory;
 use crate::application::repositories::traits::shareholder_repository::PartnerLines;
 use crate::application::usecases::document::{PAYROLL_LINE, sees_payroll};
 use crate::application::usecases::{Ports, Repositories};
@@ -22,8 +18,6 @@ pub struct ShareholderPosition {
     pub partner_name: String,
     pub as_of: NaiveDate,
     pub detail: PositionDetail,
-    /// Beside the position: in none of its totals.
-    pub farms: FarmDebts,
 }
 
 pub struct GetShareholderPositionResponse {
@@ -33,7 +27,6 @@ pub struct GetShareholderPositionResponse {
 pub struct GetShareholderPositionUseCase {
     repositories: Repositories,
     ports: Ports,
-    owners: Arc<dyn OwnerDirectory>,
 }
 
 fn without_payroll(lines: &mut PartnerLines) {
@@ -56,11 +49,10 @@ fn without_payroll(lines: &mut PartnerLines) {
 }
 
 impl GetShareholderPositionUseCase {
-    pub fn new(repositories: Repositories, ports: Ports, owners: Arc<dyn OwnerDirectory>) -> Self {
+    pub fn new(repositories: Repositories, ports: Ports) -> Self {
         Self {
             repositories,
             ports,
-            owners,
         }
     }
 
@@ -97,14 +89,12 @@ impl GetShareholderPositionUseCase {
             .await?;
         let lines = snapshot.lines_of(partner_id);
         let names = load_names(&self.ports, company_id, &lines, &snapshot, &balances).await?;
-        let farms = farm_debts(&self.repositories, self.owners.as_ref(), actor, partner_id).await?;
         Ok(GetShareholderPositionResponse {
             data: ShareholderPosition {
                 partner_id,
                 partner_name,
                 as_of: today(),
                 detail: detail(&snapshot, partner_id, &balances, &names)?,
-                farms,
             },
         })
     }
@@ -115,7 +105,6 @@ mod tests {
     use shared_kernel::DomainError;
 
     use super::*;
-    use crate::application::ports::fakes::owner_directory::FakeOwnerDirectory;
     use crate::application::usecases::shareholder::fixtures::Shareholders;
     use crate::enterprise::entities::settlement::Settlement;
     use crate::enterprise::value_objects::title_kind::TitleKind;
@@ -138,14 +127,10 @@ mod tests {
         actor: &Actor,
         partner_id: Uuid,
     ) -> Result<ShareholderPosition, UseCaseError> {
-        GetShareholderPositionUseCase::new(
-            kit.kit.repositories.clone(),
-            kit.kit.ports.clone(),
-            Arc::new(FakeOwnerDirectory::default()),
-        )
-        .handle(actor, GetShareholderPositionRequest { partner_id })
-        .await
-        .map(|response| response.data)
+        GetShareholderPositionUseCase::new(kit.kit.repositories.clone(), kit.kit.ports.clone())
+            .handle(actor, GetShareholderPositionRequest { partner_id })
+            .await
+            .map(|response| response.data)
     }
 
     #[tokio::test]

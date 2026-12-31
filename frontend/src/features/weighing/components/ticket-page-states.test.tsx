@@ -292,57 +292,6 @@ describe("TicketPage status block by situation", () => {
     expect(await findStatus("No estoque")).toHaveTextContent("para o estoque da companhia.");
   });
 
-  it("says how much residue the load made, or why it made none", async () => {
-    const residue = {
-      weight_kg: "600.5",
-      product_id: "01960000-0000-7000-8000-0000000000d9",
-      product_name: "Resíduo de Milho",
-      movement_id: "01960000-0000-7000-8000-0000000000f9",
-    };
-    const recorded = show(aTicket({ residue }));
-    const block = await findStatus("No estoque");
-    expect(block).toHaveTextContent("Resíduo gerado: 600,5 kg de Resíduo de Milho");
-    expect(within(block).getByRole("link", { name: "Ver o movimento do resíduo" })).toHaveAttribute(
-      "href",
-      `/estoque/movimentos/${residue.movement_id}`,
-    );
-    recorded.unmount();
-
-    const reader = show(aTicket({ residue }), { membership: restrictedTo("ticket:read") });
-    const withoutLink = await findStatus("No estoque");
-    expect(withoutLink).toHaveTextContent("Resíduo gerado: 600,5 kg de Resíduo de Milho");
-    expect(within(withoutLink).queryByRole("link", { name: "Ver o movimento do resíduo" })).not.toBeInTheDocument();
-    reader.unmount();
-
-    show(aTicket());
-    expect(await findStatus("No estoque")).not.toHaveTextContent("Resíduo");
-  });
-
-  it.each([
-    [
-      "no_residue_product",
-      "Resíduo não lançado: defina o produto do resíduo de Milho na página «Resíduo da limpeza», em Estoque.",
-    ],
-    [
-      "residue_product_unavailable",
-      "Resíduo não lançado: o produto do resíduo de Milho foi removido ou não é medido em quilos. Escolha outro na página «Resíduo da limpeza», em Estoque.",
-    ],
-  ] as const)("says where to fix %s and links the page for who can open it", async (residue_skipped, text) => {
-    const reader = show(aTicket({ residue_skipped }), { membership: restrictedTo("ticket:read", "product:read") });
-    const block = await findStatus("No estoque");
-    expect(block).toHaveTextContent(text);
-    expect(within(block).getByRole("link", { name: "Abrir Resíduo da limpeza" })).toHaveAttribute(
-      "href",
-      "/estoque/residuo-da-limpeza",
-    );
-    reader.unmount();
-
-    show(aTicket({ residue_skipped }), { membership: restrictedTo("ticket:read") });
-    const withoutLink = await findStatus("No estoque");
-    expect(withoutLink).toHaveTextContent(text);
-    expect(within(withoutLink).queryByRole("link", { name: "Abrir Resíduo da limpeza" })).not.toBeInTheDocument();
-  });
-
   it("falls back to the names on the ticket when the linked product or partner was removed", async () => {
     show(
       aTicket({
@@ -556,7 +505,7 @@ describe("TicketPage awaiting links", () => {
     );
   });
 
-  it("says a ticket awaiting links shows in the bell, with or without a responsible", async () => {
+  it("does not name the warning's recipient when the responsible left, and prints no 'Último aviso' without one", async () => {
     show(
       aTicket({
         stock_status: "awaiting_links",
@@ -566,7 +515,8 @@ describe("TicketPage awaiting links", () => {
     );
 
     const block = await findStatus("Aguardando vínculo");
-    expect(block).toHaveTextContent("o ticket aparece no sininho do sistema, para quem pode ver os tickets.");
+    expect(block).toHaveTextContent("geram um aviso por WhatsApp para o responsável da balança.");
+    expect(block).not.toHaveTextContent("Último aviso");
   });
 
   it("asks for the link in words when the member may link only one of the two", async () => {

@@ -143,7 +143,6 @@ The same rules as in `../finance/title-form.md`, "Sending again". What is partic
 
 - **Only what changed is sent**: `PATCH /tasks/{id}` with the dirty fields (`tasks_task_update`); a save with nothing changed sends nothing and the toast is still "Alterações salvas.".
 - **The task's area was removed:** "Área" shows its name followed by "(removida)" as the current value; the person need not change it to save other fields; to change it he chooses an active area ("Escolha uma área ativa." if the API refuses).
-- **A task without an area:** "Área (opcional)" starts empty and the other fields can be saved without choosing one; once chosen, the area can change but not be removed.
 - **A former member** among the responsibles or as the requester stays as a chip "Pedro (não é mais membro)" until the person removes it; he cannot be added again (AC-8). A terminated or purged employee among the responsibles does the same, as "Pedro (desligado)" or "Funcionário removido" (#77, `employee-responsibles.md`). The save is blocked by "Escolha pelo menos um responsável." if nobody who is a member remains.
 - **409 `conflict`** (the task changed at the same time): `Alert` (destructive) at the top of the form with the API's message and "Atualizar", which loads the task again (the party specs' rule, section 9).
 - **Without `task:update`** the route is a `ForbiddenState`; the responsible with no permission never reaches it.

@@ -195,7 +195,11 @@ impl ListGrainDebtsUseCase {
                     owner_is_shareholder,
                     is_residue,
                     actions: GrainDebtActions {
-                        charge: in_person && actor.is_owner() && is_grain && !is_residue,
+                        charge: in_person
+                            && actor.is_owner()
+                            && is_grain
+                            && !is_residue
+                            && !owner_is_shareholder,
                         offset: in_person && actor.is_owner() && is_grain,
                         waive: in_person && actor.is_owner(),
                     },
@@ -394,7 +398,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_shareholder_debt_is_charged_and_a_residue_debt_is_not() {
+    async fn a_shareholder_debt_and_a_residue_debt_are_not_charged_but_may_be_offset() {
         let debts = debts();
 
         let response = debts
@@ -406,7 +410,7 @@ mod tests {
         assert_eq!(
             response.data[0].actions,
             GrainDebtActions {
-                charge: true,
+                charge: false,
                 offset: true,
                 waive: true
             }

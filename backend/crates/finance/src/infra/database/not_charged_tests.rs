@@ -4,8 +4,6 @@ use shared_kernel::{Caller, UseCaseError};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::dashboard_chart_queries::find_totals_of_plantings;
-use super::queries::find_planting_expenses;
 use super::repositories as pg_repositories;
 use super::testing::migrate;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
@@ -290,25 +288,6 @@ async fn a_payable_forgiveness_round_trips_with_its_purpose(pool: PgPool) {
     let kit = Kit::new();
     let owner = kit.owner();
     let (repositories, title) = seeded_kind(&pool, &kit, TitleKind::Payable, &[7_000, 3_000]).await;
-    let planting = Uuid::now_v7();
-    sqlx::query("UPDATE finance.titles SET planting_id = $2 WHERE id = $1")
-        .bind(title.id())
-        .bind(planting)
-        .execute(&pool)
-        .await
-        .unwrap();
-    let cost_of_the_field = async || {
-        let listed = find_planting_expenses(&pool, kit.company_id, &[planting])
-            .await
-            .unwrap();
-        let mut conn = pool.acquire().await.unwrap();
-        let total = find_totals_of_plantings(&mut conn, kit.company_id, &[planting], true)
-            .await
-            .unwrap();
-        assert_eq!(total, [(planting, listed[0].amount)]);
-        listed[0].amount
-    };
-    assert_eq!(cost_of_the_field().await, 10_000);
     let preview_token = token(&repositories, &kit, &owner, input(&title, 8_000, REASON)).await;
 
     let saved = register(
@@ -327,7 +306,6 @@ async fn a_payable_forgiveness_round_trips_with_its_purpose(pool: PgPool) {
         .await
         .unwrap();
     assert_eq!(purpose, "creditor_forgave");
-    assert_eq!(cost_of_the_field().await, 2_000);
     let offset_id: Uuid = sqlx::query_scalar("SELECT id FROM finance.offsets")
         .fetch_one(&pool)
         .await
@@ -336,7 +314,6 @@ async fn a_payable_forgiveness_round_trips_with_its_purpose(pool: PgPool) {
         .await
         .unwrap();
     assert_eq!(reopened.open_amount(), 10_000);
-    assert_eq!(cost_of_the_field().await, 10_000);
 }
 
 #[sqlx::test(migrations = false)]

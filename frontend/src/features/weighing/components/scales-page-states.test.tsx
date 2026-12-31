@@ -55,7 +55,7 @@ describe("ScalesPage states", () => {
     expect(await screen.findByText("1 balança")).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Cada balança tem a sua automação, que envia os tickets dela. Os tickets parados esperando vínculo aparecem no sininho do sistema.",
+        "Cada balança tem a sua automação, que envia os tickets dela. O responsável recebe o aviso quando tickets ficam parados esperando vínculo.",
       ),
     ).toBeInTheDocument();
   });

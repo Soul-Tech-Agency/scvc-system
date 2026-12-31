@@ -188,14 +188,6 @@ pub trait MovementRepository: Send + Sync {
         origin: MovementOrigin,
     ) -> Result<Vec<Movement>, RepositoryError>;
 
-    /// The corrections in force that moved the grain of this ticket's entry to another harvest or
-    /// to none, the last first.
-    async fn find_moves_of(
-        &self,
-        company_id: Uuid,
-        entry_id: Uuid,
-    ) -> Result<Vec<Movement>, RepositoryError>;
-
     async fn list(
         &self,
         company_id: Uuid,

@@ -183,17 +183,11 @@ export async function pick(combobox: string, option: RegExp) {
   await userEvent.click(await screen.findByRole("option", { name: option }));
 }
 
-export async function fillStepOne({
-  direction = "Entrada",
-  product = /Soja/,
-  producer = /João da Silva/,
-  plate = "ABC1D23",
-} = {}) {
+export async function fillStepOne({ direction = "Entrada", product = /Soja/, producer = /João da Silva/ } = {}) {
   await stepHeading("O ticket");
   await userEvent.click(screen.getByRole("radio", { name: direction }));
   await pick("Produto", product);
   await pick("Produtor", producer);
-  await userEvent.type(screen.getByRole("textbox", { name: "Placa do cavalo" }), plate);
 }
 
 export async function fillStepTwo({ gross = "32500", tare = "14500", time = "09:12" } = {}) {
@@ -202,28 +196,17 @@ export async function fillStepTwo({ gross = "32500", tare = "14500", time = "09:
   await userEvent.type(screen.getByRole("textbox", { name: "Hora da 2ª pesagem" }), time);
 }
 
-const MORE_DATA = /^Mais dados \(opcional\)/;
-
-export function moreData() {
-  return screen.getByRole("button", { name: MORE_DATA });
-}
-
-export async function openMoreData() {
-  const trigger = await screen.findByRole("button", { name: MORE_DATA });
-  if (trigger.getAttribute("aria-expanded") === "false") await userEvent.click(trigger);
-}
-
-export async function chooseReason(reason: string) {
-  await openMoreData();
+export async function fillStepThree(reason = "Pesado em outra balança") {
   await userEvent.click(screen.getByRole("radio", { name: reason }));
 }
 
-export async function reachReview(
-  options: { gross?: string; plate?: string; direction?: string; reason?: string } = {},
-) {
-  await fillStepOne({ direction: options.direction, plate: options.plate });
+export async function reachReview(options: { gross?: string; plate?: string; direction?: string } = {}) {
+  await fillStepOne({ direction: options.direction });
   await next("As pesagens");
   await fillStepTwo({ gross: options.gross });
-  if (options.reason) await chooseReason(options.reason);
+  await next("Motivo e documento");
+  await fillStepThree();
+  await next("Transporte e partes (opcional)");
+  if (options.plate) await userEvent.type(screen.getByRole("textbox", { name: /Placa do cavalo/ }), options.plate);
   await next("Conferir");
 }

@@ -76,7 +76,7 @@ export function SignUpForm({ returnPath }: { returnPath: string | null }) {
   const duplicateHint = (type: string) =>
     DUPLICATE_CODES.includes(type) ? (
       <>
-        Se a conta é sua, use{" "}
+        Se a conta é sua e ainda não foi confirmada, use{" "}
         <Link href={signInHref} className="font-medium text-primary underline underline-offset-4">
           Entrar
         </Link>{" "}

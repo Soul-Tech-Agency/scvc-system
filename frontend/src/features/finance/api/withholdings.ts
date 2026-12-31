@@ -11,8 +11,6 @@ import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions
 import { api, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 
-import { taxMonthNotice, type TaxMonth, type TaxMonthNotice } from "../lib/withholdings";
-import { useClosedMonths } from "../period-close/api/period-close";
 import {
   producerWithholdingKeys,
   purchaseWithholdingKeys,
@@ -137,17 +135,6 @@ export function usePurchaseWithholdings(
   { enabled = true }: { enabled?: boolean } = {},
 ) {
   return useQuery({ ...purchaseWithholdingListQueryOptions(params), placeholderData: keepPreviousData, enabled });
-}
-
-export function useTaxMonthNotices(sources: readonly TaxMonth[]): (source: TaxMonth) => TaxMonthNotice | null {
-  const monthsOf = (source: TaxMonth) => [source.competence, source.competence_pending ?? source.competence];
-  const isClosed = useClosedMonths(
-    sources.filter((source) => source.competence_pending_reason === "held_period_closed").flatMap(monthsOf),
-  );
-  return (source) => {
-    const closed = monthsOf(source).map(isClosed);
-    return taxMonthNotice(source, closed.includes(true) || (closed.includes(undefined) ? undefined : false));
-  };
 }
 
 export function useProducerWithholdings(producerId: string | null, { enabled = true }: { enabled?: boolean } = {}) {

@@ -82,7 +82,7 @@ import { useWithdrawalMarkup } from "../api/finance";
 import { useBoardPriceAt } from "../api/grain-debts";
 import { REGISTER_MOVEMENT_PATH, useRegisterMovement } from "../api/movements";
 import { balanceIn, useOwnerBalances } from "../api/stock-balances";
-import { usedByApplication } from "../lib/application-only";
+import { leavesByApplication } from "../lib/application-only";
 import { COMPANY_STOCK_LABEL, WITHOUT_HARVEST_LABEL } from "../lib/labels";
 import { errorBalanceOf } from "../lib/error-balance";
 import { isNotFound } from "../lib/page-errors";
@@ -277,7 +277,6 @@ function apiErrors(transferType: TransferType | null): ApiErrorOptions<MovementF
       [NEGATIVE_BALANCE_UNCONFIRMED]: "none",
       companies_not_same_owner: "destinationCompany",
       application_required: "alert",
-      harvest_closing_in_force: "alert",
       not_found: "none",
       forbidden: "alert",
       ...REGISTER_KEY_ERRORS,
@@ -862,8 +861,7 @@ function MovementForm() {
 
   const confirmContentFor = (refusal: unknown, valid: MovementFormValues) => {
     const balance = errorBalanceOf(refusal);
-    if (balance === null) return null;
-    if (!confirmable && (balance.owner_id ?? null) !== null) return null;
+    if (!confirmable || balance === null) return null;
     const harvestName =
       stock.harvests?.find((each) => each.id === balance.harvest_id)?.name ??
       balanceIn(stock.balances, balance.harvest_id ?? null)?.harvest_name ??
@@ -1087,8 +1085,8 @@ function MovementForm() {
     />
   );
 
-  const byApplication = usedByApplication(companyKind, kind, product?.category, ownerIdOf(owner) === null);
-  const applicationNotice = byApplication && kind === "exit" && !values.counterparty ? (
+  const byApplication = leavesByApplication(companyKind, kind, product?.category, ownerIdOf(owner) === null);
+  const applicationNotice = byApplication && !values.counterparty ? (
     <Alert variant="info" role="status">
       <Info aria-hidden="true" />
       <AlertDescription>

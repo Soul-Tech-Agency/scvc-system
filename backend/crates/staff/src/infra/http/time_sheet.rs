@@ -525,7 +525,7 @@ pub async fn get_own(
     security(("session" = []), ("integration_key" = [])),
     params(TimeSheetDayQuery),
     responses(
-        (status = 200, description = "The manager's day (Brasília's today when `date` is absent): each employee current on it, by name, with the day's pairs and minutes (who punched always; without a punch, by `expected_to_punch`, or only registered employees when it is `null`), and the days to check, newest first: of the last 30 days, in months not closed, with a pair over 12 hours or incomplete, and of any date with a picked role not checked; not paginated", body = TimeSheetDayBody),
+        (status = 200, description = "The manager's day (Brasília's today when `date` is absent): each employee current on it, by name, with the day's pairs and minutes (registered employees always, diaristas only when they punched), and the days of the last 30 days, in months not closed, with a pair over 12 hours or incomplete, newest first; not paginated", body = TimeSheetDayBody),
         (status = 400, description = "Malformed date (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `time_punch:read` (`forbidden`)", body = ErrorBody),
@@ -591,7 +591,7 @@ pub async fn notices(
         (status = 403, description = "Missing `time_punch:update`, or an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such employee in the company, or removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The month is already closed (`month_already_closed`), or was closed or punched at the same time (`conflict`); close again", body = ErrorBody),
-        (status = 422, description = "The month hasn't ended (`month_not_ended`), an Entrada has no Saída (`month_incomplete`, its message lists the days), a pair over 12 hours is not confirmed (`long_nights_unconfirmed`, `long_days_unconfirmed`), a role the employee picked is still to check, confirmed or not (`roles_to_check_unconfirmed`, its message has the count), or invalid data (`invalid`, with `field`: `month`, `signed_on`, `reason`)", body = ErrorBody),
+        (status = 422, description = "The month hasn't ended (`month_not_ended`), an Entrada has no Saída (`month_incomplete`, its message lists the days), a pair over 12 hours is not confirmed (`long_nights_unconfirmed`, `long_days_unconfirmed`), a role the employee picked is still to check and not confirmed (`roles_to_check_unconfirmed`, its message has the count), or invalid data (`invalid`, with `field`: `month`, `signed_on`, `reason`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

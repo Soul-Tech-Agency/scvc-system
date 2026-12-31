@@ -3,7 +3,6 @@ use shared_kernel::RepositoryError;
 use shared_kernel::events::ActionPerformed;
 use uuid::Uuid;
 
-use crate::application::queries::fiscal_note::{MatchQuery, MatchVisibility, OperationMatch};
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::period_touch::PeriodTouch;
 
@@ -25,15 +24,6 @@ pub trait FiscalNoteTitleRepository: Send + Sync {
         company_id: Uuid,
         invoice_id: Uuid,
     ) -> Result<Option<Title>, RepositoryError>;
-
-    /// What is already registered with exactly each query's partner and total
-    /// (`find_matching_operations`).
-    async fn matching(
-        &self,
-        company_id: Uuid,
-        queries: &[MatchQuery],
-        visibility: MatchVisibility,
-    ) -> Result<Vec<OperationMatch>, RepositoryError>;
 
     /// Opens a transaction holding the note's `nfe-title:` advisory lock, the one fiscal's link
     /// (`PATCH /invoices/{id}`) takes before reading finance (Amendment 2 L6). Dropping the

@@ -29,4 +29,4 @@ Before buying, the person sees what will come in and go out by date and the lowe
 
 ## Not here
 
-The customers' credits with something left are counted in "Ainda sem valor ou data" as plain text, with no link: no page lists every credit yet. No chart, export or print until someone asks.
+Customer credits not decided join item 8 with FIN-S3, when a credit can first be kept. No chart, export or print until someone asks.

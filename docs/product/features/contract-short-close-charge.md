@@ -1,6 +1,6 @@
 # Charging the difference of a contract closed short (backlog #148)
 
-**Status:** in code: slice 1 (the origin, first contracts release), slice 2 (`missing`, API and screen), slice 3 (the charge of a purchase contract in the API, third contracts release), and slice 6 for purchase contracts (the option on the closing dialog and the charge on the closed contract); not built: slices 4 and 5, and slice 6 for sale contracts; Q1 and Q2 decided by the user (2026-12-27) · **Track:** Full (money, migration) · **Modules:** `finance`, `mcp`, frontend · **Company kinds:** both (a farm has sale contracts only) · **Rules:** [finance, Contract](../../../backend/crates/finance/docs/contracts.md#contract), [Barter](../../../backend/crates/finance/docs/contracts.md#barter), [Titles](../../../backend/crates/finance/docs/titles-and-settlements.md) · Related: [harvest-position-delivered](harvest-position-delivered.md) (#114), [contract-by-value](contract-by-value.md) (#149)
+**Status:** in code: slice 1 (the origin, first contracts release), the API part of slice 2 (`missing`), and slice 3 (the charge of a purchase contract, only in the API, third contracts release); not built: the screen of slice 2 and slices 4 to 6; Q1 and Q2 decided by the user (2026-12-27) · **Track:** Full (money, migration) · **Modules:** `finance`, `mcp`, frontend · **Company kinds:** both (a farm has sale contracts only) · **Rules:** [finance, Contract](../../../backend/crates/finance/docs/contracts.md#contract), [Barter](../../../backend/crates/finance/docs/contracts.md#barter), [Titles](../../../backend/crates/finance/docs/titles-and-settlements.md) · Related: [harvest-position-delivered](harvest-position-delivered.md) (#114), [contract-by-value](contract-by-value.md) (#149)
 
 ## Problem
 
@@ -11,7 +11,7 @@ A contract is closed with less grain than agreed and nothing in the system recor
 | Where | Today |
 |---|---|
 | `CloseContractUseCase`, `backend/crates/finance/src/application/usecases/contract/close.rs` | sets `closed_at` with `contract:update`; no body, no money, no warning of what is missing; closing again changes nothing |
-| `CloseContractDialog`, `frontend/src/features/finance/components/contract-dialogs.tsx` | says how much is missing and, on a purchase contract, offers the charge unmarked (`frontend/docs/design/screens/finance/contracts.md`); not offered while the difference is within the contract's tolerance, nor on a contract by value |
+| `CloseContractDialog`, `frontend/src/features/finance/components/contract-dialogs.tsx` | one text, "Esta ação não pode ser desfeita."; doesn't say how much is missing |
 | Reopening | only the owner, with a reason (2026-12-29) |
 | Barter | the inputs' payable stays open in money, on its own date; "Troca não quitada: {n} sacas" (rule decided 2026-10-27; this part isn't built) |
 | Advances | the system has no advance on a grain contract; one paid is a manual payable or lançamento, not tied to the contract |

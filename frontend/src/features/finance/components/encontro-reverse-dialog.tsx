@@ -24,7 +24,7 @@ import { notify } from "@/lib/notify";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
 import { useReverseEncontro } from "../api/encontros";
-import { refreshTitleQueries, type PaymentLoad } from "../api/titles";
+import { refreshTitleQueries } from "../api/titles";
 import { ENCONTRO_DIALOG_TEXTS, ENCONTRO_REVERSE_TEXTS as TEXTS } from "../lib/encontro-texts";
 import {
   reverseNotChargedSchema,
@@ -32,7 +32,6 @@ import {
   type ReverseNotChargedFormValues,
 } from "../schemas/not-charged-schema";
 import { NotChargedReasonField } from "./not-charged-reason-field";
-import { usePaymentLoad } from "./payment-load";
 
 export type EncontroReverseTarget = {
   offsetId: string;
@@ -42,7 +41,6 @@ export type EncontroReverseTarget = {
   settledOn: string;
   amount: number;
   partnerPurged: boolean;
-  loads?: readonly PaymentLoad[];
 };
 
 type Problem = { message: string; detail?: string; action: "close" | "refresh" | null; focus?: boolean };
@@ -60,7 +58,6 @@ function ReverseForm({
 }) {
   const queryClient = useQueryClient();
   const formId = useId();
-  const load = usePaymentLoad(target.loads);
   const [problem, setProblem] = useState<Problem | null>(null);
   const refreshButton = useRef<HTMLButtonElement>(null);
   const alertRef = useRef<HTMLDivElement>(null);
@@ -125,7 +122,6 @@ function ReverseForm({
         reason: values.reason,
         title_id: target.titleId,
         version: target.version,
-        ...load.body,
       });
     } catch (error) {
       fail(error);
@@ -177,7 +173,6 @@ function ReverseForm({
         }}
       >
         <fieldset disabled={reverse.isPending} className="flex min-w-0 flex-col gap-4">
-          {load.field}
           <NotChargedReasonField
             control={form.control}
             name="reason"
@@ -209,7 +204,6 @@ function ReverseForm({
               form={formId}
               variant="destructive"
               pending={reverse.isPending}
-              disabled={load.missing}
               pendingLabel={TEXTS.reversing}
               className="max-sm:h-11 max-sm:w-full"
             >

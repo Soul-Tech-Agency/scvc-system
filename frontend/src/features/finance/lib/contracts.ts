@@ -1,5 +1,4 @@
 import { formatCalendarDate, formatCount, formatMoney } from "@/lib/formatters";
-import { valueOf } from "@/lib/grain-value";
 import { addDays } from "@/lib/period";
 import { GRAMS_PER_SACA, formatQuantity } from "@/lib/units";
 
@@ -261,16 +260,6 @@ export function fixationDueText(due: FixationDue): string {
 
 export function toDeliverOf(contract: { quantity: number | null; delivered: number }): number | null {
   return contract.quantity === null ? null : Math.max(0, contract.quantity - contract.delivered);
-}
-
-export function shortfallSuggestion(
-  missing: number,
-  contractPrice: number | null | undefined,
-  boardPrice: number | null | undefined,
-): number | null {
-  if (contractPrice == null || boardPrice == null) return null;
-  const amount = valueOf(missing, boardPrice - contractPrice);
-  return amount > 0 ? amount : null;
 }
 
 export function contractCountText(count: number): string {

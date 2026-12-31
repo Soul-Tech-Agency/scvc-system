@@ -12,7 +12,6 @@ import {
   TriangleAlert,
   Truck,
   Undo2,
-  UserCheck,
   XCircle,
   type LucideIcon,
 } from "lucide-react";
@@ -32,7 +31,6 @@ import {
   type Situation,
   type SituationTicket,
 } from "../lib/labels";
-import { hasNoDiscount } from "../lib/ticket-view";
 import { RedoMarks, ScaleChangeBadge } from "./scale-change-parts";
 import { ScaleRemovalMarks } from "./scale-removal-parts";
 
@@ -48,8 +46,6 @@ export const SITUATION_LOOK: Readonly<Record<Situation, { variant: StatusBadgeVa
   reverted: { variant: "secondary", icon: Undo2 },
   conferir_duplicado: { variant: "warning", icon: Copy },
   nao_lancado: { variant: "outline", icon: Ban },
-  esperando_aprovacao: { variant: "warning", icon: UserCheck },
-  aprovacao_recusada: { variant: "destructive", icon: XCircle },
 };
 
 export function DirectionBadge({ direction }: { direction: Direction }) {
@@ -78,7 +74,7 @@ export function TicketMarks({
 }: {
   ticket: Pick<
     Ticket,
-    "corrected" | "third_party" | "origin" | "manual" | "discounts" | "single_discount" | "without_harvest" | "weight_check"
+    "corrected" | "third_party" | "origin" | "manual" | "single_discount" | "without_harvest" | "weight_check"
   >;
   manual?: boolean;
 }) {
@@ -92,7 +88,7 @@ export function TicketMarks({
         <StatusBadge variant="warning" icon={TriangleAlert} label={WEIGHT_TO_CHECK} />
       ) : null}
       {ticket.single_discount && !ticket.single_discount.approval ? (
-        <StatusBadge variant="warning" icon={TriangleAlert} label={hasNoDiscount(ticket) ? "Sem desconto" : "Um só desconto"} />
+        <StatusBadge variant="warning" icon={TriangleAlert} label="Um só desconto" />
       ) : null}
     </>
   );
@@ -111,7 +107,6 @@ export function SituationWithMarks({
       | "corrections"
       | "origin"
       | "manual"
-      | "discounts"
       | "single_discount"
       | "without_harvest"
       | "weight_check"

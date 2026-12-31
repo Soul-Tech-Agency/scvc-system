@@ -44,7 +44,6 @@ Contact change, audit, and stock (backlog #2, #4, #5):
 | Safras | `/estoque/safras` | `screens/inventory/harvests.md` |
 | Cadastrar ou editar safra | `/estoque/safras/nova`, `/estoque/safras/{id}` | `screens/inventory/harvest-form.md` |
 | Custos da safra | `/estoque/safras/{id}/custos` | `screens/inventory/harvest-costs.md` |
-| Resíduo da limpeza | `/estoque/residuo-da-limpeza` | `screens/inventory/residue-settings.md` |
 
 The scale (backlog #6, #7, #8), grain merchants only:
 
@@ -52,7 +51,6 @@ The scale (backlog #6, #7, #8), grain merchants only:
 |---|---|---|
 | Tickets | `/balanca/tickets` | `screens/weighing/tickets.md` |
 | Um ticket (com o relançamento, o desfazer e a remoção) | `/balanca/tickets/{id}` | `screens/weighing/ticket.md` |
-| Cargas recusadas pelo estoque | `/balanca/tickets/recusados` | `screens/weighing/refused-loads.md` |
 | "Não lançar" (dialogs, the mark, the waiting ticket, the filter) | `/balanca/tickets`, `/balanca/tickets/{id}` | `screens/weighing/ticket-do-not-post.md` |
 | Corrigir ticket | `/balanca/tickets/{id}/corrigir` | `screens/weighing/ticket-correction.md` |
 | Marcar ou desmarcar pesagem avulsa (a dialog opened from the list and the detail) | none | `screens/weighing/third-party-dialog.md` |
@@ -86,7 +84,6 @@ Finance and contracts (backlog #9 and #10), both company kinds. The finance spec
 | Totais dos contratos (block of the list: sale, purchase, and situation per safra and product; farm: sale only; #70 slice 1) | `/comercial/contratos` | `screens/finance/contracts-totals.md` |
 | Card "Contratos: compra e venda" on the Dashboard (what is still to deliver and receive per safra and product; #70 slice 2) | `/` | `screens/finance/contracts-totals-home-card.md` |
 | Vias assinadas do contrato (section of the contract, mark and filter of the list, "Dashboard" page with the counter, menu entry Dashboard in group Geral; #68 slice 6) | `/comercial/contratos/{id}`, `/comercial/contratos?assinado=nao`, `/` | `screens/finance/contract-signed-copies.md` |
-| Adiantamentos do contrato (block of the contract with "Registrar adiantamento" and "Estornar", mark of the list, hint of the lançamentos; slice 3 built, registering switched off) | `/comercial/contratos/{id}`, `/comercial/contratos`, `/financeiro/lancamentos` | `screens/finance/contract-advances.md` |
 | Lousa (with the dialog to post a price) | `/comercial/lousa` | `screens/finance/board-prices.md` |
 | Compras de grão (the first tab of Compras, with the tab "Pedidos de compra") | `/comercial/compras` | `screens/finance/purchases.md` |
 | Registrar compra (also a fixação of a purchase contract) | `/comercial/compras/nova` | `screens/finance/purchase-form.md` |
@@ -236,7 +233,6 @@ Employees, the time clock, and employee pay (backlog #34, #36, #37), both compan
 | Funcionários | `/funcionarios` | `screens/staff/employees.md` |
 | Um funcionário | `/funcionarios/{id}` | `screens/staff/employee.md` |
 | Cadastrar (in steps) ou editar funcionário | `/funcionarios/novo`, `/funcionarios/{id}/editar` | `screens/staff/employee-form.md` |
-| Convidar para bater o ponto; Liberar o ponto (a section and two dialogs of the employee's page) | none | `screens/staff/time-clock-invite.md` |
 | Dar acesso (a dialog opened from the list and the page) | none | `screens/staff/employee-access-dialog.md` |
 | Desligar (a dialog that says when the access ends) | none | `screens/staff/employee-terminate-dialog.md` |
 | Ponto (the day of everyone) | `/ponto` | `screens/staff/time-clock-day.md` |

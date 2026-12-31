@@ -11,8 +11,6 @@ import {
 import type { Ticket } from "../api/tickets";
 
 export const REVIEW_PATH = "/balanca/revisao";
-export const REMOVALS_HREF = `${REVIEW_PATH}?aba=exclusoes`;
-export const SEE_REMOVALS = "Abrir Exclusões";
 
 export const REMOVED_AT_SCALE = "Excluído na balança";
 export const BACK_AT_SCALE = "Voltou na balança";
@@ -98,9 +96,6 @@ export function isNotInStockForRevert(ticket: Pick<Ticket, "stock_status">): boo
 export function canDecide(status: ScaleRemovalStatus): { revert: boolean; keep: boolean } {
   return { revert: status === "in_review", keep: status === "in_review" || status === "excluded" };
 }
-
-export const CONSUMED_GUIDE =
-  "Use «Manter como está», espere as outras cargas entrarem no estoque (a refeita também) e depois use «Desfazer lançamento» neste ticket.";
 
 const REASON_SENTENCES: Readonly<Record<string, string>> = {
   linked: "Tem lançamentos ligados:",

@@ -165,6 +165,24 @@ describe("TicketPage, the scale's change and the redo", () => {
     expect(rejected).toEqual([REDO_ID]);
   });
 
+  it("on the old ticket, lists several candidates and opens the reason to choose", async () => {
+    show(
+      aB3Ticket({
+        scale_removal: aScaleRemoval({ status: "excluded", outcome: "not_in_stock", reasons: [] }),
+        scale_redo_candidates: [
+          { ticket_id: NEW_ID, scale_code: "48214", difference_kg: "120" },
+          { ticket_id: "01960000-0000-7000-8000-000000000e03", scale_code: "48215", difference_kg: "0" },
+        ],
+      }),
+    );
+
+    expect(await screen.findByText(/Possíveis substitutos:/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "48215" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Escolher" }));
+    const dialog = await screen.findByRole("dialog", { name: "Motivo da exclusão" });
+    expect(within(dialog).getByLabelText("Novo ticket (opcional)")).toBeInTheDocument();
+  });
+
   it("hides the redo buttons without ticket:update", async () => {
     show(aB3Ticket({ scale_removal: aScaleRemoval(), scale_redos: [aScaleRedo()] }), {
       membership: restrictedTo("ticket:read"),

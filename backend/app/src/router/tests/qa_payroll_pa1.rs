@@ -224,11 +224,6 @@ fn operations(n: u32) -> Vec<(&'static str, Rule, Call)> {
             get("/payroll/cost-centers".into()),
         ),
         (
-            "payroll_cost_center_report",
-            Rule::Read,
-            get("/payroll/reports/cost-centers?competence=2026-10-01".into()),
-        ),
-        (
             "payroll_cost_center_register",
             Rule::Create,
             post(
@@ -510,15 +505,15 @@ fn payroll_operation_ids() -> BTreeSet<String> {
 
 /// D12 through the real app: integration keys with each permission set, the company from the
 /// header. Allowed ⇔ not 403; never 401 or 5xx for a key; anonymous is always 401. The table
-/// must cover exactly the 47 operations of `openapi.json`.
+/// must cover exactly the 46 operations of `openapi.json`.
 #[sqlx::test]
-async fn qa_pa1_the_permission_matrix_of_the_47_operations_through_the_app(pool: PgPool) {
+async fn qa_pa1_the_permission_matrix_of_the_46_operations_through_the_app(pool: PgPool) {
     let api = Running::start(pool).await;
     let token = api.sign_up_and_log_in().await;
     let company = api.company_of(&token).await;
     let table = operations(0);
     let covered: BTreeSet<String> = table.iter().map(|(id, _, _)| id.to_string()).collect();
-    assert_eq!(covered.len(), 47);
+    assert_eq!(covered.len(), 46);
     assert_eq!(covered, payroll_operation_ids());
 
     let sets: Vec<Vec<&str>> = vec![
@@ -1762,7 +1757,7 @@ async fn qa_pa1_the_full_assistant_never_writes_payroll_and_gets_the_employee_da
 ) {
     let Connected { api, access, .. } = connect_assistant_with(pool, "full").await;
     let classes = assistant_classes();
-    assert_eq!(classes.len(), 47);
+    assert_eq!(classes.len(), 46);
     let ids: BTreeSet<String> = classes.keys().cloned().collect();
     assert_eq!(ids, payroll_operation_ids());
     let mut mismatches = Vec::new();

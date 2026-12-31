@@ -603,8 +603,6 @@ ADR 0016's `attaching_or_linking_a_document_never_moves_stock` covers attachment
 | `finance_fiscal_note_title_draft` | read | Prévia da conta a partir das duplicatas |
 | `finance_title_from_fiscal_note` | **write_s** | Criar conta a partir das duplicatas |
 
-**Both `finance` rows stay `closed` for now (2026-12-30):** the create has no enricher in `mcp` yet, the preview leads nowhere without the create, and the catalog is close to its ceiling of 300,000 bytes. A person does it on the note's page.
-
 **Enrichers** (`mcp`):
 - **`fiscal_invoice_import_confirm`** reads `GET /invoice-imports/{id}` and lists one line per file: number, series, issuer name, total, and the result ("nova", "já importada", "já anexada à conta …", "removida: será restaurada", "recusada: motivo", "assinatura não verificada: só importa se você confirmar"). It adds the batch counts and sends `analysis_sha256`.
   - The assistant may set `keep_unverified_signature` only for items the member named in the chat. The preview shows those items in their own section.

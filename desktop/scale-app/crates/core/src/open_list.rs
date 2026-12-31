@@ -6,7 +6,6 @@ use serde_json::{Map, Value, json};
 use crate::answer::{ApiAnswer, PRESENCE_RETRY};
 use crate::presence;
 use crate::source::SourceRead;
-use crate::store::waits;
 
 /// The most tickets the server takes in one list.
 pub const MAX_OPEN_LISTED: usize = 200;
@@ -103,13 +102,13 @@ impl OpenList {
 
     pub fn due(&self, now: DateTime<Utc>) -> Option<&Value> {
         let current = self.current.as_ref()?;
-        if self.held_until.is_some_and(|until| waits(until, now)) {
+        if self.held_until.is_some_and(|until| until > now) {
             return None;
         }
         let fresh = self
             .sent
             .as_ref()
-            .is_some_and(|(sent, at)| sent == current && waits(after(*at, OPEN_LIST_EVERY), now));
+            .is_some_and(|(sent, at)| sent == current && now < after(*at, OPEN_LIST_EVERY));
         (!fresh).then_some(current)
     }
 

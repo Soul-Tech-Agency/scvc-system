@@ -8,7 +8,7 @@ Rules: `backend/crates/weighing/docs/scales-and-import.md` (Scale, Import, Useca
 
 Register a scale and say who is responsible for it, and give the technician who sets up the automation the one thing it needs: the scale's identifier. Only two things can ever be changed on a scale, its name and its responsible; everything else on it is what the scale and its tickets bring.
 
-The responsible is the member who looks after the scale's tickets. No message is sent to them (user, 2026-12-29): the bell shows the tickets waiting for links to who can see tickets. The person must be able to see the company's tickets (`ticket:read`), because the warning is about them.
+The responsible is the member who receives the WhatsApp warning when a ticket of this scale stays more than 24 hours waiting for its links to reach the stock, and again every 24 hours while it stays. The person must be able to see the company's tickets (`ticket:read`), because the warning is about them.
 
 After the scale is registered the person stays on its page, because the next step is to give the identifier to the automation, and the page shows it.
 
@@ -28,8 +28,8 @@ New scale, desktop:
 |                                                                  |
 | Responsável                                                      |
 | [ Usuário Exemplo (Você)                              v ]        |
-| Os avisos de tickets esperando vínculo com o estoque aparecem    |
-| no sininho do sistema. Para ver, a pessoa precisa poder ver os   |
+| Recebe o aviso por WhatsApp quando tickets ficam mais de 24      |
+| horas esperando vínculo com o estoque. Precisa poder ver os      |
 | tickets.                                                         |
 |                                                                  |
 |                          [ Cancelar ] [ Cadastrar balança ]      |
@@ -71,7 +71,7 @@ Phone (360 px): one column, fields at 44 px, `FormActions` as the sticky bottom 
 - The name must be unique among the scales not removed; the API refuses a repeated one.
 - **Who is offered:** the members who are owners or hold `ticket:read`, from the members list (`GET /members`, which embeds name and permissions, Q3). Each option shows the name and, below it, the role ("Dono" or "Restringido"); the viewer's own option adds "(Você)". With more than 7 eligible members the field becomes a searchable combobox, as the company switcher does: placeholder "Escolha o responsável", search "Buscar responsável", empty search "Nenhuma pessoa encontrada.", count "1 pessoa" or "{n} pessoas" (announced politely); with 7 or fewer it is a `Select` with the same placeholder. A member who is not eligible is not listed, except the current responsible of a scale in edit when that person is no longer eligible (below).
 - **Without `member:read`** the viewer can not read the members list. In a new scale the field is the viewer's own name as a `LabeledValue` when the viewer is eligible, with the text "Só quem pode ver os membros escolhe outro responsável."; if the viewer is not eligible, an `Alert` (info) "Você não pode escolher o responsável. Peça a um dono da companhia." and the submit button stays disabled. In edit, the field is the current responsible as a `LabeledValue` with the same text (Q28).
-- **A responsible who is no longer eligible** (the current one is not among the options): the field shows the name followed by "(não vê mais os tickets)" (in a `Select` it is a disabled first option, so it can be read but not chosen again) and the helper turns into the error style text, with the `CircleAlert` icon, "Escolha outro responsável: esta pessoa não vê mais os avisos." When `responsible_name` is `null` the person is no longer a member at all: the field shows "Ex-membro" instead of a name, with the same helper.
+- **A responsible who is no longer eligible** (the current one is not among the options): the field shows the name followed by "(não vê mais os tickets)" (in a `Select` it is a disabled first option, so it can be read but not chosen again) and the helper turns into the error style text, with the `CircleAlert` icon, "Escolha outro responsável: esta pessoa não recebe mais o aviso." When `responsible_name` is `null` the person is no longer a member at all: the field shows "Ex-membro" instead of a name, with the same helper, and the warnings go to the company's owners until someone else is chosen.
 
 ## Actions
 

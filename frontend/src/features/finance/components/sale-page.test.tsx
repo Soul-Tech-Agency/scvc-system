@@ -308,31 +308,6 @@ describe("SalePage", () => {
     expect(await screen.findByRole("alertdialog", { name: "Estornar a venda de Soja?" })).toBeInTheDocument();
   });
 
-  it("says the sale of a grain-debt charge can't be undone yet, paid or not, and points to the debts' history", async () => {
-    serveNoInvoices();
-    serveSale(() => ({ ...transfer, grain_debt_charge: true, title_has_settlements: true }));
-    const { unmount } = renderPage(<SalePage id={SALE_ID} />);
-    expect(
-      await screen.findByText(
-        "Esta venda veio da cobrança de uma dívida de grão. Por enquanto a cobrança não pode ser estornada.",
-      ),
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/^A conta a receber desta venda tem baixa/)).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Ver o histórico das dívidas" })).toHaveAttribute(
-      "href",
-      "/estoque/dividas-de-grao?aba=historico",
-    );
-    expect(screen.queryByRole("button", { name: "Estornar venda" })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Mais ações" }));
-    const menu = await screen.findByRole("menu");
-    expect(within(menu).queryByRole("menuitem", { name: "Estornar venda" })).not.toBeInTheDocument();
-    unmount();
-
-    renderPage(<SalePage id={SALE_ID} />, { membership: restrictedTo("sale:read") });
-    expect(await screen.findByText(/^Esta venda veio da cobrança de uma dívida de grão/)).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Ver o histórico das dívidas" })).not.toBeInTheDocument();
-  });
-
   it("offers to post the lousa when a sale to a producer had none", async () => {
     serveNoInvoices();
     serveSale(() =>
@@ -361,12 +336,14 @@ describe("SalePage", () => {
     const first = renderPage(<SalePage id={SALE_ID} />);
     expect(
       await screen.findByText(
-        "Esta saída foi registrada à mão. Para desfazer, abra o movimento e use Estornar. O preço de uma venda já precificada não muda.",
+        "Esta saída foi registrada à mão e não pode ser estornada. O preço de uma venda já precificada também não muda. Para corrigir o estoque, registre um ajuste ou uma transferência de correção.",
       ),
     ).toBeInTheDocument();
-    const movements = screen.getAllByRole("link", { name: "Ver o movimento" });
-    expect(movements).toHaveLength(2);
-    for (const link of movements) expect(link).toHaveAttribute("href", `/estoque/movimentos/${current.movement_id}`);
+    expect(screen.getByRole("link", { name: "Registrar ajuste" })).toHaveAttribute("href", "/estoque/movimentos/novo?tipo=adjustment");
+    expect(screen.getByRole("link", { name: "Registrar transferência" })).toHaveAttribute(
+      "href",
+      "/estoque/movimentos/novo?tipo=transfer",
+    );
     first.unmount();
 
     current = aSale({ ...transfer, status: "reverted", title_has_settlements: true });

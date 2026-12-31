@@ -12,9 +12,7 @@ use uuid::Uuid;
 
 use super::*;
 use crate::application::ports::fakes::clock::FixedClock;
-use crate::application::ports::fakes::cost_center_directory::FakeCostCenterDirectory;
 use crate::application::ports::fakes::finance_directory::FakeFinanceDirectory;
-use crate::application::ports::fakes::time_clock_limits::FakeTimeClockLimits;
 use crate::application::usecases::company_data::purge::{
     PurgeCompanyDataRequest, PurgeCompanyDataUseCase,
 };
@@ -69,8 +67,6 @@ impl Http {
                 Arc::new(world.memberships()),
                 Arc::new(world.companies()),
                 Arc::new(FakeFinanceDirectory::default()),
-                Arc::new(FakeCostCenterDirectory::default()),
-                Arc::new(FakeTimeClockLimits::default()),
             ),
             world,
         }

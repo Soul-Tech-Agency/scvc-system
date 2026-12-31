@@ -57,8 +57,7 @@ His pay is not here. A manager with `employee_payment:read` has the link "Ver pa
 | Função | the function; "—" when cleared | `job_title` |
 | Admissão (a diarista: **Início**) | `DateTime` (date only) | `admitted_on` |
 | Desligamento (a diarista: **Fim**) | the date, or "—" | `terminated_on` |
-| Ponto do dia | "Aparece mesmo sem marcação" or "Aparece só quando bate o ponto"; with nothing chosen, what the kind means: "Conforme o tipo: aparece mesmo sem marcação" (a PJ or a diarista: "Conforme o tipo: aparece só quando bate o ponto") | `expected_to_punch`; `null` follows the kind |
-| Setor (not a diarista) | the cost center's name, "—", or "Setor removido" | `cost_center_id`, named by `GET /payroll/cost-centers` |
+| Ponto do dia | "Aparece mesmo sem marcação" or "Aparece só quando bate o ponto" | `expected_to_punch`; `null` follows the kind |
 | Observações | the text, or "—" | `notes` |
 
 A diarista stays Ativo between the days he works: the page says so in a line under the header, for a diarista who is Ativo: "Diarista: continua ativo nos dias em que não vem. Desligue só quando ele não voltar." (`text-muted-foreground`).
@@ -68,8 +67,6 @@ A diarista stays Ativo between the days he works: the page says so in a line und
 Name, CPF (`Document`), and Celular (`Phone`). The name and the CPF come with the employee (`partner_name`, `partner_document`). The celular is the partner's, read with `GET /partners/{partner_id}` and shown only to a member with `partner:read` (otherwise "—" with the hidden text "não informado"). The links "Ver o cadastro do parceiro" (`/parceiros/{partner_id}`, `partner:read`) and "Ver as contas para pagamento" (`/parceiros/{partner_id}/contas-para-pagamento`, owner or `partner_payment_account:read`; it is where his PIX for the pay is kept) are drawn only for who may open them. Name and celular are changed in the partner's page, not here; the page says so in the edit form.
 
 ### Acesso ao sistema
-
-For a member who may give the access (owner, or `employee:read`, `employee:update`, `time_punch:update`, and `member:create`), and an employee who still works and whose person wasn't erased, the section follows the invitation to the time clock, in [time-clock-invite.md](time-clock-invite.md): it replaces the first row below and the "Acesso pelo celular" line of the second. Everyone else sees the table as it is.
 
 | The employee | What the section shows |
 |---|---|

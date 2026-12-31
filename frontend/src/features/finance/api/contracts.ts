@@ -34,7 +34,6 @@ export type BrokerageBody = components["schemas"]["BrokerageBody"];
 export type QualityItemBody = components["schemas"]["QualityItemBody"];
 export type Barter = components["schemas"]["BarterData"];
 export type BarterPurchase = components["schemas"]["BarterPurchaseData"];
-export type ContractChargeBody = components["schemas"]["ContractChargeBody"];
 
 export const CANDIDATES_PAGE_SIZE = 100;
 
@@ -73,9 +72,8 @@ export async function updateContract(id: string, body: UpdateContractBody): Prom
   return dataOf(await api.PATCH("/contracts/{id}", { params: { path: { id } }, body })).data;
 }
 
-export async function closeContract({ id, charge }: { id: string; charge?: ContractChargeBody }): Promise<Contract> {
-  const params = { path: { id } };
-  return dataOf(await api.POST("/contracts/{id}/close", { params, ...(charge ? { body: { charge } } : {}) })).data;
+export async function closeContract(id: string): Promise<Contract> {
+  return dataOf(await api.POST("/contracts/{id}/close", { params: { path: { id } } })).data;
 }
 
 export async function reopenContract({ id, reason }: { id: string; reason: string }): Promise<Contract> {
@@ -198,8 +196,7 @@ export function useReopenContract() {
   return useMutation({
     mutationFn: reopenContract,
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
-    onSettled: () =>
-      Promise.all([refreshContracts(queryClient), queryClient.invalidateQueries({ queryKey: titleKeys.all })]),
+    onSettled: () => refreshContracts(queryClient),
   });
 }
 
@@ -212,7 +209,6 @@ export function useCloseContract() {
       Promise.all([
         refreshContracts(queryClient),
         queryClient.invalidateQueries({ queryKey: contractLinkKeys.all }),
-        queryClient.invalidateQueries({ queryKey: titleKeys.all }),
       ]),
   });
 }

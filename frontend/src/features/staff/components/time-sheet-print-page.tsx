@@ -20,7 +20,7 @@ import { formatYearMonth, isYearMonth, monthTitle, spokenMonth } from "@/lib/mon
 import { useTimeSheet, type SheetDay, type TimeSheet } from "../api/time-clock";
 import { EMPLOYEES_PATH, KIND_LABELS, employeeHref, employeeTimeHref, startLabel } from "../lib/labels";
 import { isForbidden, isNotFound } from "../lib/page-errors";
-import { closingChecks, dayLabel, instantDate, isClosed, monthEnded, pairText } from "../lib/time";
+import { dayLabel, instantDate, isClosed, monthEnded, pairText } from "../lib/time";
 import { daysOf, sheetName } from "./employee-time-sheet-page";
 
 const PAPER_CLASS = "time-sheet-paper";
@@ -65,24 +65,11 @@ function legendOf(days: readonly SheetDay[]): string[] {
   ];
 }
 
-function toCheckText(sheet: TimeSheet, ended: boolean): string | null {
-  if (isClosed(sheet.closing)) return null;
-  const { missing, roleDays } = closingChecks(sheet.days);
-  const incomplete = ended ? missing : sheet.days.filter((day) => day.incomplete).map((day) => day.date);
-  const datesText = (dates: readonly string[]) => dates.map((date) => formatCalendarDate(date)).join(", ");
-  const lines = [
-    ...(incomplete.length > 0 ? [`Falta marcação em: ${datesText(incomplete)}.`] : []),
-    ...(roleDays.length > 0 ? [`Falta conferir a Entrada ou Saída escolhida pelo funcionário em: ${datesText(roleDays)}.`] : []),
-  ];
-  return lines.length > 0 ? `${lines.join(" ")} As horas ainda podem mudar.` : null;
-}
-
 export function TimeSheetPaper({ sheet, serverTime }: { sheet: TimeSheet; serverTime: string }) {
   const days = daysOf(sheet);
   const name = sheetName(sheet);
   const dayLaborer = sheet.employee_kind === "day_laborer";
   const closing = isClosed(sheet.closing) ? sheet.closing : null;
-  const toCheck = toCheckText(sheet, monthEnded(sheet.month, serverTime));
   const total = `Total do mês: ${formatDuration(sheet.total_minutes)} em ${sheet.days_with_punches} dias com marcação${dayLaborer ? " (dias trabalhados)" : ""}`;
   return (
     <article className={`${PAPER_CLASS} mx-auto w-full max-w-[180mm] border bg-background p-6 text-sm text-foreground print:max-w-none`}>
@@ -164,7 +151,6 @@ export function TimeSheetPaper({ sheet, serverTime }: { sheet: TimeSheet; server
         {closing ? (
           <p>{`Mês fechado em ${formatDate(closing.created_at)}. Folha assinada em ${formatCalendarDate(closing.signed_on)}.`}</p>
         ) : null}
-        {toCheck ? <p className="font-semibold">{toCheck}</p> : null}
         <p>{DECLARATION}</p>
         <div className="mt-10 grid grid-cols-2 gap-8">
           <div className="flex flex-col border-t pt-1">
@@ -184,7 +170,6 @@ export function TimeSheetPaper({ sheet, serverTime }: { sheet: TimeSheet; server
 
 function PrintView({ id, month }: { id: string; month: string }) {
   const sheet = useTimeSheet(id, month);
-  const canUpdate = useCan("time_punch:update");
   const title = `Folha de ponto de ${spokenMonth(month)}`;
   if (isForbidden(sheet.error)) return <ForbiddenState />;
   if (isNotFound(sheet.error)) return <NotFoundState listName="funcionários" listHref={EMPLOYEES_PATH} />;
@@ -197,7 +182,6 @@ function PrintView({ id, month }: { id: string; month: string }) {
   ];
   const closing = data && isClosed(data.closing) ? data.closing : null;
   const ended = serverTime ? monthEnded(month, serverTime) : true;
-  const toCheck = data ? toCheckText(data, ended) : null;
 
   return (
     <div className="flex flex-col gap-4">
@@ -226,13 +210,6 @@ function PrintView({ id, month }: { id: string; month: string }) {
           <Alert variant="success">
             <CheckCircle2 aria-hidden="true" />
             <AlertDescription>{`Mês fechado: folha assinada em ${formatCalendarDate(closing.signed_on)}.`}</AlertDescription>
-          </Alert>
-        ) : ended && toCheck ? (
-          <Alert variant="warning">
-            <TriangleAlert aria-hidden="true" />
-            <AlertDescription>
-              {`${toCheck} ${canUpdate ? "Toque em “Voltar ao ponto” e confira" : "Peça a quem ajusta o ponto para conferir"} antes de imprimir.`}
-            </AlertDescription>
           </Alert>
         ) : ended ? (
           <Alert variant="info">

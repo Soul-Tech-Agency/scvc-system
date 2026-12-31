@@ -118,7 +118,6 @@ impl Pg {
                 salary_category_id: Some(self.world.salary_category),
                 previous_month_paid: None,
                 expected_to_punch: None,
-                cost_center_id: None,
             },
         )
         .await
@@ -424,7 +423,6 @@ async fn a_rehire_in_the_month_of_the_old_salary_writes_it_as_not_launched(pool:
             salary_category_id: Some(pg.world.salary_category),
             previous_month_paid: None,
             expected_to_punch: None,
-            cost_center_id: None,
         },
     )
     .await
@@ -1802,7 +1800,6 @@ mod qa {
                 salary_category_id: Some(pg.world.salary_category),
                 previous_month_paid: None,
                 expected_to_punch: None,
-                cost_center_id: None,
             },
         )
         .await

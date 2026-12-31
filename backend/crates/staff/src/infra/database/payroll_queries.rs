@@ -11,7 +11,6 @@ pub struct PayrollEmployee {
     pub job_title: String,
     pub admitted_on: NaiveDate,
     pub terminated_on: Option<NaiveDate>,
-    pub cost_center_id: Option<Uuid>,
 }
 
 pub async fn find_payroll_employees(
@@ -23,8 +22,7 @@ pub async fn find_payroll_employees(
         Some([]) => Vec::new(),
         Some(ids) => {
             sqlx::query_as(
-                "SELECT id, partner_id, kind, job_title, admitted_on, terminated_on,
-                        cost_center_id
+                "SELECT id, partner_id, kind, job_title, admitted_on, terminated_on
                  FROM staff.employees
                  WHERE company_id = $1 AND id = ANY($2)
                  ORDER BY admitted_on, id",
@@ -36,8 +34,7 @@ pub async fn find_payroll_employees(
         }
         None => {
             sqlx::query_as(
-                "SELECT id, partner_id, kind, job_title, admitted_on, terminated_on,
-                        cost_center_id
+                "SELECT id, partner_id, kind, job_title, admitted_on, terminated_on
                  FROM staff.employees
                  WHERE company_id = $1 AND deleted_at IS NULL
                  ORDER BY admitted_on, id",
@@ -48,24 +45,6 @@ pub async fn find_payroll_employees(
         }
     };
     Ok(rows)
-}
-
-/// The company's employees, not removed and whose work hasn't ended, whose sector is this cost center.
-pub async fn count_employees_with_cost_center(
-    pool: &PgPool,
-    company_id: Uuid,
-    cost_center_id: Uuid,
-) -> Result<i64, RepositoryError> {
-    Ok(sqlx::query_scalar(
-        "SELECT count(*) FROM staff.employees
-         WHERE company_id = $1 AND cost_center_id = $2 AND deleted_at IS NULL
-           AND (terminated_on IS NULL
-                OR terminated_on >= (now() AT TIME ZONE 'America/Sao_Paulo')::date)",
-    )
-    .bind(company_id)
-    .bind(cost_center_id)
-    .fetch_one(pool)
-    .await?)
 }
 
 #[cfg(test)]
@@ -125,33 +104,6 @@ mod tests {
         assert_eq!(row.job_title, "Tratorista");
         assert_eq!(row.admitted_on, "2025-03-01".parse().unwrap());
         assert_eq!(row.terminated_on, Some("2026-06-30".parse().unwrap()));
-    }
-
-    #[sqlx::test(migrations = false)]
-    async fn counts_the_current_employees_of_a_sector_of_the_company(pool: PgPool) {
-        migrate(&pool).await;
-        let (company, elsewhere, sector) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
-        let current = employee(&pool, company, "registered", None, false).await;
-        employee(&pool, company, "registered", Some("2025-06-30"), false).await;
-        employee(&pool, company, "registered", Some("2999-12-31"), false).await;
-        employee(&pool, company, "registered", None, true).await;
-        employee(&pool, elsewhere, "registered", None, false).await;
-        sqlx::query("UPDATE staff.employees SET cost_center_id = $1")
-            .bind(sector)
-            .execute(&pool)
-            .await
-            .unwrap();
-        employee(&pool, company, "registered", None, false).await;
-
-        let count = count_employees_with_cost_center(&pool, company, sector)
-            .await
-            .unwrap();
-        let rows = find_payroll_employees(&pool, company, Some(&[current]))
-            .await
-            .unwrap();
-
-        assert_eq!(count, 2);
-        assert_eq!(rows[0].cost_center_id, Some(sector));
     }
 
     #[sqlx::test(migrations = false)]

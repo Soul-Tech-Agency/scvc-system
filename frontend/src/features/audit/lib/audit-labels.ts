@@ -7,7 +7,6 @@ export const NOTHING_FOUND = "Nada encontrado.";
 
 export const ENTITY_LABELS: Readonly<Record<string, string>> = {
   partner: "Parceiro",
-  partner_payment_account: "Conta para pagamento do parceiro",
   member: "Membro",
   company: "Companhia",
   integration_key: "Chave de integração",
@@ -57,7 +56,6 @@ export const USECASE_NOUNS: Readonly<Record<string, string>> = {
 export const ACTION_LABELS: Readonly<Record<string, string>> = {
   "inventory.movement.register": "Registro de movimento",
   "inventory.movement.reverse": "Estorno de movimento",
-  "inventory.residue_setting.update": "Alteração do produto do resíduo",
   "inventory.negative_balance.dismiss": "Ciência do aviso de saldos negativos",
   "party.company_purge_request.register": "Pedido para apagar a companhia",
   "party.company_purge_request.confirm": "Confirmação do pedido para apagar a companhia",
@@ -77,10 +75,8 @@ export const ACTION_LABELS: Readonly<Record<string, string>> = {
   "weighing.ticket.do_not_post_undone": "«Não lançar» desfeito",
   "weighing.ticket.do_not_post_moved": "Saída passou para outro ticket",
   "weighing.ticket.possible_duplicate": "Esperando conferência de duplicado",
-  "weighing.ticket.single_discount_approved": "Desconto conferido",
+  "weighing.ticket.single_discount_approved": "Desconto único conferido",
   "weighing.ticket.weight_checked": "Peso conferido",
-  "weighing.ticket.manual_approved": "Ticket manual aprovado",
-  "weighing.ticket.manual_refused": "Ticket manual recusado",
   "weighing.ticket.without_harvest": "Escolha de «Sem safra»",
   "weighing.participant_alias.update": "Vínculo de código de participante",
   "weighing.product_alias.update": "Vínculo de código de produto",
@@ -88,7 +84,6 @@ export const ACTION_LABELS: Readonly<Record<string, string>> = {
   "finance.settlement.remove": "Estorno de baixa",
   "finance.settlement.update": "Correção de baixa",
   "finance.transaction.update": "Correção de lançamento",
-  "finance.transaction.remove": "Estorno de lançamento",
   "finance.transfer.update": "Correção de transferência",
   "finance.account.restore": "Conta restaurada",
   "finance.account.transfer": "Transferência entre contas",
@@ -98,8 +93,6 @@ export const ACTION_LABELS: Readonly<Record<string, string>> = {
   "finance.contract.reopen": "Reabertura de contrato",
   "finance.contract.tolerate": "Diferença do contrato tolerada",
   "finance.contract.tolerance_remove": "Tolerância do contrato retirada",
-  "finance.contract_advance.register": "Registro de adiantamento de contrato",
-  "finance.contract_advance.reverse": "Estorno de adiantamento de contrato",
   "finance.sale.cancel": "Cancelamento de venda",
   "finance.withdrawal.cancel": "Não cobrança de retirada",
   "finance.partner_contract_attachment.create": "Envio de anexo do contrato de sócio",
@@ -110,13 +103,9 @@ export const ACTION_LABELS: Readonly<Record<string, string>> = {
   "monitoring.camera_stream_event.prune": "Limpeza dos eventos da transmissão das câmeras",
   "monitoring.company_removed": "Remoção das câmeras da companhia",
   "monitoring.company_purged": "Apagamento dos dados das câmeras",
-  "tasks.task.seen": "Tarefa marcada como vista",
 };
 
 const ACTION_ENTITIES: Readonly<Record<string, readonly string[]>> = {
-  "inventory.residue_setting.update": ["product"],
-  "finance.contract_advance.register": ["contract"],
-  "finance.contract_advance.reverse": ["contract"],
   "audit.records.anonymize": ["user", "partner", "company"],
 };
 
@@ -126,10 +115,8 @@ const KNOWN_ACTIONS: readonly (readonly [string, string, readonly string[]])[] =
   ["party", "company", ["register", "update", "remove", "purge"]],
   ["auth", "integration_key", ["register", "update", "remove"]],
   ["inventory", "product", ["register", "update", "remove", "purge"]],
-  ["inventory", "residue_setting", ["update"]],
   ["inventory", "harvest", ["register", "update", "remove", "purge"]],
   ["inventory", "movement", ["register", "reverse"]],
-  ["party", "partner_payment_account", ["register", "update", "remove"]],
   ["party", "company_purge_request", ["register", "confirm", "cancel", "start"]],
   ["notification", "delivery", ["register"]],
   ["weighing", "scale", ["register", "update", "remove", "purge"]],
@@ -151,8 +138,6 @@ const KNOWN_ACTIONS: readonly (readonly [string, string, readonly string[]])[] =
       "possible_duplicate",
       "single_discount_approved",
       "weight_checked",
-      "manual_approved",
-      "manual_refused",
       "without_harvest",
     ],
   ],
@@ -165,7 +150,6 @@ const KNOWN_ACTIONS: readonly (readonly [string, string, readonly string[]])[] =
   ["finance", "title", ["register", "update", "remove", "purge"]],
   ["finance", "settlement", ["register", "update", "remove"]],
   ["finance", "contract", ["register", "update", "close", "remove"]],
-  ["finance", "contract_advance", ["register", "reverse"]],
   ["finance", "fixation", ["register", "remove"]],
   ["finance", "contract_link", ["register", "update", "remove"]],
   ["finance", "purchase", ["register", "update"]],

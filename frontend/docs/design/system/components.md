@@ -2,7 +2,7 @@
 
 ## 5. Components: what to use for what
 
-shadcn components are used as generated (`components/ui/`), changed only for theming. Three files also carry behavior of ours, each guarded by a test, so generating them again must keep it: `select.tsx` (`e2e/list-closing.spec.ts`), `dropdown-menu.tsx` (`dropdown-menu.test.tsx`) and `calendar.tsx` (`date-input.test.tsx`). Anything composed from them and used by more than one module lives in `components/shared/`.
+shadcn components are used as generated (`components/ui/`), changed only for theming. Anything composed from them and used by more than one module lives in `components/shared/`.
 
 ### 5.1 shadcn components
 
@@ -19,7 +19,7 @@ shadcn components are used as generated (`components/ui/`), changed only for the
 | On or off that applies at once | `Switch` | never inside a form that has a Save button; use `Checkbox` there |
 | One option shown as a large card | `RadioGroup` with each item wrapped in a bordered label | company kind, role |
 | The 6-digit access code | `InputOTP` | see 7.9 |
-| A date | `Input` with mask + `Popover` + `Calendar` (react-day-picker, pt-BR) | see 7.5. With the calendar or the months open, the first press outside follows the search list (6.12): over a button, a link or a check box it only closes the panel. `Calendar` keeps its parts between renders, so that it never takes the focus back from the field where the person went |
+| A date | `Input` with mask + `Popover` + `Calendar` (react-day-picker, pt-BR) | see 7.5 |
 | A table | `Table` + TanStack Table | see 6.1 |
 | Pagination | `Pagination` + `Select` for the page size | |
 | A label that states a status | `Badge` | see 6.9 |
@@ -35,7 +35,7 @@ shadcn components are used as generated (`components/ui/`), changed only for the
 | A confirmation of a destructive or irreversible step | `AlertDialog` | see 6.5 |
 | A dialog with a short form or a result | `Dialog` | one task, at most 4 fields |
 | A side panel on desktop, a bottom panel on phones | `Sheet` | filters on phones; never for long forms |
-| A menu of actions | `DropdownMenu` | row actions, user menu. No submenu: one opens outside the menu, so a touch on it counts as a touch outside and only closes the menu. The first screen that needs one teaches `spendTouchesOutside` to accept it first, with a test by touch |
+| A menu of actions | `DropdownMenu` | row actions, user menu |
 | Help that is not essential | `Tooltip` | desktop only, never the only place for information; it also labels icon-only buttons together with `aria-label` |
 | Collapsible optional block | `Collapsible` | the address in the partner form |
 | The steps of a form that registers a new record with 6 questions or more | `StepForm` (shared), with `Progress`, `Button`, `LabeledValue` | see 6.20 |

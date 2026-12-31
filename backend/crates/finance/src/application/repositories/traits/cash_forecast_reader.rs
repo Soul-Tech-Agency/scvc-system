@@ -19,8 +19,6 @@ pub struct ForecastPending {
     pub sales: i64,
     pub contracts_to_deliver: i64,
     pub contracts_to_receive: i64,
-    /// Customers' credits not used nor returned whole yet.
-    pub customer_credits: i64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

@@ -343,7 +343,7 @@ function ClosingContent({ days, rolesToCheckRefuse, ...props }: Omit<DialogProps
     return (
       <DaysToFix
         month={props.month}
-        description="O mês só fecha com todas as entradas e saídas marcadas. Toque em “Voltar” e, nas ações do dia (três pontos), em “Ver as marcações”."
+        description="O mês só fecha com todas as entradas e saídas marcadas."
         message="Falta marcação nestes dias. Corrija o ponto e feche o mês de novo:"
         dates={checks.missing}
         onOpenChange={props.onOpenChange}
@@ -354,7 +354,7 @@ function ClosingContent({ days, rolesToCheckRefuse, ...props }: Omit<DialogProps
     return (
       <DaysToFix
         month={props.month}
-        description="O mês só fecha depois de conferir as escolhas do funcionário. Toque em “Voltar” e em “Ver o dia”, na lista de dias para conferir."
+        description="O mês só fecha depois de conferir as escolhas do funcionário."
         message="Falta conferir a Entrada ou Saída escolhida nestes dias. Confira e feche o mês de novo:"
         dates={checks.roleDays}
         onOpenChange={props.onOpenChange}

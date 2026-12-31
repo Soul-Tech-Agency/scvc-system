@@ -18,10 +18,9 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from "@/components/ui/sidebar";
-import { MY_TASKS_HREF, NAV_ITEMS, type CompanyKind, type NavItem } from "@/lib/navigation";
+import { NAV_ITEMS, type CompanyKind, type NavItem } from "@/lib/navigation";
 import type { Membership } from "@/lib/permissions";
 import { SCALE_REVIEW_HREF, scaleReviewCountLabel } from "@/lib/records/scale-review-summary";
-import { needYouText } from "@/lib/records/task-notice";
 
 const MENU_BUTTON_CLASSES =
   "relative max-md:h-11 [&_svg]:size-5 group-data-[collapsible=icon]:p-1.5! data-active:before:absolute data-active:before:inset-y-0 data-active:before:left-0 data-active:before:w-1 data-active:before:bg-sidebar-primary forced-colors:data-active:before:bg-[Highlight] data-[active=true]:font-semibold";
@@ -36,7 +35,7 @@ export function AppSidebar({
   items?: readonly NavItem[];
 }) {
   const { isMobile, setOpenMobile } = useSidebar();
-  const { sections, activeHref, reviewCount, taskCount } = useShellNavigation(kind, membership, items);
+  const { sections, activeHref, reviewCount } = useShellNavigation(kind, membership, items);
 
   const closeOnMobile = () => {
     if (isMobile) setOpenMobile(false);
@@ -64,8 +63,7 @@ export function AppSidebar({
                     {section.items.map((item) => {
                       const isActive = item.href === activeHref;
                       const Icon = item.icon;
-                      const isMyTasks = item.href === MY_TASKS_HREF;
-                      const count = isMyTasks ? taskCount : item.href === SCALE_REVIEW_HREF ? reviewCount : 0;
+                      const count = item.href === SCALE_REVIEW_HREF ? reviewCount : 0;
                       return (
                         <SidebarMenuItem key={item.href}>
                           <SidebarMenuButton
@@ -83,7 +81,7 @@ export function AppSidebar({
                               <span>{item.label}</span>
                               {count > 0 ? (
                                 <>
-                                  <span className="sr-only">, {isMyTasks ? needYouText(count) : `${count} para revisar`}</span>
+                                  <span className="sr-only">, {count} para revisar</span>
                                   <span
                                     aria-hidden="true"
                                     data-testid="nav-review-dot"

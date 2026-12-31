@@ -13,9 +13,6 @@ use crate::tools::Assistant;
 use crate::corrections::{self, Batch, SETTLEMENT_REGISTER};
 const SETTLEMENT_REMOVE: &str = "finance_settlement_remove";
 pub const REVERSAL_MUST_SAY: &str = "A operação desta conta foi desfeita: ao estornar a última baixa, a conta fecha e não aceita outra. Informe to_correct: false para só estornar; true (lançar outra em seguida) é recusado.";
-pub const NO_MONEY_MOVED: &str = "Quem confirma declara que esta baixa foi digitada por engano e que nenhum dinheiro saiu nem entrou. Por isso nenhum comprovante é pedido, e a declaração fica no histórico com o motivo.";
-const TRANSACTION_REMOVE: &str = "finance_transaction_remove";
-pub const ENTRY_REVERSED: &str = "Estorna o lançamento (numa transferência, os dois lados): ele deixa de contar no saldo e fica registrado com o motivo.";
 const ACCOUNT_TRANSFER: &str = "finance_account_transfer";
 const NAMED_WITHOUT_CARD_NUMBER: [&str; 6] = [
     "finance_account_register",
@@ -74,7 +71,6 @@ pub const SHORTFALL_REASON_GIVEN: &str =
 const GRAMS_PER_SACA: u64 = 60_000;
 const SETTINGS_UPDATE: &str = "finance_settings_update";
 const PROFILE_UPDATE: &str = "fiscal_profile_update";
-const WITHDRAWAL_UPDATE: &str = "finance_withdrawal_update";
 const PROFILE_SERIES: &str = "Série";
 const PROFILE_NEXT_IN: &str = "Próximo número em";
 const PROFILE_EMPTY: &str = "vazio";
@@ -218,28 +214,6 @@ pub fn incomplete_line(operation_id: &str, body: &Value, before: Option<&Value>)
     )
 }
 
-/// EST-18: what a withdrawal's new fee charges, on the grain that pays it. With none, the API
-/// accepts the fee and saves 0.
-pub fn withdrawal_fee_line(
-    operation_id: &str,
-    body: &Value,
-    before: Option<&Value>,
-) -> Option<String> {
-    let fee = body["fee_per_sack"]
-        .as_i64()
-        .filter(|_| operation_id == WITHDRAWAL_UPDATE)?;
-    let charged = before?["charged_quantity"].as_i64()?;
-    Some(match charged {
-        0 => "Nada a cobrar nesta retirada: a taxa fica em zero.".to_owned(),
-        _ => format!(
-            "{} sobre {} sc = {}",
-            brl(fee),
-            sacks(charged),
-            brl(shortfall_value(charged, fee))
-        ),
-    })
-}
-
 /// A refusal decided by the body alone, before anything is read.
 pub fn refused_early(operation_id: &str, body: &Value) -> Option<&'static str> {
     if operation_id == SET_ENVIRONMENT && body["environment"] != "homologation" {
@@ -281,17 +255,13 @@ fn refused_last_digits(value: &Value) -> Option<&'static str> {
     }
 }
 
-/// The saved value of a field of the body. A payment answers its card as an object, and a
-/// withdrawal its fee inside its charge.
+/// The saved value of a field of the body. A payment answers its card as an object.
 pub fn saved_value(record: &Map<String, Value>, key: &str) -> Value {
     match (record.get(key), key) {
         (Some(value), _) => value.clone(),
         (None, "card_id") => record
             .get("card")
             .map_or(Value::Null, |card| card["id"].clone()),
-        (None, "fee_per_sack") => record
-            .get("charge")
-            .map_or(Value::Null, |charge| charge["fee_per_sack"].clone()),
         (None, _) => Value::Null,
     }
 }
@@ -394,10 +364,10 @@ pub fn reads_before(operation_id: &str) -> bool {
     operation_id != INVOICE_ISSUE && operation_id != crate::attach::DOCUMENT_LINK
 }
 
-/// Whether the generic line of a soft removal is shown: a canceled note and a
-/// reversed entry stay on the screens, so theirs never shows it.
+/// Whether the generic line of a soft removal is shown: a canceled note stays
+/// on the screens, so its cancel never shows it.
 pub fn shows_soft_removal(operation_id: &str) -> bool {
-    operation_id != INVOICE_CANCEL && operation_id != TRANSACTION_REMOVE
+    operation_id != INVOICE_CANCEL
 }
 
 pub fn hint(code: &str) -> Option<&'static str> {
@@ -516,23 +486,33 @@ pub const NEGATIVE_UNCONFIRMED: &str = "negative_balance_unconfirmed";
 /// ADR 0032 D6: the assistant cannot confirm a reversal that leaves a
 /// partner's balance below zero; that is done on the movement screen.
 pub const REVERSE_ON_SCREEN: &str = "Este estorno deixa o saldo do parceiro negativo e precisa da confirmação de quem vê o saldo. Estorne pela tela do movimento, que mostra o saldo e pede a confirmação.";
+pub const NEW_PREVIEW: &str = "A compra deixaria o saldo do produtor negativo, e a prévia não mostrou isso. Gere uma nova prévia; se o saldo não puder ser conferido, lance a compra pela tela.";
 
-/// AC-10 of #157: a purchase above what the producer has is not ready, with the API's own answer.
-fn above_balance(left: i64, harvest: Option<Uuid>) -> Value {
-    let left = left.max(0);
-    let harvest = if harvest.is_some() {
-        "nesta safra"
-    } else {
-        "sem safra"
-    };
-    json!({
-        "code": "purchase_above_balance",
-        "message": format!(
-            "O produtor tem {} sc ({}) {harvest}. A compra não pode passar disso.",
-            sacks(left),
-            kilograms(left)
-        ),
-        "hint": null,
+/// What a purchase's preview read of the producer's balance names: the
+/// partner, the product and the harvest (`None`: the balance without harvest).
+pub struct BalanceNames {
+    pub producer: String,
+    pub product: String,
+    pub harvest: Option<String>,
+}
+
+/// AC-3b: the line of a purchase that takes the producer's balance below
+/// zero; `balance` is before this purchase. `None` when it stays at zero or
+/// above.
+pub fn negative_line(names: &BalanceNames, balance: i64, quantity: i64) -> Option<String> {
+    let after = balance.saturating_sub(quantity);
+    (after < 0).then(|| {
+        let harvest = match &names.harvest {
+            Some(harvest) => format!("safra {harvest}"),
+            None => "sem safra".to_owned(),
+        };
+        format!(
+            "Saldo negativo: esta compra deixa o saldo de {} em {}, {harvest}, negativo em {} sc (hoje: {} sc). Ao confirmar, a compra é lançada mesmo assim.",
+            names.producer,
+            names.product,
+            sacks(after.saturating_neg()),
+            sacks(balance)
+        )
     })
 }
 
@@ -546,32 +526,15 @@ pub fn over_contract_line(number: Option<&str>, excess: i64) -> String {
     )
 }
 
-/// CVR-08: the two parts of a purchase above a fixed-price contract, with the price typed for the
-/// sacks that pass it, and their sum.
-pub fn two_prices_line(contract_price: i64, typed: i64, quantity: i64, excess: i64) -> String {
-    let above = excess.min(quantity);
-    let inside = quantity - above;
-    let total =
-        brl(shortfall_value(inside, contract_price).saturating_add(shortfall_value(above, typed)));
-    let (above, typed) = (sacks(above), brl(typed));
-    if inside == 0 {
-        return format!("As {above} sc ficam a {typed}: total {total}.");
-    }
-    format!(
-        "Ficam {} sc a {} (preço do contrato) e {above} sc a {typed}: total {total}.",
-        sacks(inside),
-        brl(contract_price)
-    )
-}
-
-/// The line when the balance cannot be read: the API then decides.
+/// AC-3b: the line when the balance cannot be read; the write carries no
+/// confirmation.
 pub fn unread_balance_line(producer: Option<&str>) -> String {
     let whose = match producer {
         Some(name) => format!("de {name}"),
         None => "do produtor".to_owned(),
     };
     format!(
-        "Não foi possível conferir o saldo {whose} agora. Se a compra passar do que ele tem, ela não será lançada."
+        "Não foi possível conferir o saldo {whose} agora. Se a compra deixar o saldo negativo, ela não será lançada."
     )
 }
 
@@ -1072,17 +1035,6 @@ pub fn closes_when_reversed(title: &Value) -> bool {
         .any(|origin| title["origin"] == *origin)
 }
 
-/// The same where the reason is all there is: the API asks for 10 characters or more.
-fn explained_lines(reason: &str) -> Result<Vec<String>, ToolFailure> {
-    let lines = reason_lines(reason)?;
-    if reason.trim().chars().count() < 10 {
-        return Err(ToolFailure::new(
-            "Escreva o motivo do estorno (pelo menos 10 caracteres).",
-        ));
-    }
-    Ok(lines)
-}
-
 /// The reversal's reason as the member confirms it: quoted, on one line per `REASON_LINE_CHARS`,
 /// its breaks as " / " and without invisible or direction characters, so none of it can pass for a
 /// line of the system.
@@ -1221,20 +1173,11 @@ impl Assistant {
                 self.settlement_remove(identity, employees, body, before)
                     .await
             }
-            TRANSACTION_REMOVE => {
-                let mut lines = vec![ENTRY_REVERSED.to_owned()];
-                lines.extend(explained_lines(
-                    body["reason"].as_str().unwrap_or_default(),
-                )?);
-                Ok(Enriched {
-                    lines,
-                    ..Enriched::default()
-                })
-            }
             ACCOUNT_TRANSFER => {
                 self.account_transfer(identity, employees, path_args, body)
                     .await
             }
+            "party_company_cancel_purge" => self.cancel_purge(identity, employees).await,
             IMPORT_CONFIRM => self.import_confirm(identity, &path_args["id"], body).await,
             COMPANY_REMOVE => Ok(Enriched {
                 lines: vec![COMPANY_GONE.to_owned()],
@@ -1270,9 +1213,6 @@ impl Assistant {
                 let mut enriched = self
                     .purchase_balance(identity, employees, body, batch)
                     .await;
-                if enriched.blocked.is_some() {
-                    return Ok(enriched);
-                }
                 enriched
                     .lines
                     .extend(self.purchase_moment_line(identity, employees, body).await);
@@ -1353,9 +1293,6 @@ impl Assistant {
                 .harvest_record(identity, employees, path_args, body, before, batch)
                 .await),
             crate::ticket_weight::UPDATE => Ok(crate::ticket_weight::corrected(before, body)),
-            crate::discount_mark::UPDATE => {
-                self.discount_mark(identity, path_args, body, before).await
-            }
             crate::do_not_post::MARK => {
                 self.mark_do_not_post(identity, employees, path_args, body, before)
                     .await
@@ -1454,8 +1391,10 @@ impl Assistant {
         })
     }
 
-    /// AC-10 of #157: what the producer has in the preview's company, less the items before it in
-    /// the batch. An item refused here takes nothing from the ones after it.
+    /// AC-3b: the balance the purchase leaves the producer with, in the
+    /// preview's company. The model's `confirm_negative_balance` is always
+    /// dropped; it is set only with the negative line. Items of one batch on
+    /// the same balance count in sequence.
     async fn purchase_balance(
         &self,
         identity: &Identity,
@@ -1463,31 +1402,45 @@ impl Assistant {
         body: &Value,
         batch: &mut Batch,
     ) -> Enriched {
-        let mut enriched = Enriched {
-            body: Some(body.clone()),
-            ..Enriched::default()
+        let mut sent = match body {
+            Value::Object(fields) => fields.clone(),
+            _ => Map::new(),
         };
+        sent.remove(NEGATIVE_FLAG);
         let quantity = body["quantity"].as_i64().filter(|quantity| *quantity > 0);
         let key = uuid(&body["product_id"])
             .zip(uuid(&body["producer_id"]))
             .map(|(product, producer)| (product, producer, uuid(&body["harvest_id"])));
         let (Some(quantity), Some(key)) = (quantity, key) else {
-            return enriched;
+            return Enriched {
+                body: Some(Value::Object(sent)),
+                ..Enriched::default()
+            };
         };
-        match self.producer_balance(identity, employees, key).await {
-            Ok(balance) => {
-                let left = balance.saturating_sub(batch.purchased(key));
-                if quantity > left {
-                    enriched.blocked = Some(above_balance(left, key.2));
-                    return enriched;
+        let line = match self.producer_balance(identity, employees, key).await {
+            Ok((row, balance)) => {
+                let balance = balance.saturating_sub(batch.purchased(key));
+                // Names are read only for the line that shows them.
+                if balance.saturating_sub(quantity) < 0 {
+                    match self.balance_names(identity, employees, key, &row).await {
+                        Ok(names) => {
+                            sent.insert(NEGATIVE_FLAG.to_owned(), Value::Bool(true));
+                            negative_line(&names, balance, quantity)
+                        }
+                        Err(()) => Some(self.unread_line(identity, employees, key.1).await),
+                    }
+                } else {
+                    None
                 }
             }
-            Err(()) => enriched
-                .lines
-                .push(self.unread_line(identity, employees, key.1).await),
-        }
+            Err(()) => Some(self.unread_line(identity, employees, key.1).await),
+        };
         batch.purchase(key, quantity);
-        enriched
+        Enriched {
+            lines: line.into_iter().collect(),
+            body: Some(Value::Object(sent)),
+            ..Enriched::default()
+        }
     }
 
     /// CON-P1: by how much a whole load, or each part of a split one, passes its contract. The
@@ -1580,9 +1533,8 @@ impl Assistant {
     }
 
     /// The line of a purchase above its contract. The model's `confirm_over_contract` is always
-    /// dropped; it is set only with the line, and `over_contract_quantity` only with two prices, as
-    /// the line shows it. A contract that can't be read gets neither, and the API asks. Items of
-    /// one batch on the same contract count in sequence.
+    /// dropped; it is set only with the line. A contract that can't be read gets neither, and the
+    /// API asks. Items of one batch on the same contract count in sequence.
     async fn purchase_over_contract(
         &self,
         identity: &Identity,
@@ -1611,16 +1563,8 @@ impl Assistant {
         }
         sent[OVER_CONTRACT_FLAG] = Value::Bool(true);
         let number = shown_name(&contract["number"]).map_or_else(String::new, |n| format!(" {n}"));
-        let prices = contract["price_per_sack"]
-            .as_i64()
-            .zip(sent["price_per_sack"].as_i64())
-            .filter(|(agreed, typed)| contract["pricing"] == "fixed" && agreed != typed)
-            .map_or_else(String::new, |(agreed, typed)| {
-                sent["over_contract_quantity"] = json!(excess.min(quantity));
-                format!(" {}", two_prices_line(agreed, typed, quantity, excess))
-            });
         Some(format!(
-            "Acima do contrato{number}: esta compra passa a quantidade em {} sc.{prices} Ao confirmar, a compra é lançada mesmo assim.",
+            "Acima do contrato{number}: esta compra passa a quantidade em {} sc. Ao confirmar, a compra é lançada mesmo assim.",
             sacks(excess)
         ))
     }
@@ -1662,7 +1606,7 @@ impl Assistant {
         Some("Sem hora: vale a última lousa lançada.".to_owned())
     }
 
-    /// The unread balance's line, naming the producer when the partner's name
+    /// AC-3b's fallback line, naming the producer when the partner's name
     /// can be read.
     async fn unread_line(
         &self,
@@ -1677,14 +1621,15 @@ impl Assistant {
         unread_balance_line(producer.as_deref())
     }
 
-    /// The producer's balance of the product and harvest (zero without a row), as the API reads
-    /// it for the company of the preview (`X-Company-Id`).
+    /// The producer's balance row of the product and harvest (`Null` when
+    /// there is none) and the balance, as the API reads it for the company of
+    /// the preview (`X-Company-Id`).
     async fn producer_balance(
         &self,
         identity: &Identity,
         employees: &Employees,
         key: (Uuid, Uuid, Option<Uuid>),
-    ) -> Result<i64, ()> {
+    ) -> Result<(Value, i64), ()> {
         let (product, producer, harvest) = key;
         let scope = match harvest {
             Some(harvest) => format!("harvest_id={harvest}"),
@@ -1697,7 +1642,50 @@ impl Assistant {
             .record(identity, employees, &path)
             .await
             .map_err(|_| ())?;
-        Ok(balance_row(&rows, identity.company_id, key)?.map_or(0, |row| cents(&row["quantity"])))
+        Ok(match balance_row(&rows, identity.company_id, key)? {
+            Some(row) => (row.clone(), cents(&row["quantity"])),
+            None => (Value::Null, 0),
+        })
+    }
+
+    /// The names of the negative line: the row's, else the records' in the
+    /// preview's company; `Err` when one cannot be read (AC-3b: the fallback
+    /// line, never a placeholder).
+    async fn balance_names(
+        &self,
+        identity: &Identity,
+        employees: &Employees,
+        key: (Uuid, Uuid, Option<Uuid>),
+        row: &Value,
+    ) -> Result<BalanceNames, ()> {
+        let (product, producer, harvest) = key;
+        let producer = match shown_name(&row["owner_name"]) {
+            Some(name) => name,
+            None => {
+                self.name_of(identity, employees, &format!("/partners/{producer}"))
+                    .await?
+            }
+        };
+        let product = match shown_name(&row["product_name"]) {
+            Some(name) => name,
+            None => {
+                self.name_of(identity, employees, &format!("/products/{product}"))
+                    .await?
+            }
+        };
+        let harvest = match (harvest, shown_name(&row["harvest_name"])) {
+            (None, _) => None,
+            (Some(_), Some(name)) => Some(name),
+            (Some(harvest), None) => Some(
+                self.name_of(identity, employees, &format!("/harvests/{harvest}"))
+                    .await?,
+            ),
+        };
+        Ok(BalanceNames {
+            producer,
+            product,
+            harvest,
+        })
     }
 
     /// The `name` of the record at `path`, in the preview's company; `Err`
@@ -1885,6 +1873,30 @@ impl Assistant {
         Enriched::default()
     }
 
+    async fn cancel_purge(
+        &self,
+        identity: &Identity,
+        employees: &Employees,
+    ) -> Result<Enriched, ToolFailure> {
+        let company = self.record(identity, employees, "/company").await?;
+        let purge = &company["purge"];
+        let name = text(&company["name"]);
+        let line = if purge.is_null() {
+            format!("A empresa {name} não tem exclusão agendada")
+        } else {
+            format!(
+                "Cancela a exclusão da empresa {name}, prevista para {} (pedida por {})",
+                text(&purge["purge_at"]),
+                purge["requested_by_name"].as_str().unwrap_or("?")
+            )
+        };
+        Ok(Enriched {
+            lines: vec![line],
+            detail: json!({ "company": company["name"], "purge": purge }),
+            ..Enriched::default()
+        })
+    }
+
     async fn settlement_remove(
         &self,
         identity: &Identity,
@@ -1893,13 +1905,7 @@ impl Assistant {
         before: Option<&Value>,
     ) -> Result<Enriched, ToolFailure> {
         let settlement = before.ok_or_else(|| ToolFailure::new("Baixa não encontrada."))?;
-        let reason = body["reason"].as_str().unwrap_or_default();
-        let no_money_moved = body["no_money_moved"] == true;
-        let reason = if no_money_moved {
-            explained_lines(reason)?
-        } else {
-            reason_lines(reason)?
-        };
+        let reason = reason_lines(body["reason"].as_str().unwrap_or_default())?;
         let title = self
             .record(
                 identity,
@@ -1926,9 +1932,6 @@ impl Assistant {
             text(&settlement["settled_on"])
         )];
         lines.extend(reason);
-        if no_money_moved {
-            lines.push(NO_MONEY_MOVED.to_owned());
-        }
         if title["origin"] == "employee_payment" {
             lines.push(corrections::SALARY_REOPENED.to_owned());
         }
@@ -2121,32 +2124,6 @@ mod tests {
     }
 
     #[test]
-    fn a_withdrawals_fee_is_shown_on_the_grain_that_pays_it() {
-        let line = |operation: &str, charged: i64| {
-            withdrawal_fee_line(
-                operation,
-                &json!({ "fee_per_sack": 200 }),
-                Some(&json!({ "charged_quantity": charged })),
-            )
-        };
-        let record = json!({ "charge": { "fee_per_sack": 350, "value": 140_000 } });
-
-        assert_eq!(
-            line(WITHDRAWAL_UPDATE, 24_000_000).as_deref(),
-            Some("R$ 2,00 sobre 400,00 sc = R$ 800,00")
-        );
-        assert_eq!(
-            line(WITHDRAWAL_UPDATE, 0).as_deref(),
-            Some("Nada a cobrar nesta retirada: a taxa fica em zero.")
-        );
-        assert_eq!(line(SHORTFALL_CHARGE_APPROVE, 24_000_000), None);
-        assert_eq!(
-            saved_value(record.as_object().unwrap(), "fee_per_sack"),
-            350
-        );
-    }
-
-    #[test]
     fn the_shareholder_switch_is_shown_in_words_only_when_sent() {
         assert_eq!(
             settings_lines(&json!({ "shareholder_withdrawals_fee_free": true })),
@@ -2295,14 +2272,6 @@ mod tests {
     }
 
     #[test]
-    fn a_contract_already_passed_leaves_only_the_typed_price() {
-        assert_eq!(
-            two_prices_line(11_000, 12_000, 6_000_000, 9_000_000),
-            "As 100,00 sc ficam a R$ 120,00: total R$ 12.000,00."
-        );
-    }
-
-    #[test]
     fn formats_sacks_with_two_decimals_half_up() {
         assert_eq!(sacks(0), "0,00");
         assert_eq!(sacks(1_800_000), "30,00");
@@ -2317,32 +2286,34 @@ mod tests {
     }
 
     #[test]
-    fn a_purchase_above_the_balance_gets_the_apis_answer() {
-        for (left, harvest, has) in [
-            (
-                6_000_000,
-                Some(Uuid::nil()),
-                "100,00 sc (6.000 kg) nesta safra",
-            ),
-            (33_442_500, None, "557,38 sc (33.442,5 kg) sem safra"),
-            (-90_000, None, "0,00 sc (0 kg) sem safra"),
-        ] {
-            assert_eq!(
-                above_balance(left, harvest),
-                json!({
-                    "code": "purchase_above_balance",
-                    "message": format!("O produtor tem {has}. A compra não pode passar disso."),
-                    "hint": null,
-                })
-            );
-        }
+    fn the_negative_line_names_what_is_missing_and_the_balance_before() {
+        let names = BalanceNames {
+            producer: "João".to_owned(),
+            product: "Soja".to_owned(),
+            harvest: Some("2025/26".to_owned()),
+        };
+        assert_eq!(
+            negative_line(&names, 6_000_000, 7_800_000).unwrap(),
+            "Saldo negativo: esta compra deixa o saldo de João em Soja, safra 2025/26, negativo em 30,00 sc (hoje: 100,00 sc). Ao confirmar, a compra é lançada mesmo assim."
+        );
+        assert!(negative_line(&names, 6_000_000, 6_000_000).is_none());
+        assert!(negative_line(&names, 6_000_000, 1).is_none());
+        let none = BalanceNames {
+            harvest: None,
+            ..names
+        };
+        assert_eq!(
+            negative_line(&none, -90_000, 60_000_000).unwrap(),
+            "Saldo negativo: esta compra deixa o saldo de João em Soja, sem safra, negativo em 1.001,50 sc (hoje: -1,50 sc). Ao confirmar, a compra é lançada mesmo assim."
+        );
+        assert!(negative_line(&none, i64::MIN, i64::MAX).is_some());
         assert_eq!(
             unread_balance_line(Some("João")),
-            "Não foi possível conferir o saldo de João agora. Se a compra passar do que ele tem, ela não será lançada."
+            "Não foi possível conferir o saldo de João agora. Se a compra deixar o saldo negativo, ela não será lançada."
         );
         assert_eq!(
             unread_balance_line(None),
-            "Não foi possível conferir o saldo do produtor agora. Se a compra passar do que ele tem, ela não será lançada."
+            "Não foi possível conferir o saldo do produtor agora. Se a compra deixar o saldo negativo, ela não será lançada."
         );
     }
 

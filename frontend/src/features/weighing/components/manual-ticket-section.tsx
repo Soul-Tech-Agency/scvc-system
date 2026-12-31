@@ -5,7 +5,6 @@ import { formatDateTime } from "@/lib/formatters";
 import type { ManualInfo } from "../lib/manual-ticket";
 import type { Ticket } from "../api/tickets";
 import { EX_MEMBER, manualReasonText } from "../lib/labels";
-import { decidedText } from "./manual-approval";
 
 export const MANUAL_SECTION_ID = "lancamento-manual";
 
@@ -24,9 +23,6 @@ export function ManualTicketSection({ ticket, manual }: { ticket: Ticket; manual
         <LabeledValue label="Lançado em" value={<DateTime value={ticket.created_at} />} />
         <LabeledValue label="Motivo" value={manualReasonText(manual.reason, manual.reason_text ?? null)} />
         <LabeledValue label="Nº do documento de origem" value={manual.source_document} />
-        {manual.approval?.status === "approved" ? (
-          <LabeledValue label="Aprovado por" value={decidedText(manual.approval)} />
-        ) : null}
       </LabeledValueList>
     </section>
   );

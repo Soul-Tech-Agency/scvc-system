@@ -3,9 +3,7 @@ use shared_kernel::DomainError;
 use uuid::Uuid;
 
 use crate::enterprise::value_objects::money::cents;
-use crate::enterprise::value_objects::offset_reason::{
-    REASON_MIN_CHARS, REVERSAL_REASON, is_reason_forbidden, is_reason_space,
-};
+use crate::enterprise::value_objects::offset_reason::{is_reason_forbidden, is_reason_space};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettlementKind {
@@ -67,25 +65,6 @@ pub fn reversal_reason(input: &str) -> Result<String, DomainError> {
     Ok(text.to_string())
 }
 
-/// The reason where it is all the person gives, with no proof: as `reversal_reason`, 10 characters
-/// or more.
-pub fn explained_reversal(input: &str) -> Result<String, DomainError> {
-    let text = reversal_reason(input)?;
-    if text.chars().count() < REASON_MIN_CHARS {
-        return Err(invalid("reason", REVERSAL_REASON.short));
-    }
-    Ok(text)
-}
-
-/// The reason as the export and the other company's entry tell it, after what the person stated.
-pub fn told_reversal(reason: String, no_money_moved: bool) -> String {
-    if no_money_moved {
-        format!("Digitado por engano, nenhum dinheiro saiu nem entrou: {reason}")
-    } else {
-        reason
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settlement {
     id: Uuid,
@@ -100,7 +79,6 @@ pub struct Settlement {
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
     reversal_reason: Option<String>,
-    no_money_moved: bool,
     adjustment_reason: Option<String>,
 }
 
@@ -130,7 +108,6 @@ pub struct SettlementRecord {
     pub created_at: DateTime<Utc>,
     pub deleted_at: Option<DateTime<Utc>>,
     pub reversal_reason: Option<String>,
-    pub no_money_moved: bool,
     pub adjustment_reason: Option<String>,
 }
 
@@ -193,7 +170,6 @@ impl Settlement {
             created_at: Utc::now(),
             deleted_at: None,
             reversal_reason: None,
-            no_money_moved: false,
             adjustment_reason: None,
         })
     }
@@ -229,7 +205,6 @@ impl Settlement {
             created_at: Utc::now(),
             deleted_at: None,
             reversal_reason: None,
-            no_money_moved: false,
             adjustment_reason: None,
         })
     }
@@ -251,7 +226,6 @@ impl Settlement {
             created_at: Utc::now(),
             deleted_at: None,
             reversal_reason: None,
-            no_money_moved: false,
             adjustment_reason: None,
         })
     }
@@ -283,7 +257,6 @@ impl Settlement {
             created_at: record.created_at,
             deleted_at: record.deleted_at,
             reversal_reason: record.reversal_reason,
-            no_money_moved: record.no_money_moved,
             adjustment_reason: record.adjustment_reason,
         })
     }
@@ -357,6 +330,7 @@ impl Settlement {
         self.deleted_at
     }
 
+    /// `None` on a settlement not reversed, and on one reversed before the reason was kept.
     pub fn adjustment_reason(&self) -> Option<&str> {
         self.adjustment_reason.as_deref()
     }
@@ -383,18 +357,8 @@ impl Settlement {
         Ok(())
     }
 
-    /// `None` on a settlement not reversed, and on one reversed before the reason was kept.
     pub fn reversal_reason(&self) -> Option<&str> {
         self.reversal_reason.as_deref()
-    }
-
-    pub fn no_money_moved(&self) -> bool {
-        self.no_money_moved
-    }
-
-    /// Who reversed it stated that it was typed by mistake: no money had left or entered.
-    pub fn state_no_money_moved(&mut self) {
-        self.no_money_moved = true;
     }
 
     #[cfg(test)]
@@ -505,25 +469,6 @@ mod tests {
     }
 
     #[test]
-    fn a_reason_with_nothing_else_to_show_takes_10_characters_or_more() {
-        assert_eq!(
-            explained_reversal(" Digitado\nduas vezes ").unwrap(),
-            "Digitado\nduas vezes"
-        );
-        assert_eq!(explained_reversal("áéíóú12345").unwrap(), "áéíóú12345");
-        for (input, message) in [
-            ("engano   ", REVERSAL_REASON.short),
-            ("123456789", REVERSAL_REASON.short),
-            ("  ", REVERSAL_REASON_MISSING),
-        ] {
-            assert!(matches!(
-                explained_reversal(input),
-                Err(DomainError::Invalid { field: "reason", message: got }) if got == message
-            ));
-        }
-    }
-
-    #[test]
     fn rejects_amounts_that_are_not_positive_and_negative_extras() {
         for (draft, field) in [
             (draft(0, 0, 0), "amount"),
@@ -596,7 +541,6 @@ mod tests {
             created_at: Utc::now(),
             deleted_at: None,
             reversal_reason: None,
-            no_money_moved: false,
             adjustment_reason: None,
         };
         let id = Some(Uuid::now_v7());
@@ -650,7 +594,6 @@ mod tests {
             created_at: settlement.created_at(),
             deleted_at: None,
             reversal_reason: None,
-            no_money_moved: false,
             adjustment_reason: None,
         })
         .unwrap();

@@ -1649,7 +1649,7 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 
 ## 2026-12-27: a closed harvest raises no more warnings (user)
 
-- **Rule.** Once a harvest is closed ("Fechar safra"), the system shows no more warnings about it, except "Desatualizado", asked for later (2026-12-29, below). Reopened, they come back; closed again, they stop. Example: with 3 negative balances in a closed harvest and 2 in an open one, the notice says 2.
+- **Rule.** Once a harvest is closed ("Fechar safra"), the system shows no more warnings about it. Reopened, they come back; closed again, they stop. Example: with 3 negative balances in a closed harvest and 2 in an open one, the notice says 2.
 - **What stops:** the notice "N saldos negativos" and the list it opens, and the dashboard's "Saldos negativos".
 - **What stays:** the balances, grain debts, accounts and contracts, and the lists and filters that find them; the errors and confirmations of someone registering in a closed harvest; the warnings of balances "sem safra".
 - **Also stays (user, 2026-12-27), because each one is about money, a document or a load still pending:** open grain debts; purchases and a partner's grain without a price; contracts without the signed copy; contracts sold or delivered above the agreed; tickets more than 24 hours out of the stock; the "Saldo negativo" badge on a balance's row. "Faltam X para cobrir as vendas" keeps the number without the warning colour.
@@ -1672,7 +1672,7 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 - Canonical docs: `backend/crates/inventory/docs/tickets-and-purchases.md` (Tickets) and `docs/adr/0055-outbound-oldest-harvest-first.md`.
 ## 2026-12-29: the automatic reversal of tickets ends (user)
 
-"Não quero mais que exista." Nothing deleted or changed at the scale is reversed, applied, reposted or paired without a person, whatever a scale's stored setting says; everything goes to "Para revisar", with what the ticket is linked to (BAL-32, BAL-36). A remade ticket is neither paired nor suggested by the system: a person pairs it by hand (BAL-41). The daily summary and the cap notice are no longer sent. Kept: plate, driver and carrier on a posted ticket are filled in without review (2026-12-03). Replaces the automatic parts of the decisions of 2026-12-03 (AC-62, AC-67, AC-72, AC-75 to AC-78, AC-21 to AC-27). No stored data changes. Rules: `backend/crates/weighing/docs/scale-removals.md`.
+"Não quero mais que exista." Nothing deleted or changed at the scale is reversed, applied, reposted or paired without a person, whatever a scale's stored setting says; everything goes to "Para revisar", with what the ticket is linked to (BAL-32, BAL-36). A remade ticket is only suggested (BAL-41). The daily summary and the cap notice are no longer sent. Kept: plate, driver and carrier on a posted ticket are filled in without review (2026-12-03). Replaces the automatic parts of the decisions of 2026-12-03 (AC-62, AC-67, AC-72, AC-75 to AC-78, AC-21 to AC-27). No stored data changes. Rules: `backend/crates/weighing/docs/scale-removals.md`.
 
 **What it covers (review of 2026-12-29, BAL-32 and BAL-35).** A change at the scale that moves the stock waits for "Aceitar" on every ticket ever posted, also when reversed or kept since, and on a swap between "avulso" and "com produtor". A ticket never posted keeps taking the scale's version by itself, unless a person corrected it by hand: then it waits too (BAL-33). The producer's purchases are not in the links: `finance` does not tie a purchase to a ticket.
 
@@ -1801,32 +1801,3 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 - No text a person writes shows a character limit; the server keeps a ceiling of 10,000 with a pt-BR message. This wins over the 200 or 500 still written in module docs and screen specs for the fields below.
 - Raised now (the column takes long text and the release before reads it): ticket correction reason; harvest closing reopening; interest or discount reason; payroll version, reversal and import reasons, charge profile notes; staff reasons and employee notes; farming application and colheita notes; drying shift notes; procurement notes and reasons; tasks description, notes, cancel reason, observation and "o que olhar". Broker leftover: the screen no longer stops at 500.
 - Not yet: notes and descriptions the release before refuses when it loads the row (contracts, partner and service contracts, salary payments, bills, entries, stock movement reason, party payment account) need a release that only reads longer text first. Fields the database limits need a widening migration first.
-
-## 2026-12-30: "Sobra técnica" for any grain, chosen by the owner at the closing (user)
-
-- Allowed for any grain, soybean included, only when the closing's own maths shows that more went out than there was, and only with the owner's confirmation. Otherwise "Cobrir com entrada". Nothing is preselected.
-- Replaces "Soja não tem sobra técnica" (2026-12-29) and the setting per product, which is not built.
-- Departs from Q-13 (a) of 2026-12-19 ("refused loads keep becoming a sale at the closing, and the stock keeps the same negative"): with "Cobrir com entrada" the loads stay refused and without a sale. The company's own stock can't be taken below zero yet, so that answer can't be followed today. Open with the user: once it can, does "Cobrir com entrada" post the loads as sales and leave the negative balance, or do they wait for the entry?
-- The closing only takes the quantity beyond the stock that whoever closes saw; another one is shown first (AC-35).
-- Canonical doc: `backend/crates/finance/docs/harvest-position.md` (The sobra técnica).
-
-## 2026-12-30: the sócio's farm by CPF with no sócio in its Settings (coordinator; the user confirms)
-
-- The user's answer was "pelo CPF" (SOC-P7). A farm with a sócio's CPF is linked to him when its own Settings name no sócio, or only one with that same CPF; more than one, or one with another CPF, is not linked and says why.
-- Why: no farm can fill in that list on a screen, so asking for it linked no farm at all.
-- Risk: a farm of several sócios with an empty list shows whole to the one whose CPF it has. It is outside every total and only for who reads bills in both companies.
-- Open with the user: "o dono liga o sócio à fazenda em Configurações" (another answer of the same day) may replace the link by CPF.
-
-## 2026-12-30: a closed harvest refuses the purchase typed by hand (EST-P6, user, 2026-12-29)
-
-- Built: the `finance` half of the recommendation of question 16, accepted by the user on 2026-12-30 ("Recusar compra e retirada à mão e deixar o ticket da balança entrar com aviso"), and the notice "Desatualizado" for what still enters the harvest after its closing.
-- "Desatualizado" is an exception, asked for later (FEC-P4, user, 2026-12-29), to "a closed harvest raises no more warnings" (2026-12-27): only a closed harvest shows it.
-- A fixação of a purchase contract is a purchase, so it is refused too.
-- "Desatualizado" is read from the stock at each request; nothing is stored.
-- Canonical docs: `backend/crates/finance/docs/harvest-position.md` (The closing), `backend/crates/finance/docs/stock-and-pricing.md` (Registering a purchase).
-
-## 2026-12-30: the scale program finds unlogged corrections sooner and keeps a ticket for 30 days (BAL-03, BAL-04)
-
-- **User (2026-12-29):** an unsent ticket leaves the queue after 30 days instead of 90 (the warning from 20 is our number) and stays listed until "Reenviar"; a change the scale's log does not record must show up in about 30 seconds without weighing on the scale's computer.
-- **How:** the last 2 days are read again every 30 seconds, the last 30 days stay at every 5 minutes. Of the two, only the 5-minute one takes a missing ticket as deleted; the scale's own log and the 10-second read also find deletions.
-- Canonical doc: `docs/product/features/scale-app.md`.

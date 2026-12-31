@@ -198,7 +198,6 @@ export function useTitleNotCharged(title: NotChargedTitle, kind: TitleKind, comp
             description: title.description,
             company: title.counterpart_company_name,
             version: title.version,
-            loads: title.payment_loads,
           })
         }
       />

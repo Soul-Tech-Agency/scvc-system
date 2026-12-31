@@ -23,7 +23,6 @@ import {
   aContractLink,
   aFixation,
   aPurchase,
-  aPurchaseAboveContract,
   aSale,
   aSaleContract,
   sacks,
@@ -209,17 +208,6 @@ describe("ContractPage", () => {
     expect(await within(section("Ligações")).findByText("Nenhuma ligação.")).toBeInTheDocument();
   });
 
-  it("shows both prices of a delivery above the contract, never the average", async () => {
-    serveContract(() => aContract({ price_per_sack: 11_000, delivered: sacks(600), missing: 0, over_delivered: true }));
-    serveContractLinks(() => []);
-    servePurchases(() => [aPurchaseAboveContract()]);
-    renderPage(<ContractPage id={CONTRACT_ID} />);
-    const table = await screen.findByRole("table", { name: "Entregas do contrato" });
-    const row = plain(within(table).getAllByRole("row")[1]);
-    expect(row).toContain("300,00 sc a R$ 110,00 (preço do contrato)100,00 sc a R$ 120,00 (acima do contrato)R$ 45.000,00");
-    expect(row).not.toContain("112,50");
-  });
-
   it("shows a closed contract as history, without actions", async () => {
     serveSaleContract({ ...saleContract, status: "closed", closed_at: "2026-04-02T13:00:00Z" });
     renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
@@ -235,37 +223,6 @@ describe("ContractPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Mais ações" }));
     const menu = await screen.findByRole("menu");
     expect(within(menu).queryByRole("menuitem", { name: "Encerrar contrato" })).not.toBeInTheDocument();
-  });
-
-  it("shows on a closed contract the difference that was charged, with a link to its bill when it can be read", async () => {
-    let titleId: string | null = TITLE_ID;
-    serveContract(() =>
-      aContract({
-        status: "closed",
-        closed_at: "2026-04-02T13:00:00Z",
-        shortfall: {
-          owed_by: "partner",
-          quantity: sacks(300),
-          contract_price: 11_000,
-          board_price: 12_500,
-          suggested_amount: 450_000,
-          amount: 450_000,
-          title_id: titleId,
-        },
-      }),
-    );
-    serveContractLinks(() => []);
-    servePurchases(() => []);
-    const { queryClient } = renderPage(<ContractPage id={CONTRACT_ID} />);
-
-    const link = await screen.findByRole("link", { name: "Ver a conta a receber" });
-    expect(link).toHaveAttribute("href", `/financeiro/contas-a-receber/${TITLE_ID}`);
-    expect(plain(section("O contrato"))).toContain("Cobrança da diferençaR$ 4.500,00");
-
-    titleId = null;
-    await queryClient.invalidateQueries();
-    await waitFor(() => expect(screen.queryByRole("link", { name: "Ver a conta a receber" })).not.toBeInTheDocument());
-    expect(plain(section("O contrato"))).toContain("Cobrança da diferençaR$ 4.500,00");
   });
 
   it("lets the owner reopen a closed contract with a reason", async () => {

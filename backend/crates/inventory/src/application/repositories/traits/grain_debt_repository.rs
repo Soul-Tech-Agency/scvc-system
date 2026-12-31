@@ -1,12 +1,11 @@
 use std::collections::HashSet;
 
 use async_trait::async_trait;
-use shared_kernel::events::{ActionPerformed, InboxEntry};
 use shared_kernel::idempotency::{Attempt, Stored};
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
-use super::movement_repository::{ClosedMonth, NegativeBalance, RecordMovements, Shortfall};
+use super::movement_repository::{ClosedMonth, RecordMovements, Shortfall};
 use crate::enterprise::entities::grain_debt_action::GrainDebtAction;
 use crate::enterprise::entities::movement::Movement;
 use crate::enterprise::value_objects::grain_debt_action_kind::GrainDebtActionKind;
@@ -53,22 +52,16 @@ pub struct GrainDebtHistoryFilter {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChargeOutcome {
-    /// The movement, and the company's own balance it left below zero, if any.
-    Charged(Movement, Option<Box<NegativeBalance>>),
+    Charged(Movement),
     DebtNotFound,
     DebtChanged,
-    DebtExceeded {
-        open_quantity: i64,
-    },
+    DebtExceeded { open_quantity: i64 },
     Residue,
     InsufficientStock(Shortfall),
     Overflow(usize),
     Unavailable(&'static str),
     PeriodClosed(ClosedMonth),
 }
-
-/// The audit record of the waivers that lost their typed reasons, from how many they were.
-pub type RecordForgotten<'a> = &'a (dyn Fn(u64) -> ActionPerformed + Send + Sync);
 
 #[async_trait]
 pub trait GrainDebtRepository: Send + Sync {
@@ -93,8 +86,6 @@ pub trait GrainDebtRepository: Send + Sync {
         page: &PageRequest,
     ) -> Result<Page<GrainDebtAction>, RepositoryError>;
 
-    /// Moves the company's own stock to the debt: a charge or a "Não cobrar". A residue product is
-    /// never charged, and is let go only while the company has it in stock.
     async fn charge(
         &self,
         action: &GrainDebtAction,
@@ -120,16 +111,6 @@ pub trait GrainDebtRepository: Send + Sync {
         expected_open_quantity: i64,
         records: RecordMovements<'_>,
     ) -> Result<ChargeOutcome, RepositoryError>;
-
-    /// Replaces the typed reasons of this partner's waivers with `FORGOTTEN_REASON`, and nothing
-    /// else. `None` when the event was already handled; nothing is recorded when nothing changed.
-    async fn forget_waiver_reasons(
-        &self,
-        company_id: Uuid,
-        partner_id: Uuid,
-        inbox: &InboxEntry,
-        record: RecordForgotten<'_>,
-    ) -> Result<Option<u64>, RepositoryError>;
 
     async fn find_attempt(&self, attempt: &Attempt) -> Result<Option<Stored>, RepositoryError>;
 

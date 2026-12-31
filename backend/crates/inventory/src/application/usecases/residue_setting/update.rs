@@ -68,9 +68,8 @@ impl UpdateResidueSettingsUseCase {
             .collect();
 
         let mut settings = Vec::with_capacity(request.items.len());
-        let mut grain_names = HashMap::new();
         for (index, item) in request.items.iter().enumerate() {
-            let (setting, grain_name) = self
+            let setting = self
                 .configure(company_id, item)
                 .await
                 .map_err(|error| error.at_index(index))?;
@@ -78,7 +77,6 @@ impl UpdateResidueSettingsUseCase {
             if stored != item.expected_residue_product_id {
                 return Err(RepositoryError::Conflict("inventory.products".to_string()).into());
             }
-            grain_names.insert(item.grain_product_id, grain_name);
             settings.push((setting, stored, item.expected_residue_product_id));
         }
 
@@ -101,12 +99,10 @@ impl UpdateResidueSettingsUseCase {
                         change.setting.grain_product_id(),
                     )
                     .before(json!({
-                        "name": grain_names.get(&change.setting.grain_product_id()),
                         "product_id": change.setting.grain_product_id(),
                         "residue_product_id": change.expected_residue_product_id,
                     }))
                     .after(json!({
-                        "name": grain_names.get(&change.setting.grain_product_id()),
                         "product_id": change.setting.grain_product_id(),
                         "residue_product_id": change.setting.residue_product_id(),
                     }))
@@ -127,7 +123,7 @@ impl UpdateResidueSettingsUseCase {
         &self,
         company_id: Uuid,
         item: &ResidueSettingItem,
-    ) -> Result<(ResidueSetting, String), UseCaseError> {
+    ) -> Result<ResidueSetting, UseCaseError> {
         let grain = self
             .product_repository
             .find_by_id(company_id, item.grain_product_id)
@@ -142,8 +138,7 @@ impl UpdateResidueSettingsUseCase {
             ),
             None => None,
         };
-        let setting = ResidueSetting::configure(&grain, residue.as_ref())?;
-        Ok((setting, grain.name().to_string()))
+        Ok(ResidueSetting::configure(&grain, residue.as_ref())?)
     }
 }
 
@@ -271,14 +266,10 @@ mod tests {
         assert_eq!(actions.len(), 1);
         assert_eq!(actions[0].action, "inventory.residue_setting.update");
         assert_eq!(actions[0].entity_id, world.grain.id());
-        let (before, after) = (actions[0].before.as_ref(), actions[0].after.as_ref());
         assert_eq!(
-            after.unwrap()["residue_product_id"],
+            actions[0].after.as_ref().unwrap()["residue_product_id"],
             json!(world.residue.id())
         );
-        for state in [before, after] {
-            assert_eq!(state.unwrap()["name"], json!(world.grain.name()));
-        }
     }
 
     #[tokio::test]

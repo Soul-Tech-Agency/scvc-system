@@ -26,7 +26,7 @@ vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 5_000 });
 
 const NOTICE =
-  "Saiu mais do que havia no estoque. Para cobrir o saldo de um parceiro, registre a entrada, a venda da empresa para ele ou uma transferência de outro parceiro. Para cobrir o da companhia, registre uma transferência de outro saldo.";
+  "Algum parceiro tirou mais do que tinha no estoque. Para cobrir, registre a entrada do produto para ele, a venda da empresa para ele ou uma transferência de outro parceiro.";
 
 const ureiaJoao = aStockBalance({
   product_id: "u1",
@@ -84,28 +84,6 @@ describe("StockBalancesPage: negative balances (AC-18 to AC-21)", () => {
 
     expect(within(rows[3]).queryByText("Saldo negativo")).toBeNull();
     expect(within(rows[3]).queryByText("negativo:")).toBeNull();
-  });
-
-  it("shows the company's own grain below zero like any other negative and says how to cover it", async () => {
-    const own = aStockBalance({
-      owner_id: null,
-      owner_name: null,
-      quantity: -600_000,
-      negative: true,
-      value: 0,
-      average_cost: null,
-    });
-    serveBalances(() => [own, diesel]);
-    renderPage(<StockBalancesPage />);
-
-    const table = await screen.findByRole("table", { name: "Saldos de estoque" });
-    const row = within(table).getAllByRole("row")[1];
-
-    expect(row).toHaveTextContent("−600 kg");
-    expect(row).toHaveTextContent("−10,00 sc");
-    expect(within(row).getByText("Saldo negativo")).toBeInTheDocument();
-    expect(await screen.findByText("1 saldo negativo.")).toBeInTheDocument();
-    expect(screen.getByText(NOTICE)).toBeInTheDocument();
   });
 
   it("shows the notice with the company-wide count, whatever filter is on, and no dismiss", async () => {
@@ -216,7 +194,7 @@ describe("StockBalancesPage: negative balances (AC-18 to AC-21)", () => {
     expect(await screen.findByText("Nenhum saldo negativo")).toBeInTheDocument();
     expect(
       screen.getByText(
-        'Nenhum saldo está negativo agora. Saldos de safras fechadas não aparecem; ligue "Mostrar safras fechadas" para vê-los.',
+        'Nenhum parceiro está com saldo negativo agora. Saldos de safras fechadas não aparecem; ligue "Mostrar safras fechadas" para vê-los.',
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(NOTICE)).toBeNull();

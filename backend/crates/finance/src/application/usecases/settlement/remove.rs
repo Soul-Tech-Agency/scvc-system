@@ -9,23 +9,21 @@ use crate::application::repositories::traits::unit_of_work::{Changes, HeldRefund
 use crate::application::usecases::barter::reverse_offset;
 use crate::application::usecases::card::{bill_touches, purchase_to_undo};
 use crate::application::usecases::commercial::payment_month;
-use crate::application::usecases::contract_advance::settlement_of_advance;
 use crate::application::usecases::intercompany::settlement_of_refund;
 use crate::application::usecases::not_charged::reverse::offset_is_intercompany;
 use crate::application::usecases::paid_by_other::{check_reversal, settlement_paid_by_other};
 use crate::application::usecases::partner_credit::{
-    CUSTOMER_CREDIT_ACTIVE, require_keeper, settlement_of_credit, unavailable,
+    CUSTOMER_CREDIT_ACTIVE, require_person, unavailable,
 };
-use crate::application::usecases::payment_load::{PaidLoad, undone_load_waits};
 use crate::application::usecases::period_lock;
-use crate::application::usecases::refund_proof::{
-    self, REFUND_PROOF_ACTIVE, asks_proof, reason_of_reversal,
-};
+use crate::application::usecases::refund_proof::{self, REFUND_PROOF_ACTIVE, asks_proof};
 use crate::application::usecases::reversal::{retire_undone, waits_only_for_its_payments};
-use crate::application::usecases::{Labels, Ports, Repositories, invalid, rule};
+use crate::application::usecases::{Labels, Ports, Repositories, rule};
 use crate::enterprise::entities::offset::reversal_is_final;
 use crate::enterprise::entities::partner_credit::{PartnerCredit, not_allowed};
-use crate::enterprise::entities::settlement::{Settlement, settlement_intercompany};
+use crate::enterprise::entities::settlement::{
+    Settlement, reversal_reason, settlement_intercompany,
+};
 use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
 use crate::enterprise::value_objects::period_touch::PeriodTouch;
 
@@ -34,13 +32,7 @@ pub const OFFSET_REASON_REQUIRED: &str =
 
 pub const CORRECTION_OF_UNDONE: &str = "A operação desta conta foi desfeita, então a baixa não pode ser corrigida: depois do estorno a conta não aceitaria outra. Nada foi estornado.";
 
-pub const CORRECTION_OF_UNDONE_LOAD: &str = "Uma carga desta conta foi desfeita e só sai da conta quando uma baixa for estornada. Use Estornar, escolha a carga se for perguntado, e depois registre a baixa certa. Se a carga também estiver em outra conta a receber, estorne nas duas antes de registrar de novo. Nada foi estornado.";
-
 pub const RELOAD_TO_REVERSE: &str = "A operação desta conta foi desfeita. Recarregue a página e estorne a baixa de novo. Nada foi estornado.";
-
-pub const NO_MONEY_NO_CREDIT: &str = "Se nenhum dinheiro entrou, não há crédito do cliente para guardar. Escolha uma opção ou a outra. Nada foi estornado.";
-
-pub const NO_MONEY_IN_OFFSET: &str = "Esta baixa não passou por nenhuma conta do caixa. Estorne sem marcar que foi digitada por engano, só com o motivo. Nada foi estornado.";
 
 pub struct RemoveSettlementRequest {
     pub id: Uuid,
@@ -57,11 +49,9 @@ pub struct RemoveSettlementUseCase {
     ports: Ports,
     refund_proof: bool,
     refund_amount_confirmed: bool,
-    no_money_moved: bool,
     keep_as_credit: bool,
     credit_active: bool,
     to_correct: Option<bool>,
-    load: Option<Uuid>,
 }
 
 impl RemoveSettlementUseCase {
@@ -71,24 +61,15 @@ impl RemoveSettlementUseCase {
             ports,
             refund_proof: REFUND_PROOF_ACTIVE,
             refund_amount_confirmed: false,
-            no_money_moved: false,
             keep_as_credit: false,
             credit_active: CUSTOMER_CREDIT_ACTIVE,
             to_correct: None,
-            load: None,
         }
     }
 
     /// The person saw that the proof's amount is not the payment's and reverses anyway.
     pub fn confirming_refund_amount(mut self, confirmed: bool) -> Self {
         self.refund_amount_confirmed = confirmed;
-        self
-    }
-
-    /// The person states that the payment was typed by mistake: no money left or entered, so there
-    /// is no proof to ask for. An integration key can't state it.
-    pub fn stating_no_money_moved(mut self, stated: bool) -> Self {
-        self.no_money_moved = stated;
         self
     }
 
@@ -105,19 +86,6 @@ impl RemoveSettlementUseCase {
         self
     }
 
-    /// The load the payment was for, on a fixation's bill more than one load shares.
-    pub fn of_load(mut self, sale_id: Option<Uuid>) -> Self {
-        self.load = sale_id;
-        self
-    }
-
-    fn paid_load(&self) -> PaidLoad {
-        match self.to_correct {
-            Some(true) => PaidLoad::Unasked,
-            _ => PaidLoad::Named(self.load),
-        }
-    }
-
     pub async fn handle(
         &self,
         actor: &Actor,
@@ -125,7 +93,7 @@ impl RemoveSettlementUseCase {
     ) -> Result<RemoveSettlementResponse, UseCaseError> {
         actor.require("settlement:delete")?;
         let creditor = if self.keep_as_credit {
-            let user_id = require_keeper(actor)?;
+            let user_id = require_person(actor)?;
             if !self.credit_active {
                 return Err(unavailable());
             }
@@ -133,13 +101,7 @@ impl RemoveSettlementUseCase {
         } else {
             None
         };
-        if self.no_money_moved {
-            actor.caller().require_user()?;
-        }
-        let reason = reason_of_reversal(&request.reason, self.no_money_moved)?;
-        if self.no_money_moved && creditor.is_some() {
-            return Err(invalid("no_money_moved", NO_MONEY_NO_CREDIT));
-        }
+        let reason = reversal_reason(&request.reason)?;
 
         let stored = self
             .repositories
@@ -149,9 +111,6 @@ impl RemoveSettlementUseCase {
             .ok_or(UseCaseError::NotFound("settlement"))?;
         if stored.intercompany_payment_id().is_some() {
             return Err(UseCaseError::Domain(settlement_intercompany()));
-        }
-        if self.no_money_moved && stored.offset_id().is_some() {
-            return Err(invalid("no_money_moved", NO_MONEY_IN_OFFSET));
         }
         if creditor.is_some() && stored.account_id().is_none() {
             return Err(not_allowed().into());
@@ -172,12 +131,6 @@ impl RemoveSettlementUseCase {
                 }
                 if offset.purpose() == OffsetPurpose::IntercompanyNotCharged {
                     return Err(offset_is_intercompany());
-                }
-                if offset.purpose() == OffsetPurpose::CreditUse {
-                    return Err(settlement_of_credit());
-                }
-                if offset.purpose() == OffsetPurpose::ContractAdvance {
-                    return Err(settlement_of_advance());
                 }
                 if offset.is_reversal() {
                     return Err(reversal_is_final().into());
@@ -200,7 +153,7 @@ impl RemoveSettlementUseCase {
             changes
                 .titles
                 .extend(titles.into_iter().map(Stored::Changed));
-            retire_undone(&self.repositories, actor, self.paid_load(), &mut changes).await?;
+            retire_undone(&self.repositories, actor, &mut changes).await?;
             let mut settlement = stored;
             settlement.remove(&reason);
             period_lock::commit(&self.repositories, changes).await?;
@@ -233,18 +186,6 @@ impl RemoveSettlementUseCase {
                 }),
             });
         }
-        if self.to_correct == Some(true)
-            && let Some(every_load) = undone_load_waits(&self.repositories, &title).await?
-        {
-            return Err(rule(
-                "correction_of_undone_operation",
-                if every_load {
-                    CORRECTION_OF_UNDONE
-                } else {
-                    CORRECTION_OF_UNDONE_LOAD
-                },
-            ));
-        }
         title.unsettle(stored.installment_number(), stored.amount())?;
         let transaction = self
             .repositories
@@ -253,9 +194,6 @@ impl RemoveSettlementUseCase {
             .await?;
         let mut settlement = stored.clone();
         settlement.remove(&reason);
-        if self.no_money_moved {
-            settlement.state_no_money_moved();
-        }
         let entry = match &transaction {
             Some(transaction) => {
                 purchase_to_undo(&self.repositories, actor.company_id(), transaction.id()).await?
@@ -275,10 +213,7 @@ impl RemoveSettlementUseCase {
             None => (None, transaction),
         };
 
-        let proof = if self.refund_proof
-            && credit.is_none()
-            && !self.no_money_moved
-            && asks_proof(title.origin(), &stored)
+        let proof = if self.refund_proof && credit.is_none() && asks_proof(title.origin(), &stored)
         {
             Some(
                 self.repositories
@@ -294,9 +229,6 @@ impl RemoveSettlementUseCase {
             "transaction_id": transaction.as_ref().map(|transaction| transaction.id()),
             "reversal_reason": reason,
         });
-        if self.no_money_moved {
-            after["no_money_moved"] = json!(true);
-        }
         if let Some(RefundProof::Attached(files)) = &proof {
             let ids: Vec<Uuid> = files.iter().map(|file| file.document_id).collect();
             after["refund_document_ids"] = json!(ids);
@@ -344,7 +276,7 @@ impl RemoveSettlementUseCase {
             entry.reverse();
             changes.credit.entries.push(Stored::Changed(entry));
         }
-        retire_undone(&self.repositories, actor, self.paid_load(), &mut changes).await?;
+        retire_undone(&self.repositories, actor, &mut changes).await?;
         if let Some(proof) = proof {
             period_lock::check(&self.repositories, &changes).await?;
             let files =

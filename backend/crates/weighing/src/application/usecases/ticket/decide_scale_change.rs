@@ -1,13 +1,13 @@
 use std::sync::Arc;
 
 use chrono::Utc;
-use shared_kernel::events::ActionPerformed;
+use shared_kernel::events::{ActionPerformed, EventEnvelope, TicketStockReversalRequested};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{
     TicketAliasMap, TicketLabels, TicketSources, apply_scale_change, ensure_old_one_reviewed,
-    month_closed, reversal_requested, scale_change_action, stock_json,
+    month_closed, scale_change_action, stock_json,
 };
 use crate::application::repositories::traits::ticket_repository::{Recorded, TicketRepository};
 use crate::enterprise::entities::ticket::Ticket;
@@ -96,7 +96,15 @@ impl DecideScaleChangeUseCase {
                         )
                         .before(stock_before)
                         .after(stock_json(&ticket)),
-                        events: vec![reversal_requested(actor, &ticket, movement_id)],
+                        events: vec![EventEnvelope::new(
+                            actor,
+                            &TicketStockReversalRequested {
+                                residue_movement_id: None,
+                                ticket_id: ticket.id(),
+                                company_id: ticket.company_id(),
+                                movement_id,
+                            },
+                        )],
                     });
                 }
             }

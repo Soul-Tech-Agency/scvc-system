@@ -19,7 +19,6 @@ pub struct FakeTicketDirectory {
     refused: Mutex<Vec<(Uuid, Option<Uuid>, RefusedExit)>>,
     service: Mutex<Vec<(Uuid, ServiceTicketInfo)>>,
     service_calls: Mutex<Vec<usize>>,
-    awaiting_approval: Mutex<Vec<(Uuid, Uuid)>>,
 }
 
 impl FakeTicketDirectory {
@@ -54,14 +53,6 @@ impl FakeTicketDirectory {
 
     pub fn service_calls(&self) -> Vec<usize> {
         self.service_calls.lock().unwrap().clone()
-    }
-
-    /// A ticket typed by hand for the harvest waits for approval.
-    pub fn await_approval(&self, company_id: Uuid, harvest_id: Uuid) {
-        self.awaiting_approval
-            .lock()
-            .unwrap()
-            .push((company_id, harvest_id));
     }
 
     pub fn clear_refused(&self) {
@@ -106,21 +97,6 @@ impl TicketDirectory for FakeTicketDirectory {
             .collect();
         found.sort_by_key(|exit| (exit.second_weighing_at, exit.id));
         Ok(found)
-    }
-
-    async fn manual_tickets_awaiting_approval(
-        &self,
-        company_id: Uuid,
-        _product_ids: &[Uuid],
-        harvest_id: Uuid,
-        _from: DateTime<Utc>,
-        _to: DateTime<Utc>,
-    ) -> Result<i64, UseCaseError> {
-        let awaiting = self.awaiting_approval.lock().unwrap();
-        Ok(awaiting
-            .iter()
-            .filter(|waiting| **waiting == (company_id, harvest_id))
-            .count() as i64)
     }
 
     async fn service_tickets(

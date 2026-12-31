@@ -7,7 +7,6 @@ import { DownloadButton } from "@/components/shared/download-button";
 import { DateTime, Document, EmptyValue, FileSize, Money } from "@/components/shared/formatted-values";
 import { InvoiceStatusBadge } from "@/components/shared/invoice-badges";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
-import { Button } from "@/components/ui/button";
 import {
   Table,
   TableBody,
@@ -60,7 +59,6 @@ export const DETAIL_TEXTS = {
   environment: "Ambiente",
   rule: "Regra fiscal",
   operation: "Vínculo",
-  linkTicket: "Ligar a um ticket",
   authorizedXml: "XML da nota autorizada",
   danfe: "DANFE",
   receivedXml: "XML recebido",
@@ -141,7 +139,7 @@ function ImportedFacts({ invoice }: { invoice: Invoice }) {
   );
 }
 
-export function InvoiceFacts({ invoice, onLinkTicket }: { invoice: Invoice; onLinkTicket?: () => void }) {
+export function InvoiceFacts({ invoice }: { invoice: Invoice }) {
   const canReadRules = useCan("tax_rule:read");
   const operationTarget = useOperationTarget();
   const kind = asInvoiceKind(invoice.kind);
@@ -208,19 +206,6 @@ export function InvoiceFacts({ invoice, onLinkTicket }: { invoice: Invoice; onLi
               <NoOperationBadge />
             )}
           </span>
-        }
-        action={
-          onLinkTicket ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={onLinkTicket}
-              className="max-md:h-11 max-sm:w-full"
-            >
-              {DETAIL_TEXTS.linkTicket}
-            </Button>
-          ) : undefined
         }
       />
     </LabeledValueList>

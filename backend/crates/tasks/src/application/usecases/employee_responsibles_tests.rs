@@ -404,7 +404,6 @@ async fn filtering_by_a_user_also_matches_the_employee_linked_to_him_and_by_empl
                         statuses: Vec::new(),
                         situation: None,
                         area_id: None,
-                        without_area: false,
                         sector_id: None,
                         responsible_id: Some(id),
                         responsible_employee: employee,
@@ -507,76 +506,4 @@ async fn d4_ac9_status_is_terminated_for_a_removed_record_and_removed_for_a_purg
     );
     assert_eq!(lines[1].name.as_deref(), Some("Rui Removido"));
     assert_eq!(lines[2].name, None);
-}
-
-#[tokio::test]
-async fn a_member_who_became_an_employee_does_not_get_his_task_as_new_when_it_is_edited() {
-    let world = World::new();
-    let area = world.area("Geral");
-    let task = task_of(&world, &area, &[PersonRef::Member(world.joao)]);
-    let joao = hire(&world, "João", Some(world.joao));
-
-    let response = UpdateTaskUseCase::new(world.lookups(), world.store.clone())
-        .handle(
-            &world.owner(),
-            update(
-                task.id(),
-                vec![PersonRef::Employee(joao), PersonRef::Member(world.pedro)],
-            ),
-        )
-        .await
-        .unwrap();
-    let is_new = async |user_id: Uuid| {
-        let response = GetTaskUseCase::new(world.lookups())
-            .handle(
-                &world.member(user_id, &[]),
-                GetTaskRequest { id: task.id() },
-            )
-            .await
-            .unwrap();
-        response.labels.is_new(&response.data)
-    };
-
-    assert_eq!(
-        response.data.responsibles(),
-        [PersonRef::Employee(joao), PersonRef::Member(world.pedro)]
-    );
-    assert!(!is_new(world.joao).await);
-    assert!(is_new(world.pedro).await);
-}
-
-#[tokio::test]
-async fn who_leaves_a_task_and_comes_back_gets_it_as_new_only_if_he_had_a_login_then() {
-    let world = World::new();
-    let area = world.area("Geral");
-    let task = task_of(&world, &area, &[PersonRef::Member(world.ana)]);
-    let luiz = hire(&world, "Luiz", None);
-    let usecase = UpdateTaskUseCase::new(world.lookups(), world.store.clone());
-    let give = async |people: Vec<PersonRef>| {
-        usecase
-            .handle(&world.owner(), update(task.id(), people))
-            .await
-            .unwrap();
-    };
-    let is_new = async || {
-        let response = GetTaskUseCase::new(world.lookups())
-            .handle(
-                &world.member(world.joao, &[]),
-                GetTaskRequest { id: task.id() },
-            )
-            .await
-            .unwrap();
-        response.labels.is_new(&response.data)
-    };
-
-    give(vec![PersonRef::Employee(luiz)]).await;
-    world
-        .employees
-        .link(world.company_id, luiz, Some(world.joao));
-    let without_login = is_new().await;
-    give(vec![PersonRef::Member(world.ana)]).await;
-    give(vec![PersonRef::Employee(luiz)]).await;
-
-    assert!(!without_login);
-    assert!(is_new().await);
 }

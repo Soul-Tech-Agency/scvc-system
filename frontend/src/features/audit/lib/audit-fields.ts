@@ -42,9 +42,6 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
   bank_account_id: "Conta do débito",
   card_id: "Cartão",
   purchased_at: "Hora da compra",
-  reversal_reason: "Motivo do estorno",
-  no_money_moved: "Digitado por engano, nenhum dinheiro saiu nem entrou",
-  residue_product_id: "Produto do resíduo",
 };
 
 export const NESTED_FIELD_LABELS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
@@ -95,7 +92,6 @@ export type FieldDisplay =
   | { type: "empty" }
   | { type: "anonymized" }
   | { type: "restricted" }
-  | { type: "other_company" }
   | { type: "text"; text: string }
   | { type: "phone"; value: string }
   | { type: "document"; value: string }
@@ -115,7 +111,6 @@ const YES = "Sim";
 const NO = "Não";
 const ANONYMIZED_TEXT = "Dado anonimizado";
 const RESTRICTED_TEXT = "Dado restrito";
-const OTHER_COMPANY_KEYS: readonly FieldPath[number][] = ["product_id", "owner_id", "harvest_id"];
 
 export function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -279,16 +274,10 @@ function itemText(path: FieldPath, value: unknown): string {
   return JSON.stringify(value) ?? "";
 }
 
-function isOtherCompanyValue(path: FieldPath): boolean {
-  if (path.length !== 3 || typeof path[1] !== "number") return false;
-  if (path[0] === "negative_balances" && path[2] === "quantity") return true;
-  return (path[0] === "lines" || path[0] === "negative_balances") && OTHER_COMPANY_KEYS.includes(path[2]);
-}
-
 export function fieldDisplay(path: FieldPath, value: unknown): FieldDisplay {
   if (value === null || value === undefined || value === "") return { type: "empty" };
   if (value === ANONYMIZED_VALUE) return { type: "anonymized" };
-  if (value === RESTRICTED_VALUE) return { type: isOtherCompanyValue(path) ? "other_company" : "restricted" };
+  if (value === RESTRICTED_VALUE) return { type: "restricted" };
   if (Array.isArray(value)) {
     return value.length === 0 ? { type: "empty" } : { type: "text", text: value.map((item) => itemText(path, item)).join(", ") };
   }

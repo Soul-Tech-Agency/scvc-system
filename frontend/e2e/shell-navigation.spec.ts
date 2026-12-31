@@ -132,7 +132,7 @@ test.describe("Menu and home by kind of company and permission", () => {
       "Companhia",
       "Auditoria",
     ]);
-    expect(texts(groups, "Comercial")).toEqual(["Contratos", "Compras", "Vendas", "Retiradas", "Posição da safra"]);
+    expect(texts(groups, "Comercial")).toEqual(["Contratos", "Compras", "Vendas", "Posição da safra"]);
   });
 
   test("tells a farm that the weighing pages are not available, by the address too, and leads it home", { tag: "@visual" }, async ({
@@ -255,8 +255,6 @@ test.describe("Menu and home by kind of company and permission", () => {
       { text: "Encargos", href: "/folha/encargos" },
       { text: "Provisões", href: "/folha/provisoes" },
       { text: "Conciliação", href: "/folha/conciliacao" },
-      { text: "Rateio", href: "/folha/rateio" },
-      { text: "Custo por setor", href: "/folha/relatorios/centros-de-custo" },
       { text: "Configurações", href: "/folha/configuracoes" },
     ]);
     expect(await wcagViolations(page)).toEqual([]);

@@ -15,7 +15,7 @@ use super::corrupt;
 use super::write_idempotency::{self, WRITE_IDEMPOTENCY};
 use crate::application::ports::partner_purge_guard::PartnerPurgeGuard;
 use crate::application::repositories::traits::partner_repository::{
-    PartnerFilter, PartnerName, PartnerRepository,
+    PartnerFilter, PartnerRepository,
 };
 use crate::enterprise::entities::partner::{Partner, PartnerRecord};
 use crate::enterprise::value_objects::partner::person_kind::PersonKind;
@@ -438,25 +438,6 @@ impl PartnerRepository for PgPartnerRepository {
         self.one(company_id, row).await
     }
 
-    async fn names(
-        &self,
-        company_id: Uuid,
-        ids: &[Uuid],
-    ) -> Result<Vec<PartnerName>, RepositoryError> {
-        let rows: Vec<(Uuid, String, bool)> = sqlx::query_as(
-            "SELECT id, name, deleted_at IS NOT NULL FROM party.partners
-             WHERE company_id = $1 AND id = ANY($2)",
-        )
-        .bind(company_id)
-        .bind(ids)
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows
-            .into_iter()
-            .map(|(id, name, removed)| PartnerName { id, name, removed })
-            .collect())
-    }
-
     async fn list(
         &self,
         company_id: Uuid,
@@ -747,43 +728,6 @@ mod tests {
             .iter()
             .map(|partner| partner.name().to_string())
             .collect()
-    }
-
-    #[sqlx::test(migrations = false)]
-    async fn names_tell_the_removed_partners_too_and_stay_inside_the_company(pool: PgPool) {
-        migrate(&pool).await;
-        let company = company(&pool).await;
-        let repository = PgPartnerRepository::new(pool);
-        let joao = partner(company.id(), "João", "52998224725");
-        let mut maria = partner(company.id(), "Maria", "11144477735");
-        for partner in [&joao, &maria] {
-            repository
-                .register(partner, &action(partner.id()))
-                .await
-                .unwrap();
-        }
-        maria.remove();
-        repository.save(&maria, &action(maria.id())).await.unwrap();
-        let ids = [joao.id(), maria.id(), Uuid::now_v7()];
-
-        let mut found = repository.names(company.id(), &ids).await.unwrap();
-        found.sort_by(|a, b| a.name.cmp(&b.name));
-
-        let rows: Vec<_> = found
-            .iter()
-            .map(|partner| (partner.id, partner.name.as_str(), partner.removed))
-            .collect();
-        assert_eq!(
-            rows,
-            [(joao.id(), "João", false), (maria.id(), "Maria", true)]
-        );
-        assert!(
-            repository
-                .names(Uuid::now_v7(), &ids)
-                .await
-                .unwrap()
-                .is_empty()
-        );
     }
 
     #[sqlx::test(migrations = false)]

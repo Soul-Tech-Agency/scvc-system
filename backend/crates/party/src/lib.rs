@@ -5,33 +5,25 @@ mod infra;
 use shared_kernel::value_objects::CompanyKind;
 use sqlx::{Acquire, Postgres};
 
-pub use application::ports::employee_directory::EmployeeDirectory;
 pub use application::ports::finance_directory::{FinanceDirectory, PartnerOpenItems};
 pub use application::ports::partner_purge_guard::PartnerPurgeGuard;
-pub use application::ports::payment_account_change_directory::{
-    PAYMENT_ACCOUNT_REGISTER_ACTION, PAYMENT_ACCOUNT_UPDATE_ACTION, PaymentAccountChange,
-    PaymentAccountChangeDirectory,
-};
 pub use application::ports::stock_directory::StockDirectory;
 pub use application::queries::company::{AssistantCompany, CompanyLinkSummary, CompanySummary};
-pub use application::queries::member::{
-    MemberContact, MemberName, MemberPerson, MembershipSummary,
-};
+pub use application::queries::member::{MemberContact, MemberName, MembershipSummary};
 pub use application::queries::partner::{
     EmployeePartner, PartnerDetails, PartnerDocument, PartnerPrint, PartnerRef, PartnerSummary,
 };
 pub use application::queries::payment_account::PaymentAccountSummary;
 pub use application::queries::user::{UserContact, UserSummary};
 pub use enterprise::value_objects::contact::Contact;
-pub use enterprise::value_objects::payment_account::method::PaymentMethod;
 pub use infra::database::export::export_company;
 pub use infra::database::queries::{
     count_owners, find_assistant_companies, find_companies, find_company_document,
     find_company_links_of_farm, find_current_member_ids, find_current_member_names,
-    find_employee_partners, find_member_contacts, find_member_people, find_membership,
-    find_owner_contacts, find_partner_details, find_partner_documents, find_partners,
-    find_partners_by_document, find_partners_for_print, find_primary_payment_accounts,
-    find_user_by_contact, find_user_contacts, search_partner_ids,
+    find_employee_partners, find_member_contacts, find_membership, find_owner_contacts,
+    find_partner_details, find_partner_documents, find_partners, find_partners_by_document,
+    find_partners_for_print, find_primary_payment_accounts, find_user_by_contact,
+    find_user_contacts, search_partner_ids,
 };
 pub use infra::database::write_idempotency::sweep_write_idempotency;
 pub use infra::events::subscribers;

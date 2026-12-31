@@ -47,11 +47,12 @@ function sacks(grams: number): string {
 }
 
 function sackNumber(grams: number): string {
-  return sacks(grams).replace(/\s*sc$/, "");
+  return sacks(Math.abs(grams)).replace(/\s*sc$/, "");
 }
 
 export function coverageSum(product: Pick<ProductPosition, "to_deliver" | "company_stock" | "to_receive" | "uncovered">): string {
-  return `${sackNumber(product.to_deliver)} ${MINUS} (${sackNumber(product.company_stock)} + ${sackNumber(product.to_receive)}) = ${sackNumber(product.uncovered)} sc`;
+  const result = product.uncovered < 0 ? `${MINUS}${sackNumber(product.uncovered)}` : sackNumber(product.uncovered);
+  return `${sackNumber(product.to_deliver)} ${MINUS} (${sackNumber(product.company_stock)} + ${sackNumber(product.to_receive)}) = ${result} sc`;
 }
 
 export function missingPriceText(product: Pick<ProductPosition, "average_purchase_price" | "average_sale_price">): string {

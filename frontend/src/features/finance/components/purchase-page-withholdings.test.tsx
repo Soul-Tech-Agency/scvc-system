@@ -53,8 +53,6 @@ describe("PurchasePage: taxes withheld", () => {
     expect(plain(section)).toContain("Valor da compraR$ 30.000,00");
     expect(plain(section)).toContain("Impostos retidosR$ 489,00");
     expect(plain(section)).toContain("A pagar ao produtorR$ 29.511,00");
-    expect(plain(section)).toContain("Mês do imposto03/2026");
-    expect(within(section).queryByRole("button", { name: "Simular a mudança" })).not.toBeInTheDocument();
     const table = within(section).getByRole("table", { name: "Impostos retidos da compra" });
     const rows = within(table).getAllByRole("row");
     expect(rows.map((row) => plain(row))).toEqual(["ImpostoPercentualValorSituação", "Funrural1,63%R$ 489,00Retido"]);
@@ -81,30 +79,6 @@ describe("PurchasePage: taxes withheld", () => {
       "Ver histórico",
       "Estornar compra",
     ]);
-  });
-
-  it("says the month of the tax and why it stayed there, and links to that month (#172, AC-1, AC-2)", async () => {
-    servePurchase(() => ({
-      ...withheld,
-      competence: "2026-02-01",
-      competence_pending: "2026-03-01",
-      competence_pending_reason: "held_leaving_settled",
-    }));
-    serveNoInvoices();
-    renderPage(<PurchasePage id={PURCHASE_ID} />);
-    const section = (await screen.findByRole("heading", { level: 2, name: "Impostos retidos" })).closest("section");
-    if (!section) throw new Error("no section");
-    expect(plain(section)).toContain("Mês do imposto02/2026");
-    expect(within(section).getByText("Mantida no mês já pago")).toBeInTheDocument();
-    expect(
-      within(section).getByText(
-        "O imposto desta compra continua em 02/2026, porque a guia desse mês já tinha pagamento. Pela nota, o mês seria 03/2026.",
-      ),
-    ).toBeInTheDocument();
-    const month = "/financeiro/impostos-retidos?periodo=personalizado&de=2026-02-01&ate=2026-02-28";
-    expect(within(section).getByRole("link", { name: "Ver os impostos retidos de 02/2026" })).toHaveAttribute("href", month);
-    await userEvent.click(screen.getByRole("button", { name: "Mais ações" }));
-    expect(await screen.findByRole("menuitem", { name: "Ver os impostos retidos do mês" })).toHaveAttribute("href", month);
   });
 
   it.each([

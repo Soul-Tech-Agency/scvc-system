@@ -109,52 +109,32 @@ function useTimeMutation<TVariables, TResult>(mutationFn: (variables: TVariables
   });
 }
 
-const WRITE_TIMEOUT = 15_000;
-const READ_TIMEOUT = 10_000;
-
-export function withinReadTimeout<T>(reading: Promise<T>): Promise<T | null> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(null), READ_TIMEOUT);
-    void reading
-      .catch(() => null)
-      .then((result) => {
-        clearTimeout(timer);
-        resolve(result);
-      });
-  });
-}
-
-export async function withinWriteTimeout<T>(write: (signal: AbortSignal) => Promise<T>): Promise<T> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), WRITE_TIMEOUT);
-  try {
-    return await write(controller.signal);
-  } catch (error) {
-    if (controller.signal.aborted) throw new ApiError({ status: 503, code: TIMEOUT_CODE, message: TIMEOUT_MESSAGE });
-    throw error;
-  } finally {
-    clearTimeout(timer);
-  }
-}
+const PUNCH_TIMEOUT = 15_000;
 
 const REGISTER_PUNCH_PATH = "/time-punches";
 
 type PunchOfTheTap = { companyId: string; lastPunchId: string | null | undefined; role?: PunchRole; sameTap: boolean };
 
 async function registerPunch({ companyId, lastPunchId, role }: PunchOfTheTap, key: string): Promise<RegisteredPunch> {
-  const fields = { ...(lastPunchId === undefined ? {} : { last_punch_id: lastPunchId }), ...(role ? { role } : {}) };
-  const body = Object.keys(fields).length > 0 ? fields : undefined;
-  return withinWriteTimeout(
-    async (signal) =>
-      dataOf(
-        await api.POST(REGISTER_PUNCH_PATH, {
-          body,
-          params: { header: { "Idempotency-Key": key } },
-          headers: companyHeaders(companyId),
-          signal,
-        }),
-      ).data,
-  );
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), PUNCH_TIMEOUT);
+  try {
+    const fields = { ...(lastPunchId === undefined ? {} : { last_punch_id: lastPunchId }), ...(role ? { role } : {}) };
+    const body = Object.keys(fields).length > 0 ? fields : undefined;
+    return dataOf(
+      await api.POST(REGISTER_PUNCH_PATH, {
+        body,
+        params: { header: { "Idempotency-Key": key } },
+        headers: companyHeaders(companyId),
+        signal: controller.signal,
+      }),
+    ).data;
+  } catch (error) {
+    if (controller.signal.aborted) throw new ApiError({ status: 503, code: TIMEOUT_CODE, message: TIMEOUT_MESSAGE });
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export function useRegisterPunch() {

@@ -61,7 +61,7 @@ import {
   useRemoveSettlement,
   type Settlement,
 } from "../api/settlements";
-import { titleQueryOptions, type Installment, type PaymentLoad, type Title } from "../api/titles";
+import { titleQueryOptions, type Installment, type Title } from "../api/titles";
 import { CARD_TEXTS, receivedOnCardText, reverseCreditText, reversePurchaseText } from "../lib/card-texts";
 import { paidWithOf, useSentPayment } from "../lib/use-paid-with";
 import { CREDIT_CARDS_OFFERED } from "../lib/credit-cards";
@@ -125,7 +125,6 @@ import { AccountSelect } from "./account-select";
 import { CardPurchasePreview } from "./card-purchase-preview";
 import { CommissionPicker, markedPayments, type CommissionMarks } from "./commission-picker";
 import { InfoNotice, RefreshAlert } from "./detail-parts";
-import { usePaymentLoad } from "./payment-load";
 
 export const CREDIT_TEXTS = {
   legend: "O que fazer com o dinheiro",
@@ -1055,7 +1054,6 @@ export function ReverseSettlementDialog({
   settlement,
   receivable = false,
   again = false,
-  loads,
   companyId,
   open,
   onOpenChange: changeOpen,
@@ -1067,7 +1065,6 @@ export function ReverseSettlementDialog({
   settlement: (Settlement & { refund_proof_required?: boolean | null; can_keep_as_credit?: boolean | null }) | null;
   receivable?: boolean;
   again?: boolean;
-  loads?: readonly PaymentLoad[];
   companyId?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -1079,7 +1076,6 @@ export function ReverseSettlementDialog({
   const remove = useRemoveSettlement(companyId);
   const proof = useRefundProof(settlement?.refund_proof_required ? settlement.id : null, companyId);
   const confirmation = useRefundConfirmation(proof);
-  const load = usePaymentLoad(again ? undefined : loads);
   const [keep, setKeep] = useState(false);
   const offersCredit = settlement?.can_keep_as_credit === true && settlement.card?.kind !== "credit" && !again;
   const keeps = offersCredit && keep;
@@ -1087,7 +1083,6 @@ export function ReverseSettlementDialog({
     if (!next) {
       confirmation.reset();
       setKeep(false);
-      load.reset();
     }
     changeOpen(next);
   };
@@ -1154,11 +1149,10 @@ export function ReverseSettlementDialog({
         again ? REDO_TEXTS.confirm : offset ? SETTLEMENT_TEXTS.reverseOffsetConfirm : SETTLEMENT_TEXTS.reverseConfirm
       }
       pendingLabel={SETTLEMENT_TEXTS.reversePending}
-      codes={["conflict", "card_bill_has_payment", "card_purchase_has_refund", "installment_marked_for_reimbursement", "customer_credit_not_allowed", "customer_credit_unavailable", "correction_of_undone_operation", "invalid", PERIOD_CLOSED, ...REFUND_PROOF_CODES]}
+      codes={["conflict", "card_bill_has_payment", "card_purchase_has_refund", "installment_marked_for_reimbursement", "customer_credit_not_allowed", "customer_credit_unavailable", "correction_of_undone_operation", PERIOD_CLOSED, ...REFUND_PROOF_CODES]}
       notice={
         offersCredit ? (
           <div className="flex flex-col gap-3">
-            {load.field}
             <RadioGroup
               aria-label={CREDIT_TEXTS.legend}
               value={keep ? "keep" : "give_back"}
@@ -1176,13 +1170,10 @@ export function ReverseSettlementDialog({
             {keep ? null : proof.field}
           </div>
         ) : (
-          <>
-            {load.field}
-            {proof.field}
-          </>
+          proof.field
         )
       }
-      confirmDisabled={load.missing || (!keeps && proof.preparing)}
+      confirmDisabled={!keeps && proof.preparing}
       codeHints={{
         conflict: (
           <Button
@@ -1202,8 +1193,8 @@ export function ReverseSettlementDialog({
       onConfirm={async (reason) => {
         if (!settlement) return;
         try {
-          if (keeps) await remove.mutateAsync({ id: settlement.id, reason, to_correct: false, keep_as_credit: true, ...load.body });
-          else await confirmation.reverse((flag) => remove.mutateAsync({ id: settlement.id, reason, to_correct: again, ...load.body, ...flag }));
+          if (keeps) await remove.mutateAsync({ id: settlement.id, reason, to_correct: false, keep_as_credit: true });
+          else await confirmation.reverse((flag) => remove.mutateAsync({ id: settlement.id, reason, to_correct: again, ...flag }));
         } catch (error) {
           if (!isNotFound(error)) throw error;
           notify.info(offset ? SETTLEMENT_TEXTS.offsetGone : SETTLEMENT_TEXTS.gone);

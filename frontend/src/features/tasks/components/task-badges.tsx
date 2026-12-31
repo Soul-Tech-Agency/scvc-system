@@ -14,7 +14,6 @@ import {
   Clock,
   Equal,
   OctagonAlert,
-  Sparkles,
   TriangleAlert,
   type LucideIcon,
 } from "lucide-react";
@@ -56,10 +55,6 @@ const OBSERVATION_LOOKS: Record<ObservationSituation, Look> = {
   moderate: { variant: "warning", icon: TriangleAlert },
   severe: { variant: "destructive", icon: OctagonAlert },
 };
-
-export function NewTaskBadge() {
-  return <StatusBadge variant="info" icon={Sparkles} label="Nova" />;
-}
 
 export function TaskStatusBadge({ status }: { status: TaskStatus }) {
   return <StatusBadge {...STATUS_LOOKS[status]} label={TASK_STATUS_LABELS[status]} />;

@@ -438,13 +438,6 @@ describe("Registrar compra: what the API refuses", () => {
     expect(await screen.findByText("A safra não é da cultura deste produto.")).toBeInTheDocument();
   });
 
-  it("shows the closed harvest's refusal as the API says it and keeps what was typed", async () => {
-    const message = "A safra Soja 2025/26 está fechada. Reabra o fechamento da safra antes de registrar esta compra.";
-    await submitWith(422, "harvest_closing_in_force", message);
-    expect(await screen.findByText(message)).toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: "Quantidade" })).toHaveValue("200");
-  });
-
   it("shows the message of a board price that is not in effect and asks to check the price", async () => {
     await submitWith(422, "board_price_not_in_effect", "A lousa não estava em vigor nesse dia.");
     expect(await screen.findByText("A lousa não estava em vigor nesse dia.")).toBeInTheDocument();

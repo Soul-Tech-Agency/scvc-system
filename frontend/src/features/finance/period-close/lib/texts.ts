@@ -63,10 +63,8 @@ const KEPT_REASON_TEXTS: Record<Exclude<KeptReason, "paid">, string> = {
 
 export const FUNRURAL_TEXTS = {
   title: "Funrural deste mês",
-  introReopened:
+  intro:
     "Reabrir o mês não recalcula o Funrural. Simule para ver o que mudaria nas guias. Nada é alterado antes de você confirmar.",
-  introOpen:
-    "Use quando o imposto de uma compra ficou no mês errado. Simule para ver o que mudaria nas guias. Nada é alterado antes de você confirmar.",
   simulate: "Simular recálculo",
   simulating: "Simulando…",
   nothing: "Nenhuma guia muda. O Funrural deste mês já está certo.",
@@ -101,21 +99,6 @@ export const FUNRURAL_TEXTS = {
     return `${total} de valor, como mostrado na página.${elsewhere} ${paid}`;
   },
   applied: "Funrural recalculado.",
-} as const;
-
-export const TAX_MONTH_TEXTS = {
-  ...FUNRURAL_TEXTS,
-  simulate: "Simular a mudança",
-  nothing: "Nenhuma guia muda. Não há o que corrigir nesta compra.",
-  onlyPurchases: "Nenhuma guia muda de valor. Só o mês registrado na compra é acertado.",
-  keptReason: (reason: KeptReason, settled: number) =>
-    reason === "month_closed"
-      ? "Há um mês fechado nesta mudança. Reabra-o e simule de novo."
-      : FUNRURAL_TEXTS.keptReason(reason, settled),
-  apply: "Aplicar a mudança",
-  confirmTitle: "Aplicar a mudança do mês?",
-  applied: "Mês do imposto corrigido.",
-  ownerOnly: "Só o dono pode corrigir o mês do imposto.",
 } as const;
 
 export const MONTH_TEXTS = {

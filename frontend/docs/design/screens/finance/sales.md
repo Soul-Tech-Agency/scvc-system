@@ -105,8 +105,7 @@ The menu button is named "Ações da venda de {data} para {comprador}".
 | Ver conta a receber | owner or `title:read`, and the sale has one (`title_id` is not `null`); a sale of a contract a fixar has none of its own (its value is in the fixations' contas), so it opens the sale's page, where they are listed | goes to `/financeiro/contas-a-receber/{title_id}` or to the sale |
 | Ver ticket | owner or `ticket:read`, and the sale came from a ticket | goes to `/balanca/tickets/{id}` |
 | Ver movimento | owner or `movement:read` | goes to `/estoque/movimentos/{movement_id}` |
-| Estornar venda | owner or `movement:create`, and the sale came from a sale transfer (`movement_kind` is `transfer`), is Precificada and is not the charge of a grain debt | opens the `ReverseMovementDialog` (kind "sale") |
-| Ver o histórico das dívidas | owner or `stock_balance:read`, and the sale is the charge of a grain debt (`grain_debt_charge`) | `/estoque/dividas-de-grao?aba=historico` |
+| Estornar venda | owner or `movement:create`, and the sale came from a sale transfer (`movement_kind` is `transfer`) and is Precificada | opens the `ReverseMovementDialog` (kind "sale") |
 | Ver histórico | owner or `change_record:read` | goes to `/auditoria/alteracoes?entidade=sale&registro={id}` |
 
 ## Actions

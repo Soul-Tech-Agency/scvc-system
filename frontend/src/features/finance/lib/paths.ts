@@ -238,8 +238,6 @@ export function productPurchasesPath(productId: string): string {
 
 export const HARVESTS_PATH = "/estoque/safras";
 
-export const GRAIN_DEBT_HISTORY_PATH = "/estoque/dividas-de-grao?aba=historico";
-
 export function harvestPath(id: string): string {
   return `${HARVESTS_PATH}/${id}`;
 }

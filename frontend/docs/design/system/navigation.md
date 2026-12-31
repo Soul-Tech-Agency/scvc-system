@@ -4,7 +4,7 @@
 
 `CompanyKind`: `farm` (Fazenda) and `grain_merchant` (Cerealista). The kind decides the menu (see Company kinds in `backend/docs/authorization.md`); modules that do not serve the kind are absent from the sidebar, and a direct link to them shows the "not available" state (6.7). The permissions matrix (6.10) hides the resources of those modules the same way (Q66).
 
-A row may be narrower than its group: a group serves the kinds in the table below, but a row sets its own `kinds`, and the narrower one wins (3.2). A group with no visible row is not drawn. A page of a row that a company's kind does not serve shows the "not available" state (6.7) when someone opens it by its address, **without calling the API** when the API itself answers both kinds (the receiving capacity, Lousa, the grain purchases, Impostos retidos, Configurações (Financeiro), and the closing pages: `finance` serves farms and cerealistas, but these are a cerealista's; decided by the user, 2026-10-26, `backend/crates/finance/docs/company-kinds.md`). The same rule covers every page of the rows marked `grain_merchant` only in the Kinds column.
+A row may be narrower than its group: a group serves the kinds in the table below, but a row sets its own `kinds`, and the narrower one wins (3.2). A group with no visible row is not drawn. A page of a row that a company's kind does not serve shows the "not available" state (6.7) when someone opens it by its address, **without calling the API** when the API itself answers both kinds (the receiving capacity, Lousa, Retiradas, the grain purchases, Impostos retidos, Configurações (Financeiro), and the closing pages: `finance` serves farms and cerealistas, but these are a cerealista's; decided by the user, 2026-10-26, `backend/crates/finance/docs/company-kinds.md`). The same rule covers every page of the rows marked `grain_merchant` only in the Kinds column.
 
 Group order in the sidebar, top to bottom (Q142). A group is added by the spec of the module that owns it.
 
@@ -20,7 +20,7 @@ Group order in the sidebar, top to bottom (Q142). A group is added by the spec o
 | Fiscal | `fiscal` | yes | yes | defined by the fiscal specs |
 | Tarefas | `tasks` | yes | yes | defined by the tasks specs |
 | Equipe | `staff` | yes | yes | Funcionários, Ponto |
-| Folha | `payroll` | yes | yes | Folhas, Encargos, Provisões, Conciliação, Rateio, Custo por setor, Configurações |
+| Folha | `payroll` | yes | yes | Folhas, Encargos, Provisões, Configurações |
 | Monitoramento | `monitoring` | yes | yes | Câmeras (#85; only while the cameras' flag is on, see "Entries defined by the cameras specs" below) |
 | Cadastros | `party` | yes | yes | Parceiros |
 | Companhia | `party`, `auth` | yes | yes | Dados da companhia, Membros, Chaves de integração, Assistentes conectados |
@@ -45,7 +45,6 @@ Entries defined by the stock and audit specs (backlog #4 and #5); both groups se
 | Estoque | Saldos | `/estoque/saldos` | `Boxes` | `stock_balance:read` |
 | Estoque | Movimentos | `/estoque/movimentos` | `ArrowLeftRight` | `movement:read` |
 | Estoque | Produtos | `/estoque/produtos` | `Package` | `product:read` |
-| Estoque | Resíduo da limpeza | `/estoque/residuo-da-limpeza` | `Recycle` | `product:read`; `grain_merchant` only (`screens/inventory/residue-settings.md`) |
 | Estoque | Safras | `/estoque/safras` | `Sprout` | `harvest:read`; on a `grain_merchant` also `finance_report:read` (the closings only) |
 | Auditoria | Alterações | `/auditoria/alteracoes` | `History` | `change_record:read` |
 | Auditoria | Requisições | `/auditoria/requisicoes` | `Activity` | `request_record:read` |
@@ -68,7 +67,7 @@ Entries defined by the finance and contract specs (backlog #9 and #10). `finance
 | Comercial | Lousa | `/comercial/lousa` | `TrendingUp` | `board_price:read` | `grain_merchant` only |
 | Comercial | Compras | `/comercial/compras` (opens the first of the tabs "Grão (produtores)" and "Pedidos de compra" that the member may read, as Códigos da balança does; see "The entry Compras" below) | `ShoppingCart` | any of `purchase:read`, `purchase_request:read` | both (a farm: purchase requests only, see "The entry Compras") |
 | Comercial | Vendas | `/comercial/vendas` | `BadgeDollarSign` | `sale:read` | both |
-| Comercial | Retiradas | `/comercial/retiradas` | `PackageOpen` | `withdrawal:read` | both (a farm: read-only, without the fee, `screens/finance/withdrawals.md`) |
+| Comercial | Retiradas | `/comercial/retiradas` | `PackageOpen` | `withdrawal:read` | `grain_merchant` only |
 | Financeiro | Contas a pagar | `/financeiro/contas-a-pagar` | `HandCoins` | `title:read` | both |
 | Financeiro | Contas a receber | `/financeiro/contas-a-receber` | `Coins` | `title:read` | both |
 | Financeiro | Contas e caixa | `/financeiro/contas` | `Landmark` | `account:read` | both |
@@ -144,7 +143,7 @@ Entries defined by the tasks specs (backlog #35); the group serves both company 
 | Group | Label | Route | Icon | Visible when |
 |---|---|---|---|---|
 | Tarefas | Hoje | `/tarefas/hoje` | `Sun` | every member |
-| Tarefas | Minhas tarefas (an outline `Badge` with the count of the person's tasks that are new, due today or late, while above 0; hidden text ", {n} precisam de você") | `/tarefas/minhas` | `ListChecks` | every member |
+| Tarefas | Minhas tarefas | `/tarefas/minhas` | `ListChecks` | every member |
 | Tarefas | Vistoria | `/tarefas/vistoria` | `Footprints` | `observation:create` |
 | Tarefas | Tarefas | `/tarefas` | `ListTodo` | `task:read` |
 | Tarefas | Observações | `/tarefas/observacoes` | `MessageSquareText` | `observation:read` |
@@ -183,9 +182,7 @@ Entries defined by the payroll specs (#74; in the menu by the user's decision of
 | Folha | Folhas | `/folha` (also current on `/folha/nova`, `/folha/importar`, `/folha/{id}`) | `FileSpreadsheet` | `payroll:read` |
 | Folha | Encargos | `/folha/encargos` | `Receipt` | `payroll:read` or `payroll_guide:manage` |
 | Folha | Provisões | `/folha/provisoes` | `PiggyBank` | `payroll:read` |
-| Folha | Rateio | `/folha/rateio` | `Split` | `payroll:read` |
-| Folha | Custo por setor | `/folha/relatorios/centros-de-custo` | `ChartColumn` | `payroll:read` |
-| Folha | Configurações | `/folha/configuracoes` (also current on its rubrics and sectors) | `SlidersHorizontal` | `payroll:read` |
+| Folha | Configurações | `/folha/configuracoes` (also current on its rubrics) | `SlidersHorizontal` | `payroll:read` |
 
 Entries defined by the cameras specs (backlog #85, slice 1; placement decided 2026-11-30, Q161; texts provisional until the user approves); the group serves both company kinds and sits after Folha and before Cadastros. The icon of the group is `Cctv`:
 

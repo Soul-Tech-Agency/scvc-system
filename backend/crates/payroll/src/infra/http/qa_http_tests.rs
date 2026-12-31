@@ -1105,7 +1105,7 @@ async fn qa_p2_upload_limits_xls_and_xlsx(pool: PgPool) {
             "{name}: tells to save as xlsx or csv"
         );
     }
-    // A broken .xlsx (by name and by zip magic): recognised, never parsed as CSV.
+    // .xlsx (by name and by zip magic): recognised, answers xlsx_unavailable, never parsed as CSV.
     for (name, bytes) in [
         ("f.xlsx", b"PK\x03\x04rest".to_vec()),
         ("f.dat", b"PK\x03\x04rest".to_vec()),
@@ -1114,7 +1114,7 @@ async fn qa_p2_upload_limits_xls_and_xlsx(pool: PgPool) {
         let body = reply.json();
         let text = reply.text();
         assert!(
-            text.contains("file_unreadable"),
+            text.contains("xlsx_unavailable"),
             "{name}: {} {text}",
             reply.status
         );

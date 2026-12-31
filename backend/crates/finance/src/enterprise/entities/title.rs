@@ -1491,35 +1491,6 @@ mod tests {
     }
 
     #[test]
-    fn a_later_load_never_changes_a_paid_installment_or_a_date_set_by_hand() {
-        let mut receivable = title(
-            TitleOrigin::Fixation(Uuid::now_v7()),
-            vec![
-                installment("2026-04-14", 1_000),
-                installment("2026-05-02", 700),
-            ],
-        );
-        receivable.settle(1, 400).unwrap();
-
-        receivable.grow_due(date("2026-04-14"), 500).unwrap();
-        receivable.grow_due(date("2026-04-14"), 200).unwrap();
-
-        let found: Vec<_> = receivable
-            .installments()
-            .iter()
-            .map(|each| (each.number(), each.due_on(), each.amount(), each.settled()))
-            .collect();
-        assert_eq!(
-            found,
-            [
-                (1, date("2026-04-14"), 1_000, 400),
-                (2, date("2026-05-02"), 700, 0),
-                (3, date("2026-04-14"), 700, 0),
-            ]
-        );
-    }
-
-    #[test]
     fn only_a_manual_payable_names_a_purchase_request() {
         let request = Some(Uuid::now_v7());
         let mut manual = title(TitleOrigin::Manual, vec![installment("2026-04-10", 700)]);

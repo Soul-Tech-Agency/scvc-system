@@ -95,8 +95,6 @@ pub struct ReverseOffsetBody {
     /// One of the offset's titles: the one `version` belongs to. Required for an encontro
     #[serde(default)]
     title_id: Option<Uuid>,
-    /// One of the title's `payment_loads`
-    load_sale_id: Option<Uuid>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -420,7 +418,6 @@ pub async fn reverse(
     let finance = &state.finance;
     match ReverseOffsetUseCase::new(finance.repositories.clone(), finance.ports.clone())
         .for_title(request.title_id)
-        .of_load(request.load_sale_id)
         .handle(
             &actor,
             ReverseOffsetRequest {

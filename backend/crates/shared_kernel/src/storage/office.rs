@@ -1,6 +1,5 @@
 //! Word and Excel (ADR 0054 D5): both are ZIP files, told apart and checked by their content.
-//! The check proves the type, not that the file is harmless: it is only ever downloaded, except by
-//! the payroll import, which reads an Excel's cells under limits of its own.
+//! The check proves the type, not that the file is harmless: it is only ever downloaded.
 
 use std::collections::HashSet;
 use std::io::{Cursor, Read};

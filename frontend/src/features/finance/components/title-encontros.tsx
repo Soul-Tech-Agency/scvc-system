@@ -109,7 +109,6 @@ export function useTitleEncontros(
                         settledOn: encontro.settled_on,
                         amount: encontro.amount,
                         partnerPurged: encontro.partner_purged,
-                        loads: title.payment_loads,
                       })
                     }
                   >

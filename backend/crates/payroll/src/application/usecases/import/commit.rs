@@ -6,7 +6,7 @@ use shared_kernel::{Actor, DomainError, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::{Sources, draft};
-use crate::application::import::read_table;
+use crate::application::import::parser_for;
 use crate::application::ports::clock::Clock;
 use crate::application::ports::employee_directory::EmployeeDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
@@ -171,7 +171,7 @@ impl CommitImportUseCase {
                 "O arquivo guardado não confere com o validado. Envie o arquivo de novo.",
             ));
         }
-        let table = match read_table(import.format(), &bytes).await? {
+        let table = match parser_for(import.format()).and_then(|parser| parser.parse(&bytes)) {
             Ok(table) => table,
             Err(problem) => {
                 return Ok(CommitImportResponse {

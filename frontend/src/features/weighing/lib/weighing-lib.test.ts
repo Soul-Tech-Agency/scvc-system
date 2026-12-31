@@ -5,7 +5,6 @@ import { correctionDefaults, correctionDiff } from "./correction";
 import {
   codeCountText,
   codeName,
-  manualReasonText,
   scaleCountText,
   ticketCountText,
   ticketsFoundText,
@@ -37,13 +36,6 @@ describe("labels", () => {
     expect(codeName("Magno", "15")).toBe("Magno");
   });
 
-  it("says the reason of a manual ticket, and Não informado when nobody gave one", () => {
-    expect(manualReasonText("paper_ticket", null)).toBe("Ticket antigo em papel");
-    expect(manualReasonText("other", "Balança sem energia")).toBe("Outro: Balança sem energia");
-    expect(manualReasonText("other", "Não informado")).toBe("Não informado");
-    expect(manualReasonText("other", null)).toBe("Outro");
-  });
-
   it("names the corrected fields, and keeps an unknown one as it came", () => {
     expect(ticketFieldWord("participants.grain_merchant")).toEqual({ text: "Cerealista", known: true });
     expect(ticketFieldWord("other")).toEqual({ text: "other", known: false });
@@ -70,7 +62,7 @@ describe("ticket view", () => {
 
     const ownStock = rejectionCause("insufficient_stock", aTicket({ product: grain, participants: [own] }));
     expect(ownStock.text).toBe(
-      "O estoque da companhia não tem essa quantidade. Se o grão saiu mesmo, escolha no fechamento da safra: sobra técnica ou a entrada que faltou lançar.",
+      "O estoque da companhia não tem essa quantidade. Se o grão saiu mesmo, o ticket entra na sobra técnica no fechamento da safra.",
     );
     expect(ownStock.fix).toBeNull();
     expect(rejectionCause("insufficient_stock", aTicket({ product: seed, participants: [own] })).text).toMatch(/^O estoque da companhia/);
@@ -83,7 +75,7 @@ describe("ticket view", () => {
       expect(partnerCause.fix).toBeNull();
     }
     expect(refusedBeforeText("insufficient_stock", aTicket({ product: grain, participants: [own] }))).toBe(
-      "O estoque recusou este ticket antes: o estoque da companhia não tinha essa quantidade.",
+      "O estoque recusou este ticket antes: o estoque da companhia não tem essa quantidade.",
     );
   });
 
@@ -91,7 +83,7 @@ describe("ticket view", () => {
     expect(rejectionCause("product_unit_not_kilogram").fix).toBe("product");
     expect(rejectionCause("anything")).toMatchObject({ code: "anything", fix: null });
     expect(refusedBeforeText("insufficient_stock")).toBe(
-      "O estoque recusou este ticket antes: o saldo do parceiro não podia ficar negativo (regra antiga).",
+      "O estoque recusou este ticket antes: recusado pela regra antiga de saldo; relance o ticket.",
     );
     expect(refusedBeforeText("anything")).toBe("O estoque recusou este ticket antes.");
     expect(reversalRejection("movement_not_found").code).toBeNull();

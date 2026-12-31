@@ -4,13 +4,12 @@ use chrono::NaiveDate;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{administrative, removed_by};
+use super::administrative;
 use crate::application::ports::employee_directory::EmployeeDirectory;
 use crate::application::repositories::traits::allocation_repository::AllocationRepository;
 use crate::application::repositories::traits::cost_center_repository::CostCenterRepository;
 use crate::application::usecases::PAYROLL_READ;
-use crate::enterprise::entities::allocation::Allocation;
-use crate::enterprise::services::allocation::{Effective, default_in_effect, effective};
+use crate::enterprise::services::allocation::{Effective, effective};
 use crate::enterprise::value_objects::competence::Competence;
 
 pub struct ListAllocationsRequest {
@@ -23,7 +22,6 @@ pub struct AllocationRow {
     pub employee_id: Uuid,
     pub partner_id: Uuid,
     pub effective: Effective,
-    pub default_allocation_id: Option<Uuid>,
 }
 
 pub struct ListAllocationsResponse {
@@ -59,16 +57,8 @@ impl ListAllocationsUseCase {
         let competence = Competence::new("competence", request.competence)?;
         let first = competence.first_day();
         let last = competence.last_day().unwrap_or(first);
-        let centers = self
-            .cost_center_repository
-            .list_with_removed(company_id)
-            .await?;
-        let live: Vec<Uuid> = centers
-            .iter()
-            .filter(|center| center.deleted_at().is_none())
-            .map(|center| center.id())
-            .collect();
-        let removed = removed_by(&centers, competence);
+        let centers = self.cost_center_repository.list(company_id).await?;
+        let live: Vec<Uuid> = centers.iter().map(|center| center.id()).collect();
         let admin = administrative(&centers).unwrap_or_default();
         let allocations = self.allocation_repository.list(company_id, None).await?;
         let data = self
@@ -88,10 +78,7 @@ impl ListAllocationsUseCase {
                         .cost_center_id
                         .filter(|center| live.contains(center)),
                     admin,
-                    &removed,
                 ),
-                default_allocation_id: default_in_effect(&allocations, employee.id, competence)
-                    .map(Allocation::id),
             })
             .filter(|row| {
                 request
@@ -218,7 +205,6 @@ mod tests {
                     share,
                 })
                 .collect(),
-            expected: None,
         }
     }
 
@@ -328,141 +314,6 @@ mod tests {
                 "payroll.allocation.set",
                 "payroll.allocation.set"
             ]
-        );
-    }
-
-    #[tokio::test]
-    async fn a_split_changed_since_it_was_read_is_not_overwritten() {
-        let setup = setup();
-        let actor = folha(setup.world.company_id);
-        let save = async |expected: Option<Option<Uuid>>, scope: &'static str, center: Uuid| {
-            set(&setup)
-                .handle(
-                    &actor,
-                    SetAllocationRequest {
-                        expected,
-                        ..request(&setup, scope, "2026-11-01", vec![(center, 10_000)])
-                    },
-                )
-                .await
-                .map(|response| response.data[0].id())
-        };
-        let seen = row(&setup, "2026-11-01").await.effective.allocation_id;
-
-        let first = save(Some(seen), "month", setup.silo).await.unwrap();
-        let stale = save(Some(seen), "month", setup.field).await;
-        let kept = row(&setup, "2026-11-01").await.effective.allocation_id;
-        let fresh = save(Some(Some(first)), "month", setup.field).await;
-
-        assert_eq!(seen, None);
-        assert!(matches!(
-            stale,
-            Err(UseCaseError::Conflict {
-                code: "allocation_changed",
-                ..
-            })
-        ));
-        assert_eq!(kept, Some(first));
-        assert!(fresh.is_ok());
-        assert!(save(None, "month", setup.silo).await.is_ok());
-    }
-
-    #[tokio::test]
-    async fn a_default_is_compared_with_the_default_even_when_the_month_has_its_own_split() {
-        let setup = setup();
-        let actor = folha(setup.world.company_id);
-        let save = async |expected: Option<Uuid>, scope: &'static str, center: Uuid| {
-            set(&setup)
-                .handle(
-                    &actor,
-                    SetAllocationRequest {
-                        expected: Some(expected),
-                        ..request(&setup, scope, "2026-11-01", vec![(center, 10_000)])
-                    },
-                )
-                .await
-                .map(|response| response.data[0].id())
-        };
-        let month = save(None, "month", setup.admin).await.unwrap();
-        let seen = row(&setup, "2026-11-01").await;
-
-        let first = save(seen.default_allocation_id, "default", setup.silo)
-            .await
-            .unwrap();
-        let stale = save(seen.default_allocation_id, "default", setup.field).await;
-        let after = row(&setup, "2026-11-01").await;
-
-        assert_eq!(seen.default_allocation_id, None);
-        assert!(matches!(
-            stale,
-            Err(UseCaseError::Conflict {
-                code: "allocation_changed",
-                ..
-            })
-        ));
-        assert_eq!(after.default_allocation_id, Some(first));
-        assert_eq!(after.effective.allocation_id, Some(month));
-    }
-
-    #[tokio::test]
-    async fn a_default_with_a_sector_removed_is_pending_from_the_month_of_the_removal() {
-        let setup = setup();
-        set(&setup)
-            .handle(
-                &folha(setup.world.company_id),
-                request(&setup, "default", "2026-11-01", vec![(setup.silo, 10_000)]),
-            )
-            .await
-            .unwrap();
-        for center in setup.world.store.cost_centers.lock().unwrap().iter_mut() {
-            if center.id() == setup.silo {
-                center.remove("2026-12-10T12:00:00Z".parse().unwrap());
-            }
-        }
-
-        let pending = async |month: &'static str| row(&setup, month).await.effective.pending;
-
-        assert!(!pending("2026-11-01").await);
-        assert!(pending("2026-12-01").await);
-        assert!(pending("2027-01-01").await);
-    }
-
-    #[tokio::test]
-    async fn the_audit_shows_a_split_only_with_the_payroll_permission() {
-        let setup = setup();
-        let actor = folha(setup.world.company_id);
-        set(&setup)
-            .handle(
-                &actor,
-                request(&setup, "month", "2026-10-01", vec![(setup.silo, 10_000)]),
-            )
-            .await
-            .unwrap();
-        ClearMonthAllocationUseCase::new(setup.world.store.clone())
-            .handle(
-                &actor,
-                ClearMonthAllocationRequest {
-                    employee_id: setup.employee,
-                    competence: "2026-10-01".parse().unwrap(),
-                },
-            )
-            .await
-            .unwrap();
-
-        let actions = setup.world.store.actions();
-
-        assert_eq!(actions[0].personal_fields, ["/0/lines"]);
-        assert!(
-            actions[0]
-                .after
-                .as_ref()
-                .is_some_and(|after| after.pointer("/0/lines").is_some())
-        );
-        assert_eq!(actions[1].personal_fields, ["/month"]);
-        assert!(
-            actions
-                .iter()
-                .all(|action| action.read_permission.as_deref() == Some("payroll:read"))
         );
     }
 

@@ -23,6 +23,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
+import { useCompanies } from "@/lib/account/queries";
 import { errorMessage } from "@/lib/api/api-error";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { usePageError } from "@/lib/page-hold";
@@ -47,7 +48,6 @@ import {
   harvestText,
   ownerText,
 } from "../lib/labels";
-import { GRAIN_DEBT_CHARGE_REVERSAL_ACTIVE } from "../lib/grain-debt-charge-reversal";
 import { isBetweenCompanies, movementTitle, primaryLine } from "../lib/movement-view";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { ManualReverseDialog } from "./manual-reverse-dialog";
@@ -65,6 +65,15 @@ type LineView = {
   own: boolean;
   company: string;
 };
+
+function useCompanyName(companyId: string): (id: string) => string {
+  const active = useActiveCompany();
+  const companies = useCompanies();
+  return (id) => {
+    if (id === companyId) return active?.company.name ?? OTHER_COMPANY_LABEL;
+    return companies.data?.find((company) => company.id === id)?.name ?? OTHER_COMPANY_LABEL;
+  };
+}
 
 function LineQuantity({ line, unit, grain }: { line: MovementLine; unit: QuantityUnit | null; grain: boolean }) {
   if (!unit) return <span className="tabular-nums">{line.quantity}</span>;
@@ -101,7 +110,7 @@ function LineHarvest({ view, grain }: { view: LineView; grain: boolean }) {
 
 function MovementLines({ movement, companyId }: { movement: Movement; companyId: string }) {
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
-  const activeName = useActiveCompany()?.company.name;
+  const companyName = useCompanyName(companyId);
   const main = primaryLine(movement, companyId);
   const grain = isGrain(main?.category);
   const unit = productUnitSymbol(main?.unit);
@@ -109,7 +118,7 @@ function MovementLines({ movement, companyId }: { movement: Movement; companyId:
   const views: LineView[] = movement.lines.map((line) => ({
     line,
     own: line.company_id === companyId,
-    company: (line.company_id === companyId ? activeName : line.company_name) ?? OTHER_COMPANY_LABEL,
+    company: companyName(line.company_id),
   }));
 
   if (!isDesktop) {
@@ -238,22 +247,13 @@ function MovementFacts({ movement, companyId }: { movement: Movement; companyId:
   );
 }
 
-function isGrainDebtCharge(movement: Movement): boolean {
-  return movement.origin === "grain_debt" && movement.transfer_purpose === "sale";
-}
-
 function HowToFix({ movement }: { movement: Movement }) {
   const canRegister = useCan("movement:create");
   const links = useOriginLinks();
   let text: string;
   let actions: { label: string; href: string }[] = [];
   const manual = manualReversal(movement);
-  if (isGrainDebtCharge(movement)) {
-    text = GRAIN_DEBT_CHARGE_REVERSAL_ACTIVE
-      ? "Só o dono estorna esta cobrança, em Dívidas de grão, na aba Histórico."
-      : "Por enquanto a cobrança de uma dívida de grão não pode ser estornada.";
-    actions = [{ label: "Ver o histórico das dívidas", href: "/estoque/dividas-de-grao?aba=historico" }];
-  } else if (reversibleRecord(movement) || manual) {
+  if (reversibleRecord(movement) || manual) {
     const harvest = manual && manual !== "adjustment" ? movement.used_in_harvest_name : null;
     const restored = harvest
       ? `O estoque volta ao que era, o custo sai da safra ${harvest} e o movimento original continua no histórico.`
@@ -261,12 +261,8 @@ function HowToFix({ movement }: { movement: Movement }) {
     text = canRegister
       ? `Se este movimento foi registrado por engano, você pode estornar. ${restored}`
       : "Quem pode registrar movimentos pode estornar este movimento. O estoque volta ao que era e o movimento original continua no histórico.";
-  } else if (
-    movement.origin === "grain_debt" &&
-    (movement.transfer_purpose === "correction" || movement.transfer_purpose === "debt_waived")
-  ) {
-    const what = movement.transfer_purpose === "correction" ? "este abatimento" : "este «Não cobrar»";
-    text = `Só o dono estorna ${what}, em Dívidas de grão, na aba Histórico.`;
+  } else if (movement.origin === "grain_debt" && movement.transfer_purpose === "correction") {
+    text = "Só o dono estorna este abatimento, em Dívidas de grão, na aba Histórico.";
     actions = [{ label: "Ver o histórico das dívidas", href: "/estoque/dividas-de-grao?aba=historico" }];
   } else if (movement.kind === "transfer" && movement.transfer_purpose === "correction") {
     text = "Uma correção se desfaz com outra correção.";
@@ -279,7 +275,7 @@ function HowToFix({ movement }: { movement: Movement }) {
     const href = originHref(movement, links);
     if (href) actions.push({ label: "Ver o fechamento", href });
     if (canRegister) actions.push({ label: "Registrar ajuste", href: `${LIST_PATH}/novo?tipo=adjustment` });
-  } else if (movement.origin === "ticket" || movement.origin === "ticket_residue") {
+  } else if (movement.origin === "ticket") {
     text =
       "Este movimento veio de um ticket da balança. Para desfazer, desfaça o lançamento no ticket.";
     const href = originHref(movement, links);
@@ -361,7 +357,7 @@ function MovementDetail({ id }: { id: string }) {
 
   const data = movement.data;
   const title = movementTitle(data, companyId);
-  const record = isGrainDebtCharge(data) ? null : reversibleRecord(data);
+  const record = reversibleRecord(data);
   const manual = manualReversal(data);
   const main = primaryLine(data, companyId);
   const reverseButton =

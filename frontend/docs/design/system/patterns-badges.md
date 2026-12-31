@@ -39,8 +39,6 @@ A record that was reversed carries the extra badge `Estornado` (`secondary`, `Un
 | No estoque | `success` | `CheckCircle2` | `posted` | the stock recorded the entry or exit |
 | Recusado pelo estoque | `destructive` | `XCircle` | `rejected` | the stock refused it; needs a person |
 | Conferir duplicado | `warning` | `Copy` | `rejected` with `possible_duplicate` | waits for a person (#150) |
-| Esperando aprovação | `warning` | `UserCheck` | `rejected` with `awaiting_approval` | a manual ticket waits for someone responsible (#132) |
-| Recusado na aprovação | `destructive` | `XCircle` | `rejected` with `approval_refused` | someone responsible refused the manual ticket (#132) |
 | Não lançado | `outline` neutral | `Ban` | `skipped` with `do_not_post` | the load was already typed by hand (#150) |
 
 **Partners** (#79, `screens/party/partner-incomplete.md`): **Cadastro incompleto** (`warning`, `TriangleAlert`) on a partner whose `incomplete` is `true` (no CPF/CNPJ or no phone), in the list's "Nome" cell. In `PartnerCombobox` it is an icon with the hidden text "Cadastro incompleto", not a badge.
@@ -69,14 +67,13 @@ The two marks of a ticket are `outline` neutral badges that sit beside the situa
 
 **Finance** (contas, operations, contracts). The words are the business's; every badge has an icon.
 
-*Situation of a conta a pagar or a conta a receber* (computed from its parcelas; the API's filter values are `open`, `overdue`, `settled`). A parcela uses the first three.
+*Situation of a conta a pagar or a conta a receber* (computed from its parcelas; the API's filter values are `open`, `overdue`, `settled`). A parcela uses the same three situations.
 
 | Situation | Variant | Icon | Meaning |
 |---|---|---|---|
 | Em aberto | `outline` neutral | `CircleDashed` | nothing settled yet |
 | Parcial | `info` | `CircleDotDashed` | part of it settled |
 | Paga (a pagar) or Recebida (a receber) | `success` | `CheckCircle2` | every parcela settled |
-| Estornada | `secondary` | `Undo2` | closed only by its reversal: its operation was undone |
 
 The mark **Vencida** (`destructive`, `CalendarX2`) sits beside the situation when a parcela that is not settled has a due date before today (Brasília time). It never replaces the situation, the same way "Corrigido" never replaces a ticket's. The API gives it as `overdue` (on the conta and on each parcela). A conta whose operation was undone but which kept a baixa (`origin_status` is `reverted`) carries the badge **Desfeita** (`secondary`, `Undo2`) beside its situation in the lists of contas, as the operations do.
 

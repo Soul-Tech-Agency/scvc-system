@@ -71,8 +71,6 @@ import {
   contractDueDate,
   contractDueSentence,
   installmentsDueSentence,
-  partOrigin,
-  partsText,
   spotDueSentence,
 } from "../lib/commercial";
 import { isPricing, termsOf } from "../lib/contracts";
@@ -95,12 +93,10 @@ import { QUANTITY_UNITS } from "../schemas/contract-schema";
 import {
   EMPTY_PRICE,
   WITHOUT_HARVEST,
-  aboveContractOf,
   needsBoardPrice,
   pricePerSackOf,
   purchaseFormSchema,
-  purchaseGrossOf,
-  purchasePartsOf,
+  purchaseValueOf,
   type PurchaseFormInput,
   type PurchaseFormValues,
   type PurchasePriceInput,
@@ -110,13 +106,7 @@ import { BOARD_PRICE_SELECT_TEXTS } from "./board-price-select";
 import { CONTRACT_SELECT_TEXTS } from "./contract-select";
 import { InfoNotice } from "./detail-parts";
 import { InstallmentsField } from "./installments-field";
-import { isOverContract } from "./over-contract-confirm";
-import {
-  remainingOfContract,
-  useContractRemaining,
-  usePurchaseOverContract,
-  type SentContract,
-} from "./purchase-over-contract";
+import { isOverContract, useOverContractConfirm } from "./over-contract-confirm";
 import { PurchasePriceFields, announcementFor, useChosenContract } from "./purchase-price-fields";
 import { RadioField } from "@/components/shared/radio-field";
 import { WithholdingReasonField } from "./withholding-reason-field";
@@ -184,7 +174,6 @@ const API_ERRORS: ApiErrorOptions<PurchaseFormInput> = {
     contract_mismatch: "contract",
     contract_closed: "contract",
     harvest_crop_mismatch: "harvest",
-    harvest_closing_in_force: "alert",
     product_not_grain: "product",
     withholding_tax_inactive: "withholdings",
     installments_total_mismatch: "none",
@@ -214,21 +203,16 @@ const API_ERRORS: ApiErrorOptions<PurchaseFormInput> = {
   },
 };
 
-const FIXED_CONTRACT_ERRORS: ApiErrorOptions<PurchaseFormInput> = {
-  ...API_ERRORS,
-  fields: { ...API_ERRORS.fields, price_per_sack: undefined },
-};
-
 export function producerBalanceText(grams: number): string {
   return `O produtor tem ${formatQuantity(grams, "sc")} nesta safra.`;
 }
 
 export function priceDetail(input: PurchasePriceInput): string | null {
-  if (input.pricing === "contract" && input.contractPricing === "fixed") return "(preço do contrato)";
   if (input.price !== undefined && input.boardPricePrice !== null) return `(lousa ${formatMoney(input.boardPricePrice)})`;
   if (input.pricing === "spot" && input.boardPricePrice !== null && typeof input.premium === "number") {
     return `(lousa ${formatMoney(input.boardPricePrice)} + adicional ${formatMoney(input.premium)})`;
   }
+  if (input.pricing === "contract" && input.contractPricing === "fixed") return "(preço do contrato)";
   if (input.pricing === "contract" && input.contractPricing === "to_be_fixed" && input.boardPricePrice !== null) {
     return `(lousa ${formatMoney(input.boardPricePrice)} + adicional do contrato ${formatMoney(input.contractPremium ?? 0)})`;
   }
@@ -496,12 +480,7 @@ function PurchaseForm({
   const clockOffset = useClockOffset();
   const now = useMinute(clockOffset);
   const [held, setHeld] = useState<SentMoment | null>(null);
-  const [sentContract, setSentContract] = useState<SentContract | null>(null);
-  const remainingOf = useContractRemaining(sentContract);
-  const schema = useMemo(
-    () => purchaseFormSchema(clockWith(clockOffset), held, remainingOf),
-    [clockOffset, held, remainingOf],
-  );
+  const schema = useMemo(() => purchaseFormSchema(clockWith(clockOffset), held), [clockOffset, held]);
   const form = useForm<PurchaseFormInput, unknown, PurchaseFormValues>({
     resolver: zodResolver(schema),
     mode: "onTouched",
@@ -547,6 +526,7 @@ function PurchaseForm({
   const withoutNote = producerNote === "without";
   const withoutHarvest = harvest === WITHOUT_HARVEST;
   const { isSubmitting } = form.formState;
+  const overContract = useOverContractConfirm();
   const overConfirmed = useRef<string | null>(null);
   const negativeBalance = useNegativeBalanceConfirm({
     onBack: () => {
@@ -564,10 +544,8 @@ function PurchaseForm({
   const suggestion = largestBalance(stock.balances);
   const available = stock.canRead && stock.balances ? (balanceOf(stock.balances, harvest)?.quantity ?? 0) : null;
   const shownAvailable = harvest !== null ? available : null;
-  const contractId = pricing === "contract" ? (values.contract ?? null) : null;
-  const chosen = useChosenContract(contractId).data ?? null;
+  const chosen = useChosenContract(pricing === "contract" ? (values.contract ?? null) : null).data ?? null;
   const terms = pricing === "contract" && chosen ? termsOf(chosen) : null;
-  const remaining = remainingOfContract(contractId, chosen, sentContract);
 
   const priceInput: PurchasePriceInput = {
     pricing,
@@ -581,12 +559,9 @@ function PurchaseForm({
     contractPricing: values.contractPricing ?? null,
     contractPrice: values.contractPrice ?? null,
     contractPremium: values.contractPremium ?? null,
-    above: aboveContractOf({ pricing, contractPricing: values.contractPricing ?? null }, quantity, remaining),
   };
-  const overContract = usePurchaseOverContract(priceInput.above ?? 0, isSubmitting, () => form.setFocus("price"));
   const price = pricePerSackOf(priceInput);
-  const parts = purchasePartsOf(priceInput, quantity);
-  const value = purchaseGrossOf(priceInput, quantity);
+  const value = purchaseValueOf(quantity, price);
   const priced = pricing === "spot" || pricing === "contract";
   const producerTaxes = useProducerWithholdings(producer, { enabled: canReadTaxes });
   const taxData = producerTaxes.data && producerTaxes.data.producer_id === producer ? producerTaxes.data : null;
@@ -640,8 +615,7 @@ function PurchaseForm({
       ]
     : [];
   const summaryText = [
-    parts ? `${PURCHASE_FORM_TEXTS.priceLabel} ${partsText(parts)}` : null,
-    price !== null && !parts ? `${PURCHASE_FORM_TEXTS.priceLabel} ${formatMoney(price)} / sc ${detail ?? ""}` : null,
+    price !== null ? `${PURCHASE_FORM_TEXTS.priceLabel} ${formatMoney(price)} / sc ${detail ?? ""}` : null,
     value !== null
       ? `${taxRows ? PURCHASE_FORM_TEXTS.grossLabel : PURCHASE_FORM_TEXTS.valueLabel} ${formatMoney(value)}`
       : null,
@@ -725,7 +699,6 @@ function PurchaseForm({
 
   const clearContract = () => {
     if (form.getValues("contract") === null) return;
-    if (form.getValues("contractPricing") === "fixed") form.setValue("price", undefined);
     form.setValue("contract", null);
     form.setValue("contractPricing", null);
     form.setValue("contractPrice", null);
@@ -753,12 +726,7 @@ function PurchaseForm({
     if (error.status === 404 || error.code === "harvest_crop_mismatch" || error.code === "product_not_grain") {
       void refreshPickers();
     }
-    if (
-      error.code.startsWith("contract_") ||
-      error.code === "conflict" ||
-      error.field === "price_per_sack" ||
-      isOverContract(error)
-    ) {
+    if (error.code.startsWith("contract_") || error.code === "conflict") {
       void queryClient.invalidateQueries({ queryKey: contractKeys.all });
     }
     if (error.code === "board_price_not_in_effect" || error.code === "board_price_missing") {
@@ -785,42 +753,28 @@ function PurchaseForm({
       id = saved.purchase.id;
       alreadySaved = saved.alreadySaved;
     };
-    let purchase = valid;
-    let left = remainingOf(contractId);
-    const typed = () => JSON.stringify({ ...purchase, over_contract_quantity: undefined });
-    const over = () => (overConfirmed.current === typed() ? { confirm_over_contract: true } : {});
+    const typed = JSON.stringify(valid);
+    const over = () => (overConfirmed.current === typed ? { confirm_over_contract: true } : {});
     const saveConfirmed = () => {
-      confirmed.current = typed();
-      return save({ ...purchase, ...over(), confirm_negative_balance: true });
+      confirmed.current = typed;
+      return save({ ...valid, ...over(), confirm_negative_balance: true });
     };
     const send = async () => {
-      if (confirmed.current === typed()) await saveConfirmed();
+      if (confirmed.current === typed) await saveConfirmed();
       else {
-        await save({ ...purchase, ...over() }).catch((refusal: unknown) => {
+        await save({ ...valid, ...over() }).catch((refusal: unknown) => {
           if (!isNegativeBalanceUnconfirmed(refusal) || outcome.hasLeft()) throw refusal;
           return negativeBalance.ask(refusal, saveConfirmed);
         });
       }
     };
-    const sendAsking = async (): Promise<void> => {
-      try {
-        await send();
-      } catch (refusal) {
-        if (!isOverContract(refusal) || outcome.hasLeft()) throw refusal;
-        const seen = await overContract.ask(refusal, form.getValues(), valid.quantity, {
-          left,
-          split: valid.installments !== undefined,
-          hasLeft: outcome.hasLeft,
-        });
-        if (!seen) throw refusal;
-        purchase = { ...purchase, ...seen.price };
-        left = seen.remaining ?? left;
-        overConfirmed.current = typed();
-        await sendAsking();
-      }
-    };
     try {
-      await sendAsking();
+      await send().catch(async (refusal: unknown) => {
+        if (!isOverContract(refusal) || outcome.hasLeft()) throw refusal;
+        if (!(await overContract.ask(refusal.message))) throw refusal;
+        overConfirmed.current = typed;
+        await send();
+      });
     } catch (error) {
       if (isFirstAnswerLost(error)) answerLost.current = true;
       if (!isLostAnswer(error)) {
@@ -832,7 +786,6 @@ function PurchaseForm({
           ? { purchased_on: valid.purchased_on, purchased_at: valid.purchased_at }
           : null,
       );
-      setSentContract(isLostAnswer(error) && contractId !== null ? { id: contractId, remaining: left } : null);
       if (mayHaveBeenSaved(error)) setHarvestManual(true);
       placeError(error);
       if (outcome.refusedAfterLeaving(error)) return;
@@ -842,7 +795,6 @@ function PurchaseForm({
     confirmed.current = null;
     overConfirmed.current = null;
     setHeld(null);
-    setSentContract(null);
     const done = fixation ? PURCHASE_FORM_TEXTS.doneFixation : PURCHASE_FORM_TEXTS.done;
     outcome.saved(alreadySaved, done);
     if (outcome.hasLeft()) return;
@@ -922,14 +874,7 @@ function PurchaseForm({
       <p role="status" className="sr-only">
         {announcement}
       </p>
-      <Form
-        id={formId}
-        form={form}
-        onSubmit={onSubmit}
-        apiErrors={priceInput.contractPricing === "fixed" ? FIXED_CONTRACT_ERRORS : API_ERRORS}
-        errorSummary
-        className="gap-6"
-      >
+      <Form id={formId} form={form} onSubmit={onSubmit} apiErrors={API_ERRORS} errorSummary className="gap-6">
         <EarlierRecordActions
           href={canReadPurchases ? COMMERCIAL_PATHS.purchases : undefined}
           label="Ver compras de grão"
@@ -1090,7 +1035,6 @@ function PurchaseForm({
             date={date}
             at={moment.at}
             quantity={quantity}
-            remaining={remaining}
             allowLater
             insideDialog={false}
             onPricingChange={(next) => setAnnouncement(announcementFor(next))}
@@ -1181,13 +1125,7 @@ function PurchaseForm({
             <LabeledValue
               label={PURCHASE_FORM_TEXTS.priceLabel}
               value={
-                parts ? (
-                  <span className="flex flex-col tabular-nums">
-                    {parts.map((part) => (
-                      <span key={partOrigin(part)}>{partsText([part])}</span>
-                    ))}
-                  </span>
-                ) : price !== null ? (
+                price !== null ? (
                   <span className="flex flex-wrap gap-x-2 tabular-nums">
                     <Money value={price} per="sc" />
                     {detail ? <span className="text-muted-foreground">{detail}</span> : null}

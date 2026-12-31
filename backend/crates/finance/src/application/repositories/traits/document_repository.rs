@@ -30,9 +30,6 @@ pub struct TargetInfo {
     pub visible_links: i64,
     /// One of them is the proof of a refund, which has a place of its own beyond the limit.
     pub has_refund: bool,
-    /// The money of this payment stayed as the customer's credit: once reversed, it still takes the
-    /// proof that it was given back.
-    pub credited: bool,
 }
 
 impl TargetInfo {
@@ -67,8 +64,6 @@ pub struct LinkView {
     /// The title: the target itself or the settlement's; `None` for a bill's payment.
     pub title_id: Option<Uuid>,
     pub settlement_reversed: bool,
-    /// Of a proof of a refund: a reversal, or a live return of a credit, was made on it.
-    pub proves_refund: bool,
     pub visible: bool,
     /// The title's kind (`payable`/`receivable`) and description, to name the target; a bill's
     /// payment is named by its transaction.

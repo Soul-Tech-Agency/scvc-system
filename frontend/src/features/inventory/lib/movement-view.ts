@@ -32,7 +32,7 @@ export function movementOwnerText(movement: Movement, companyId: string): string
     return line ? ownerText(line) : "";
   }
   const side = (line: MovementLine) =>
-    isOtherCompany(line, companyId) ? (line.company_name ?? OTHER_COMPANY_LABEL) : ownerText(line);
+    isOtherCompany(line, companyId) ? OTHER_COMPANY_LABEL : ownerText(line);
   return `${side(pair.from)} → ${side(pair.to)}`;
 }
 
@@ -46,15 +46,11 @@ export function movementHarvestText(movement: Movement, companyId: string): stri
     return movement.used_in_harvest_name ? `Usado em ${movement.used_in_harvest_name}` : null;
   }
   if (!grain) return null;
-  if (isBetweenCompanies(movement)) return harvestText(line);
-  if (pair.from.harvest_id === pair.to.harvest_id) return harvestText(pair.from);
-  return `${harvestText(pair.from) ?? ""} → ${harvestText(pair.to) ?? ""}`;
-}
-
-export function otherCompanySide(movement: Movement, companyId: string): "from" | "to" | null {
-  const pair = sides(movement);
-  if (!pair || !isBetweenCompanies(movement)) return null;
-  return isOtherCompany(pair.from, companyId) ? "from" : "to";
+  const side = (each: MovementLine) =>
+    isOtherCompany(each, companyId) ? OTHER_COMPANY_LABEL : (harvestText(each) ?? "");
+  const between = isBetweenCompanies(movement);
+  if (!between && pair.from.harvest_id === pair.to.harvest_id) return side(pair.from);
+  return `${side(pair.from)} → ${side(pair.to)}`;
 }
 
 export type MovementQuantity = {

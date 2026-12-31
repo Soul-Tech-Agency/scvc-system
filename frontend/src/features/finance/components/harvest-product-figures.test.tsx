@@ -139,10 +139,4 @@ describe("HarvestProductFigures", () => {
       coverageSum({ to_deliver: 60_000_000, company_stock: 60_000_000, to_receive: 30_000_000, uncovered: -30_000_000 }),
     ).toBe("1.000,00 − (1.000,00 + 500,00) = −500,00 sc");
   });
-
-  it("keeps the minus sign of the company's own negative stock in the coverage sum", () => {
-    expect(
-      coverageSum({ to_deliver: 60_000_000, company_stock: -24_000_000, to_receive: 30_000_000, uncovered: 54_000_000 }),
-    ).toBe("1.000,00 − (−400,00 + 500,00) = 900,00 sc");
-  });
 });

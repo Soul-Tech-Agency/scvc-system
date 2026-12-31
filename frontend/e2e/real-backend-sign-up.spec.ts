@@ -94,7 +94,7 @@ test("tells which e-mail, celular, or document is taken, then confirms with the 
   await expect(email).toBeFocused();
   await expect(email).toHaveAttribute("aria-invalid", "true");
   await expect(email).toHaveAccessibleDescription(
-    /^Este e-mail já está em uso por outra conta\. Se a conta é sua, use Entrar com o contato pelo qual escolheu receber o código\.$/,
+    /^Este e-mail já está em uso por outra conta\. Se a conta é sua e ainda não foi confirmada, use Entrar com o contato pelo qual escolheu receber o código\.$/,
   );
   await expect(page.getByRole("link", { name: "Entrar" }).first()).toHaveAttribute("href", "/entrar");
 

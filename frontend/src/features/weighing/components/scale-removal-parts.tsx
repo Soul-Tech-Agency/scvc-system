@@ -115,10 +115,8 @@ export function ReviewReasons({
   removal,
   stockRejection,
   monthClosed,
-  consumedGuide,
 }: {
   monthClosed?: ReactNode;
-  consumedGuide?: string;
   removal: { reasons: readonly string[]; links?: readonly TicketLink[] };
   stockRejection: string | null;
 }) {
@@ -136,12 +134,9 @@ export function ReviewReasons({
             </span>
             {withChips ? <LinkChips links={links} /> : null}
             {code === "insufficient_stock" ? (
-              <>
-                <span>
-                  <Badge variant="outline">Grão já consumido</Badge>
-                </span>
-                {consumedGuide ? <span>{consumedGuide}</span> : null}
-              </>
+              <span>
+                <Badge variant="outline">Grão já consumido</Badge>
+              </span>
             ) : null}
           </li>
         );

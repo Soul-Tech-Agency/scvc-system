@@ -149,7 +149,7 @@ describe("PlantingPage", () => {
       "/financeiro/contas-a-pagar/01960000-0000-7000-8000-000000000c51",
     );
     expect(within(expenses).getByText("Conta a pagar")).toBeInTheDocument();
-    expect(screen.getByText("Entra o valor de cada conta, paga ou não, menos os descontos e o que o fornecedor não cobrou, na data do primeiro vencimento. Os juros e as multas não entram no custo.")).toBeInTheDocument();
+    expect(screen.getByText("Entra o valor total de cada conta, paga ou não, na data do primeiro vencimento.")).toBeInTheDocument();
   });
 
   it("marks products without cost and shows the empty sections", async () => {
@@ -164,21 +164,6 @@ describe("PlantingPage", () => {
     renderPage(<PlantingPage id={PLANTING_ID} />);
     expect((await screen.findAllByText("Sem custo no estoque")).length).toBeGreaterThan(0);
     expect(screen.getByText(/Nenhuma despesa ligada a este talhão/)).toBeInTheDocument();
-  });
-
-  it("shows the interest apart from the total of the expenses", async () => {
-    servePlantings();
-    serveCosts(somePlantingCosts({ interest_total: 15_000 }));
-    const { unmount } = renderPage(<PlantingPage id={PLANTING_ID} />);
-    expect(await screen.findByText(/Juros e multas pagos, fora do custo:/)).toHaveTextContent("R$ 150,00");
-    const total = screen.getByRole("rowheader", { name: "Total das despesas" }).closest("tr");
-    expect(total).toHaveTextContent("R$ 12.000,00");
-    unmount();
-
-    serveCosts();
-    renderPage(<PlantingPage id={PLANTING_ID} />);
-    expect(await screen.findByRole("rowheader", { name: "Total das despesas" })).toBeInTheDocument();
-    expect(screen.queryByText(/Juros e multas/)).not.toBeInTheDocument();
   });
 
   it("says that the payroll expenses are hidden", async () => {

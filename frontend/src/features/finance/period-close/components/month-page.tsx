@@ -554,9 +554,7 @@ function MonthView({ month }: { month: string }) {
           )}
         />
       </section>
-      {isOwner && withFunrural && detail.state !== "closed" ? (
-        <FunruralRecompute key={month} month={month} reopened={detail.state === "reopened"} />
-      ) : null}
+      {isOwner && withFunrural && detail.state === "reopened" ? <FunruralRecompute key={month} month={month} /> : null}
       <LocksList detail={detail} withFunrural={withFunrural} />
       <History detail={detail} />
 

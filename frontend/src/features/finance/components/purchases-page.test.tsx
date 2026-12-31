@@ -3,20 +3,11 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { periodDateParams, todayInBrasilia } from "@/lib/period";
-import { setViewportWidth } from "@/test/match-media";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
 
-import {
-  CONTRACT_ID,
-  PURCHASE_ID,
-  TITLE_ID,
-  aBoardPrice,
-  aPurchase,
-  aPurchaseAboveContract,
-  sacks,
-} from "../test/factories";
+import { CONTRACT_ID, PURCHASE_ID, TITLE_ID, aBoardPrice, aPurchase, sacks } from "../test/factories";
 import { lastQuery, renderPage, serveBoardPrices, servePurchases } from "../test/helpers";
 import { PurchasesPage } from "./purchases-page";
 
@@ -95,19 +86,6 @@ describe("PurchasesPage", () => {
     expect(list?.get("from")).toBe(range.from);
     expect(list?.get("to")).toBe(range.to);
     expect(screen.getByRole("link", { name: "Registrar compra" })).toHaveAttribute("href", "/comercial/compras/nova");
-  });
-
-  it.each([
-    ["the table", 1280, () => screen.findByRole("table", { name: "Lista de compras de grão" })],
-    ["a phone", 320, () => screen.findByRole("list", { name: "Lista de compras de grão" })],
-  ])("shows both prices of a purchase above its contract, never the average, on %s", async (_where, width, find) => {
-    setViewportWidth(width);
-    servePurchases((query) => (query.get("per_page") === "1" ? [] : [aPurchaseAboveContract()]));
-    renderPage(<PurchasesPage />);
-    const list = plain(await find());
-    expect(list).toContain("300,00 sc a R$ 110,00 (preço do contrato)100,00 sc a R$ 120,00 (acima do contrato)");
-    expect(list).toContain("R$ 45.000,00");
-    expect(list).not.toContain("112,50");
   });
 
   it("points to the purchases without price and filters them over the whole period", async () => {

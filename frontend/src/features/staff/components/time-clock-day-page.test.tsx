@@ -105,43 +105,6 @@ describe("TimeClockDayPage", () => {
     await waitFor(() => expect(dates.at(-1)).toBe("2026-10-13"));
   });
 
-  it("says every reason a day is to check", async () => {
-    serveDay({
-      days_to_check: [
-        { employee_id: jose.employee_id, employee_name: "José da Silva", date: "2026-10-13", reasons: ["long_pair", "chosen_role"] },
-      ],
-    });
-    renderPage(<TimeClockDayPage />);
-
-    expect(
-      await screen.findByText("José da Silva · 13/10/2026 · jornada com mais de 12 horas · o funcionário escolheu Entrada ou Saída"),
-    ).toBeInTheDocument();
-    expect(screen.getByText("Confira se faltou uma Saída · Aceite a escolha ou volte à ordem do sistema")).toBeInTheDocument();
-  });
-
-  it("shows a diarista who must punch as absent, out of the group of who did not come", async () => {
-    serveDay({ employees: [aDayEmployee({ employee_id: "e8", employee_name: "Luís Diarista", kind: "day_laborer", pairs: [] })] });
-    serveEmployees([
-      anEmployee({ id: "e8", partner_name: "Luís Diarista", kind: "day_laborer", admitted_on: "2026-05-01", expected_to_punch: true }),
-      anEmployee({ id: "e9", partner_name: "Rui Diarista", kind: "day_laborer", admitted_on: "2026-05-01" }),
-    ]);
-    renderPage(<TimeClockDayPage />);
-
-    const table = await screen.findByRole("table", { name: "Ponto de 16/10/2026" });
-    const row = within(table).getAllByRole("row")[1];
-    expect(row).toHaveTextContent("Luís Diarista");
-    expect(row).toHaveTextContent("Sem marcação ainda");
-    expect(await screen.findByRole("button", { name: "Mostrar os diaristas sem marcação neste dia (1)" })).toBeInTheDocument();
-  });
-
-  it("does not say nobody worked when nobody had to punch", async () => {
-    serveDay();
-    serveEmployees([]);
-    renderPage(<TimeClockDayPage />);
-
-    expect(await screen.findByText("Ninguém bateu o ponto nem precisava bater em 16/10/2026.")).toBeInTheDocument();
-  });
-
   it("closes the page without time_punch:read", async () => {
     serveDay();
     renderPage(<TimeClockDayPage />, { membership: restrictedTo("employee:read") });

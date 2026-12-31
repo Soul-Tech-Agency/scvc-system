@@ -10,7 +10,6 @@ use crate::enterprise::entities::offset::{Offset, OffsetRecord};
 use super::contract_repository::highest_sequence;
 use super::employee_payment_repository::{registered_salary_month, stored_lines};
 use super::partner_contract_repository::highest_sequence as highest_partner_sequence;
-use super::purchase_repository::purchases_of;
 use super::service_contract_repository::{highest_service_sequence, waiver_amounts};
 use super::{FakeFinance, State};
 use crate::application::repositories::traits::paid_by_other_repository::{
@@ -26,9 +25,8 @@ use crate::application::repositories::traits::shareholder_repository::{
 use crate::application::repositories::traits::sharing_repository::OFFER_TARGET_GONE;
 use crate::application::repositories::traits::unit_of_work::{
     ACCOUNT_NAME_IN_USE, CARD_ACCOUNT_CHANGED, CARD_ACCOUNT_GONE, CARD_GONE, Changes,
-    HARVEST_CLOSED, PRODUCER_GRAIN_CHANGED, PURCHASE_REQUEST_HAS_EXPENSE, RepeatingLinesGuard,
-    SALARY_MONTH_CHANGED, SalaryMonthGuard, Stored, TITLE_HAS_OFFSET_HISTORY, UnitOfWork,
-    launches_salary,
+    PURCHASE_REQUEST_HAS_EXPENSE, RepeatingLinesGuard, SALARY_MONTH_CHANGED, SalaryMonthGuard,
+    Stored, TITLE_HAS_OFFSET_HISTORY, UnitOfWork, launches_salary,
 };
 use crate::application::usecases::employee_payment::salary_settled::{
     SettledPayable, settled_event, settled_payables,
@@ -36,7 +34,6 @@ use crate::application::usecases::employee_payment::salary_settled::{
 use crate::application::usecases::period_lock::refusal_of;
 use crate::enterprise::entities::employee_payment::EmployeePaymentOrigin;
 use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
-use crate::enterprise::entities::partner_credit::{CreditMoveTarget, PartnerCreditMove};
 use crate::enterprise::entities::repeating_salary_lines::RepeatingSalaryLines;
 use crate::enterprise::entities::settings::Settings;
 use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
@@ -483,54 +480,6 @@ fn check_service(state: &State, changes: &Changes) -> Result<(), RepositoryError
     Ok(())
 }
 
-fn check_credit_moves(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
-    for change in &changes.partner_credit_moves {
-        let entry = change.entity();
-        let live =
-            |stored: &&PartnerCreditMove| stored.credit_id == entry.credit_id && stored.is_live();
-        let mut moved = state.partner_credit_moves.iter().filter(live);
-        let fits = match change {
-            Stored::New(_) => {
-                let taken: i64 = moved.map(|stored| stored.amount).sum();
-                state.partner_credits.iter().any(|credit| {
-                    credit.id == entry.credit_id && taken + entry.amount <= credit.amount
-                })
-            }
-            Stored::Changed(_) => moved.any(|stored| stored.id == entry.id),
-        };
-        if !fits {
-            return Err(conflict("partner_credits"));
-        }
-    }
-    Ok(())
-}
-
-fn check_advances(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
-    for change in &changes.contract_advances {
-        let advance = change.entity();
-        let fits = match change {
-            Stored::New(_) => !state
-                .contract_advances
-                .iter()
-                .any(|stored| stored.is_live() && stored.transaction_id == advance.transaction_id),
-            Stored::Changed(_) => {
-                state
-                    .contract_advances
-                    .iter()
-                    .any(|stored| stored.id == advance.id && stored.is_live())
-                    && !state
-                        .contract_advance_moves
-                        .iter()
-                        .any(|entry| entry.advance_id == advance.id && entry.is_live())
-            }
-        };
-        if !fits {
-            return Err(conflict("contract_advances"));
-        }
-    }
-    Ok(())
-}
-
 fn check_purged_marks(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
     for title in &changes.purged_titles {
         let marks: Vec<_> = state
@@ -901,38 +850,8 @@ fn check_purchase_requests(state: &State, changes: &Changes) -> Result<(), Repos
     Ok(())
 }
 
-fn check_harvests_bought(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
-    let closed = changes
-        .harvests_bought()
-        .into_iter()
-        .any(|(company_id, harvest_id)| {
-            state.harvest_closings.iter().any(|closing| {
-                closing.company_id() == company_id
-                    && closing.harvest_id() == harvest_id
-                    && closing.reopened_at().is_none()
-            })
-        });
-    if closed {
-        return Err(RepositoryError::Conflict(HARVEST_CLOSED.to_string()));
-    }
-    Ok(())
-}
-
-fn check_grain_bought(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
-    if let Some((grain, read)) = &changes.grain_bought
-        && purchases_of(&state.purchases, grain).count() as i64 != *read
-    {
-        return Err(RepositoryError::Conflict(
-            PRODUCER_GRAIN_CHANGED.to_string(),
-        ));
-    }
-    Ok(())
-}
-
 fn check(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
     check_purchase_requests(state, changes)?;
-    check_harvests_bought(state, changes)?;
-    check_grain_bought(state, changes)?;
     check_intercompany(state, changes)?;
     check_sharing(state, changes)?;
     check_cards(state, changes)?;
@@ -1382,10 +1301,6 @@ impl UnitOfWork for FakeFinance {
             let raced = std::mem::take(&mut state.service_contract_race);
             state.service_contracts.extend(raced);
         }
-        if changes.grain_bought.is_some() {
-            let raced = state.purchase_race.pop();
-            state.purchases.extend(raced);
-        }
         if let Some(guard) = &changes.repeating_lines {
             check_repeating_lines(&state, guard)?;
         }
@@ -1395,8 +1310,6 @@ impl UnitOfWork for FakeFinance {
         check(&state, &changes)?;
         check_shareholder(&state, &changes.shareholder)?;
         check_purged_marks(&state, &changes)?;
-        check_credit_moves(&state, &changes)?;
-        check_advances(&state, &changes)?;
         let (new_months, month_titles) = plan_months(&state, &changes)?;
         let writes = !changes.sharing_links.is_empty()
             || !changes.account_offers.is_empty()
@@ -1481,8 +1394,6 @@ impl UnitOfWork for FakeFinance {
             settlements,
             refund_proofs: _,
             partner_credits,
-            partner_credit_moves,
-            contract_advances,
             offsets,
             board_prices,
             deleted_board_prices,
@@ -1501,7 +1412,6 @@ impl UnitOfWork for FakeFinance {
             links,
             deleted_links,
             purchases,
-            grain_bought: _,
             sales,
             unsettled_titles: _,
             withdrawals,
@@ -1679,34 +1589,6 @@ impl UnitOfWork for FakeFinance {
         apply_plain!(state.offsets, offsets);
         apply_plain!(state.settlements, settlements);
         state.partner_credits.extend(partner_credits);
-        for change in partner_credit_moves {
-            match change {
-                Stored::New(entry) => state.partner_credit_moves.push(entry),
-                Stored::Changed(entry) => {
-                    if let Some(stored) = state
-                        .partner_credit_moves
-                        .iter_mut()
-                        .find(|stored| stored.id == entry.id)
-                    {
-                        *stored = entry;
-                    }
-                }
-            }
-        }
-        for change in contract_advances {
-            match change {
-                Stored::New(advance) => state.contract_advances.push(advance),
-                Stored::Changed(advance) => {
-                    if let Some(stored) = state
-                        .contract_advances
-                        .iter_mut()
-                        .find(|stored| stored.id == advance.id)
-                    {
-                        *stored = advance;
-                    }
-                }
-            }
-        }
         state.commission_marks.extend(commission_marks);
         state.board_prices.extend(board_prices);
         state.board_prices.retain(|stored| {
@@ -1899,45 +1781,8 @@ impl UnitOfWork for FakeFinance {
                 .filter(|credit| credit.company_id == company_id && credit.partner_id == partner_id)
                 .map(|credit| credit.settlement_id)
                 .collect();
-            let theirs: Vec<Uuid> = state
-                .partner_credits
-                .iter()
-                .filter(|credit| credit.company_id == company_id && credit.partner_id == partner_id)
-                .map(|credit| credit.id)
-                .collect();
-            let mut uses: Vec<Uuid> = Vec::new();
-            for entry in &mut state.partner_credit_moves {
-                if theirs.contains(&entry.credit_id)
-                    && let Some(undone) = &mut entry.undone
-                {
-                    undone.reason =
-                        Some(crate::enterprise::entities::offset::FORGOTTEN_REASON.to_string());
-                    if let CreditMoveTarget::Use { offset_id } = entry.target {
-                        uses.push(offset_id);
-                    }
-                }
-            }
-            let contracts: Vec<Uuid> = state
-                .contracts
-                .iter()
-                .filter(|contract| {
-                    contract.company_id() == company_id && contract.partner_id() == partner_id
-                })
-                .map(|contract| contract.id())
-                .collect();
-            for advance in &mut state.contract_advances {
-                if contracts.contains(&advance.contract_id) {
-                    advance.notes = None;
-                    if let Some(reversed) = &mut advance.reversed {
-                        reversed.reason =
-                            crate::enterprise::entities::offset::FORGOTTEN_REASON.to_string();
-                    }
-                }
-            }
             for settlement in &mut state.settlements {
-                if credited.contains(&Some(settlement.id()))
-                    || settlement.offset_id().is_some_and(|id| uses.contains(&id))
-                {
+                if credited.contains(&Some(settlement.id())) {
                     settlement.forget_reversal_reason();
                 }
             }
