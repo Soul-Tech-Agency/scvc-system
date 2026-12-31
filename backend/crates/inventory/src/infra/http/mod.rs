@@ -459,6 +459,7 @@ pub fn grain_merchant_balances_router(
         movement::RegisteredMovementsBody,
         movement::PreviewBalanceData,
         movement::PreviewTakenData,
+        movement::ReversalScopeData,
         movement::ReverseMovementBody,
         movement::MovementBatchPreviewData,
         movement::MovementBatchPreviewBody,
@@ -2202,6 +2203,63 @@ mod tests {
         assert_eq!(listed["data"][0]["average_cost"], 600);
         assert_eq!(with_filter["meta"]["total"], 1);
         assert_eq!(products["meta"]["total"], 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn one_receipt_of_an_input_purchase_is_undone_by_its_entry_and_the_answers_show_it(
+        pool: PgPool,
+    ) {
+        let api = api(&pool).await;
+        let diesel = api
+            .created("/products", json!({ "name": "Diesel S10", "category": "fuel", "subcategory": "diesel_s10", "unit": "liter" }))
+            .await;
+        let purchase = Uuid::now_v7();
+        let receipts = [Uuid::now_v7(), Uuid::now_v7()];
+        let mut entries = Vec::new();
+        for receipt in receipts {
+            let entry = api
+                .created("/movements", json!({ "kind": "entry", "lines": [{ "product_id": diesel["id"], "quantity": 1_000, "cost": 600 }] }))
+                .await;
+            assert_eq!(entry["input_receipt_id"], Value::Null);
+            let id = entry["id"].as_str().unwrap().to_string();
+            sqlx::query(
+                "UPDATE inventory.movements
+                 SET origin = 'input_purchase', origin_id = $1, input_receipt_id = $2
+                 WHERE id = $3::uuid",
+            )
+            .bind(purchase)
+            .bind(receipt)
+            .bind(&id)
+            .execute(&pool)
+            .await
+            .unwrap();
+            entries.push(id);
+        }
+        let reverse = format!("/movements/{}/reverse", entries[1]);
+        let undo = |body: Value| api.owner(Method::POST, &reverse, Some(body));
+
+        let (unknown, _) = undo(json!({ "scope": "item", "reason": "Nota trocada" })).await;
+        let (without_reason, refused) = undo(json!({ "scope": "receipt" })).await;
+        let (status, undone) = undo(json!({ "scope": "receipt", "reason": "Nota trocada" })).await;
+
+        assert_eq!(unknown, StatusCode::BAD_REQUEST);
+        assert_eq!(without_reason, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(refused["error"]["field"], "reason");
+        assert_eq!(refused["error"]["message"], "Informe o motivo do estorno.");
+        assert_eq!(status, StatusCode::OK, "{undone}");
+        assert_eq!(undone["data"]["input_receipt_id"], json!(receipts[1]));
+        let reversal = undone["data"]["reversed_by_id"].as_str().unwrap();
+        let (_, reversal) = api
+            .owner(Method::GET, &format!("/movements/{reversal}"), None)
+            .await;
+        assert_eq!(reversal["data"]["input_receipt_id"], json!(receipts[1]));
+        assert_eq!(reversal["data"]["reason"], "Nota trocada");
+        let (_, other) = api
+            .owner(Method::GET, &format!("/movements/{}", entries[0]), None)
+            .await;
+        assert_eq!(other["data"]["reversed_by_id"], Value::Null);
+        let (_, stock) = api.owner(Method::GET, "/stock-balances", None).await;
+        assert_eq!(stock["data"][0]["quantity"], 1_000);
     }
 
     #[sqlx::test(migrations = false)]

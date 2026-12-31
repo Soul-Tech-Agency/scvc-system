@@ -17,7 +17,7 @@ use crate::application::usecases::movement::list::ListMovementsRequest;
 use crate::application::usecases::movement::register::{
     CheckedBalance, CheckedMovements, MovementLineInput, RegisterMovementRequest,
 };
-use crate::application::usecases::movement::reverse::ReverseMovementRequest;
+use crate::application::usecases::movement::reverse::{ReversalScope, ReverseMovementRequest};
 use crate::enterprise::entities::movement::{Movement, MovementLine};
 use crate::enterprise::value_objects::movement::adjustment_direction::AdjustmentDirection;
 use crate::enterprise::value_objects::movement::origin::OriginKind;
@@ -130,6 +130,22 @@ pub struct RegisterMovementBody {
     without_charge: Option<bool>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ReversalScopeData {
+    Receipt,
+    Purchase,
+}
+
+impl From<ReversalScopeData> for ReversalScope {
+    fn from(scope: ReversalScopeData) -> Self {
+        match scope {
+            ReversalScopeData::Receipt => ReversalScope::Receipt,
+            ReversalScopeData::Purchase => ReversalScope::Purchase,
+        }
+    }
+}
+
 /// ADR 0032 D5: the optional body of `POST /movements/{id}/reverse`; no body,
 /// an empty body and `{}` reverse as before.
 #[derive(Debug, Default, Deserialize, ToSchema)]
@@ -141,6 +157,11 @@ pub struct ReverseMovementBody {
     #[serde(default)]
     #[schema(example = "Saída lançada por engano; o uso vai pelas aplicações no talhão.")]
     reason: Option<String>,
+    /// What the undo of an entry of an input purchase takes back, with a required `reason`:
+    /// `receipt`, only what this entry's receipt brought; `purchase`, every entry still in the
+    /// stock, as without `scope`.
+    #[serde(default)]
+    scope: Option<ReversalScopeData>,
     /// Only meaningful on a manual reversal, or on a purchase's: lets its partner lines and the
     /// company's own grain leave a balance below zero. Ignored for the company's other products
     /// (never below zero) and for the other reversals. Not honoured for an integration key or an
@@ -203,6 +224,10 @@ pub struct MovementData {
     used_in_harvest_id: Option<Uuid>,
     #[schema(required = true)]
     used_in_harvest_name: Option<String>,
+    /// The receipt that brought an entry of an input purchase; `null` when the purchase entered at
+    /// its register, on every other movement, and on one of another company.
+    #[schema(required = true)]
+    input_receipt_id: Option<Uuid>,
     occurred_at: DateTime<Utc>,
     created_at: DateTime<Utc>,
     #[schema(required = true)]
@@ -266,6 +291,7 @@ impl MovementData {
             used_in_harvest_name: used_in_harvest_id
                 .and_then(|id| labels.harvest(id))
                 .map(|harvest| harvest.name().to_string()),
+            input_receipt_id: movement.input_receipt_id().filter(|_| own),
             occurred_at: movement.occurred_at(),
             created_at: movement.created_at(),
             reversed_by_id: movement.reversed_by_id().filter(|_| own),
@@ -810,13 +836,13 @@ pub async fn get(
         description = "Optional (ADR 0032 D5): no body, an empty body (with or without `Content-Type`) and `{}` reverse as before; a non-empty body needs `Content-Type: application/json`, otherwise 400 `bad_request`"
     ),
     responses(
-        (status = 200, description = "The movement, now with `reversed_by_id`. The reversal mirrors it (origin `reversal`; the same product, owner, line `harvest_id`, quantity, line cost and `occurred_at`, opposite sign); the original never changes. Reversible: a `purchase` or `sale` transfer, an entry of an input purchase (every entry of the purchase together), and (ADR 0032) a manual exit, loss or adjustment. A manual entry, a manual transfer, a reversal and the origins `ticket`, `field_application` and `harvest_closing` are not. `negative_balances` lists every balance the reversal left below zero (a partner's, or the company's own grain), which only a confirmed reversal can do (empty otherwise), with `quantity` null without `stock_balance:read`, as on `POST /movements`", body = RegisteredMovementBody),
+        (status = 200, description = "The movement, now with `reversed_by_id`. The reversal mirrors it (origin `reversal`; the same product, owner, line `harvest_id`, quantity, line cost and `occurred_at`, opposite sign); the original never changes. Reversible: a `purchase` or `sale` transfer, an entry of an input purchase (every entry of the purchase still in the stock together, or only those of its receipt with `scope` `receipt`), and (ADR 0032) a manual exit, loss or adjustment. A manual entry, a manual transfer, a reversal and the origins `ticket`, `field_application` and `harvest_closing` are not. `negative_balances` lists every balance the reversal left below zero (a partner's, or the company's own grain), which only a confirmed reversal can do (empty otherwise), with `quantity` null without `stock_balance:read`, as on `POST /movements`", body = RegisteredMovementBody),
         (status = 400, description = "Malformed id or body, an unknown body field, or a non-empty body without `Content-Type: application/json` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `movement:create` (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `movement:create` (`forbidden`), or an assistant connection that asks for one receipt", body = ErrorBody),
         (status = 404, description = "No movement with a line in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The movement was reversed at the same time, or an account of what it undoes changed since it was checked (`conflict`); nothing was written, ask again", body = ErrorBody),
-        (status = 422, description = "`grain_debt_charge_reversal_unavailable` for a grain-debt charge (not reversible yet, nothing written); `period_closed`, with the month, when the original's month is closed in the financeiro (nothing written; an owner reopens it first); `movement_not_reversible` with `error.reason` (`already_reversed`, `is_reversal` or `not_reversible`); `harvest_closing_in_force` with `error.harvest_id` (manual reversals and purchases: a closing in force, partial included, on the original's `used_in_harvest_id` or a line's `harvest_id`); `exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details` (a manual exit that covers a ticket marked \"Não lançar\"; undo the mark first); `title_has_settlements` when the purchase, input purchase, sale or withdrawal it undoes still has a payment, receipt or other baixa (reverse it first), with the account's name in the message and `title_id` and `title_kind` (`payable` or `receivable`) in `error.details` for who has `title:read`; `negative_balance_unconfirmed` with `error.balance` (a manual reversal taking a partner's balance or the company's own grain below zero, or a purchase's taking the company's grain, without `confirm_negative_balance`); `insufficient_stock` (with `error.balance` on a manual reversal of the company's other products, flag or not; as today on the other reversals); `invalid` on `reason`, or with `field` `lines.<index>.quantity` when a balance would pass the largest quantity or value it holds", body = ErrorBody),
+        (status = 422, description = "`grain_debt_charge_reversal_unavailable` for a grain-debt charge (not reversible yet, nothing written); `period_closed`, with the month, when the original's month is closed in the financeiro (nothing written; an owner reopens it first); `movement_not_reversible` with `error.reason` (`already_reversed`, `is_reversal` or `not_reversible`); `harvest_closing_in_force` with `error.harvest_id` (manual reversals and purchases: a closing in force, partial included, on the original's `used_in_harvest_id` or a line's `harvest_id`); `exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details` (a manual exit that covers a ticket marked \"Não lançar\"; undo the mark first); `title_has_settlements` when the purchase, input purchase, sale or withdrawal it undoes still has a payment, receipt or other baixa (reverse it first), with the account's name in the message and `title_id` and `title_kind` (`payable` or `receivable`) in `error.details` for who has `title:read`; `negative_balance_unconfirmed` with `error.balance` (a manual reversal taking a partner's balance or the company's own grain below zero, or a purchase's taking the company's grain, without `confirm_negative_balance`); `insufficient_stock` (with `error.balance` on a manual reversal of the company's other products, flag or not; as today on the other reversals); `invalid` on `reason` (`scope` without one included), on `scope` (another kind of movement, or `receipt` on an entry without one), or with `field` `lines.<index>.quantity` when a balance would pass the largest quantity or value it holds", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -828,6 +854,7 @@ pub async fn reverse(
 ) -> Result<Json<RegisteredMovementBody>, UseCaseError> {
     let ReverseMovementBody {
         reason,
+        scope,
         confirm_negative_balance,
     } = body.map(|ApiJson(body)| body).unwrap_or_default();
     let response = usecases
@@ -836,6 +863,7 @@ pub async fn reverse(
             &actor,
             ReverseMovementRequest {
                 id,
+                scope: scope.map(ReversalScope::from),
                 reason,
                 confirm_negative_balance,
             },
@@ -860,8 +888,17 @@ mod tests {
     #[test]
     fn a_movement_of_another_company_carries_none_of_its_record_ids() {
         let (company_id, other) = (Uuid::now_v7(), Uuid::now_v7());
-        let hidden: [Uuid; 7] = std::array::from_fn(|_| Uuid::now_v7());
-        let [ticket, buyer, used_in, reversal, product, owner, harvest] = hidden;
+        let hidden: [Uuid; 8] = std::array::from_fn(|_| Uuid::now_v7());
+        let [
+            ticket,
+            buyer,
+            used_in,
+            reversal,
+            product,
+            owner,
+            harvest,
+            receipt,
+        ] = hidden;
         let mut movement = Movement::new(MovementDraft {
             company_id: other,
             kind: MovementKind::Exit,
@@ -880,7 +917,8 @@ mod tests {
                 LineCost::Known(-5),
             )],
         })
-        .unwrap();
+        .unwrap()
+        .with_input_receipt(Some(receipt));
         movement.mark_reversed_by(reversal);
         let shown = |company_id| {
             serde_json::to_string(&MovementData::new(

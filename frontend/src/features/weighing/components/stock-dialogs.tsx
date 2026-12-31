@@ -13,6 +13,7 @@ import { revertWarning } from "../lib/closed-month";
 import { isManualTicket } from "../lib/manual-ticket";
 import { useEntryReversal } from "../api/entry-reversal";
 import { isHeldAtScale } from "../api/scale-removals";
+import { useTicketNote } from "../api/ticket-note";
 import { useRemoveTicket, useRevertTicket, useTicketLinks, type Ticket } from "../api/tickets";
 import { EXIT_COVERS_TICKET, coveredTicketOf, type CoveredTicket } from "../lib/do-not-post";
 import { CALCULATING_UNDO, SEE_UNDO_LABEL, partUsedText, undoEntryHref } from "../lib/entry-reversal";
@@ -153,6 +154,8 @@ export function RemoveTicketDialog({
   onCloseAutoFocus,
 }: DialogProps & { onRemoved: () => void }) {
   const remove = useRemoveTicket();
+  const note = useTicketNote(ticket.id, false).data;
+  const tied = note?.meta.total === 1 ? note.data[0] : undefined;
   return (
     <CoveredTicketContext.Provider value={coveredTicketOf(remove.error)}>
       <ConfirmDialog
@@ -160,15 +163,20 @@ export function RemoveTicketDialog({
         onOpenChange={onOpenChange}
         title={`Remover o ticket ${ticket.scale_code}?`}
         description={
-          isManualTicket(ticket)
-            ? manualRemoveText(ticket.scale_code)
-            : isHeldAtScale(ticket)
-            ? `${REMOVE_TEXT} O histórico e a auditoria ficam guardados.${ticket.do_not_post ? ` ${MARKED_REMOVE_TEXT}` : ""}`
-            : ticket.do_not_post
-            ? `${REMOVE_TEXT} ${MARKED_REMOVE_TEXT}`
-            : (ticket.possible_duplicates ?? []).some((other) => !other.do_not_post)
-            ? `${REMOVE_TEXT} ${DUPLICATE_REMOVE_TEXT}`
-            : REMOVE_TEXT
+          <>
+            {isManualTicket(ticket)
+              ? manualRemoveText(ticket.scale_code)
+              : isHeldAtScale(ticket)
+              ? `${REMOVE_TEXT} O histórico e a auditoria ficam guardados.${ticket.do_not_post ? ` ${MARKED_REMOVE_TEXT}` : ""}`
+              : ticket.do_not_post
+              ? `${REMOVE_TEXT} ${MARKED_REMOVE_TEXT}`
+              : (ticket.possible_duplicates ?? []).some((other) => !other.do_not_post)
+              ? `${REMOVE_TEXT} ${DUPLICATE_REMOVE_TEXT}`
+              : REMOVE_TEXT}
+            {tied ? (
+              <span className="mt-3 block">{`A nota ${tied.number} de ${tied.issuer_name} só fica sem o ticket.`}</span>
+            ) : null}
+          </>
         }
         reason={{ label: "Motivo", required: "Informe o motivo." }}
         confirmLabel="Remover"

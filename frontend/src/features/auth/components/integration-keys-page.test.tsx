@@ -5,7 +5,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ActiveCompany } from "@/lib/account/active-company-context";
 import { notify } from "@/lib/notify";
-import { anIntegrationKey, errorBody, pageOf } from "@/test/factories";
+import { seriousAxeViolations } from "@/test/axe";
+import { aMember, anIntegrationKey, errorBody, pageOf } from "@/test/factories";
 import { setViewportWidth } from "@/test/match-media";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
@@ -24,6 +25,14 @@ const reader = anIntegrationKey({
   permissions: ["ticket:read"],
   created_at: "2026-10-02T15:00:00Z",
 });
+
+const accountant = anIntegrationKey({
+  id: "01960000-0000-7000-8000-0000000000f3",
+  name: "Contador",
+  permissions: ["partner:read", "settlement:read", "transaction:read"],
+  created_by: "01960000-0000-7000-8000-000000000002",
+});
+const maria = aMember({ user_id: accountant.created_by, name: "Maria Souza" });
 
 function serveKeys(pages: (typeof scale)[][] = [[scale, reader]]) {
   const queries: string[] = [];
@@ -315,6 +324,86 @@ describe("IntegrationKeysPage", { timeout: 20_000 }, () => {
       expect(error).toHaveBeenCalledWith("Você não tem permissão para esta ação."),
     );
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+  });
+
+  it("tells the owner which keys show salaries without Contas a pagar, by which permission, and who created them", async () => {
+    const old = anIntegrationKey({
+      id: "01960000-0000-7000-8000-0000000000f4",
+      name: "Planilha antiga",
+      permissions: ["change_record:read"],
+      created_by: "01960000-0000-7000-8000-0000000000ff",
+    });
+    const bank = anIntegrationKey({
+      id: "01960000-0000-7000-8000-0000000000f5",
+      name: "Banco",
+      permissions: ["title_without_salary:read", "transaction:read"],
+    });
+    serveKeys([[scale, accountant, old, bank]]);
+    server.use(http.get("/members", ({ response }) => response(200).json(pageOf([maria]))));
+    renderKeys();
+
+    expect(
+      await screen.findByText("Contador, criada por Maria Souza: Ver Lançamentos e Ver Baixas."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 2, name: '2 chaves mostram salários sem ter "Ver" em Contas a pagar' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Planilha antiga, criada por quem não é mais membro: Ver Registros de alterações."),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: /^Abrir a chave/ }).map((link) => link.getAttribute("href"))).toEqual([
+      `/chaves-de-integracao/${accountant.id}`,
+      `/chaves-de-integracao/${old.id}`,
+    ]);
+    expect(screen.getByRole("link", { name: "Abrir a chave Contador" })).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "A permissão indicada mostra o salário de cada pessoa. Quem usa a chave continua vendo, mesmo que você tire os salários dessa pessoa. Se a chave não precisa disso, abra e desmarque a permissão, ou revogue a chave.",
+      ),
+    ).toBeInTheDocument();
+    expect(await seriousAxeViolations()).toEqual([]);
+  });
+
+  it("still names the key when the members can't be read, and reads them again on Tentar de novo", async () => {
+    let reads = 0;
+    serveKeys([[accountant]]);
+    server.use(
+      http.get("/members", ({ response }) => {
+        reads += 1;
+        return reads === 1
+          ? response(500).json(errorBody("internal", "Erro interno. Tente novamente."))
+          : response(200).json(pageOf([maria]));
+      }),
+    );
+    renderKeys();
+
+    expect(await screen.findByText("Não foi possível ler quem criou estas chaves.")).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 2, name: '1 chave mostra salários sem ter "Ver" em Contas a pagar' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Contador: Ver Lançamentos e Ver Baixas.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
+
+    expect(
+      await screen.findByText("Contador, criada por Maria Souza: Ver Lançamentos e Ver Baixas."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Não foi possível ler quem criou estas chaves.")).not.toBeInTheDocument();
+  });
+
+  it("says nothing about salaries to who is not an owner, and doesn't ask for the members", async () => {
+    let asked = 0;
+    serveKeys([[accountant]]);
+    server.use(
+      http.get("/members", ({ response }) => {
+        asked += 1;
+        return response(200).json(pageOf([maria]));
+      }),
+    );
+    renderKeys(restrictedTo("integration_key:read", "member:read"));
+
+    expect(await screen.findByRole("link", { name: "Contador" })).toBeInTheDocument();
+    expect(screen.queryByText(/salários/)).not.toBeInTheDocument();
+    expect(asked).toBe(0);
   });
 
   it("shows each key as a list item on a phone", async () => {

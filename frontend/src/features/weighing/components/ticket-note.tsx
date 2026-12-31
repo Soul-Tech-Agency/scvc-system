@@ -24,6 +24,7 @@ const TEXTS = {
   loading: "Carregando…",
   error: "Não foi possível carregar a nota deste ticket.",
   saleError: "Não foi possível carregar a nota da venda deste ticket.",
+  undone: "venda desfeita",
 };
 
 export type TieNoteWindow = {
@@ -35,10 +36,10 @@ export type TieNoteWindow = {
 
 export type RenderTieNote = (tieNote: TieNoteWindow) => ReactNode;
 
-function NoteLink({ note, name }: { note: Invoice; name: string | null }) {
+function NoteLink({ note, name, undone = false }: { note: Invoice; name: string | null; undone?: boolean }) {
   return (
     <TextLink href={`/fiscal/notas/${note.id}`} className="tabular-nums">
-      {[`Nota ${note.number}`, name, formatMoney(note.total)].filter(Boolean).join(" · ")}
+      {[`Nota ${note.number}`, name, formatMoney(note.total), undone && TEXTS.undone].filter(Boolean).join(" · ")}
     </TextLink>
   );
 }
@@ -56,7 +57,7 @@ function SaleNotes({ ticketId }: { ticketId: string }) {
         const status = issueStatusOf(note);
         return (
           <li key={note.id} className="flex flex-wrap items-center gap-2">
-            <NoteLink note={note} name={note.recipient_name} />
+            <NoteLink note={note} name={note.recipient_name} undone={note.undone} />
             {status ? <InvoiceStatusBadge status={status} /> : null}
             {isHomologation(note) ? <HomologationBadge /> : null}
           </li>

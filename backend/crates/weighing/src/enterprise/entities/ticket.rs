@@ -4501,6 +4501,14 @@ mod tests {
         .unwrap()
     }
 
+    /// Whether the scale would write the field just corrected without asking a person.
+    fn enters_without_asking(ticket: &Ticket) -> bool {
+        match ticket.corrections()[0].changes().unwrap() {
+            [change] => change.enters_without_asking(),
+            changes => panic!("one field each: {changes:?}"),
+        }
+    }
+
     #[test]
     fn a_correction_of_a_field_that_moves_the_stock_waits_for_a_ticket_out_of_the_stock() {
         let moving: Vec<(&str, Change)> = vec![
@@ -4618,6 +4626,7 @@ mod tests {
                     assert!(result.unwrap(), "{field} on {status:?}");
                     assert_eq!(ticket.stock().status(), status, "{field} on {status:?}");
                     assert!(ticket.is_corrected(), "{field} on {status:?}");
+                    assert!(!enters_without_asking(&ticket), "{field}");
                 }
             }
             for (field, changes) in &staying {
@@ -4628,6 +4637,7 @@ mod tests {
                     .unwrap_or_else(|error| panic!("{field} on {status:?}: {error:?}"));
                 assert!(!moves, "{field} on {status:?}");
                 assert_eq!(ticket.stock(), &stock, "{field} on {status:?}");
+                assert!(enters_without_asking(&ticket), "{field}");
             }
         }
     }

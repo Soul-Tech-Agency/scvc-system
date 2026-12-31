@@ -18,6 +18,7 @@ import {
   dayInBrasilia,
   grain,
   monthsAgo,
+  newMember,
   newPartner,
   newWorld,
   picture,
@@ -202,7 +203,7 @@ test("saves one more salary of a month already paid in part only after the secon
   await expect.poll(async () => (await salaries()).map((row) => row.amount).sort()).toEqual([250_000, 300_000]);
 });
 
-test("cancels a sale that waits for its exit and keeps the company's withdrawal", async ({ page }) => {
+test("cancels a sale that waits for its price and keeps the company's withdrawal", async ({ page, browser }) => {
   test.setTimeout(120_000);
   const world = await newWorld(page, "retirada");
   const soy = await grain(world);
@@ -257,6 +258,21 @@ test("cancels a sale that waits for its exit and keeps the company's withdrawal"
   await expect(page.getByRole("heading", { level: 1, name: "Retiradas da companhia" })).toBeVisible();
   await expect(page.getByRole("main").getByText("Festa da comunidade").first()).toBeVisible();
   await checkAccessible(page);
+
+  await open(page, "/comercial/vendas");
+  await page.getByRole("link", { name: "Retiradas da companhia", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Retiradas da companhia" })).toBeVisible();
+  await expect(page.getByRole("main").getByText("Festa da comunidade").first()).toBeVisible();
+
+  const member = await newMember(browser, world, ["movement:read"]);
+  await open(member.page, "/comercial/vendas/retiradas");
+  await expect(member.page.getByRole("heading", { name: "Sem permissão para ver esta página" })).toBeVisible();
+  await expect(member.page.getByText("Festa da comunidade")).toHaveCount(0);
+  const refused = await member.page.context().request.get(`${API_URL}/company-withdrawals`, {
+    headers: { Origin: ORIGIN, "X-Company-Id": world.companyId },
+  });
+  expect(refused.status()).toBe(403);
+  await member.page.context().close();
 
   await api(world, "post", `/tickets/${ticketId}/revert`, { reason: "Teste de navegador" }, 200);
   // The revert reaches finance through the stock event.

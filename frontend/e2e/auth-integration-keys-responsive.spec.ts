@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { KEY_CATALOG, SCALE_KEY_SECRET } from "@/features/auth/test/integration-key-factories";
-import { anIntegrationKey, pageOf } from "@/test/factories";
+import { aMember, anIntegrationKey, pageOf } from "@/test/factories";
 
 import { waitForAnimations, wcagViolations } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
@@ -129,6 +129,29 @@ test.describe("Chaves de integração: the list at every width", () => {
     await expect(link).toBeVisible();
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
     expect(await textFitsItsBox(link)).toBe(true);
+  });
+
+  test("tells the owner which keys show salaries, inside the screen", { tag: "@visual" }, async ({ page }) => {
+    const accountant = anIntegrationKey({
+      id: "01960000-0000-7000-8000-0000000000f3",
+      name: LONG_TOKEN,
+      permissions: ["settlement:read", "transaction:read"],
+    });
+    await open(page, "/chaves-de-integracao", [scale, accountant], {
+      "GET /members": () => ({
+        status: 200,
+        body: pageOf([aMember({ user_id: accountant.created_by, name: "Maria Souza" })]),
+      }),
+    });
+
+    await expect(
+      page.getByText(`${LONG_TOKEN}, criada por Maria Souza: Ver Lançamentos e Ver Baixas.`),
+    ).toBeVisible();
+    await expect(page.getByRole("link", { name: `Abrir a chave ${LONG_TOKEN}` })).toHaveAttribute(
+      "href",
+      `/chaves-de-integracao/${accountant.id}`,
+    );
+    await expectFits(page);
   });
 
   test("keeps the revoke confirmation of a long name inside the screen", { tag: "@visual" }, async ({ page }) => {

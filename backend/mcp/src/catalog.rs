@@ -20,7 +20,7 @@ pub fn is_post_read_tool(operation_id: &str) -> bool {
 /// Body fields an enricher fills with what its preview shows (ADR 0034 D9.1), that the API no
 /// longer reads, or that only a person answers: never shown to the model, and refused as unknown
 /// when it sends them.
-pub const FILLED_FIELDS: [(&str, &[&str]); 4] = [
+pub const FILLED_FIELDS: [(&str, &[&str]); 5] = [
     (
         "finance_service_statement_register",
         &["contract_version", "total"],
@@ -34,6 +34,7 @@ pub const FILLED_FIELDS: [(&str, &[&str]); 4] = [
         "finance_sale_cancel",
         &["purpose", "reason", "recipient_id"],
     ),
+    ("inventory_movement_reverse", &["scope"]),
 ];
 
 /// `None` for an optional body with no field left: the operation then takes no body.
@@ -1213,6 +1214,18 @@ mod tests {
             Value::Array(items) => items.iter().for_each(|item| property_names(item, found)),
             _ => {}
         }
+    }
+
+    #[test]
+    fn undoing_one_receipt_of_an_input_purchase_is_never_offered_to_the_assistant() {
+        let catalog = catalog();
+        let reversal = catalog.get("inventory_movement_reverse").unwrap();
+        let mut offered = Vec::new();
+
+        property_names(reversal.body.as_ref().unwrap(), &mut offered);
+
+        offered.sort();
+        assert_eq!(offered, ["confirm_negative_balance", "reason"]);
     }
 
     #[test]

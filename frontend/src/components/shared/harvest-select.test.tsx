@@ -214,7 +214,8 @@ describe("HarvestSelect", () => {
   it.each([
     ["the mouse", (option: HTMLElement) => userEvent.click(option)],
     ["a finger", (option: HTMLElement) => userEvent.pointer({ keys: "[TouchA]", target: option })],
-    ["the keyboard", () => userEvent.keyboard("{Enter}")],
+    ["Enter", () => userEvent.keyboard("{Enter}")],
+    ["the space bar", () => userEvent.keyboard(" ")],
   ])("tells that the option already shown was chosen again with %s", async (_how, choose) => {
     server.use(listHarvests([soja2425, soja2526]));
     const onPick = vi.fn();
@@ -251,6 +252,24 @@ describe("HarvestSelect", () => {
     await userEvent.click(await screen.findByRole("option", { name: /^Soja 2024\/25/ }));
 
     expect(onPick).toHaveBeenCalledWith(soja2425.id, expect.objectContaining({ id: soja2425.id }));
+    expect(onChooseAgain).not.toHaveBeenCalled();
+  });
+
+  it("takes a space typed in the search as the search, not as a choice", async () => {
+    const milho = aHarvest({ id: "01960000-0000-7000-8000-0000000000f3", name: "Milho 2026" });
+    server.use(listHarvests([soja2526, milho]));
+    const onChooseAgain = vi.fn();
+    renderInCompany(<Picker initial={soja2526.id} onChooseAgain={onChooseAgain} />);
+    const field = await screen.findByRole("combobox", { name: "Safra" });
+    await waitFor(() => expect(field).toHaveTextContent("Soja 2025/26"));
+
+    field.focus();
+    await userEvent.keyboard("{Enter}");
+    const option = await screen.findByRole("option", { name: /^Soja 2025\/26/ });
+    await waitFor(() => expect(option).toHaveFocus());
+    await userEvent.keyboard("soja 2");
+
+    expect(option).toHaveFocus();
     expect(onChooseAgain).not.toHaveBeenCalled();
   });
 
