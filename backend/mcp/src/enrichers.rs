@@ -537,6 +537,14 @@ fn sacks(grams: i64) -> String {
 
 pub const NEGATIVE_FLAG: &str = "confirm_negative_balance";
 const MOVEMENT_REVERSE: &str = "inventory_movement_reverse";
+const WHOLE_INPUT_PURCHASE: &str = "Desfaz a compra inteira: tudo o que ela trouxe sai do estoque, e a conta a pagar fica “Estornada”.";
+const REVERSAL_REASON_MISSING: &str = "Informe o motivo do estorno.";
+const ASK_REVERSAL_REASON: &str =
+    "Pergunte ao membro o motivo do estorno e envie em reason. Nunca invente um.";
+const ARRIVAL_MISSING: &str = "Informe se o insumo já chegou.";
+const ASK_ARRIVAL: &str = "Pergunte ao membro se o insumo já chegou e envie a resposta em awaits_delivery: false se já chegou, true se ainda não. Nunca escolha por ele.";
+const ENTERS_NOW: &str = "O insumo entra no estoque ao confirmar.";
+const ENTERS_LATER: &str = "O insumo não entra no estoque agora: fica como “Falta receber”.";
 
 /// ADR 0032 D6: the assistant never confirms a negative reversal, so the
 /// model's flag is dropped (the API would not honour it either).
@@ -553,6 +561,27 @@ fn without_negative_flag(body: &Value) -> Enriched {
         _ => Enriched::default(),
     }
 }
+
+/// #107 AC-55: the assistant undoes an input purchase only whole, and says so. Its reason is asked
+/// before the member confirms.
+fn movement_reverse(before: Option<&Value>, body: &Value) -> Result<Enriched, ToolFailure> {
+    let mut enriched = without_negative_flag(body);
+    if before.is_some_and(|movement| movement["origin"] == "input_purchase") {
+        enriched.lines.push(WHOLE_INPUT_PURCHASE.to_owned());
+        let reason = body["reason"].as_str().unwrap_or_default();
+        if reason.trim().is_empty() {
+            enriched.blocked = Some(json!({
+                "code": "reason_required",
+                "message": REVERSAL_REASON_MISSING,
+                "hint": ASK_REVERSAL_REASON,
+            }));
+        } else {
+            enriched.lines.extend(reason_lines(reason)?);
+        }
+    }
+    Ok(enriched)
+}
+
 pub const NEGATIVE_UNCONFIRMED: &str = "negative_balance_unconfirmed";
 /// ADR 0032 D6: the assistant cannot confirm a reversal that leaves a
 /// partner's balance below zero; that is done on the movement screen.
@@ -1507,6 +1536,8 @@ impl Assistant {
                             .await,
                     );
                     enriched.body = Some(sent);
+                } else {
+                    self.input_arrival(identity, body, &mut enriched).await;
                 }
                 Ok(enriched)
             }
@@ -1518,7 +1549,7 @@ impl Assistant {
                     .collect(),
                 ..Enriched::default()
             }),
-            MOVEMENT_REVERSE => Ok(without_negative_flag(body)),
+            MOVEMENT_REVERSE => movement_reverse(before, body),
             crate::harvest_record::REGISTER | crate::harvest_record::UPDATE => Ok(self
                 .harvest_record(identity, employees, path_args, body, before, batch)
                 .await),
@@ -1622,6 +1653,32 @@ impl Assistant {
             lines: vec![line],
             ..Enriched::default()
         })
+    }
+
+    /// #107 AC-54: whether the goods came, asked only while the API lets a purchase wait for them.
+    /// With the settings unread, the line still says what the body does.
+    async fn input_arrival(&self, identity: &Identity, body: &Value, enriched: &mut Enriched) {
+        let active = self
+            .state
+            .api
+            .get_json(identity, crate::stock::SETTINGS_PATH)
+            .await
+            .ok()
+            .and_then(|settings| settings["data"]["input_receipts_active"].as_bool());
+        if active == Some(false) {
+            return;
+        }
+        match body["awaits_delivery"].as_bool() {
+            None if active == Some(true) => {
+                enriched.blocked = Some(json!({
+                    "code": "arrival_required",
+                    "message": ARRIVAL_MISSING,
+                    "hint": ASK_ARRIVAL,
+                }));
+            }
+            Some(true) => enriched.lines.push(ENTERS_LATER.to_owned()),
+            _ => enriched.lines.push(ENTERS_NOW.to_owned()),
+        }
     }
 
     /// AC-10 of #157: what the producer has in the preview's company, less the items before it in
