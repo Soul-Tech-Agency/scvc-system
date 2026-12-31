@@ -43,12 +43,7 @@ impl StartTemplateDraftUseCase {
         }
         let published = state.published.ok_or_else(not_found)?;
         let user = actor.caller().require_user()?;
-        let draft = TemplateVersion::draft(
-            published.number + 1,
-            published.definition,
-            user,
-            shared_kernel::now(),
-        );
+        let draft = TemplateVersion::next_draft(published, user, shared_kernel::now());
         let action = template_action(actor, "draft.start", &state.template)
             .after(serde_json::json!({ "number": draft.number }));
         repository

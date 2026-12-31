@@ -92,6 +92,15 @@ impl TemplateVersion {
             updated_by: by,
         }
     }
+
+    /// The draft opened over `published`. Its `row_version` starts at the instant, not at 1: a page
+    /// still open on a draft that was discarded or published before must not match this one.
+    pub fn next_draft(published: TemplateVersion, by: Uuid, at: DateTime<Utc>) -> Self {
+        TemplateVersion {
+            row_version: at.timestamp_micros(),
+            ..Self::draft(published.number + 1, published.definition, by, at)
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
