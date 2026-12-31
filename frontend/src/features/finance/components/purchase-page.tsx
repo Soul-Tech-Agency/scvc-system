@@ -35,7 +35,7 @@ import { formatPercent } from "@/lib/percent";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { ANOTHER_MODULE_WINDOW, useWaitWindow } from "@/lib/wait-window";
 
-import { purchaseKeys } from "../api/keys";
+import { contractKeys, purchaseKeys } from "../api/keys";
 import { purchaseQueryOptions, type Purchase } from "../api/purchases";
 import { takeArrivalFocus } from "../lib/arrival-focus";
 import {
@@ -862,6 +862,11 @@ function PurchaseLoader({ id }: { id: string }) {
   });
   const purchaseError = usePageError(purchase);
   const data = purchase.data;
+  const undone = reversalAsked && data !== undefined && data.status !== "pending" && data.status !== "priced";
+
+  useEffect(() => {
+    if (undone) void queryClient.invalidateQueries({ queryKey: contractKeys.all });
+  }, [undone, queryClient]);
 
   if (data && (data.status !== track.status || data.stock_movement_id !== track.movement)) {
     setTrack({

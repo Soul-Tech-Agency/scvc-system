@@ -159,10 +159,7 @@ export function useContractCandidates(filters: CandidateFilters, { enabled = tru
 }
 
 function refreshContracts(queryClient: QueryClient) {
-  return Promise.all([
-    queryClient.invalidateQueries({ queryKey: contractKeys.all }),
-    queryClient.invalidateQueries({ queryKey: CONTRACT_NOTICES_KEY }),
-  ]);
+  return queryClient.invalidateQueries({ queryKey: contractKeys.all });
 }
 
 function refreshBrokerages(queryClient: QueryClient) {
@@ -269,7 +266,6 @@ export function useRemoveContract() {
         }),
         queryClient.invalidateQueries({ queryKey: contractKeys.detail(id), refetchType: error ? "active" : "none" }),
         queryClient.invalidateQueries({ queryKey: contractLinkKeys.all }),
-        queryClient.invalidateQueries({ queryKey: CONTRACT_NOTICES_KEY }),
         refreshBrokerages(queryClient),
       ]),
   });

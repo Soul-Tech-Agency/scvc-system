@@ -7,6 +7,7 @@ import { getActiveCompanyId } from "@/lib/active-company";
 import { api, companyHeaders, dataOf } from "@/lib/api/client";
 import { singleUpload, uploadWithProgress } from "@/lib/api/upload";
 import { monthEnd } from "@/lib/month";
+import { CHANGED_MONTHS_KEY } from "@/lib/records/changed-months";
 
 import { previewFunrural, type FunruralPreview, type RecomputePlan, type RecomputeTarget } from "../lib/funrural";
 import { lastClosedMonth, nextMonthToClose, oldestMonth } from "../lib/months";
@@ -267,6 +268,7 @@ function refreshEverything(queryClient: QueryClient) {
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: periodCloseKeys.all }),
     queryClient.invalidateQueries({ queryKey: financeAccountKeys.all }),
+    queryClient.invalidateQueries({ queryKey: CHANGED_MONTHS_KEY }),
   ]);
 }
 
@@ -363,6 +365,7 @@ function useMonthWrite<TInput>(
         queryClient.invalidateQueries({ queryKey: periodCloseKeys.months() }),
         queryClient.invalidateQueries({ queryKey: periodCloseKeys.reconciliations() }),
         queryClient.invalidateQueries({ queryKey: periodCloseKeys.lastClosedAll() }),
+        queryClient.invalidateQueries({ queryKey: CHANGED_MONTHS_KEY }),
       ]);
     },
   });

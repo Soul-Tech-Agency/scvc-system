@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api, dataOf } from "@/lib/api/client";
 import { SLOW_NOTICE_REFRESH_MS, isUnauthenticated } from "@/lib/query-client";
 
-export const CONTRACT_NOTICES_KEY = ["finance", "contract-notices"] as const;
+export const CONTRACT_NOTICES_KEY = ["finance", "contracts", "notices"] as const;
 
 export function useContractNoticesQuery(enabled: boolean, inHiddenTab: boolean) {
   return useQuery({
