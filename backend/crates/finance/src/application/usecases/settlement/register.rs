@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use chrono::NaiveDate;
 use serde_json::json;
@@ -9,9 +10,13 @@ use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use super::{card_race, label_ids, marked_json};
+use crate::application::ports::owner_directory::OwnerDirectory;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::card::used::{CardUse, UsedCard, with_card};
 use crate::application::usecases::commercial::payment_month;
+use crate::application::usecases::intercompany::both_sides::{
+    OneSidePayment, one_side_off_screen, one_side_payment, one_side_refused,
+};
 use crate::application::usecases::paid_by_other::may_be_payroll;
 use crate::application::usecases::period_lock;
 use crate::application::usecases::reversal::{BILL_UNDONE, owes_nothing_more};
@@ -69,6 +74,7 @@ pub struct RegisterSettlementUseCase {
     ports: Ports,
     adjustment_reason: Option<String>,
     commissions: Vec<(Uuid, i64)>,
+    both_sides: Option<Arc<dyn OwnerDirectory>>,
 }
 
 impl RegisterSettlementUseCase {
@@ -78,12 +84,20 @@ impl RegisterSettlementUseCase {
             ports,
             adjustment_reason: None,
             commissions: Vec::new(),
+            both_sides: None,
         }
     }
 
     /// The commissions this payment to a broker settles, each with its part of the amount.
     pub fn with_commissions(mut self, commissions: Vec<(Uuid, i64)>) -> Self {
         self.commissions = commissions;
+        self
+    }
+
+    /// With `ONE_SIDE_REFUSED_ACTIVE`: who can pay a balance between two companies in both doesn't
+    /// pay one side alone.
+    pub fn refusing_one_side(mut self, owners: Arc<dyn OwnerDirectory>) -> Self {
+        self.both_sides = Some(owners);
         self
     }
 
@@ -159,6 +173,7 @@ impl RegisterSettlementUseCase {
         if owes_nothing_more(&self.repositories, &title).await? {
             return Err(rule("settlement_exceeds_installment", BILL_UNDONE));
         }
+        self.check_both_sides(actor, &title, request).await?;
         let account = self
             .repositories
             .accounts
@@ -239,6 +254,36 @@ impl RegisterSettlementUseCase {
             .map_err(card_race)?;
 
         self.respond(actor, settlement, false).await
+    }
+
+    /// Interest, a discount and a credit card go on one side alone: the payment of both takes none.
+    async fn check_both_sides(
+        &self,
+        actor: &Actor,
+        title: &Title,
+        request: &RegisterSettlementRequest,
+    ) -> Result<(), UseCaseError> {
+        let Some(owners) = &self.both_sides else {
+            return Ok(());
+        };
+        let companies =
+            match one_side_payment(&self.repositories, owners.as_ref(), actor, title).await? {
+                None | Some(OneSidePayment::Alone) => return Ok(()),
+                Some(OneSidePayment::OnScreen) => return Err(one_side_off_screen()),
+                Some(OneSidePayment::Both(companies)) => companies,
+            };
+        if request.interest != 0
+            || request.discount != 0
+            || !self
+                .repositories
+                .credit_cards
+                .of_accounts(actor.company_id(), &[request.account_id])
+                .await?
+                .is_empty()
+        {
+            return Ok(());
+        }
+        Err(one_side_refused(&self.repositories, &companies, request.settled_on).await)
     }
 
     /// Checked against the title as it was read; its version guards the commit.

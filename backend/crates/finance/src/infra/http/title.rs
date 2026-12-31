@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use super::common::{FinanceState, present};
 use super::contract_advance::TitleContractAdvanceData;
-use super::intercompany_both_sides::{Switch, payment_on};
+use super::intercompany_both_sides::{OneSide, Switch, one_side_refused, payment_on};
 use super::intercompany_not_charged::{OwnerDirectoryHandle, Owners};
 use super::settlement::SettlementData;
 use crate::application::ports::partner_directory::PartnerPaymentAccount;
@@ -21,7 +21,9 @@ use crate::application::repositories::traits::title_repository::TitleAuthor;
 use crate::application::usecases::Labels;
 use crate::application::usecases::document::summary::{SettlementBlock, TitleDocumentsSummary};
 use crate::application::usecases::encontro::TitleEncontro;
-use crate::application::usecases::intercompany::both_sides::can_settle_both_sides;
+use crate::application::usecases::intercompany::both_sides::{
+    OneSidePayment, can_settle_both_sides, one_side_payment,
+};
 use crate::application::usecases::intercompany::not_charged::can_not_charge_pair;
 use crate::application::usecases::partner_credit::NamedPartnerCredit;
 use crate::application::usecases::payment_load::PaymentLoad;
@@ -516,6 +518,13 @@ pub struct TitleDetailData {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<bool>)]
     can_settle_both_sides: Option<bool>,
+    /// Only in `GET /titles/{id}`, on an open inter-company title for who may pay it, and absent while
+    /// the server doesn't refuse one side alone. `refused`: `POST /settlements` answers
+    /// `settlement_one_side_only`, except with interest, a discount or a credit card. `alone`: it goes
+    /// through, and the other company's side doesn't change
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "refused")]
+    one_side_settlement: Option<String>,
 }
 
 impl TitleDetailData {
@@ -534,12 +543,24 @@ impl TitleDetailData {
         self
     }
 
+    fn with_one_side_settlement(mut self, payment: Option<OneSidePayment>) -> Self {
+        self.one_side_settlement = payment.map(|payment| {
+            match payment {
+                OneSidePayment::Alone => "alone",
+                OneSidePayment::Both(_) | OneSidePayment::OnScreen => "refused",
+            }
+            .to_string()
+        });
+        self
+    }
+
     pub(super) fn new(view: &TitleView, labels: &Labels) -> Self {
         Self {
             not_charged: NotChargedData::of(view.title.id(), labels),
             can_not_charge: None,
             can_not_charge_pair: None,
             can_settle_both_sides: None,
+            one_side_settlement: None,
             title: TitleData::new(&view.title, labels),
             settlements: view
                 .settlements
@@ -1302,22 +1323,28 @@ pub async fn get(
     State(finance): FinanceState,
     owners: Owners,
     switch: Switch,
+    one_side: OneSide,
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
 ) -> Result<Json<TitleWithPaymentAccountBody>, UseCaseError> {
     let response = GetTitleUseCase::new(finance.repositories.clone(), finance.ports.clone())
         .handle(&actor, GetTitleRequest { id })
         .await?;
-    let (can_not_charge_pair, can_settle_both_sides) = match owners {
+    let (can_not_charge_pair, can_settle_both_sides, one_side) = match owners {
         Some(Extension(OwnerDirectoryHandle(owners))) => {
             let (repositories, title) = (&finance.repositories, &response.data.title);
             (
                 can_not_charge_pair(repositories, owners.as_ref(), &actor, title).await?,
                 payment_on(switch)
                     && can_settle_both_sides(repositories, owners.as_ref(), &actor, title).await?,
+                if one_side_refused(one_side) {
+                    one_side_payment(repositories, owners.as_ref(), &actor, title).await?
+                } else {
+                    None
+                },
             )
         }
-        None => (false, false),
+        None => (false, false, None),
     };
     let is_guide = matches!(
         response.data.title.origin(),
@@ -1331,7 +1358,8 @@ pub async fn get(
                 .with_can_keep_as_credit(&response.can_keep_as_credit)
                 .with_can_not_charge(response.can_not_charge)
                 .with_can_not_charge_pair(can_not_charge_pair)
-                .with_can_settle_both_sides(can_settle_both_sides),
+                .with_can_settle_both_sides(can_settle_both_sides)
+                .with_one_side_settlement(one_side),
             contract_sales_open_amount: response.contract_sales_open_amount,
             advance_amount: Some(response.labels.advance_share(response.data.title.id()))
                 .filter(|amount| *amount > 0),

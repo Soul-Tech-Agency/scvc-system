@@ -15,9 +15,9 @@ const NOT_NOW: &str =
 const NOT_REVERSED_NOW: &str =
     "Este pagamento não pode ser estornado agora. Fale com um dono da Fazenda São Carlos.";
 
-struct Card {
-    id: Uuid,
-    account_id: Uuid,
+pub(super) struct Card {
+    pub(super) id: Uuid,
+    pub(super) account_id: Uuid,
     bank: Value,
 }
 
@@ -30,7 +30,7 @@ impl Api {
     }
 
     /// A credit card that closes on the 25th, due on the 5th.
-    async fn credit_card(&self, company_id: Uuid) -> Card {
+    pub(super) async fn credit_card(&self, company_id: Uuid) -> Card {
         let (status, bank) = self
             .finance(
                 company_id,
