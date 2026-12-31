@@ -14,6 +14,13 @@ pub struct ReverseAdvanceRequest {
     pub reason: String,
 }
 
+fn already_reversed() -> UseCaseError {
+    rule(
+        "contract_advance_reversed",
+        "Esse adiantamento já foi estornado.",
+    )
+}
+
 /// The advance stays in the history. Its entry leaves the account, except one that was only linked.
 /// It works with the advances turned off, so nothing that was done stays without a way back.
 pub struct ReverseAdvanceUseCase {
@@ -40,10 +47,7 @@ impl ReverseAdvanceUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("contract_advance"))?;
         if !line.advance.is_live() {
-            return Err(rule(
-                "contract_advance_reversed",
-                "Esse adiantamento já foi estornado.",
-            ));
+            return Err(already_reversed());
         }
         if line.moves.iter().any(|used| used.entry.is_live()) {
             return Err(rule(
@@ -85,7 +89,7 @@ impl ReverseAdvanceUseCase {
                 .transactions
                 .find(company_id, line.advance.transaction_id)
                 .await?
-                .ok_or(UseCaseError::NotFound("transaction"))?;
+                .ok_or_else(already_reversed)?;
             transaction.remove();
             changes.transactions.push(Stored::Changed(transaction));
         }

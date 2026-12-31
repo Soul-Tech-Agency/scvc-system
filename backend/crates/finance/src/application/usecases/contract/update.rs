@@ -3332,7 +3332,7 @@ mod tests {
             )
             .await
             .unwrap();
-            deliver(&kit, &contract, "2026-03-12T15:00:00Z").await;
+            deliver_today(&kit, &contract).await;
 
             let ended = kit
                 .brokerages()
@@ -3374,7 +3374,7 @@ mod tests {
             )
             .await
             .unwrap();
-            deliver(&kit, &contract, "2026-03-12T15:00:00Z").await;
+            deliver_today(&kit, &contract).await;
 
             let ended = kit
                 .brokerages()
