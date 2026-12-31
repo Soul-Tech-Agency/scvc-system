@@ -94,9 +94,9 @@ async fn the_first_start_that_reads_both_sends_the_old_tickets_again_once() {
     let mut e = start_app(&db, &source, &api);
     e.read_cycle(after()).await.unwrap();
     assert!(notices(&e).is_empty());
-    assert_eq!(progress(&e), Some((Some(3), 0)));
+    assert_eq!(progress(&e), Some((None, 0)), "not every ticket goes again");
     send_all(&mut e, after()).await;
-    assert_eq!(progress(&e), Some((Some(3), 1)));
+    assert_eq!(progress(&e), Some((None, 1)));
     drop(e);
 
     let mut e = start_app(&db, &source, &api);

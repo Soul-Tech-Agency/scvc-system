@@ -414,8 +414,9 @@ impl Engine {
         let mut position = self.store.read_position()?;
         if position == ReadPosition::NotStarted {
             let follow = self.source.start_cursor(since).await?;
+            let first_run = self.store.last_sent()?.is_none();
             let total = match self.source.count_window(since).await {
-                Ok(total) => total,
+                Ok(total) => total.filter(|_| first_run),
                 Err(e) => {
                     tracing::warn!(error = e.kind(), "backlog count failed");
                     None

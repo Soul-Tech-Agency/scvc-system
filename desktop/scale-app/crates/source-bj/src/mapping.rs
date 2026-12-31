@@ -83,6 +83,12 @@ fn clean(value: &Option<String>) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// The API refuses the whole ticket over a control character in a name. Only the driver's and the
+/// carrier's are cleaned: another name for the producer or the customer would send old tickets again.
+fn clean_transport(value: &Option<String>) -> Option<String> {
+    clean(&value.as_ref().map(|v| v.replace(char::is_control, " ")))
+}
+
 /// Same test as the SQL `finished_predicate`: a skipped type (3, 4) counts whatever its weights and code.
 pub fn is_finished(ticket: &RawTicket) -> bool {
     skipped_type(ticket).is_some()
@@ -116,10 +122,14 @@ fn participant(
     people: &HashMap<i64, Option<String>>,
 ) -> Option<Participant> {
     let id = id?;
+    let name = match kind {
+        PartnerType::Driver | PartnerType::Carrier => clean_transport,
+        _ => clean,
+    };
     Some(Participant {
         partner_type: kind,
         external_id: id.to_string(),
-        name: people.get(&id).and_then(clean),
+        name: people.get(&id).and_then(name),
     })
 }
 

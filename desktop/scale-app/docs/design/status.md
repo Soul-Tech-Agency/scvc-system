@@ -146,7 +146,7 @@ Empty: "Com erro": "Nenhum ticket com erro." (plus "Tudo em dia." in the card wh
 | Error reading the app's own state | `Alert` `destructive` "Não foi possível ler o estado do aplicativo." + `Copiar diagnóstico`; the app keeps sending |
 | Update ready / failed | as above |
 | Many errors | the tab shows "Com erro (n)" with n up to 999+, 20 per page; a ticket in error never blocks the others (AC-28) |
-| Long first backlog (first run, and once more when the app starts to read the driver and the carrier, #180) | the card says "Enviando {n} tickets…" with "{feitos} de {total}" in the counters while the retroactive import runs, oldest first, after any ticket never sent; the screen stays usable |
+| Long first backlog (first run, and once more when the app starts to read the driver and the carrier, #180) | the card says "Enviando {n} tickets…" with "{feitos} de {total}" in the counters (only "{feitos} enviados" the second time, when most don't go again) while the retroactive import runs, oldest first, after any ticket never sent; the screen stays usable |
 
 ## Duplicate submit, recovery and cancellation
 

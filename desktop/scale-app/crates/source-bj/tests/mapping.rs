@@ -495,6 +495,30 @@ fn the_driver_and_the_carrier_go_with_the_code_and_the_name_and_never_stop_the_t
 }
 
 #[test]
+fn a_control_character_in_the_driver_s_or_the_carrier_s_name_goes_as_a_space() {
+    let mut raw = inbound();
+    raw.driver_id = Some(13);
+    raw.carrier_id = Some(14);
+    let mut rel = related();
+    rel.people.insert(10, Some("Produtor\tTeste A".to_owned()));
+    rel.people
+        .insert(13, Some("\u{0}José\tExemplo\r\n".to_owned()));
+    rel.people.insert(14, Some("\u{1}\u{7f}".to_owned()));
+    let (t, _) = finished(map_ticket(&raw, &rel, &options()));
+    let names: Vec<_> = t.participants.iter().map(|p| p.name.as_deref()).collect();
+    assert_eq!(
+        names,
+        [
+            Some("Produtor\tTeste A"),
+            Some("Comprador Teste B"),
+            Some("José Exemplo"),
+            None
+        ],
+        "the producer's and the customer's go as they always did"
+    );
+}
+
+#[test]
 fn highest_percentage_per_discount_wins_and_kg_is_exact() {
     let mut rel = related();
     rel.discounts = vec![

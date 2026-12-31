@@ -836,6 +836,17 @@ async fn bj_adapter_against_sql_server() {
     assert_eq!(from_zero.items.len(), 21);
     assert_eq!(old_login.transport_allowed().await.unwrap(), Some(false));
 
+    let refused = bj.read_window(local(1), 200, None).await.unwrap_err();
+    assert!(matches!(refused, SourceError::Query(_)), "{refused:?}");
+    let page = bj.read_window(local(1), 200, None).await.unwrap();
+    assert_eq!(
+        page.items.len(),
+        18,
+        "a permission taken away while the app runs stops one read, not all"
+    );
+    assert!(transport(&page.items[0]).is_empty());
+    assert_eq!(bj.transport_allowed().await.unwrap(), Some(false));
+
     drop(reader);
     drop_test_objects(&mut sa).await;
 }

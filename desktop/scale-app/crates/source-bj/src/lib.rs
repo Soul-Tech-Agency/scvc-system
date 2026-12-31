@@ -58,7 +58,8 @@ impl BjConfig {
 pub struct BjSource {
     config: BjConfig,
     lowest: Arc<Mutex<Option<LowestCache>>>,
-    /// Whether the driver and the carrier can be read, asked once per start.
+    /// Whether the driver and the carrier can be read, asked once per start and again after a read
+    /// refused for a column.
     transport: Arc<Mutex<Option<bool>>>,
     /// When the last "rows dated in the future" warning was logged (at most one an hour).
     future_warned: Arc<Mutex<Option<Instant>>>,
@@ -102,6 +103,15 @@ fn decoded_id(decoded: &Decoded) -> i64 {
     }
 }
 
+/// The code of an error that means "not with these columns": not allowed (230) or no such column (207).
+fn column_refusal(error: &SourceError) -> Option<u32> {
+    let SourceError::Query(message) = error else {
+        return None;
+    };
+    texts::sql_code(message.raw())
+        .filter(|code| [db::COLUMN_DENIED_CODE, db::COLUMN_MISSING_CODE].contains(code))
+}
+
 impl BjSource {
     pub fn new(config: BjConfig) -> Self {
         BjSource {
@@ -139,8 +149,7 @@ impl BjSource {
         at.with_timezone(&self.config.zone).naive_local()
     }
 
-    /// Not allowed (230) and no such column (207) both mean "read without them"; any other error
-    /// fails the read and is asked again.
+    /// A refused column means "read without them"; any other error fails the read and is asked again.
     async fn transport(&self) -> Result<bool, SourceError> {
         let known = *self.transport.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(allowed) = known {
@@ -149,22 +158,28 @@ impl BjSource {
         let mut session = self.config.connection.open().await?;
         let allowed = match session.rows(&queries::transport_probe(), &[]).await {
             Ok(_) => true,
-            Err(SourceError::Query(message))
-                if matches!(
-                    texts::sql_code(message.raw()),
-                    Some(db::COLUMN_DENIED_CODE | db::COLUMN_MISSING_CODE)
-                ) =>
-            {
+            Err(error) => {
+                let Some(code) = column_refusal(&error) else {
+                    return Err(error);
+                };
                 tracing::warn!(
-                    code = texts::sql_code(message.raw()),
+                    code,
                     "motorista e transportadora não lidos: o banco da balança não permite"
                 );
                 false
             }
-            Err(error) => return Err(error),
         };
         *self.transport.lock().unwrap_or_else(|e| e.into_inner()) = Some(allowed);
         Ok(allowed)
+    }
+
+    /// The permission can go away while the app runs (a `REVOKE`, an older copy of the database):
+    /// the read that was refused fails, and the next one asks again and goes without the two.
+    fn ask_again(&self, error: SourceError) -> SourceError {
+        if column_refusal(&error).is_some() {
+            *self.transport.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        }
+        error
     }
 
     async fn load_related(
@@ -388,7 +403,8 @@ impl ScaleSource for BjSource {
         let page = decoded_rows(
             &session
                 .rows(&queries::tickets_after(transport), &[&limit, &after])
-                .await?,
+                .await
+                .map_err(|e| self.ask_again(e))?,
         );
         let tickets_after_cursor_max = page.iter().map(decoded_id).max();
         for decoded in page {
@@ -405,7 +421,8 @@ impl ScaleSource for BjSource {
             let params: Vec<&dyn ToSql> = chunk.iter().map(|v| v as &dyn ToSql).collect();
             let rows = session
                 .rows(&queries::tickets_by_ids(chunk.len(), transport), &params)
-                .await?;
+                .await
+                .map_err(|e| self.ask_again(e))?;
             for decoded in decoded_rows(&rows) {
                 tickets.insert(decoded_id(&decoded), decoded);
             }
@@ -446,7 +463,7 @@ impl ScaleSource for BjSource {
                         &queries::window_first_page(transport),
                         &[&fetch, &low, &since_local],
                     )
-                    .await?
+                    .await
             }
             Some(token) => {
                 let (moment, id) = parse_after(token)?;
@@ -455,9 +472,10 @@ impl ScaleSource for BjSource {
                         &queries::window_next_page(transport),
                         &[&fetch, &low, &since_local, &moment, &id],
                     )
-                    .await?
+                    .await
             }
-        };
+        }
+        .map_err(|e| self.ask_again(e))?;
         let more = rows.len() > limit;
         let page = &rows[..rows.len().min(limit)];
         let mut next_after = None;
@@ -514,7 +532,8 @@ impl ScaleSource for BjSource {
         let mut session = self.config.connection.open().await?;
         let rows = session
             .rows(&queries::tickets_by_ids(1, transport), &[&id])
-            .await?;
+            .await
+            .map_err(|e| self.ask_again(e))?;
         let decoded = decoded_rows(&rows);
         if decoded.is_empty() {
             return Ok(None);
@@ -602,6 +621,29 @@ mod tests {
         );
         assert!(parse_after("garbage").is_err());
         assert!(parse_after("2026-10-16T08:20:00.000|x").is_err());
+    }
+
+    #[test]
+    fn only_a_read_refused_for_a_column_asks_for_the_permission_again() {
+        let source = BjSource::new(BjConfig::new(Connection {
+            host: "localhost".to_owned(),
+            port: None,
+            instance: None,
+            database: "balanca".to_owned(),
+            auth: SqlAuth::Windows,
+            trust_server_certificate: true,
+        }));
+        let known_after = |error: SourceError| {
+            *source.transport.lock().unwrap() = Some(true);
+            assert_eq!(source.ask_again(error.clone()), error);
+            *source.transport.lock().unwrap()
+        };
+        let query = |text: &str| SourceError::Query(text.into());
+        assert_eq!(known_after(query("permission denied (230)")), None);
+        assert_eq!(known_after(query("Invalid column name (207)")), None);
+        for other in [query("Invalid object name (208)"), SourceError::LockTimeout] {
+            assert_eq!(known_after(other), Some(true));
+        }
     }
 
     #[test]
