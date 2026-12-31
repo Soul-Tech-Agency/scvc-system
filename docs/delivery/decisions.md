@@ -510,7 +510,7 @@ The entries below were taken on 2026-11-23/24 in the archived lineage (`archive-
 - **User decisions (2026-11-27), module Pending items, platform admin, archived questions; resume order.**
   - **Production schemas:** the user runs `\dn` on production and pastes the output; agents get no production access.
   - **auth SEC-04:** yes, the login confirmation answers in constant time for unknown, capped and wrong-code cases.
-  - **auth R-01:** no 24 h per-account lock. Progressive delay per account and per IP; the lock applies per IP/device; the account owner gets an e-mail on repeated failures. Rejected: caps per user.
+  - **auth R-01:** no 24 h per-account lock. Progressive delay per account and per IP; the lock applies per IP/device; the account owner gets an e-mail on repeated failures. Rejected: per-user caps that lock the user out.
   - **Platform admin:** approved as a minimal role held only by the user; every action audited; scoped to account recovery, CNPJ/CPF disputes and records without a company; no general data access. Canonical: `docs/product/features/platform-admin.md`.
   - **Anonymization (finance, procurement, weighing):** records under legal retention (fiscal, financial, payroll) are kept (LGPD art. 16, legal obligation). Typed names not linked by id: on a partner's deletion, exact-name matches are listed for admin review instead of being anonymized automatically.
   - **inventory:** the API hides the other company's internal ids in transfers between companies and shows only the counterparty company's name.
