@@ -2050,6 +2050,29 @@ async fn add_parts(
     Ok(())
 }
 
+/// Takes back into the row a part that is on the row's own guide: with the month's first one removed,
+/// an amount that names none is on the next.
+async fn merge_own_parts(
+    conn: &mut PgConnection,
+    purchase_ids: &[Uuid],
+    tax_id: Uuid,
+    first: Option<Uuid>,
+) -> Result<(), RepositoryError> {
+    sqlx::query(
+        "DELETE FROM finance.purchase_withholding_parts h
+         USING finance.purchase_withholdings w
+         WHERE h.purchase_id = ANY($1) AND h.tax_id = $2
+           AND w.purchase_id = h.purchase_id AND w.tax_id = h.tax_id
+           AND h.guide_title_id = COALESCE(w.guide_title_id, $3)",
+    )
+    .bind(purchase_ids)
+    .bind(tax_id)
+    .bind(first)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
 /// Names the guide the amounts that enter a month are on, whole. The month's first one is not named.
 async fn name_guide(
     conn: &mut PgConnection,
@@ -2088,8 +2111,8 @@ async fn name_guide(
 /// What enters the month goes to its [`receiving_guide`]. With none in force, or only ones with a
 /// payment while `second_guide`, the next guide opens: with none in force, for all the month
 /// withheld; else, only for what enters. An amount already on a guide that grows stays on it; when
-/// that guide no longer grows, only the difference goes to the one that receives, as a part
-/// (FIN-P7).
+/// that guide no longer grows, or was removed, only the difference goes to the one that receives, as
+/// a part (FIN-P7).
 pub(super) async fn apply_months(
     conn: &mut PgConnection,
     changes: &[MonthlyWithholdingChange],
@@ -2211,9 +2234,12 @@ pub(super) async fn apply_months(
         let (apart, differences): (Vec<Uuid>, Vec<i64>) = grown
             .iter()
             .filter(|(_, on, _)| {
-                guides.iter().any(|guide| {
-                    Some(guide.title.id()) == on.or(first)
-                        && (guide.title.is_reversed() || guide.is_followed(second_guide))
+                on.or(first).is_some_and(|own| {
+                    !guides.iter().any(|guide| {
+                        guide.title.id() == own
+                            && !guide.title.is_reversed()
+                            && !guide.is_followed(second_guide)
+                    })
                 })
             })
             .map(|(purchase_id, _, delta)| (*purchase_id, *delta))
@@ -2287,6 +2313,10 @@ pub(super) async fn apply_months(
         if !apart.is_empty() {
             let guide = receiving.ok_or_else(|| conflict("titles"))?;
             add_parts(conn, &apart, &differences, month.tax_id(), guide).await?;
+        }
+        if !grown.is_empty() {
+            let ids: Vec<Uuid> = grown.iter().map(|(id, ..)| *id).collect();
+            merge_own_parts(conn, &ids, month.tax_id(), first).await?;
         }
         let leaving = of_month.iter().map(|change| change.delta).sum::<i64>() < 0;
         for guide in guides {

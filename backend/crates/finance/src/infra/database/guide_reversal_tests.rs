@@ -123,8 +123,19 @@ impl Case {
         purchase: &Purchase,
         taxes: Vec<Uuid>,
     ) -> Result<(), shared_kernel::UseCaseError> {
-        UpdatePurchaseUseCase::new(self.docs.repositories.clone(), self.docs.kit.ports.clone())
-            .reversing_guides()
+        let update =
+            UpdatePurchaseUseCase::new(self.docs.repositories.clone(), self.docs.kit.ports.clone());
+        self.set_taxes_by(update.reversing_guides(), purchase, taxes)
+            .await
+    }
+
+    async fn set_taxes_by(
+        &self,
+        update: UpdatePurchaseUseCase,
+        purchase: &Purchase,
+        taxes: Vec<Uuid>,
+    ) -> Result<(), shared_kernel::UseCaseError> {
+        update
             .handle(
                 &self.docs.owner(),
                 UpdatePurchaseRequest {
