@@ -150,6 +150,7 @@ function IssueDialogDemo() {
             quantityText: "450,00 sc",
             fromTicket: false,
           }}
+          secondNoteConfirmed={false}
           onIssued={() => undefined}
           onCheckNotes={() => setOpen(false)}
           onSaleOutdated={() => undefined}
