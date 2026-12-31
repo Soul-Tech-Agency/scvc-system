@@ -3,6 +3,8 @@ use shared_kernel::{Caller, outbox};
 
 use super::*;
 
+mod input_receipts;
+
 const TOTAL: i64 = 100_000;
 
 struct World {
