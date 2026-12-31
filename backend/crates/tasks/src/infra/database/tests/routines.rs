@@ -533,7 +533,7 @@ async fn the_export_counts_a_row_once_and_again_for_each_kb_it_holds(pool: PgPoo
     db.make(&[RoutineRun::of(&routine, today())]).await;
     assert_eq!(count_export_rows(&pool, db.company_id).await.unwrap(), 4);
 
-    sqlx::query("UPDATE tasks.tasks SET description = repeat('a', 10000)")
+    sqlx::query("UPDATE tasks.tasks SET description = repeat('a', 10500)")
         .execute(&pool)
         .await
         .unwrap();

@@ -22,6 +22,7 @@ use crate::application::repositories::traits::fiscal_note_title_repository::{
     FiscalNoteTitleRepository, TitleFromNote,
 };
 use crate::application::usecases::document::sees_payroll;
+use crate::application::usecases::paid_by_other::is_payroll;
 use crate::application::usecases::period_lock::due_months;
 use crate::application::usecases::{
     Labels, Ports, Repositories, conflict, invalid, load_labels, rule,
@@ -335,6 +336,31 @@ async fn note(
         .ok_or(UseCaseError::NotFound("fiscal_note"))
 }
 
+/// A note linked to a payroll bill doesn't exist for who can't see the payroll, as on its own page.
+/// Never under the note's lock, which can't wait for a second connection (CR-L2).
+pub async fn hide_payroll_note(
+    repositories: &Repositories,
+    actor: &Actor,
+    note: &NoteForTitle,
+) -> Result<(), UseCaseError> {
+    let Some((NoteOperationKind::Title, title_id)) = note.operation else {
+        return Ok(());
+    };
+    if sees_payroll(actor) {
+        return Ok(());
+    }
+    match repositories
+        .titles
+        .find_any(actor.company_id(), title_id)
+        .await?
+    {
+        Some(title) if is_payroll(repositories, actor, &title).await? => {
+            Err(UseCaseError::NotFound("fiscal_note"))
+        }
+        _ => Ok(()),
+    }
+}
+
 async fn visible(deps: &FromNoteDeps, actor: &Actor, title: &Title) -> Result<bool, UseCaseError> {
     if !actor.has("title:read") {
         return Ok(false);
@@ -404,6 +430,7 @@ impl TitleDraftFromFiscalNoteUseCase {
     ) -> Result<TitleDraftResponse, UseCaseError> {
         authorize(actor)?;
         let note = note(&self.deps, actor, request.invoice_id).await?;
+        hide_payroll_note(&self.deps.repositories, actor, &note).await?;
         let purchase = self
             .deps
             .titles
@@ -542,7 +569,14 @@ impl CreateTitleFromFiscalNoteUseCase {
             drop(lock);
             return self.existing(actor, existing).await;
         }
-        let draft = NoteTitleDraft::of(&note)?;
+        let draft = match NoteTitleDraft::of(&note) {
+            Ok(draft) => draft,
+            Err(refusal) => {
+                drop(lock);
+                hide_payroll_note(&self.deps.repositories, actor, &note).await?;
+                return Err(refusal);
+            }
+        };
         let reading = prepared.reading?;
         refuse_entry(&note, reading)?;
         refuse_future_delivery(&note, reading)?;
@@ -1339,6 +1373,52 @@ mod tests {
             Some(ExistingTitle::Visible { .. })
         ));
         assert_eq!(case.kit.store.live_titles().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn the_note_of_a_payroll_bill_is_not_found_by_who_cant_see_the_payroll() {
+        let case = Case::new();
+        let note = case.note();
+        let bill = case
+            .kit
+            .manual_title(TitleKind::Payable, "2026-12-20", 10_000);
+        case.notes
+            .change(case.kit.company_id, note.invoice_id, |note| {
+                note.operation = Some((NoteOperationKind::Title, bill.id()));
+            });
+        let answers = async |actor: &Actor| {
+            let category = case.kit.expense().id();
+            [
+                case.draft(actor, note.invoice_id).await.unwrap_err(),
+                case.create(actor, note.invoice_id, category, String::new())
+                    .await
+                    .unwrap_err(),
+            ]
+        };
+        let plain = case.kit.member(&CREATOR);
+        for refused in answers(&plain).await {
+            assert_eq!(rule_code(refused), "invoice_linked_to_title");
+        }
+
+        case.kit.store.seed(|state| {
+            for category in &mut state.categories {
+                if category.id() == bill.category_id() {
+                    category.mark_payroll(true).unwrap();
+                }
+            }
+        });
+
+        for refused in answers(&plain).await {
+            assert!(matches!(refused, UseCaseError::NotFound("fiscal_note")));
+        }
+        let payroll = case
+            .kit
+            .member(&["title:create", "invoice:read", PAYROLL_READ]);
+        for actor in [case.kit.owner(), payroll] {
+            for refused in answers(&actor).await {
+                assert_eq!(rule_code(refused), "invoice_linked_to_title");
+            }
+        }
     }
 
     #[tokio::test]

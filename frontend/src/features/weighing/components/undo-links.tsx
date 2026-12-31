@@ -74,7 +74,7 @@ export function RefusedInReview({ links }: { links: LinksQuery }) {
   return (
     <div className="flex flex-col gap-3 text-sm">
       <UndoLinks links={links} />
-      <p>{`Você ainda pode usar «${KEEP_LABEL}».`}</p>
+      <p>{`Você ainda pode usar “${KEEP_LABEL}”.`}</p>
     </div>
   );
 }

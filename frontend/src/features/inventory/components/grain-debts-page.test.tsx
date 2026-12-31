@@ -615,8 +615,8 @@ describe("GrainDebtsPage: Não cobrar", () => {
     const reasons = serveWaiverReversal();
     renderPage(<GrainDebtsPage />, { searchParams: "?aba=historico" });
     const table = await screen.findByRole("table", { name: "Histórico das dívidas de grão" });
-    await userEvent.click(within(table).getByRole("button", { name: /^Estornar o «Não cobrado»: P1/ }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Estornar o «Não cobrado»" });
+    await userEvent.click(within(table).getByRole("button", { name: /^Estornar o “Não cobrado”: P1/ }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Estornar o “Não cobrado”" });
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo" }), "Lançado na dívida errada");
     await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
     await waitFor(() =>
@@ -689,7 +689,7 @@ describe("GrainDebtsPage: Não cobrar", () => {
     const table = await screen.findByRole("table", { name: "Histórico das dívidas de grão" });
     expect(within(table).getByText("Não cobrado")).toBeInTheDocument();
     expect(table).toHaveTextContent("Não cobrado: 1.200 kg · Usou na ração, combinado comigo · Maria, 10/01/2027");
-    expect(within(table).getByRole("button", { name: /^Estornar o «Não cobrado»: João/ })).toBeInTheDocument();
+    expect(within(table).getByRole("button", { name: /^Estornar o “Não cobrado”: João/ })).toBeInTheDocument();
   });
 
   it("does not offer the undo to a clerk", async () => {

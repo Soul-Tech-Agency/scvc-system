@@ -351,7 +351,7 @@ export function RepostTicketDialog({
           ) : null}
           {anyway ? (
             <p id={`${fieldId}-anyway`} className="text-sm font-medium">
-              {duplicates.every((text) => text.includes("marcado «Não lançar»")) ? POST_ANYWAY_WARNING : POST_ANYWAY_SAME_TRUCK}
+              {duplicates.every((text) => /marcado .Não lançar./.test(text)) ? POST_ANYWAY_WARNING : POST_ANYWAY_SAME_TRUCK}
             </p>
           ) : null}
           <DialogFooter>

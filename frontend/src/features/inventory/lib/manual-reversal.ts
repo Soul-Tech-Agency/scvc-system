@@ -1,5 +1,6 @@
 import { isApiError } from "@/lib/api/api-error";
 import { isGrain } from "@/lib/product-categories";
+import { harvestText } from "@/lib/records/harvests";
 import type {
   ManualReversal,
   Movement,
@@ -67,7 +68,7 @@ export function manualReverseSentences(
     isIncreaseAdjustment(kind, line) ? MANUAL_REVERSE_TEXTS.increase : MANUAL_REVERSE_TEXTS.stock,
   ];
   if (kind !== "adjustment" && movement.used_in_harvest_name) {
-    sentences.push(`O custo sai da safra ${movement.used_in_harvest_name}.`);
+    sentences.push(`O custo sai da ${harvestText(movement.used_in_harvest_name)}.`);
   }
   if (isWithdrawal(kind, line)) {
     sentences.push(isFarm ? MANUAL_REVERSE_TEXTS.farmWithdrawal : MANUAL_REVERSE_TEXTS.withdrawal);
@@ -158,7 +159,7 @@ export function negativeConfirmText(
   const unit = unitOf(line, "un");
   const where = grainUnit(line)
     ? line?.harvest_id
-      ? `${product} na safra ${line.harvest_name ?? ""}`.trimEnd()
+      ? `${product} na ${harvestText(line.harvest_name ?? "")}`.trimEnd()
       : `${product} sem safra`
     : product;
   return `${balanceName(line)} em ${where} vai ficar em ${quantityText(resulting, line, unit)}. ${negativeQuestion(line)}`;

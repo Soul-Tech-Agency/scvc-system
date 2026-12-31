@@ -23,7 +23,7 @@ configure({ asyncUtilTimeout: 8_000 });
 const WAITING =
   "Este ticket é de 10/2026, que está fechado. Nada foi lançado no estoque nem na venda. Quando o mês for reaberto, ele entra sozinho.";
 const HELD =
-  "Este ticket pode ser o refeito do ticket 48210, excluído na balança. Enquanto ninguém decidir o 48210 em «Exclusões», este não entra no estoque.";
+  "Este ticket pode ser o refeito do ticket 48210, excluído na balança. Enquanto ninguém decidir o 48210 em “Exclusões”, este não entra no estoque.";
 const CLERK = { membership: restrictedTo("ticket:read", "ticket:update") };
 
 const waiting = () =>

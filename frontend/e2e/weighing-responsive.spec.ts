@@ -476,7 +476,7 @@ test.describe("Códigos da balança at every width", () => {
     await openAs(page, "/balanca/codigos/produtos");
 
     await page.getByRole("button", { name: "Vincular o código 3, MILHO EM GRAO" }).first().click();
-    const dialog = page.getByRole("dialog", { name: "Vincular o produto «MILHO EM GRAO»" });
+    const dialog = page.getByRole("dialog", { name: "Vincular o produto “MILHO EM GRAO”" });
     await expect(dialog).toBeVisible();
     const frame = await box(dialog);
     if (isPhone(page)) {

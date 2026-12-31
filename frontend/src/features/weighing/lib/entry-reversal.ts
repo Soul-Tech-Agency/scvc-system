@@ -2,6 +2,7 @@ import { formatDate } from "@/lib/formatters";
 import { formatYearMonth } from "@/lib/month";
 import { permissionLabel } from "@/lib/permissions";
 import { isGrain } from "@/lib/product-categories";
+import { harvestText } from "@/lib/records/harvests";
 import { formatQuantity, productUnitSymbol } from "@/lib/units";
 
 import type { EntryReversal, EntryReversalBlocker, EntryReversalUse } from "../api/entry-reversal";
@@ -14,7 +15,7 @@ export const PREVIEW_FAILED = "Não foi possível calcular o que vai acontecer."
 export const ENTRY_GONE = "Este lançamento já foi desfeito ou mudou.";
 export const USES_HEADING = "Saídas deste saldo depois da entrada (nada disto é desfeito)";
 export const NO_USES = "Nenhuma saída deste saldo depois desta entrada.";
-export const USES_HIDDEN = `Só quem tem a permissão «${permissionLabel("movement:read")}» vê onde a entrada foi usada.`;
+export const USES_HIDDEN = `Só quem tem a permissão “${permissionLabel("movement:read")}” vê onde a entrada foi usada.`;
 
 export const USE_KIND_LABELS: Readonly<Record<EntryReversalUse["kind"], string>> = {
   purchase: "Compra",
@@ -49,7 +50,7 @@ export function entryIdentity(preview: EntryReversal): string {
   return [
     preview.own_stock ? OWN_STOCK_LABEL : preview.owner_name,
     preview.product_name,
-    preview.harvest_name ? `safra ${preview.harvest_name}` : null,
+    preview.harvest_name ? harvestText(preview.harvest_name) : null,
     `entrada de ${entryAmount(preview, preview.entry_quantity)}`,
   ]
     .filter(Boolean)
@@ -109,7 +110,7 @@ export function blockerText({ kind, month, harvest_name }: EntryReversalBlocker,
     case "closed_month":
       return `O mês ${formatYearMonth(month)} está fechado no financeiro. Antes de desfazer, o dono precisa reabrir o mês.`;
     case "closed_harvest":
-      return `A safra ${harvest_name ?? "desta entrada"} está fechada. Antes de desfazer, o dono precisa reabrir a safra.`;
+      return `A ${harvestText(harvest_name ?? "desta entrada")} está fechada. Antes de desfazer, o dono precisa reabrir a safra.`;
     case "insufficient_stock":
       return `O estoque da companhia não tem mais esta quantidade e não pode ficar negativo. ${missingStockText(canRegister)}`;
     default:
@@ -119,7 +120,7 @@ export function blockerText({ kind, month, harvest_name }: EntryReversalBlocker,
 
 export function whoCanText(codes: readonly string[]): string {
   const names = new Intl.ListFormat("pt-BR", { type: "conjunction" }).format(
-    codes.map((code) => `«${permissionLabel(code)}»`),
+    codes.map((code) => `“${permissionLabel(code)}”`),
   );
   return `Só o dono, ou quem tem as permissões ${names}, pode desfazer esta entrada. Peça a uma dessas pessoas.`;
 }

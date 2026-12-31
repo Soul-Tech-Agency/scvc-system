@@ -263,7 +263,7 @@ Employees, the time clock, and employee pay (backlog #34, #36, #37), both compan
 
 Existing screens changed by accounts without e-mail (backlog #34's shared change): `screens/party/sign-up.md` (the e-mail is optional, the channel appears only with an e-mail), `profile.md` and `contact-change.md` ("Sem e-mail" and "Adicionar e-mail"), `members.md` and `member-form.md` ("Sem e-mail"), `company-purge.md` (an owner without e-mail receives the code only by WhatsApp), `screens/auth/sign-in.md` and `confirm.md` (the hint for a person with only a celular). Changed by employee pay: `screens/finance/titles.md` and `title.md` (the origin "Pagamento a funcionário"). Changed by the type Funcionário: `screens/party/partner-form.md` and `partners.md`.
 
-Tasks, routines, and daily inspections (backlog #35), both company kinds. The routes and bodies are the module's docs (`backend/crates/tasks/docs/`); the operations in `openapi.json` follow the module's pattern (`tasks_<entity>_<usecase>`). Designed and without a page yet: Vistoria de hoje, Relatório do dia, and Quem recebe o relatório. The employees' screens are **phone-first** (6.22).
+Tasks, routines, and daily inspections (backlog #35), both company kinds. The routes and bodies are the module's docs (`backend/crates/tasks/docs/`); the operations in `openapi.json` follow the module's pattern (`tasks_<entity>_<usecase>`). Designed and without a page yet: Vistoria de hoje and Quem recebe o relatório. The employees' screens are **phone-first** (6.22).
 
 | Screen | Route | Spec |
 |---|---|---|

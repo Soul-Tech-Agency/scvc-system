@@ -71,5 +71,10 @@ export const observationKeys = {
   detail: (id: string) => [...observationKeys.details(), id] as const,
 };
 
+export const dailyReportKeys = {
+  all: [...ROOT, "daily-report"] as const,
+  detail: (date: string) => [...dailyReportKeys.all, date] as const,
+};
+
 export const attachmentPreviewKey = (observationId: string, id: string) =>
   ["tasks-attachment-preview", observationId, id] as const;

@@ -17,6 +17,7 @@ type RoutineListBody = components["schemas"]["RoutineListBody"];
 type RoutineRunData = components["schemas"]["RoutineRunData"];
 type RoutineRunListBody = components["schemas"]["RoutineRunListBody"];
 type OpenedTaskData = components["schemas"]["OpenedTaskData"];
+type DailyReportData = components["schemas"]["DailyReportData"];
 
 const taskExtras = z.object({
   responsibles: z.array(responsibleSchema),
@@ -68,6 +69,14 @@ export function toRoutineRun(raw: RoutineRunData): RoutineRun {
 
 export function toRoutineRunPage(raw: RoutineRunListBody): RoutineRunPage {
   return { ...raw, data: raw.data.map(toRoutineRun) };
+}
+
+export type DailyReport = Omit<DailyReportData, "routines"> & {
+  routines: (Omit<DailyReportData["routines"][number], "responsibles"> & { responsibles: Responsible[] })[];
+};
+
+export function toDailyReport(raw: DailyReportData): DailyReport {
+  return { ...raw, routines: raw.routines.map((run) => ({ ...run, ...routineExtras.parse(run) })) };
 }
 
 export function toTask(raw: TaskData): Task {

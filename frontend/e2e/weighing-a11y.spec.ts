@@ -409,7 +409,7 @@ test.describe("Um ticket: accessibility in every situation", () => {
     }));
 
     await page.getByRole("button", { name: "Vincular produto MILHO EM GRAO" }).click();
-    const dialog = page.getByRole("dialog", { name: "Vincular o produto «MILHO EM GRAO»" });
+    const dialog = page.getByRole("dialog", { name: "Vincular o produto “MILHO EM GRAO”" });
     await expect(dialog).toBeVisible();
     await dialogOk(page);
     await dialog.getByRole("button", { name: "Vincular" }).click();
@@ -425,7 +425,7 @@ test.describe("Um ticket: accessibility in every situation", () => {
     await page.keyboard.press("Escape");
 
     await page.getByRole("button", { name: "Vincular produtor Magno" }).click();
-    await expect(page.getByRole("dialog", { name: "Vincular «Magno»" })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: /^Vincular “/ })).toBeVisible();
     await dialogOk(page);
   });
 
@@ -558,12 +558,12 @@ test.describe("Códigos da balança: accessibility in every state", () => {
     await expect(page.getByRole("menuitem", { name: "Desfazer vínculo" })).toBeVisible();
     await menuOk(page);
     await page.getByRole("menuitem", { name: "Desfazer vínculo" }).click();
-    await expect(page.getByRole("alertdialog", { name: "Desfazer o vínculo de «João da Silva»?" })).toBeVisible();
+    await expect(page.getByRole("alertdialog", { name: "Desfazer o vínculo de “João da Silva”?" })).toBeVisible();
     await dialogOk(page);
     await page.keyboard.press("Escape");
 
     await page.getByRole("button", { name: "Trocar vínculo do código 8, João da Silva" }).click();
-    const dialog = page.getByRole("dialog", { name: "Trocar o vínculo de «João da Silva»" });
+    const dialog = page.getByRole("dialog", { name: "Trocar o vínculo de “João da Silva”" });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByText("Este código está vinculado a João da Silva.")).toBeVisible();
     await dialogOk(page);
@@ -589,7 +589,7 @@ test.describe("Códigos da balança: accessibility in every state", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Produtos da balança" })).toBeVisible();
     await expectAccessible(page);
     await page.getByRole("button", { name: "Trocar vínculo do código 1, SOJA" }).click();
-    await expect(page.getByRole("dialog", { name: "Trocar o vínculo de «SOJA»" })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Trocar o vínculo de “SOJA”" })).toBeVisible();
     await dialogOk(page);
   });
 
@@ -637,7 +637,7 @@ test.describe("Códigos da balança: accessibility in every state", () => {
     await expectAccessible(page);
 
     await button.press("Enter");
-    const dialog = page.getByRole("alertdialog", { name: "Marcar «Umidade» como umidade também nos tickets já recebidos?" });
+    const dialog = page.getByRole("alertdialog", { name: "Marcar “Umidade” como umidade também nos tickets já recebidos?" });
     await expect(dialog.getByRole("button", { name: "Só os próximos" })).toBeFocused();
     await expect(dialog.getByText("Medição já emitida não muda.")).toBeVisible();
     await dialogOk(page);

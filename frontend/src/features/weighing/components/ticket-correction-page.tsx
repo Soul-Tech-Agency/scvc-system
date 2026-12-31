@@ -141,7 +141,7 @@ export const MANUAL_NOT_FOUND_HINT = "Algum cadastro deixou de existir: o produt
 export const MANUAL_NUMBER_HELP = "O número é do sistema e não muda.";
 
 const AVULSA_HELP = "Caminhão de terceiros pesado na balança. Não entra no estoque e não gera cobrança.";
-const AVULSA_MARKING = "Ao salvar, o ticket sai do estoque e fica como «Fora do estoque».";
+const AVULSA_MARKING = "Ao salvar, o ticket sai do estoque e fica como “Fora do estoque”.";
 const AVULSA_UNMARKING =
   "Ao salvar, o ticket passa pela mesma checagem de um ticket novo: entra no estoque se o produto e o produtor estiverem vinculados; senão, fica aguardando vínculo.";
 

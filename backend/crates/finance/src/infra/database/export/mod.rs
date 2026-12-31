@@ -215,6 +215,29 @@ async fn export_files(
     Ok(files)
 }
 
+/// The rows of the company that one change record may stand for by the thousand: the lines of its
+/// statements, the tickets its harvest closings keep, and the installments of its bills.
+pub async fn count_export_rows(pool: &PgPool, company_id: Uuid) -> Result<i64, RepositoryError> {
+    Ok(sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM finance.bank_statement_lines WHERE company_id = $1)
+              + (SELECT count(*)
+                 FROM finance.harvest_closings c
+                 JOIN finance.harvest_closing_tickets t ON t.closing_id = c.id
+                 WHERE c.company_id = $1)
+              + (SELECT count(*)
+                 FROM finance.harvest_closings c
+                 JOIN finance.harvest_closing_refused_tickets t ON t.closing_id = c.id
+                 WHERE c.company_id = $1)
+              + (SELECT count(*)
+                 FROM finance.titles t
+                 JOIN finance.installments i ON i.title_id = t.id
+                 WHERE t.company_id = $1)",
+    )
+    .bind(company_id)
+    .fetch_one(pool)
+    .await?)
+}
+
 pub async fn export_company_page(
     pool: &PgPool,
     company_id: Uuid,

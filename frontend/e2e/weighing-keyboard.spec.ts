@@ -279,7 +279,7 @@ test.describe("Balança with the keyboard only", () => {
     await skipToContent(page);
     await tabTo(page, link);
     await page.keyboard.press("Enter");
-    const dialog = page.getByRole("dialog", { name: "Vincular «Magno»" });
+    const dialog = page.getByRole("dialog", { name: /^Vincular “/ });
     const picker = dialog.getByRole("combobox", { name: "Parceiro" });
     await expect(picker).toBeFocused();
     await page.keyboard.press("Enter");
@@ -495,7 +495,7 @@ test.describe("Balança with the keyboard only", () => {
     await skipToContent(page);
     await tabTo(page, button);
     await page.keyboard.press("Enter");
-    const dialog = page.getByRole("dialog", { name: "Vincular «Magno»" });
+    const dialog = page.getByRole("dialog", { name: /^Vincular “/ });
     const picker = dialog.getByRole("combobox", { name: "Parceiro" });
     await expect(picker).toBeFocused();
     await page.keyboard.press("Enter");

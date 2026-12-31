@@ -216,7 +216,7 @@ describe("TicketCorrectionPage", () => {
 
     const avulsa = await screen.findByRole("checkbox", { name: "Esta é uma pesagem avulsa" });
     await userEvent.click(avulsa);
-    expect(screen.getByText("Ao salvar, o ticket sai do estoque e fica como «Fora do estoque».")).toBeInTheDocument();
+    expect(screen.getByText("Ao salvar, o ticket sai do estoque e fica como “Fora do estoque”.")).toBeInTheDocument();
     await typeReason("Caminhão de terceiros");
     await userEvent.click(screen.getByRole("button", { name: "Salvar correção" }));
 

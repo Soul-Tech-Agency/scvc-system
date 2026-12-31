@@ -343,7 +343,7 @@ describe("UndoEntryPage", () => {
 
     expect(
       await screen.findByText(
-        "Só o dono, ou quem tem as permissões «Editar Tickets», «Criar Movimentos» e «Ver Saldos de estoque», pode desfazer esta entrada. Peça a uma dessas pessoas.",
+        "Só o dono, ou quem tem as permissões “Editar Tickets”, “Criar Movimentos” e “Ver Saldos de estoque”, pode desfazer esta entrada. Peça a uma dessas pessoas.",
       ),
     ).toBeInTheDocument();
     expect(summaryLines()).toContain("O saldo fica em −450,00 sc (negativo)");
@@ -367,7 +367,7 @@ describe("UndoEntryPage", () => {
     renderPage(<UndoEntryPage id={TICKET_ID} />);
 
     expect(
-      await screen.findByText("Só quem tem a permissão «Ver Movimentos» vê onde a entrada foi usada."),
+      await screen.findByText("Só quem tem a permissão “Ver Movimentos” vê onde a entrada foi usada."),
     ).toBeInTheDocument();
     expect(summaryLines()).toEqual([
       "Parte deste grão já foi usada. Desfazer a entrada pode deixar o saldo negativo.",

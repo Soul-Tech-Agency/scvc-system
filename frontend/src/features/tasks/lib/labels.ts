@@ -29,6 +29,7 @@ export const editObservationHref = (id: string) => `${OBSERVATIONS_PATH}/${id}/e
 export const routineHref = (id: string) => `${ROUTINES_PATH}/${id}`;
 export const routineRunHref = (id: string) => `${ROUTINE_RUNS_PATH}/${id}`;
 export const runsOfRoutineHref = (id: string) => `${ROUTINE_RUNS_PATH}?rotina=${id}`;
+export const dailyReportHref = (date: string) => `/tarefas/relatorio?dia=${date}`;
 export const auditHref = (entity: string, id: string) => `/auditoria/alteracoes?entidade=${entity}&registro=${id}`;
 
 export const NO_AREA_FILTER = "sem";

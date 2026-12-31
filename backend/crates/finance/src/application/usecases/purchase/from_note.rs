@@ -13,7 +13,7 @@ use crate::application::ports::fiscal_note_reader::{
 use crate::application::repositories::traits::fiscal_note_title_repository::FiscalNoteTitleLock;
 use crate::application::repositories::traits::unit_of_work::Changes;
 use crate::application::usecases::period_lock;
-use crate::application::usecases::title::from_fiscal_note::INVOICE_READ;
+use crate::application::usecases::title::from_fiscal_note::{INVOICE_READ, hide_payroll_note};
 use crate::application::usecases::{Repositories, invalid, rule};
 use crate::enterprise::entities::purchase::{Purchase, PurchaseNote};
 use crate::enterprise::value_objects::period_touch::PeriodTouch;
@@ -113,10 +113,14 @@ impl NoteSource {
         }
         match note.operation {
             None | Some((NoteOperationKind::Purchase, _)) => Ok((lock, note)),
-            Some((NoteOperationKind::Title, _)) => Err(rule(
-                "invoice_linked_to_title",
-                "Esta nota já está ligada a uma conta.",
-            )),
+            Some((NoteOperationKind::Title, _)) => {
+                drop(lock);
+                hide_payroll_note(repositories, actor, &note).await?;
+                Err(rule(
+                    "invoice_linked_to_title",
+                    "Esta nota já está ligada a uma conta.",
+                ))
+            }
             Some(_) => Err(rule(
                 "invoice_operation_has_title",
                 "Esta nota está ligada a uma compra/venda/frete que já gera a conta.",
@@ -165,6 +169,7 @@ mod tests {
     use shared_kernel::DomainError;
     use shared_kernel::events::{Event, PurchaseRegistered};
     use shared_kernel::idempotency::RequestKey;
+    use shared_kernel::value_objects::PAYROLL_READ;
 
     use super::*;
     use crate::application::ports::fakes::fiscal_note_reader::FakeFiscalNoteReader;
@@ -404,6 +409,41 @@ mod tests {
             assert_eq!(case.refused(invoice_id).await, expected, "{kind:?}");
         }
         assert_eq!(case.purchases(), 2);
+    }
+
+    #[tokio::test]
+    async fn the_note_of_a_payroll_bill_is_not_found_by_who_cant_see_the_payroll() {
+        let case = Case::new();
+        let bill = case
+            .kit
+            .manual_title(TitleKind::Payable, "2026-03-20", 10_000);
+        let invoice_id =
+            case.note_with(|note| note.operation = Some((NoteOperationKind::Title, bill.id())));
+        let above_the_balance = 2_000;
+        let answer = async |actor: &Actor| {
+            code(
+                case.buy_as(actor, Some(invoice_id), case.request(above_the_balance))
+                    .await,
+            )
+        };
+        let plain = case.kit.member(&BUYER);
+        assert_eq!(answer(&plain).await, "invoice_linked_to_title");
+
+        case.kit.store.seed(|state| {
+            for category in &mut state.categories {
+                if category.id() == bill.category_id() {
+                    category.mark_payroll(true).unwrap();
+                }
+            }
+        });
+
+        assert_eq!(answer(&plain).await, "fiscal_note");
+        let payroll = case
+            .kit
+            .member(&["purchase:create", INVOICE_READ, PAYROLL_READ]);
+        for actor in [case.kit.owner(), payroll] {
+            assert_eq!(answer(&actor).await, "invoice_linked_to_title");
+        }
     }
 
     #[tokio::test]

@@ -117,7 +117,7 @@ function ProductsList() {
     const linked = alias.product_id !== null;
     return [
       ...(canUpdate && alias.no_stock
-        ? [{ kind: "action" as const, label: "Desmarcar «não vai ao estoque»", onSelect: () => start(alias, "unmark") }]
+        ? [{ kind: "action" as const, label: "Desmarcar “não vai ao estoque”", onSelect: () => start(alias, "unmark") }]
         : []),
       ...(canUpdate && !alias.no_stock
         ? [
@@ -135,7 +135,7 @@ function ProductsList() {
         ? [
             {
               kind: "action" as const,
-              label: "Marcar «não vai ao estoque»",
+              label: "Marcar “não vai ao estoque”",
               onSelect: () => start(alias, "mark"),
               disabledReason: linked ? "Desfaça o vínculo antes." : null,
             },

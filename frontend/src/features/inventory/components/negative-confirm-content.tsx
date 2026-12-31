@@ -1,4 +1,5 @@
 import type { NegativeBalanceContent } from "@/components/shared/negative-balance-confirm";
+import { harvestText } from "@/lib/records/harvests";
 import { formatQuantity, type QuantityUnit } from "@/lib/units";
 
 import type { ErrorBalance } from "../lib/error-balance";
@@ -32,7 +33,7 @@ function balanceWhere({ productName, grain, balance, harvestName }: NegativeConf
   const product = productName ?? "este produto";
   if (!grain) return product;
   if (balance.harvest_id === null || balance.harvest_id === undefined) return `${product}, sem safra`;
-  return harvestName ? `${product}, safra ${harvestName}` : `${product}, nesta safra`;
+  return harvestName ? `${product}, ${harvestText(harvestName)}` : `${product}, nesta safra`;
 }
 
 export function negativeConfirmContent(input: NegativeConfirmInput): NegativeBalanceContent | null {

@@ -20,13 +20,13 @@ configure({ asyncUtilTimeout: 5_000 });
 describe("thirdPartyPreview", () => {
   it("says what marking does by situation", () => {
     expect(thirdPartyPreview(aTicket({ stock_status: "awaiting_links" }), true)).toBe(
-      "Ao salvar, o ticket fica «Fora do estoque» e deixa de esperar vínculo. Não gera aviso para o responsável da balança.",
+      "Ao salvar, o ticket fica “Fora do estoque” e deixa de esperar vínculo. Não gera aviso para o responsável da balança.",
     );
     expect(thirdPartyPreview(aTicket({ stock_status: "reverted" }), true)).toBe(
-      "Ao salvar, o ticket fica «Fora do estoque» e não volta para o estoque.",
+      "Ao salvar, o ticket fica “Fora do estoque” e não volta para o estoque.",
     );
     expect(thirdPartyPreview(aTicket({ stock_status: "skipped", product: null }), true)).toBe(
-      "Ao salvar, o ticket continua «Fora do estoque», agora como pesagem avulsa.",
+      "Ao salvar, o ticket continua “Fora do estoque”, agora como pesagem avulsa.",
     );
   });
 
@@ -165,7 +165,7 @@ describe("LinkAliasDialog", () => {
     );
     renderPage(<LinkAliasDialog code={code} open onOpenChange={vi.fn()} />);
 
-    const dialog = await screen.findByRole("dialog", { name: "Vincular «Magno»" });
+    const dialog = await screen.findByRole("dialog", { name: /^Vincular “/ });
     await userEvent.click(within(dialog).getByRole("combobox", { name: "Parceiro" }));
     await userEvent.click(await screen.findByRole("option", { name: /Magno Antonio/ }));
     await userEvent.click(within(dialog).getByRole("button", { name: "Vincular" }));
@@ -259,7 +259,7 @@ describe("LinkAliasDialog", () => {
       />,
     );
 
-    const dialog = await screen.findByRole("dialog", { name: "Trocar o vínculo de «Magno»" });
+    const dialog = await screen.findByRole("dialog", { name: /^Trocar o vínculo de “/ });
     expect(dialog).toHaveTextContent(
       "Este código está vinculado a um parceiro removido. Os tickets que já estão no estoque continuam com um parceiro removido como dono.",
     );

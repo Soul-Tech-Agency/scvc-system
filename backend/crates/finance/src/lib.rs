@@ -59,7 +59,9 @@ pub use application::usecases::undo_check::{UndoAccounts, UndoTargets};
 pub use enterprise::value_objects::producer_grain::ProducerGrain;
 pub use enterprise::value_objects::ticket_direction::TicketDirection;
 pub use infra::database::contract_print::{find_contract_for_print, search_contracts_for_print};
-pub use infra::database::export::{export_company_page, export_sharing, export_statements_page};
+pub use infra::database::export::{
+    count_export_rows, export_company_page, export_sharing, export_statements_page,
+};
 pub use infra::database::fiscal_note_titles::{
     find_matching_operations, find_purchase_of_note, find_title_by_fiscal_invoice,
 };

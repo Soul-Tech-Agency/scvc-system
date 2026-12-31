@@ -22,7 +22,7 @@ Marking, desktop:
 | Pesagem avulsa é o caminhão de terceiros que a balança       |
 | pesa. Não entra no estoque e não gera cobrança.              |
 |                                                              |
-| (i) Ao salvar, o ticket fica como «Fora do estoque».         |
+| (i) Ao salvar, o ticket fica como “Fora do estoque”.         |
 |     O motivo da recusa do estoque deixa de aparecer.         |
 |                                                              |
 | Motivo da correção                                           |
@@ -66,9 +66,9 @@ The line in the `info` `Alert` is worked out from the ticket as the page knows i
 
 | Action | The ticket is | The line |
 |---|---|---|
-| Marcar | Fora do estoque (it was not avulsa: no product, or final weight 0) | "Ao salvar, o ticket continua «Fora do estoque», agora como pesagem avulsa." |
-| Marcar | Aguardando vínculo | "Ao salvar, o ticket fica «Fora do estoque» e deixa de esperar vínculo. Não gera aviso para o responsável da balança." |
-| Marcar | Recusado pelo estoque or Lançamento desfeito | "Ao salvar, o ticket fica «Fora do estoque». O motivo da recusa do estoque deixa de aparecer." (for Lançamento desfeito: "Ao salvar, o ticket fica «Fora do estoque» e não volta para o estoque.") |
+| Marcar | Fora do estoque (it was not avulsa: no product, or final weight 0) | "Ao salvar, o ticket continua “Fora do estoque”, agora como pesagem avulsa." |
+| Marcar | Aguardando vínculo | "Ao salvar, o ticket fica “Fora do estoque” e deixa de esperar vínculo. Não gera aviso para o responsável da balança." |
+| Marcar | Recusado pelo estoque or Lançamento desfeito | "Ao salvar, o ticket fica “Fora do estoque”. O motivo da recusa do estoque deixa de aparecer." (for Lançamento desfeito: "Ao salvar, o ticket fica “Fora do estoque” e não volta para o estoque.") |
 | Desmarcar | links complete, with a product and a final weight above 0 | "O produto e o produtor estão vinculados: ao salvar, o ticket vai para o estoque ({entrada\|saída} de {17.460 kg})." (the final weight) |
 | Desmarcar | the product or the producer is not linked | "Falta vincular {o produto\|o produtor\|o produto e o produtor}: ao salvar, o ticket fica aguardando vínculo." |
 | Desmarcar | no product, or final weight 0 | "{O ticket não tem produto\|O peso final do ticket é 0 kg}: ao salvar, continua fora do estoque." |
@@ -134,7 +134,7 @@ From `docs/product/features/third-party-weighing.md`:
 
 From `docs/product/features/ticket-correction.md`: AC-2 (the reason is required, at least 3 characters) and AC-3 (the "Corrigido" mark after saving).
 
-From `docs/product/features/stock-final-weight.md`: AC-7 (a ticket with a final weight of 0 stays «Fora do estoque») and AC-9 (a pesagem avulsa with discounts never goes to the stock): the lines about the weight use the final weight (a decimal string of up to 3 places, written with its comma and without trailing zeros, "33.442,5 kg", never rounded), and a final weight of 0 keeps the ticket out.
+From `docs/product/features/stock-final-weight.md`: AC-7 (a ticket with a final weight of 0 stays “Fora do estoque”) and AC-9 (a pesagem avulsa with discounts never goes to the stock): the lines about the weight use the final weight (a decimal string of up to 3 places, written with its comma and without trailing zeros, "33.442,5 kg", never rounded), and a final weight of 0 keeps the ticket out.
 
 ## Open points
 

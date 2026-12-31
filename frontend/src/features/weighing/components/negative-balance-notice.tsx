@@ -11,6 +11,7 @@ import { useActiveCompany, useCan, useCanAny } from "@/lib/account/active-compan
 import { ALL_HARVESTS_PARAM } from "@/lib/default-harvest";
 import { EVERY_MOVEMENT_CREATE, REGISTER_MOVEMENT } from "@/lib/permissions";
 import { isGrain } from "@/lib/product-categories";
+import { harvestText } from "@/lib/records/harvests";
 import { coveringTransferHref, stockBalanceListQueryOptions } from "@/lib/records/stock-balances";
 import { STOCK_BALANCES_PATH } from "@/lib/routes";
 
@@ -19,9 +20,9 @@ import { participantOf } from "../lib/ticket-view";
 
 type NegativeBalance = NonNullable<Ticket["stock_negative_balance"]>;
 
-function harvestText({ harvest_id, harvest_name }: NegativeBalance, grain: boolean): string {
+function harvestPlace({ harvest_id, harvest_name }: NegativeBalance, grain: boolean): string {
   if (harvest_id === null) return grain ? ", sem safra" : "";
-  return harvest_name === null ? ", em uma safra já removida" : `, na safra ${harvest_name}`;
+  return harvest_name === null ? ", em uma safra já removida" : `, na ${harvestText(harvest_name)}`;
 }
 
 function waysToCover(ownStock: boolean, buysGrain: boolean): string {
@@ -74,7 +75,7 @@ export function NegativeBalanceNotice({
   const balance = ownStock ? "estoque da companhia" : `saldo de ${moved.partner_name ?? "um parceiro removido"}`;
   const title = ownStock ? "O estoque da companhia ficou negativo" : "O saldo do produtor ficou negativo";
 
-  const where = `${moved.product_name ?? "um produto removido"}${harvestText(negative, grain)}`;
+  const where = `${moved.product_name ?? "um produto removido"}${harvestPlace(negative, grain)}`;
 
   if (stillNegative === false) {
     return (

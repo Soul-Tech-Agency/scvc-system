@@ -79,9 +79,9 @@ const WAIVE_TEXTS = {
   reasonRequired: "Escreva o motivo para não cobrar (pelo menos 10 caracteres).",
   pending: "Registrando...",
   undo: "Estornar",
-  undoTitle: "Estornar o «Não cobrado»",
+  undoTitle: "Estornar o “Não cobrado”",
   undoReasonRequired: "Escreva o motivo do estorno (pelo menos 10 caracteres).",
-  undoDone: "«Não cobrado» estornado. O produto voltou ao estoque da companhia.",
+  undoDone: "“Não cobrado” estornado. O produto voltou ao estoque da companhia.",
 };
 
 const DONATION_TEXTS: typeof WAIVE_TEXTS = {

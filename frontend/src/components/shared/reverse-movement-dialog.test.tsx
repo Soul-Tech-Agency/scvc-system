@@ -84,7 +84,7 @@ describe("ReverseMovementDialog", () => {
     ["purchase", "A nota ligada a esta compra, se houver, pode ser usada de novo: as opções ficam na página dela."],
     [
       "input_purchase",
-      "A nota ligada a esta compra, se houver, continua nela. Para usar a nota em outra compra, a ligação é trocada na própria nota, em «Editar».",
+      "A nota ligada a esta compra, se houver, continua nela. Para usar a nota em outra compra, a ligação é trocada na própria nota, em “Editar”.",
     ],
     ["sale", null],
   ] as const)("says what becomes of the note linked to the %s", async (record, sentence) => {

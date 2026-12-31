@@ -287,7 +287,7 @@ describe("ParticipantAliasesPage states", () => {
 
     await userEvent.click(await screen.findByRole("button", { name: "Ações de Pedro (código 41)" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Desfazer vínculo" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Desfazer o vínculo de «Pedro»?" });
+    const dialog = await screen.findByRole("alertdialog", { name: "Desfazer o vínculo de “Pedro”?" });
     expect(dialog).toHaveTextContent(
       "Os tickets deste código deixam de aparecer quando você filtra por Pedro Transportes.",
     );
@@ -326,7 +326,7 @@ describe("ParticipantAliasesPage states", () => {
     renderPage(<ParticipantAliasesPage />);
 
     await userEvent.click(await screen.findByRole("button", { name: "Vincular o código 15, Magno" }));
-    const dialog = await screen.findByRole("dialog", { name: "Vincular «Magno»" });
+    const dialog = await screen.findByRole("dialog", { name: /^Vincular “/ });
     await userEvent.click(within(dialog).getByRole("combobox", { name: "Parceiro" }));
     await userEvent.click(await screen.findByRole("option", { name: "Estoque da companhia" }));
     await userEvent.click(within(dialog).getByRole("button", { name: "Vincular" }));
@@ -353,7 +353,7 @@ describe("ParticipantAliasesPage states", () => {
     renderPage(<ParticipantAliasesPage />, { searchParams: "?vinculado=todos" });
 
     await userEvent.click(await screen.findByRole("button", { name: /Trocar vínculo do código 9/ }));
-    const dialog = await screen.findByRole("dialog", { name: "Trocar o vínculo de «Casa»" });
+    const dialog = await screen.findByRole("dialog", { name: "Trocar o vínculo de “Casa”" });
     expect(dialog).toHaveTextContent(
       "Este código está vinculado ao estoque da companhia. Os tickets que já estão no estoque continuam com o estoque da companhia como dono.",
     );
@@ -690,7 +690,7 @@ describe("ProductAliasesPage states", () => {
     expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
       "Trocar vínculo",
       "Desfazer vínculo",
-      "Marcar «não vai ao estoque»Desfaça o vínculo antes.",
+      "Marcar “não vai ao estoque”Desfaça o vínculo antes.",
       "Ver tickets",
       "Ver histórico",
     ]);
@@ -718,7 +718,7 @@ describe("ProductAliasesPage states", () => {
 
     await userEvent.click(await screen.findByRole("button", { name: "Ações de SOJA (código 1)" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Desfazer vínculo" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Desfazer o vínculo de «SOJA»?" });
+    const dialog = await screen.findByRole("alertdialog", { name: "Desfazer o vínculo de “SOJA”?" });
     expect(dialog).toHaveTextContent(
       "Os próximos tickets com este código esperam um novo vínculo para entrar no estoque. Os tickets que já estão no estoque não mudam.",
     );

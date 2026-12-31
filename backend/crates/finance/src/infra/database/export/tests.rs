@@ -6,7 +6,7 @@ use sqlx::query::Query;
 use sqlx::{PgPool, Postgres};
 use uuid::Uuid;
 
-use super::export_company;
+use super::{count_export_rows, export_company};
 use crate::application::repositories::traits::settings_repository::SettingsRepository;
 use crate::infra::database::settings_repository::PgSettingsRepository;
 use crate::infra::database::testing::migrate;
@@ -2949,6 +2949,16 @@ async fn exports_every_file_in_order_with_only_the_company_data(pool: PgPool) {
         let id = id.to_string();
         assert!(own.iter().all(|(_, text)| !text.contains(&id)), "{id}");
     }
+}
+
+#[sqlx::test(migrations = false)]
+async fn counts_the_installments_and_the_tickets_of_the_closings_of_one_company(pool: PgPool) {
+    let (company, _) = scenario(&pool).await;
+
+    let own = count_export_rows(&pool, company.company).await.unwrap();
+    let nobodys = count_export_rows(&pool, Uuid::now_v7()).await.unwrap();
+
+    assert_eq!((own, nobodys), (6, 0));
 }
 
 #[sqlx::test(migrations = false)]

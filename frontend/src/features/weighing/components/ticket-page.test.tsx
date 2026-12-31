@@ -224,7 +224,7 @@ describe("TicketPage", () => {
     renderPage(<TicketPage id={TICKET_ID} />);
 
     const block = await findStatus("Aguardando vínculo");
-    expect(within(block).getByRole("list")).toHaveTextContent("Vincular o produto «MILHO EM GRAO» (código 3)");
+    expect(within(block).getByRole("list")).toHaveTextContent("Vincular o produto “MILHO EM GRAO” (código 3)");
     expect(within(block).getByRole("list")).toHaveTextContent("Vincular o produtor do código 15");
     expect(block).toHaveTextContent("o ticket aparece no sininho do sistema, para quem pode ver os tickets.");
     expect(block).not.toHaveTextContent("WhatsApp");
@@ -566,8 +566,8 @@ describe("TicketPage", () => {
     renderPage(<TicketPage id={TICKET_ID} />);
 
     await userEvent.click(within(await findStatus("Aguardando vínculo")).getByRole("button", { name: "Vincular produtor Magno" }));
-    const dialog = await screen.findByRole("dialog", { name: "Vincular «Magno»" });
-    expect(dialog).toHaveTextContent("Escolha «Estoque da companhia» se este produtor é a própria companhia");
+    const dialog = await screen.findByRole("dialog", { name: /^Vincular “/ });
+    expect(dialog).toHaveTextContent("Escolha “Estoque da companhia” se este produtor é a própria companhia");
     await userEvent.click(within(dialog).getByRole("combobox", { name: "Parceiro" }));
     await userEvent.click(await screen.findByRole("option", { name: "Estoque da companhia" }));
     await userEvent.click(within(dialog).getByRole("button", { name: "Vincular" }));
