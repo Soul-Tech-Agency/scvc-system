@@ -77,7 +77,7 @@ The 14 categories, as the API stores them, their words, and the units each allow
 
 - The placeholders, search labels, empty texts, and counts of the category and type comboboxes are in the table of local pickers in `design-system.md` 6.12 (for example "Escolha a categoria", "Buscar categoria", "Nenhuma categoria encontrada."). The type field takes the word of its label: "Tipo", "Cultura", or "Combustível".
 - Changing the category or the type after the unit was chosen clears the unit if the new combination does not allow it, and puts a suggested name only if the clerk did not type one.
-- "Quilos por embalagem" appears only while the category is Sementes and the unit is kg. Its helper is "Serve para digitar a compra em embalagens. O estoque continua em quilos."; on edit it adds "Mudar este peso não altera saldos, compras nem recebimentos já salvos.". While it is hidden nothing of it is sent. A seed registered before the field existed shows it empty, and nothing asks for it.
+- "Quilos por embalagem" appears only while the category is Sementes and the unit is kg. Its helper is "Por enquanto só fica guardado: a compra e o estoque continuam em quilos." until the purchase is typed by the package, and then "Serve para digitar a compra em embalagens. O estoque continua em quilos."; on edit it adds "Mudar este peso não altera saldos, compras nem recebimentos já salvos.". While it is hidden nothing of it is sent. A seed registered before the field existed shows it empty, and nothing asks for it.
 - For Grãos, a line under the unit says "O estoque de grãos também aparece em sacas (sc) de 60 kg." so the clerk knows the saca view exists.
 - The name must be unique in the company (the API refuses a duplicate).
 
