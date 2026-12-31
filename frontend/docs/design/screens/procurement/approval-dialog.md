@@ -19,7 +19,7 @@ One dialog, two buttons that open it in two modes (they are two buttons in the s
 ```
 +--------------------------------------------------------------+
 | Aprovar a compra na Loja C?                                  |
-| Pedido 012/2026: 10 Saco de Cimento CP-II 50 kg.             |
+| Pedido 012/2026: 10 sacos de Cimento CP-II 50 kg.            |
 |                                                              |
 | Loja C                                          R$ 445,00    |
 | R$ 35,00 a mais que a Loja B, a de menor preço (R$ 410,00).  |

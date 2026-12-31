@@ -235,7 +235,7 @@ export function HarvestSelect({
           aria-label={isFilter ? shown ?? undefined : undefined}
           title={name ?? undefined}
           data-active={isFilter ? (active ?? value !== null) : undefined}
-          className={cn("w-full", clear && "pr-12")}
+          className="w-full"
           {...aria}
         >
           <SelectValue placeholder={placeholder}>
@@ -249,7 +249,7 @@ export function HarvestSelect({
                 />
               </span>
             ) : (
-              <span className="truncate">{shown ?? placeholder}</span>
+              <span className={cn("truncate", clear && "mr-10 md:mr-8")}>{shown ?? placeholder}</span>
             )}
           </SelectValue>
         </SelectTrigger>

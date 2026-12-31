@@ -56,7 +56,7 @@ describe("InputPurchaseCreateView", () => {
 
   it("fills the product, the cost and the date, and asks the quantity in the stock's unit (AC-21)", async () => {
     const { bodies } = setup({ quantity: "2", unit: "gallon" });
-    expect(await screen.findByText(/^O pedido foi de 2 Galão\. Digite a quantidade na unidade do estoque: litros\.$/)).toBeInTheDocument();
+    expect(await screen.findByText(/^O pedido foi de 2 galões\. Digite a quantidade na unidade do estoque: litros\.$/)).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("combobox", { name: "Produto do item 1" })).toHaveTextContent("Diesel S10"));
     expect(screen.getByRole("textbox", { name: "Custo total do item 1" })).toHaveValue("410,00");
     expect(screen.getByRole("textbox", { name: "Data da compra" })).toHaveValue("14/10/2026");

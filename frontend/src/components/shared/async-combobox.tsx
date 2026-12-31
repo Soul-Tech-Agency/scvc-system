@@ -261,12 +261,10 @@ export function AsyncCombobox({
       title={label ?? undefined}
       {...aria}
       data-active={active}
-      data-clearable={clearable || undefined}
       className={cn(
         "w-full min-w-0 justify-between font-normal",
         "h-11 border-input bg-transparent px-3 shadow-none md:h-10 dark:bg-input/30",
         "aria-invalid:border-destructive hover:bg-muted aria-expanded:bg-muted aria-expanded:text-foreground dark:hover:border-muted-foreground dark:hover:bg-input/30 dark:aria-expanded:bg-input/30",
-        clearable && "pr-12",
       )}
     >
       {selectedLoading && !label ? (
@@ -279,7 +277,7 @@ export function AsyncCombobox({
           />
         </span>
       ) : (
-        <span className="flex min-w-0 flex-1 items-center gap-1">
+        <span className={cn("flex min-w-0 flex-1 items-center gap-1", clearable && "mr-9 md:mr-7")}>
           <span className={cn("min-w-0 truncate", !label && "text-muted-foreground")}>
             {label ?? placeholder}
           </span>

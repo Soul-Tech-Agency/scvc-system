@@ -36,7 +36,8 @@ export const IMPORT_REVIEW_TEXTS = {
       : `${count} problemas no arquivo. Nada foi importado. Corrija o arquivo e escolha-o de novo.`,
   warningsTitle: "Avisos do arquivo",
   problemsCaption: "Problemas do arquivo",
-  more: (count: number) => `Mais ${count} problemas. Baixe a lista para ver todos.`,
+  more: (count: number) =>
+    count === 1 ? "Mais 1 problema. Baixe a lista para ver todos." : `Mais ${count} problemas. Baixe a lista para ver todos.`,
   download: "Baixar lista de problemas (CSV)",
   reportedLegend: "Totais do contador",
   reportedHelp: "Os totais que estão no PDF do contador. A tela confere com o que veio do arquivo.",

@@ -28,7 +28,7 @@ import { useOwnEmployee } from "../api/employees";
 import { useOwnDayPunches, useOwnTimeSheet, type Absence, type SheetDay, type TimeSheet } from "../api/time-clock";
 import { disregardOf, employeeLines } from "../lib/adjustments";
 import { SITUATION_LABELS, absenceText, comingAbsences, shortDate, spokenDifference, spokenTotals } from "../lib/expected-hours";
-import { HOME_PATH } from "../lib/labels";
+import { HOME_PATH, dayCountText } from "../lib/labels";
 import {
   dayLabel,
   dayPunchIds,
@@ -290,7 +290,7 @@ function MyTime() {
       {header}
       <MonthNav month={month} min={minMonth} max={current} onChange={(next) => void setParam(next === current ? null : next)} />
       <p aria-live="polite" className="sr-only">
-        {data ? `${monthTitle(month)}: ${data.days_with_punches} dias, ${formatDuration(data.total_minutes)}${spokenTotals(data)}.` : ""}
+        {data ? `${monthTitle(month)}: ${dayCountText(data.days_with_punches)}, ${formatDuration(data.total_minutes)}${spokenTotals(data)}.` : ""}
       </p>
       {sheet.isPending || employee.isPending ? (
         <div role="status" aria-busy="true" className="flex flex-col gap-2">

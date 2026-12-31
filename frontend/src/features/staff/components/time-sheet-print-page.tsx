@@ -23,7 +23,7 @@ import { DIFFERENCE_NOTE, SITUATION_LABELS, countsText, hasExpectedHours, period
 import { EMPLOYEES_PATH, KIND_LABELS, employeeHref, employeeTimeHref, startLabel } from "../lib/labels";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { closingChecks, dayLabel, instantDate, isClosed, monthEnded, pairText } from "../lib/time";
-import { daysOf, sheetName } from "./employee-time-sheet-page";
+import { daysOf, daysWithPunchesText, sheetName } from "./employee-time-sheet-page";
 import { Difference } from "./expected-hours";
 
 const PAPER_CLASS = "time-sheet-paper";
@@ -97,7 +97,7 @@ export function TimeSheetPaper({ sheet, serverTime }: { sheet: TimeSheet; server
   const columns = compared ? 6 : 4;
   const hours = sheet.totals?.hours;
   const counts = countsText(sheet.totals?.situations ?? []);
-  const total = `Total do mês: ${formatDuration(sheet.total_minutes)} em ${sheet.days_with_punches} dias com marcação${dayLaborer ? " (dias trabalhados)" : ""}`;
+  const total = `Total do mês: ${formatDuration(sheet.total_minutes)} em ${daysWithPunchesText(sheet)}`;
   return (
     <article className={`${PAPER_CLASS} mx-auto w-full max-w-[180mm] border bg-background p-6 text-sm text-foreground print:max-w-none`}>
       <header className="flex flex-col gap-1">

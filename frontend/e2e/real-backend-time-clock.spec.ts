@@ -95,7 +95,7 @@ test("keeps a month with an unchecked Entrada or Saída pick open and warns on t
   await page.getByRole("button", { name: /^Fechar o mês de / }).click();
   const dialog = page.getByRole("dialog", { name: /^Fechar o mês de / });
   await expect(
-    dialog.getByText("Falta conferir a Entrada ou Saída escolhida nestes dias. Confira e feche o mês de novo:"),
+    dialog.getByText("Falta conferir a Entrada ou Saída escolhida neste dia. Confira e feche o mês de novo:"),
   ).toBeVisible();
   await expect(dialog.getByRole("listitem")).toHaveText(day);
   await expect(dialog.getByRole("button", { name: "Fechar mês" })).toHaveCount(0);

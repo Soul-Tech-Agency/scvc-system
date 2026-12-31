@@ -85,13 +85,13 @@ The API checks again when the form is saved (AC-23).
 
 `{número}` is `012/2026`; the quantity is written with a decimal comma and without trailing zeros; **the value is what was bought** (`choice.amount`): the chosen quote's total, or, for a purchase without a quote, the value typed (AC-20). Without `quote:read` the value and the store are `null` and the fields they fill stay empty, the notice below omits them, and the clerk types the value from the supplier's paper.
 
-**The notice** (both forms): an `Alert` (info, `role="status"`) right under the page header, above the form, on every step: title "Despesa do pedido 012/2026", text "10 Saco de Cimento CP-II 50 kg. Comprado: Loja B, R$ 410,00, em 14/10/2026." (a purchase without a quote ends "… · sem cotação."; without `quote:read`: "10 Saco de Cimento CP-II 50 kg. Comprado em 14/10/2026."). It has no link; "Cancelar" returns to the request.
+**The notice** (both forms): an `Alert` (info, `role="status"`) right under the page header, above the form, on every step: title "Despesa do pedido 012/2026", text "10 sacos de Cimento CP-II 50 kg. Comprado: Loja B, R$ 410,00, em 14/10/2026." (a purchase without a quote ends "… · sem cotação."; without `quote:read`: "10 sacos de Cimento CP-II 50 kg. Comprado em 14/10/2026."). It has no link; "Cancelar" returns to the request.
 
 **Conta a pagar** (`title-form.md`):
 
 | Field | What it receives |
 |---|---|
-| Descrição | "Pedido 012/2026: 10 Saco Cimento CP-II 50 kg" (`Pedido {número}: {quantidade} {unidade} {item}`; at 200 characters the item is cut with "…"); editable |
+| Descrição | "Pedido 012/2026: 10 sacos Cimento CP-II 50 kg" (`Pedido {número}: {quantidade} {unidade} {item}`; at 200 characters the item is cut with "…"); editable |
 | Pagar a | empty, required; the picker puts suppliers first (`typeFirst="supplier"`) and its search starts with the store's name ("Loja B"); under the field "Na compra, a loja foi “Loja B”. Procure o fornecedor com esse nome ou cadastre um novo." The clerk chooses: the system never picks a supplier by the name alone |
 | Categoria | empty, required |
 | Valor total | R$ 410,00; editable (the expense may differ from the quote: AC-22) |
@@ -105,7 +105,7 @@ The API checks again when the form is saved (AC-23).
 | Data da compra | the purchase date (14/10/2026); not in the future |
 | Nota, Categoria | empty (the category is required) |
 | Item 1, Produto | the request's product when it names one (its name is read from `GET /products/{id}`; a product the stock no longer finds leaves the field empty with the `Alert` (warning) "O produto do pedido não existe mais. Escolha o produto."); empty when the request names none, and the clerk chooses it |
-| Item 1, Quantidade | empty, in the product's unit (L, kg, or un), with the line "O pedido foi de 2 Galão. Digite a quantidade na unidade do estoque: litros." ("quilos", "unidades") (AC-21). When the request's unit is the product's own (Litro with a liter product, Quilo with a kilogram one, Unidade with a unit one) the quantity is prefilled with the request's number, editable |
+| Item 1, Quantidade | empty, in the product's unit (L, kg, or un), with the line "O pedido foi de 2 galões. Digite a quantidade na unidade do estoque: litros." ("quilos", "unidades") (AC-21). When the request's unit is the product's own (Litro with a liter product, Quilo with a kilogram one, Unidade with a unit one) the quantity is prefilled with the request's number, editable |
 | Item 1, Custo total | R$ 410,00 (the value bought); editable |
 | Como foi pago | "A pagar", one parcela due on the purchase date |
 
@@ -157,7 +157,7 @@ As each form. The notice and the kind `Alert` are full-width `Alert`s above the 
 
 | AC | Where |
 |---|---|
-| AC-20 (the payable form opens with the description "Pedido 012/2026: 10 Saco Cimento CP-II 50 kg", the value bought, the purchase date, and the supplier's search filled with "Loja B"; saved, the request shows "Despesa lançada: R$ 410,00" with a link and leaves "Falta lançar") | "What the request fills"; the return to the request |
+| AC-20 (the payable form opens with the description "Pedido 012/2026: 10 sacos Cimento CP-II 50 kg", the value bought, the purchase date, and the supplier's search filled with "Loja B"; saved, the request shows "Despesa lançada: R$ 410,00" with a link and leaves "Falta lançar") | "What the request fills"; the return to the request |
 | AC-21 (a stock product: the input purchase form opens with the product, the cost, and the date; the quantity is typed in liters) | the table of the purchase of supplies |
 | AC-21a (the clerk chooses a plain payable for a stock product, or an input purchase for a request without one: accepted) | "Entry points": the suggested kind, the other button, the kind `Alert` |
 | AC-22, AC-22a (the expense's state with the quote used, or "sem cotação") | the value is editable; the request shows the line of `purchase-request.md` |

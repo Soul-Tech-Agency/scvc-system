@@ -134,7 +134,7 @@ Phone first, as above. Targets are 48 px (the navigator, the day items are at le
 ## Accessibility
 
 - `h1` "Meu ponto" (`<title>` "Meu ponto · {APP_NAME}"); the month is an `h2`; the day detail's title is the sheet's accessible name, with the hidden description "Marcações do dia, com os ajustes do gestor."
-- The month navigator's buttons are named "Mês anterior" and "Próximo mês"; a disabled one keeps its name. When the month changes, a polite status says "Outubro de 2026: 18 dias, 142h30.", and with expected hours ", previsto 100h00, diferença 10 horas e 56 minutos a menos".
+- The month navigator's buttons are named "Mês anterior" and "Próximo mês"; a disabled one keeps its name. When the month changes, a polite status says "Outubro de 2026: 18 dias, 142h30." ("1 dia" for one), and with expected hours ", previsto 100h00, diferença 10 horas e 56 minutos a menos".
 - A day item is a `button` named "16 de outubro, quinta-feira, 8h04 trabalhadas, ajustado" (date, hours, marks; with expected hours, "8h04 trabalhadas, previsto 8h00, diferença: 4 minutos a mais", and the day's word), so the list reads in one phrase each.
 - The marks are words with an icon, never color alone; the struck-through time also has the word "Desconsiderada".
 - Focus returns to the day's item when the sheet closes.

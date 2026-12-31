@@ -69,7 +69,7 @@ describe("PayableCreateView", () => {
 
     expect(await screen.findByText("Despesa do pedido 020/2026")).toBeInTheDocument();
     expect(screen.getByText(/Comprado: Loja A, R\$ 2\.080,00, em 14\/10\/2026\. Já preenchido com a cotação escolhida\.$/)).toBeInTheDocument();
-    const description = "Pedido 020/2026: 8 Unidade Câmera externa, Modelo 1";
+    const description = "Pedido 020/2026: 8 unidades Câmera externa, Modelo 1";
     expect(screen.getByRole("textbox", { name: "Descrição" })).toHaveValue(description);
     expect(screen.getByRole("textbox", { name: "Valor total" })).toHaveValue("2.080,00");
     expect(screen.getByText("Na compra, a loja foi “Loja A”. Procure o fornecedor com esse nome ou cadastre um novo.")).toBeInTheDocument();

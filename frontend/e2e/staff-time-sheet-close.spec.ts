@@ -44,7 +44,7 @@ test("the month closes only after the missing punch is corrected, and the owner 
 
   const dialog = page.getByRole("dialog");
   await page.getByRole("button", { name: "Fechar o mês de outubro de 2026" }).click();
-  await expect(dialog.getByText("Falta marcação nestes dias.")).toBeVisible();
+  await expect(dialog.getByText("Falta marcação neste dia.")).toBeVisible();
   await expect(dialog.getByText("16/10/2026")).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Fechar mês" })).toHaveCount(0);
   expect(await wcagViolations(page)).toEqual([]);
