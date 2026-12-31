@@ -156,6 +156,10 @@ async fn one_side_goes_alone_while_the_other_company_has_only_a_credit_card(pool
     let world = World::new(&pool).await;
     let api = &world.api;
     assert_eq!(world.told(world.owner(api.farm)).await, "alone");
+    let offered = async || world.title(api.farm).await["can_settle_both_sides"].clone();
+    assert_eq!(offered().await, false);
+    api.account(api.grain, "Banco", "2026-01-01").await;
+    assert_eq!(offered().await, true);
     let card = api.credit_card(api.grain).await;
     sqlx::query(
         "UPDATE finance.accounts SET deleted_at = now() WHERE company_id = $1 AND id <> $2",
@@ -167,6 +171,7 @@ async fn one_side_goes_alone_while_the_other_company_has_only_a_credit_card(pool
     .unwrap();
 
     assert_eq!(world.told(world.owner(api.farm)).await, "alone");
+    assert_eq!(offered().await, false);
     world.paid_alone(world.owner(api.farm), json!({})).await;
 
     assert_eq!(world.open().await, [OWED, OWED - 30]);

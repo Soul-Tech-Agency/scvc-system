@@ -141470,7 +141470,7 @@
                   "boolean",
                   "null"
                 ],
-                "description": "Only in `GET /titles/{id}`: whether the caller may pay this inter-company title now in both\ncompanies at once (`settlement:create` and `account:read` in both, an open title); the\nserver still checks"
+                "description": "Only in `GET /titles/{id}`: whether the caller may pay this inter-company title now in both\ncompanies at once (`settlement:create` and `account:read` in both, an open title, and in the\nother company an account that isn't a credit card's); the server still checks"
               },
               "not_charged": {
                 "type": "array",
