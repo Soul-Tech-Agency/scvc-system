@@ -4,7 +4,7 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::get::{GetInputPurchaseRequest, GetInputPurchaseResponse, GetInputPurchaseUseCase};
+use super::get::{GetInputPurchaseResponse, GetInputPurchaseUseCase};
 use super::{find_waiting, told_as_changed};
 use crate::application::repositories::traits::unit_of_work::{Changes, InputRestChange, Stored};
 use crate::application::usecases::{Ports, Repositories, invalid, period_lock, require_on_screen};
@@ -80,7 +80,7 @@ impl CloseInputRestUseCase {
         told_as_changed(period_lock::commit(&self.repositories, changes).await)?;
 
         GetInputPurchaseUseCase::new(self.repositories.clone(), self.ports.clone())
-            .handle(actor, GetInputPurchaseRequest { id: request.id })
+            .read(actor, request.id)
             .await
     }
 }

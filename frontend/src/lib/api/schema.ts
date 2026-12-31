@@ -16409,8 +16409,11 @@ export interface components {
             awaits_delivery?: boolean;
             /** Format: uuid */
             barter_contract_id: string | null;
-            /** Format: uuid */
-            category_id: string;
+            /**
+             * Format: uuid
+             * @description `null` without `input_purchase:read`
+             */
+            category_id: string | null;
             /** @example Combustível */
             category_name: string | null;
             /** @description What will not come, the reopened ones included, by `closed_at` */
@@ -53798,7 +53801,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's input purchases, latest first (`purchased_on`, `created_at`, then `id`); `product_id` finds the purchases with an item of that product; `from` and `to` are dates on `purchased_on`; `in_barter` finds the purchases in (`true`) or out of (`false`) a sale contract's barter part, and `barter_contract_id` names that contract; without `input_purchase:read`, the costs, the total, the freight, the payable, and that contract come empty */
+            /** @description The company's input purchases, latest first (`purchased_on`, `created_at`, then `id`); `product_id` finds the purchases with an item of that product; `from` and `to` are dates on `purchased_on`; `in_barter` finds the purchases in (`true`) or out of (`false`) a sale contract's barter part, and `barter_contract_id` names that contract; without `input_purchase:read`, the costs, the total, the freight, the payable, that contract, the category, and the purchase request come empty */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -53825,7 +53828,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `input_purchase:read`, and `input_receipt:create` too, or with `in_barter` (`forbidden`) */
+            /** @description Missing `input_purchase:read`, and `input_receipt:create` too while `input_receipts_active`, or with `in_barter` (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -54036,7 +54039,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The input purchase, with its items and its payable; without `input_purchase:read`, the costs, the total, the freight, the payable, and `barter_contract_id` come empty */
+            /** @description The input purchase, with its items and its payable; without `input_purchase:read`, the costs, the total, the freight, the payable, `barter_contract_id`, the category, and the purchase request come empty */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -54063,7 +54066,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `input_purchase:read`, and `input_receipt:create` too (`forbidden`) */
+            /** @description Missing `input_purchase:read`, and `input_receipt:create` too while `input_receipts_active` (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;

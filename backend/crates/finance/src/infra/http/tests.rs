@@ -3068,7 +3068,10 @@ async fn who_only_receives_registers_a_receipt_and_sees_no_value(pool: PgPool) {
 
 #[sqlx::test(migrations = false)]
 async fn who_only_receives_opens_a_purchase_without_its_values(pool: PgPool) {
-    let api = api(&pool).await;
+    use crate::application::ports::purchase_request_directory::PurchaseRequestInfo;
+    use crate::infra::http::input_purchase::InputReceiptSwitch;
+
+    let mut api = api(&pool).await;
     let fuel = api.category("Combustível").await;
     let purchase = api
         .created(
@@ -3111,8 +3114,32 @@ async fn who_only_receives_opens_a_purchase_without_its_values(pool: PgPool) {
     .execute(&pool)
     .await
     .unwrap();
+    let request = Uuid::now_v7();
+    api.purchase_requests.set(
+        api.company_id,
+        PurchaseRequestInfo {
+            id: request,
+            number: "012/2026".to_string(),
+            status: "approved".to_string(),
+            item: "Diesel".to_string(),
+            version: 1,
+        },
+    );
+    sqlx::query("UPDATE finance.input_purchases SET purchase_request_id = $1")
+        .bind(request)
+        .execute(&pool)
+        .await
+        .unwrap();
     let detail = format!("/input-purchases/{}", id(&purchase));
     let list = "/input-purchases?pending_delivery=true";
+    for uri in [detail.as_str(), list] {
+        let (status, _) = api
+            .call(Some(&["input_receipt:create"]), Method::GET, uri, None)
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{uri}");
+    }
+    let opened = axum::Extension(InputReceiptSwitch(true));
+    api.router = api.router.clone().layer(opened);
     let read = async |granted: &'static [&'static str]| {
         let (one, found) = api.call(Some(granted), Method::GET, &detail, None).await;
         let (many, all) = api.call(Some(granted), Method::GET, list, None).await;
@@ -3154,6 +3181,10 @@ async fn who_only_receives_opens_a_purchase_without_its_values(pool: PgPool) {
         "title_id",
         "title_status",
         "title_description",
+        "category_id",
+        "category_name",
+        "purchase_request_id",
+        "purchase_request_number",
     ] {
         assert!(!reader[hidden].is_null(), "{hidden}");
         assert_eq!(receiver.get(hidden), Some(&Value::Null), "{hidden}");
