@@ -44,10 +44,10 @@ use super::withholding_tax_repository::lock_tax;
 use super::{INBOX, WRITE_IDEMPOTENCY, conflict, corrupt, write_error};
 use crate::application::repositories::traits::unit_of_work::ContractMark;
 use crate::application::repositories::traits::unit_of_work::{
-    AdvanceCarryChange, Changes, HARVEST_CLOSED, MonthlyWithholdingChange, NewInputReceipt,
-    PERIOD_CLOSED, PRODUCER_GRAIN_CHANGED, PURCHASE_REQUEST_HAS_EXPENSE, RecalculatedTax,
-    RepeatingLinesGuard, SALARY_MONTH_CHANGED, SalaryMonthGuard, SettingsChange, Stored,
-    TITLE_HAS_CARD_HISTORY, TITLE_HAS_OFFSET_HISTORY, UnitOfWork, UnsettledTitles,
+    AdvanceCarryChange, Changes, HARVEST_CLOSED, InputRestChange, MonthlyWithholdingChange,
+    NewInputReceipt, PERIOD_CLOSED, PRODUCER_GRAIN_CHANGED, PURCHASE_REQUEST_HAS_EXPENSE,
+    RecalculatedTax, RepeatingLinesGuard, SALARY_MONTH_CHANGED, SalaryMonthGuard, SettingsChange,
+    Stored, TITLE_HAS_CARD_HISTORY, TITLE_HAS_OFFSET_HISTORY, UnitOfWork, UnsettledTitles,
     closed_period_of, launches_salary, period_closed_conflict,
 };
 use crate::application::usecases::employee_payment::salary_settled::{
@@ -3074,6 +3074,74 @@ async fn write_input_purchase(
     Ok(())
 }
 
+/// As `insert_input_receipt`, after its purchase's new version.
+async fn write_input_rest(
+    conn: &mut PgConnection,
+    change: &InputRestChange,
+) -> Result<(), RepositoryError> {
+    match change {
+        InputRestChange::Closed {
+            company_id,
+            input_purchase_id,
+            closings,
+        } => {
+            let ids: Vec<Uuid> = closings.iter().map(|closing| closing.id).collect();
+            let lines: Vec<i16> = closings.iter().map(|closing| closing.line).collect();
+            let quantities: Vec<i64> = closings.iter().map(|closing| closing.quantity).collect();
+            let costs: Vec<i64> = closings.iter().map(|closing| closing.cost).collect();
+            let reasons: Vec<Option<&str>> = closings
+                .iter()
+                .map(|closing| closing.reason.as_deref())
+                .collect();
+            let people: Vec<Uuid> = closings.iter().map(|closing| closing.closed_by).collect();
+            let moments: Vec<DateTime<Utc>> =
+                closings.iter().map(|closing| closing.closed_at).collect();
+            sqlx::query(
+                "INSERT INTO finance.input_purchase_closings
+                   (company_id, input_purchase_id, id, line, quantity, cost, reason, closed_by,
+                    closed_at)
+                 SELECT $1, $2, *
+                 FROM unnest($3::uuid[], $4::smallint[], $5::bigint[], $6::bigint[], $7::text[],
+                             $8::uuid[], $9::timestamptz[])",
+            )
+            .bind(company_id)
+            .bind(input_purchase_id)
+            .bind(&ids)
+            .bind(&lines)
+            .bind(&quantities)
+            .bind(&costs)
+            .bind(&reasons)
+            .bind(&people)
+            .bind(&moments)
+            .execute(&mut *conn)
+            .await?;
+        }
+        InputRestChange::Reopened {
+            company_id,
+            input_purchase_id,
+            closing_id,
+            reopened,
+        } => {
+            let updated = sqlx::query(
+                "UPDATE finance.input_purchase_closings
+                 SET reopened_at = $4, reopened_by = $5, reopen_reason = $6
+                 WHERE id = $1 AND company_id = $2 AND input_purchase_id = $3
+                   AND reopened_at IS NULL",
+            )
+            .bind(closing_id)
+            .bind(company_id)
+            .bind(input_purchase_id)
+            .bind(reopened.at)
+            .bind(reopened.by)
+            .bind(reopened.reason.as_deref())
+            .execute(&mut *conn)
+            .await?;
+            expect_one(updated.rows_affected(), "input_purchase_closings")?;
+        }
+    }
+    Ok(())
+}
+
 /// After its purchase's new version, whose row keeps any other receipt or undo out.
 async fn insert_input_receipt(
     conn: &mut PgConnection,
@@ -3813,6 +3881,9 @@ impl PgUnitOfWork {
         }
         for new in &changes.new_receipts {
             insert_input_receipt(&mut tx, new).await?;
+        }
+        for change in &changes.input_rest {
+            write_input_rest(&mut tx, change).await?;
         }
         for undone in &changes.undone_receipts {
             undo_receipts(

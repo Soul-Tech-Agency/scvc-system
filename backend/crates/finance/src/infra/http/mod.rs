@@ -431,6 +431,14 @@ pub fn router(
             post(input_purchase::receive),
         )
         .route(
+            "/input-purchases/{id}/closings",
+            post(input_purchase::close_rest),
+        )
+        .route(
+            "/input-purchases/{id}/closings/{closing_id}/reopen",
+            post(input_purchase::reopen_rest),
+        )
+        .route(
             "/employee-payments",
             post(employee_payment::register).get(employee_payment::list),
         )
@@ -1201,6 +1209,8 @@ pub struct StatementsApiDoc;
         input_purchase::get,
         input_purchase::undo,
         input_purchase::receive,
+        input_purchase::close_rest,
+        input_purchase::reopen_rest,
         contracts_totals::totals,
         harvest_position::position,
         harvest_closing::preview,
@@ -1569,6 +1579,8 @@ pub struct StatementsApiDoc;
         input_purchase::UndoInputPurchaseBody,
         input_purchase::RegisterInputReceiptItemBody,
         input_purchase::RegisterInputReceiptBody,
+        input_purchase::CloseInputRestBody,
+        input_purchase::ReopenInputRestBody,
         input_purchase::InputPurchaseItemData,
         input_purchase::InputUndoData,
         input_purchase::InputReceiptItemData,

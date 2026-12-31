@@ -29,7 +29,7 @@ use crate::enterprise::entities::employee_payment::EmployeePayment;
 use crate::enterprise::entities::fixation::Fixation;
 use crate::enterprise::entities::freight::Freight;
 use crate::enterprise::entities::harvest_closing::HarvestClosing;
-use crate::enterprise::entities::input_delivery::InputReceipt;
+use crate::enterprise::entities::input_delivery::{InputPurchaseClosing, InputReceipt, InputUndo};
 use crate::enterprise::entities::input_purchase::InputPurchase;
 use crate::enterprise::entities::intercompany_payment::IntercompanyPayment;
 use crate::enterprise::entities::intercompany_refund::IntercompanyRefund;
@@ -397,6 +397,22 @@ pub struct NewInputReceipt {
     pub receipt: InputReceipt,
 }
 
+/// What is missing of a purchase that waits, closed or reopened.
+#[derive(Debug, Clone)]
+pub enum InputRestChange {
+    Closed {
+        company_id: Uuid,
+        input_purchase_id: Uuid,
+        closings: Vec<InputPurchaseClosing>,
+    },
+    Reopened {
+        company_id: Uuid,
+        input_purchase_id: Uuid,
+        closing_id: Uuid,
+        reopened: InputUndo,
+    },
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Changes {
     /// The request's `Idempotency-Key` and the record it saves: claimed first, before any lock.
@@ -498,6 +514,8 @@ pub struct Changes {
     pub undone_receipts: Vec<UndoneReceipt>,
     /// As `undone_receipts`.
     pub new_receipts: Vec<NewInputReceipt>,
+    /// As `undone_receipts`.
+    pub input_rest: Vec<InputRestChange>,
     pub employee_payments: Vec<Stored<EmployeePayment>>,
     pub freights: Vec<Stored<Freight>>,
     pub withholding_taxes: Vec<Stored<WithholdingTax>>,

@@ -32043,7 +32043,7 @@
             }
           },
           "403": {
-            "description": "Missing `input_purchase:read`, and `input_receipt:create` too (`forbidden`)",
+            "description": "Missing `input_purchase:read`, and `input_receipt:create` too, or with `in_barter` (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -32410,6 +32410,262 @@
           },
           {
             "integration_key": []
+          }
+        ]
+      }
+    },
+    "/input-purchases/{id}/closings": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_input_purchase_close_rest",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The input purchase's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloseInputRestBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The purchase, with one more closing for each line; no stock and no money moves. Without `input_purchase:read`, the values come empty, as in `GET /input-purchases/{id}`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InputPurchaseBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id or body, an unknown body field (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `input_receipt:create`, or not a person on screen (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such input purchase in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The purchase changed since `version`, or at the same time (`conflict`); nothing was written",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The purchase entered the stock at its register, or was undone (`input_purchase_not_waiting`); `invalid` on `lines` (none, or one with nothing missing) or on `reason`; nothing was written",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/input-purchases/{id}/closings/{closing_id}/reopen": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_input_purchase_reopen_rest",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The input purchase's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "closing_id",
+            "in": "path",
+            "description": "The closing's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReopenInputRestBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The purchase, with the closing `reopened` and its quantity missing again. Without `input_purchase:read`, the values come empty, as in `GET /input-purchases/{id}`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InputPurchaseBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id or body, an unknown body field (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `input_receipt:create`, or not a person on screen (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such input purchase in the company, or no such closing in it (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The purchase changed since `version`, or at the same time (`conflict`); nothing was written",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The purchase entered the stock at its register, or was undone (`input_purchase_not_waiting`); `invalid` on `reason`; nothing was written",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
           }
         ]
       }
@@ -95006,6 +95262,38 @@
         },
         "additionalProperties": false
       },
+      "CloseInputRestBody": {
+        "type": "object",
+        "required": [
+          "version",
+          "lines",
+          "reason"
+        ],
+        "properties": {
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "description": "The `line` of each item whose missing quantity won't come"
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why, with line breaks if wanted",
+            "example": "O fornecedor não tem mais",
+            "maxLength": 10000,
+            "minLength": 1
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The purchase's current `version`",
+            "example": 0
+          }
+        },
+        "additionalProperties": false
+      },
       "CloseTimeSheetBody": {
         "type": "object",
         "properties": {
@@ -127740,6 +128028,29 @@
           "reason": {
             "type": "string",
             "example": "Compra de 200 sc registrada depois do fechamento"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ReopenInputRestBody": {
+        "type": "object",
+        "required": [
+          "version",
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Why, with line breaks if wanted",
+            "example": "O fornecedor achou o resto",
+            "maxLength": 10000,
+            "minLength": 1
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The purchase's current `version`",
+            "example": 0
           }
         },
         "additionalProperties": false

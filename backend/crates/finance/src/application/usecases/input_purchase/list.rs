@@ -49,7 +49,7 @@ impl ListInputPurchasesUseCase {
         actor: &Actor,
         request: ListInputPurchasesRequest,
     ) -> Result<ListInputPurchasesResponse, UseCaseError> {
-        if !actor.has("input_receipt:create") {
+        if request.in_barter.is_some() || !actor.has("input_receipt:create") {
             actor.require("input_purchase:read")?;
         }
         let page = page(request.page, request.per_page)?;
@@ -147,6 +147,29 @@ mod tests {
 
         assert_eq!(diesel.data, [purchase]);
         assert!(other.data.is_empty());
+    }
+
+    #[tokio::test]
+    async fn who_only_receives_does_not_learn_what_is_in_a_barter() {
+        let kit = Kit::new();
+        let usecase = ListInputPurchasesUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let receiver = kit.member(&["input_receipt:create"]);
+
+        assert!(usecase.handle(&receiver, request()).await.is_ok());
+        for in_barter in [Some(true), Some(false)] {
+            assert!(matches!(
+                usecase
+                    .handle(
+                        &receiver,
+                        ListInputPurchasesRequest {
+                            in_barter,
+                            ..request()
+                        },
+                    )
+                    .await,
+                Err(UseCaseError::Forbidden("input_purchase:read"))
+            ));
+        }
     }
 
     #[tokio::test]
