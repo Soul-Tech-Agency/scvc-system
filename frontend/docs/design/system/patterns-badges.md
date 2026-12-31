@@ -160,7 +160,7 @@ Marks and kinds, all `outline` neutral unless said: **Homologação** (`warning`
 
 *Tax profiles and products:* **Do sistema** is the badge of 6.9 (finance, `secondary`, `Lock`); **Automático** (`outline` neutral, `Wand2`) and **Definido** (`outline` neutral, `PencilLine`) tell whether a partner's profile was derived or chosen; **Sem NCM** (`warning`, `TriangleAlert`) marks a product with no fiscal data; **Sem regra** is text with `AlertCircle` in `text-warning`, not a badge (it sits in a grid cell).
 
-*Purging a company and its export:* **Será apagada em {dd/mm/aaaa HH:mm}** (`warning`, `CalendarClock`) and **Preparando o arquivo** (`info`, `Hourglass`) for a removed company's request; an export is **Preparando** (`info`, `Hourglass`), **Pronto** (`success`, `CheckCircle2`), or **Expirado** (`secondary`, `FileX`).
+*Purging a company and its export:* **Será apagada em {dd/mm/aaaa HH:mm}** (`warning`, `CalendarClock`) and **Preparando o arquivo** (`info`, `Hourglass`) for a removed company's request; an export is **Preparando** (`info`, `Hourglass`), **Não montado** (`destructive`, `CircleAlert`) when it has a `refusal`, **Pronto** (`success`, `CheckCircle2`), or **Expirado** (`secondary`, `FileX`).
 
 **Safras and shifts.** **Em andamento** (`success`, `CircleDot`) marks a safra whose period contains today (`screens/inventory/harvests.md`) and a drying shift whose window contains now (`screens/drying/`); it is only a reading of the dates, and neither has a "closed" state. The same word is also a task's status and an open punch, in `info` (below): each family has its own variant, and the screens of two families never share a row.
 

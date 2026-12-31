@@ -42,6 +42,33 @@ pub async fn export_company_page(
     }
 }
 
+/// One for each task, step, comment, observation, and run (with the text of its items and its
+/// responsibles), and one more for each KB it holds.
+pub async fn count_export_rows(pool: &PgPool, company_id: Uuid) -> Result<i64, RepositoryError> {
+    Ok(sqlx::query_scalar(
+        "SELECT COALESCE(sum(1 + bytes / 1024), 0)::bigint
+         FROM (
+           SELECT octet_length(t::text) AS bytes FROM tasks.tasks t WHERE t.company_id = $1
+           UNION ALL
+           SELECT octet_length(s::text) FROM tasks.task_steps s WHERE s.company_id = $1
+           UNION ALL
+           SELECT octet_length(c::text) FROM tasks.task_comments c WHERE c.company_id = $1
+           UNION ALL
+           SELECT octet_length(o::text) FROM tasks.observations o WHERE o.company_id = $1
+           UNION ALL
+           SELECT octet_length(run::text)
+                  + COALESCE((SELECT sum(octet_length(i.text)) FROM tasks.routine_run_items i
+                              WHERE i.run_id = run.id), 0)
+                  + COALESCE((SELECT sum(octet_length(p::text))
+                              FROM tasks.routine_run_responsibles p WHERE p.run_id = run.id), 0)
+           FROM tasks.routine_runs run WHERE run.company_id = $1
+         ) stored",
+    )
+    .bind(company_id)
+    .fetch_one(pool)
+    .await?)
+}
+
 async fn everything(pool: &PgPool, company_id: Uuid) -> Result<Vec<ExportEntry>, RepositoryError> {
     let mut tx = pool.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")

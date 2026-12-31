@@ -310,6 +310,9 @@ impl PgInvoiceRepository {
             Some(invoice.issued_on()),
         )
         .await?;
+        if invoice.deleted_at().is_some() {
+            lock_title_link(&mut tx, invoice.id()).await?;
+        }
         let locked: Option<Uuid> = sqlx::query_scalar(
             "SELECT id FROM fiscal.invoices
              WHERE id = $1 AND company_id = $2
@@ -2111,6 +2114,39 @@ mod tests {
 
         assert_eq!(free.unwrap().len(), 1);
         assert!(matches!(written, Ok(NoteOutcome::Written { .. })));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_removal_waits_for_the_purchase_being_made_from_the_note(pool: PgPool) {
+        let (read, repository) = registered(&pool).await;
+        let mut removed = read.clone();
+        removed.remove().unwrap();
+        let mut purchase = pool.begin().await.unwrap();
+        lock_title_link(&mut purchase, read.id()).await.unwrap();
+        let waiting = tokio::spawn({
+            let repository = PgInvoiceRepository::new(pool.clone());
+            async move {
+                repository
+                    .save(&removed, None, &[], &action(removed.id()))
+                    .await
+            }
+        });
+        until_a_lock_is_waited_for(&pool).await;
+
+        let active = sqlx::query(
+            "SELECT id FROM fiscal.invoices WHERE deleted_at IS NULL FOR UPDATE NOWAIT",
+        )
+        .fetch_all(&mut *purchase)
+        .await;
+        purchase.rollback().await.unwrap();
+        waiting.await.unwrap().unwrap();
+        let found = repository
+            .find_by_id(read.company_id(), read.id())
+            .await
+            .unwrap();
+
+        assert_eq!(active.unwrap().len(), 1);
+        assert!(found.is_none());
     }
 
     #[sqlx::test(migrations = false)]

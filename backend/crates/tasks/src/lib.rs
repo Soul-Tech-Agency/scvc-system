@@ -12,7 +12,7 @@ pub use application::ports::employee_directory::{
 pub use application::ports::member_directory::{MemberDirectory, Person};
 pub use application::queries::task::{TaskResponsible, TaskSummary};
 pub use infra::create_routine_runs;
-pub use infra::database::export::export_company_page;
+pub use infra::database::export::{count_export_rows, export_company_page};
 pub use infra::database::queries::{find_task_responsibles, find_task_summaries};
 pub use infra::database::write_idempotency::sweep_write_idempotency;
 pub use infra::events::subscribers;

@@ -16,6 +16,7 @@ use crate::application::usecases::company_export::download::DownloadCompanyExpor
 use crate::application::usecases::company_export::list::ListCompanyExportsRequest;
 use crate::enterprise::entities::company_export::CompanyExport;
 use crate::enterprise::value_objects::company_export::export_status::ExportStatus;
+use crate::enterprise::value_objects::company_export::refusal::Refusal;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
@@ -45,6 +46,8 @@ pub struct CompanyExportData {
     size_bytes: Option<i64>,
     ready_at: Option<DateTime<Utc>>,
     expires_at: Option<DateTime<Utc>>,
+    /// Why the file is not going to be built, in pt-BR, to show as it is; `null` otherwise
+    refusal: Option<&'static str>,
 }
 
 impl From<&CompanyExport> for CompanyExportData {
@@ -56,6 +59,7 @@ impl From<&CompanyExport> for CompanyExportData {
             size_bytes: export.file().map(|file| file.size_bytes()),
             ready_at: export.ready_at(),
             expires_at: export.expires_at(),
+            refusal: export.refusal().map(Refusal::message),
         }
     }
 }
@@ -74,7 +78,7 @@ pub struct CompanyExportListBody {
     security(("session" = [])),
     params(PageQuery),
     responses(
-        (status = 200, description = "The exports of the purged companies the user owned when the purge was requested, newest first: `building` while the .zip is being built, `ready` while it can be downloaded (`size_bytes`, `ready_at`, and `expires_at`, 30 days later), and `expired` from `expires_at` on, even before its file is deleted, with `ready_at` and `expires_at` but no `size_bytes`", body = CompanyExportListBody),
+        (status = 200, description = "The exports of the purged companies the user owned when the purge was requested, newest first: `building` while the .zip is being built, or with `refusal` when it is not going to be, `ready` while it can be downloaded (`size_bytes`, `ready_at`, and `expires_at`, 30 days later), and `expired` from `expires_at` on, even before its file is deleted, with `ready_at` and `expires_at` but no `size_bytes`", body = CompanyExportListBody),
         (status = 400, description = "Malformed query (`bad_request`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "The caller is not a user (`forbidden`)", body = ErrorBody),

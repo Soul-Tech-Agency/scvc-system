@@ -1,4 +1,4 @@
-import { CheckCircle2, FileX, Hourglass, type LucideIcon } from "lucide-react";
+import { CheckCircle2, CircleAlert, FileX, Hourglass, type LucideIcon } from "lucide-react";
 
 import { FileDownloadLink } from "@/components/shared/download-button";
 import { StatusBadge, type StatusBadgeVariant } from "@/components/shared/status-badge";
@@ -18,19 +18,22 @@ import {
 } from "./company-export-texts";
 
 const BADGES: Readonly<
-  Record<CompanyExportStatus, { variant: StatusBadgeVariant; icon: LucideIcon }>
+  Record<CompanyExportStatus | "refused", { variant: StatusBadgeVariant; icon: LucideIcon }>
 > = {
   building: { variant: "info", icon: Hourglass },
   ready: { variant: "success", icon: CheckCircle2 },
   expired: { variant: "secondary", icon: FileX },
+  refused: { variant: "destructive", icon: CircleAlert },
 };
 
-export function CompanyExportBadge({ status }: { status: CompanyExportStatus }) {
-  const { variant, icon } = BADGES[status];
-  return <StatusBadge variant={variant} icon={icon} label={COMPANY_EXPORT_BADGE_LABELS[status]} />;
+export function CompanyExportBadge({ item }: { item: CompanyExport }) {
+  const situation = item.refusal ? "refused" : item.status;
+  const { variant, icon } = BADGES[situation];
+  return <StatusBadge variant={variant} icon={icon} label={COMPANY_EXPORT_BADGE_LABELS[situation]} />;
 }
 
 export function statusLine(item: CompanyExport): string | null {
+  if (item.refusal) return item.refusal;
   if (item.status === "building") return COMPANY_EXPORTS_TEXTS.building;
   if (item.status === "expired" && item.expires_at) return expiredText(formatDate(item.expires_at));
   return null;

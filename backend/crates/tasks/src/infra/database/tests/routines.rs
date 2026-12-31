@@ -14,6 +14,7 @@ use crate::enterprise::entities::routine_run::{Conclusion, RoutineRun};
 use crate::enterprise::value_objects::recurrence::{Recurrence, RecurrenceKind};
 use crate::enterprise::value_objects::run_situation::RunSituation;
 use crate::infra::create_routine_runs;
+use crate::infra::database::export::count_export_rows;
 use crate::infra::database::routine_repository::PgRoutineRepository;
 use crate::infra::database::routine_run_repository::PgRoutineRunRepository;
 
@@ -514,6 +515,31 @@ async fn the_export_writes_the_routines_their_runs_and_who_is_responsible(pool: 
         assert!(!csv.contains("Alhei"), "{csv}");
         assert!(!csv.contains(&theirs.id().to_string()), "{csv}");
     }
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_export_counts_a_row_once_and_again_for_each_kb_it_holds(pool: PgPool) {
+    let db = Db::new(&pool).await;
+    let area = db.area("Criações").await;
+    db.task(&area, "Varrer", &[Uuid::now_v7()], None, Priority::Low)
+        .await;
+    let items: Vec<String> = (10..20)
+        .map(|n| format!("{n}{}", "a".repeat(198)))
+        .collect();
+    let items: Vec<&str> = items.iter().map(String::as_str).collect();
+    let routine = db.routine(&area, "Tratar", &someone(), &items).await;
+    assert_eq!(count_export_rows(&pool, db.company_id).await.unwrap(), 1);
+
+    db.make(&[RoutineRun::of(&routine, today())]).await;
+    assert_eq!(count_export_rows(&pool, db.company_id).await.unwrap(), 4);
+
+    sqlx::query("UPDATE tasks.tasks SET description = repeat('a', 10000)")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(count_export_rows(&pool, db.company_id).await.unwrap(), 14);
+    let elsewhere = db.other().company_id;
+    assert_eq!(count_export_rows(&pool, elsewhere).await.unwrap(), 0);
 }
 
 #[sqlx::test(migrations = false)]

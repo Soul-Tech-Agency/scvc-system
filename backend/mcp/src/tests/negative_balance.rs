@@ -166,6 +166,25 @@ async fn server() -> (super::Server, State) {
                     } }))
                 }),
             )
+            .route(
+                "/invoices/{id}",
+                get(|Path(id): Path<String>| async move {
+                    if id != STORED {
+                        return (
+                            StatusCode::NOT_FOUND,
+                            Json(json!({ "error": {
+                                "code": "not_found", "message": "Registro não encontrado.",
+                            } })),
+                        )
+                            .into_response();
+                    }
+                    Json(json!({ "data": {
+                        "id": id, "number": "4821", "issuer_name": "João da Silva",
+                        "total": 3_000_000,
+                    } }))
+                    .into_response()
+                }),
+            )
     })
     .await;
     (server, state)
@@ -527,6 +546,39 @@ async fn a_purchases_preview_says_its_moment_or_that_it_has_none() {
         state.lock().unwrap().posted[0]["purchased_at"],
         "2026-03-10T11:00:00-03:00"
     );
+}
+
+#[tokio::test]
+async fn a_purchases_preview_names_the_note_it_ties_and_there_is_none_without_reading_it() {
+    let (server, state) = server().await;
+    let opened_from = |note: &str| {
+        let note = json!({ "fiscal_invoice_id": note });
+        json!([register_with(sc(10), Some(HARVEST), PRODUCT, note)])
+    };
+
+    let shown = preview(&server, opened_from(STORED)).await;
+    let (is_error, unread) = server
+        .call_as(
+            FULL,
+            "preview_write",
+            json!({ "company_id": COMPANY, "items": opened_from(CONTRACT) }),
+        )
+        .await;
+
+    assert_eq!(
+        shown["items"][0]["lines"],
+        json!([
+            "Empresa: Fazenda Boa",
+            "Sem hora: vale a última lousa lançada.",
+            "Compra aberta a partir da nota 4821, de João da Silva, R$ 30.000,00: a nota fica ligada a ela.",
+        ])
+    );
+    assert!(is_error, "{unread}");
+    assert!(
+        unread.contains("Não consegui ler a nota desta compra. Registro não encontrado."),
+        "{unread}"
+    );
+    assert!(state.lock().unwrap().posted.is_empty());
 }
 
 #[tokio::test]

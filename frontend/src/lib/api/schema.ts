@@ -11322,6 +11322,8 @@ export interface components {
             id: string;
             /** Format: date-time */
             ready_at?: string | null;
+            /** @description Why the file is not going to be built, in pt-BR, to show as it is; `null` otherwise */
+            refusal?: string | null;
             /**
              * Format: int64
              * @example 1048576
@@ -36685,7 +36687,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The exports of the purged companies the user owned when the purge was requested, newest first: `building` while the .zip is being built, `ready` while it can be downloaded (`size_bytes`, `ready_at`, and `expires_at`, 30 days later), and `expired` from `expires_at` on, even before its file is deleted, with `ready_at` and `expires_at` but no `size_bytes` */
+            /** @description The exports of the purged companies the user owned when the purge was requested, newest first: `building` while the .zip is being built, or with `refusal` when it is not going to be, `ready` while it can be downloaded (`size_bytes`, `ready_at`, and `expires_at`, 30 days later), and `expired` from `expires_at` on, even before its file is deleted, with `ready_at` and `expires_at` but no `size_bytes` */
             200: {
                 headers: {
                     [name: string]: unknown;

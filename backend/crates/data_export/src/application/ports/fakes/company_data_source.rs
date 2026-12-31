@@ -1,5 +1,5 @@
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering};
 
 use async_trait::async_trait;
 use shared_kernel::export::ExportEntry;
@@ -13,6 +13,7 @@ pub struct FakeCompanyDataSource {
     pages: Vec<Vec<ExportEntry>>,
     failing: AtomicBool,
     failing_from_page: AtomicU32,
+    rows: AtomicI64,
     calls: Mutex<Vec<(Uuid, u32)>>,
 }
 
@@ -42,6 +43,7 @@ impl FakeCompanyDataSource {
             pages,
             failing: AtomicBool::new(false),
             failing_from_page: AtomicU32::new(0),
+            rows: AtomicI64::new(0),
             calls: Mutex::default(),
         }
     }
@@ -54,6 +56,10 @@ impl FakeCompanyDataSource {
         self.failing_from_page.store(page, Ordering::SeqCst);
     }
 
+    pub fn hold_rows(&self, rows: i64) {
+        self.rows.store(rows, Ordering::SeqCst);
+    }
+
     pub fn calls(&self) -> Vec<(Uuid, u32)> {
         self.calls.lock().unwrap().clone()
     }
@@ -63,6 +69,10 @@ impl FakeCompanyDataSource {
 impl CompanyDataSource for FakeCompanyDataSource {
     fn folder(&self) -> &'static str {
         self.folder
+    }
+
+    async fn count_rows(&self, _company_id: Uuid) -> Result<i64, UseCaseError> {
+        Ok(self.rows.load(Ordering::SeqCst))
     }
 
     async fn files(&self, company_id: Uuid, page: u32) -> Result<ExportBatch, UseCaseError> {
