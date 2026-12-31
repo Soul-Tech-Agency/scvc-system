@@ -8,6 +8,7 @@ use sqlx::{Acquire, Postgres};
 pub use application::ports::employee_directory::EmployeeDirectory;
 pub use application::ports::employee_history::EmployeeHistory;
 pub use application::ports::finance_directory::{FinanceDirectory, PartnerOpenItems};
+pub use application::ports::fiscal_note_directory::FiscalNoteDirectory;
 pub use application::ports::partner_purge_guard::PartnerPurgeGuard;
 pub use application::ports::payment_account_change_directory::{
     PAYMENT_ACCOUNT_REGISTER_ACTION, PAYMENT_ACCOUNT_UPDATE_ACTION, PaymentAccountChange,

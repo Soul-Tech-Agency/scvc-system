@@ -3,7 +3,8 @@ use std::sync::Arc;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{Change, Documents};
+use super::{Change, Documents, ensure_not_in_use};
+use crate::application::ports::fiscal_note_directory::FiscalNoteDirectory;
 use crate::application::repositories::traits::partner_document_repository::{
     DocumentWriteKind, PartnerDocumentRepository,
 };
@@ -16,18 +17,21 @@ pub struct RemovePartnerDocumentRequest {
 
 pub struct RemovePartnerDocumentUseCase {
     documents: Documents,
+    fiscal_notes: Arc<dyn FiscalNoteDirectory>,
 }
 
 impl RemovePartnerDocumentUseCase {
     pub fn new(
         partner_repository: Arc<dyn PartnerRepository>,
         document_repository: Arc<dyn PartnerDocumentRepository>,
+        fiscal_notes: Arc<dyn FiscalNoteDirectory>,
     ) -> Self {
         Self {
             documents: Documents {
                 partner_repository,
                 document_repository,
             },
+            fiscal_notes,
         }
     }
 
@@ -45,6 +49,7 @@ impl RemovePartnerDocumentUseCase {
             .find(request.id)
             .cloned()
             .ok_or(UseCaseError::NotFound("partner_document"))?;
+        ensure_not_in_use(self.fiscal_notes.as_ref(), &loaded.set, &stored).await?;
         let removed = loaded
             .set
             .remove(stored.id())
@@ -69,12 +74,17 @@ impl RemovePartnerDocumentUseCase {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::application::ports::fakes::fiscal_note_directory::no_notes;
     use crate::application::usecases::partner_document::testing::{Setup, clerk, setup, stored};
     use crate::enterprise::entities::partner_document::PartnerDocument;
     use crate::enterprise::value_objects::partner::person_kind::PersonKind;
 
     fn usecase(setup: &Setup) -> RemovePartnerDocumentUseCase {
-        RemovePartnerDocumentUseCase::new(setup.partners.clone(), setup.documents.clone())
+        RemovePartnerDocumentUseCase::new(
+            setup.partners.clone(),
+            setup.documents.clone(),
+            no_notes(),
+        )
     }
 
     fn only_document() -> (Setup, PartnerDocument) {

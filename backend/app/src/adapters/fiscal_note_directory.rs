@@ -1,11 +1,13 @@
 use async_trait::async_trait;
 use shared_kernel::UseCaseError;
 use shared_kernel::nfe::ContentDigest;
+use shared_kernel::value_objects::Document;
 use sqlx::PgPool;
 use uuid::Uuid;
 
 /// `finance::FiscalNoteDirectory` over fiscal's public query (ADR 0016 Decision 6, slice S3):
-/// the fiscal note of an access key, so an attached nota fiscal links to it.
+/// the fiscal note of an access key, so an attached nota fiscal links to it. It is also
+/// `party::FiscalNoteDirectory`: whether a note to a CNPJ is still being sent.
 pub struct FiscalNoteDirectory {
     pool: PgPool,
 }
@@ -41,6 +43,17 @@ impl finance::FiscalNoteDirectory for FiscalNoteDirectory {
         let notes =
             fiscal::active_issued_invoices_for_sales(&self.pool, company_id, &[sale_id]).await?;
         Ok(!notes.is_empty())
+    }
+}
+
+#[async_trait]
+impl party::FiscalNoteDirectory for FiscalNoteDirectory {
+    async fn is_being_sent_to(
+        &self,
+        company_id: Uuid,
+        document: &Document,
+    ) -> Result<bool, UseCaseError> {
+        fiscal::is_note_being_sent_to(&self.pool, company_id, document).await
     }
 }
 

@@ -73,7 +73,7 @@ paths:
       operationId: party_partner_document_remove
       x-assistant: { class: write_pt, delete: soft, label: Remover documento fiscal do parceiro }
       tags: [party]
-      description: Soft remove. 404 `not_found` when the document is not this partner's or is of another company. 422 `document_in_use` ("Este documento está em uso no contrato {nº}." / "...na nota em processamento.").
+      description: Soft remove. 404 `not_found` when the document is not this partner's or is of another company. 422 `document_in_use` ("Este CNPJ está em uma nota que ainda está sendo enviada."), only among several documents.
       parameters: [ { $ref: '#/components/parameters/PartnerId' }, { $ref: '#/components/parameters/DocumentId' } ]
       responses:
         '204': { description: Removed. }

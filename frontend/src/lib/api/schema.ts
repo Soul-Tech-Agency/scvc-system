@@ -63636,7 +63636,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data (`invalid`, with `field`), or a document or IE change on a partner with several fiscal documents (`partner_has_several_documents`) */
+            /** @description Invalid data (`invalid`, with `field`), or, on a partner with several fiscal documents, a document or IE change (`partner_has_several_documents`) or the carrier type (`carrier_single_document`, on `types`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -63805,7 +63805,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `invalid` on `document`, `state_registration`, `address` or `unit_name`; `partner_documents_not_open` (a second document, not open yet); `document_root_mismatch`; `document_taken`; `state_registration_taken` */
+            /** @description `invalid` on `document`, `state_registration`, `address` or `unit_name`; `partner_documents_not_open` (a second document, not open yet, or of a partner with a CPF); `carrier_single_document` (a second one of a carrier); `document_root_mismatch`; `document_taken`; `state_registration_taken` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -63888,6 +63888,15 @@ export interface operations {
             };
             /** @description Written at the same time by another request (`conflict`) */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `document_in_use`: a CNPJ, one of several, with a note still being sent to it */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -63983,7 +63992,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description As in the register: `invalid`, `document_root_mismatch`, `document_taken`, `state_registration_taken` */
+            /** @description As in the register: `invalid`, `document_root_mismatch`, `document_taken`, `state_registration_taken`; `document_in_use`: another number for a CNPJ, one of several, with a note still being sent to it */
             422: {
                 headers: {
                     [name: string]: unknown;

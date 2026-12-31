@@ -1,9 +1,10 @@
 use std::sync::Arc;
 
+use shared_kernel::value_objects::{DocumentKind, PartnerType};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{Change, DocumentInput, Documents};
+use super::{Change, DocumentInput, Documents, carrier_single_document};
 use crate::application::repositories::traits::partner_document_repository::{
     DocumentWriteKind, PartnerDocumentRepository,
 };
@@ -49,7 +50,19 @@ impl RegisterPartnerDocumentUseCase {
         let mut loaded = self.documents.load(actor, request.partner_id).await?;
         let fields = request.input.fields()?;
         let seen = loaded.set.seen();
-        let document = loaded.set.register(fields, self.several_open)?;
+        let of_a_cpf = loaded
+            .set
+            .mirror()
+            .document
+            .is_some_and(|document| document.kind() == DocumentKind::Cpf);
+        let several_open = self.several_open && !of_a_cpf;
+        if several_open
+            && !seen.is_empty()
+            && loaded.partner.types().contains(&PartnerType::Carrier)
+        {
+            return Err(carrier_single_document());
+        }
+        let document = loaded.set.register(fields, several_open)?;
         self.documents
             .check_holder(actor, &loaded.partner, document.document())
             .await?;

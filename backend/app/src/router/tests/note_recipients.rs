@@ -130,6 +130,36 @@ async fn a_note_goes_to_the_branch_chosen_among_the_buyers(pool: PgPool) {
 }
 
 #[sqlx::test]
+async fn a_branch_keeps_its_cnpj_until_its_note_is_answered(pool: PgPool) {
+    let journey = journey(pool, "homologation").await;
+    let south = with_two_branches(&journey).await;
+    fill_the_address(&journey, south).await;
+    let note = json!({ "sale_id": journey.sale, "recipient_document_id": south });
+    let (status, issued) = session_call(&journey, "POST", "/invoices/issue", Some(note)).await;
+    assert_eq!(status, StatusCode::CREATED, "{issued}");
+    let branch = format!("/partners/{}/documents/{south}", journey.customer);
+    let renumbered = json!({ "document": "11222333000424", "version": 0 });
+
+    for (state, change, removal) in [("processing", 422, 422), ("authorized", 200, 204)] {
+        sqlx::query("UPDATE fiscal.issued_invoices SET status = $1")
+            .bind(state)
+            .execute(&journey.api.pool)
+            .await
+            .unwrap();
+        for (method, body, expected) in [
+            ("PATCH", Some(renumbered.clone()), change),
+            ("DELETE", None, removal),
+        ] {
+            let (status, answer) = session_call(&journey, method, &branch, body).await;
+            assert_eq!(status.as_u16(), expected, "{state} {method} {answer}");
+            if expected == 422 {
+                assert_eq!(answer["error"]["code"], "document_in_use");
+            }
+        }
+    }
+}
+
+#[sqlx::test]
 async fn the_note_of_a_buyer_with_one_document_changes_only_with_his_registration(pool: PgPool) {
     let journey = journey(pool, "homologation").await;
     let buyer = format!("/partners/{}", journey.customer);

@@ -298,5 +298,6 @@ Wins over D3 (NF-e row), D4 (`fiscal` row) and the fragment's `/invoices/issue` 
 - One the sale's buyer doesn't use (removed, of another customer, of another company) is 404 `not_found` on that field, not `invalid` (AC-10 of the spec, PD-9).
 - `GET /invoices/issue/recipients?sale_id=` lists the documents in use to who has `invoice:create`, without `partner:read`; the assistant reads it to ask, and never chooses.
 - The retry goes to the note's own `recipient_document`, so `issued_invoices` gains no column. When the buyer doesn't use it anymore: the only one in use, or 422 `recipient_document_removed` with several. The 5-minute check also takes a removed one.
-- A carrier's document isn't chosen: one with several refuses the note (`carrier_incomplete`).
+- A carrier's document isn't chosen: one with several refuses the note (`carrier_incomplete`). So a carrier has one document per registration (`carrier_single_document`), and several open only for CNPJs.
+- `document_in_use` (D2.4) also refuses another number, not only the removal, and only while the partner has several documents: with one, the note follows the registration. Open contracts don't refuse anything, because they list no documents.
 - Not built: `suggested_recipient_document_id` (slice 10), `recipient_not_allowed_on_contract` (contracts list no documents: any branch takes any contract of the customer), and `document_tax_profiles` (a profile set by hand is of every branch).

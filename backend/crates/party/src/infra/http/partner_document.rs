@@ -209,7 +209,7 @@ pub async fn list(
         (status = 403, description = "Missing `partner:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such partner in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "Written at the same time by another request (`conflict`)", body = ErrorBody),
-        (status = 422, description = "`invalid` on `document`, `state_registration`, `address` or `unit_name`; `partner_documents_not_open` (a second document, not open yet); `document_root_mismatch`; `document_taken`; `state_registration_taken`", body = ErrorBody),
+        (status = 422, description = "`invalid` on `document`, `state_registration`, `address` or `unit_name`; `partner_documents_not_open` (a second document, not open yet, or of a partner with a CPF); `carrier_single_document` (a second one of a carrier); `document_root_mismatch`; `document_taken`; `state_registration_taken`", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -258,7 +258,7 @@ pub async fn register(
         (status = 403, description = "Missing `partner:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such partner, or the document is not this partner's or is of another company (`not_found`)", body = ErrorBody),
         (status = 409, description = "Another `version` (`conflict`)", body = ErrorBody),
-        (status = 422, description = "As in the register: `invalid`, `document_root_mismatch`, `document_taken`, `state_registration_taken`", body = ErrorBody),
+        (status = 422, description = "As in the register: `invalid`, `document_root_mismatch`, `document_taken`, `state_registration_taken`; `document_in_use`: another number for a CNPJ, one of several, with a note still being sent to it", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -307,6 +307,7 @@ pub async fn update(
         (status = 403, description = "Missing `partner:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such partner, or the document is not this partner's or is of another company (`not_found`)", body = ErrorBody),
         (status = 409, description = "Written at the same time by another request (`conflict`)", body = ErrorBody),
+        (status = 422, description = "`document_in_use`: a CNPJ, one of several, with a note still being sent to it", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

@@ -305,7 +305,7 @@ impl PgPartnerRepository {
     }
 }
 
-fn types_of(partner: &Partner) -> Vec<&'static str> {
+pub(super) fn types_of(partner: &Partner) -> Vec<&'static str> {
     partner.types().iter().map(PartnerType::as_str).collect()
 }
 
