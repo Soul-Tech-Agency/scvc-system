@@ -505,6 +505,7 @@ describe("the due date of a price given later", () => {
     terms();
     renderPage(<SalePriceDialog open onOpenChange={vi.fn()} sale={sale} />);
     await screen.findByRole("dialog");
+    await waitFor(() => expect(dueBox()).toHaveValue("11/03/2026"));
     await retype(dueBox(), "31/03/2026");
     await userEvent.click(screen.getByRole("radio", { name: "Contrato de venda" }));
     await userEvent.click(screen.getByRole("radio", { name: "Preço digitado" }));
