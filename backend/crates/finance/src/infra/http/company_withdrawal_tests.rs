@@ -42,7 +42,7 @@ async fn a_canceled_sale_takes_why_the_grain_left_and_works_without_it(pool: PgP
     let api = api(&pool).await;
     api.members.set(api.company_id, api.user_id, "Maria");
 
-    for body in [None, Some(json!({}))] {
+    for body in [None, Some(Value::Null), Some(json!({}))] {
         let exit = api.canceled(10, body).await;
         let waiting = api.withdrawn(&exit).await;
         assert_eq!(waiting["status"], "waiting");
@@ -67,10 +67,10 @@ async fn a_canceled_sale_takes_why_the_grain_left_and_works_without_it(pool: PgP
         })
     );
     let all = api.ok(Method::GET, "/company-withdrawals", None).await;
-    assert_eq!(all["meta"]["total"], 3);
+    assert_eq!(all["meta"]["total"], 4);
     assert_eq!(
         all["meta"]["totals"],
-        json!({ "quantity": 60 * SACK, "cost": null, "quantity_without_cost": 60 * SACK })
+        json!({ "quantity": 70 * SACK, "cost": null, "quantity_without_cost": 70 * SACK })
     );
     let bills = api.ok(Method::GET, "/titles", None).await;
     assert_eq!(bills["meta"]["total"], 0);

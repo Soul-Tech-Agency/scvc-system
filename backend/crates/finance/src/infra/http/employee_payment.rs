@@ -59,7 +59,8 @@ pub struct RegisterEmployeePaymentBody {
     due_on: Option<NaiveDate>,
     paid_from: Option<PaidFromBody>,
     /// Required (`true`) to register a `salary` smaller than the automatic one of the month it
-    /// cancels, or that cancels any without `employee_payment:read`
+    /// cancels, or that cancels any without `employee_payment:read`; also one more `salary` of a
+    /// month whose automatic one has any payment
     #[serde(default)]
     confirm_smaller_salary: bool,
 }
@@ -389,7 +390,7 @@ fn register_error(
         (status = 403, description = "Missing `employee_payment:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The card, or: The employee, the category, or the account doesn't exist in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "`card_id` debits another account than `account_id`, or has another account of its own (`card_account_changed`); The category or the account was removed at the same time, or the month's payments kept changing during the registration (`conflict`)", body = ErrorBody),
-        (status = 422, description = "A closed month (`period_closed`, with `scope`, `month`, and as `field` the typed date it refused: `reference_month`, `due_on`, or `paid_from.settled_on`, always for a closed account or a card's bill already checked; none when it is the due date of the automatic salary this payment changes). The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`); A partner without the type `employee` (`partner_not_employee`), an income category (`category_kind_mismatch`), a `salary` that cancels a bigger automatic one, or any for a caller without `employee_payment:read`, without `confirm_smaller_salary` (`salary_smaller_than_automatic`), or invalid data (`invalid`, with `field`: `amount`, `kind`, `reference_month`, `days`, `due_on` when both or neither of `due_on` and `paid_from` come, `notes`, `paid_from.settled_on`); the `Idempotency-Key` already saved a payment with another body (`idempotency_key_reused`), or that payment was canceled since (`idempotency_record_removed`)", body = ErrorBody),
+        (status = 422, description = "A closed month (`period_closed`, with `scope`, `month`, and as `field` the typed date it refused: `reference_month`, `due_on`, or `paid_from.settled_on`, always for a closed account or a card's bill already checked; none when it is the due date of the automatic salary this payment changes). The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`); A partner without the type `employee` (`partner_not_employee`), an income category (`category_kind_mismatch`), a `salary` that cancels a bigger automatic one, or any for a caller without `employee_payment:read`, without `confirm_smaller_salary` (`salary_smaller_than_automatic`), one more `salary` of a month whose automatic one has any payment, without it too (`salary_month_already_paid`), or invalid data (`invalid`, with `field`: `amount`, `kind`, `reference_month`, `days`, `due_on` when both or neither of `due_on` and `paid_from` come, `notes`, `paid_from.settled_on`); the `Idempotency-Key` already saved a payment with another body (`idempotency_key_reused`), or that payment was canceled since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -629,7 +630,7 @@ pub async fn cancel(
         (status = 403, description = "Missing `employee_payment:create` or `employee_payment:read` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such payment in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "It changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Not an automatic salary, or canceled (`not_scheduled_salary`), its payable has a settlement (`title_has_settlements`), or the month has no advance to deduct (`no_advance_to_deduct`)", body = ErrorBody),
+        (status = 422, description = "Not an automatic salary, or canceled (`not_scheduled_salary`), its payable has a settlement (`title_has_settlements`), the month has no advance to deduct (`no_advance_to_deduct`), or its month or the one its payable is due in is closed (`period_closed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -661,7 +662,7 @@ pub async fn deduct_advances(
         (status = 403, description = "Missing `employee_payment:create` or `employee_payment:read` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such payment in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The payment changed since `version` was read, and nothing was saved (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Not an automatic salary, or canceled (`not_scheduled_salary`), its payable has a settlement (`title_has_settlements`), the deductions leave less than one cent to pay (`salary_deductions_exceed`), or invalid data (`invalid`, with `field`: `name`, `kind`, `amount`, `notes`, `lines`)", body = ErrorBody),
+        (status = 422, description = "Not an automatic salary, or canceled (`not_scheduled_salary`), its payable has a settlement (`title_has_settlements`), the deductions leave less than one cent to pay (`salary_deductions_exceed`), its month or the one its payable is due in is closed (`period_closed`), or invalid data (`invalid`, with `field`: `name`, `kind`, `amount`, `notes`, `lines`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

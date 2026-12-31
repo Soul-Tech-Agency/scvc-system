@@ -190,16 +190,22 @@ async fn a_canceled_payment_is_told_so_before_its_closed_month() {
 }
 
 #[tokio::test]
-async fn a_smaller_salary_of_a_closed_month_is_refused_without_the_question() {
+async fn a_salary_of_a_closed_month_is_refused_without_a_question() {
     let kit = Kit::new();
     let jose = kit.employee("José");
     let (_, automatic) = launch(&kit, jose).await;
     kit.store.close_month(kit.company_id, date(NOVEMBER));
 
-    assert_eq!(
-        refused(register(&kit, payment(&kit, jose, "salary")).await),
-        (date(NOVEMBER), PeriodScope::Month)
-    );
+    for paid in [false, true] {
+        if paid {
+            pay_part(&kit, automatic).await;
+        }
+        assert_eq!(
+            refused(register(&kit, payment(&kit, jose, "salary")).await),
+            (date(NOVEMBER), PeriodScope::Month),
+            "paid: {paid}"
+        );
+    }
     assert_eq!(salary(&kit, automatic), (300_000, 300_000, 300_000));
 }
 

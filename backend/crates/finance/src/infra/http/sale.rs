@@ -716,7 +716,7 @@ pub async fn allocation_suggestion(
     params(("id" = Uuid, Path, description = "The sale's id")),
     request_body(
         content = Option<CancelSaleBody>,
-        description = "Optional: why the grain left. No body, an empty body and `{}` cancel as before; a non-empty body needs `Content-Type: application/json`, otherwise 400 `bad_request`"
+        description = "Optional: why the grain left. No body, an empty body, `null` and `{}` cancel as before; a non-empty body needs `Content-Type: application/json`, otherwise 400 `bad_request`"
     ),
     responses(
         (status = 200, description = "The sale, canceled: a pending exit that isn't a sale; the names are null", body = SaleBody),
@@ -733,13 +733,13 @@ pub async fn cancel(
     State(finance): FinanceState,
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
-    body: Option<ApiJson<CancelSaleBody>>,
+    body: Option<ApiJson<Option<CancelSaleBody>>>,
 ) -> Result<Json<SaleBody>, UseCaseError> {
     let CancelSaleBody {
         purpose,
         reason,
         recipient_id,
-    } = body.map(|ApiJson(body)| body).unwrap_or_default();
+    } = body.and_then(|ApiJson(body)| body).unwrap_or_default();
     let mut usecase = CancelSaleUseCase::new(finance.repositories.clone());
     if purpose.is_some() || reason.is_some() || recipient_id.is_some() {
         usecase = usecase.answering(
