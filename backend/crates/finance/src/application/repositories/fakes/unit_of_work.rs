@@ -8,7 +8,7 @@ use uuid::Uuid;
 use crate::enterprise::entities::offset::{Offset, OffsetRecord};
 
 use super::contract_repository::{highest_sequence, people_of};
-use super::employee_payment_repository::{registered_salary_month, stored_lines};
+use super::employee_payment_repository::{registered_salary_month, salary_history, stored_lines};
 use super::partner_contract_repository::highest_sequence as highest_partner_sequence;
 use super::purchase_repository::purchases_of;
 use super::service_contract_repository::{highest_service_sequence, waiver_amounts};
@@ -25,10 +25,10 @@ use crate::application::repositories::traits::shareholder_repository::{
 };
 use crate::application::repositories::traits::sharing_repository::OFFER_TARGET_GONE;
 use crate::application::repositories::traits::unit_of_work::{
-    ACCOUNT_NAME_IN_USE, CARD_ACCOUNT_CHANGED, CARD_ACCOUNT_GONE, CARD_GONE, Changes,
-    HARVEST_CLOSED, PRODUCER_GRAIN_CHANGED, PURCHASE_REQUEST_HAS_EXPENSE, RepeatingLinesGuard,
-    SALARY_MONTH_CHANGED, SalaryMonthGuard, Stored, TITLE_HAS_OFFSET_HISTORY, UnitOfWork,
-    launches_salary,
+    ACCOUNT_NAME_IN_USE, AdvanceCarryChange, CARD_ACCOUNT_CHANGED, CARD_ACCOUNT_GONE, CARD_GONE,
+    Changes, HARVEST_CLOSED, PRODUCER_GRAIN_CHANGED, PURCHASE_REQUEST_HAS_EXPENSE,
+    RepeatingLinesGuard, SALARY_MONTH_CHANGED, SalaryMonthGuard, Stored, TITLE_HAS_OFFSET_HISTORY,
+    UnitOfWork, launches_salary,
 };
 use crate::application::usecases::employee_payment::salary_settled::{
     SettledPayable, settled_event, settled_payables,
@@ -1344,6 +1344,37 @@ fn check_salary_month(
     Ok(())
 }
 
+fn check_advance_carry(state: &State, carry: &AdvanceCarryChange) -> Result<(), RepositoryError> {
+    let registered = salary_history(
+        &state.employee_payments,
+        carry.company_id,
+        carry.employee_id,
+    )
+    .registered;
+    let payments: Vec<(uuid::Uuid, i64)> = registered
+        .iter()
+        .map(|payment| (payment.id(), payment.version()))
+        .collect();
+    let mut titles: Vec<(uuid::Uuid, i64)> = state
+        .titles
+        .iter()
+        .filter(|title| {
+            !title.is_removed()
+                && !title.is_reversed()
+                && registered.iter().any(|payment| {
+                    payment.is_scheduled_salary()
+                        && title.origin() == TitleOrigin::EmployeePayment(payment.id())
+                })
+        })
+        .map(|title| (title.id(), title.version()))
+        .collect();
+    titles.sort();
+    if payments != carry.payments || titles != carry.titles {
+        return Err(RepositoryError::Conflict(SALARY_MONTH_CHANGED.to_string()));
+    }
+    Ok(())
+}
+
 fn check_repeating_lines(
     state: &State,
     guard: &RepeatingLinesGuard,
@@ -1439,6 +1470,9 @@ impl UnitOfWork for FakeFinance {
         }
         if let Some(guard) = &changes.repeating_lines {
             check_repeating_lines(&state, guard)?;
+        }
+        if let Some(carry) = &changes.advance_carry {
+            check_advance_carry(&state, carry)?;
         }
         if let Some(guard) = &changes.salary_month {
             check_salary_month(&mut state, guard, &changes)?;
@@ -1590,6 +1624,7 @@ impl UnitOfWork for FakeFinance {
             inbox,
             salary_month: _,
             repeating_lines,
+            advance_carry,
         } = changes;
         if let Some(change) = repeating_lines.and_then(|guard| guard.change) {
             let lines = change.lines.next_version();
@@ -1945,6 +1980,12 @@ impl UnitOfWork for FakeFinance {
         apply_versioned!(state.withdrawals, withdrawals);
         apply_versioned!(state.input_purchases, input_purchases);
         apply_versioned!(state.employee_payments, employee_payments);
+        for (salary_id, parts) in advance_carry.into_iter().flat_map(|carry| carry.parts) {
+            for payment in &mut state.employee_payments {
+                let part = parts.iter().find(|(id, _)| *id == payment.id());
+                payment.replace_part(salary_id, part.map(|(_, amount)| *amount));
+            }
+        }
         apply_versioned!(state.freights, freights);
         apply_versioned!(state.harvest_closings, harvest_closings);
         apply_versioned!(state.partner_contracts, partner_contracts);

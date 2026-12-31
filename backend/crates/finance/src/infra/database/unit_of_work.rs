@@ -43,10 +43,11 @@ use super::withholding_tax_repository::lock_tax;
 use super::{INBOX, WRITE_IDEMPOTENCY, conflict, corrupt, write_error};
 use crate::application::repositories::traits::unit_of_work::ContractMark;
 use crate::application::repositories::traits::unit_of_work::{
-    Changes, HARVEST_CLOSED, MonthlyWithholdingChange, PERIOD_CLOSED, PRODUCER_GRAIN_CHANGED,
-    PURCHASE_REQUEST_HAS_EXPENSE, RecalculatedTax, RepeatingLinesGuard, SALARY_MONTH_CHANGED,
-    SalaryMonthGuard, SettingsChange, Stored, TITLE_HAS_CARD_HISTORY, TITLE_HAS_OFFSET_HISTORY,
-    UnitOfWork, UnsettledTitles, closed_period_of, launches_salary, period_closed_conflict,
+    AdvanceCarryChange, Changes, HARVEST_CLOSED, MonthlyWithholdingChange, PERIOD_CLOSED,
+    PRODUCER_GRAIN_CHANGED, PURCHASE_REQUEST_HAS_EXPENSE, RecalculatedTax, RepeatingLinesGuard,
+    SALARY_MONTH_CHANGED, SalaryMonthGuard, SettingsChange, Stored, TITLE_HAS_CARD_HISTORY,
+    TITLE_HAS_OFFSET_HISTORY, UnitOfWork, UnsettledTitles, closed_period_of, launches_salary,
+    period_closed_conflict,
 };
 use crate::application::usecases::employee_payment::salary_settled::{
     settled_event, settled_payables,
@@ -2786,6 +2787,18 @@ async fn write_employee_payment(
             .bind(salary_lines::to_json(payment.lines()))
             .execute(&mut *conn)
             .await?;
+            if payment.goes_on() {
+                sqlx::query(
+                    "INSERT INTO finance.salary_advance_parts
+                       (company_id, advance_id, salary_id, amount)
+                     VALUES ($1, $2, $2, $3)",
+                )
+                .bind(payment.company_id())
+                .bind(payment.id())
+                .bind(payment.amount())
+                .execute(&mut *conn)
+                .await?;
+            }
         }
         Stored::Changed(payment) => {
             let updated = sqlx::query(
@@ -2808,6 +2821,47 @@ async fn write_employee_payment(
             expect_one(updated.rows_affected(), "employee_payments")?;
         }
     }
+    Ok(())
+}
+
+/// Replaces what each of these salaries takes from advances of other months.
+async fn write_advance_parts(
+    conn: &mut PgConnection,
+    carry: &AdvanceCarryChange,
+) -> Result<(), RepositoryError> {
+    let salaries: Vec<Uuid> = carry
+        .parts
+        .iter()
+        .map(|(salary_id, _)| *salary_id)
+        .collect();
+    sqlx::query(
+        "DELETE FROM finance.salary_advance_parts
+         WHERE company_id = $1 AND salary_id = ANY($2) AND salary_id <> advance_id",
+    )
+    .bind(carry.company_id)
+    .bind(&salaries)
+    .execute(&mut *conn)
+    .await?;
+    let mut advances = Vec::new();
+    let mut takers = Vec::new();
+    let mut amounts = Vec::new();
+    for (salary_id, parts) in &carry.parts {
+        for (advance_id, amount) in parts {
+            advances.push(*advance_id);
+            takers.push(*salary_id);
+            amounts.push(*amount);
+        }
+    }
+    sqlx::query(
+        "INSERT INTO finance.salary_advance_parts (company_id, advance_id, salary_id, amount)
+         SELECT $1, * FROM unnest($2::uuid[], $3::uuid[], $4::bigint[])",
+    )
+    .bind(carry.company_id)
+    .bind(&advances)
+    .bind(&takers)
+    .bind(&amounts)
+    .execute(&mut *conn)
+    .await?;
     Ok(())
 }
 
@@ -3367,8 +3421,14 @@ impl PgUnitOfWork {
         if let Some(guard) = &changes.repeating_lines {
             lock_repeating_lines(&mut tx, guard).await?;
         }
+        if let Some(carry) = &changes.advance_carry {
+            lock_employee_salaries(&mut tx, carry.company_id, carry.employee_id).await?;
+        }
         if let Some(guard) = &changes.salary_month {
             lock_salary_month(&mut tx, guard, &changes).await?;
+        }
+        if let Some(carry) = &changes.advance_carry {
+            check_advance_carry(&mut tx, carry).await?;
         }
         lock_reversed_titles(&mut tx, &changes).await?;
         for change in &changes.sharing_links {
@@ -3570,6 +3630,9 @@ impl PgUnitOfWork {
         }
         for change in &changes.employee_payments {
             write_employee_payment(&mut tx, change).await?;
+        }
+        if let Some(carry) = &changes.advance_carry {
+            write_advance_parts(&mut tx, carry).await?;
         }
         for change in &changes.harvest_closings {
             match change {
@@ -3923,6 +3986,62 @@ pub(crate) fn salary_month_key(company_id: Uuid, employee_id: Uuid, month: Naive
     )
 }
 
+async fn lock_employee_salaries(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    employee_id: Uuid,
+) -> Result<(), RepositoryError> {
+    sqlx::query("SET LOCAL lock_timeout = '10s'")
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(format!(
+            "finance.repeating_salary_lines:{company_id}:{employee_id}"
+        ))
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
+/// Every write that counts an advance over several months waits on the employee's lock, whatever its
+/// month: the one that waited finds here what the other saved and decides again, so no cent is taken
+/// twice. After the salary month's lock, which other writers take before these rows.
+async fn check_advance_carry(
+    conn: &mut PgConnection,
+    carry: &AdvanceCarryChange,
+) -> Result<(), RepositoryError> {
+    let payments: Vec<(Uuid, i64)> = sqlx::query_as(
+        "SELECT id, version FROM finance.employee_payments
+         WHERE company_id = $1 AND employee_id = $2
+           AND kind IN ('salary', 'advance') AND status = 'registered'
+         ORDER BY id
+         FOR UPDATE",
+    )
+    .bind(carry.company_id)
+    .bind(carry.employee_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let titles: Vec<(Uuid, i64)> = sqlx::query_as(
+        "SELECT t.id, t.version FROM finance.titles t
+         WHERE t.company_id = $1 AND t.origin = 'employee_payment'
+           AND t.deleted_at IS NULL AND t.reversed_by_offset_id IS NULL
+           AND t.origin_id IN (
+                 SELECT id FROM finance.employee_payments
+                 WHERE company_id = $1 AND employee_id = $2 AND kind = 'salary'
+                   AND origin = 'scheduled_salary' AND status = 'registered')
+         ORDER BY t.id
+         FOR UPDATE OF t",
+    )
+    .bind(carry.company_id)
+    .bind(carry.employee_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    if payments != carry.payments || titles != carry.titles {
+        return Err(RepositoryError::Conflict(SALARY_MONTH_CHANGED.to_string()));
+    }
+    Ok(())
+}
+
 /// Taken before the salary month's lock, by the launch of a salary and by a change of the lines:
 /// the one that waits finds what the other saved and decides again.
 async fn lock_repeating_lines(
@@ -3930,16 +4049,7 @@ async fn lock_repeating_lines(
     guard: &RepeatingLinesGuard,
 ) -> Result<(), RepositoryError> {
     let changed = || RepositoryError::Conflict(SALARY_MONTH_CHANGED.to_string());
-    sqlx::query("SET LOCAL lock_timeout = '10s'")
-        .execute(&mut *conn)
-        .await?;
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
-        .bind(format!(
-            "finance.repeating_salary_lines:{}:{}",
-            guard.company_id, guard.employee_id
-        ))
-        .execute(&mut *conn)
-        .await?;
+    lock_employee_salaries(conn, guard.company_id, guard.employee_id).await?;
     let version: Option<i64> = sqlx::query_scalar(
         "SELECT version FROM finance.repeating_salary_lines
          WHERE company_id = $1 AND employee_id = $2",

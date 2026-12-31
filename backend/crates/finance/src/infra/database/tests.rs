@@ -6664,7 +6664,8 @@ mod employee_payments {
                     gross_amount: None,
                     deduction: None,
                     lines: Vec::new(),
-                    shares_advance: false,
+                    goes_on: false,
+                    parts: Vec::new(),
                 },
             )
             .unwrap();

@@ -21,10 +21,11 @@ fn advances(month: &[EmployeePayment]) -> impl Iterator<Item = &EmployeePayment>
         .filter(|payment| payment.kind() == EmployeePaymentKind::Advance)
 }
 
-/// The month's advances taken off no registered salary, in the order they were recorded.
+/// The month's advances taken off no registered salary, in the order they were recorded. The ones
+/// that go on to other months are counted apart (`advance_carry`), here and in `deducted_from`.
 pub fn undeducted(month: &[EmployeePayment]) -> Vec<EmployeePayment> {
     in_order(advances(month).filter(|advance| {
-        !advance.shares_advance()
+        !advance.goes_on()
             && advance.deduction().is_none_or(|deduction| {
                 !month
                     .iter()
@@ -35,9 +36,10 @@ pub fn undeducted(month: &[EmployeePayment]) -> Vec<EmployeePayment> {
 
 pub fn deducted_from(month: &[EmployeePayment], salary_id: Uuid) -> Vec<EmployeePayment> {
     in_order(advances(month).filter(|advance| {
-        advance
-            .deduction()
-            .is_some_and(|deduction| deduction.salary_id == salary_id)
+        !advance.goes_on()
+            && advance
+                .deduction()
+                .is_some_and(|deduction| deduction.salary_id == salary_id)
     }))
 }
 

@@ -3,13 +3,16 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use super::advance_carry::{count_again, saved};
 use super::employee_payment_json;
 use super::salary_advances::{Recompute, deducted_from, open_title, recompute};
+use super::salary_month::{ROUNDS, contention, month_changed};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::period_lock::{due_months, refuse_closed};
 use crate::application::usecases::{Labels, Repositories, refuse_hidden_pay};
 use crate::enterprise::entities::employee_payment::EmployeePayment;
 use crate::enterprise::entities::title::title_has_settlements;
+use crate::enterprise::value_objects::employee_payment_kind::EmployeePaymentKind;
 use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
@@ -39,10 +42,24 @@ impl CancelEmployeePaymentUseCase {
         actor.require("employee_payment:delete")?;
         refuse_hidden_pay(&self.repositories, actor, request.id, "employee_payment").await?;
 
+        for _ in 0..ROUNDS {
+            match self.attempt(actor, request.id).await {
+                Err(error) if month_changed(&error) => {}
+                outcome => return outcome,
+            }
+        }
+        Err(contention())
+    }
+
+    async fn attempt(
+        &self,
+        actor: &Actor,
+        id: Uuid,
+    ) -> Result<CancelEmployeePaymentResponse, UseCaseError> {
         let stored = self
             .repositories
             .employee_payments
-            .find(actor.company_id(), request.id)
+            .find(actor.company_id(), id)
             .await?
             .ok_or(UseCaseError::NotFound("employee_payment"))?;
         let mut payment = stored.clone();
@@ -86,6 +103,19 @@ impl CancelEmployeePaymentUseCase {
         changes
             .employee_payments
             .push(Stored::Changed(payment.clone()));
+        if matches!(
+            payment.kind(),
+            EmployeePaymentKind::Salary | EmployeePaymentKind::Advance
+        ) {
+            count_again(
+                &self.repositories,
+                actor,
+                payment.employee_id(),
+                &mut changes,
+            )
+            .await?;
+        }
+        let payment = saved(&changes, payment);
         self.repositories.unit_of_work.commit(changes).await?;
 
         Ok(CancelEmployeePaymentResponse {
@@ -95,14 +125,14 @@ impl CancelEmployeePaymentUseCase {
     }
 
     /// FOL F1: a canceled advance goes back to the salary it came off, unless the salary has a
-    /// settlement, which never changes.
+    /// settlement, which never changes. One that goes on to other months is left to `count_again`.
     async fn give_back(
         &self,
         actor: &Actor,
         advance: &mut EmployeePayment,
         changes: &mut Changes,
     ) -> Result<(), UseCaseError> {
-        let Some(deduction) = advance.deduction() else {
+        let Some(deduction) = advance.deduction().filter(|_| !advance.goes_on()) else {
             return Ok(());
         };
         let month = self

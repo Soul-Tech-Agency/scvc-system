@@ -2030,7 +2030,7 @@ const MONTH_CLOSES_HEADER: &str = "Id;Mês;Fechado por;Fechado em;Causa do fecha
 const MONTH_MARKS_HEADER: &str =
     "Id;Id do fechamento;Mês;Id da nota;Número da nota;Cancelada na SEFAZ em";
 
-fn headers() -> [(&'static str, &'static str); 82] {
+fn headers() -> [(&'static str, &'static str); 83] {
     [
         ("financeiro/contas.csv", ACCOUNTS_HEADER),
         ("financeiro/cartoes.csv", CARDS_HEADER),
@@ -2117,6 +2117,10 @@ fn headers() -> [(&'static str, &'static str); 82] {
         (
             "financeiro/acrescimos_e_descontos_que_se_repetem.csv",
             "Id do funcionário;A partir de;Nome;Soma ou desconta;Valor;% do bruto;Último mês;Observação",
+        ),
+        (
+            "financeiro/vales_descontados.csv",
+            "Id do vale;Id do salário;Mês do salário;Valor",
         ),
         ("financeiro/socios.csv", SHAREHOLDERS_HEADER),
         (
@@ -2259,7 +2263,7 @@ fn with_header(header: &str, rows: Vec<String>) -> String {
 }
 
 fn expected(s: &Ids) -> Vec<(String, String)> {
-    let rows: [Vec<String>; 81] = [
+    let rows: [Vec<String>; 83] = [
         vec![
             format!(
                 "{};Banco do Brasil;Banco;001;1234-5;98765-0;10000,00;01/03/2026;\
@@ -2534,6 +2538,7 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
                 s.pending_purchase, s.funrural
             ),
         ],
+        Vec::new(),
         vec![format!(
             "{};{};03/2026;{};20/04/2026",
             s.march, s.funrural, s.government
@@ -2587,6 +2592,7 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
             format!("{};09/2026;Plano;Desconta;50,00;;12/2026;", s.employee),
             format!("{};09/2026;Bônus;Soma;;7,5;;Metas", s.employee),
         ],
+        Vec::new(),
         vec![s.producer.to_string()],
         vec![
             format!(
@@ -2941,6 +2947,64 @@ async fn exports_the_employee_payments_with_the_days_of_a_daily_wage(pool: PgPoo
         ],
     )
     .await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn exports_every_part_of_an_advance_and_never_its_mark(pool: PgPool) {
+    let (company, other) = scenario(&pool).await;
+    let [advance, own, next] = [(); 3].map(|()| Uuid::now_v7());
+    for (id, kind, month, amount) in [
+        (own, "salary", "2026-11-01", 1_i64),
+        (next, "salary", "2026-12-01", 219_999),
+        (advance, "advance", "2026-11-01", 380_000),
+    ] {
+        sqlx::query(
+            "INSERT INTO finance.employee_payments
+               (id, company_id, employee_id, kind, reference_month, amount, due_on, category_id,
+                status, created_at, origin, origin_id, deducted_from, deducted_amount)
+             VALUES ($1, $2, $3, $4, $5, $6, $5, $7, 'registered', $8,
+                     CASE WHEN $4 = 'salary' THEN 'scheduled_salary' ELSE 'manual' END,
+                     CASE WHEN $4 = 'salary' THEN $1 END,
+                     CASE WHEN $4 = 'advance' THEN $9 END,
+                     CASE WHEN $4 = 'advance' THEN 299999 END)",
+        )
+        .bind(id)
+        .bind(company.company)
+        .bind(company.employee)
+        .bind(kind)
+        .bind(day(month))
+        .bind(amount)
+        .bind(company.energy)
+        .bind(at("2026-11-10T12:00:00Z"))
+        .bind(own)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    sqlx::query(
+        "INSERT INTO finance.salary_advance_parts (company_id, advance_id, salary_id, amount)
+         VALUES ($1, $2, $2, 380000), ($1, $2, $3, 80001)",
+    )
+    .bind(company.company)
+    .bind(advance)
+    .bind(next)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let path = "financeiro/vales_descontados.csv";
+    let header = "Id do vale;Id do salário;Mês do salário;Valor";
+    assert_eq!(
+        file(&export_company(&pool, company.company).await.unwrap(), path),
+        format!(
+            "{BOM}{header}\r\n{advance};{own};11/2026;2999,99\r\n\
+             {advance};{next};12/2026;800,01\r\n"
+        )
+    );
+    assert_eq!(
+        file(&export_company(&pool, other.company).await.unwrap(), path),
+        format!("{BOM}{header}\r\n")
+    );
 }
 
 #[sqlx::test(migrations = false)]

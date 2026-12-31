@@ -47,6 +47,13 @@ pub struct EmployeePaymentPage {
     pub amount: i64,
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct SalaryHistory {
+    pub registered: Vec<EmployeePayment>,
+    /// The first month with an automatic salary, canceled ones included.
+    pub first_launched: Option<NaiveDate>,
+}
+
 #[async_trait]
 pub trait EmployeePaymentRepository: Send + Sync {
     async fn find(
@@ -94,6 +101,13 @@ pub trait EmployeePaymentRepository: Send + Sync {
         employee_id: Uuid,
         first_month: NaiveDate,
     ) -> Result<Vec<EmployeePayment>, RepositoryError>;
+
+    /// Every registered Salário payment, of any origin, and advance of one employee, by id.
+    async fn salary_history(
+        &self,
+        company_id: Uuid,
+        employee_id: Uuid,
+    ) -> Result<SalaryHistory, RepositoryError>;
 
     async fn repeating_salary_lines(
         &self,
