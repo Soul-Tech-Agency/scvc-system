@@ -1361,6 +1361,9 @@ impl Assistant {
                 .harvest_record(identity, employees, path_args, body, before, batch)
                 .await),
             crate::ticket_weight::UPDATE => Ok(crate::ticket_weight::corrected(before, body)),
+            crate::discount_mark::UPDATE => {
+                self.discount_mark(identity, path_args, body, before).await
+            }
             crate::do_not_post::MARK => {
                 self.mark_do_not_post(identity, employees, path_args, body, before)
                     .await

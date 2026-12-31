@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { ErrorAlert } from "@/components/shared/error-state";
@@ -26,6 +26,7 @@ import { ProblemAlert, problemOf, type Problem } from "./dialog-parts";
 import { TimeClockInviteDialog } from "./time-clock-invite-dialog";
 
 const REFERENCE_MS = 10 * 60_000;
+const NAME_EXPIRED = "O tempo para confirmar acabou. Toque em «Liberar o ponto» de novo.";
 
 const BUTTON = "max-sm:w-full";
 
@@ -73,7 +74,10 @@ export function TimeClockAccessSection({
   });
   const [inviting, setInviting] = useState(false);
   const [account, setAccount] = useState<(ShownAccount & { until: number }) | null>(null);
+  const [expired, setExpired] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
+  const stateId = useId();
+  const releaseButton = useRef<HTMLButtonElement>(null);
   const name = nameOf(employee);
   const linkedElsewhere = access.data?.state === "ready" || access.data?.state === "not_a_member";
   const [linkProblem, setLinkProblem] = useState<string | null>(null);
@@ -112,9 +116,17 @@ export function TimeClockAccessSection({
   const releasing = release.isPending;
   useEffect(() => {
     if (until === undefined || releasing) return;
-    const timer = window.setTimeout(() => setAccount(null), Math.max(0, until - Date.now()));
+    const timer = window.setTimeout(() => {
+      setAccount(null);
+      setExpired(true);
+    }, Math.max(0, until - Date.now()));
     return () => window.clearTimeout(timer);
   }, [until, releasing]);
+
+  const readingName = showName.isPending;
+  useEffect(() => {
+    if (problem && !readingName) releaseButton.current?.focus();
+  }, [problem, readingName]);
 
   if (access.isPending) return <Skeleton className="h-24" />;
   if (!access.data) {
@@ -141,6 +153,7 @@ export function TimeClockAccessSection({
 
   const askToRelease = async () => {
     setProblem(null);
+    setExpired(false);
     try {
       const shown = await showName.mutateAsync();
       setAccount({ ...shown, until: Date.now() + REFERENCE_MS });
@@ -153,12 +166,19 @@ export function TimeClockAccessSection({
   return (
     <div className="flex flex-col items-start gap-3">
       {problem ? <ProblemAlert problem={problem} onRefresh={refresh} /> : null}
-      {text ? <p>{text}</p> : children}
+      {expired && state === "registered" ? (
+        <ProblemAlert problem={{ variant: "warning", message: NAME_EXPIRED }} />
+      ) : null}
+      <p id={stateId} role="status" aria-live="polite" className="empty:sr-only">
+        {text}
+      </p>
+      {text ? null : children}
       <div className="flex w-full flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
         {state === "registered" ? (
           <PendingButton
+            ref={releaseButton}
             type="button"
-            pending={showName.isPending}
+            pending={readingName}
             pendingLabel="Liberar o ponto"
             className={BUTTON}
             onClick={() => void askToRelease()}
@@ -169,6 +189,7 @@ export function TimeClockAccessSection({
         <Button
           type="button"
           variant={state === "not_invited" ? "default" : "outline"}
+          aria-describedby={stateId}
           className={BUTTON}
           onClick={() => setInviting(true)}
         >

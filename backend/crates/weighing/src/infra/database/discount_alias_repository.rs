@@ -208,7 +208,7 @@ impl DiscountAliasRepository for PgDiscountAliasRepository {
         &self,
         alias: &DiscountAlias,
         action: &ActionPerformed,
-        received: Option<u32>,
+        received: Option<ReceivedTickets>,
     ) -> Result<Option<ReceivedTickets>, RepositoryError> {
         let mut tx = self.pool.begin().await?;
         let before: Option<bool> = sqlx::query_scalar(
@@ -223,7 +223,7 @@ impl DiscountAliasRepository for PgDiscountAliasRepository {
         if let Some(seen) = received {
             let now =
                 received_tickets(&mut tx, alias.company_id(), alias.id(), alias.moisture()).await?;
-            if now.tickets != i64::from(seen) {
+            if now != seen {
                 return Ok(Some(now));
             }
             sqlx::query("DELETE FROM weighing.discount_moisture_changes WHERE alias_id = $1")
@@ -439,13 +439,17 @@ mod tests {
             .unwrap()
             .unwrap();
         alias.mark(true, false).unwrap();
+        let fewer = ReceivedTickets {
+            tickets: 2,
+            ..first
+        };
         let refused = repository
-            .save(&alias, &action(moisture), Some(2))
+            .save(&alias, &action(moisture), Some(fewer))
             .await
             .unwrap();
         assert_eq!(refused, Some(first));
         let saved = repository
-            .save(&alias, &action(moisture), Some(3))
+            .save(&alias, &action(moisture), Some(first))
             .await
             .unwrap();
         assert_eq!(saved, None);
@@ -455,10 +459,87 @@ mod tests {
             .await
             .unwrap();
         assert_eq!((second.tickets, second.with_two_moistures), (1, 1));
+        let mut other = repository
+            .find_scale_alias(company_id, extra)
+            .await
+            .unwrap()
+            .unwrap();
+        other.mark(true, false).unwrap();
+        let all_billed = ReceivedTickets {
+            with_two_moistures: 0,
+            ..second
+        };
+        let refused = repository
+            .save(&other, &action(extra), Some(all_billed))
+            .await
+            .unwrap();
+        assert_eq!(refused, Some(second));
+        let unchanged = repository.find_scale_alias(company_id, extra).await;
+        assert!(!unchanged.unwrap().unwrap().moisture());
         let another_company = repository
             .received_tickets(Uuid::now_v7(), extra, true)
             .await
             .unwrap();
         assert_eq!(another_company, ReceivedTickets::default());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn two_people_at_once_never_mark_without_the_ticket_that_is_arriving(pool: PgPool) {
+        let world = PgWorld::new(pool.clone()).await;
+        let received = world.import(world.request()).await;
+        let code = received.discounts()[0].alias_id();
+        let repository = PgDiscountAliasRepository::new(pool.clone());
+        let mut alias = repository
+            .find_scale_alias(world.company_id(), code)
+            .await
+            .unwrap()
+            .unwrap();
+        alias.mark(true, false).unwrap();
+        let mut arriving = pool.begin().await.unwrap();
+        let ticket = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO weighing.tickets
+               (id, company_id, scale_id, external_id, scale_code, direction, tare_weight_kg,
+                gross_weight_kg, first_weighing_at, second_weighing_at, sent_fingerprint,
+                created_at)
+             VALUES ($1, $2, $3, '9002', '48214', 'inbound', 15000, 33000, now(), now(), 'f',
+                     now())",
+        )
+        .bind(ticket)
+        .bind(world.company_id())
+        .bind(world.world.scale.id())
+        .execute(&mut *arriving)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO weighing.ticket_discounts (ticket_id, alias_id, position, weight_grams)
+             VALUES ($1, $2, 0, 10000)",
+        )
+        .bind(ticket)
+        .bind(code)
+        .execute(&mut *arriving)
+        .await
+        .unwrap();
+        let seen = |tickets| {
+            Some(ReceivedTickets {
+                tickets,
+                with_two_moistures: 0,
+            })
+        };
+        let written = action(code);
+        let save = |tickets| repository.save(&alias, &written, seen(tickets));
+
+        let (one, other, ()) = tokio::join!(save(1), save(1), async {
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            arriving.commit().await.unwrap();
+        });
+        assert_eq!([one.unwrap(), other.unwrap()], [seen(2), seen(2)]);
+
+        let (one, other) = tokio::join!(save(2), save(2));
+        let answers = [one.unwrap(), other.unwrap()];
+        assert!(
+            answers.contains(&None) && answers.contains(&seen(0)),
+            "{answers:?}"
+        );
     }
 }

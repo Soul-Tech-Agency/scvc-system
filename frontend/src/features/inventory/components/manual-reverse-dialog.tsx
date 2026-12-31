@@ -25,7 +25,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { useCan, useIsOwner } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError, isNetworkError, NETWORK_ERROR_CODE } from "@/lib/api/api-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
@@ -246,6 +246,7 @@ export function ManualReverseDialog({
   onCloseAutoFocus,
 }: ManualReverseDialogProps) {
   const queryClient = useQueryClient();
+  const isFarm = useActiveCompany()?.company.kind === "farm";
   const reverse = useReverseManualMovement(movement.id);
   const returnFocus = useReturnFocus(onCloseAutoFocus);
   const [refusal, setRefusal] = useState<Refusal | null>(null);
@@ -426,7 +427,7 @@ export function ManualReverseDialog({
               <DialogTitle>{manualReverseTitle(kind, productName)}</DialogTitle>
               <DialogDescription asChild>
                 <div className="flex flex-col gap-2">
-                  {manualReverseSentences(kind, movement, line).map((sentence) => (
+                  {manualReverseSentences(kind, movement, line, isFarm).map((sentence) => (
                     <p key={sentence}>{sentence}</p>
                   ))}
                 </div>

@@ -53,12 +53,12 @@ pub trait DiscountAliasRepository: Send + Sync {
     ) -> Result<ReceivedTickets, RepositoryError>;
 
     /// The moisture mark counts for the tickets received from now on and, with `received`, for the
-    /// ones already received too. `received` is how many of them change: when it isn't, nothing is
-    /// written and the answer is what would change now.
+    /// ones already received too. `received` is what the person saw of them: when either number
+    /// isn't that any more, nothing is written and the answer is what would change now.
     async fn save(
         &self,
         alias: &DiscountAlias,
         action: &ActionPerformed,
-        received: Option<u32>,
+        received: Option<ReceivedTickets>,
     ) -> Result<Option<ReceivedTickets>, RepositoryError>;
 }

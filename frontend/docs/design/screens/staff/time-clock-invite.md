@@ -19,6 +19,7 @@ Shown for an employee who still works (`status` `active`) and whose person wasn'
 - The state is read when the page opens, when the page gets the focus back, and right after inviting.
 - Loading: a `Skeleton`. A failed read: `ErrorAlert` with the retry, and "Dar acesso".
 - The state says the employee is linked and the employee read before says otherwise (another manager released first): the employee is read again, with a `Skeleton` meanwhile. If it fails, `ErrorAlert` with the retry.
+- The sentence of the state sits in a `role="status"` region that never leaves the page (`empty:sr-only`), so the change after an invitation is announced, the window still open included. It also describes the button "Convidar de novo": WhatsApp opens over the page, and who comes back to that button hears the state.
 - The phone never breaks across lines: its space is a non-breaking one, here and in "Liberar o ponto".
 - After a release the member is added some moments later: the section already shows "Pronto" and reads the employee every 2 seconds, at most 10 times, instead of warning that the account left the company.
 
@@ -28,13 +29,13 @@ Shown for an employee who still works (`status` `active`) and whose person wasn'
 
 - Field "Celular do funcionário" (`PhoneInput`, autofocus), filled with the phone of the last invitation or, without one, the partner's (needs `partner:read`). Validation as in "Dar acesso".
 - A phone different from the register: `Alert` `warning`, "Este celular é diferente do que está no cadastro de {nome}. Confira antes de enviar. O cadastro não muda." It doesn't block. Without `partner:read` the register's phone isn't known, so there is no warning.
-- "Abrir o WhatsApp": an empty tab opens on the tap, the invitation is saved, and the tab goes to `https://wa.me/55{número}?text=…` without an `opener`. If saving fails, the tab closes and the API's message shows in the dialog. If the browser blocks the tab, the button becomes a link with the same text, with the focus, and an `Alert` `warning` above it: "O navegador bloqueou o WhatsApp. Toque no botão para abrir." The field keeps the phone, read-only.
+- "Abrir o WhatsApp": an empty tab opens on the tap, the invitation is saved, and the tab goes to `https://wa.me/55{número}?text=…` without an `opener`. If saving fails, the tab closes, the API's message shows in the dialog, and the focus goes back to the button. If the browser blocks the tab, the button becomes a link with the same text, with the focus, and an `Alert` `warning` above it: "O navegador bloqueou o WhatsApp. Toque no botão para abrir." The field keeps the phone, read-only, and "Cancelar" becomes "Fechar": the invitation is already saved.
 - Saving stops waiting after 15 seconds, with the timeout message, and the tab closes. While it saves, the dialog doesn't close.
 - The message: "Olá, {primeiro nome}! Para bater o ponto da {companhia} no celular, abra {endereço}, toque em «Criar conta» e use este número. O código chega por WhatsApp. Quando terminar, me avise."
 
 ## Liberar o ponto para {nome}?
 
-`ConfirmDialog`, `default`. The account's name is asked only on the tap on "Liberar o ponto", and forgotten when the dialog closes. The dialog closes by itself after 10 minutes, when the name's reference expires.
+`ConfirmDialog`, `default`. The account's name is asked only on the tap on "Liberar o ponto", and forgotten when the dialog closes; when it can't be read, the message shows above the state and the focus goes back to that button. The dialog closes by itself after 10 minutes, when the name's reference expires, and an `Alert` `warning` says "O tempo para confirmar acabou. Toque em «Liberar o ponto» de novo." until the next tap.
 
 - Text: "A conta do celular {celular} está no nome de {nome na conta}. Confira se é a mesma pessoa. Ela vai ver só o que é dela." The final period of a name that ends with an initial isn't doubled.
 - Buttons: "Voltar", "É esta pessoa, liberar".

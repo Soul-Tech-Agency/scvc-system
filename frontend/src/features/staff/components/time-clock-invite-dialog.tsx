@@ -50,6 +50,11 @@ function InviteForm({
   useEffect(() => {
     if (blockedHref) link.current?.focus();
   }, [blockedHref]);
+  const submitButton = useRef<HTMLButtonElement>(null);
+  const saving = invite.isPending;
+  useEffect(() => {
+    if (problem && !saving) submitButton.current?.focus();
+  }, [problem, saving]);
   const name = nameOf(employee);
   const registered = partner.data?.phone ?? null;
   const form = useForm<AccessInput, unknown, AccessValues>({
@@ -64,7 +69,7 @@ function InviteForm({
   const submit = (event: FormEvent) => {
     if (blockedHref) return event.preventDefault();
     const valid = accessSchema.safeParse(form.getValues()).success;
-    const tab = valid && !invite.isPending ? window.open("about:blank", "_blank") : null;
+    const tab = valid && !saving ? window.open("about:blank", "_blank") : null;
     if (tab) tab.opener = null;
     void form.handleSubmit(async ({ contact }) => {
       setProblem(null);
@@ -97,7 +102,7 @@ function InviteForm({
           }}
         />
       ) : null}
-      <fieldset disabled={invite.isPending} className="flex flex-col gap-4">
+      <fieldset disabled={saving} className="flex flex-col gap-4">
         <FormField
           control={form.control}
           name="contact"
@@ -132,8 +137,8 @@ function InviteForm({
         />
       ) : null}
       <DialogFooter>
-        <Button type="button" variant="outline" disabled={invite.isPending} onClick={onClose}>
-          Cancelar
+        <Button type="button" variant="outline" disabled={saving} onClick={onClose}>
+          {blockedHref ? "Fechar" : "Cancelar"}
         </Button>
         {blockedHref ? (
           <Button asChild>
@@ -142,7 +147,7 @@ function InviteForm({
             </a>
           </Button>
         ) : (
-          <PendingButton type="submit" pending={invite.isPending} pendingLabel={OPEN_WHATSAPP}>
+          <PendingButton ref={submitButton} type="submit" pending={saving} pendingLabel={OPEN_WHATSAPP}>
             {OPEN_WHATSAPP}
           </PendingButton>
         )}
