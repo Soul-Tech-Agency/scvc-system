@@ -26,6 +26,7 @@ describe("tasks and staff entries", () => {
       "Minhas tarefas",
       "Tarefas",
       "Observações",
+      "Relatório do dia",
       "Rotinas",
       "Áreas e setores",
     ]);
@@ -60,7 +61,7 @@ describe("tasks and staff entries", () => {
       "farm",
       restricted("task:read", "observation:read", "employee:read", "time_punch:read"),
     );
-    expect(section(sections, "tasks")).toEqual(["Hoje", "Minhas tarefas", "Tarefas", "Observações"]);
+    expect(section(sections, "tasks")).toEqual(["Hoje", "Minhas tarefas", "Tarefas", "Observações", "Relatório do dia"]);
     expect(section(sections, "team")).toEqual(["Funcionários", "Ponto"]);
     expect(section(visibleNavigation("farm", restricted("routine:read")), "tasks")).toEqual(["Hoje", "Minhas tarefas", "Rotinas"]);
     expect(section(visibleNavigation("farm", restricted("routine:create")), "tasks")).toEqual(["Hoje", "Minhas tarefas"]);
@@ -75,11 +76,8 @@ describe("tasks and staff entries", () => {
     },
   );
 
-  it("does not draw Vistoria or Relatório do dia", () => {
-    const labels = NAV_ITEMS.map((item) => item.label);
-    for (const missing of ["Vistoria", "Relatório do dia"]) {
-      expect(labels).not.toContain(missing);
-    }
+  it("does not draw Vistoria", () => {
+    expect(NAV_ITEMS.map((item) => item.label)).not.toContain("Vistoria");
   });
 
   it.each([
@@ -91,6 +89,7 @@ describe("tasks and staff entries", () => {
     ["/tarefas/hoje", "/tarefas/hoje"],
     ["/tarefas/minhas", "/tarefas/minhas"],
     ["/tarefas/observacoes/7f0c", "/tarefas/observacoes"],
+    ["/tarefas/relatorio", "/tarefas/relatorio"],
     ["/tarefas/rotinas", "/tarefas/rotinas"],
     ["/tarefas/rotinas/nova", "/tarefas/rotinas"],
     ["/tarefas/rotinas/7f0c", "/tarefas/rotinas"],
