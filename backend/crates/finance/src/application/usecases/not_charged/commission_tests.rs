@@ -14,6 +14,9 @@ use crate::application::usecases::brokerage::{
     BrokerageInput, BrokeragePatch, Leftover, RateInput, RateValueInput, change_brokerage, undo,
     write_books,
 };
+use crate::application::usecases::commission::list::{
+    ListCommissionsRequest, ListCommissionsUseCase,
+};
 use crate::application::usecases::fixtures::{Kit, date, inbox, sacks};
 use crate::application::usecases::movement::apply::{ApplyMovementRequest, ApplyMovementUseCase};
 use crate::application::usecases::reversal::asked_by;
@@ -22,6 +25,9 @@ use crate::application::usecases::sale::set_allocations::{
     SetSaleAllocationsRequest, SetSaleAllocationsUseCase,
 };
 use crate::application::usecases::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
+use crate::application::usecases::settlement::register::{
+    RegisterSettlementRequest, RegisterSettlementUseCase,
+};
 use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::commission::{Commission, CommissionRecord};
 use crate::enterprise::entities::contract::Contract;
@@ -194,7 +200,7 @@ impl Sold {
         .await;
     }
 
-    async fn change(&self, input: BrokerageInput, keeps: Option<i64>) {
+    async fn change(&self, input: BrokerageInput, leftover: Option<Leftover>) {
         let contract = self.kit.store.state().contracts[0].clone();
         let books = change_brokerage(
             &self.kit.repositories,
@@ -202,10 +208,7 @@ impl Sold {
             &self.owner,
             &contract,
             &BrokeragePatch::Set(input),
-            keeps.map(|keeps| Leftover {
-                keeps,
-                passes: None,
-            }),
+            leftover,
         )
         .await
         .unwrap();
@@ -656,7 +659,10 @@ async fn replaced_after_part_of_a_fixed_amount(sold: &Sold, kind: &str, cents: i
             rate: rate(kind, cents),
             ..BrokerageInput::default()
         },
-        Some(50_000),
+        Some(Leftover {
+            keeps: 50_000,
+            passes: None,
+        }),
     )
     .await;
     sold.kit
@@ -756,4 +762,130 @@ async fn a_load_of_before_the_replacement_is_already_paid_by_the_old_fixed_amoun
         [(date("2026-04-01"), Some(5_000))]
     );
     assert_eq!(values_of(&sold.kit, sold.brokerage.id()), [Some(50_000)]);
+}
+
+/// The broker receives the 5,000 of a load whose buyer won't pay, and that commission is reversed.
+async fn paid_and_reversed() -> Sold {
+    let sold = sold().await;
+    sold.kit.pay(&sold.payable().unwrap(), 5_000);
+    sold.not_charge(6_000_000, true).await;
+    sold
+}
+
+async fn open_of(kit: &Kit, brokerage_id: Uuid) -> Vec<Option<i64>> {
+    ListCommissionsUseCase::new(kit.repositories.clone(), kit.ports.clone())
+        .handle(
+            &kit.owner(),
+            ListCommissionsRequest {
+                page: None,
+                per_page: None,
+                broker_id: None,
+                contract_id: None,
+                brokerage_id: Some(brokerage_id),
+                status: None,
+                from: None,
+                to: None,
+            },
+        )
+        .await
+        .unwrap()
+        .data
+        .iter()
+        .filter(|view| view.commission.status().counts())
+        .map(|view| view.open)
+        .collect()
+}
+
+#[tokio::test]
+async fn what_was_paid_for_a_reversed_commission_pays_no_later_one() {
+    let sold = paid_and_reversed().await;
+
+    deliver(&sold, "2026-03-11T15:00:00Z").await;
+
+    assert_eq!(sold.payable().unwrap().open_amount(), 5_000);
+    assert_eq!(open_of(&sold.kit, sold.brokerage.id()).await, [Some(5_000)]);
+    let previewed = sold.preview(6_000_000, true).await;
+    assert_eq!(previewed.commission.commissions[0].0.paid, 0);
+    assert_eq!(previewed.commission.broker_debit_proposed, None);
+}
+
+#[tokio::test]
+async fn a_payment_marks_the_commission_after_a_reversed_one_and_pays_it_whole() {
+    let sold = paid_and_reversed().await;
+    deliver(&sold, "2026-03-11T15:00:00Z").await;
+    let account = sold.kit.account("Caixa", 0);
+    let later = sold
+        .kit
+        .commissions()
+        .into_iter()
+        .find(|commission| commission.status() == CommissionStatus::Earned)
+        .unwrap();
+
+    RegisterSettlementUseCase::new(sold.kit.repositories.clone(), sold.kit.ports.clone())
+        .with_commissions(vec![(later.id(), 5_000)])
+        .handle(
+            &sold.owner,
+            RegisterSettlementRequest {
+                card_id: None,
+                installments: None,
+                retry: None,
+                title_id: sold.payable().unwrap().id(),
+                version: None,
+                installment_number: 1,
+                account_id: account.id(),
+                amount: 5_000,
+                interest: 0,
+                discount: 0,
+                settled_on: today(),
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(sold.payable().unwrap().open_amount(), 0);
+    assert_eq!(open_of(&sold.kit, sold.brokerage.id()).await, [Some(0)]);
+}
+
+#[tokio::test]
+async fn a_later_load_of_a_closed_month_is_wholly_open_in_its_own_installment() {
+    let sold = paid_and_reversed().await;
+    sold.kit
+        .store
+        .close_month(sold.kit.company_id, date("2026-06-01"));
+
+    deliver(&sold, "2026-03-11T15:00:00Z").await;
+
+    assert_eq!(sold.payable().unwrap().installments().len(), 2);
+    assert_eq!(open_of(&sold.kit, sold.brokerage.id()).await, [Some(5_000)]);
+}
+
+#[tokio::test]
+async fn what_the_old_broker_keeps_and_passes_on_leaves_the_reversed_commission_out() {
+    let sold = paid_and_reversed().await;
+    deliver(&sold, "2026-03-11T15:00:00Z").await;
+    let other = Uuid::now_v7();
+    sold.kit
+        .partners
+        .set(sold.kit.company_id, other, "Outro Corretor");
+
+    sold.change(
+        BrokerageInput {
+            broker_id: Some(other),
+            ..BrokerageInput::default()
+        },
+        Some(Leftover {
+            keeps: 7_000,
+            passes: Some(3_000),
+        }),
+    )
+    .await;
+
+    let next = sold
+        .kit
+        .brokerages()
+        .into_iter()
+        .find(|brokerage| brokerage.broker_id() == other)
+        .unwrap();
+    assert_eq!(open_of(&sold.kit, sold.brokerage.id()).await, [Some(2_000)]);
+    assert_eq!(open_of(&sold.kit, next.id()).await, [Some(3_000)]);
 }

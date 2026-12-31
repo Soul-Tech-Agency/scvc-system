@@ -264,7 +264,8 @@ impl CommissionRepository for PgCommissionRepository {
                         COALESCE(SUM(s.value) FILTER (WHERE b.due_on IS NULL), 0)::bigint,
                         COALESCE(SUM(s.value - s.share) FILTER (WHERE b.due_on IS NOT NULL), 0)::bigint,
                         COALESCE(SUM(s.share) FILTER (WHERE b.due_on IS NOT NULL), 0)::bigint,
-                        COALESCE(SUM(s.encontro) FILTER (WHERE b.due_on IS NOT NULL), 0)::bigint
+                        COALESCE(SUM(LEAST(s.encontro, s.share))
+                          FILTER (WHERE b.due_on IS NOT NULL), 0)::bigint
                  FROM finance.commissions c
                  LEFT JOIN shares s ON s.id = c.id",
                 filter_commissions!()
