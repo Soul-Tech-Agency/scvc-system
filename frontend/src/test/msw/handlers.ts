@@ -68,6 +68,9 @@ export const handlers = [
     response(200).json({ data: [], meta: { page: 1, per_page: 100, total: 0 }, last_reported_at: null }),
   ),
   http.get("/tickets/{id}/links", ({ response }) => response(200).json({ data: [] })),
+  http.get("/discount-aliases/{id}/received-tickets", ({ response }) =>
+    response(200).json({ data: { tickets: 0, with_two_moistures: 0 } }),
+  ),
   http.get("/stock-balances", ({ response }) =>
     response(200).json({ data: [], meta: { page: 1, per_page: 20, total: 0 } }),
   ),

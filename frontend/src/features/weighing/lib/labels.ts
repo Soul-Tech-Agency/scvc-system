@@ -3,6 +3,7 @@ import { PARTNER_TYPE_LABELS, type PartnerType } from "@/lib/records/partners";
 import { PARTICIPANT_CODES_PATH, PRODUCT_CODES_PATH, TICKETS_PATH } from "@/lib/routes";
 
 import type { ManualReason, TicketOrigin } from "./manual-ticket";
+import type { ReceivedTickets } from "../api/aliases";
 import type { Direction, StockStatus, Ticket, TicketListParams } from "../api/tickets";
 
 export { PARTNER_TYPE_LABELS };
@@ -195,6 +196,19 @@ export function discountCountText(total: number): string {
 
 export function discountsFoundText(total: number): string {
   return plural(total, "desconto encontrado", "descontos encontrados");
+}
+
+function twoMoisturesText(tickets: number, twice: number): string {
+  if (twice === 0) return "";
+  if (tickets === 1) return " Ele fica com duas umidades e deixa de ser cobrado.";
+  if (twice === 1) return " 1 deles fica com duas umidades e deixa de ser cobrado.";
+  return ` ${formatCount(twice)} deles ficam com duas umidades e deixam de ser cobrados.`;
+}
+
+export function receivedTicketsText({ tickets, with_two_moistures }: ReceivedTickets): string {
+  if (tickets === 0) return "Não há mais ticket já lançado para mudar.";
+  const changed = plural(tickets, "ticket já lançado", "tickets já lançados");
+  return `Isto muda a secagem e a taxa de ${changed}.${twoMoisturesText(tickets, with_two_moistures)} Medição já emitida não muda.`;
 }
 
 export function codeOptionCountText(count: number): string {

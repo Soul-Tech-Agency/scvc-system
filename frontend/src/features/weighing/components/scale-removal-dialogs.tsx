@@ -77,7 +77,7 @@ export const OUTBOUND_REVIEW_FINANCE =
 export const INBOUND_REVIEW_FINANCE =
   "O estoque estorna a entrada; o financeiro não cria nem cancela cobrança por ela.";
 export const ALREADY_REVERSED_STOCK =
-  "O estoque já foi estornado: o ticket fica como «Lançamento desfeito» e alguém precisa relançá-lo no estoque.";
+  "O lançamento no estoque já foi desfeito: o ticket fica como «Lançamento desfeito» e alguém precisa relançá-lo no estoque.";
 
 function problemOf(error: unknown): Problem | null {
   if (!isApiError(error)) {
@@ -185,9 +185,9 @@ function decisionTexts(ticket: Ticket, removal: ScaleRemoval | null, mode: Decis
   if (mode === "revert") {
     const notInStock = isNotInStockForRevert(ticket);
     return {
-      title: notInStock ? `Confirmar a exclusão do ticket ${code}?` : `Estornar o ticket ${code} do estoque?`,
+      title: notInStock ? `Confirmar a exclusão do ticket ${code}?` : `Aceitar a exclusão e desfazer o lançamento do ticket ${code}?`,
       confirm: ACCEPT_LABEL,
-      pending: "Estornando…",
+      pending: "Desfazendo…",
       destructive: true,
     };
   }

@@ -85,6 +85,8 @@ export const discountAliasKeys = {
   list: (params: DiscountAliasListParams) => [...discountAliasKeys.lists(), params] as const,
   details: () => [...discountAliasKeys.all, "detail"] as const,
   detail: (id: string) => [...discountAliasKeys.details(), id] as const,
+  received: (id: string) => [...discountAliasKeys.all, "received", id] as const,
+  receivedWith: (id: string, moisture: boolean) => [...discountAliasKeys.received(id), moisture] as const,
 };
 
 export const responsibleKeys = {

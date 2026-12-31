@@ -1,5 +1,6 @@
 import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { delay } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { errorBody } from "@/test/factories";
@@ -125,6 +126,7 @@ describe("ScaleReviewPage", () => {
     server.use(
       http.post("/tickets/{id}/scale-removal/revert", async ({ request, response }) => {
         bodies.push(await request.json());
+        await delay(200);
         removed = true;
         return response(200).json({
           data: aTicket({ scale_removal: aScaleRemoval({ status: "reverting", reason: "other", reason_note: "Pesagem de teste repetida" }) }),
@@ -140,7 +142,7 @@ describe("ScaleReviewPage", () => {
     renderPage(<ScaleReviewPage />);
 
     await userEvent.click(await screen.findByRole("button", { name: "Aceitar: ticket 48213" }));
-    const dialog = await screen.findByRole("dialog", { name: "Estornar o ticket 48213 do estoque?" });
+    const dialog = await screen.findByRole("dialog", { name: "Aceitar a exclusão e desfazer o lançamento do ticket 48213?" });
     expect(within(dialog).getByText(/A NF-e 1234 continua emitida/)).toBeInTheDocument();
     expect(within(dialog).getByRole("link", { name: "Abrir a NF-e" })).toHaveAttribute("href", "/fiscal/notas/n1");
     expect(within(dialog).getByText(/o financeiro não cria nem cancela cobrança/)).toBeInTheDocument();
@@ -159,8 +161,11 @@ describe("ScaleReviewPage", () => {
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Explique o motivo" }), " demais aqui");
     await userEvent.click(within(dialog).getByRole("button", { name: "Aceitar" }));
 
+    expect(await within(dialog).findByRole("button", { name: "Desfazendo…" })).toBeDisabled();
     await waitFor(() => expect(bodies).toEqual([{ reason: "other", note: "curto demais aqui" }]));
-    expect(success).toHaveBeenCalledWith("Estorno pedido. O estoque está estornando o ticket 48213.");
+    await waitFor(() =>
+      expect(success).toHaveBeenCalledWith("Estorno pedido. O estoque está estornando o ticket 48213."),
+    );
     expect(await screen.findByText("Nenhuma exclusão da balança para revisar.")).toBeInTheDocument();
     expect(
       screen.getByText("Estorno pedido. O estoque está estornando o ticket 48213. Resta 1 exclusão para revisar."),
@@ -195,7 +200,7 @@ describe("ScaleReviewPage", () => {
 
     await userEvent.click(within(item).getByRole("button", { name: "Manter como está: ticket 48213" }));
     const dialog = await screen.findByRole("dialog", { name: "Manter o ticket 48213 no sistema?" });
-    expect(within(dialog).getByText(/O estoque já foi estornado: o ticket fica como «Lançamento desfeito»/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/O lançamento no estoque já foi desfeito: o ticket fica como «Lançamento desfeito»/)).toBeInTheDocument();
     expect(within(dialog).getByText("Motivo da exclusão: Pesagem duplicada")).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Manter como está" }));
 
