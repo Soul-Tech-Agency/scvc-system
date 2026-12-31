@@ -390,7 +390,7 @@ describe("EmployeeEditPage", () => {
 
   it("keeps the refusal of a closed month on the page", async () => {
     const message =
-      "O ponto de 09/2026 já está fechado, e esta alteração mudaria o que ele mostra. Escolha outra data ou peça ao dono para reabrir o mês.";
+      "O ponto de 09/2026 já está fechado, e esta alteração mudaria o que ele mostra. Se ela está certa, peça ao dono para reabrir o mês.";
     serveEmployee(anEmployee());
     server.use(http.patch("/employees/{id}", ({ response }) => response(422).json(errorBody("month_closed", message))));
     renderPage(<EmployeeEditPage id={anEmployee().id} />);

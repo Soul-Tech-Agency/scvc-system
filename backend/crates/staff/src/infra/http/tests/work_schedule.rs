@@ -29,14 +29,50 @@ async fn a_schedule_is_set_listed_and_removed(pool: PgPool) {
     let (again, missing) = api.owner(Method::DELETE, &last, None).await;
     let (_, one) = api.owner(Method::GET, &list, None).await;
 
-    let october = json!({ "starts_on": "2026-10-01", "minutes": FULL_WEEK });
+    let october = &first["data"];
     assert_eq!(saved, StatusCode::OK, "{first}");
-    assert_eq!(first["data"], october);
+    assert_eq!(october["starts_on"], "2026-10-01");
+    assert_eq!(october["minutes"], json!(FULL_WEEK));
+    assert!(october["updated_at"].is_string(), "{first}");
     assert_eq!(both["data"][0]["starts_on"], "2026-11-01");
-    assert_eq!(both["data"][1], october);
+    assert_eq!(both["data"][1], *october);
     assert_eq!(removed, StatusCode::NO_CONTENT);
     assert_eq!(again, StatusCode::NOT_FOUND, "{missing}");
     assert_eq!(one["data"], json!([october]));
+}
+
+#[sqlx::test(migrations = false)]
+async fn two_managers_never_erase_each_others_change_without_knowing(pool: PgPool) {
+    let api = api(&pool).await;
+    let uri = schedule_uri(api.world.jose.id(), "2026-10-01");
+    let put = async |minutes: [i32; 7], seen: &Value| {
+        let body = json!({ "minutes": minutes, "updated_at": seen });
+        let (status, answer) = api.owner(Method::PUT, &uri, Some(body)).await;
+        (status, answer["data"]["updated_at"].clone(), answer)
+    };
+    let delete = async |seen: &Value| {
+        let seen = format!("{uri}?updated_at={}", seen.as_str().unwrap());
+        api.owner(Method::DELETE, &seen, None).await
+    };
+
+    let (first, read, _) = put(FULL_WEEK, &Value::Null).await;
+    let (as_if_new, _, _) = put([0; 7], &Value::Null).await;
+    let (second, corrected, _) = put([450; 7], &read).await;
+    let (late, _, refused) = put([0; 7], &read).await;
+    let (late_removal, _) = delete(&read).await;
+    let (removal, _) = delete(&corrected).await;
+    let (over_the_removed, _, _) = put([0; 7], &corrected).await;
+    let (again, _, _) = put([0; 7], &Value::Null).await;
+    let (malformed, _) = delete(&json!("ontem")).await;
+
+    assert_eq!([first, second, again], [StatusCode::OK; 3]);
+    assert_eq!(
+        [as_if_new, late, late_removal, over_the_removed],
+        [StatusCode::CONFLICT; 4]
+    );
+    assert_eq!(refused["error"]["code"], "conflict");
+    assert_eq!(removal, StatusCode::NO_CONTENT);
+    assert_eq!(malformed, StatusCode::BAD_REQUEST);
 }
 
 #[sqlx::test(migrations = false)]
@@ -144,11 +180,10 @@ async fn a_closed_month_refuses_the_dates_and_the_removal_that_would_change_its_
 ) {
     let api = api(&pool).await;
     let jose = api.world.jose.id();
-    let month = last_month();
-    let (first_day, last_day) = (month.first_day(), month.last_day());
-    let (saved, _) = set(&api, As::Owner, jose, &first_day.to_string()).await;
-    let close = format!("/employees/{jose}/time-sheets/{}/close", month.label());
-    let signed = json!({ "signed_on": days_ago(0) });
+    let (saved, _) = set(&api, As::Owner, jose, "2026-10-01").await;
+    let october = format!("/employees/{jose}/time-sheets/2026-10");
+    let (close, reopen) = (format!("{october}/close"), format!("{october}/reopen"));
+    let signed = json!({ "signed_on": "2026-11-03" });
     let (closed, answer) = api.owner(Method::POST, &close, Some(signed)).await;
     assert_eq!(
         (saved, closed),
@@ -159,24 +194,23 @@ async fn a_closed_month_refuses_the_dates_and_the_removal_that_would_change_its_
     let employee = format!("/employees/{jose}");
     let terminate = format!("{employee}/terminate");
     let change_kind = format!("{employee}/change-kind");
-    let named = first_day.format("%m/%Y").to_string();
     for (method, uri, body, code) in [
         (
             Method::PATCH,
             &employee,
-            Some(json!({ "admitted_on": first_day + Duration::days(1) })),
+            Some(json!({ "admitted_on": "2026-10-02" })),
             "month_closed",
         ),
         (
             Method::POST,
             &terminate,
-            Some(json!({ "terminated_on": last_day - Duration::days(1) })),
+            Some(json!({ "terminated_on": "2026-10-30" })),
             "month_closed",
         ),
         (
             Method::POST,
             &change_kind,
-            Some(json!({ "kind": "day_laborer", "starts_on": last_day })),
+            Some(json!({ "kind": "day_laborer", "starts_on": "2026-10-31" })),
             "month_closed",
         ),
         (Method::DELETE, &employee, None, "employee_has_records"),
@@ -185,14 +219,17 @@ async fn a_closed_month_refuses_the_dates_and_the_removal_that_would_change_its_
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{answer}");
         assert_eq!(answer["error"]["code"], code, "{answer}");
         let message = answer["error"]["message"].as_str().unwrap();
-        assert!(message.contains(&named), "{message}");
+        assert!(message.contains("10/2026"), "{message}");
     }
 
-    let on_the_last_day = json!({ "terminated_on": last_day });
-    let (status, answer) = api
-        .owner(Method::POST, &terminate, Some(on_the_last_day))
-        .await;
-    assert_eq!(status, StatusCode::OK, "{answer}");
+    for (uri, body) in [
+        (&terminate, json!({ "terminated_on": "2026-10-31" })),
+        (&reopen, json!({ "reason": "Data errada" })),
+        (&terminate, json!({ "terminated_on": "2026-10-30" })),
+    ] {
+        let (status, answer) = api.owner(Method::POST, uri, Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+    }
 }
 
 #[sqlx::test(migrations = false)]

@@ -2,9 +2,10 @@ pub mod list;
 pub mod remove;
 pub mod set;
 
+use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::{closed_months_of, rule, subjects};
@@ -18,6 +19,7 @@ use crate::enterprise::entities::employee::Employee;
 use crate::enterprise::entities::work_schedule::WorkSchedule;
 use crate::enterprise::value_objects::employment_kind::EmploymentKind;
 use crate::enterprise::value_objects::expected_hours::ExpectedHours;
+use crate::enterprise::value_objects::month::months_text;
 
 pub(super) async fn read_for_change(
     actor: &Actor,
@@ -32,6 +34,7 @@ pub(super) async fn read_for_change(
         .find_by_id(company_id, employee_id)
         .await?
         .ok_or(UseCaseError::NotFound("employee"))?;
+    let employee_version = employee.version();
     let schedules = schedules.of_employees(company_id, &[employee_id]).await?;
     let absences = absences.of_employees(company_id, &[employee_id]).await?;
     let closed_months = closed_months_of(closings, company_id, &[employee_id])
@@ -42,6 +45,7 @@ pub(super) async fn read_for_change(
     Ok((
         employee,
         ExpectedHoursRead {
+            employee_version,
             schedules,
             absences,
             closed_months,
@@ -59,6 +63,20 @@ pub(super) fn only_registered(employee: &Employee) -> Result<(), UseCaseError> {
     ))
 }
 
+/// `seen`, when it was said: the `saved_at` of the day's schedule as it was read, or that there
+/// was none. Nobody replaces or removes what he had not read.
+fn only_what_was_seen(
+    stored: Option<&WorkSchedule>,
+    seen: Option<Option<DateTime<Utc>>>,
+) -> Result<(), UseCaseError> {
+    match seen {
+        Some(seen) if seen != stored.map(WorkSchedule::saved_at) => {
+            Err(RepositoryError::Conflict("staff.work_schedules".to_string()).into())
+        }
+        _ => Ok(()),
+    }
+}
+
 /// A closed month keeps its numbers: refuses `after` when one of them would expect something
 /// else.
 fn keep_closed_months(
@@ -68,16 +86,22 @@ fn keep_closed_months(
 ) -> Result<(), UseCaseError> {
     let before = ExpectedHours::new(employee, read.schedules.clone(), &read.absences);
     let after = ExpectedHours::new(employee, after, &read.absences);
-    let changed = before.last_change(&after, &read.closed_months);
-    let (Some(changed), Some(last)) = (changed, read.closed_months.iter().max()) else {
+    let changed = before.changed_months(&after, &read.closed_months);
+    let last = read.closed_months.iter().max();
+    let Some(last) = last.filter(|_| !changed.is_empty()) else {
         return Ok(());
+    };
+    let (these, the) = if changed.len() == 1 {
+        ("esse mês", "o mês")
+    } else {
+        ("esses meses", "os meses")
     };
     Err(rule(
         "month_closed",
         &format!(
-            "O ponto de {} já está fechado, e este horário mudaria esse mês. \
-             Comece em {} ou peça ao dono para reabrir o mês.",
-            changed.first_day().format("%m/%Y"),
+            "O ponto de {} já está fechado, e este horário mudaria {these}. \
+             Comece em {} ou peça ao dono para reabrir {the}.",
+            months_text(&changed),
             last.next().first_day().format("%d/%m/%Y")
         ),
     ))

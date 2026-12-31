@@ -378,6 +378,7 @@ impl World {
             .collect()
     }
 
+    /// Saved a minute ago, so a change made now is always another one.
     pub fn schedule(
         &self,
         employee: &Employee,
@@ -389,6 +390,7 @@ impl World {
             employee.id(),
             date(starts_on),
             &minutes,
+            Utc::now() - Duration::minutes(1),
         )
         .unwrap();
         self.store.add_schedule(schedule.clone());

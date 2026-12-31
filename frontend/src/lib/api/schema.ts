@@ -22668,6 +22668,11 @@ export interface components {
              *     ]
              */
             minutes: number[];
+            /**
+             * Format: date-time
+             * @description The `updated_at` of this day's schedule as it was read, `null` when there was none; without it, nothing is compared
+             */
+            updated_at?: string | null;
         };
         SettingsBody: {
             data: components["schemas"]["SettingsData"];
@@ -27034,6 +27039,11 @@ export interface components {
              * @example 2026-10-01
              */
             starts_on: string;
+            /**
+             * Format: date-time
+             * @description When it was last saved, to be sent back with a change of it
+             */
+            updated_at: string;
         };
         WorkScheduleListBody: {
             data: components["schemas"]["WorkScheduleData"][];
@@ -27201,7 +27211,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A month was closed or reopened, or his schedules or absences changed, at the same time (`conflict`); try again */
+            /** @description A month was closed or reopened, or his record, schedules or absences changed, at the same time (`conflict`); try again */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -42705,7 +42715,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A month was closed or reopened, or his schedules or absences changed, at the same time (`conflict`); try again */
+            /** @description A month was closed or reopened, or his record, schedules or absences changed, at the same time (`conflict`); try again */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -44011,7 +44021,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The month is already closed (`month_already_closed`), or it was closed, or a punch, a schedule or an absence changed, at the same time (`conflict`); close again */
+            /** @description The month is already closed (`month_already_closed`), or it was closed, or his record, a punch, a schedule or an absence changed, at the same time (`conflict`); close again */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -44281,7 +44291,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A month was closed or reopened, or his schedules or absences changed, at the same time (`conflict`); try again */
+            /** @description The schedule isn't the one of `updated_at` any more, or a month was closed or reopened, or his record, schedules or absences changed, at the same time (`conflict`); read it again */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -44313,7 +44323,10 @@ export interface operations {
     };
     staff_work_schedule_remove: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The schedule's `updated_at` as it was read; without it, nothing is compared */
+                updated_at?: string;
+            };
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
                 "X-Company-Id"?: components["parameters"]["XCompanyId"];
@@ -44338,7 +44351,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Malformed id or date (`bad_request`) or no active company (`company_required`) */
+            /** @description Malformed id, date or `updated_at` (`bad_request`) or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -44374,7 +44387,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A month was closed or reopened, or his schedules or absences changed, at the same time (`conflict`); try again */
+            /** @description The schedule isn't the one of `updated_at` any more, or a month was closed or reopened, or his record, schedules or absences changed, at the same time (`conflict`); read it again */
             409: {
                 headers: {
                     [name: string]: unknown;

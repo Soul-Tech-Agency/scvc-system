@@ -626,7 +626,7 @@ async fn an_entry_note_makes_no_account_whoever_issued_it(pool: PgPool) {
 async fn neither_note_of_a_sale_for_future_delivery_makes_an_account(pool: PgPool) {
     let world = World::start(pool).await;
     world.supplier().await;
-    let category = qa_category(&world.api, &world.token, &world.company, "Insumos").await;
+    let category = qa_category(&world.api, &world.token, &world.company, "Energia").await;
     let item = |cfop: &str| format!("<det><prod><CFOP>{cfop}</CFOP></prod></det>");
     for (number, items, starts_with) in [
         (

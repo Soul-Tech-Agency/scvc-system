@@ -112,7 +112,7 @@ function InviteForm({
           label="Celular do funcionário"
           description={
             sentElsewhere
-              ? `O último convite foi para o celular ${phoneText(invitedPhone)}, diferente do que está no cadastro.`
+              ? `${contact === registered ? "O campo mostra o celular do cadastro. " : ""}O último convite foi para o celular ${phoneText(invitedPhone)}.`
               : undefined
           }
           render={({ field, controlProps }) => (

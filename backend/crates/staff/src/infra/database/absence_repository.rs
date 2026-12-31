@@ -184,6 +184,7 @@ mod tests {
     impl Pg {
         async fn read(&self, employee: &Employee) -> ExpectedHoursRead {
             ExpectedHoursRead {
+                employee_version: employee.version(),
                 absences: self
                     .absences
                     .of_employees(self.world.company_id, &[employee.id()])
@@ -288,7 +289,7 @@ mod tests {
         let jose = &world.jose;
         let vacation = world.absence(jose, "vacation", "2026-10-19", "2026-10-30");
         let same_day = world.absence(jose, "day_off", "2026-10-19", "2026-10-19");
-        let nothing = ExpectedHoursRead::default();
+        let nothing = pg.read(jose).await;
         assert!(pg.register(&vacation, &nothing).await);
 
         assert!(!pg.register(&same_day, &nothing).await);
@@ -303,6 +304,11 @@ mod tests {
             ..pg.read(jose).await
         };
         assert!(!pg.remove(&vacation, &reopened_since).await);
+        let of_another_record = ExpectedHoursRead {
+            employee_version: jose.version() + 1,
+            ..pg.read(jose).await
+        };
+        assert!(!pg.remove(&vacation, &of_another_record).await);
         assert_eq!(pg.read(jose).await.absences, [vacation]);
         assert!(pg.remove(&vacation, &pg.read(jose).await).await);
     }
@@ -366,7 +372,7 @@ mod tests {
             ends_on: vacation.ends_on(),
         })
         .unwrap();
-        let nothing = ExpectedHoursRead::default();
+        let nothing = pg.read(jose).await;
 
         assert!(!pg.register(&from_another, &nothing).await);
         assert!(pg.register(&vacation, &nothing).await);

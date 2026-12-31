@@ -1,14 +1,14 @@
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiJson, ApiPath, ErrorBody};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
 use shared_kernel::{Actor, UseCaseError};
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use super::StaffState;
+use super::{StaffState, present};
 use crate::application::usecases::work_schedule::list::ListWorkSchedulesRequest;
 use crate::application::usecases::work_schedule::remove::RemoveWorkScheduleRequest;
 use crate::application::usecases::work_schedule::set::SetWorkScheduleRequest;
@@ -22,6 +22,8 @@ pub struct WorkScheduleData {
     /// The minutes expected from Monday to Sunday; all 0 ends the expected hours
     #[schema(example = json!([480, 480, 480, 480, 480, 240, 0]))]
     minutes: Vec<i32>,
+    /// When it was last saved, to be sent back with a change of it
+    updated_at: DateTime<Utc>,
 }
 
 impl WorkScheduleData {
@@ -29,6 +31,7 @@ impl WorkScheduleData {
         Self {
             starts_on: schedule.starts_on(),
             minutes: schedule.minutes().to_vec(),
+            updated_at: schedule.saved_at(),
         }
     }
 }
@@ -49,6 +52,17 @@ pub struct SetWorkScheduleBody {
     /// The minutes expected from Monday to Sunday, 0 to 1440 each; all 0 ends the expected hours
     #[schema(example = json!([480, 480, 480, 480, 480, 240, 0]), min_items = 7, max_items = 7)]
     minutes: Vec<i32>,
+    /// The `updated_at` of this day's schedule as it was read, `null` when there was none; without it, nothing is compared
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<DateTime<Utc>>)]
+    updated_at: Option<Option<DateTime<Utc>>>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct RemoveWorkScheduleQuery {
+    /// The schedule's `updated_at` as it was read; without it, nothing is compared
+    updated_at: Option<DateTime<Utc>>,
 }
 
 #[utoipa::path(
@@ -98,7 +112,7 @@ pub async fn list(
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `time_punch:update`, or an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such employee in the company, or removed (`not_found`)", body = ErrorBody),
-        (status = 409, description = "A month was closed or reopened, or his schedules or absences changed, at the same time (`conflict`); try again", body = ErrorBody),
+        (status = 409, description = "The schedule isn't the one of `updated_at` any more, or a month was closed or reopened, or his record, schedules or absences changed, at the same time (`conflict`); read it again", body = ErrorBody),
         (status = 422, description = "Not a registered employee (`only_registered`), a closed month would change (`month_closed`, its message has the month and the first day allowed), or not 7 amounts of 0 to 1440 (`invalid`, with `field` `minutes`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -117,6 +131,7 @@ pub async fn set(
                 employee_id,
                 starts_on,
                 minutes: body.minutes,
+                seen: body.updated_at,
             },
         )
         .await?;
@@ -134,14 +149,15 @@ pub async fn set(
     params(
         ("id" = Uuid, Path, description = "The employee's id"),
         ("starts_on" = NaiveDate, Path, description = "The first day of the schedule, `yyyy-mm-dd`", example = "2026-10-01"),
+        RemoveWorkScheduleQuery,
     ),
     responses(
         (status = 204, description = "Removed: its days go back to the schedule before it, or to none"),
-        (status = 400, description = "Malformed id or date (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 400, description = "Malformed id, date or `updated_at` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `time_punch:update`, or an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such employee in the company, or schedule of his from that day (`not_found`)", body = ErrorBody),
-        (status = 409, description = "A month was closed or reopened, or his schedules or absences changed, at the same time (`conflict`); try again", body = ErrorBody),
+        (status = 409, description = "The schedule isn't the one of `updated_at` any more, or a month was closed or reopened, or his record, schedules or absences changed, at the same time (`conflict`); read it again", body = ErrorBody),
         (status = 422, description = "A closed month would change (`month_closed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -150,6 +166,7 @@ pub async fn remove(
     State(usecases): StaffState,
     actor: Actor,
     ApiPath((employee_id, starts_on)): ApiPath<(Uuid, NaiveDate)>,
+    ApiQuery(query): ApiQuery<RemoveWorkScheduleQuery>,
 ) -> Result<StatusCode, UseCaseError> {
     usecases
         .remove_work_schedule
@@ -158,6 +175,7 @@ pub async fn remove(
             RemoveWorkScheduleRequest {
                 employee_id,
                 starts_on,
+                seen: query.updated_at,
             },
         )
         .await?;

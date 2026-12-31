@@ -778,7 +778,10 @@ mod tests {
                 .register(jose, &act)
                 .await
                 .unwrap();
-            let nothing = ExpectedHoursRead::default();
+            let nothing = ExpectedHoursRead {
+                employee_version: jose.version(),
+                ..ExpectedHoursRead::default()
+            };
             let vacation = world.absence(jose, "vacation", "2026-10-19", "2026-10-30");
             PgAbsenceRepository::new(pool.clone())
                 .register(&vacation, manager, &nothing, &act)

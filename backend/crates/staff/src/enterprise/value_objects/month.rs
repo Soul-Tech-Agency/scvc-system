@@ -79,6 +79,20 @@ impl Month {
     }
 }
 
+/// As a message names them, oldest first: "10/2026, 11/2026 e 12/2026".
+pub fn months_text(months: &[Month]) -> String {
+    let mut months = months.to_vec();
+    months.sort();
+    let names: Vec<String> = months
+        .iter()
+        .map(|month| month.0.format("%m/%Y").to_string())
+        .collect();
+    match names.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} e {last}", rest.join(", ")),
+        _ => names.concat(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -95,6 +109,15 @@ mod tests {
         assert_eq!(month.last_day(), date(2026, 10, 31));
         assert_eq!(month.label(), "2026-10");
         assert_eq!(month.days().count(), 31);
+    }
+
+    #[test]
+    fn a_message_names_every_month_from_the_oldest() {
+        let months = ["2027-01", "2026-11", "2026-12"].map(|month| Month::parse(month).unwrap());
+
+        assert_eq!(months_text(&months), "11/2026, 12/2026 e 01/2027");
+        assert_eq!(months_text(&months[..2]), "11/2026 e 01/2027");
+        assert_eq!(months_text(&months[..1]), "01/2027");
     }
 
     #[test]

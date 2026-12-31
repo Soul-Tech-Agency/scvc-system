@@ -22,7 +22,7 @@ import {
   type TimeClockAccess,
 } from "../api/time-clock-access";
 import { nameOf, phoneText } from "../lib/labels";
-import { ProblemAlert, problemOf, type Problem } from "./dialog-parts";
+import { InfoLine, ProblemAlert, problemOf, type Problem } from "./dialog-parts";
 import { TimeClockInviteDialog } from "./time-clock-invite-dialog";
 
 const REFERENCE_MS = 10 * 60_000;
@@ -41,6 +41,19 @@ function stateText(access: TimeClockAccess): string | null {
   }
   if (access.state === "registered") return "Cadastrado. Falta você liberar o ponto.";
   return null;
+}
+
+function registerNotice(differs: TimeClockAccess["differs_from_register"], name: string): ReactNode {
+  if (differs === null) return <InfoLine>{`O cadastro de ${name} não tem celular para comparar.`}</InfoLine>;
+  if (!differs) return null;
+  return (
+    <ProblemAlert
+      problem={{
+        variant: "warning",
+        message: `Este celular é diferente do que está no cadastro de ${name}. Confira com a pessoa antes de liberar.`,
+      }}
+    />
+  );
 }
 
 export function TimeClockAccessSection({
@@ -208,6 +221,7 @@ export function TimeClockAccessSection({
           }}
           title={`Liberar o ponto para ${name}?`}
           description={`A conta do celular ${phoneText(account.phone)} está no nome de ${account.name.replace(/\.$/, "")}. Confira se é a mesma pessoa. Ela vai ver só o que é dela.`}
+          notice={registerNotice(access.data.differs_from_register, name)}
           cancelLabel="Voltar"
           confirmLabel="É esta pessoa, liberar"
           variant="default"

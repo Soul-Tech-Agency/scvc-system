@@ -106,11 +106,14 @@ test.describe("Inviting an employee to the time clock", () => {
   });
 
   test("shows the name, releases, and moves the focus to the section", { tag: "@visual" }, async ({ page }) => {
-    await open(page, { ...INVITED, state: "registered" });
+    await open(page, { ...INVITED, state: "registered", differs_from_register: true });
     await page.getByRole("button", { name: "Liberar o ponto" }).click();
     const dialog = page.getByRole("alertdialog", { name: "Liberar o ponto para José da Silva?" });
     await expect(
       dialog.getByText("A conta do celular (14) 99999-9999 está no nome de José S. Confira se é a mesma pessoa. Ela vai ver só o que é dela."),
+    ).toBeVisible();
+    await expect(
+      dialog.getByText("Este celular é diferente do que está no cadastro de José da Silva. Confira com a pessoa antes de liberar."),
     ).toBeVisible();
     expect(await wcagViolations(page)).toEqual([]);
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);

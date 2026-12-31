@@ -769,7 +769,10 @@ mod tests {
             .save(
                 &schedule,
                 world.manager_user,
-                &ExpectedHoursRead::default(),
+                &ExpectedHoursRead {
+                    employee_version: jose.version(),
+                    ..ExpectedHoursRead::default()
+                },
                 &action(jose.id()),
             )
             .await

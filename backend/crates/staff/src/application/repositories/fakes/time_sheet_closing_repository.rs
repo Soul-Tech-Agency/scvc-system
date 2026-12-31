@@ -77,6 +77,10 @@ impl TimeSheetClosingRepository for FakeStore {
             .map(|punch| punch.version())
             .collect();
         Ok(SheetRead {
+            employee_version: self
+                .employee(employee_id)
+                .filter(|employee| employee.company_id() == company_id)
+                .map(|employee| employee.version()),
             punches: versions.len() as i64,
             punch_versions: versions.iter().sum(),
             schedules: WorkScheduleRepository::of_employees(self, company_id, &ids).await?,

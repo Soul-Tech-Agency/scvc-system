@@ -1,10 +1,13 @@
 use std::sync::Arc;
 
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{keep_closed_months, only_registered, read_for_change, schedule_action, schedule_json};
+use super::{
+    keep_closed_months, only_registered, only_what_was_seen, read_for_change, schedule_action,
+    schedule_json,
+};
 use crate::application::repositories::traits::absence_repository::AbsenceRepository;
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
 use crate::application::repositories::traits::time_sheet_closing_repository::TimeSheetClosingRepository;
@@ -16,6 +19,8 @@ pub struct SetWorkScheduleRequest {
     pub starts_on: NaiveDate,
     /// From Monday to Sunday.
     pub minutes: Vec<i32>,
+    /// See `only_what_was_seen`.
+    pub seen: Option<Option<DateTime<Utc>>>,
 }
 
 pub struct SetWorkScheduleResponse {
@@ -67,6 +72,7 @@ impl SetWorkScheduleUseCase {
             employee.id(),
             request.starts_on,
             &request.minutes,
+            Utc::now(),
         )?;
         let (replaced, mut after): (Vec<_>, Vec<_>) = read
             .schedules
@@ -74,9 +80,10 @@ impl SetWorkScheduleUseCase {
             .cloned()
             .partition(|stored| stored.starts_on() == schedule.starts_on());
         let replaced = replaced.first();
-        if replaced == Some(&schedule) {
-            return Ok(SetWorkScheduleResponse { data: schedule });
+        if let Some(same) = replaced.filter(|stored| stored.minutes() == schedule.minutes()) {
+            return Ok(SetWorkScheduleResponse { data: same.clone() });
         }
+        only_what_was_seen(replaced, request.seen)?;
         after.push(schedule.clone());
         keep_closed_months(&employee, &read, after)?;
 
@@ -96,7 +103,7 @@ impl SetWorkScheduleUseCase {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
-    use shared_kernel::DomainError;
+    use shared_kernel::{DomainError, RepositoryError};
 
     use super::*;
     use crate::application::usecases::fixtures::{
@@ -113,6 +120,17 @@ mod tests {
         starts_on: &str,
         minutes: &[i32],
     ) -> Result<WorkSchedule, UseCaseError> {
+        set_over(world, actor, employee, starts_on, minutes, None).await
+    }
+
+    async fn set_over(
+        world: &World,
+        actor: &Actor,
+        employee: &Employee,
+        starts_on: &str,
+        minutes: &[i32],
+        seen: Option<Option<DateTime<Utc>>>,
+    ) -> Result<WorkSchedule, UseCaseError> {
         SetWorkScheduleUseCase::new(
             world.store.clone(),
             world.store.clone(),
@@ -125,6 +143,7 @@ mod tests {
                 employee_id: employee.id(),
                 starts_on: date(starts_on),
                 minutes: minutes.to_vec(),
+                seen,
             },
         )
         .await
@@ -169,7 +188,7 @@ mod tests {
     #[tokio::test]
     async fn the_same_schedule_again_writes_nothing() {
         let world = World::new();
-        world.schedule(&world.jose, "2026-10-01", FULL_WEEK);
+        let stored = world.schedule(&world.jose, "2026-10-01", FULL_WEEK);
 
         let same = set(
             &world,
@@ -181,8 +200,40 @@ mod tests {
         .await
         .unwrap();
 
-        assert_eq!(same.starts_on(), date("2026-10-01"));
+        assert_eq!(same, stored);
         assert!(world.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn replaces_only_the_schedule_that_was_read_when_it_says_which_one() {
+        let world = World::new();
+        let boss = owner(world.company_id);
+        let (october, november) = ("2026-10-01", "2026-11-01");
+        let read = world.schedule(&world.jose, october, FULL_WEEK).saved_at();
+        let set = |day, minutes: &'static [i32], seen| {
+            set_over(&world, &boss, &world.jose, day, minutes, Some(seen))
+        };
+
+        let as_if_there_was_none = set(october, &SHORT_WEEK, None).await;
+        let corrected = set(october, &SHORT_WEEK, Some(read)).await.unwrap();
+        let over_another_change = set(october, &[0; 7], Some(read)).await;
+        let the_same_hours = set(october, &SHORT_WEEK, Some(read)).await.unwrap();
+        let over_a_removed_one = set(november, &SHORT_WEEK, Some(read)).await;
+        let the_first = set(november, &SHORT_WEEK, None).await.unwrap();
+
+        for refused in [
+            as_if_there_was_none,
+            over_another_change,
+            over_a_removed_one,
+        ] {
+            assert!(matches!(
+                refused,
+                Err(UseCaseError::Repository(RepositoryError::Conflict(_)))
+            ));
+        }
+        assert_eq!(the_same_hours, corrected);
+        assert_eq!(world.store.schedules(), [corrected, the_first]);
+        assert_eq!(world.store.actions().len(), 2);
     }
 
     #[tokio::test]
@@ -213,18 +264,22 @@ mod tests {
         world.close_month(&world.jose, "2025-08");
         world.close_month(&world.jose, "2025-09");
 
-        for starts_on in ["2025-08-01", "2025-08-15", "2025-09-29"] {
+        let both = "O ponto de 08/2025 e 09/2025 já está fechado, e este horário mudaria esses \
+                    meses. Comece em 01/10/2025 ou peça ao dono para reabrir os meses.";
+        let the_last = "O ponto de 09/2025 já está fechado, e este horário mudaria esse mês. \
+                        Comece em 01/10/2025 ou peça ao dono para reabrir o mês.";
+        for (starts_on, said) in [
+            ("2025-08-01", both),
+            ("2025-08-15", both),
+            ("2025-09-29", the_last),
+        ] {
             let Err(UseCaseError::Domain(DomainError::Rule { code, message })) =
                 set(&world, &boss, &world.jose, starts_on, &SHORT_WEEK).await
             else {
                 panic!("expected a rule for {starts_on}");
             };
             assert_eq!(code, "month_closed");
-            assert_eq!(
-                message,
-                "O ponto de 09/2025 já está fechado, e este horário mudaria esse mês. \
-                 Comece em 01/10/2025 ou peça ao dono para reabrir o mês."
-            );
+            assert_eq!(message, said);
         }
         assert!(
             set(&world, &boss, &world.jose, "2025-10-01", &SHORT_WEEK)

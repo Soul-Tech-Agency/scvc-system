@@ -8,10 +8,11 @@ use crate::enterprise::entities::absence::Absence;
 use crate::enterprise::entities::work_schedule::WorkSchedule;
 use crate::enterprise::value_objects::month::Month;
 
-/// The employee's schedules, absences and closed months as they were when a change was checked
-/// against them.
+/// The employee's record, schedules, absences and closed months as they were when a change was
+/// checked against them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ExpectedHoursRead {
+    pub employee_version: i64,
     pub schedules: Vec<WorkSchedule>,
     pub absences: Vec<Absence>,
     pub closed_months: Vec<Month>,
