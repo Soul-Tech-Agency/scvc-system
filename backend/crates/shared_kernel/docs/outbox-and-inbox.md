@@ -61,12 +61,13 @@ WHERE failed_at IS NOT NULL AND NOT sensitive
   AND ($2::text IS NULL OR event_type = $2);
 ```
 
-- `purge_company` is used only by `app`'s `CompanyPurged` subscriber. It deletes the company's events that failed for good and the ones of a type outside `delivered_types` (the types with a subscriber), and returns how many:
+- `purge_company` is used only by `app`'s `CompanyPurged` subscriber. It puts the company's failed events of `kept_types` back in the queue, as `requeue` does, then deletes the ones that failed for good and the ones of a type outside `delivered_types` (the types with a subscriber), and returns how many of each type:
 
 ```sql
 DELETE FROM outbox.events
 WHERE payload -> 'payload' ->> 'company_id' = $1::text
-  AND (failed_at IS NOT NULL OR event_type <> ALL($2));
+  AND (failed_at IS NOT NULL OR event_type <> ALL($2))
+RETURNING event_type;
 ```
 
 - `inbox::record` runs `INSERT ... ON CONFLICT DO NOTHING` and returns `true` when it inserted. `table` is a constant such as `"weighing.inbox"`, so the SQL is built with `AssertSqlSafe(format!(...))`; a `table` that isn't a lowercase `schema.table` is refused with `RepositoryError::Unexpected`.
