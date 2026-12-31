@@ -144,11 +144,11 @@ function ItemQuantity({ item }: { item: InputPurchaseItem }) {
 
 function MissingGoods({ items }: { items: InputPurchaseItem[] }) {
   return items
-    .filter((item) => item.missing_quantity > 0)
+    .filter((item) => (item.missing_quantity ?? 0) > 0)
     .map((item) => (
       <p key={item.line}>
         {`${INPUT_DELIVERY_LABELS.awaiting}: `}
-        <ItemQuantity item={{ ...item, quantity: item.missing_quantity, package_grams: null }} />
+        <ItemQuantity item={{ ...item, quantity: item.missing_quantity ?? 0, package_grams: null }} />
         {items.length > 1 ? ` de ${item.product_name ?? REMOVED_PRODUCT_LABEL}` : null}
       </p>
     ));
