@@ -122,7 +122,11 @@ Phone (360 px): each line is a bordered block: "Contrato 1" as its heading with 
 
 ## The lines
 
-A `useFieldArray`, opened with the sale's active `allocations[]` in `position` order (empty for a sale without contract, with one empty line focused). The order typed is the order saved (`position`).
+A `useFieldArray`, opened with the sale's active `allocations[]` in `position` order. The order typed is the order saved (`position`). A sale without any contract opens:
+
+- **with a price already: with no line,** only "A parte sem contrato" (its price filled in) and "Adicionar contrato". Whoever only corrects the price moves no load into a contract, and saving without a change says "Alterações salvas." and sends nothing;
+- without a price: with the server's suggestion (`GET /sales/{id}/allocation-suggestion`) and its notice, "Esta divisão é uma sugestão: …"; with nothing to suggest, one empty line, focused;
+- from a contract (`contrato` in the address): with that contract's line, as in "Dividir ticket" below; a contract that can't take this sale counts as none.
 
 | Column | Type | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
@@ -235,7 +239,7 @@ A line's error comes by the error's `field` (`allocations[{i}].contract_id`, `al
 | State | What the user sees |
 |---|---|
 | Loading | header and breadcrumb at once; skeleton of 2 lines and of the summary |
-| Loaded, no allocation yet | one empty line focused; summary "Alocado 0 kg (0,00 sc) de {kg} kg · Não alocado {kg} kg ({sc} sc)" |
+| Loaded, no allocation yet | the suggestion, one empty line focused, or, for a sale with a price, no line (see "The lines"); with nothing chosen, the summary is "Alocado 0 kg (0,00 sc) de {kg} kg · Não alocado {kg} kg ({sc} sc)" |
 | No open contract for this buyer, product and harvest | the picker says "Nenhum contrato de venda aberto de {comprador} para a safra {safra}." with "Cadastrar contrato" (`contract:create`) |
 | No permission | `ForbiddenState` (6.7) |
 | Not found | "Registro não encontrado", "Voltar para vendas" |

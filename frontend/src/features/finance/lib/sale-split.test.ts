@@ -107,6 +107,23 @@ describe("the arithmetic of a split", () => {
     expect(startingLines(partly, suggestion, SPLIT_CONTRACT_A).focus).toBe(0);
     expect(startingLines(sale, { candidates: [], lines: [] }, null).lines).toEqual([{ contract: null, quantity: null }]);
   });
+
+  it("starts a priced sale without contract with no line, unless a contract it can use asked", () => {
+    const priced = aTicketToSplit({ status: "priced", price_per_sack: 12_000 });
+    const suggestion = {
+      candidates: [aSplitCandidate()],
+      lines: [{ contract_id: SPLIT_CONTRACT_A, quantity: TICKET }],
+    };
+    const none = { lines: [], focus: null, suggested: false };
+    expect(startingLines(priced, suggestion, null)).toEqual(none);
+    expect(startingLines(priced, { candidates: [], lines: [] }, null)).toEqual(none);
+    expect(startingLines(priced, suggestion, SPLIT_CONTRACT_A)).toEqual({
+      lines: [{ contract: SPLIT_CONTRACT_A, quantity: TICKET }],
+      focus: 0,
+      suggested: false,
+    });
+    expect(startingLines(priced, suggestion, SPLIT_CONTRACT_B)).toEqual(none);
+  });
 });
 
 describe("the due date the part without contract keeps", () => {
