@@ -100,6 +100,7 @@ import {
   TitleKindBadge,
   TitleStatusBadge,
 } from "./finance-badges";
+import { MACHINE_TEXTS } from "./machine-field";
 import { PaidByOtherDialog, UndoPaidByOtherDialog, type UndoTarget } from "./paid-by-other-dialogs";
 import { PLANTING_TEXTS, PlantingValue } from "./planting-field";
 import { RemoveTitleDialog } from "./remove-title-dialog";
@@ -1276,6 +1277,7 @@ function TitleView({
               value={<PlantingValue id={title.planting_id} name={title.planting_name} />}
             />
           ) : null}
+          {title.machine_name ? <LabeledValue label={MACHINE_TEXTS.label} value={title.machine_name} /> : null}
           {shareholderMark.row}
           {title.author ? <LabeledValue label="Criada por" value={authorText(title.author)} /> : null}
           <TitleSalaryLines title={title} />

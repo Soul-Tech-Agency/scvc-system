@@ -55,6 +55,7 @@ import { todayInBrasilia } from "@/lib/period";
 import { useFocusAfterSubmit } from "@/lib/use-focus-after-submit";
 import { useFormRouter } from "@/lib/use-form-router";
 import { useRegisterOutcome } from "@/lib/use-register-outcome";
+import { machineKeys } from "@/lib/records/machines";
 import { partnerKeys } from "@/lib/records/partners";
 import { plantingKeys } from "@/lib/records/plantings";
 
@@ -93,6 +94,7 @@ import { DoubleCountWarning } from "./double-count-warning";
 import { BlocksSkeleton, InfoNotice, READ_ONLY_TEXT, RefreshAlert, TitleSkeleton } from "./detail-parts";
 import { ExpenseChangeAlert, installmentsAfter } from "./expense-change-alert";
 import { InstallmentsField, InstallmentsTable } from "./installments-field";
+import { MachineField } from "./machine-field";
 import { PlantingField, useShowsPlanting } from "./planting-field";
 import { BrokerageContractLink, OriginLink } from "./title-origin";
 
@@ -155,6 +157,7 @@ const API_ERRORS: ApiErrorOptions<TitleFormInput> = {
     category_id: "category",
     description: "description",
     planting_id: "planting",
+    machine_id: "machine",
   },
 };
 
@@ -172,6 +175,7 @@ function defaultsOf(mode: Mode, partner: string | null, today: string): TitleFor
       total: preset?.amount ?? null,
       installments: [{ due_on: preset?.boughtOn || today, amount: preset?.amount ?? null }],
       planting: null,
+      machine: null,
     };
   }
   const { title } = mode;
@@ -185,6 +189,7 @@ function defaultsOf(mode: Mode, partner: string | null, today: string): TitleFor
       amount: installment.amount,
     })),
     planting: title.planting_id,
+    machine: title.machine_id,
   };
 }
 
@@ -196,6 +201,7 @@ function changesOf(title: TitleDetail, values: TitleFormValues): UpdateTitleBody
     body.partner_id = values.partner;
   }
   if (values.planting !== title.planting_id) body.planting_id = values.planting;
+  if (values.machine !== title.machine_id) body.machine_id = values.machine;
   const original = title.installments.map((installment) => ({
     due_on: installment.due_on,
     amount: installment.amount,
@@ -299,6 +305,7 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
       queryClient.invalidateQueries({ queryKey: categoryKeys.all }),
       queryClient.invalidateQueries({ queryKey: partnerKeys.all }),
       queryClient.invalidateQueries({ queryKey: plantingKeys.all }),
+      queryClient.invalidateQueries({ queryKey: machineKeys.all }),
     ]);
 
   const refresh = async () => {
@@ -361,6 +368,7 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
         category_id: values.category,
         installments: values.installments ?? [],
         ...(withPlanting && values.planting ? { planting_id: values.planting } : {}),
+        ...(withPlanting && values.machine ? { machine_id: values.machine } : {}),
         ...(preset ? { purchase_request_id: preset.requestId, purchase_request_version: preset.version } : {}),
         ...(confirmed ? { confirm_duplicate: true } : {}),
       });
@@ -409,6 +417,7 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
       total: null,
       installments: [{ due_on: today, amount: null }],
       planting: null,
+      machine: null,
     });
     setFieldsKey((key) => key + 1);
     focusAfterSave.current = true;
@@ -604,6 +613,12 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
           />
         ) : null}
         {withPlanting && planting ? <DoubleCountWarning supplierId={supplier} categoryId={category} /> : null}
+        {withPlanting ? (
+          <MachineField
+            control={form.control}
+            saved={current?.machine_id ? { id: current.machine_id, name: current.machine_name } : null}
+          />
+        ) : null}
         {locked && current ? (
           <div className="flex flex-col gap-4">
             <LabeledValueList>

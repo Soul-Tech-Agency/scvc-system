@@ -3,6 +3,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
 import { api, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
+import { machineListQueryOptions } from "@/lib/records/machines";
 
 import { machineKeys, type MachineListParams } from "./keys";
 
@@ -11,12 +12,7 @@ export type RegisterMachineBody = components["schemas"]["RegisterMachineBody"];
 export type UpdateMachineBody = components["schemas"]["UpdateMachineBody"];
 
 export function useMachines(params: MachineListParams, enabled = true) {
-  return useQuery({
-    queryKey: machineKeys.list(params),
-    queryFn: async ({ signal }) => dataOf(await api.GET("/machines", { params: { query: params }, signal })),
-    placeholderData: keepPreviousData,
-    enabled,
-  });
+  return useQuery({ ...machineListQueryOptions(params), placeholderData: keepPreviousData, enabled });
 }
 
 function useMachineMutation<TInput>(mutationFn: (input: TInput) => Promise<Machine>) {

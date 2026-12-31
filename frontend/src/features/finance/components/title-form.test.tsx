@@ -2,6 +2,7 @@ import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { aMachine, serveMachines } from "@/features/farming/test/helpers";
 import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
 import { aHarvest, aPartner, errorBody } from "@/test/factories";
@@ -621,5 +622,98 @@ describe("the field Talhão of a manual conta a pagar", () => {
     await userEvent.click(screen.getByRole("button", { name: "Registrar conta a pagar" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Registro não encontrado.");
     await waitFor(() => expect(plantings.queries.length).toBeGreaterThan(before));
+  });
+});
+
+describe("the field Máquina of a manual conta a pagar", () => {
+  beforeEach(() => resetNavigation());
+
+  const maquina = "Máquina (opcional)";
+  const tractor = aMachine();
+  const truck = { id: "01960000-0000-7000-8000-000000000b32", name: "Caminhão velho" };
+
+  async function fillRepair() {
+    await userEvent.type(await screen.findByRole("textbox", { name: "Descrição" }), "Conserto do trator");
+    await choose("Categoria", "Energia");
+    await userEvent.type(screen.getByRole("textbox", { name: "Valor total" }), "184000");
+    await choose(maquina, "Trator azul");
+  }
+
+  it("offers the active machines of a farm and sends the chosen one", async () => {
+    const bodies = setup();
+    const machines = serveMachines([tractor]);
+    renderPage(<TitleCreatePage kind="payable" />, { company: farmCompany });
+    expect(await screen.findByRole("combobox", { name: maquina })).toHaveTextContent("Não informar");
+    expect(screen.getByText(/^Escolha a máquina se esta despesa é dela/)).toBeInTheDocument();
+    expect(machines.queries.map((query) => query.get("active"))).toEqual(["true"]);
+    await fillRepair();
+    await userEvent.click(screen.getByRole("button", { name: "Registrar conta a pagar" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({ machine_id: tractor.id });
+  });
+
+  it("puts the refusal of a machine turned off meanwhile under the field", async () => {
+    setup();
+    serveMachines([tractor]);
+    server.use(
+      http.post("/titles", ({ response }) =>
+        response(422).json(errorBody("invalid", "Esta máquina está desativada. Escolha outra.", "machine_id")),
+      ),
+    );
+    renderPage(<TitleCreatePage kind="payable" />, { company: farmCompany });
+    await fillRepair();
+    await userEvent.click(screen.getByRole("button", { name: "Registrar conta a pagar" }));
+    expect(await screen.findByText("Esta máquina está desativada. Escolha outra.")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: maquina })).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it.each([
+    ["changed", "Trator azul", tractor.id],
+    ["cleared", "Não informar", null],
+  ])("goes on offering the machine of the conta after it was turned off, also when it is %s", async (_, option, machine_id) => {
+    const bodies = setup();
+    serveMachines([tractor]);
+    serveTitle(() => aTitle({ machine_id: truck.id, machine_name: truck.name }));
+    renderPage(<TitleEditPage id={TITLE_ID} kind="payable" />, { company: farmCompany });
+    expect(await screen.findByRole("combobox", { name: maquina })).toHaveTextContent("Caminhão velho");
+    await choose(maquina, option);
+    expect(screen.getByRole("combobox", { name: maquina })).toHaveTextContent(option);
+    await userEvent.click(screen.getByRole("combobox", { name: maquina }));
+    expect(await screen.findByRole("option", { name: "Caminhão velho" })).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(bodies).toEqual([{ machine_id, version: 3 }]));
+  });
+
+  it("is not shown to a grain merchant, on a conta a receber, on a generated one, or without field:read", async () => {
+    setup();
+    const machines = serveMachines([tractor]);
+    serveTitle(() => aTitle({ origin: "freight" }));
+    const pages = [
+      () => renderPage(<TitleCreatePage kind="payable" />),
+      () => renderPage(<TitleCreatePage kind="receivable" />, { company: farmCompany }),
+      () => renderPage(<TitleEditPage id={TITLE_ID} kind="payable" />, { company: farmCompany }),
+      () =>
+        renderPage(<TitleCreatePage kind="payable" />, {
+          company: farmCompany,
+          membership: restrictedTo("title:create", "partner:read", "category:read", "harvest:read"),
+        }),
+    ];
+    for (const show of pages) {
+      const { unmount } = show();
+      await screen.findByRole("textbox", { name: "Descrição" });
+      expect(screen.queryByRole("combobox", { name: maquina })).not.toBeInTheDocument();
+      unmount();
+    }
+    expect(machines.queries).toEqual([]);
+  });
+
+  it("is not shown while the farm has no machine", async () => {
+    setup();
+    const machines = serveMachines([]);
+    renderPage(<TitleCreatePage kind="payable" />, { company: farmCompany });
+    await screen.findByRole("textbox", { name: "Descrição" });
+    await waitFor(() => expect(machines.queries).toHaveLength(1));
+    expect(screen.queryByRole("combobox", { name: maquina })).not.toBeInTheDocument();
   });
 });
