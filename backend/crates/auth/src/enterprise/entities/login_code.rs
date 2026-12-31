@@ -12,8 +12,12 @@ pub const MAX_ATTEMPTS: i16 = 5;
 pub enum LimitScope {
     Destination,
     User,
-    /// Every `SignUp` code, whoever it goes to; it neither counts nor holds back any other code.
+    /// Every `SignUp` code by the same channel, whoever it goes to; it neither counts nor holds
+    /// back any other code.
     SignUps,
+    /// Every `ContactChange` code, by any channel and whoever it goes to; it neither counts nor
+    /// holds back any other code.
+    ContactChanges,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,7 +27,7 @@ pub struct SendLimit {
     pub max: i64,
 }
 
-pub const SEND_LIMITS: [SendLimit; 5] = [
+pub const SEND_LIMITS: [SendLimit; 6] = [
     SendLimit {
         scope: LimitScope::Destination,
         window: TimeDelta::minutes(1),
@@ -48,6 +52,11 @@ pub const SEND_LIMITS: [SendLimit; 5] = [
         scope: LimitScope::SignUps,
         window: TimeDelta::hours(24),
         max: 300,
+    },
+    SendLimit {
+        scope: LimitScope::ContactChanges,
+        window: TimeDelta::hours(24),
+        max: 100,
     },
 ];
 
@@ -509,9 +518,9 @@ mod tests {
     }
 
     #[test]
-    fn at_most_100_sign_up_codes_an_hour_and_300_a_day_in_the_whole_system() {
+    fn at_most_100_sign_up_codes_an_hour_and_300_a_day_by_each_channel_in_the_whole_system() {
         assert_eq!(
-            SEND_LIMITS[3..],
+            SEND_LIMITS[3..5],
             [
                 SendLimit {
                     scope: LimitScope::SignUps,
@@ -524,6 +533,18 @@ mod tests {
                     max: 300
                 },
             ]
+        );
+    }
+
+    #[test]
+    fn at_most_100_contact_change_codes_in_24_hours_in_the_whole_system() {
+        assert_eq!(
+            SEND_LIMITS[5..],
+            [SendLimit {
+                scope: LimitScope::ContactChanges,
+                window: TimeDelta::hours(24),
+                max: 100
+            }]
         );
     }
 

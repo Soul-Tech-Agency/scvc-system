@@ -139,6 +139,7 @@ describe("AssistantAttachPage: blocking states", () => {
     open(`empresa=${COMPANY}&alvo=baixa`);
     expect(await screen.findByRole("heading", { level: 1, name: "Link incompleto" })).toBeInTheDocument();
     expect(screen.getByText("Peça um novo link ao assistente.")).toBeInTheDocument();
+    expect(screen.queryByText("Carregando…")).not.toBeInTheDocument();
     for (const link of screen.getAllByRole("link", { name: "Ir para o sistema" })) expect(link).toHaveAttribute("href", "/");
     expect(calls.companies).toBe(0);
     expect(calls.targets).toEqual([]);

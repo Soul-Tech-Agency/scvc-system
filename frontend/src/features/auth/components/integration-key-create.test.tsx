@@ -380,6 +380,29 @@ describe("IntegrationKeyCreatePage", { timeout: 20_000 }, () => {
     ]);
   });
 
+  it("unticks Criar in Tickets, saying so, when the member can no longer approve manual tickets", async () => {
+    serveCompany(["integration_key:create", "ticket:read", "ticket:create"]);
+    const bodies = serveCreate([{ status: 403, code: "forbidden", message: SENDS_TICKETS }]);
+    renderCreate({
+      membership: restrictedTo("integration_key:create", "ticket:read", "ticket:create", "manual_ticket:manage"),
+    });
+
+    await fillValidKey();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Ver Tickets" }));
+    await userEvent.click(submit());
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(SENDS_TICKETS);
+    expect(alert).toHaveTextContent('"Criar" em Tickets foi desmarcado.');
+    expect(screen.getByRole("checkbox", { name: "Criar Tickets" })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Ver Tickets" })).toBeChecked();
+
+    await userEvent.click(submit());
+
+    expect(await screen.findByRole("dialog", { name: "Chave criada" })).toBeInTheDocument();
+    expect(bodies[1]).toEqual({ name: "Automação da balança", permissions: ["ticket:read"] });
+  });
+
   it("puts a 422 invalid under its field", async () => {
     serveCreate([
       { status: 422, code: "invalid", message: "O nome tem caracteres inválidos.", field: "name" },

@@ -280,6 +280,24 @@ describe("Ligar a um ticket (#176, AC-9, AC-10, AC-12)", () => {
   });
 
   it.each([
+    ["the note that is gone", true, "Esta nota não existe mais.", "Registro não encontrado"],
+    ["something else that is gone, in the server's words", false, "Registro não encontrado.", "Nota 1203"],
+  ])("says that it is %s", async (_what, noteIsGone, text, pageBehind) => {
+    serve();
+    renderPage(<InvoicePage id={NOTE_ID} />);
+    const dialog = await openWindow();
+    await choose(dialog, /48301/);
+    const gone = errorBody("not_found", "Registro não encontrado.");
+    server.use(http.patch("/invoices/{id}", ({ response }) => response(404).json(gone)));
+    if (noteIsGone) server.use(http.get("/invoices/{id}", ({ response }) => response(404).json(gone)));
+    await pressLink(dialog);
+
+    expect(await within(dialog).findByText(text)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+    expect(await screen.findByRole("heading", { name: pageBehind })).toBeInTheDocument();
+  });
+
+  it.each([
     ["while the page still shows it with no link", false],
     ["and the page behind the window already shows it", true],
   ])("says it saw no link, so it never replaces the one somebody made first, %s", async (_when, pageKnows) => {

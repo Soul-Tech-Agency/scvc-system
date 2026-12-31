@@ -59,6 +59,9 @@ export const handlers = [
   ),
   http.get("/period-closes/reopened", ({ response }) => response(200).json({ data: [] })),
   http.get("/period-closes/changed", ({ response }) => response(200).json({ data: [] })),
+  http.get("/movements", ({ response }) =>
+    response(200).json({ data: [], meta: { page: 1, per_page: 100, total: 0 } }),
+  ),
   http.get("/movements/at-grain-merchants", ({ response }) => response(200).json({ data: [] })),
   http.get("/movements/changes", ({ response }) => response(200).json({ data: [], total: 0 })),
   http.get("/movements/{id}/reversal-preview", ({ response }) =>

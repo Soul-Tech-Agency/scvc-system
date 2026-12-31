@@ -360,6 +360,49 @@ describe("SignUpForm", () => {
     expect(flowOf(screen.getByTestId("flow"))).toEqual({ contact: BEFORE.contact, purpose: "sign_up", codeRequestedAt: 0 });
   });
 
+  it("forgets what was typed and never sent 30 minutes after the last typing, and leaves a login's code alone", async () => {
+    const minute = 60_000;
+    const login: PublicFlow = { contact: "jose@exemplo.com.br", purpose: "login", codeRequestedAt: 0 };
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const now = Date.now();
+    renderWithProviders(
+      <PublicFlowProvider initialFlow={login}>
+        <KeptPage />
+      </PublicFlowProvider>,
+    );
+    await userEvent.type(field("Nome completo"), "Maria");
+    vi.setSystemTime(now + 29 * minute);
+    await leaveAndComeBack();
+    await userEvent.type(field("Nome completo"), " Exemplo");
+
+    vi.setSystemTime(now + 58 * minute);
+    await leaveAndComeBack();
+    expect(field("Nome completo")).toHaveValue("Maria Exemplo");
+
+    vi.setSystemTime(now + 59 * minute);
+    await leaveAndComeBack();
+    expectEmpty();
+    expect(flowOf(screen.getByTestId("flow"))).toEqual(login);
+  });
+
+  it("counts from the code, not from the typing, what was sent long after it was typed", async () => {
+    registering();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const now = Date.now();
+    renderWithProviders(
+      <PublicFlowProvider>
+        <KeptPage />
+      </PublicFlowProvider>,
+    );
+    await fillValid();
+    vi.setSystemTime(now + 40 * 60_000);
+    await userEvent.click(screen.getByRole("button", { name: "Criar conta" }));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/confirmar"));
+
+    await leaveAndComeBack();
+    expect(field("Nome completo")).toHaveValue("Ana Souza");
+  });
+
   it("opens empty from Corrigir os dados 30 minutes after the code", () => {
     renderForm(null, { ...BEFORE, codeRequestedAt: Date.now() - 30 * 60_000 });
 

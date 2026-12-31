@@ -31,7 +31,7 @@ One request that reached the API. Fed by the `RequestHandled` event.
 | actor_id | `Option<Uuid>` | the user's or integration key's id; `None` for `Anonymous` |
 | method | `String` | the HTTP method |
 | route | `String` | the route template (e.g., `/partners/{id}`), or the raw path when no route matched |
-| params | `serde_json::Value` | the route parameters and the query string; `app` already records the values of `search` and `document` as `[anonymized]` |
+| params | `serde_json::Value` | the route parameters and the query string, and `left_out`, how many of its parameters were not kept, when any; `app` already records the values of `search`, `document`, and `q` as `[anonymized]` |
 | status | `i16` | the HTTP status |
 | duration_ms | `i32` | |
 | ip | `Option<String>` | personal data |

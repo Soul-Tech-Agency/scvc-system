@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ActiveCompany } from "@/lib/account/active-company-context";
 import { notify } from "@/lib/notify";
-import { anIntegrationKey, errorBody } from "@/test/factories";
+import { aCompany, anIntegrationKey, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
@@ -46,6 +46,16 @@ function serveUpdate(failure?: Failure) {
     }),
   );
   return bodies;
+}
+
+function serveCompany(...permissions: string[]) {
+  const membership = {
+    member_id: "01960000-0000-7000-8000-0000000000a2",
+    role: "restricted" as const,
+    permissions,
+    effective_permissions: permissions,
+  };
+  server.use(http.get("/company", ({ response }) => response(200).json({ data: aCompany({ membership }) })));
 }
 
 function serveRevoke(failure?: RevokeFailure) {
@@ -327,6 +337,7 @@ describe("IntegrationKeyEditPage", { timeout: 20_000 }, () => {
       ),
     );
     serveUpdate({ status: 403, code: "forbidden", message });
+    serveCompany("integration_key:read", "integration_key:update", "ticket:update", "transaction:read");
     renderEdit(restrictedTo("integration_key:read", "integration_key:update", "ticket:update", "transaction:read"));
 
     await userEvent.click(await screen.findByRole("checkbox", { name: "Editar Tickets" }));
@@ -335,6 +346,7 @@ describe("IntegrationKeyEditPage", { timeout: 20_000 }, () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(message);
+    expect(alert).not.toHaveTextContent("foi desmarcado");
     await waitFor(() => expect(alert).toHaveFocus());
     expect(nameField().compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
@@ -344,6 +356,26 @@ describe("IntegrationKeyEditPage", { timeout: 20_000 }, () => {
 
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/chaves-de-integracao"));
     expect(bodies).toEqual([{ ...OPENED, permissions: [...scale.permissions, "ticket:update"] }]);
+  });
+
+  it("unticks Criar in Tickets when the editor can no longer approve manual tickets and the key didn't have it", async () => {
+    const message =
+      'Um ticket enviado por uma chave entra no estoque sem aprovação. Por isso, só um dono ou quem aprova ticket manual pode dar a uma chave a permissão "Criar" em Tickets.';
+    const held = ["integration_key:read", "integration_key:update", "ticket:create", "ticket:update"];
+    serveKey([anIntegrationKey({ permissions: ["ticket:read"] })]);
+    serveUpdate({ status: 403, code: "forbidden", message });
+    serveCompany(...held);
+    renderEdit(restrictedTo(...held, "manual_ticket:manage"));
+
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Criar Tickets" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Editar Tickets" }));
+    await userEvent.click(save());
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(message);
+    expect(alert).toHaveTextContent('"Criar" em Tickets foi desmarcado.');
+    expect(screen.getByRole("checkbox", { name: "Criar Tickets" })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Editar Tickets" })).toBeChecked();
   });
 
   it("lets the editor take away a permission they lack, but not give it back", async () => {

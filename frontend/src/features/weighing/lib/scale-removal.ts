@@ -102,7 +102,7 @@ export function canDecide(status: ScaleRemovalStatus): { revert: boolean; keep: 
 }
 
 export const CONSUMED_GUIDE =
-  "Use «Manter como está», espere as outras cargas entrarem no estoque (a refeita também) e depois use «Desfazer lançamento» neste ticket.";
+  "Use «Manter como está» e depois «Desfazer lançamento» neste ticket: o sistema mostra o que vai acontecer antes de desfazer.";
 
 const REASON_SENTENCES: Readonly<Record<string, string>> = {
   linked: "Tem lançamentos ligados:",

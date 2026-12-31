@@ -30,7 +30,7 @@ Desktop, a ticket deleted at the scale and waiting for review (only what is new 
 | |     mas já tem lançamentos ligados a ele. Nada foi estornado.            | |
 | |     Por que está aqui: [NF-e 1234] [Venda com contrato]                  | |
 | |     Motivo da exclusão: [Motivo pendente]  Informar motivo               | |
-| |     [ Estornar do estoque ] [ Manter no sistema ] [ Corrigir ticket ]    | |
+| |     [ Aceitar ] [ Manter como está ] [ Corrigir ticket ]                 | |
 | |     Ver na fila: Balança: para revisar                                   | |
 | +--------------------------------------------------------------------------+ |
 | (Replace) Possível substituto: ticket 48214 (+120 kg). [ Confirmar ] [ Não é este ] |
@@ -90,7 +90,7 @@ An `Alert` above the stock block (6.7 `variant` by state). Its title (`h2`) is "
 | `reverting` | `info` | "Este ticket foi excluído na balança em {data hora}. O estoque está estornando o lançamento. Costuma levar poucos segundos." plus 6.13 | none |
 | `in_review`, with linked items | `warning` | "Este ticket foi excluído na balança em {data hora}, mas já tem lançamentos ligados a ele. Nada foi estornado. Revise em Balança: para revisar." and "Por que está aqui:" with the chips | the decisions below |
 | `in_review`, no linked items | `warning` | "Este ticket foi excluído na balança em {data hora}. Nada foi estornado." then one line per reason of the table in `scale-review.md` ("Limite diário de estornos automáticos atingido.", "O sistema não estorna sozinho: uma pessoa precisa decidir.", "Grão já consumido: vendido, comprado ou retirado." with the guide of that row for who decides, ...) | the decisions below |
-| `in_review` after `linked_after_reversal` | `warning` | "Este ticket foi excluído na balança em {data hora}. O estoque já foi estornado, mas um lançamento ligado apareceu depois. Revise em Balança: para revisar." | "Confirmar exclusão", "Manter no sistema" |
+| `in_review` after `linked_after_reversal` | `warning` | "Este ticket foi excluído na balança em {data hora}. O estoque já foi estornado, mas um lançamento ligado apareceu depois. Revise em Balança: para revisar." | the decisions below |
 | `excluded`, `reversed_by_system` | neutral | "Este ticket foi excluído na balança em {data hora}. O sistema estornou o estoque em {data hora}." (`reversed_at`) | "Manter no sistema" |
 | `excluded`, `not_in_stock` | neutral | "Este ticket foi excluído na balança em {data hora}. Ele não estava no estoque; nada foi estornado." | "Manter no sistema" |
 | `excluded`, `already_reversed` | neutral | "Este ticket foi excluído na balança em {data hora}. Já estava desfeito no sistema; nada foi estornado." | "Manter no sistema" |
@@ -99,7 +99,7 @@ An `Alert` above the stock block (6.7 `variant` by state). Its title (`h2`) is "
 | `returned`, `outcome` `returned_reposted` | `success` | "Este ticket voltou na balança em {data hora}. O sistema o relançou no estoque." (the history line: "Voltou na balança em {data e hora}; relançado no estoque automaticamente.") | none |
 | `returned`, `outcome` `returned` (nothing reposted; stock `reverted`) | `info` | "Voltou na balança em {data hora}. Relance no estoque se estiver certo." | none here: the stock block has "Relançar no estoque" |
 
-The decisions (in review; since 2026-12-29 the buttons are "Aceitar" and "Manter como está", see `scale-review.md`): "Estornar do estoque" (label "Confirmar exclusão" when the ticket is not in the stock), "Manter no sistema" (from `in_review`; "Manter no sistema" also from `excluded`), and "Corrigir ticket" (decided F1 (b), 2026-12-03: one flow, it first runs "Manter no sistema" with its required reason, or "Manter versão do sistema" for a change, then opens `/balanca/tickets/{id}/corrigir`; the dialog is in `scale-review.md`, "Corrigir ticket"; offered from `in_review` and `excluded`). No decision button appears while the state is `open` or `reverting`. They open the same dialogs as `scale-review.md`, with the reason fields inside. They need `ticket:update`; without it the block only reads, and the line "Peça a quem corrige tickets para decidir." replaces them.
+The decisions: "Aceitar" (from `in_review`), "Manter como está" (from `in_review`; "Manter no sistema" from `excluded`), and "Corrigir ticket" (decided F1 (b), 2026-12-03: one flow, it first keeps the ticket, with the required reason, then opens `/balanca/tickets/{id}/corrigir`; the dialog is in `scale-review.md`, "Corrigir ticket"; offered from `in_review` and `excluded`). No decision button appears while the state is `open` or `reverting`. They open the same dialogs as `scale-review.md`, with the reason fields inside. They need `ticket:update`; without it the block only reads, and the line "Peça a quem corrige tickets para decidir." replaces them.
 
 **The reason line** (inside the block, all states except `returned`): "Motivo da exclusão: {motivo}" with "por {nome}, {data hora}" and the `ghost` `sm` button "Alterar", or the badge "Motivo pendente" with the `outline` `sm` button "Informar motivo"; texts in `scale-removal-reason.md`.
 
@@ -184,7 +184,7 @@ Personal data (AC-84): the driver's name and the plates are shown on this page a
 | Action | What it does | Call |
 |---|---|---|
 | Open the page | as `ticket.md`; the response gains `scale_removal` (the current episode or `null`), `scale_removals[]` (all, oldest first, each with `events[]`), `scale_change`, `scale_redos[]`, `corrections[].changes` and `.source`; the links are `scale_removal.links[]`, read live here (ADR 0008 §R13 to §R15) | `GET /tickets/{id}` (`weighing_ticket_get`) |
-| Estornar do estoque, Confirmar exclusão, Manter no sistema, Informar ou alterar o motivo, Confirmar, Não é este | the dialogs of `scale-review.md` and `scale-removal-reason.md` | as there |
+| Aceitar, Manter como está, Manter no sistema, Informar ou alterar o motivo, Confirmar, Não é este | the dialogs of `scale-review.md` and `scale-removal-reason.md` | as there |
 | Corrigir ticket | goes to the correction | none |
 | Mostrar mais antigas | shows 10 more entries of the history | none |
 | Open a chip | goes to the linked record | none |

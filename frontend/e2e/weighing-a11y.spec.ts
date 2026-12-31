@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { errorBody, pageOf } from "@/test/factories";
+import { aMovement, aMovementLine, errorBody, pageOf } from "@/test/factories";
 
 import { wcagViolations, wcagViolationsWhileSelectIsOpen } from "./support/axe";
 import { farm } from "./support/mock-api";
@@ -277,6 +277,30 @@ test.describe("Um ticket: accessibility in every situation", () => {
       await expectAccessible(page);
     });
   }
+
+  test("a ticket whose exit left two harvests", { tag: "@visual" }, async ({ page }) => {
+    const exit = { ...posted, direction: "outbound" as const, harvest_id: null, harvest_name: null };
+    const left = (id: string, harvest_name: string, quantity: number) =>
+      aMovement({
+        id,
+        kind: "exit",
+        origin: "ticket",
+        origin_id: exit.id,
+        transfer_purpose: null,
+        lines: [aMovementLine({ harvest_id: id, harvest_name, quantity })],
+      });
+    await openAs(page, `/balanca/tickets/${exit.id}`, weighing({
+      "GET /tickets/*": () => ({ status: 200, body: { data: exit } }),
+      "GET /movements": () => ({
+        status: 200,
+        body: pageOf([left("m2", "Milho 2026", -11_460_000), left("m1", "Milho 2025", -6_000_000)]),
+      }),
+    }));
+
+    const first = page.getByRole("listitem").filter({ hasText: "Safra Milho 2025: 6.000 kg (100,00 sc)" });
+    await expect(first.getByRole("link")).toHaveAttribute("href", "/estoque/movimentos/m1");
+    await expectAccessible(page);
+  });
 
   test("a ticket whose product is not grain, with a discount without name", { tag: "@visual" }, async ({ page }) => {
     await openAs(page, "/balanca/tickets/t7");

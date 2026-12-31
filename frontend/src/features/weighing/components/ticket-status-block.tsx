@@ -4,6 +4,7 @@ import { TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { createContext, useContext, type ReactNode, type RefObject } from "react";
 
+import { Quantity } from "@/components/shared/formatted-values";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
 import { StillWaitingNotice } from "@/components/shared/still-waiting-notice";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -13,6 +14,7 @@ import { formatDateTime } from "@/lib/formatters";
 import { REGISTER_MOVEMENT } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 
+import { usePostedHarvests, type ExitPart, type PostedHarvest } from "../api/posted-harvests";
 import { useRefusedBill } from "../api/refused-bill";
 import { repostWarning, waitsForMonth } from "../lib/closed-month";
 import { isManualTicket, manualOf } from "../lib/manual-ticket";
@@ -27,6 +29,7 @@ import {
   ticketHref,
   type Situation,
 } from "../lib/labels";
+import { harvestLabel } from "../lib/refused-loads";
 import {
   SENT_BEFORE_RULE,
   discountsTotal,
@@ -282,10 +285,41 @@ function AwaitingContent({ ticket, actions }: { ticket: Ticket; actions: StatusA
   );
 }
 
+function harvestText(ticket: Ticket, used: PostedHarvest | undefined): string {
+  const chosen = ticket.harvest_id !== null || ticket.without_harvest;
+  const harvest = chosen ? ticket : used;
+  if (!harvest) return "Safra: escolhida pelo estoque";
+  const name = harvest.harvest_id === null ? "sem safra" : (harvest.harvest_name ?? "não encontrada");
+  return `Safra: ${name} (${chosen ? "escolhida" : "escolhida pelo estoque"})`;
+}
+
+function ExitParts({ parts }: { parts: ExitPart[] }) {
+  return (
+    <div>
+      <p>O estoque dividiu a saída assim:</p>
+      <ul className="flex flex-col gap-1">
+        {parts.map((part) => (
+          <li key={part.movement_id} className="flex flex-wrap items-center gap-x-2">
+            <span>
+              {`${harvestLabel(part)}: `}
+              <Quantity value={part.quantity} unit="kg" also="sc" layout="inline" />
+            </span>
+            <TextLink href={`/estoque/movimentos/${part.movement_id}`} className="max-md:py-2">
+              Ver o movimento
+              <span className="sr-only">{`: ${harvestLabel(part)}`}</span>
+            </TextLink>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function PostedContent({ ticket, actions }: { ticket: Ticket; actions: StatusActions }) {
   const canRevert = useCanTouchStock();
   const canSeeMovements = useCan("movement:read");
   const canRegister = useCanAny(REGISTER_MOVEMENT);
+  const { harvest, parts } = usePostedHarvests(ticket);
   const producer = participantOf(ticket, "producer");
   const product = ticket.product;
   const productText = product
@@ -297,14 +331,6 @@ function PostedContent({ ticket, actions }: { ticket: Ticket; actions: StatusAct
       : (producer.partner_name ?? producer.name ?? `código ${producer.external_id ?? ""}`)
     : "";
   const preposition = ticket.direction === "inbound" ? "para" : "de";
-  const harvest =
-    ticket.harvest_id === null
-      ? ticket.without_harvest
-        ? "Safra: sem safra (escolhida)"
-        : "Safra: escolhida pelo estoque"
-      : ticket.harvest_name === null
-        ? "Safra: não encontrada (escolhida)"
-        : `Safra: ${ticket.harvest_name} (escolhida)`;
   const refusal = ticket.stock_rejection
     ? reversalRejection(ticket.stock_rejection, ticket.closed_month, canRegister)
     : null;
@@ -327,12 +353,16 @@ function PostedContent({ ticket, actions }: { ticket: Ticket; actions: StatusAct
         <p>{`Peso lançado: ${kilos(stockWeightOf(ticket))} (peso final)`}</p>
       )}
       <ResidueText ticket={ticket} productText={productText} />
-      {ticket.posted_harvest_id || isGrainTicket(ticket) ? <p>{harvest}</p> : null}
+      {parts.length > 0 ? (
+        <ExitParts parts={parts} />
+      ) : ticket.posted_harvest_id || isGrainTicket(ticket) ? (
+        <p>{harvestText(ticket, harvest)}</p>
+      ) : null}
       <HeldChangeNotice ticket={ticket} />
       {canSeeMovements ? (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span>Movimento:</span>
-          {ticket.stock_movement_id ? (
+          {ticket.stock_movement_id && parts.length === 0 ? (
             <>
               <TextLink href={`/estoque/movimentos/${ticket.stock_movement_id}`} className="max-md:py-2">
                 Ver o movimento

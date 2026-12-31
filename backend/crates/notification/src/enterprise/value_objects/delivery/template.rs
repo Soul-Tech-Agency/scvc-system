@@ -96,6 +96,33 @@ impl Template {
     pub fn supports(&self, channel: Channel) -> bool {
         self.channels().contains(&channel)
     }
+
+    /// How many of this notice one person gets by one channel in 24 hours; `None` for the codes
+    /// and the notices of a company's purge and export, which are never held back.
+    pub fn daily_limit(&self) -> Option<i64> {
+        match self {
+            Template::LoginCode
+            | Template::SignUpCode
+            | Template::ContactChangeCode
+            | Template::CompanyPurgeCode
+            | Template::CompanyPurgeScheduled
+            | Template::CompanyPurgeCanceled
+            | Template::CompanyExportReady
+            | Template::CompanyPurgedNotice => None,
+            Template::TicketsAwaitingStock
+            | Template::TicketAwaitingLink
+            | Template::TicketsAwaitingLinkSummary
+            | Template::TicketRemovedAtScale
+            | Template::TicketChangedAtScale
+            | Template::PaymentAccountChanged => Some(50),
+            Template::ScaleAutoReversalCapReached
+            | Template::ScaleAutoReversalsSummary
+            | Template::CertificateExpiring
+            | Template::MemberAdded
+            | Template::WithholdingTaxPaymentChanged
+            | Template::AccountPeriodReopened => Some(5),
+        }
+    }
 }
 
 impl FromStr for Template {
@@ -208,5 +235,47 @@ mod tests {
             assert!(template.supports(Channel::Email), "{template}");
             assert!(template.supports(Channel::WhatsApp), "{template}");
         }
+    }
+
+    #[test]
+    fn a_code_and_a_notice_of_a_purge_or_an_export_have_no_daily_limit() {
+        for template in [
+            Template::LoginCode,
+            Template::SignUpCode,
+            Template::ContactChangeCode,
+            Template::CompanyPurgeCode,
+            Template::CompanyPurgeScheduled,
+            Template::CompanyPurgeCanceled,
+            Template::CompanyExportReady,
+            Template::CompanyPurgedNotice,
+        ] {
+            assert_eq!(template.daily_limit(), None, "{template}");
+        }
+    }
+
+    #[test]
+    fn a_notice_of_one_ticket_or_payment_account_goes_50_times_a_day_and_the_others_5() {
+        let limits: Vec<(&str, i64)> = Template::ALL
+            .iter()
+            .filter_map(|template| Some((template.as_str(), template.daily_limit()?)))
+            .collect();
+
+        assert_eq!(
+            limits,
+            [
+                ("tickets_awaiting_stock", 50),
+                ("ticket_awaiting_link", 50),
+                ("tickets_awaiting_link_summary", 50),
+                ("ticket_removed_at_scale", 50),
+                ("ticket_changed_at_scale", 50),
+                ("scale_auto_reversal_cap_reached", 5),
+                ("scale_auto_reversals_summary", 5),
+                ("certificate_expiring", 5),
+                ("member_added", 5),
+                ("payment_account_changed", 50),
+                ("withholding_tax_payment_changed", 5),
+                ("account_period_reopened", 5),
+            ]
+        );
     }
 }

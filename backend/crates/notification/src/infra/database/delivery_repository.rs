@@ -1,6 +1,7 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use shared_kernel::events::{ActionPerformed, InboxEntry};
+use shared_kernel::value_objects::Channel;
 use shared_kernel::{RepositoryError, inbox, outbox};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -8,6 +9,7 @@ use uuid::Uuid;
 use super::{INBOX, corrupt};
 use crate::application::repositories::traits::delivery_repository::DeliveryRepository;
 use crate::enterprise::entities::delivery::{Delivery, DeliveryRecord};
+use crate::enterprise::value_objects::delivery::template::Template;
 
 #[derive(sqlx::FromRow)]
 struct DeliveryRow {
@@ -114,6 +116,25 @@ impl DeliveryRepository for PgDeliveryRepository {
         )
     }
 
+    async fn count_since(
+        &self,
+        user_id: Uuid,
+        channel: Channel,
+        template: Template,
+        since: DateTime<Utc>,
+    ) -> Result<i64, RepositoryError> {
+        Ok(sqlx::query_scalar(
+            "SELECT count(*) FROM notification.deliveries
+             WHERE user_id = $1 AND channel = $2 AND template = $3 AND sent_at > $4",
+        )
+        .bind(user_id)
+        .bind(channel.as_str())
+        .bind(template.as_str())
+        .bind(since)
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
     async fn purge_user(
         &self,
         user_id: Uuid,
@@ -137,12 +158,11 @@ impl DeliveryRepository for PgDeliveryRepository {
 
 #[cfg(test)]
 mod tests {
+    use chrono::TimeDelta;
     use shared_kernel::Caller;
-    use shared_kernel::value_objects::Channel;
 
     use super::*;
     use crate::enterprise::value_objects::delivery::destination::Destination;
-    use crate::enterprise::value_objects::delivery::template::Template;
     use crate::infra::database::testing::{migrate, outbox_types};
 
     fn action() -> ActionPerformed {
@@ -278,6 +298,38 @@ mod tests {
         repository.record_inbox(&entry).await.unwrap();
 
         assert!(repository.inbox_contains(&entry).await.unwrap());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn counts_the_recent_deliveries_of_one_user_channel_and_template(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgDeliveryRepository::new(pool.clone());
+        let user_id = Uuid::now_v7();
+        for (user, channel) in [
+            (user_id, Channel::Email),
+            (user_id, Channel::Email),
+            (user_id, Channel::WhatsApp),
+            (Uuid::now_v7(), Channel::Email),
+        ] {
+            repository
+                .register(&delivery(Uuid::now_v7(), user, channel), &action(), None)
+                .await
+                .unwrap();
+        }
+        let count = async |template, since| {
+            repository
+                .count_since(user_id, Channel::Email, template, since)
+                .await
+                .unwrap()
+        };
+        let an_hour_ago = Utc::now() - TimeDelta::hours(1);
+
+        assert_eq!(count(Template::MemberAdded, an_hour_ago).await, 2);
+        assert_eq!(count(Template::CertificateExpiring, an_hour_ago).await, 0);
+        assert_eq!(
+            count(Template::MemberAdded, Utc::now() + TimeDelta::hours(1)).await,
+            0
+        );
     }
 
     #[sqlx::test(migrations = false)]

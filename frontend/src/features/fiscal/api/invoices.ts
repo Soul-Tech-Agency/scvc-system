@@ -8,6 +8,7 @@ import {
 } from "@tanstack/react-query";
 
 import { useCan } from "@/lib/account/active-company-context";
+import { ApiError } from "@/lib/api/api-error";
 import { api, companyHeaders, dataOf } from "@/lib/api/client";
 import { refuseUnexpectedRepeat, useRegisterKey } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
@@ -26,8 +27,10 @@ import { ANOTHER_MODULE_WINDOW, useWaitWindow } from "@/lib/wait-window";
 
 import { importKeys } from "../import/import-queries";
 import { isLinkingPurchase } from "../lib/note-purchase";
+import { isNotFound } from "../lib/page-errors";
 
 export const ATTACH_INVOICE_PATH = "/invoices";
+const NOTE_GONE = "Esta nota não existe mais.";
 
 export type UpdateInvoiceBody = components["schemas"]["UpdateInvoiceBody"];
 export type CorrectInvoiceBody = components["schemas"]["CorrectInvoiceBody"];
@@ -120,6 +123,14 @@ export function invoiceQueryOptions(id: string) {
   });
 }
 
+export async function readNoteAgain(queryClient: QueryClient, id: string): Promise<void> {
+  try {
+    await queryClient.fetchQuery({ ...invoiceQueryOptions(id), staleTime: 0 });
+  } catch (error) {
+    throw isNotFound(error) ? new ApiError({ status: 404, code: "not_found", message: NOTE_GONE }) : error;
+  }
+}
+
 export function useInvoices(params: InvoiceListParams) {
   return useQuery({
     queryKey: invoiceKeys.list(params),
@@ -200,9 +211,15 @@ export function useUpdateInvoice(id: string) {
 }
 
 export function useLinkInvoice(id: string) {
-  return useInvoiceMutation((link: Pick<UpdateInvoiceBody, "operation" | "operation_id">) =>
-    updateInvoice(id, { ...link, expected_operation_id: null }),
-  );
+  const queryClient = useQueryClient();
+  return useInvoiceMutation(async (link: Pick<UpdateInvoiceBody, "operation" | "operation_id">) => {
+    try {
+      return await updateInvoice(id, { ...link, expected_operation_id: null });
+    } catch (error) {
+      if (isNotFound(error)) await readNoteAgain(queryClient, id);
+      throw error;
+    }
+  });
 }
 
 export function useAttachInvoice() {

@@ -3,7 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useId, useLayoutEffect, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 
 import { AuthCard } from "@/components/shared/auth-card";
@@ -72,9 +72,15 @@ function SignUpFields({ returnPath }: { returnPath: string | null }) {
   });
   const [email, phone] = useWatch({ control: form.control, name: ["email", "phone"] });
   const [announcement, setAnnouncement] = useState("");
+  const typedAt = useRef<number | null>(null);
   const channelErrorId = useId();
   const hasEmail = email.trim() !== "";
   const signInHref = withReturnPath(SIGN_IN_PATH, returnPath);
+
+  useLayoutEffect(() => {
+    const since = flow?.typed ? flow.codeRequestedAt : typedAt.current;
+    if (since !== null && Date.now() - since >= TYPED_KEPT_MS) setFlow(flow && { ...flow, typed: undefined });
+  }, [flow, setFlow]);
 
   const duplicateHint = (type: string) =>
     DUPLICATE_CODES.includes(type) ? (
@@ -143,7 +149,15 @@ function SignUpFields({ returnPath }: { returnPath: string | null }) {
         </p>
       }
     >
-      <Form form={form} onSubmit={onSubmit} apiErrors={API_ERRORS} className="gap-6">
+      <Form
+        form={form}
+        onSubmit={onSubmit}
+        onChange={() => {
+          typedAt.current = Date.now();
+        }}
+        apiErrors={API_ERRORS}
+        className="gap-6"
+      >
         <FormField
           control={form.control}
           name="name"
@@ -245,10 +259,7 @@ function SignUpFields({ returnPath }: { returnPath: string | null }) {
 }
 
 export function SignUpForm({ returnPath }: { returnPath: string | null }) {
-  const { flow, setFlow, typedKey } = usePublicFlow();
-  useLayoutEffect(() => {
-    if (flow?.typed && Date.now() - flow.codeRequestedAt >= TYPED_KEPT_MS) setFlow({ ...flow, typed: undefined });
-  }, [flow, setFlow]);
+  const { typedKey } = usePublicFlow();
   return <SignUpFields key={typedKey} returnPath={returnPath} />;
 }
 

@@ -1,16 +1,17 @@
-import { configure, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { delay } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
 import { setViewportWidth } from "@/test/match-media";
-import { aHarvest, aStockBalance, errorBody } from "@/test/factories";
+import { aHarvest, aMovement, aMovementLine, aStockBalance, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
 
+import { ticketKeys } from "../api/keys";
 import type { Ticket } from "../api/tickets";
 import { STOCK_STATUSES } from "../lib/labels";
 import {
@@ -20,7 +21,7 @@ import {
   aTicketParticipant,
   aTicketProduct,
 } from "../test/factories";
-import { confirmUndo, renderPage, serveTicket, serveTickets } from "../test/helpers";
+import { confirmUndo, renderPage, serveMovements, serveTicket, serveTickets } from "../test/helpers";
 import { TicketPage } from "./ticket-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -38,6 +39,31 @@ async function findStatus(word: string) {
 function show(ticket: Ticket, options: Parameters<typeof renderPage>[1] = {}) {
   serveTicket(ticket);
   return renderPage(<TicketPage id={TICKET_ID} />, options);
+}
+
+function serveHarvest(name: string) {
+  server.use(
+    http.get("/harvests/{id}", ({ params, response }) =>
+      response(200).json({ data: aHarvest({ id: params.id, name }) }),
+    ),
+  );
+}
+
+function anExit(
+  id: string,
+  [harvest_id, harvest_name]: readonly [string | null, string | null],
+  grams: number,
+  reversed_by_id: string | null = null,
+) {
+  return aMovement({
+    id,
+    kind: "exit",
+    origin: "ticket",
+    origin_id: TICKET_ID,
+    transfer_purpose: null,
+    reversed_by_id,
+    lines: [aMovementLine({ harvest_id, harvest_name, quantity: -grams })],
+  });
 }
 
 beforeEach(() => {
@@ -439,8 +465,107 @@ describe("TicketPage status block by situation", () => {
     expect(await findStatus("No estoque")).toHaveTextContent("Safra: sem safra (escolhida)");
     without.unmount();
 
+    const picked = show(aTicket({ posted_without_harvest: true }));
+    expect(await findStatus("No estoque")).toHaveTextContent("Safra: sem safra (escolhida pelo estoque)");
+    picked.unmount();
+
     show(aTicket());
     expect(await findStatus("No estoque")).toHaveTextContent("Safra: escolhida pelo estoque");
+  });
+
+  it("names the harvest the stock picked, with no read of the movements", async () => {
+    serveHarvest("Milho 2026");
+    const movements = serveMovements([]);
+    show(aTicket({ posted_harvest_id: "h1" }));
+
+    expect(await screen.findByText("Safra: Milho 2026 (escolhida pelo estoque)")).toBeInTheDocument();
+    expect(movements.queries).toHaveLength(0);
+  });
+
+  it("lists every harvest an exit left, in the order the stock took them, each with its weight and movement", async () => {
+    const movements = serveMovements([
+      anExit("m4", ["h2", "Milho 2026"], 9_000_000),
+      anExit("m3", ["h1", "Milho 2025"], 6_000_000),
+      anExit("m2", [null, null], 1_500_000),
+      anExit("m1", ["h2", "Milho 2026"], 16_500_000, "r1"),
+    ]);
+    show(aTicket({ direction: "outbound" }));
+
+    await screen.findByText("O estoque dividiu a saída assim:");
+    const block = await findStatus("No estoque");
+    const parts = within(block).getAllByRole("listitem");
+    expect(parts).toHaveLength(3);
+    for (const [index, harvest, weight, movement] of [
+      [0, "Sem safra", "1.500 kg (25,00 sc)", "m2"],
+      [1, "Safra Milho 2025", "6.000 kg (100,00 sc)", "m3"],
+      [2, "Safra Milho 2026", "9.000 kg (150,00 sc)", "m4"],
+    ] as const) {
+      expect(parts[index]).toHaveTextContent(`${harvest}: ${weight}`);
+      expect(within(parts[index]).getByRole("link", { name: `Ver o movimento: ${harvest}` })).toHaveAttribute(
+        "href",
+        `/estoque/movimentos/${movement}`,
+      );
+    }
+    expect(block).not.toHaveTextContent("Safra: ");
+    expect(within(block).queryByRole("link", { name: "Ver o movimento" })).not.toBeInTheDocument();
+    expect(within(block).getByRole("link", { name: "Ver todos os movimentos deste ticket" })).toBeInTheDocument();
+    expect(Object.fromEntries(movements.queries[0])).toEqual({ origin: "ticket", origin_id: TICKET_ID, per_page: "100" });
+  });
+
+  it.each([
+    ["the harvest", ["h1", "Milho 2025"], "Safra: Milho 2025 (escolhida pelo estoque)"],
+    ["a harvest removed since", ["h1", null], "Safra: não encontrada (escolhida pelo estoque)"],
+    ["no harvest", [null, null], "Safra: sem safra (escolhida pelo estoque)"],
+  ] as const)("reads %s from the movement when the ticket doesn't tell it", async (_name, harvest, text) => {
+    serveMovements([anExit("m1", harvest, 17_460_000)]);
+    show(aTicket({ direction: "outbound" }));
+
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    const block = await findStatus("No estoque");
+    expect(within(block).getByRole("link", { name: "Ver o movimento" })).toHaveAttribute(
+      "href",
+      `/estoque/movimentos/${aTicket().stock_movement_id}`,
+    );
+  });
+
+  it("reads the movements again for another posting of the same ticket", async () => {
+    const movements = serveMovements([anExit("m1", ["h1", "Milho 2025"], 17_460_000)]);
+    const { queryClient } = show(aTicket({ direction: "outbound" }));
+    await screen.findByText("Safra: Milho 2025 (escolhida pelo estoque)");
+    expect(movements.queries).toHaveLength(1);
+
+    act(() => {
+      queryClient.setQueryData(ticketKeys.detail(TICKET_ID), aTicket({ direction: "outbound", stock_movement_id: "m9" }));
+    });
+
+    await waitFor(() => expect(movements.queries).toHaveLength(2));
+  });
+
+  it("reads no movement for a harvest a person chose, nor for who can't see movements", async () => {
+    const movements = serveMovements([anExit("m1", ["h2", "Milho 2026"], 17_460_000)]);
+    const chosen = show(aTicket({ direction: "outbound", harvest_id: "h1", harvest_name: "Milho 2025" }));
+    expect(await findStatus("No estoque")).toHaveTextContent("Safra: Milho 2025 (escolhida)");
+    chosen.unmount();
+
+    show(aTicket({ direction: "outbound", posted_harvest_id: "h1" }), { membership: restrictedTo("ticket:read") });
+    expect(await findStatus("No estoque")).toHaveTextContent("Safra: escolhida pelo estoque");
+    expect(movements.queries).toHaveLength(0);
+  });
+
+  it("keeps the sentence and the link of before when the movements can't be read", async () => {
+    let asked = 0;
+    server.use(
+      http.get("/movements", ({ response }) => {
+        asked += 1;
+        return response(500).json(errorBody("internal", "Erro interno. Tente novamente."));
+      }),
+    );
+    show(aTicket({ direction: "outbound" }));
+
+    const block = await findStatus("No estoque");
+    await waitFor(() => expect(asked).toBe(1));
+    expect(block).toHaveTextContent("Safra: escolhida pelo estoque");
+    expect(within(block).getByRole("link", { name: "Ver o movimento" })).toBeInTheDocument();
   });
 
   it("names no harvest for a product that isn't grain, which never has one", async () => {
@@ -452,10 +577,11 @@ describe("TicketPage status block by situation", () => {
   });
 
   it("keeps the harvest of a load of grain whose code was linked to another product since", async () => {
+    serveHarvest("Milho 2026");
     const product = aTicketProduct({ product_name: "Adubo", product_category: "fertilizer" });
     show(aTicket({ product, posted_harvest_id: "h1" }));
 
-    expect(await findStatus("No estoque")).toHaveTextContent("Safra: escolhida pelo estoque");
+    expect(await screen.findByText("Safra: Milho 2026 (escolhida pelo estoque)")).toBeInTheDocument();
   });
 
   it("hides the movement links from a member without movement:read", async () => {

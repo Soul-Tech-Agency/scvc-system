@@ -244,14 +244,28 @@ describe("the link on its way", () => {
       `/comercial/compras/${PURCHASE_ID}`,
     );
     expect(options()).toBeNull();
+    expect(screen.queryByText("Nota ligada à compra.")).toBeNull();
 
     await tick(3_000);
     await settleUntil(() => screen.queryByText("Ligando a nota…") === null);
     expect(screen.queryByText("Ligando a nota…")).toBeNull();
     expect(screen.getByText("Compra de 28/10/2026")).toBeInTheDocument();
+    expect(screen.getByText("Nota ligada à compra.")).toHaveAttribute("role", "status");
     expect(reads.count).toBe(2);
     await tick(30_000);
     expect(reads.count).toBe(2);
+  });
+
+  it("announces no link when the purchase is canceled before it arrives", async () => {
+    serve(received({ purchase: fromNote }), received({ purchase: canceled }));
+    renderPage(<InvoicePage id={ID} />);
+
+    await settleUntil(() => screen.queryByText("Ligando a nota…") !== null);
+    expect(screen.getByText("Ligando a nota…")).toBeInTheDocument();
+    await tick(3_000);
+    await settleUntil(() => screen.queryByText("Ligando a nota…") === null);
+    expect(screen.getByText("Sem operação")).toBeInTheDocument();
+    expect(screen.queryByText("Nota ligada à compra.")).toBeNull();
   });
 
   it("waits for the new purchase to take the place of the canceled one", async () => {
@@ -266,15 +280,17 @@ describe("the link on its way", () => {
     );
   });
 
-  it.each<[string, string[], string]>([
+  it.each<[string, string[], unknown, string]>([
     [
       "who can edit",
       ["invoice:update", "purchase:read"],
+      fromNote,
       "A nota ainda não está ligada à compra. Para ligar agora, use Editar.",
     ],
-    ["who can't", ["purchase:read"], "A nota ainda não está ligada à compra."],
-  ])("after 2 minutes tells %s that it didn't come, and Atualizar asks again", async (_who, permissions, late) => {
-    serve(received({ purchase: fromNote }));
+    ["who can edit but not see purchases", ["invoice:update"], { hidden: true }, "A nota ainda não está ligada à compra."],
+    ["who can't", ["purchase:read"], fromNote, "A nota ainda não está ligada à compra."],
+  ])("after 2 minutes tells %s that it didn't come, and Atualizar asks again", async (_who, permissions, purchase, late) => {
+    serve(received({ purchase }));
     renderPage(<InvoicePage id={ID} />, { membership: restrictedTo("invoice:read", ...permissions) });
 
     await settleUntil(() => screen.queryByText("Ligando a nota…") !== null);

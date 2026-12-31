@@ -1,6 +1,6 @@
 # Motivo da exclusão
 
-**Route:** none. A dialog (`ScaleRemovalReasonDialog`) opened from the review screen (`scale-review.md`), from the ticket (`ticket-scale-status.md`), and from the tickets list; and a group of fields (`ScaleRemovalReasonFields`) that the review decisions "Estornar do estoque" and "Manter no sistema" carry inside their own dialogs · **Layout:** dialog · **Users:** the office clerk and the owner (set it and fix it later), the scale operator and anyone with `ticket:read` (read it) · **Permission:** read with owner or `ticket:read`; set and change with owner or `ticket:update`; an integration key never sets it · **Company kind:** grain merchant only
+**Route:** none. A dialog (`ScaleRemovalReasonDialog`) opened from the review screen (`scale-review.md`), from the ticket (`ticket-scale-status.md`), and from the tickets list; and a group of fields (`ScaleRemovalReasonFields`) that the review decisions "Aceitar" and "Manter como está" carry inside their own dialogs · **Layout:** dialog · **Users:** the office clerk and the owner (set it and fix it later), the scale operator and anyone with `ticket:read` (read it) · **Permission:** read with owner or `ticket:read`; set and change with owner or `ticket:update`; an integration key never sets it · **Company kind:** grain merchant only
 
 Rules: `docs/product/features/scale-app.md` (AC-85 to AC-90; SA-39 (a) and SA-40 (b) decided), `docs/adr/0008-ticket-removed-at-scale.md` (§R6, §R10: the list of reasons, the route, the pairing). Patterns: `design-system.md` 6.3, 6.4, 6.5, 6.9, 6.12, 8, 9.
 
@@ -59,7 +59,7 @@ With "Outro":
 
 Phone (360 px): the dialog is full width at the bottom, with rounded top corners; the fields at 44 px; the footer stacks with the main button on top ("Salvar motivo"), "Salvar e próximo" under it only when it exists, "Cancelar" last. The picker of the new ticket opens as a bottom `Sheet` (6.12).
 
-The same fields, as part of "Estornar do estoque" or "Manter no sistema" (`scale-review.md`), appear under the sentence of consequences, with the label "Motivo da exclusão" and no extra footer button.
+The same fields, as part of "Aceitar" or "Manter como está" (`scale-review.md`), appear under the sentence of consequences, with the label "Motivo da exclusão" and no extra footer button.
 
 ## Components
 
