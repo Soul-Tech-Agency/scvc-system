@@ -7,6 +7,8 @@ pub mod payroll_queries;
 mod qa_payroll_queries_tests;
 pub mod queries;
 pub mod salary_ledger_repository;
+#[cfg(test)]
+mod stored_values_tests;
 pub mod termination_repository;
 pub mod time_clock_invitation_repository;
 pub mod time_punch_repository;

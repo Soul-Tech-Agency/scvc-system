@@ -108,6 +108,8 @@ mod scale_change_notified_migration_tests;
 #[cfg(test)]
 mod scale_change_tests;
 pub mod scale_repository;
+#[cfg(test)]
+mod stored_values_tests;
 pub mod ticket_alerts;
 mod ticket_links;
 pub mod ticket_repository;

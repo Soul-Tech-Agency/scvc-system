@@ -23,6 +23,8 @@ mod p4_tests;
 pub(crate) mod qa_p2_tests;
 #[cfg(test)]
 pub(crate) mod qa_tests;
+#[cfg(test)]
+mod stored_values_tests;
 
 use shared_kernel::{DomainError, RepositoryError};
 
