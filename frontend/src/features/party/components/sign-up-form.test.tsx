@@ -1,9 +1,10 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Activity, useState } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { PublicFlowProvider, type PublicFlow } from "@/lib/public-flow";
+import { PublicFlowProvider, usePublicFlow, type PublicFlow } from "@/lib/public-flow";
 import { seriousAxeViolations } from "@/test/axe";
 import { aUser, errorBody } from "@/test/factories";
 import { FlowProbe, flowOf } from "@/test/flow-probe";
@@ -25,6 +26,32 @@ function renderForm(returnPath: string | null = null, flow: PublicFlow | null = 
   );
 }
 
+function KeptPage() {
+  const [shown, setShown] = useState(true);
+  const { setFlow } = usePublicFlow();
+  return (
+    <>
+      <button type="button" onClick={() => setShown((now) => !now)}>
+        Outra página
+      </button>
+      <button type="button" onClick={() => setFlow(null)}>
+        Começar outro cadastro
+      </button>
+      <Activity mode={shown ? "visible" : "hidden"}>
+        <SignUpForm returnPath={null} />
+      </Activity>
+      <FlowProbe />
+    </>
+  );
+}
+
+async function leaveAndComeBack(meanwhile?: () => Promise<void>) {
+  await userEvent.click(screen.getByRole("button", { name: "Outra página" }));
+  expect(screen.queryByRole("textbox", { name: "Nome completo" })).not.toBeInTheDocument();
+  await meanwhile?.();
+  await userEvent.click(screen.getByRole("button", { name: "Outra página" }));
+}
+
 const field = (name: string) => screen.getByRole("textbox", { name });
 const EMAIL = "E-mail (opcional)";
 
@@ -38,7 +65,7 @@ async function fillValid() {
 const BEFORE: PublicFlow = {
   contact: "+5514999992222",
   purpose: "sign_up",
-  codeRequestedAt: 0,
+  codeRequestedAt: Date.now(),
   typed: {
     name: "Ana Souza",
     document: "52998224725",
@@ -59,8 +86,15 @@ function registering() {
   return sent;
 }
 
+function expectEmpty() {
+  for (const name of ["Nome completo", "CPF ou CNPJ", "Celular", EMAIL]) expect(field(name)).toHaveValue("");
+}
+
 describe("SignUpForm", () => {
   beforeEach(() => resetNavigation());
+  afterEach(() => {
+    vi.useRealTimers();
+  });
 
   it("shows the fields with their helpers and WhatsApp chosen", () => {
     renderForm("/parceiros");
@@ -297,6 +331,52 @@ describe("SignUpForm", () => {
       phone: "+5514999991111",
       confirmation_channel: "whatsapp",
     });
+  });
+
+  it("forgets what was typed 30 minutes after the code, and never empties the form in use", async () => {
+    const minute = 60_000;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const now = Date.now();
+    renderWithProviders(
+      <PublicFlowProvider initialFlow={{ ...BEFORE, codeRequestedAt: now - 29 * minute }}>
+        <KeptPage />
+      </PublicFlowProvider>,
+    );
+    expect(field("Nome completo")).toHaveValue("Ana Souza");
+
+    vi.setSystemTime(now + minute);
+    await userEvent.type(field("Nome completo"), " Lima");
+    expect(field("Nome completo")).toHaveValue("Ana Souza Lima");
+    expect(field("Celular")).toHaveValue("(14) 99999-2222");
+
+    await leaveAndComeBack();
+    expectEmpty();
+    expect(flowOf(screen.getByTestId("flow"))).toEqual({ contact: BEFORE.contact, purpose: "sign_up", codeRequestedAt: 0 });
+  });
+
+  it("opens empty from Corrigir os dados 30 minutes after the code", () => {
+    renderForm(null, { ...BEFORE, codeRequestedAt: Date.now() - 30 * 60_000 });
+
+    expectEmpty();
+  });
+
+  it("shows what was sent again on Voltar, until it is forgotten", async () => {
+    registering();
+    renderWithProviders(
+      <PublicFlowProvider>
+        <KeptPage />
+      </PublicFlowProvider>,
+    );
+    await fillValid();
+    await userEvent.click(screen.getByRole("button", { name: "Criar conta" }));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/confirmar"));
+
+    await leaveAndComeBack();
+    expect(field("Nome completo")).toHaveValue("Ana Souza");
+    expect(field("Celular")).toHaveValue("(14) 99999-1111");
+
+    await leaveAndComeBack(() => userEvent.click(screen.getByRole("button", { name: "Começar outro cadastro" })));
+    expectEmpty();
   });
 
   it("sends whoever kept the number of the sign-up before to type its code", async () => {

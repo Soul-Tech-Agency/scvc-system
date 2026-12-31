@@ -3716,6 +3716,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/invoices/{id}/ticket": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["fiscal_invoice_ticket_set"];
+        post?: never;
+        delete: operations["fiscal_invoice_ticket_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/invoices/{id}/xml": {
         parameters: {
             query?: never;
@@ -15782,6 +15798,7 @@ export interface components {
             signature_kept_by_name: string | null;
             /** @example digest_mismatch */
             signature_problem: string | null;
+            ticket: components["schemas"]["InvoiceTicketData"] | null;
             title: components["schemas"]["InvoiceTitleData"] | null;
         };
         InvoiceDuplicatasData: {
@@ -15865,6 +15882,20 @@ export interface components {
              * @example 100
              */
             status: number;
+        };
+        InvoiceTicketBody: {
+            data: components["schemas"]["InvoiceTicketData"];
+        };
+        InvoiceTicketData: {
+            /** @example 48213 */
+            code: string;
+            /** Format: date */
+            day: string | null;
+            /** Format: uuid */
+            id: string;
+            removed: boolean;
+            /** @example 29700 */
+            weight_kg: string | null;
         };
         InvoiceTitleData: {
             description: string;
@@ -24829,6 +24860,10 @@ export interface components {
             user_id: string;
             /** @example Ana Souza */
             user_name: string | null;
+        };
+        TieTicketBody: {
+            /** Format: uuid */
+            ticket_id: string;
         };
         TimeClockAccessBody: {
             data: components["schemas"]["TimeClockAccessData"];
@@ -52737,6 +52772,7 @@ export interface operations {
                 document?: string;
                 from?: string;
                 to?: string;
+                ticket_id?: string;
             };
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
@@ -52747,7 +52783,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's notes not removed, newest first (`created_at`, then `id`), with SEFAZ's answers, the rule's name, the buyer's name of an issued note, and the files kept; filters: `direction`, `kind`, `status`, `operation` with `operation_id`, `document` (issuer or recipient), and `from`/`to` on `issued_on`, both included */
+            /** @description The company's notes not removed, newest first (`created_at`, then `id`), with SEFAZ's answers, the rule's name, the buyer's name of an issued note, and the files kept; filters: `direction`, `kind`, `status`, `operation` with `operation_id`, `document` (issuer or recipient), `ticket_id`, and `from`/`to` on `issued_on`, both included */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -53134,7 +53170,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The note, an issued one with its answers, cancellation, and correction letters (`corrections`, newest first: `status` sending, registered or rejected; `in_force` on the latest registered one); a received one with its signature, protocol, duplicatas, title and link suggestion */
+            /** @description The note, an issued one with its answers, cancellation, and correction letters (`corrections`, newest first: `status` sending, registered or rejected; `in_force` on the latest registered one); a received one with its signature, protocol, duplicatas, title, link suggestion and scale ticket (null without `ticket:read`) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -54229,6 +54265,188 @@ export interface operations {
             };
             /** @description Another module could not be read (`gateway_error`) */
             502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    fiscal_invoice_ticket_set: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The note's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TieTicketBody"];
+            };
+        };
+        responses: {
+            /** @description The note's ticket, in the place of the one it had; no stock, purchase or bill changes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceTicketBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `invoice:update` or `ticket:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such note or ticket in the company, or it was removed (`not_found`); always in a farm */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The note or its ticket was changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description An outbound ticket, a CT-e or a note the company itself issued (`invalid`, with `field`), a ticket of another note (`ticket_has_invoice`), or a note of a closed month (`period_closed`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    fiscal_invoice_ticket_remove: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The note's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The note has no ticket (also when it had none) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `invoice:update` or `ticket:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such note in the company, or it was removed (`not_found`); always in a farm */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The note or its ticket was changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A note of a closed month (`period_closed`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -67,7 +67,7 @@ The code field is the shared `CodeInput` (7.9): six joined slots of 44 × 44 px,
 
 ## State carried between screens
 
-The `(public)` layout keeps a small in-memory flow state (a React context, lost on reload, never in the URL or in `localStorage`): `contact`, `purpose` (`sign_up` or `login`), and, in a sign-up, what was typed in `/cadastro`, only to fill that form again; it is dropped as soon as the session exists. There is no `alternate` contact: a sign-up is confirmed only through the channel it chose (`accounts-without-email.md`, AC-16), so the screen offers no other one. `retorno` stays in the URL because it is a relative path.
+The `(public)` layout keeps a small in-memory flow state (a React context, lost on reload, never in the URL or in `localStorage`): `contact`, `purpose` (`sign_up` or `login`), and, in a sign-up, what was typed in `/cadastro`, only to fill that form again; it is dropped as soon as the session exists, or 30 minutes after the code was asked for (`screens/party/sign-up.md`, "Coming back to correct"). There is no `alternate` contact: a sign-up is confirmed only through the channel it chose (`accounts-without-email.md`, AC-16), so the screen offers no other one. `retorno` stays in the URL because it is a relative path.
 
 ## Fields
 

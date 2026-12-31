@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
+import { stockBalanceKeys } from "@/lib/records/stock-balances";
 import { aHarvest, aPartner, aProduct, aStockBalance, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
@@ -112,6 +113,34 @@ describe("PurchaseFormPage", () => {
     expect(screen.getByText("Informe a quantidade.")).toBeInTheDocument();
     expect(screen.getByText("Diga se a compra tem nota do produtor.")).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Produtor" })).toHaveFocus();
+  });
+
+  it("keeps the suggested harvest once the person chooses it again, whatever the balances become", async () => {
+    setup();
+    let left = 10;
+    server.use(
+      http.get("/stock-balances", ({ response }) =>
+        response(200).json({
+          data: [
+            aStockBalance({ owner_id: PRODUCER_ID, harvest_id: HARVEST_ID, quantity: sacks(600) }),
+            aStockBalance({ owner_id: PRODUCER_ID, harvest_id: other.id, harvest_name: other.name, quantity: sacks(left) }),
+          ],
+          meta: { page: 1, per_page: 100, total: 2 },
+        }),
+      ),
+    );
+    const { queryClient } = renderPage(<PurchaseFormPage />);
+    await fillPurchase();
+    const field = screen.getByRole("combobox", { name: "Safra" });
+    await choose("Safra", "Soja 2025/26");
+    expect(screen.queryByText("Sugerida")).not.toBeInTheDocument();
+
+    left = 900;
+    await act(() => queryClient.invalidateQueries({ queryKey: stockBalanceKeys.all }));
+
+    expect(field).toHaveTextContent("Soja 2025/26");
+    await userEvent.click(field);
+    expect(await screen.findByRole("option", { name: /^Soja 2024\/25/ })).toHaveTextContent("900,00 sc");
   });
 
   it("registers a purchase at the lousa of the day with the suggested harvest", async () => {

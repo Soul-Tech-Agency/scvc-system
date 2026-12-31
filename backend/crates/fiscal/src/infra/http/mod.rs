@@ -1,5 +1,6 @@
 mod import;
 mod invoice;
+mod invoice_ticket;
 mod number_voiding;
 mod partner_tax_profile;
 mod product_tax;
@@ -13,7 +14,7 @@ use axum::Router;
 use axum::extract::DefaultBodyLimit;
 use axum::http::StatusCode;
 use axum::response::Response;
-use axum::routing::{get, patch, post};
+use axum::routing::{get, patch, post, put};
 use shared_kernel::http::error_response;
 use shared_kernel::storage::FileStorage;
 use sqlx::PgPool;
@@ -50,6 +51,7 @@ use crate::application::usecases::invoice::preview::PreviewInvoiceUseCase;
 use crate::application::usecases::invoice::purge::PurgeInvoiceUseCase;
 use crate::application::usecases::invoice::remove::RemoveInvoiceUseCase;
 use crate::application::usecases::invoice::retry::RetryInvoiceUseCase;
+use crate::application::usecases::invoice::ticket::{TieTicketUseCase, UntieTicketUseCase};
 use crate::application::usecases::invoice::update::UpdateInvoiceUseCase;
 use crate::application::usecases::number_voiding::download::DownloadVoidingUseCase;
 use crate::application::usecases::number_voiding::list::ListVoidingsUseCase;
@@ -266,6 +268,21 @@ pub fn router_with_history(
     )
 }
 
+/// A note's scale ticket, for the companies that have a scale (`INVOICE_TICKET_COMPANY_KINDS`).
+pub fn invoice_tickets_router(pool: PgPool, ports: FiscalPorts) -> Router {
+    let invoices = Arc::new(PgInvoiceRepository::new(pool).with_closed_months(ports.closed_months));
+    let usecases = invoice_ticket::TicketUseCases {
+        tie: TieTicketUseCase::new(invoices.clone(), ports.companies, ports.tickets),
+        untie: UntieTicketUseCase::new(invoices),
+    };
+    Router::new()
+        .route(
+            "/invoices/{id}/ticket",
+            put(invoice_ticket::set).delete(invoice_ticket::remove),
+        )
+        .with_state(Arc::new(usecases))
+}
+
 fn router_with(
     pool: PgPool,
     ports: FiscalPorts,
@@ -362,6 +379,7 @@ fn router_with(
             ports.finance.clone(),
             ports.partners.clone(),
             ports.members.clone(),
+            ports.tickets.clone(),
             retention_purge,
         ),
         list_invoices: ListInvoicesUseCase::new(
@@ -533,6 +551,8 @@ fn router_with(
         invoice::xml,
         invoice::pdf,
         invoice::partner_draft,
+        invoice_ticket::set,
+        invoice_ticket::remove,
     ),
     components(schemas(
         profile::AddressBody,

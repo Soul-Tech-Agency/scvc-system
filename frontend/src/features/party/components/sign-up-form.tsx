@@ -3,7 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useId, useState } from "react";
+import { useId, useLayoutEffect, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 
 import { AuthCard } from "@/components/shared/auth-card";
@@ -30,6 +30,8 @@ import { signUpSchema, type SignUpInput, type SignUpValues } from "../schemas/si
 import { RadioChoice } from "./radio-choice";
 
 const EMPTY: SignUpInput = { name: "", document: "", email: "", phone: "", confirmation_channel: "whatsapp" };
+
+const TYPED_KEPT_MS = 30 * 60_000;
 
 const DUPLICATE_CODES = ["email_in_use", "phone_in_use"];
 
@@ -58,7 +60,7 @@ function sameEmail(before: string | undefined, now: string): boolean {
   return before?.trim().toLowerCase() === now.trim().toLowerCase();
 }
 
-export function SignUpForm({ returnPath }: { returnPath: string | null }) {
+function SignUpFields({ returnPath }: { returnPath: string | null }) {
   const router = useRouter();
   const { flow, setFlow } = usePublicFlow();
   const before = flow?.typed;
@@ -240,6 +242,14 @@ export function SignUpForm({ returnPath }: { returnPath: string | null }) {
       </Form>
     </AuthCard>
   );
+}
+
+export function SignUpForm({ returnPath }: { returnPath: string | null }) {
+  const { flow, setFlow, typedKey } = usePublicFlow();
+  useLayoutEffect(() => {
+    if (flow?.typed && Date.now() - flow.codeRequestedAt >= TYPED_KEPT_MS) setFlow({ ...flow, typed: undefined });
+  }, [flow, setFlow]);
+  return <SignUpFields key={typedKey} returnPath={returnPath} />;
 }
 
 export function SignUpFromUrl() {

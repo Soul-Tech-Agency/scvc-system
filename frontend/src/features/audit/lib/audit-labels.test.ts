@@ -113,6 +113,11 @@ describe("audit labels", () => {
     expect(actionLabel("staff.employee.absence_remove")).toBe("Remoção de ausência");
   });
 
+  it("names a note tied to its scale ticket and untied from it", () => {
+    expect(actionLabel("fiscal.invoice.tie_ticket")).toBe("Nota ligada ao ticket");
+    expect(actionLabel("fiscal.invoice.untie_ticket")).toBe("Nota desligada do ticket");
+  });
+
   it("shows an unknown action as it came", () => {
     expect(actionLabel("weighing.partner_purged")).toBe("weighing.partner_purged");
     expect(actionLabel("fiscal.invoice.register")).toBe("fiscal.invoice.register");

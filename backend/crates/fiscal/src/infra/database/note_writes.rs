@@ -9,6 +9,7 @@ use shared_kernel::{Caller, PeriodScope, RepositoryError, UseCaseError};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
+use super::ticket_writes::untie;
 use crate::application::ports::closed_months::ClosedMonths;
 use crate::application::repositories::traits::import_repository::{
     FilePlace, NoteDetails, NoteFile, NoteOutcome, NoteWrite, TitleGuard, XmlChange,
@@ -574,7 +575,7 @@ async fn apply_write(
                         });
                     }
                     Err(error) => return Err(RepositoryError::from(error).into()),
-                    Ok(_) => {}
+                    Ok(_) => untie(conn, *invoice_id).await?,
                 }
             } else if removed {
                 return Ok(Applied {

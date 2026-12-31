@@ -532,6 +532,7 @@ function HarvestPicker({
             field.onChange(next);
             onPicked();
           }}
+          onChooseAgain={onPicked}
           onBlur={field.onBlur}
           crop={crop}
           companyId={companyId}

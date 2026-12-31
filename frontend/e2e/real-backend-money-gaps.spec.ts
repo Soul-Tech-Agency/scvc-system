@@ -296,7 +296,7 @@ test("suggests no purchase to two equal notes, and links the one imported alone"
   await confirmation.getByRole("button", { name: "Importar 1 nota", exact: true }).click();
   await expect(page.getByRole("heading", { name: /Importação concluída/ })).toBeVisible({ timeout: 60_000 });
   await page.getByRole("button", { name: "Vincular a nota 4821 a Compra" }).click();
-  await expect(page.getByText("Vinculada a Compra")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Arquivos do lote" }).getByText("Vinculada a Compra")).toBeVisible();
 
   await expect
     .poll(async () =>

@@ -736,17 +736,25 @@ fn api_routes(
     };
 
     Ok(match &gateways.fiscal {
-        Some(fiscal_gateways) => routes.merge(company_kind::serving(
-            fiscal::router_with_history(
-                pool.clone(),
-                fiscal_ports(&pool),
-                fiscal_gateways.clone(),
-                gateways.file_storage.clone(),
-                config.fiscal_retention_purge_enabled,
-                Arc::new(AuditTaxRuleHistory::new(pool.clone())),
-            ),
-            fiscal::COMPANY_KINDS,
-        )),
+        Some(fiscal_gateways) => {
+            let ports = fiscal_ports(&pool);
+            routes
+                .merge(company_kind::serving(
+                    fiscal::router_with_history(
+                        pool.clone(),
+                        ports.clone(),
+                        fiscal_gateways.clone(),
+                        gateways.file_storage.clone(),
+                        config.fiscal_retention_purge_enabled,
+                        Arc::new(AuditTaxRuleHistory::new(pool.clone())),
+                    ),
+                    fiscal::COMPANY_KINDS,
+                ))
+                .merge(company_kind::serving(
+                    fiscal::invoice_tickets_router(pool.clone(), ports),
+                    fiscal::INVOICE_TICKET_COMPANY_KINDS,
+                ))
+        }
         None => routes,
     })
 }
@@ -821,6 +829,7 @@ mod tests {
     mod fix_invoice_detail_matching;
     mod int84_flags;
     mod linked_ticket_permission;
+    mod note_tickets;
     mod partner_incomplete;
     mod partner_purge_blocks;
     mod printable_forms_qa;

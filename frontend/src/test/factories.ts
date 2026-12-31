@@ -368,6 +368,7 @@ export function anInvoice(overrides: Partial<InvoiceDetailData> = {}): InvoiceDe
     duplicatas: null,
     corrections: [],
     link_suggestion: null,
+    ticket: null,
     protocol: null,
     purge_on_removal: false,
     signature_kept_at: null,

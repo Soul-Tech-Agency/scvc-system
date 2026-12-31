@@ -1,6 +1,6 @@
 # The note, the scale ticket, and what they fill in (backlog #176, number proposed)
 
-**Status:** slice 1 and half of slice 2 (AC-9, AC-10 and AC-12, on the note's page; AC-11, on the ticket's page, is next) built (2026-12-30); the rest specified, ready to build; no open question · **Track:** Full (a purchase), slices 2 and 4 Normal (screens) · **Modules:** frontend (`weighing`, `finance`, `fiscal`), `fiscal` · **Company kinds:** grain merchant (a farm has no scale ticket) · **Input:** user, 2026-12-29 (FIS-48: "Acho interessante ter essa associação com o ticket também, isso auxilia o usuário com valores “pré-preenchidos”"; FIS-44; BAL-18) · **Completes:** [note-to-purchase](note-to-purchase.md) (#154) · **Rules:** [fiscal, Invoices](../../../backend/crates/fiscal/docs/invoices.md), [weighing, Stock](../../../backend/crates/weighing/docs/stock.md), [Registrar compra](../../../frontend/docs/design/screens/finance/purchase-form.md)
+**Status:** slice 1 and half of slice 2 (AC-9, AC-10 and AC-12, on the note's page; AC-11, on the ticket's page, is next) built (2026-12-30), slice 3 built (2026-12-31); the rest specified, ready to build; no open question · **Track:** Full (a purchase), slices 2 and 4 Normal (screens) · **Modules:** frontend (`weighing`, `finance`, `fiscal`), `fiscal` · **Company kinds:** grain merchant (a farm has no scale ticket) · **Input:** user, 2026-12-29 (FIS-48: "Acho interessante ter essa associação com o ticket também, isso auxilia o usuário com valores “pré-preenchidos”"; FIS-44; BAL-18) · **Completes:** [note-to-purchase](note-to-purchase.md) (#154) · **Rules:** [fiscal, Invoices](../../../backend/crates/fiscal/docs/invoices.md), [weighing, Stock](../../../backend/crates/weighing/docs/stock.md), [Registrar compra](../../../frontend/docs/design/screens/finance/purchase-form.md)
 
 All names and figures here are invented. 1 sc = 60 kg.
 
@@ -12,7 +12,7 @@ The producer, the grain and the weight are on the ticket, and the price is on th
 
 | Piece | State |
 |---|---|
-| The tie between a received note and an entry ticket, and the purchase opened from the note with the ticket's weight | written in #154 (AC-21 to AC-28, slices 9 and 10), not built |
+| The tie between a received note and an entry ticket, and the purchase opened from the note with the ticket's weight | written in #154 (AC-21 to AC-28, slices 9 and 10); the tie built in the API (slice 3), its two pages and the purchase not yet |
 | The bill from the note's duplicatas, and the partner registered from a note | built (#154, slices 1 and 6); the bill of a note without duplicatas is written there (slices 11 and 12), not built |
 | A note of a sale and its ticket | the sale of a load knows its ticket; the note only knows the sale, linked by hand in "Editar" |
 | The ticket's page | "Registrar frete" opens with the ticket; there is no "Registrar compra", and no note is shown |
@@ -75,7 +75,7 @@ No note, ticket, purchase or sale changes, and no old note is tied by the system
 ## Notes for the Architect
 
 - Slices 1 and 2 use routes that exist: `GET /tickets/{id}`, `GET /purchases` (producer, product, `from`), `GET /sales?ticket_id=`, `GET /invoices?operation=sale&operation_id=`, `PATCH /invoices/{id}`. The purchase's address gains `ticket`, as the freight's has.
-- In #154, in the same change: Q-1 and Q-2 leave the open questions, AC-25 says that the ticket's weight fills "Quantidade", AC-23 sends an exit ticket to the sale, and slice 10 becomes slices 4 and 5 below. Screen docs: `weighing/ticket.md`, `finance/purchase-form.md`, `fiscal/invoice.md`.
+- Changed in #154 (2026-12-31): Q-1 and Q-2 left the open questions, AC-25 says that the ticket's weight fills "Quantidade", AC-23 sends an exit ticket to the sale, and slice 10 became slices 4 and 5 below. Screen docs, with each screen: `weighing/ticket.md`, `finance/purchase-form.md`, `fiscal/invoice.md`.
 
 ## Slices (each at most a day)
 
@@ -83,7 +83,7 @@ No note, ticket, purchase or sale changes, and no old note is tied by the system
 |---|---|---|---|
 | 1 | "Registrar compra" on the ticket (AC-1 to AC-5) | frontend `weighing`, `finance` | nothing |
 | 2 | The note of a sale by its ticket, and the note on the exit ticket (AC-9 to AC-12) | frontend `fiscal`, `weighing` | nothing |
-| 3 | The tie in the API: slice 9 of #154, unchanged (AC-6, AC-13) | `fiscal` | nothing |
+| 3 (in code) | The tie in the API: slice 9 of #154, unchanged (AC-6, AC-13) | `fiscal` | nothing |
 | 4 | The tie on the two pages: first half of slice 10 of #154 (AC-6) | frontend `fiscal`, `weighing` | 3 |
 | 5 | The purchase with the note's price and the ticket's weight: second half (AC-7, AC-8) | frontend `finance` | 4; slices 3 to 5 and 7 of #154 |
 

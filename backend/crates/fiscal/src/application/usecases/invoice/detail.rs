@@ -6,12 +6,14 @@ use shared_kernel::value_objects::PAYROLL_READ;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use super::ticket::{TicketView, ticket_of};
 use super::today_brasilia;
 use crate::application::ports::finance_directory::{
     FinanceDirectory, MatchQuery, OperationRef, TitleRef,
 };
 use crate::application::ports::member_directory::MemberDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
+use crate::application::ports::ticket_directory::TicketDirectory;
 use crate::application::repositories::traits::invoice_repository::{
     InvoiceRepository, ReceivedDetails,
 };
@@ -60,6 +62,7 @@ pub struct InvoiceDetail {
     pub duplicatas: Option<Duplicatas>,
     pub title: Option<TitleView>,
     pub link_suggestion: Option<OperationRef>,
+    pub ticket: Option<TicketView>,
     pub purge_on_removal: bool,
 }
 
@@ -68,6 +71,7 @@ pub struct DetailSources<'a> {
     pub finance: &'a dyn FinanceDirectory,
     pub partners: &'a dyn PartnerDirectory,
     pub members: &'a dyn MemberDirectory,
+    pub tickets: &'a dyn TicketDirectory,
     pub retention_purge: bool,
 }
 
@@ -204,6 +208,11 @@ pub async fn load_detail(
     } else {
         None
     };
+    let ticket = if actor.has("ticket:read") {
+        ticket_of(sources.invoices, sources.tickets, company_id, invoice.id()).await?
+    } else {
+        None
+    };
     let retention_ended =
         shared_kernel::retention::retained_until(invoice.issued_on()) < today_brasilia();
     Ok(InvoiceDetail {
@@ -221,6 +230,7 @@ pub async fn load_detail(
         duplicatas: Some(duplicatas),
         title,
         link_suggestion: suggestion,
+        ticket,
         purge_on_removal: retention_ended && sources.retention_purge,
     })
 }

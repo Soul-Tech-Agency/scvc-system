@@ -2,12 +2,15 @@ use async_trait::async_trait;
 use shared_kernel::UseCaseError;
 use uuid::Uuid;
 
-use crate::application::ports::ticket_directory::{TicketDirectory, TicketInfo, TicketVehicles};
+use crate::application::ports::ticket_directory::{
+    TicketDirectory, TicketInfo, TicketVehicles, WeighedTicket,
+};
 
 #[derive(Default)]
 pub struct FakeTicketDirectory {
     tickets: Vec<(Uuid, TicketInfo)>,
     vehicles: Vec<(Uuid, Uuid, TicketVehicles)>,
+    weighed: Vec<(Uuid, WeighedTicket)>,
 }
 
 impl FakeTicketDirectory {
@@ -19,6 +22,11 @@ impl FakeTicketDirectory {
                 plates: plates.iter().map(|plate| plate.to_string()).collect(),
             },
         ));
+        self
+    }
+
+    pub fn with_weighed(mut self, company_id: Uuid, ticket: WeighedTicket) -> Self {
+        self.weighed.push((company_id, ticket));
         self
     }
 
@@ -59,6 +67,18 @@ impl TicketDirectory for FakeTicketDirectory {
             .filter(|(company, ticket)| *company == company_id && ids.contains(&ticket.id))
             .map(|(_, ticket)| ticket.clone())
             .collect())
+    }
+
+    async fn weighed(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<WeighedTicket>, UseCaseError> {
+        Ok(self
+            .weighed
+            .iter()
+            .find(|(company, ticket)| *company == company_id && ticket.id == id)
+            .map(|(_, ticket)| ticket.clone()))
     }
 
     async fn vehicles(

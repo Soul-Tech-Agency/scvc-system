@@ -31,6 +31,7 @@ pub struct ListInvoicesRequest {
     pub document: Option<String>,
     pub from: Option<NaiveDate>,
     pub to: Option<NaiveDate>,
+    pub ticket_id: Option<Uuid>,
 }
 
 pub struct ListInvoicesResponse {
@@ -103,6 +104,7 @@ impl ListInvoicesUseCase {
                 .transpose()?,
             from: request.from,
             to: request.to,
+            ticket_id: request.ticket_id,
         };
 
         let mut invoices = self

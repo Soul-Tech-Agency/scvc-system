@@ -193,6 +193,26 @@ impl fiscal::TicketDirectory for WeighingTicketDirectory {
             })
             .collect())
     }
+
+    async fn weighed(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<fiscal::WeighedTicket>, UseCaseError> {
+        Ok(
+            weighing::find_service_tickets(&self.pool, company_id, &[id])
+                .await?
+                .into_iter()
+                .next()
+                .map(|ticket| fiscal::WeighedTicket {
+                    id: ticket.id,
+                    inbound: ticket.direction == "inbound",
+                    code: ticket.scale_code,
+                    weighed_at: ticket.second_weighing_at,
+                    final_weight_grams: ticket.final_weight_grams,
+                }),
+        )
+    }
 }
 
 #[async_trait]
@@ -802,6 +822,39 @@ mod tests {
         assert_eq!(tickets[1].id, skipped.ticket_id);
         assert_eq!(tickets[1].stock_status, finance::TicketStockStatus::Other);
         assert_eq!(tickets[1].stock_movement_id, None);
+    }
+
+    #[sqlx::test]
+    async fn fiscal_gets_the_companys_ticket_as_it_is_now_until_it_is_removed(pool: PgPool) {
+        weighing::migrate(&pool).await.unwrap();
+        let company_id = Uuid::now_v7();
+        let id = posted_service_ticket(&pool, company_id, "posted")
+            .await
+            .ticket_id;
+        let directory = WeighingTicketDirectory::new(pool.clone());
+        let weighed = |company_id| fiscal::TicketDirectory::weighed(&directory, company_id, id);
+
+        let ours = weighed(company_id).await.unwrap();
+        let theirs = weighed(Uuid::now_v7()).await.unwrap();
+        sqlx::query("UPDATE weighing.tickets SET deleted_at = now() WHERE id = $1")
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let removed = weighed(company_id).await.unwrap();
+
+        assert_eq!(
+            ours,
+            Some(fiscal::WeighedTicket {
+                id,
+                code: "7001".to_string(),
+                inbound: true,
+                weighed_at: "2026-03-02T10:00:00-03:00".parse().unwrap(),
+                final_weight_grams: Some(29_400_000),
+            })
+        );
+        assert_eq!(theirs, None);
+        assert_eq!(removed, None);
     }
 
     #[sqlx::test]

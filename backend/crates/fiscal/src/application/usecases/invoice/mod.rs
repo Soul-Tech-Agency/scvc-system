@@ -21,6 +21,7 @@ pub mod purge;
 pub mod received_xml;
 pub mod remove;
 pub mod retry;
+pub mod ticket;
 pub mod update;
 pub mod xml_depth;
 
