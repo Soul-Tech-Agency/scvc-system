@@ -4316,7 +4316,7 @@ mod tests {
     }
 
     async fn receive(kit: &Kit, title: &Title, amount: i64) -> Uuid {
-        let account = kit.account(&format!("Caixa {}", Uuid::now_v7()), 0);
+        let account = kit.account("Caixa", 0);
         RegisterSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
             .handle(
                 &kit.owner(),

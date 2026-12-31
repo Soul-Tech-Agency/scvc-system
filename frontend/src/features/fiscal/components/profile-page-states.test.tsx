@@ -422,8 +422,7 @@ describe("IssuerForm states", () => {
     expect(screen.getByRole("textbox", { name: "Rua" })).toHaveValue("Rua das Flores");
     expect(screen.getByRole("textbox", { name: "Número" })).toHaveValue("100");
     expect(screen.getByRole("textbox", { name: "Bairro" })).toHaveValue("Centro");
-    expect(screen.getByRole("textbox", { name: "Município" })).toHaveValue("Sorocaba");
-    expect(screen.getByRole("textbox", { name: "Código IBGE do município" })).toHaveValue("3552205");
+    expect(screen.getByRole("combobox", { name: "Município" })).toHaveTextContent("Sorocaba");
     expect(screen.getByRole("combobox", { name: "Regime tributário" })).toHaveTextContent("Regime normal");
     expect(screen.getByText("11.222.333/0001-81")).toBeInTheDocument();
     expect(screen.getByText("CNPJ do emitente")).toBeInTheDocument();
@@ -481,6 +480,7 @@ describe("IssuerForm states", () => {
     await userEvent.type(screen.getByRole("textbox", { name: "Bairro" }), "Centro");
     await userEvent.click(screen.getByRole("combobox", { name: "UF" }));
     await userEvent.click(await screen.findByRole("option", { name: /SP/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Digitar o município e o código" }));
     await userEvent.type(screen.getByRole("textbox", { name: "Município" }), "Sorocaba");
     await userEvent.type(screen.getByRole("textbox", { name: "Código IBGE do município" }), "3552205");
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
@@ -506,6 +506,7 @@ describe("IssuerForm states", () => {
     await userEvent.type(screen.getByRole("textbox", { name: "Bairro" }), "Centro");
     await userEvent.click(screen.getByRole("combobox", { name: "UF" }));
     await userEvent.click(await screen.findByRole("option", { name: /SP/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Digitar o município e o código" }));
     await userEvent.type(screen.getByRole("textbox", { name: "Município" }), "Sorocaba");
     await userEvent.type(screen.getByRole("textbox", { name: "Código IBGE do município" }), "3552205");
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));

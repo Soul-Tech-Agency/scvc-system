@@ -114,7 +114,7 @@ Attaching a key that belongs to a removed note **restores that note** (AC-38), i
 **Success (200, `restored: true`): the notice stays until it is closed.** A toast would vanish with lines the member must read, and the destination may be any operation's page, so the form opens **`RestoredNoteDialog`** instead: a `Dialog` (`sm:max-w-lg`, `grid-cols-[minmax(0,1fr)]`) that the form owns. It is used for every restore, so there is one path.
 
 - **Title:** "Nota restaurada". **Text:** the lines below, in this order, tied to the dialog with `aria-describedby`; opening it announces them.
-- **Buttons:** "Ver a nota" (`default`), only with `invoice:read`. With `retorno`, "Voltar" (`outline`) comes before it and goes there. With neither, "Fechar" (`outline`). **Esc and `X` go where the form would have gone:** `retorno`, or the note. A press outside does nothing. Focus starts on the first button.
+- **Buttons:** "Ver a nota" (`default`), only with `invoice:read`. With `retorno`, "Voltar" (`outline`) comes before it and goes there. With neither, "Fechar" (`outline`). **Esc and `X` go where the form would have gone:** `retorno`, or the note. Without `invoice:read` and without `retorno`, every way of closing leaves the member on the form, already empty, with the focus on "XML da nota". A press outside does nothing. Focus starts on the first button.
 - The note is already saved: the leave guard is off, the window covers the form, and pressing again is impossible. Who left the form before the answer sees only the first line, as a success toast.
 
 | Line (AC-38) | Shown when |
@@ -149,10 +149,10 @@ Attaching a key that belongs to a removed note **restores that note** (AC-38), i
 
 | Action | What it does | Call |
 |---|---|---|
-| Anexar nota (submit; Enter) | sends the files and the fields as `multipart/form-data`. On 201 (`restored: false`): toast "Nota anexada.". On 200 (`restored: true`, a removed key): see "A removed key" above. Either way, after the notice when there is one, the user goes to `retorno` (the operation's page) or, without it, to the note (`/fiscal/notas/{id}`) | `POST /invoices` (`fiscal_invoice_attach`) |
+| Anexar nota (submit; Enter) | sends the files and the fields as `multipart/form-data`. On 201 (`restored: false`): toast "Nota anexada.". On 200 (`restored: true`, a removed key): see "A removed key" above. Either way, after the notice when there is one, the user goes to `retorno` (the operation's page) or, without it, to the note (`/fiscal/notas/{id}`). **Who can't read notes** (only "Importar notas recebidas", for example) and has no `retorno` stays: the form empties and goes back to its first step, ready for the next note | `POST /invoices` (`fiscal_invoice_attach`) |
 | Salvar (edit) | sends only what changed since the form was filled in, whatever was read behind it: the link (`operation` and `operation_id`; `null` for both unlinks it), with `expected_operation_id`, the link the form showed, and, without an XML, the typed fields (`kind`, `access_key`, `number`, `series`, `issuer_name`, `issuer_document`, `recipient_document`, `issued_on`, `total`). Toast "Alterações salvas." and back to the note | `PATCH /invoices/{id}` (`fiscal_invoice_update`); any other field is a 400 |
 | Trocar (the preset link) | turns the text back into the picker | none |
-| Cancelar | back to `retorno` or to the list; a dirty form asks "Descartar as alterações?" (6.3) | none |
+| Cancelar | back to `retorno` or to the list (without `invoice:read`, to `/fiscal/importar`, and "Notas" in the breadcrumb isn't a link); a dirty form asks "Descartar as alterações?" (6.3) | none |
 
 ## States and texts
 

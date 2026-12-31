@@ -152,6 +152,7 @@ function ObservationView({ observation }: { observation: Observation }) {
             <ActionsMenu label="Mais ações" entries={entries} />
           </span>
         }
+        actionsBesideTitle
       />
       <LabeledValueList className="sm:grid sm:grid-cols-2 sm:gap-x-8">
         <LabeledValue label="Data" value={<span className="tabular-nums">{formatCalendarDate(observation.date)}</span>} />

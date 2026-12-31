@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { UPLOAD_TEXTS } from "@/lib/upload-texts";
 import { plainView, type UploadRowStatus } from "@/lib/upload-view";
 
 import { UploadAnnouncer } from "./upload-announcer";
@@ -17,5 +18,19 @@ describe("UploadAnnouncer", () => {
     rerender(<UploadAnnouncer uploads={after} />);
 
     expect(screen.getByRole("status")).toHaveTextContent(spoken);
+  });
+
+  it("says once that the list waits after too many files, however often it asks again", () => {
+    const asking = uploads("checking");
+    const waiting = { ...plainView("waiting", 10, UPLOAD_TEXTS.tooManyOpens), retryFrom: 60_000 };
+    const held = [{ ...asking[0], view: waiting }];
+    const { rerender } = render(<UploadAnnouncer uploads={asking} />);
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+
+    for (const now of [held, asking, held]) {
+      rerender(<UploadAnnouncer uploads={now} />);
+      expect(screen.getByRole("status")).toHaveTextContent(UPLOAD_TEXTS.tooManyOpens);
+    }
+    expect(screen.getByRole("alert")).toBeEmptyDOMElement();
   });
 });

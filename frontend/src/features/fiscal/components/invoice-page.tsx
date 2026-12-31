@@ -41,7 +41,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { useActiveCompany, useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError, isHandledByTheShell, isTimeoutOrBusy } from "@/lib/api/api-error";
-import { formatCalendarDate, formatDateTime } from "@/lib/formatters";
+import { formatCalendarDate, formatDateTime, formatDocument } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { usePageError } from "@/lib/page-hold";
 import {
@@ -56,7 +56,7 @@ import {
 import { FISCAL_PROFILE_PATH } from "@/lib/routes";
 import { useMediaQuery } from "@/lib/use-media-query";
 
-import { useInvoice, useRetryInvoice } from "../api/invoices";
+import { useInvoice, useRetryInvoice, useRetryRecipient } from "../api/invoices";
 import { useSaleBuyer } from "../api/operations";
 import { answerText, latestAnswerWith, refusedCancellation } from "../lib/invoice-answers";
 import { correctionInForce, correctionsOf } from "../lib/invoice-corrections";
@@ -214,6 +214,7 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
   const queryError = usePageError(query);
   const invoice = query.data;
   const retry = useRetryInvoice(id);
+  const { data: retryRecipient } = useRetryRecipient(invoice);
   const operationTarget = useOperationTarget();
   const statusHeading = useRef<HTMLHeadingElement>(null);
   const [refusal, setRefusal] = useState<Refusal | null>(null);
@@ -637,6 +638,11 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
                   ))}
                 </ul>
               </div>
+            ) : null}
+            {retryRecipient ? (
+              <p>
+                {`Para: ${[retryRecipient.unit_name, formatDocument(retryRecipient.document)].filter(Boolean).join(" · ")}`}
+              </p>
             ) : null}
             {canCreate ? retryButton(wide) : null}
           </StatusBlock>

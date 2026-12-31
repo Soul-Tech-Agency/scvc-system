@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { TicketLink } from "../api/scale-removals";
 import { aScaleRemoval } from "../test/factories";
 
-import { cameBack, hasNfe, isOutOfStock, linkChips, linkTarget, stayingText } from "./scale-removal";
+import { cameBack, hasNfe, isOutOfStock, linkChips, linkTarget, reviewReasonText, stayingText } from "./scale-removal";
 
 function link(kind: TicketLink["kind"], reference: string | null): TicketLink {
   return { kind, reference, record_id: null, detail: null };
@@ -37,6 +37,14 @@ describe("linkChips for purchases and withdrawals", () => {
     expect(stayingText([plain])).toBe("A retirada continua; ajuste-o no registro de cada um.");
     expect(stayingText([charged])).toBe("O título da taxa continua; ajuste-o no registro de cada um.");
   });
+});
+
+it.each([
+  ["sale_invoiced", "A venda deste ticket tem nota fiscal autorizada ou em processamento. Cancele a nota antes de desfazer o lançamento."],
+  ["title_has_settlements", "A conta da venda ou da retirada tem baixa. Estorne a baixa antes de estornar o ticket."],
+  ["anything", "O estoque recusou o estorno: anything."],
+])("says what to do when the stock refused the reversal with %s", (rejection, text) => {
+  expect(reviewReasonText("stock_rejected", rejection)).toEqual({ text, known: true });
 });
 
 it("takes for issued here only a note that comes with its details", () => {

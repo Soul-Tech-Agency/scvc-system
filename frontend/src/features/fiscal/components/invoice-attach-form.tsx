@@ -87,6 +87,7 @@ import { RadioField } from "@/components/shared/radio-field";
 import { TextLink } from "@/components/shared/text-link";
 
 const LIST_PATH = "/fiscal/notas";
+const IMPORT_PATH = "/fiscal/importar";
 const TRAIL = [{ label: "Notas", href: LIST_PATH }] as const;
 const FORM_ID = "nota-recebida";
 const DRAFT_VERSION = 1;
@@ -458,7 +459,9 @@ function AttachForm({ operation, operationId, returnPath }: { operation: string 
   const unverified = doubt?.xml === xml ? doubt : null;
   const [restoredNote, setRestoredNote] = useState<{ invoice: AttachedInvoice; lines: string[] } | null>(null);
 
-  const leave = () => router.push(returnPath ?? LIST_PATH);
+  const staysHere = !canReadNotes && returnPath === null;
+
+  const leave = () => router.push(returnPath ?? (canReadNotes ? LIST_PATH : IMPORT_PATH));
 
   const onSubmit = async (values: InvoiceNoteValues) => {
     setRefused(null);
@@ -484,12 +487,14 @@ function AttachForm({ operation, operationId, returnPath }: { operation: string 
       const lines = restored ? restoredNoteLines(invoice, ignored, values, noteHasXml) : null;
       if (lines && !outcome.hasLeft()) {
         setRestoredNote({ invoice, lines });
+        if (staysHere) form.reset(EMPTY_INVOICE_NOTE);
         return;
       }
       if (!outcome.hasLeft() || getActiveCompanyId() === companyId) {
         outcome.saved(alreadySaved, lines?.[0] ?? ATTACH_TEXTS.attached);
       }
-      router.push(returnPath ?? invoiceHref(invoice));
+      if (!staysHere) router.push(returnPath ?? invoiceHref(invoice));
+      else if (!outcome.hasLeft()) form.reset(EMPTY_INVOICE_NOTE);
     } catch (error) {
       if (isFirstAnswerLost(error)) answerLost.current = true;
       if (isApiError(error) && error.code === "signature_not_verified" && values.xml) {
@@ -606,7 +611,10 @@ function AttachForm({ operation, operationId, returnPath }: { operation: string 
         title={ATTACH_TEXTS.title}
         breadcrumb={
           <div className="max-sm:hidden">
-            <PageBreadcrumb trail={TRAIL} current={ATTACH_TEXTS.title} />
+            <PageBreadcrumb
+              trail={canReadNotes ? TRAIL : [{ label: TRAIL[0].label }]}
+              current={ATTACH_TEXTS.title}
+            />
           </div>
         }
       />
@@ -637,13 +645,25 @@ function AttachForm({ operation, operationId, returnPath }: { operation: string 
         onCancel={leave}
         apiErrors={attachApiErrors(chosenXml(xml))}
         hasPreset={hasPreset}
+        restartOnSave={staysHere ? { announcement: ATTACH_TEXTS.attached } : undefined}
       />
       {restoredNote ? (
         <RestoredNoteDialog
           lines={restoredNote.lines}
           goesBack={returnPath !== null}
           onSeeNote={canReadNotes ? () => router.push(invoiceHref(restoredNote.invoice)) : null}
-          onLeave={() => router.push(returnPath ?? invoiceHref(restoredNote.invoice))}
+          onLeave={() => {
+            if (staysHere) setRestoredNote(null);
+            else router.push(returnPath ?? invoiceHref(restoredNote.invoice));
+          }}
+          onCloseAutoFocus={
+            staysHere
+              ? (event) => {
+                  event.preventDefault();
+                  form.setFocus("xml");
+                }
+              : undefined
+          }
         />
       ) : null}
     </div>

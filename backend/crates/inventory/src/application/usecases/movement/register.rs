@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, once, record_removed};
 use shared_kernel::value_objects::{CompanyKind, MovementKind, TransferPurpose, capped_money};
 use shared_kernel::{
-    Actor, CallerKind, DomainError, RepositoryError, StockShortfall, UseCaseError,
+    Actor, CallerKind, DomainError, RepositoryError, StockShortfall, UseCaseError, root_cause,
 };
 use uuid::Uuid;
 
@@ -538,7 +538,7 @@ impl RegisterMovementUseCase {
         )
         .await
         .unwrap_or_else(|error| {
-            tracing::warn!(error = %error, "labels of a committed stock batch not read");
+            tracing::warn!(error = %root_cause(&error), "labels of a committed stock batch not read");
             Labels::default()
         });
         let negative_balances = negatives

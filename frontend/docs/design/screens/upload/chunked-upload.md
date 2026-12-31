@@ -151,7 +151,7 @@ Two situations, and the screen treats both with the same words.
 
 - **Queue:** 2 files at a time (an observation's photos and videos, one at a time), in the order chosen, each file's parts 2 at a time. The server's limit per person is 4 parts in flight, which is exactly this. A third file shows "Aguardando".
 - **One file's failure never stops another's.** The host's usual `Alert` (warning) above the queue says "{n} arquivo(s) não foram enviados. Reenvie ou remova da lista." and also counts interrupted ones: "{n} arquivo(s) com envio interrompido. Tente de novo ou cancele."
-- **100 MB room, kept by the screen so the member rarely meets the error:** the screen sums the declared sizes of its own files that are open and not done, and does **not open** a file whose size would pass 100 MB; it stays "Aguardando os envios anteriores terminarem" and opens when another file of this page completes or is canceled. That is not an error and not a retry. A file alone above 100 MB cannot exist (the largest limit is 60 MB). This matters in S2: two videos of 60 MB are never in flight together, so they go one after the other.
+- **100 MB room, kept by the screen so the member rarely meets the error:** the screen sums the declared sizes of its own files that are open and not done, and does **not open** a file whose size would pass 100 MB; it stays "Aguardando os envios anteriores terminarem" and opens when another file of this page completes or is canceled. A file that starts from zero ("Enviar de novo") has no upload open yet, so it holds no room while it waits: two big files never wait for each other. That is not an error and not a retry. A file alone above 100 MB cannot exist (the largest limit is 60 MB). This matters in S2: two videos of 60 MB are never in flight together, so they go one after the other.
 - **Another tab, device or company** may hold the rest of the 100 MB. That arrives as 429 `upload_budget` (below); the screen cannot see it before.
 - **"Cancelar envio" frees the room at once** (ADR 0029 Delta 3), as completing a file does. After an expiry it comes back when the cleanup runs, up to about 7 minutes: a file opened meanwhile may meet 429 `upload_budget`, and shows T24 and T25 with "Tentar de novo". The screen does not hide this by waiting silently.
 - **On an observation** the screen lists the person's stopped uploads at that refusal and offers to cancel them (`screens/tasks/attachments.md`, Stopped uploads).
@@ -273,7 +273,7 @@ Changes against the spec's proposals, for the user to see: T10/T11 replace AC-9'
 ## Accessibility
 
 - **Live regions, three and no more per host:**
-  1. One polite `role="status"` region, visually hidden, for: files added ("2 arquivos adicionados."), a file's end ("2 de 5 arquivos enviados."), "Conexão de volta. Continuando o envio.", "Envio cancelado.", and the resume line T6 (once, at the open's answer). **Never the percentage.**
+  1. One polite `role="status"` region, visually hidden, for: files added ("2 arquivos adicionados."), a file's end ("2 de 5 arquivos enviados."), "Conexão de volta. Continuando o envio.", "Envio cancelado.", the resume line T6 (once, at the open's answer), and T48 (once, when the list starts to wait). **Never the percentage.**
   2. One assertive `role="alert"` region for **needs your action**: T41 when a file ends as "Envio interrompido", and the final error of a file ("Não enviado…"). If several files are interrupted by the same drop, **one** alert for the batch: "3 envios foram interrompidos. Você pode tentar de novo." (not three).
   3. The host's toasts (6.8), unchanged.
 - **Retrying is not announced** (it is silent for up to 13 s and resolves by itself). Offline is announced once, politely: T9 text, shortened to "Sem internet."
@@ -293,7 +293,7 @@ Changes against the spec's proposals, for the user to see: T10/T11 replace AC-9'
 | 768–1279 | the row keeps the block; buttons in one line, right-aligned |
 | ≥ 1280 | the same row, `max-w-3xl` inside its host; the dialog's and the sheet's widths are the host's |
 
-Phone-specific, because the field user's screen turns off and the browser may pause the page: the screen asks for a **screen wake lock** while a file is sending, where the browser allows it (no message if it does not), and treats coming back to the page as the "one automatic retry" of the retry table. The member is told once, plainly, T35.
+Phone-specific, because the field user's screen turns off and the browser may pause the page: the screen asks for a **screen wake lock** while a file is sending, and while a list waits to go on by itself (T48), where the browser allows it (no message if it does not), and treats coming back to the page as the "one automatic retry" of the retry table. The member is told once, plainly, T35.
 
 ## Host screens (what each existing spec needs, as requests; none was edited)
 

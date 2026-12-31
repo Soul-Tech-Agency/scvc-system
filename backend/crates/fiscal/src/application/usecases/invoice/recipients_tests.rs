@@ -36,7 +36,7 @@ const SOUTH: &str = "11222333000343";
 const REQUIRED: &str = "Escolha o CNPJ do comprador para esta nota.";
 const NOT_IN_USE: &str = "Este CNPJ não está mais no cadastro. Escolha outro.";
 const REMOVED: &str =
-    "O CNPJ desta nota não está mais no cadastro do cliente. Emita uma nota nova e escolha o CNPJ.";
+    "O CNPJ desta nota mudou no cadastro do cliente. Emita uma nota nova e escolha o CNPJ.";
 
 /// A buyer with two branches: "Filial Norte", a taxpayer in the company's state, and
 /// "Filial Sul", in another state and without a state registration.
@@ -602,7 +602,7 @@ async fn a_note_whose_answer_was_lost_waits_for_the_only_document_and_goes_to_it
 }
 
 #[tokio::test]
-async fn a_note_whose_answer_was_lost_follows_the_corrected_number_beside_a_new_branch() {
+async fn a_note_whose_answer_was_lost_follows_the_corrected_number_beside_other_branches() {
     let scene = scene(FakeNfeGateway::authorizing().failing_signature());
     let world = &scene.world;
     let wrong = PartnerDocument {
@@ -621,7 +621,12 @@ async fn a_note_whose_answer_was_lost_follows_the_corrected_number_beside_a_new_
 
     world.partners.set_documents(
         scene.buyer_id,
-        vec![corrected, scene.south.clone(), removed(&wrong)],
+        vec![
+            removed(&branch(scene.buyer_id, "Filial antiga", COMPANY_CNPJ, "PR")),
+            corrected,
+            scene.south.clone(),
+            removed(&wrong),
+        ],
     );
 
     assert_eq!(check(world).await, [COMPANY_CNPJ, NORTH]);

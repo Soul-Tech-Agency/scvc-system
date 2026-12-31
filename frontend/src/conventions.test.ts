@@ -305,6 +305,10 @@ describe("conventions in the code", () => {
     expect(stale).toEqual([]);
   }, 60_000);
 
+  it("downloads the IBGE cities only when a picker asks for them", () => {
+    expect(offenders(sources, /(?:from|require\()\s*["'][^"']*ibge-cities\.json["']/)).toEqual([]);
+  });
+
   it("fetches data only through the typed client", () => {
     const rawFetch = /(?<![\w.])fetch\(/;
 

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
-import { anInvoice, anIssue, errorBody } from "@/test/factories";
+import { anInvoice, anInvoicePreview, anIssue, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
@@ -195,6 +195,41 @@ describe("InvoicePage", () => {
     expect(screen.queryByRole("heading", { name: "Respostas da SEFAZ" })).not.toBeInTheDocument();
     await userEvent.click(within(status).getByRole("button", { name: "Reenviar nota" }));
     expect(await screen.findByText("A venda mudou de novo, e a nota não foi enviada.")).toBeInTheDocument();
+  });
+
+  it("says to which CNPJ a rejected note of a branch goes again, the corrected one", async () => {
+    serveInvoice({ ...rejected, recipient_document: "11222333000343", recipient_unit_name: "Filial Sul" });
+    server.use(
+      http.post("/invoices/{id}/retry/preview", ({ response }) =>
+        response(200).json({
+          data: anInvoicePreview({
+            operation: "retry",
+            recipient_document: { id: "s", unit_name: "Filial Sul", document: "11222333000424" },
+          }),
+        }),
+      ),
+    );
+    renderPage(<InvoicePage id={ID} />);
+
+    const status = await screen.findByRole("region", { name: "Situação: Rejeitada" });
+    expect(await within(status).findByText("Para: Filial Sul · 11.222.333/0004-24")).toBeInTheDocument();
+  });
+
+  it("asks nothing about the CNPJ of a rejected note to a buyer without branches", async () => {
+    let previews = 0;
+    serveInvoice(rejected);
+    server.use(
+      http.post("/invoices/{id}/retry/preview", ({ response }) => {
+        previews += 1;
+        return response(200).json({ data: anInvoicePreview() });
+      }),
+    );
+    renderPage(<InvoicePage id={ID} />);
+
+    const status = await screen.findByRole("region", { name: "Situação: Rejeitada" });
+    await within(status).findByRole("button", { name: "Reenviar nota" });
+    expect(within(status).queryByText(/^Para: /)).not.toBeInTheDocument();
+    expect(previews).toBe(0);
   });
 
   it("sends a rejected note again and follows it", async () => {

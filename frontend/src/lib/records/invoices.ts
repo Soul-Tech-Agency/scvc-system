@@ -7,6 +7,7 @@ export type InvoicePage = components["schemas"]["InvoiceListBody"];
 export type InvoiceListParams = NonNullable<operations["fiscal_invoice_list"]["parameters"]["query"]>;
 export type IssueInvoiceBody = components["schemas"]["IssueInvoiceBody"];
 export type InvoicePreview = components["schemas"]["InvoicePreviewData"];
+export type IssueRecipient = components["schemas"]["IssueRecipientData"];
 export type InvoicePreviewVehicle = components["schemas"]["InvoicePreviewVehicle"];
 
 export type InvoiceIssueStatus = "processing" | "authorized" | "rejected" | "denied" | "canceled" | "voided";
@@ -50,17 +51,31 @@ export async function issueInvoice(body: IssueInvoiceBody): Promise<Invoice> {
   return dataOf(await api.POST("/invoices/issue", { body })).data;
 }
 
-export function issuePreviewKey(saleId: string, secondNote: boolean) {
-  return ["invoice-issue-preview", saleId, secondNote] as const;
+export function issuePreviewKey(saleId: string, secondNote: boolean, recipientId: string) {
+  return ["invoice-issue-preview", saleId, secondNote, recipientId] as const;
 }
 
 export async function previewIssue(
   saleId: string,
   secondNote: boolean,
+  recipientId: string,
   signal?: AbortSignal,
 ): Promise<InvoicePreview> {
-  const body = { sale_id: saleId, ...(secondNote ? { confirm_second_note: true } : {}) };
+  const body = {
+    sale_id: saleId,
+    ...(recipientId ? { recipient_document_id: recipientId } : {}),
+    ...(secondNote ? { confirm_second_note: true } : {}),
+  };
   return dataOf(await api.POST("/invoices/issue/preview", { body, signal })).data;
+}
+
+export function issueRecipientsKey(saleId: string) {
+  return ["invoice-issue-recipients", saleId] as const;
+}
+
+export async function fetchIssueRecipients(saleId: string, signal?: AbortSignal): Promise<IssueRecipient[]> {
+  return dataOf(await api.GET("/invoices/issue/recipients", { params: { query: { sale_id: saleId } }, signal })).data
+    .documents;
 }
 
 export type DownloadedFile = { blob: Blob; fileName: string };

@@ -60,15 +60,21 @@ export function RestoredNoteDialog({
   goesBack,
   onSeeNote,
   onLeave,
+  onCloseAutoFocus,
 }: {
   lines: string[];
   goesBack: boolean;
   onSeeNote: (() => void) | null;
   onLeave: () => void;
+  onCloseAutoFocus?: (event: Event) => void;
 }) {
   return (
     <Dialog open onOpenChange={onLeave}>
-      <DialogContent onInteractOutside={(event) => event.preventDefault()} className="sm:max-w-lg">
+      <DialogContent
+        onInteractOutside={(event) => event.preventDefault()}
+        onCloseAutoFocus={onCloseAutoFocus}
+        className="sm:max-w-lg"
+      >
         <DialogHeader>
           <DialogTitle>{RESTORED_TEXTS.title}</DialogTitle>
           <DialogDescription asChild>

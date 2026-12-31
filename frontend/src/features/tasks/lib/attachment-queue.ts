@@ -181,7 +181,7 @@ export function useAttachmentQueue(observation: Observation, saved: readonly Att
   }, [isIdle]);
 
   useEffect(() => forgetFilesToSend(observation.id), [observation.id]);
-  useScreenAwake(items.some(isInProgress));
+  useScreenAwake(items.some((item) => isInProgress(item) || item.view.retryFrom !== null));
   useUploadComeback(
     items.some(({ view }) => view.status === "interrupted"),
     () => requeue(({ view }) => view.status === "interrupted"),

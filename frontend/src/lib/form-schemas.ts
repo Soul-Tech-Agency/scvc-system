@@ -340,6 +340,7 @@ export const ADDRESS_MESSAGES = {
   district: "Informe o bairro.",
   state: "Escolha a UF.",
   city: "Informe o município.",
+  cityChoice: "Escolha o município.",
   cityCode: "Informe o código IBGE do município.",
   cityCodeInvalid: "Código IBGE inválido. Use 7 números.",
 };

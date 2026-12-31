@@ -224,9 +224,10 @@ export function MediaViewer({ items, index, onIndexChange, onClose, onCloseAutoF
   const total = items.length;
   const position = index ?? 0;
   const isVideo = (at: number) => items[at]?.kind === "video";
-  const sameKind = items.filter((_, at) => isVideo(at) === isVideo(position));
-  const number = item ? sameKind.indexOf(item) + 1 : 1;
-  const title = `${isVideo(position) ? "Vídeo" : "Foto"} ${number} de ${sameKind.length}`;
+  const kind = isVideo(position) ? "Vídeo" : "Foto";
+  const place = `${position + 1} de ${total}`;
+  const hasBothKinds = items.some((_, at) => isVideo(at) !== isVideo(position));
+  const title = hasBothKinds ? `${place} · ${kind}` : `${kind} ${place}`;
   const returnFocus = useReturnFocus(onCloseAutoFocus);
   const content = useRef<HTMLDivElement>(null);
 

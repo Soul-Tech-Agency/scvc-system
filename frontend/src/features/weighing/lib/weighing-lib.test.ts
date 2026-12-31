@@ -135,6 +135,10 @@ describe("ticket view", () => {
       text: "A conta da venda ou da retirada deste ticket tem baixa. Estorne a baixa na conta e desfaça o lançamento de novo.",
       code: null,
     });
+    expect(reversalRejection("sale_invoiced")).toEqual({
+      text: "A venda deste ticket tem nota fiscal autorizada ou em processamento. Cancele a nota antes de desfazer o lançamento.",
+      code: null,
+    });
     expect(reversalRejection("insufficient_stock").text).toBe(
       "O estoque já não tem a quantidade deste ticket. Por exemplo, o grão já foi vendido. Registre o que falta no estoque e tente de novo.",
     );

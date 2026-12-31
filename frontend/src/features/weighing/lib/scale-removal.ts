@@ -12,6 +12,7 @@ import {
 } from "../api/scale-removals";
 import type { Ticket } from "../api/tickets";
 import { MONTH_CLOSED } from "./closed-month";
+import { SALE_HAS_NOTE } from "./ticket-view";
 
 export const REVIEW_PATH = "/balanca/revisao";
 export const REMOVALS_HREF = `${REVIEW_PATH}?aba=exclusoes`;
@@ -133,6 +134,7 @@ export function reviewReasonText(
   if (code === "stock_rejected" && stockRejection === "title_has_settlements") {
     return { text: "A conta da venda ou da retirada tem baixa. Estorne a baixa antes de estornar o ticket.", known: true };
   }
+  if (code === "stock_rejected" && stockRejection === "sale_invoiced") return { text: SALE_HAS_NOTE, known: true };
   if (code === "stock_rejected") {
     return { text: `O estoque recusou o estorno: ${stockRejection ?? ""}.`, known: true };
   }

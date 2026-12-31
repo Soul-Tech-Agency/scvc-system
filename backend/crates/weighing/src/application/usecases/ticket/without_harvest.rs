@@ -4,7 +4,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::text::harvest_text;
-use shared_kernel::{Actor, DomainError, RepositoryError, UseCaseError};
+use shared_kernel::{Actor, DomainError, RepositoryError, UseCaseError, root_cause};
 use uuid::Uuid;
 
 use super::register_manual::MANUAL_APPROVAL_ACTIVE;
@@ -126,7 +126,11 @@ impl ChooseWithoutHarvestUseCase {
             match self.answer(actor, ticket_id, request.without_harvest).await {
                 Ok(choice) => choices.push(choice),
                 Err(error) if choices.iter().any(|choice| choice.refusal.is_none()) => {
-                    tracing::error!(%error, %ticket_id, "leaving tickets without harvest stopped");
+                    tracing::error!(
+                        %ticket_id,
+                        error = %root_cause(&error),
+                        "leaving tickets without harvest stopped"
+                    );
                     choices.push(interrupted(ticket_id));
                     choices.extend(remaining.by_ref().map(interrupted));
                 }

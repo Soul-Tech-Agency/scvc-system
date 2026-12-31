@@ -3,9 +3,8 @@ use std::sync::Arc;
 use chrono::{DateTime, Utc};
 use serde_json::json;
 use shared_kernel::events::{ActionPerformed, EventEnvelope, ScaleReviewKind};
-use shared_kernel::{Actor, Caller, RepositoryError, UseCaseError};
+use shared_kernel::{Actor, Caller, RepositoryError, UseCaseError, root_cause};
 
-use super::repost_due::root_cause;
 use super::{
     AliasReaders, LastTried, TicketAliasMap, reversal_requested, review_notice,
     scale_change_action, stock_json,

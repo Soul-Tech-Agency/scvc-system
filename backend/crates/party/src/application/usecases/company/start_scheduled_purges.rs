@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use shared_kernel::events::{
     ActionPerformed, CompanyExportRequested, CompanyPurgeCanceled, CompanyRemoved, EventEnvelope,
 };
-use shared_kernel::{Actor, Caller, RepositoryError, UseCaseError};
+use shared_kernel::{Actor, Caller, RepositoryError, UseCaseError, root_cause};
 use uuid::Uuid;
 
 use super::{purge_request_json, purge_request_subjects};
@@ -48,7 +48,7 @@ impl StartScheduledCompanyPurgesUseCase {
                 Err(error) => {
                     tracing::error!(
                         company_id = %company_id,
-                        error = %error,
+                        error = %root_cause(&error),
                         "the scheduled company purge could not start"
                     );
                 }

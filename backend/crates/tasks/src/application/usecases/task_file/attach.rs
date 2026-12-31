@@ -91,6 +91,7 @@ impl AttachTaskFileUseCase {
             )
             .await?;
         let claim = staged.claim;
+        let task_id = request.task_id;
         let attached = self.attach(actor, request, uploaded_by, staged).await;
         let ended = if attached.is_ok() {
             self.uploads.settle(&claim).await
@@ -98,7 +99,7 @@ impl AttachTaskFileUseCase {
             self.uploads.release(&claim).await
         };
         if ended.is_err() {
-            tracing::warn!(upload_id = %claim.upload_id, "the upload of a task's file was left claimed");
+            tracing::warn!(%task_id, "the upload of a task's file was left claimed");
         }
         attached
     }

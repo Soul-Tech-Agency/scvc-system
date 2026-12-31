@@ -142,7 +142,7 @@ test("sends a photo and a video one by one, keeps a refused file apart and never
   });
 
   await page.getByRole("button", { name: "Abrir foto 1 de 1" }).click();
-  const photoDialog = page.getByRole("dialog", { name: "Foto 1 de 1" });
+  const photoDialog = page.getByRole("dialog", { name: "1 de 2 · Foto" });
   const whole = photoDialog.getByRole("img", { name: /^Foto 1 de 1 da observação de / });
   await expect.poll(() => whole.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(320);
   await atBothWidths(page, "obs-03-foto-aberta", async () => {
@@ -152,7 +152,7 @@ test("sends a photo and a video one by one, keeps a refused file apart and never
   await expect(photoDialog).toHaveCount(0);
 
   await page.getByRole("button", { name: "Abrir vídeo 1 de 1" }).click();
-  const videoDialog = page.getByRole("dialog", { name: "Vídeo 1 de 1" });
+  const videoDialog = page.getByRole("dialog", { name: "2 de 2 · Vídeo" });
   await videoDialog.getByRole("button", { name: /^Tocar vídeo/ }).click();
   const player = videoDialog.locator("video");
   await expect

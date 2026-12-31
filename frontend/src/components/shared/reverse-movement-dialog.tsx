@@ -9,7 +9,12 @@ import {
   NEGATIVE_BALANCE_UNCONFIRMED,
   isNegativeBalanceUnconfirmed,
 } from "@/components/shared/negative-balance-confirm";
-import { RefusedTitleLink, TITLE_HAS_SETTLEMENTS } from "@/components/shared/settled-title-notice";
+import {
+  RefusedNoteLinks,
+  RefusedTitleLink,
+  SALE_INVOICED,
+  TITLE_HAS_SETTLEMENTS,
+} from "@/components/shared/settled-title-notice";
 import { isApiError } from "@/lib/api/api-error";
 import { notify } from "@/lib/notify";
 import { harvestClosingKeys } from "@/lib/records/finance-keys";
@@ -133,12 +138,14 @@ export function ReverseMovementDialog({
         "movement_not_reversible",
         CLOSING_IN_FORCE,
         TITLE_HAS_SETTLEMENTS,
+        SALE_INVOICED,
         NEGATIVE_BALANCE_UNCONFIRMED,
       ]}
       codeHints={{
         insufficient_stock: INSUFFICIENT_STOCK_HINTS[record],
         [NEGATIVE_BALANCE_UNCONFIRMED]: REVERSE_NEGATIVE_QUESTION,
         [TITLE_HAS_SETTLEMENTS]: (error) => RefusedTitleLink({ error }),
+        [SALE_INVOICED]: (error) => RefusedNoteLinks({ error }),
         [CLOSING_IN_FORCE]: (error) => (
           <ClosedHarvestHint harvestId={isApiError(error) ? error.details.harvest_id : null} />
         ),
