@@ -4,9 +4,10 @@ use chrono::NaiveDate;
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use uuid::Uuid;
 
-use super::label_ids;
+use super::with_deliveries;
 use crate::application::repositories::traits::input_purchase_repository::InputPurchaseFilter;
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels, page, parse};
+use crate::enterprise::entities::input_delivery::Deliveries;
 use crate::enterprise::entities::input_purchase::InputPurchase;
 use crate::enterprise::value_objects::period::DatePeriod;
 
@@ -19,6 +20,7 @@ pub struct ListInputPurchasesRequest {
     pub from: Option<NaiveDate>,
     pub to: Option<NaiveDate>,
     pub in_barter: Option<bool>,
+    pub pending_delivery: Option<bool>,
 }
 
 pub struct ListInputPurchasesResponse {
@@ -26,6 +28,7 @@ pub struct ListInputPurchasesResponse {
     pub meta: PageMeta,
     pub labels: Labels,
     pub barter_contracts: HashMap<Uuid, Uuid>,
+    pub deliveries: HashMap<Uuid, Deliveries>,
 }
 
 pub struct ListInputPurchasesUseCase {
@@ -54,21 +57,18 @@ impl ListInputPurchasesUseCase {
             status: parse(request.status.as_deref())?,
             period: DatePeriod::new(request.from, request.to)?,
             in_barter: request.in_barter,
+            pending_delivery: request.pending_delivery,
             ..InputPurchaseFilter::default()
         };
 
-        let purchases = self
+        let mut purchases = self
             .repositories
             .input_purchases
             .list(actor.company_id(), &filter, &page)
             .await?;
-        let labels = load_labels(
-            &self.repositories,
-            &self.ports,
-            actor.company_id(),
-            label_ids(purchases.items.iter()),
-        )
-        .await?;
+        let (deliveries, ids) =
+            with_deliveries(&self.repositories, actor, &mut purchases.items).await?;
+        let labels = load_labels(&self.repositories, &self.ports, actor.company_id(), ids).await?;
 
         let ids: Vec<Uuid> = purchases.items.iter().map(InputPurchase::id).collect();
         let barter_contracts = self
@@ -78,6 +78,7 @@ impl ListInputPurchasesUseCase {
             .await?;
         Ok(ListInputPurchasesResponse {
             barter_contracts,
+            deliveries,
             meta: PageMeta::new(&page, purchases.total),
             data: purchases.items,
             labels,
@@ -101,6 +102,7 @@ mod tests {
             from: None,
             to: None,
             in_barter: None,
+            pending_delivery: None,
         }
     }
 

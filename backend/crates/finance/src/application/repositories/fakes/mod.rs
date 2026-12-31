@@ -68,6 +68,7 @@ use crate::enterprise::entities::employee_payment::EmployeePayment;
 use crate::enterprise::entities::fixation::Fixation;
 use crate::enterprise::entities::freight::Freight;
 use crate::enterprise::entities::harvest_closing::HarvestClosing;
+use crate::enterprise::entities::input_delivery::Deliveries;
 use crate::enterprise::entities::input_purchase::InputPurchase;
 use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
 use crate::enterprise::entities::offset::Offset;
@@ -150,6 +151,8 @@ pub struct State {
     pub company_withdrawals: Vec<CompanyWithdrawal>,
     pub withdrawals: Vec<Withdrawal>,
     pub input_purchases: Vec<InputPurchase>,
+    /// By purchase.
+    pub input_deliveries: std::collections::HashMap<Uuid, Deliveries>,
     pub employee_payments: Vec<EmployeePayment>,
     pub repeating_salary_lines: Vec<RepeatingSalaryLines>,
     pub freights: Vec<Freight>,

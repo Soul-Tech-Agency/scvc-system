@@ -2,6 +2,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::DomainError;
 use uuid::Uuid;
 
+use crate::enterprise::entities::input_delivery::InputUndo;
 use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::input_purchase_status::InputPurchaseStatus;
 use crate::enterprise::value_objects::money::cents;
@@ -75,6 +76,8 @@ pub struct InputPurchase {
     purchase_request_id: Option<Uuid>,
     freight_value: Option<i64>,
     freight_id: Option<Uuid>,
+    awaits_delivery: bool,
+    undone: Option<InputUndo>,
     version: i64,
     created_at: DateTime<Utc>,
 }
@@ -100,6 +103,8 @@ pub struct InputPurchaseRecord {
     pub purchase_request_id: Option<Uuid>,
     pub freight_value: Option<i64>,
     pub freight_id: Option<Uuid>,
+    pub awaits_delivery: bool,
+    pub undone: Option<InputUndo>,
     pub version: i64,
     pub created_at: DateTime<Utc>,
 }
@@ -142,6 +147,8 @@ impl InputPurchase {
             purchase_request_id: None,
             freight_value: None,
             freight_id: None,
+            awaits_delivery: false,
+            undone: None,
             version: 0,
             created_at: Utc::now(),
         })
@@ -161,6 +168,8 @@ impl InputPurchase {
             purchase_request_id: record.purchase_request_id,
             freight_value: record.freight_value,
             freight_id: record.freight_id,
+            awaits_delivery: record.awaits_delivery,
+            undone: record.undone,
             version: record.version,
             created_at: record.created_at,
         })
@@ -236,6 +245,22 @@ impl InputPurchase {
 
     pub fn freight_id(&self) -> Option<Uuid> {
         self.freight_id
+    }
+
+    /// The goods enter the stock at the delivery; `false` when they entered at the register.
+    pub fn awaits_delivery(&self) -> bool {
+        self.awaits_delivery
+    }
+
+    /// Who undid the purchase here, and why; one undone by the stock has only its `status`.
+    pub fn undone(&self) -> Option<&InputUndo> {
+        self.undone.as_ref()
+    }
+
+    pub fn hide_undo_reason(&mut self) {
+        if let Some(undone) = &mut self.undone {
+            undone.reason = None;
+        }
     }
 
     #[cfg(test)]
