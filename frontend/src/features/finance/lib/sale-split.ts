@@ -180,7 +180,7 @@ export function startingLines(
       suggested: false,
     };
   }
-  const pricedAlone = contractId === null && sale.contract_id === null && sale.status === "priced";
+  const pricedAlone = sale.contract_id === null && sale.status === "priced";
   if (lines.length > 0 || pricedAlone) return { lines, focus: null, suggested: false };
   if (suggestion.lines.length > 0) {
     return {

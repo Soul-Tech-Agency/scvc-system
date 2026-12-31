@@ -126,7 +126,7 @@ A `useFieldArray`, opened with the sale's active `allocations[]` in `position` o
 
 - **with a price already: with no line,** only "A parte sem contrato" (its price filled in) and "Adicionar contrato". Whoever only corrects the price moves no load into a contract, and saving without a change says "Alterações salvas." and sends nothing;
 - without a price: with the server's suggestion (`GET /sales/{id}/allocation-suggestion`) and its notice, "Esta divisão é uma sugestão: …"; with nothing to suggest, one empty line, focused;
-- from a contract (`contrato` in the address): with that contract's line, as in "Dividir ticket" below.
+- from a contract (`contrato` in the address): with that contract's line, as in "Dividir ticket" below; a contract that can't take this sale counts as none.
 
 | Column | Type | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
