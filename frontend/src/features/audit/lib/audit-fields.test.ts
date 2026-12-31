@@ -112,11 +112,11 @@ describe("audit fields", () => {
     expect(fieldDisplay(["kind"], "farm")).toEqual({ type: "text", text: "Fazenda" });
     expect(fieldDisplay(["kind"], "grain_merchant")).toEqual({ type: "text", text: "Cerealista" });
     expect(fieldDisplay(["kind"], "entry")).toEqual({ type: "text", text: "Entrada" });
+    expect(fieldDisplay(["responsibles", 0, "kind"], "member")).toEqual({ type: "text", text: "Membro" });
     expect(fieldDisplay(["kind"], "exemplo")).toEqual({ type: "text", text: "exemplo" });
     expect(fieldDisplay(["name"], "owner")).toEqual({ type: "text", text: "owner" });
     expect(fieldDisplay(["address", "zip"], "17010000")).toEqual({ type: "text", text: "17010-000" });
     expect(fieldDisplay(["address", "zip"], "1701")).toEqual({ type: "text", text: "1701" });
-    expect(fieldDisplay(["gross_weight_kg"], 37500)).toEqual({ type: "text", text: "37500" });
     expect(fieldDisplay(["package_grams"], 20_500)).toEqual({ type: "text", text: "20,5\u00a0kg" });
     expect(fieldDisplay(["name"], "[anonymized]")).toEqual({ type: "anonymized" });
     expect(fieldDisplay(["name"], null)).toEqual({ type: "empty" });
@@ -138,6 +138,15 @@ describe("audit fields", () => {
     expect(weights.filter(([, label]) => !label.endsWith(" (kg)"))).toEqual([]);
   });
 
+  it("writes a weight saved in kilograms, as a number or as text, as the screens do", () => {
+    expect(fieldDisplay(["gross_weight_kg"], 37_500)).toEqual({ type: "text", text: "37.500\u00a0kg" });
+    expect(fieldDisplay(["discounts", 0, "weight_kg"], "1857.5")).toEqual({ type: "text", text: "1.857,5\u00a0kg" });
+    expect(fieldDisplay(["do_not_post", "difference_kg"], "-500")).toEqual({ type: "text", text: "−500\u00a0kg" });
+    expect(fieldDisplay(["final_weight_kg"], "a pesar")).toEqual({ type: "text", text: "a pesar" });
+    expect(fieldDisplay(["final_weight_kg"], "[restricted]")).toEqual({ type: "restricted" });
+    expect(fieldDisplay(["stock_weight_kg"], null)).toEqual({ type: "empty" });
+  });
+
   it("shows a percentage saved in hundredths, or as text, as a percentage, never as money", () => {
     const [kind, percentage] = flattenState({ rate: { kind: "percentage", value: 150 } });
     expect(fieldDisplay(kind.path, kind.value)).toEqual({ type: "text", text: "Percentual" });
@@ -147,6 +156,8 @@ describe("audit fields", () => {
     expect(flattenState({ rate: { kind: "percentage", value: "[restricted]" } })[1].value).toBe("[restricted]");
     expect(fieldDisplay(["rate"], 163)).toEqual({ type: "text", text: "1,63%" });
     expect(fieldDisplay(["periods", 0, "lines", 1, "rate"], "11.00")).toEqual({ type: "text", text: "11,00%" });
+    expect(fieldDisplay(["discounts", 0, "discount_percentage"], "2.5")).toEqual({ type: "text", text: "2,50%" });
+    expect(fieldDisplay(["discounts", 0, "discount_percentage"], "3.125")).toEqual({ type: "text", text: "3,125%" });
     expect(fieldDisplay(["rate"], "a combinar")).toEqual({ type: "text", text: "a combinar" });
     expect(fieldDisplay(["payment", "rate"], 8_000)).toEqual({ type: "money", cents: 8_000 });
     expect(fieldDisplay(["lines", 0, "share"], 10_000)).toEqual({ type: "text", text: "100,00%" });
