@@ -3,11 +3,13 @@ mod tests;
 
 use std::str::FromStr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use async_trait::async_trait;
 use bytes::Bytes;
 use chrono::{DateTime, Utc};
 use futures_util::StreamExt;
+use futures_util::future::try_join_all;
 use sha2::{Digest, Sha256};
 use shared_kernel::storage::{
     ByteStream, FileStorage, MediaType, StagedClaim, StagedFile, StagedRefusal, StagedUploads,
@@ -24,9 +26,13 @@ use uuid::Uuid;
 pub const PART_SIZE: u64 = 1024 * 1024;
 /// The first key of the per-user advisory lock taken when an upload is opened ("upld").
 const OPEN_LOCK: i32 = 0x7570_6c64;
-const OPENS_PER_HOUR: i64 = 60;
-const BYTES_IN_FLIGHT: i64 = 100 * 1024 * 1024;
+const OPENS_PER_HOUR: i64 = 200;
+/// The most that the uploads of one member hold together, in every company (ADR 0029 D4 step 6).
+pub const BYTES_IN_FLIGHT: u64 = 100 * 1024 * 1024;
 const CLAIM_TRIES: usize = 2;
+const DELETES_AT_ONCE: usize = 8;
+/// How long a cancel waits for the storage before it leaves the parts to the sweep.
+const CLEAN_LIMIT: Duration = Duration::from_secs(10);
 const STAGED_MEDIA: &[MediaType] = &[
     MediaType::Jpeg,
     MediaType::Png,
@@ -142,6 +148,22 @@ pub enum OpenedUpload {
     Resumed(UploadSession),
 }
 
+pub struct LiveUpload {
+    pub id: Uuid,
+    pub purpose: UploadPurpose,
+    pub size_bytes: u64,
+    pub received_bytes: u64,
+    pub state: SessionState,
+    pub last_activity_at: DateTime<Utc>,
+    pub expires_at: DateTime<Utc>,
+}
+
+/// What a member's uploads hold of `BYTES_IN_FLIGHT`: in the company at hand and in the others.
+pub struct HeldRoom {
+    pub here: u64,
+    pub elsewhere: u64,
+}
+
 pub struct UploadPart {
     pub number: i32,
     pub sha256: [u8; 32],
@@ -163,6 +185,30 @@ enum ClaimRefusal {
 
 pub fn part_key(company_id: Uuid, upload_id: Uuid, number: i32) -> String {
     format!("upload/{company_id}/{upload_id}.{number}")
+}
+
+/// Deletes every key the upload may have written: its parts, and an object left before its row.
+pub async fn delete_parts(
+    file_storage: &dyn FileStorage,
+    company_id: Uuid,
+    id: Uuid,
+    parts_total: i32,
+) -> Result<(), UseCaseError> {
+    let mut numbers = 1..=parts_total;
+    loop {
+        let deletes: Vec<_> =
+            numbers
+                .by_ref()
+                .take(DELETES_AT_ONCE)
+                .map(|number| async move {
+                    file_storage.delete(&part_key(company_id, id, number)).await
+                })
+                .collect();
+        if deletes.is_empty() {
+            return Ok(());
+        }
+        try_join_all(deletes).await?;
+    }
 }
 
 pub fn other_content() -> UseCaseError {
@@ -233,6 +279,22 @@ fn session(row: &PgRow) -> Result<UploadSession, UseCaseError> {
     })
 }
 
+fn live_upload(row: &PgRow) -> Result<LiveUpload, UseCaseError> {
+    let received: i64 = row.try_get("received_bytes").map_err(database)?;
+    Ok(LiveUpload {
+        id: row.try_get("id").map_err(database)?,
+        purpose: row
+            .try_get::<&str, _>("purpose")
+            .map_err(database)?
+            .parse()?,
+        size_bytes: size_of(row)?,
+        received_bytes: received.unsigned_abs(),
+        state: row.try_get::<&str, _>("state").map_err(database)?.parse()?,
+        last_activity_at: row.try_get("last_activity_at").map_err(database)?,
+        expires_at: row.try_get("expires_at").map_err(database)?,
+    })
+}
+
 /// The files sent in parts, over the schema `upload` and one object per part (ADR 0029 D4, D5).
 #[derive(Clone)]
 pub struct PgStagedUploads {
@@ -268,7 +330,7 @@ impl PgStagedUploads {
             transaction.commit().await.map_err(database)?;
             return Ok(OpenedUpload::Resumed(live));
         }
-        check_budgets(&mut transaction, owner.user_id, upload.size_bytes).await?;
+        check_budgets(&mut transaction, owner, upload.size_bytes).await?;
         let inserted = sqlx::query(INSERT_SESSION)
             .bind(Uuid::now_v7())
             .bind(owner.company_id)
@@ -307,6 +369,25 @@ impl PgStagedUploads {
             .as_ref()
             .map(session)
             .transpose()
+    }
+
+    /// The member's live uploads in the company, the largest first and at most 100, and the room
+    /// that all of the member's uploads hold.
+    pub async fn live(
+        &self,
+        owner: UploadOwner,
+    ) -> Result<(Vec<LiveUpload>, HeldRoom), UseCaseError> {
+        let mut connection = self.pool.acquire().await.map_err(database)?;
+        let live = sqlx::query(LIVE_UPLOADS)
+            .bind(owner.user_id)
+            .bind(owner.company_id)
+            .fetch_all(&mut *connection)
+            .await
+            .map_err(database)?
+            .iter()
+            .map(live_upload)
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok((live, held_room(&mut connection, owner).await?))
     }
 
     /// The digest of a part already stored.
@@ -467,7 +548,51 @@ impl PgStagedUploads {
         }
     }
 
+    /// Cancels a live upload that is not claimed, and deletes the parts of any that ended, so its
+    /// room is free at once. The parts that the storage does not delete now stay for the sweep, and
+    /// so does one still arriving: only the sweep marks the upload as cleaned.
     pub async fn cancel(&self, owner: UploadOwner, id: Uuid) -> Result<(), UseCaseError> {
+        self.end(owner, id).await?;
+        let left = match tokio::time::timeout(CLEAN_LIMIT, self.empty(owner, id)).await {
+            Ok(Ok(())) => return Ok(()),
+            Ok(Err(error)) => error.to_string(),
+            Err(elapsed) => elapsed.to_string(),
+        };
+        tracing::warn!(error = %left, "the parts of a canceled upload were left to the sweep");
+        Ok(())
+    }
+
+    async fn empty(&self, owner: UploadOwner, id: Uuid) -> Result<(), UseCaseError> {
+        let ended: Option<i32> = sqlx::query_scalar(
+            "SELECT parts_total FROM upload.sessions
+             WHERE id = $1 AND company_id = $2 AND user_id = $3
+               AND ended_at IS NOT NULL AND cleaned_at IS NULL",
+        )
+        .bind(id)
+        .bind(owner.company_id)
+        .bind(owner.user_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(database)?;
+        let Some(parts_total) = ended else {
+            return Ok(());
+        };
+        delete_parts(
+            self.file_storage.as_ref(),
+            owner.company_id,
+            id,
+            parts_total,
+        )
+        .await?;
+        sqlx::query("DELETE FROM upload.parts WHERE session_id = $1")
+            .bind(id)
+            .execute(&self.pool)
+            .await
+            .map_err(database)?;
+        Ok(())
+    }
+
+    async fn end(&self, owner: UploadOwner, id: Uuid) -> Result<(), UseCaseError> {
         for _ in 0..CLAIM_TRIES {
             let canceled = sqlx::query(
                 "UPDATE upload.sessions SET state = 'canceled', ended_at = now()
@@ -768,6 +893,28 @@ const LIVE_SESSION: &str = select_session!(
        AND size_bytes = $5 AND sha256 = $6 AND state IN ('open', 'complete', 'claimed')"
 );
 
+const LIVE_UPLOADS: &str = "SELECT s.id, s.purpose, s.size_bytes, s.state, s.expires_at,
+       COALESCE(p.received_bytes, 0)::bigint AS received_bytes,
+       COALESCE(p.last_received_at, s.created_at) AS last_activity_at
+     FROM upload.sessions s
+     CROSS JOIN LATERAL (
+       SELECT sum(size_bytes) AS received_bytes, max(received_at) AS last_received_at
+       FROM upload.parts WHERE session_id = s.id) p
+     WHERE s.user_id = $1 AND s.company_id = $2 AND s.state IN ('open', 'complete', 'claimed')
+       AND (s.expires_at > now() OR s.leased_until >= now())
+     ORDER BY s.size_bytes DESC, s.id
+     LIMIT 100";
+
+/// A live upload holds its whole size, and an ended one while it keeps a part. A settled one holds
+/// nothing.
+const HELD_ROOM: &str = "SELECT
+       COALESCE(sum(size_bytes) FILTER (WHERE company_id = $2), 0)::bigint,
+       COALESCE(sum(size_bytes) FILTER (WHERE company_id <> $2), 0)::bigint
+     FROM upload.sessions
+     WHERE user_id = $1 AND state <> 'settled' AND cleaned_at IS NULL
+       AND (ended_at IS NULL
+            OR EXISTS (SELECT 1 FROM upload.parts WHERE session_id = sessions.id))";
+
 /// The same file past its deadline and not swept yet starts from zero (ADR 0029 D4 step 4). One
 /// still claimed under a live lease is left alone.
 async fn expire_same_file(
@@ -808,16 +955,32 @@ async fn live_session(
         .transpose()
 }
 
+async fn held_room(
+    connection: &mut PgConnection,
+    owner: UploadOwner,
+) -> Result<HeldRoom, UseCaseError> {
+    let (here, elsewhere): (i64, i64) = sqlx::query_as(HELD_ROOM)
+        .bind(owner.user_id)
+        .bind(owner.company_id)
+        .fetch_one(connection)
+        .await
+        .map_err(database)?;
+    Ok(HeldRoom {
+        here: here.unsigned_abs(),
+        elsewhere: elsewhere.unsigned_abs(),
+    })
+}
+
 async fn check_budgets(
     connection: &mut PgConnection,
-    user_id: Uuid,
+    owner: UploadOwner,
     size_bytes: u64,
 ) -> Result<(), UseCaseError> {
     let opens: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM upload.sessions
          WHERE user_id = $1 AND created_at > now() - interval '1 hour'",
     )
-    .bind(user_id)
+    .bind(owner.user_id)
     .fetch_one(&mut *connection)
     .await
     .map_err(database)?;
@@ -827,19 +990,16 @@ async fn check_budgets(
             message: "Muitas tentativas. Tente novamente mais tarde.".to_string(),
         });
     }
-    let in_flight: i64 = sqlx::query_scalar(
-        "SELECT COALESCE(sum(size_bytes), 0)::bigint FROM upload.sessions
-         WHERE user_id = $1 AND state <> 'settled' AND cleaned_at IS NULL",
-    )
-    .bind(user_id)
-    .fetch_one(connection)
-    .await
-    .map_err(database)?;
-    if in_flight + size_bytes.cast_signed() > BYTES_IN_FLIGHT {
+    let room = held_room(connection, owner).await?;
+    if room.here + room.elsewhere + size_bytes > BYTES_IN_FLIGHT {
+        let message = if room.elsewhere > 0 {
+            "Você já tem 100 MB de arquivos sendo enviados, contando os de outra companhia. Termine ou cancele um envio e tente de novo."
+        } else {
+            "Você já tem 100 MB de arquivos sendo enviados. Termine ou cancele um envio e tente de novo."
+        };
         return Err(UseCaseError::RateLimited {
             code: "upload_budget",
-            message: "Você já tem 100 MB de arquivos sendo enviados. Termine ou cancele um envio e tente de novo."
-                .to_string(),
+            message: message.to_string(),
         });
     }
     Ok(())

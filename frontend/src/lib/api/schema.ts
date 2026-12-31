@@ -8563,7 +8563,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        get: operations["app_upload_list"];
         put?: never;
         post: operations["app_upload_open"];
         delete?: never;
@@ -16758,6 +16758,52 @@ export interface components {
             closed_by_name: string | null;
             /** Format: uuid */
             id: string;
+        };
+        LiveUploadData: {
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: date-time
+             * @description When its last part arrived, or its opening while it has none
+             */
+            last_activity_at: string;
+            purpose: components["schemas"]["UploadPurpose"];
+            /**
+             * Format: int64
+             * @description The bytes of the parts already stored
+             */
+            received_bytes: number;
+            /** Format: int64 */
+            size_bytes: number;
+            /**
+             * @description `open`, `complete` or `claimed` (its file is being attached: it can't be canceled)
+             * @example open
+             */
+            state: string;
+        };
+        LiveUploadListBody: {
+            data: components["schemas"]["LiveUploadData"][];
+            meta: components["schemas"]["LiveUploadListMeta"];
+        };
+        LiveUploadListMeta: {
+            /**
+             * Format: int64
+             * @description What the member's uploads in this company hold of the limit
+             */
+            held_bytes: number;
+            /**
+             * Format: int64
+             * @description What the member's uploads in other companies hold of the limit
+             */
+            held_elsewhere_bytes: number;
+            /**
+             * Format: int64
+             * @description The most that the member's uploads hold together, in every company
+             * @example 104857600
+             */
+            limit_bytes: number;
         };
         LongNightBody: {
             /**
@@ -90951,6 +90997,66 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    app_upload_list: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The member's own live uploads in this company, the largest first and at most 100, and what the member's uploads hold of the limit */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveUploadListBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not a user session (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     app_upload_open: {
         parameters: {
             query?: never;
@@ -91030,7 +91136,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description More than 60 uploads opened in an hour or 120 requests in 10 minutes (`too_many_requests`), or more than 100 MB in flight in every company of the member (`upload_budget`) */
+            /** @description More than 200 uploads opened in an hour or 120 requests in 10 minutes (`too_many_requests`), or more than 100 MB in flight in every company of the member (`upload_budget`) */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -91146,7 +91252,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Canceled, or already ended */
+            /** @description Canceled, or already ended; its parts are deleted at once, or within a few minutes when the storage fails */
             204: {
                 headers: {
                     [name: string]: unknown;

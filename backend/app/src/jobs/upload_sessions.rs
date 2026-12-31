@@ -8,7 +8,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::{AFTER_STARTUP, Job};
-use crate::gateways::staged_uploads::part_key;
+use crate::gateways::staged_uploads::delete_parts;
 use crate::middleware::upload_meter::{METER, TargetRoute, UploadMeter};
 
 const EVERY: Duration = Duration::from_secs(5 * 60);
@@ -220,21 +220,6 @@ async fn clean(
         tracing::error!(kept, "ended uploads keep their parts until the next run");
     }
     Ok(cleaned)
-}
-
-/// Every key the upload may have written: its parts, and an object left before its row.
-async fn delete_parts(
-    file_storage: &dyn FileStorage,
-    company_id: Uuid,
-    id: Uuid,
-    parts_total: i32,
-) -> Result<(), UseCaseError> {
-    for number in 1..=parts_total {
-        file_storage
-            .delete(&part_key(company_id, id, number))
-            .await?;
-    }
-    Ok(())
 }
 
 #[cfg(test)]

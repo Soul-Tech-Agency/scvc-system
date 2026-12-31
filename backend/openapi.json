@@ -85211,6 +85211,77 @@
       }
     },
     "/uploads": {
+      "get": {
+        "tags": [
+          "app"
+        ],
+        "operationId": "app_upload_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The member's own live uploads in this company, the largest first and at most 100, and what the member's uploads hold of the limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveUploadListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a user session (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
       "post": {
         "tags": [
           "app"
@@ -85303,7 +85374,7 @@
             }
           },
           "429": {
-            "description": "More than 60 uploads opened in an hour or 120 requests in 10 minutes (`too_many_requests`), or more than 100 MB in flight in every company of the member (`upload_budget`)",
+            "description": "More than 200 uploads opened in an hour or 120 requests in 10 minutes (`too_many_requests`), or more than 100 MB in flight in every company of the member (`upload_budget`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -85454,7 +85525,7 @@
         ],
         "responses": {
           "204": {
-            "description": "Canceled, or already ended"
+            "description": "Canceled, or already ended; its parts are deleted at once, or within a few minutes when the storage fails"
           },
           "400": {
             "description": "A malformed id (`bad_request`), or no active company (`company_required`)",
@@ -110277,6 +110348,99 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "LiveUploadData": {
+        "type": "object",
+        "required": [
+          "id",
+          "purpose",
+          "size_bytes",
+          "received_bytes",
+          "state",
+          "last_activity_at",
+          "expires_at"
+        ],
+        "properties": {
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "last_activity_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When its last part arrived, or its opening while it has none"
+          },
+          "purpose": {
+            "$ref": "#/components/schemas/UploadPurpose"
+          },
+          "received_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The bytes of the parts already stored",
+            "minimum": 0
+          },
+          "size_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "state": {
+            "type": "string",
+            "description": "`open`, `complete` or `claimed` (its file is being attached: it can't be canceled)",
+            "example": "open"
+          }
+        }
+      },
+      "LiveUploadListBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LiveUploadData"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/LiveUploadListMeta"
+          }
+        }
+      },
+      "LiveUploadListMeta": {
+        "type": "object",
+        "required": [
+          "limit_bytes",
+          "held_bytes",
+          "held_elsewhere_bytes"
+        ],
+        "properties": {
+          "held_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What the member's uploads in this company hold of the limit",
+            "minimum": 0
+          },
+          "held_elsewhere_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What the member's uploads in other companies hold of the limit",
+            "minimum": 0
+          },
+          "limit_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The most that the member's uploads hold together, in every company",
+            "example": 104857600,
+            "minimum": 0
           }
         }
       },
