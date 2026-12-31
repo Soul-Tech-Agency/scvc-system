@@ -242,7 +242,7 @@ function SalesList() {
 
   const pendingCount = pending.data ?? 0;
   const stripLines =
-    pending.data !== undefined && pendingCount > 0 && list.status !== "pending"
+    pending.data !== undefined && pendingCount > 0 && list.status !== "pending" && !params.awaiting_contract
       ? [
           {
             id: "pending",

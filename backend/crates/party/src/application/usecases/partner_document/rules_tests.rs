@@ -35,6 +35,7 @@ fn update_with(setup: &Setup, being_sent: &[&str]) -> UpdatePartnerDocumentUseCa
         setup.partners.clone(),
         setup.documents.clone(),
         notes_to(setup, being_sent),
+        true,
     )
 }
 
@@ -201,7 +202,7 @@ async fn updating_through_another_partners_path_is_not_found_and_changes_nothing
     let partners = Arc::new(FakePartnerRepository::with(vec![setup.joao.clone(), other]));
     let documents = Arc::new(FakePartnerDocumentRepository::with(vec![foreign.clone()]));
 
-    let result = UpdatePartnerDocumentUseCase::new(partners, documents.clone(), no_notes())
+    let result = UpdatePartnerDocumentUseCase::new(partners, documents.clone(), no_notes(), true)
         .handle(
             &writer(&setup),
             UpdatePartnerDocumentRequest {
@@ -621,33 +622,71 @@ async fn among_several_the_cnpj_of_a_note_being_sent_neither_changes_nor_leaves(
 }
 
 #[tokio::test]
-async fn a_number_corrected_among_several_stays_among_the_removed_ones() {
-    let setup = setup(|joao| {
-        vec![
-            stored(joao, "11444777000161", Some("123")),
-            stored(joao, "11444777000242", None),
-        ]
-    });
-    let wrong = setup.documents.all().remove(0);
-    let change = async |document: &PartnerDocument, changed| {
-        update(&setup)
+async fn a_corrected_cnpj_stays_among_the_removed_ones() {
+    for (second, several_open) in [
+        (None, true),
+        (Some("11444777000242"), true),
+        (Some("11444777000242"), false),
+    ] {
+        let setup = setup(|joao| {
+            [Some("11444777000161"), second]
+                .into_iter()
+                .flatten()
+                .map(|number| stored(joao, number, Some("123")))
+                .collect()
+        });
+        let before = setup.documents.all();
+        let change = async |document: &PartnerDocument, changed| {
+            UpdatePartnerDocumentUseCase::new(
+                setup.partners.clone(),
+                setup.documents.clone(),
+                no_notes(),
+                several_open,
+            )
             .handle(&writer(&setup), update_request(&setup, document, changed))
             .await
             .unwrap()
             .data
-    };
+        };
 
-    let corrected = change(&wrong, input("11444777000323", Some("456"))).await;
-    change(&corrected, input("11444777000323", Some("789"))).await;
+        let corrected = change(&before[0], input("11444777000323", Some("456"))).await;
+        change(&corrected, input("11444777000323", Some("789"))).await;
 
-    let all = setup.documents.all();
-    assert_eq!(all.len(), 3);
-    assert_eq!(corrected.id(), wrong.id());
-    let kept = &all[2];
-    assert_ne!(kept.id(), wrong.id());
-    assert!(!kept.is_active());
-    assert_eq!(kept.fields(), wrong.fields());
-    assert_eq!(kept.created_at(), wrong.created_at());
+        let after = setup.documents.all();
+        assert_eq!(after.len(), before.len() + 1);
+        assert_eq!(corrected.id(), before[0].id());
+        let kept = &after[before.len()];
+        assert_ne!(kept.id(), corrected.id());
+        assert!(!kept.is_active());
+        assert_eq!(kept.fields(), before[0].fields());
+        assert_eq!(kept.created_at(), corrected.created_at());
+    }
+}
+
+#[tokio::test]
+async fn nothing_stays_of_a_corrected_cpf_nor_of_the_only_cnpj_before_several_are_open() {
+    for (wrong, right, several_open) in [
+        ("52998224725", "11144477735", true),
+        ("11444777000161", "11444777000242", false),
+    ] {
+        let setup = setup(|joao| vec![stored(joao, wrong, None)]);
+        let only = setup.documents.all().remove(0);
+
+        UpdatePartnerDocumentUseCase::new(
+            setup.partners.clone(),
+            setup.documents.clone(),
+            no_notes(),
+            several_open,
+        )
+        .handle(
+            &writer(&setup),
+            update_request(&setup, &only, input(right, None)),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(setup.documents.all().len(), 1);
+    }
 }
 
 #[tokio::test]
@@ -675,7 +714,6 @@ async fn the_only_cnpj_changes_and_leaves_while_its_note_is_being_sent() {
         .unwrap();
 
     assert_eq!(setup.documents.actions().len(), 2);
-    assert_eq!(setup.documents.all().len(), 1);
 }
 
 #[tokio::test]
@@ -687,7 +725,7 @@ async fn an_update_to_a_document_another_partner_holds_changes_nothing() {
         [setup.documents.all(), other_documents.all()].concat(),
     ));
 
-    let result = UpdatePartnerDocumentUseCase::new(partners, documents.clone(), no_notes())
+    let result = UpdatePartnerDocumentUseCase::new(partners, documents.clone(), no_notes(), true)
         .handle(
             &writer(&setup),
             update_request(&setup, &existing, input("11222333000181", None)),

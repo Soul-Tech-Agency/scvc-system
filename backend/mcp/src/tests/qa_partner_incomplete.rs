@@ -549,13 +549,13 @@ async fn merge_an_unknown_field_in_an_incomplete_partner_body_is_refused_by_name
     assert_eq!(ledger.runs, 0);
 }
 
-/// The carrier hint names no field: the message above it says what is missing.
+/// The carrier hint names no field: the message above it says why.
 #[test]
 fn the_carrier_incomplete_hint_points_to_the_message_above() {
     assert_eq!(
         crate::enrichers::hint("carrier_incomplete"),
         Some(
-            "Acerte o transportador do frete da venda (a mensagem acima diz o que falta) e peça a prévia de novo. O assistente pode ajudar a alterar o cadastro, com prévia."
+            "Acerte o transportador do frete da venda (a mensagem acima diz o motivo) e peça a prévia de novo. O assistente pode ajudar a completar o cadastro, com prévia."
         )
     );
 }

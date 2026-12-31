@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 
 import { useCan } from "@/lib/account/active-company-context";
-import { fetchInvoices, invoiceKeys, issueStatusOf, type InvoiceListParams } from "@/lib/records/invoices";
+import { fetchInvoices, invoiceKeys, isHomologation, issueStatusOf, type InvoiceListParams } from "@/lib/records/invoices";
 
 export function useSaleHasNote(saleId: string): boolean | undefined {
   const canRead = useCan("invoice:read");
@@ -13,6 +13,6 @@ export function useSaleHasNote(saleId: string): boolean | undefined {
   });
   return data?.data.some((invoice) => {
     const status = issueStatusOf(invoice);
-    return status === "processing" || status === "authorized";
+    return !isHomologation(invoice) && (status === "processing" || status === "authorized");
   });
 }

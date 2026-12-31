@@ -64,6 +64,17 @@ describe("the loads that wait for a contract in Vendas", () => {
     expect(screen.queryByRole("link", { name: CHOOSE })).not.toBeInTheDocument();
   });
 
+  it("leaves out the notice about the other pending sales while it shows them", async () => {
+    serveSales(() => [aTicketToSplit()]);
+    servePartners([]);
+    renderPage(<SalesPage />, { searchParams: FROM_THE_BELL });
+    await screen.findByRole("table", { name: "Lista de vendas" });
+    expect(screen.queryByText("Vendas que precisam de você")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: WAITING_CHIP }));
+    expect(await screen.findByText("Vendas que precisam de você")).toBeInTheDocument();
+  });
+
   it("has the same way on the phone's cards", async () => {
     setViewportWidth(360);
     setup(FROM_THE_BELL);

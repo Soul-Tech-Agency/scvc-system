@@ -201,7 +201,7 @@ describe("OldExitsPage", () => {
     for (const arrow of screen.getAllByText("→")) expect(arrow).toHaveAttribute("aria-hidden", "true");
     expect(
       screen.getByText(
-        "Com todas mudadas. O total de cada dono não muda. Depois de mudar, confira a lista de novo.",
+        "Os números abaixo supõem que todas as saídas acima mudaram. O total de cada dono não muda. Depois de mudar, confira a lista de novo.",
       ),
     ).toBeInTheDocument();
     expect(

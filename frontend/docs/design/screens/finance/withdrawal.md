@@ -39,7 +39,7 @@ Desktop, a retirada with the fee defined:
 |   Origem       Ticket 48213                                                  |
 |                                                                              |
 | No financeiro e no estoque                                                   |
-|   Conta a receber  Taxa de secagem e limpeza de Milho em 14/10/2026 · vence em 14/10/2026 [Em aberto] |
+|   Conta a receber  Taxa de secagem e limpeza de Milho em 14/10/2026  vence em 14/10/2026 [Em aberto] |
 |   Movimento        Ver o movimento                                           |
 |   Ticket           Ver o ticket 48213                                        |
 |                                                                              |

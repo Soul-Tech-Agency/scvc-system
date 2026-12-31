@@ -166,6 +166,7 @@ Spec: `docs/product/features/note-to-purchase.md` (#154), AC-6, AC-7, AC-42, AC-
 | seen without `purchase:read` | "Esta nota já tem uma compra." |
 | registered from the note, with the link on its way | the same as above and "Ligando a nota…" (`role="status"`), while the page asks for the note again every 3 seconds, up to 40 times. Then "A nota ainda não está ligada à compra. Para ligar agora, use Editar." (the second sentence with `invoice:update` and `purchase:read`: without the second, "Editar" has no purchase to choose) and "Atualizar". When the link arrives, "Nota ligada à compra." is announced politely |
 | canceled | "Compra de 28/10/2026 · Cancelada" and "Ver a compra"; the note is free again |
+| canceled, without `purchase:read` | the badge "Sem operação" ("—" in the read-only "Editar"), never "Compra de grão": the note is free, and the page doesn't say that there was a purchase |
 
 Texts that the drawing doesn't have, **proposed**: "Esta nota já tem uma compra.", "· Desfeita" and "· Cancelada" (as in the picker of "Editar"), and the ones of the link on its way.
 

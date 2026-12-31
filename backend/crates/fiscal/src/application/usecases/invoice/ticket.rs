@@ -23,6 +23,8 @@ pub struct TicketView {
     pub code: String,
     pub day: Option<NaiveDate>,
     pub weight_grams: Option<i64>,
+    /// `false`: corrected to an exit after the tie. `None`: removed at the scale.
+    pub inbound: Option<bool>,
     pub removed: bool,
 }
 
@@ -33,6 +35,7 @@ impl From<WeighedTicket> for TicketView {
             code: ticket.code,
             day: Some(brasilia_date(ticket.weighed_at)),
             weight_grams: ticket.final_weight_grams,
+            inbound: Some(ticket.inbound),
             removed: false,
         }
     }
@@ -55,6 +58,7 @@ pub async fn ticket_of(
             code: tied.code,
             day: None,
             weight_grams: None,
+            inbound: None,
             removed: true,
         },
     }))
@@ -316,6 +320,7 @@ mod tests {
                 code: "48213".to_string(),
                 day: Some(date("2026-10-28")),
                 weight_grams: Some(29_700_000),
+                inbound: Some(true),
                 removed: false,
             }
         );

@@ -1,9 +1,12 @@
+use std::sync::Arc;
+
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::fixation_json;
+use crate::application::ports::fiscal_note_directory::FiscalNoteDirectory;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::brokerage::{
     Book, bill_months, books_json, contract_sale_delivery, move_deliveries, settle_books,
@@ -13,6 +16,7 @@ use crate::application::usecases::commercial::title_of;
 use crate::application::usecases::not_charged::origin_guard::settled_refusal;
 use crate::application::usecases::period_lock::refuse_closed;
 use crate::application::usecases::reversal::{asked_by, reverse_title};
+use crate::application::usecases::sale::invoiced::refuse_release;
 use crate::application::usecases::{Ports, Repositories};
 use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::commission::{Commission, Delivery};
@@ -40,13 +44,19 @@ pub struct RemoveFixationResponse {
 pub struct RemoveFixationUseCase {
     repositories: Repositories,
     ports: Ports,
+    fiscal_notes: Arc<dyn FiscalNoteDirectory>,
 }
 
 impl RemoveFixationUseCase {
-    pub fn new(repositories: Repositories, ports: Ports) -> Self {
+    pub fn new(
+        repositories: Repositories,
+        ports: Ports,
+        fiscal_notes: Arc<dyn FiscalNoteDirectory>,
+    ) -> Self {
         Self {
             repositories,
             ports,
+            fiscal_notes,
         }
     }
 
@@ -93,6 +103,8 @@ impl RemoveFixationUseCase {
             Some(contract) if used > 0 => self.release_loads(actor, contract, &fixation).await?,
             _ => (Vec::new(), Vec::new()),
         };
+        let sale_ids: Vec<Uuid> = sales.iter().map(Sale::id).collect();
+        refuse_release(self.fiscal_notes.as_ref(), actor, &sale_ids).await?;
         let title_ids: Vec<Uuid> = title.iter().map(|title| title.id()).collect();
         let reversed: i64 = self
             .repositories
@@ -126,9 +138,8 @@ impl RemoveFixationUseCase {
         months.extend(bill_months(&books));
         let mut after = json!({ "reason": reason.as_ref().map(ReopenReason::as_str) });
         if let Some(object) = after.as_object_mut() {
-            if !sales.is_empty() {
-                let ids: Vec<Uuid> = sales.iter().map(Sale::id).collect();
-                object.insert("released_sale_ids".to_string(), json!(ids));
+            if !sale_ids.is_empty() {
+                object.insert("released_sale_ids".to_string(), json!(sale_ids));
             }
             if !books.is_empty() {
                 object.insert("commissions".to_string(), books_json(&books));
@@ -277,7 +288,7 @@ fn load_months(sales: &[Sale]) -> Vec<PeriodTouch> {
 
 #[cfg(test)]
 mod tests {
-    use shared_kernel::DomainError;
+    use shared_kernel::{DomainError, PathMessage};
 
     use super::*;
     use crate::application::usecases::fixtures::{Kit, date, sacks};
@@ -306,15 +317,19 @@ mod tests {
         kit.store.close_month(kit.company_id, date("2026-03-01"));
 
         assert!(matches!(
-            RemoveFixationUseCase::new(kit.repositories.clone(), kit.ports.clone())
-                .handle(
-                    &kit.owner(),
-                    RemoveFixationRequest {
-                        id: fixation.id(),
-                        reason: None,
-                    },
-                )
-                .await,
+            RemoveFixationUseCase::new(
+                kit.repositories.clone(),
+                kit.ports.clone(),
+                kit.fiscal_notes.clone()
+            )
+            .handle(
+                &kit.owner(),
+                RemoveFixationRequest {
+                    id: fixation.id(),
+                    reason: None,
+                },
+            )
+            .await,
             Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-03-01")
         ));
         assert_eq!(kit.store.state().fixations.len(), 1);
@@ -326,16 +341,20 @@ mod tests {
         let contract = contract(&kit);
         let fixation = kit.fixation(&contract, 100, 13_000, "2026-03-10");
 
-        RemoveFixationUseCase::new(kit.repositories.clone(), kit.ports.clone())
-            .handle(
-                &kit.member(&["fixation:delete"]),
-                RemoveFixationRequest {
-                    id: fixation.id(),
-                    reason: None,
-                },
-            )
-            .await
-            .unwrap();
+        RemoveFixationUseCase::new(
+            kit.repositories.clone(),
+            kit.ports.clone(),
+            kit.fiscal_notes.clone(),
+        )
+        .handle(
+            &kit.member(&["fixation:delete"]),
+            RemoveFixationRequest {
+                id: fixation.id(),
+                reason: None,
+            },
+        )
+        .await
+        .unwrap();
 
         assert!(kit.store.state().fixations.is_empty());
     }
@@ -347,16 +366,20 @@ mod tests {
         kit.brokerage(&contract, CommissionRate::PerSack(10), None);
         let fixation = kit.fixation(&contract, 100, 13_000, "2026-03-10");
 
-        RemoveFixationUseCase::new(kit.repositories.clone(), kit.ports.clone())
-            .handle(
-                &kit.owner(),
-                RemoveFixationRequest {
-                    id: fixation.id(),
-                    reason: None,
-                },
-            )
-            .await
-            .unwrap();
+        RemoveFixationUseCase::new(
+            kit.repositories.clone(),
+            kit.ports.clone(),
+            kit.fiscal_notes.clone(),
+        )
+        .handle(
+            &kit.owner(),
+            RemoveFixationRequest {
+                id: fixation.id(),
+                reason: None,
+            },
+        )
+        .await
+        .unwrap();
 
         let actions = kit.store.actions();
         let removal = actions
@@ -389,16 +412,20 @@ mod tests {
             .await
             .unwrap();
 
-        RemoveFixationUseCase::new(kit.repositories.clone(), kit.ports.clone())
-            .handle(
-                &kit.owner(),
-                RemoveFixationRequest {
-                    id: fixation.id(),
-                    reason: None,
-                },
-            )
-            .await
-            .unwrap();
+        RemoveFixationUseCase::new(
+            kit.repositories.clone(),
+            kit.ports.clone(),
+            kit.fiscal_notes.clone(),
+        )
+        .handle(
+            &kit.owner(),
+            RemoveFixationRequest {
+                id: fixation.id(),
+                reason: None,
+            },
+        )
+        .await
+        .unwrap();
 
         let state = kit.store.state();
         assert!(state.fixations.is_empty());
@@ -432,15 +459,19 @@ mod tests {
         kit.pay(&kit.store.live_titles()[0], 1);
         let commits = kit.store.commits();
 
-        let refused = RemoveFixationUseCase::new(kit.repositories.clone(), kit.ports.clone())
-            .handle(
-                &kit.owner(),
-                RemoveFixationRequest {
-                    id: fixation.id(),
-                    reason: None,
-                },
-            )
-            .await;
+        let refused = RemoveFixationUseCase::new(
+            kit.repositories.clone(),
+            kit.ports.clone(),
+            kit.fiscal_notes.clone(),
+        )
+        .handle(
+            &kit.owner(),
+            RemoveFixationRequest {
+                id: fixation.id(),
+                reason: None,
+            },
+        )
+        .await;
 
         assert!(matches!(
             refused,
@@ -449,6 +480,81 @@ mod tests {
                 ..
             }))
         ));
+        assert_eq!(kit.store.commits(), commits);
+    }
+
+    #[tokio::test]
+    async fn a_fixation_that_priced_loads_with_an_nfe_is_not_deleted() {
+        let kit = Kit::new();
+        let contract = contract(&kit);
+        let fixation = kit.fixation(&contract, 100, 13_000, "2026-03-10");
+        let mut loads = Vec::new();
+        for _ in 0..2 {
+            let sale = kit.sale(kit.buyer, 50, "2026-03-11T15:00:00Z");
+            UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &kit.owner(),
+                    UpdateSaleRequest {
+                        id: sale.id(),
+                        buyer_id: None,
+                        price_per_sack: None,
+                        contract_id: Some(contract.id()),
+                        due_on: None,
+                        version: None,
+                        confirm_end_allocations: None,
+                        confirm_over_contract: None,
+                    },
+                )
+                .await
+                .unwrap();
+            loads.push(sale.id());
+        }
+        kit.pay(&kit.store.live_titles()[0], 1);
+        let issued = kit.fiscal_notes.issue_for_sale(kit.company_id, loads[0]);
+        let sent = kit.fiscal_notes.send_for_sale(kit.company_id, loads[1]);
+        let commits = kit.store.commits();
+
+        for (actor, text, notes) in [
+            (
+                kit.member(&["fixation:delete", "invoice:read"]),
+                "Esta fixação deu o preço de vendas com nota fiscal autorizada ou em processamento na SEFAZ: 1203, 1204. Cancele as notas antes de remover a fixação.",
+                vec![&issued, &sent],
+            ),
+            (
+                kit.member(&["fixation:delete"]),
+                "Esta fixação deu o preço de vendas com nota fiscal autorizada ou em processamento na SEFAZ. Peça a quem cuida das notas para cancelar as notas antes de remover a fixação.",
+                Vec::new(),
+            ),
+        ] {
+            let refused = RemoveFixationUseCase::new(
+                kit.repositories.clone(),
+                kit.ports.clone(),
+                kit.fiscal_notes.clone(),
+            )
+            .handle(
+                &actor,
+                RemoveFixationRequest {
+                    id: fixation.id(),
+                    reason: None,
+                },
+            )
+            .await;
+            let Err(UseCaseError::Detailed(refusal)) = refused else {
+                panic!("the removal was not refused");
+            };
+            assert_eq!(refusal.code, "sale_invoiced");
+            assert_eq!(refusal.message, text);
+            let named: Vec<PathMessage> = notes
+                .into_iter()
+                .flat_map(|note| {
+                    [
+                        PathMessage::new("invoice_id", note.invoice_id.to_string()),
+                        PathMessage::new("invoice_number", note.number.as_str()),
+                    ]
+                })
+                .collect();
+            assert_eq!(refusal.details, named);
+        }
         assert_eq!(kit.store.commits(), commits);
     }
 
@@ -476,15 +582,19 @@ mod tests {
             .unwrap();
         kit.store.close_month(kit.company_id, date("2026-02-01"));
 
-        let refused = RemoveFixationUseCase::new(kit.repositories.clone(), kit.ports.clone())
-            .handle(
-                &kit.owner(),
-                RemoveFixationRequest {
-                    id: fixation.id(),
-                    reason: None,
-                },
-            )
-            .await;
+        let refused = RemoveFixationUseCase::new(
+            kit.repositories.clone(),
+            kit.ports.clone(),
+            kit.fiscal_notes.clone(),
+        )
+        .handle(
+            &kit.owner(),
+            RemoveFixationRequest {
+                id: fixation.id(),
+                reason: None,
+            },
+        )
+        .await;
 
         assert!(matches!(
             refused,
@@ -499,16 +609,20 @@ mod tests {
         let contract = contract(&kit);
         let fixation = kit.fixation(&contract, 100, 13_000, "2026-03-10");
 
-        RemoveFixationUseCase::new(kit.repositories.clone(), kit.ports.clone())
-            .handle(
-                &kit.owner(),
-                RemoveFixationRequest {
-                    id: fixation.id(),
-                    reason: Some("Preço digitado errado.".to_string()),
-                },
-            )
-            .await
-            .unwrap();
+        RemoveFixationUseCase::new(
+            kit.repositories.clone(),
+            kit.ports.clone(),
+            kit.fiscal_notes.clone(),
+        )
+        .handle(
+            &kit.owner(),
+            RemoveFixationRequest {
+                id: fixation.id(),
+                reason: Some("Preço digitado errado.".to_string()),
+            },
+        )
+        .await
+        .unwrap();
 
         let actions = kit.store.actions();
         let removal = actions
@@ -528,15 +642,19 @@ mod tests {
         let kit = Kit::new();
 
         assert!(matches!(
-            RemoveFixationUseCase::new(kit.repositories.clone(), kit.ports.clone())
-                .handle(
-                    &kit.member(&["fixation:create"]),
-                    RemoveFixationRequest {
-                        id: Uuid::now_v7(),
-                        reason: None,
-                    }
-                )
-                .await,
+            RemoveFixationUseCase::new(
+                kit.repositories.clone(),
+                kit.ports.clone(),
+                kit.fiscal_notes.clone()
+            )
+            .handle(
+                &kit.member(&["fixation:create"]),
+                RemoveFixationRequest {
+                    id: Uuid::now_v7(),
+                    reason: None,
+                }
+            )
+            .await,
             Err(UseCaseError::Forbidden("fixation:delete"))
         ));
     }

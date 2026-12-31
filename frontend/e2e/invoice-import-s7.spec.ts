@@ -139,6 +139,8 @@ test.describe("Invoice import S7: notes", () => {
     await expect(dialog.getByText(/A soma das parcelas/)).toBeVisible();
     await expect(dialog.getByText("1 parcela tem vencimento no passado.")).toBeVisible();
     await expect(dialog.getByRole("table", { name: "Parcelas das duplicatas" })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Criar conta a pagar" })).toBeInViewport({ ratio: 1 });
+    await expect(dialog.getByRole("button", { name: "Cancelar" })).toBeInViewport({ ratio: 1 });
     await expectAccessible(page);
   });
 
@@ -296,7 +298,7 @@ test.describe("Invoice import S7: notes", () => {
       final_weight_kg: "29700",
       participants: [aTicketParticipant({ partner_type: "producer", partner_name: "João Exemplo" })],
     });
-    const tied = { id: entry.id, code: "48213", day: "2026-10-28", weight_kg: "29700", removed: false };
+    const tied = { id: entry.id, code: "48213", day: "2026-10-28", weight_kg: "29700", inbound: true, removed: false };
     const producers = { source: "xml", signature: "valid", operation: "purchase", operation_id: OP };
     let ticket: typeof tied | null = null;
     await open(page, `/fiscal/notas/${ID}`, producers, {

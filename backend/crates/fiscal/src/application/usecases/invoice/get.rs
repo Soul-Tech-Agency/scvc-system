@@ -442,7 +442,7 @@ mod tests {
             Some(WeighedTicket {
                 id: tied.id,
                 code: "48231".to_string(),
-                inbound: true,
+                inbound: false,
                 weighed_at: Utc.with_ymd_and_hms(2026, 10, 28, 12, 0, 0).unwrap(),
                 final_weight_grams: Some(29_650_000),
             })
@@ -458,6 +458,7 @@ mod tests {
                 code: "48231".to_string(),
                 day: Some(date("2026-10-28")),
                 weight_grams: Some(29_650_000),
+                inbound: Some(false),
                 removed: false,
             })
         );
@@ -475,6 +476,7 @@ mod tests {
                 code: "48213".to_string(),
                 day: None,
                 weight_grams: None,
+                inbound: None,
                 removed: true,
             })
         );

@@ -71,10 +71,11 @@ pub struct AllocationLineBody {
 }
 
 #[derive(Clone)]
-pub struct SaleNotes(Arc<dyn FiscalNoteDirectory>);
+pub struct SaleNotes(pub Arc<dyn FiscalNoteDirectory>);
 
-/// `app` hands in the ports the split reads a sale's NF-e through and a purchase the note it is
-/// opened from; without them the routes answer an error, never a write that ignores the note.
+/// `app` hands in the ports the split and a fixation's removal read a sale's NF-e through, and a
+/// purchase the note it is opened from; without them the routes answer an error, never a write that
+/// ignores the note.
 pub fn with_fiscal_notes(
     router: Router,
     notes: Arc<dyn FiscalNoteDirectory>,

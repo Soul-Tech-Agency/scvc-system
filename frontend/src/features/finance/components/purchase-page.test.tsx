@@ -116,7 +116,9 @@ describe("PurchasePage", () => {
       "href",
       `/comercial/contratos/${CONTRACT_ID}`,
     );
-    expect(screen.getByRole("link", { name: "Compra de Soja em 10/03/2026" })).toBeInTheDocument();
+    const bill = screen.getByRole("link", { name: "Compra de Soja em 10/03/2026" }).parentElement;
+    expect(bill).toHaveTextContent("vence em");
+    expect(bill).not.toHaveTextContent("·");
     expect(screen.getByRole("link", { name: "Ver o movimento" })).toHaveAttribute("href", `/estoque/movimentos/${MOVEMENT}`);
     expect(screen.getByRole("heading", { level: 2, name: "Notas fiscais" })).toBeInTheDocument();
     expect(await screen.findByText("Nenhuma nota anexada a esta compra.")).toBeInTheDocument();

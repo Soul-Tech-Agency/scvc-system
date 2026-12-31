@@ -268,6 +268,7 @@ pub(super) async fn sync_documents(
     conn: &mut PgConnection,
     partner: &Partner,
     new_address: bool,
+    several_open: bool,
 ) -> Result<(), RepositoryError> {
     let active = active_documents(conn, partner.company_id(), partner.id()).await?;
     if let Some(deleted_at) = partner.deleted_at() {
@@ -307,6 +308,9 @@ pub(super) async fn sync_documents(
             if &fields != only.fields() {
                 if only.document() != document {
                     claim(conn, partner.company_id(), partner.id(), document).await?;
+                    if several_open && let Some(kept) = only.kept_as_removed() {
+                        insert_document(conn, &kept).await?;
+                    }
                 }
                 let mut changed = only.clone();
                 changed.change(fields);
@@ -1432,7 +1436,8 @@ mod tests {
                     .await
                     .unwrap()
                     .unwrap()
-                    .kept_as_removed();
+                    .kept_as_removed()
+                    .unwrap();
                 change_documents(
                     &pool,
                     company_id,
@@ -1469,6 +1474,44 @@ mod tests {
                     ("11444777000323".to_string(), branch, true),
                     ("11444777000404".to_string(), branch, false),
                 ]
+            );
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn the_only_cnpj_corrected_on_the_partner_leaves_the_old_one_and_keeps_the_address(
+            pool: PgPool,
+        ) {
+            migrate(&pool).await;
+            let company_id = company(&pool, "11222333000181").await;
+            let mut stored = partner(company_id, "Loja Exemplo", "11444777000161");
+            stored.change_address(Some(address("Bauru")));
+            PgPartnerRepository::new(pool.clone())
+                .register(&stored, &action(stored.id()))
+                .await
+                .unwrap();
+            sqlx::query("DELETE FROM party.partner_document_addresses")
+                .execute(&pool)
+                .await
+                .unwrap();
+            stored
+                .change_document(Some(Document::new("11444777000242").unwrap()), None)
+                .unwrap();
+
+            let mut conn = pool.acquire().await.unwrap();
+            sync_documents(&mut conn, &stored, false, true)
+                .await
+                .unwrap();
+
+            assert_eq!(
+                all_documents(&pool, stored.id()).await,
+                [
+                    ("11444777000242".to_string(), None, true, 1),
+                    ("11444777000161".to_string(), None, false, 0),
+                ]
+            );
+            assert_eq!(
+                cities_of(&pool, company_id, stored.id()).await,
+                ["Bauru", "Bauru"]
             );
         }
 

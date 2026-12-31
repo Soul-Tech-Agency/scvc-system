@@ -198,7 +198,7 @@ Rules: [Titles from a note](../../../backend/crates/finance/docs/titles-from-fis
 | has a purchase, started from it or linked by hand, that is not `Canceled` | 422 `invoice_has_purchase` (new): "Esta nota já tem uma compra. Para usar a nota de novo, estorne a compra." |
 | generated an account | 422 `invoice_has_title`: "Esta nota já gerou uma conta. Remova a conta para ligar a nota a outra operação." |
 | is linked to an account | 422 `invoice_linked_to_title`: "Esta nota já está ligada a uma conta." |
-| is linked to a sale, a freight, or a supplies' purchase | 422 `invoice_operation_has_title`: "Esta nota está ligada a uma compra/venda/frete que já gera a conta." |
+| is linked to a sale, a freight, or a supplies' purchase | 422 `invoice_operation_has_title`: "Esta nota já tem uma compra, uma venda ou um frete, que já gerou a conta." |
 | was removed, doesn't exist in the company, or is linked to a payroll account the person can't see | 404 `not_found` |
 
   The account from a note has these refusals already, except the first: for a note with a purchase it keeps answering `invoice_operation_has_title`, now also in the moment before the link arrives.

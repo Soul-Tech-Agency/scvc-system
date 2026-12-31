@@ -533,6 +533,17 @@ describe("the field Talhão of a manual conta a pagar", () => {
     expect(screen.getByRole("combobox", { name: talhao })).toHaveTextContent("Escolha o talhão");
   });
 
+  it("says why the talhão is off while no safra is chosen", async () => {
+    farmSetup();
+    renderPage(<TitleCreatePage kind="payable" />, { company: farmCompany });
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2025/26"));
+    expect(screen.queryByText("Escolha a safra primeiro.")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Limpar safra" }));
+    const field = screen.getByRole("combobox", { name: talhao });
+    expect(field).toBeDisabled();
+    expect(field).toHaveAccessibleDescription("Escolha a safra primeiro.");
+  });
+
   it("offers 'Adicionar plantio' when the safra has no talhão and fills the field with the new plantio", async () => {
     setup();
     serveHarvests([aHarvest()]);

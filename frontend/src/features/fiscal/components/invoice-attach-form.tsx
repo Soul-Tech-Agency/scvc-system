@@ -55,7 +55,7 @@ import { findAttachedNote } from "../lib/attached-note";
 import { fileOf, hasReceivedXml, invoiceHref, isIssued } from "../lib/invoice-view";
 import { INVOICE_KINDS, INVOICE_KIND_LABELS, OPERATION_READ_PERMISSIONS, asInvoiceKind, asInvoiceOperation } from "../lib/labels";
 import type { NotePurchase } from "../lib/note-import-fields";
-import { purchaseOpenedFrom } from "../lib/note-purchase";
+import { lostItsPurchase, purchaseOpenedFrom } from "../lib/note-purchase";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import {
   EMPTY_INVOICE_NOTE,
@@ -855,7 +855,9 @@ function EditForm({
 }
 
 function EditReadOnly({ invoice }: { invoice: Invoice }) {
+  const canReadPurchases = useCan("purchase:read");
   const operationTarget = useOperationTarget();
+  const target = lostItsPurchase(invoice, canReadPurchases) ? null : operationTarget(invoice);
   const kind = asInvoiceKind(invoice.kind);
   return (
     <div className="flex flex-col gap-6">
@@ -874,7 +876,7 @@ function EditReadOnly({ invoice }: { invoice: Invoice }) {
         />
         <LabeledValue label={ATTACH_TEXTS.issuedOn} value={formatCalendarDate(invoice.issued_on)} />
         <LabeledValue label={ATTACH_TEXTS.total} value={<Money value={invoice.total} />} />
-        <LabeledValue label={ATTACH_TEXTS.operation} value={<OperationText target={operationTarget(invoice)} />} />
+        <LabeledValue label={ATTACH_TEXTS.operation} value={<OperationText target={target} />} />
       </LabeledValueList>
       <div className="flex md:justify-end">
         <Button asChild variant="outline" className="max-md:w-full">

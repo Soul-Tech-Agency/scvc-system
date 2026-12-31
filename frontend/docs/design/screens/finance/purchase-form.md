@@ -485,7 +485,7 @@ Wins over the text above, on the form and on "Definir preço". Rule: `backend/cr
 | no product found, more than one, or another one chosen, and the note has one item | Produto | "Na nota: MILHO EM GRAOS, NCM 1005.90.10." |
 | another unit | Quantidade | "Na nota: 25 BAG a R$ 1.200,00." |
 | the note's month was closed before the note arrived | Data da compra | "A nota é de 28/10/2026, 09:30. O mês 10/2026 está fechado: a compra sai com a data de hoje." Once another date is typed, it ends in "está fechado." |
-| the value isn't the note's total | Resumo | "O total da nota é R$ 30.000,00: R$ 500,00 a mais que esta compra." (or "a menos"). Never blocks; absent without a price |
+| the value isn't the note's total | Resumo | "O total da nota é R$ 30.000,00: R$ 500,00 a mais que esta compra." (or "a menos"), with the attention icon of "acima da lousa" (`TriangleAlert`, `text-warning`). Never blocks; absent without a price |
 
 - The focus starts on the first field the note couldn't fill; when it filled all, on "Produtor".
 - "Registrar e adicionar outra" is absent: a note has one purchase.

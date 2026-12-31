@@ -112,14 +112,13 @@ export function TitleSummary({
       )}
       {show === "amount" ? (
         <span className="text-muted-foreground">
-          {"· "}
           <Money value={record.title_amount} />
         </span>
       ) : count > 1 ? (
-        <span className="text-muted-foreground tabular-nums">{`· ${formatCount(count)} parcelas`}</span>
+        <span className="text-muted-foreground tabular-nums">{`${formatCount(count)} parcelas`}</span>
       ) : record.title_next_due_on ? (
         <span className="text-muted-foreground">
-          {"· vence em "}
+          {"vence em "}
           <DateTime value={record.title_next_due_on} format="date" />
         </span>
       ) : null}

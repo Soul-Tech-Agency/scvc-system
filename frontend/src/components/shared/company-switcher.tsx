@@ -103,7 +103,7 @@ export function CompanySwitcher({
             title={active.name}
             className="min-w-0 max-w-full shrink justify-between gap-2 @max-[32rem]/header:gap-1 @max-[32rem]/header:px-1.5 @max-[32rem]/header:whitespace-normal"
           >
-            <span className="max-w-60 @max-[32rem]/header:line-clamp-2 @max-[32rem]/header:text-left @max-[32rem]/header:text-xs @max-[32rem]/header:wrap-break-word @min-[32rem]/header:truncate">
+            <span className="max-w-60 @max-[32rem]/header:line-clamp-2 @max-[32rem]/header:text-left @max-[32rem]/header:text-xs @max-[32rem]/header:wrap-break-word @min-[18rem]/header:@max-[22rem]/header:block @min-[18rem]/header:@max-[22rem]/header:truncate @min-[32rem]/header:truncate">
               {active.name}
             </span>{" "}
             <CompanyKindBadge kind={active.kind} className="max-md:hidden @max-[32rem]/header:hidden" />
@@ -116,7 +116,10 @@ export function CompanySwitcher({
                 </Badge>
               </>
             ) : null}
-            <ChevronsUpDown aria-hidden="true" className="text-muted-foreground @max-[32rem]/header:size-3.5" />
+            <ChevronsUpDown
+              aria-hidden="true"
+              className="text-muted-foreground @max-[32rem]/header:size-3.5 @min-[18rem]/header:@max-[22rem]/header:hidden"
+            />
           </Button>
         </PopoverTrigger>
         <PopoverContent

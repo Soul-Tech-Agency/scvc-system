@@ -286,25 +286,37 @@ describe("The opening of an account with closed months (period-close AC-15)", ()
     await waitFor(() => expect([...bodies]).toEqual([{ name: "Sicredi PJ 2" }]));
   });
 
-  it("takes the fields away when a month was closed while the page was open, and keeps the typed name", async () => {
-    let account = sicredi;
+  it.each([
+    ["after the confirmation", sicredi],
+    ["saved without a confirmation", { ...sicredi, has_transactions: false, first_transaction_on: null }],
+  ])("takes the fields away when a month was closed while the page was open, with the focus on the reason, and keeps the typed name: %s", async (_how, opened) => {
+    let account: Account = opened;
     const bodies = serve(
       () => account,
       () => {
         if (account === closedAccount) return null;
         account = closedAccount;
-        return periodClosed(CLOSED_MONTHS, { scope: "account", month: "2026-09", account_id: ACCOUNT_ID });
+        return periodClosed("O mês 09/2026 desta conta está fechado.", {
+          scope: "account",
+          month: "2026-09",
+          account_id: ACCOUNT_ID,
+        });
       },
     );
     await openPage();
+    expect(screen.queryByText(CLOSED_MONTHS)).not.toBeInTheDocument();
     await retype(screen.getByRole("textbox", { name: "Nome" }), "Sicredi PJ 2");
     await retype(screen.getByRole("textbox", { name: "Saldo inicial" }), "43700");
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
-    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Corrigir abertura" }));
+    if (opened.has_transactions) {
+      await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Corrigir abertura" }));
+    }
 
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
-    await waitFor(() => expect(screen.queryByRole("textbox", { name: "Saldo inicial" })).not.toBeInTheDocument());
-    expect(screen.getByText(CLOSED_MONTHS)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText(CLOSED_MONTHS)).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Salvar" })).toBeEnabled());
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Saldo inicial" })).not.toBeInTheDocument();
+    expect(screen.getByText(CLOSED_MONTHS)).toHaveFocus();
     expect(screen.getByRole("textbox", { name: "Nome" })).toHaveValue("Sicredi PJ 2");
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/financeiro/contas"));

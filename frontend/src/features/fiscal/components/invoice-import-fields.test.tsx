@@ -457,6 +457,7 @@ describe("InvoicePage: duplicatas (11.3)", () => {
       ).toBeInTheDocument();
       expect(within(dialog).getByText(/sem o desconto do Funrural/)).toBeInTheDocument();
       expect(within(dialog).getByText(/Não foi possível ler o arquivo guardado/)).toBeInTheDocument();
+      expect(within(dialog).queryByText(/Compras de insumos/)).toBeNull();
 
       await user.click(within(dialog).getByRole("button", { name: /Categoria/ }));
       await user.click(within(dialog).getByRole("button", { name: "Criar conta a pagar" }));
@@ -469,6 +470,54 @@ describe("InvoicePage: duplicatas (11.3)", () => {
       await waitFor(() => expect(bodies).toEqual([body, { ...body, confirm_duplicate: true }]));
     },
   );
+});
+
+describe("InvoicePage: a bill refused because the note already has a purchase (11.4)", () => {
+  it("says so and reads the note again, so the page behind has the purchase", async () => {
+    const user = userEvent.setup();
+    const read = {
+      source: "xml",
+      signature: "valid",
+      duplicatas: { state: "read", count: 2, total: 2100000 },
+      title: null,
+    };
+    let note = received(read);
+    server.use(
+      http.get("/invoices/{id}", ({ response }) => response(200).json({ data: note })),
+      http.get("/invoices", ({ response }) => response(200).json({ data: [], meta: { page: 1, per_page: 20, total: 0 } })),
+      rawHttp.get("*/fiscal-notes/:id/title-draft", () => HttpResponse.json({ data: DRAFT })),
+      rawHttp.post("*/titles/from-fiscal-note", () => {
+        const purchase = { id: "p1", purchased_on: "2026-11-10", status: "pending", opened_from_note: false };
+        note = received({ ...read, operation: "purchase", operation_id: "p1", purchase });
+        return HttpResponse.json(
+          { error: { code: "invoice_operation_has_title", message: "Texto do servidor." } },
+          { status: 422 },
+        );
+      }),
+    );
+    renderPage(
+      <InvoicePage
+        id={ID}
+        renderCategory={({ id, onChange }) => (
+          <button id={id} type="button" onClick={() => onChange("cat-1")}>
+            Escolher categoria de teste
+          </button>
+        )}
+      />,
+    );
+
+    await user.click(await screen.findByRole("button", { name: "Criar conta a pagar a partir das duplicatas" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(await within(dialog).findByRole("button", { name: /Categoria/ }));
+    await user.click(within(dialog).getByRole("button", { name: "Criar conta a pagar" }));
+
+    expect(
+      await within(dialog).findByText("Esta nota já tem uma compra, uma venda ou um frete, que já gerou a conta."),
+    ).toBeInTheDocument();
+    expect(await screen.findByText("Compra de 10/11/2026")).toBeInTheDocument();
+    expect(screen.queryByText("Sem operação")).toBeNull();
+    expect(dialog).toBeInTheDocument();
+  });
 });
 
 describe("InvoicePage: the partner form and back (11.4)", () => {

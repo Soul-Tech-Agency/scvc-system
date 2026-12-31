@@ -668,9 +668,9 @@ Opening: `GET /fiscal-notes/{invoice_id}/title-draft`, `Skeleton`; nothing is cr
 +----------------------------------------------------------------+
 ```
 
-The sentence of the stock ("Se o item entra no estoque…") shows only on a conta a pagar: the purchase of supplies makes its own conta, and a second one would be paid twice. Without `input_purchase:create` it reads "Se o item entra no estoque, não crie a conta aqui: peça a quem pode registrar em Compras de insumos e ligar a nota."
+The sentence of the stock ("Se o item entra no estoque…") shows only on a conta a pagar: the purchase of supplies makes its own conta, and a second one would be paid twice. Without `input_purchase:create` it reads "Se o item entra no estoque, não crie a conta aqui: peça a quem pode registrar em Compras de insumos e ligar a nota." With `from_producer` it doesn't show: the warning above already says where the purchase is registered.
 
-`sm:max-w-lg`, `grid-cols-[minmax(0,1fr)]`, full screen below 640 px; the table has `caption` "Parcelas das duplicatas" and scrolls inside the form with up to 120 rows, the totals in `tfoot`. The note's marks ("Assinatura não verificada", "Sem XML") sit next to the title (Amendment 1 L6).
+`sm:max-w-lg`, `grid-cols-[minmax(0,1fr)]`, full screen below 640 px; the table has `caption` "Parcelas das duplicatas" and scrolls inside the form with up to 120 rows, the totals in `tfoot`. The buttons are always in sight: the footer sticks to the bottom of the window, with `border-t`, and the rest scrolls behind it. The note's marks ("Assinatura não verificada", "Sem XML") sit next to the title (Amendment 1 L6).
 
 | Label | Type | Required | Default | Validation | API field |
 |---|---|---|---|---|---|
@@ -694,7 +694,7 @@ The sentence of the stock ("Se o item entra no estoque…") shows only on a cont
 | 409 `possible_duplicate_title` without `duplicates`, or `fiscal_note_unread` | the same dialog as "Confira antes de criar a conta", with the API's message |
 | 422 `fiscal_note_is_entry` | the API's message, in place of the preview |
 | 422 `fiscal_note_future_delivery` | the API's message, in place of the preview |
-| 422 `invoice_operation_has_title` | `Alert`: "Esta nota está ligada a uma compra/venda/frete que já gera a conta." |
+| 422 `invoice_operation_has_title` | `Alert`: "Esta nota já tem uma compra, uma venda ou um frete, que já gerou a conta.", and the page behind reads the note again, so its "Vínculo" is no longer "Sem operação" |
 | 422 `invoice_linked_to_title` | `Alert` with the API's message and "Ver a conta" |
 | 422 `fiscal_note_without_duplicatas` | `Alert` with the API's message and "Atualizar" |
 | Network, 5xx | `Alert`: "Não sabemos se a conta foi criada." with "Conferir" (reloads the draft, which shows `existing_title` if it was); a second confirm is safe |

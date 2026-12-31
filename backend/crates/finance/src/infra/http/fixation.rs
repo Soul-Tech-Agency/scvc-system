@@ -1,6 +1,6 @@
-use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
+use axum::{Extension, Json};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, IdempotentJson};
@@ -9,6 +9,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::common::{FinanceState, fixation_offset_only, fixation_title_status};
+use super::sale::SaleNotes;
 use crate::application::usecases::Labels;
 use crate::application::usecases::fixation::FixationView;
 use crate::application::usecases::fixation::get::{GetFixationRequest, GetFixationUseCase};
@@ -255,20 +256,22 @@ pub async fn get(
         (status = 403, description = "Missing `fixation:delete` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such fixation in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "A sale took it at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Its receivable has settlements (`title_has_settlements`, with \"Estorne o Não cobrado antes.\" when a live Não cobrado blocks it), or got its first Não cobrado or encontro at the same time (`title_has_offset_history`: ask again)", body = ErrorBody),
+        (status = 422, description = "A sale it gave the price to has an NF-e authorized or in processing (`sale_invoiced`, with `invoice_id` and `invoice_number` of each note in `error.details` for who has `invoice:read`; cancel it first); its receivable has settlements (`title_has_settlements`, with \"Estorne o Não cobrado antes.\" when a live Não cobrado blocks it), or got its first Não cobrado or encontro at the same time (`title_has_offset_history`: ask again)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn remove(
     State(finance): FinanceState,
+    Extension(SaleNotes(notes)): Extension<SaleNotes>,
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
     body: Option<ApiJson<RemoveFixationBody>>,
 ) -> Result<Json<FixationBody>, UseCaseError> {
     let reason = body.map(|ApiJson(body)| body.reason);
-    let response = RemoveFixationUseCase::new(finance.repositories.clone(), finance.ports.clone())
-        .handle(&actor, RemoveFixationRequest { id, reason })
-        .await?;
+    let response =
+        RemoveFixationUseCase::new(finance.repositories.clone(), finance.ports.clone(), notes)
+            .handle(&actor, RemoveFixationRequest { id, reason })
+            .await?;
     Ok(Json(FixationBody {
         data: FixationData::removed(&response.data),
     }))

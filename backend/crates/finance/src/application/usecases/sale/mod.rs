@@ -1,6 +1,7 @@
 pub mod automatic;
 pub mod cancel;
 pub mod get;
+pub mod invoiced;
 #[cfg(test)]
 mod legacy_money_tests;
 pub mod list;

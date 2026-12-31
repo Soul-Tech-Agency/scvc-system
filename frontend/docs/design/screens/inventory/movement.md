@@ -202,13 +202,13 @@ It is a **`Dialog`**, not an `AlertDialog`, because it has a field (6.5; like "R
 | O saldo do produtor vai ficar negativo                       |
 | O saldo de Magno Filho em Soja na safra Soja 2025/26 vai     |
 | ficar em −612,64 sc (−36.758,48 kg). Estornar assim?         |
-| Depois, faça uma transferência para ele.                     |
+| Depois, transfira grão para ele.                             |
 |                                                              |
 |                         [ Voltar ] [ Estornar assim ]        |
 +--------------------------------------------------------------+
 ```
 
-- Text with the numbers (`error.balance.resulting` is set): grain "O saldo de {produtor} em {produto} na safra {safra} vai ficar em −{x} sc (−{kg} kg). Estornar assim? Depois, faça uma transferência para ele."; not grain "O saldo de {produtor} em {produto} vai ficar em −{x} {unidade}. Estornar assim? Depois, faça uma transferência para ele." Without the numbers (`null`, no `stock_balance:read`): the API's message, then "Estornar assim? Depois, faça uma transferência para ele."
+- Text with the numbers (`error.balance.resulting` is set): grain "O saldo de {produtor} em {produto} na safra {safra} vai ficar em −{x} sc (−{kg} kg). Estornar assim? Depois, transfira grão para ele."; not grain "O saldo de {produtor} em {produto} vai ficar em −{x} {unidade}. Estornar assim? Depois, transfira o produto para ele." Without the numbers (`null`, no `stock_balance:read`): the API's message, then the same question.
 - "Estornar assim" (`default`, not destructive, as in #82) sends the same request with `confirm_negative_balance: true` and the same reason; "Estornando…", both buttons disabled. "Voltar" and Esc return to the first step with the reason kept, focus on "Estornar". Initial focus on "Voltar".
 - **Company stock:** its grain asks the same confirmation (EST-10; user, 2026-12-30). Another product never goes below zero: there the answer is 422 `insufficient_stock` ("Saldo insuficiente no estoque da companhia."), shown as an error (below), with no confirmation.
 - After success, the toast carries the balance: "Ajuste estornado. O saldo de {produtor} ficou em −{x} sc." (from the 200's `negative_balances`; "O saldo de {produtor} ficou negativo." when its quantity is `null`).

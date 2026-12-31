@@ -141,6 +141,12 @@ async fn an_expansion_that_was_not_saved_leaves_only_the_zip(pool: PgPool) {
 
         assert!(xml_keys(&world).await.is_empty());
         assert_eq!(world.storage.keys(), before);
+        sqlx::query(
+            "UPDATE fiscal.invoice_import_files SET created_at = created_at - interval '1 hour'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
     }
 }
 

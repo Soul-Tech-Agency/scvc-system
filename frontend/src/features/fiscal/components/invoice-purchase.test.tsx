@@ -219,6 +219,8 @@ describe("a note that has a purchase (AC-42 and AC-43)", () => {
 
     await loaded();
     expect(offered()).toEqual([REGISTER]);
+    expect(screen.getByText("Sem operação")).toBeInTheDocument();
+    expect(screen.queryByText("Compra de grão")).toBeNull();
   });
 });
 

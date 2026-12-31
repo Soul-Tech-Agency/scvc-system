@@ -15,6 +15,15 @@ pub struct FiscalNoteRef {
     pub content_digest: Option<ContentDigest>,
 }
 
+/// The NF-e the company issued through the system for a sale, in production, that the tax office
+/// authorized or hasn't answered yet. A test note is none, nor is one typed or imported.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SaleNote {
+    pub invoice_id: Uuid,
+    pub number: String,
+    pub processing: bool,
+}
+
 /// The read port finance calls on save of a nota fiscal with a key; `app` implements it over a
 /// fiscal public query (ADR 0016 slice S3).
 #[async_trait]
@@ -25,8 +34,12 @@ pub trait FiscalNoteDirectory: Send + Sync {
         access_key: &str,
     ) -> Result<Option<FiscalNoteRef>, UseCaseError>;
 
-    /// Whether the sale has an NF-e `processing` or `authorized` (ADR 0037 D11).
-    async fn sale_has_note(&self, company_id: Uuid, sale_id: Uuid) -> Result<bool, UseCaseError>;
+    /// The notes of these sales, oldest first (ADR 0037 D11).
+    async fn sale_notes(
+        &self,
+        company_id: Uuid,
+        sale_ids: &[Uuid],
+    ) -> Result<Vec<SaleNote>, UseCaseError>;
 }
 
 /// No fiscal note is ever found: the default until `app` hands in the fiscal adapter.
@@ -42,7 +55,11 @@ impl FiscalNoteDirectory for NoFiscalNotes {
         Ok(None)
     }
 
-    async fn sale_has_note(&self, _company_id: Uuid, _sale_id: Uuid) -> Result<bool, UseCaseError> {
-        Ok(false)
+    async fn sale_notes(
+        &self,
+        _company_id: Uuid,
+        _sale_ids: &[Uuid],
+    ) -> Result<Vec<SaleNote>, UseCaseError> {
+        Ok(Vec::new())
     }
 }

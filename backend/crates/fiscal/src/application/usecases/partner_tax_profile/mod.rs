@@ -5,9 +5,12 @@ pub mod update;
 use std::collections::HashMap;
 
 use shared_kernel::UseCaseError;
+use shared_kernel::value_objects::Document;
 use uuid::Uuid;
 
-use crate::application::ports::partner_directory::{PartnerDirectory, PartnerInfo};
+use crate::application::ports::partner_directory::{
+    PartnerDirectory, PartnerDocument, PartnerInfo,
+};
 use crate::application::repositories::traits::customer_tax_profile_repository::CustomerTaxProfileRepository;
 use crate::application::usecases::unique;
 use crate::enterprise::entities::customer_tax_profile::CustomerTaxProfile;
@@ -42,9 +45,28 @@ pub struct PartnerProfile {
 /// `None` without a document or a readable state registration: the kind of
 /// person (PF/PJ) comes from the document, so nothing is derived without one.
 pub fn derived_key(partner: &PartnerInfo) -> Option<SystemTaxProfile> {
-    let kind = partner.document.as_ref()?.kind();
-    let registration = StateRegistration::read(partner.state_registration.as_deref()).ok()?;
-    Some(SystemTaxProfile::derive(kind, registration.as_ref()))
+    key_of(
+        partner.document.as_ref()?,
+        partner.state_registration.as_deref(),
+    )
+}
+
+fn key_of(document: &Document, registration: Option<&str>) -> Option<SystemTaxProfile> {
+    let registration = StateRegistration::read(registration).ok()?;
+    Some(SystemTaxProfile::derive(
+        document.kind(),
+        registration.as_ref(),
+    ))
+}
+
+/// The one profile that every document in use of a partner with several derives, when it is one.
+fn shared_key(partner: &PartnerInfo, documents: &[PartnerDocument]) -> Option<SystemTaxProfile> {
+    let mut keys = documents
+        .iter()
+        .filter(|document| document.partner_id == partner.id && !document.removed)
+        .map(|document| key_of(&document.document, document.state_registration.as_deref()));
+    let first = keys.next()??;
+    keys.all(|key| key == Some(first)).then_some(first)
 }
 
 pub async fn partners(
@@ -66,6 +88,7 @@ pub async fn partners(
 
 pub async fn resolve(
     tax_profiles: &dyn CustomerTaxProfileRepository,
+    directory: &dyn PartnerDirectory,
     company_id: Uuid,
     entries: Vec<(Uuid, Option<PartnerInfo>, Option<PartnerTaxProfile>)>,
 ) -> Result<Vec<PartnerProfile>, UseCaseError> {
@@ -83,11 +106,25 @@ pub async fn resolve(
             .map(|profile| (profile.id(), profile))
             .collect()
     };
+    let without_one: Vec<Uuid> = entries
+        .iter()
+        .filter_map(|(_, partner, _)| partner.as_ref())
+        .filter(|partner| partner.document.is_none())
+        .map(|partner| partner.id)
+        .collect();
+    let documents = if without_one.is_empty() {
+        Vec::new()
+    } else {
+        directory.documents(company_id, &without_one).await?
+    };
     let mut system: HashMap<SystemTaxProfile, Option<CustomerTaxProfile>> = HashMap::new();
 
     let mut resolved = Vec::with_capacity(entries.len());
     for (partner_id, partner, set) in entries {
-        let derived = match partner.as_ref().and_then(derived_key) {
+        let key = partner
+            .as_ref()
+            .and_then(|partner| derived_key(partner).or_else(|| shared_key(partner, &documents)));
+        let derived = match key {
             Some(key) => match system.get(&key) {
                 Some(found) => found.clone(),
                 None => {

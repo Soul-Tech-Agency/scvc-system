@@ -1719,9 +1719,12 @@ async fn a_split_and_a_note_that_read_the_same_sale_never_both_go_through(pool: 
     let claim =
         |company_id, sale: &Sale| claim_sale_version(&pool, company_id, sale.id(), sale.version());
 
-    assert!(!claim(Uuid::now_v7(), &noted).await.unwrap());
-    assert!(claim(company_id, &noted).await.unwrap());
-    assert!(!claim(company_id, &noted).await.unwrap());
+    assert_eq!(claim(Uuid::now_v7(), &noted).await.unwrap(), None);
+    assert_eq!(
+        claim(company_id, &noted).await.unwrap(),
+        Some(noted.movement_id())
+    );
+    assert_eq!(claim(company_id, &noted).await.unwrap(), None);
     let late_split = pg.try_split(&noted, &[(&contract, sacks(60))], None).await;
     pg.split(&split_first, &[(&contract, sacks(60))]).await;
 
@@ -1729,7 +1732,7 @@ async fn a_split_and_a_note_that_read_the_same_sale_never_both_go_through(pool: 
         late_split,
         Err(UseCaseError::Repository(RepositoryError::Conflict(_)))
     ));
-    assert!(!claim(company_id, &split_first).await.unwrap());
+    assert_eq!(claim(company_id, &split_first).await.unwrap(), None);
 }
 
 #[sqlx::test(migrations = false)]

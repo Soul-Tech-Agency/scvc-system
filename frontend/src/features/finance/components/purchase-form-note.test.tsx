@@ -215,6 +215,7 @@ describe("Registrar compra opened from a note", () => {
     await filled();
     await retype("Preço por saca", "12200");
     await waitFor(() => expect(summary()).toContain("O total da nota é R$ 61.500,00: R$ 500,00 a mais que esta compra."));
+    expect(screen.getByText(/^O total da nota é/).querySelector("svg.text-warning")).toBeInTheDocument();
     await retype("Preço por saca", "12400");
     await waitFor(() => expect(summary()).toContain("O total da nota é R$ 61.500,00: R$ 500,00 a menos que esta compra."));
     await userEvent.click(register());

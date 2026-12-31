@@ -96,8 +96,9 @@ pub const IMPLIED_PERMISSIONS: &[(&str, &[&str])] = &[
 
 /// Where each person's pay shows to who doesn't see the bills, since `Actor::hides_pay` hides it
 /// only from who does (#158): the entries, the settlements, the history, and the changes that
-/// answer the saved bill, entry or settlement. Changing a settlement only refuses.
-pub(crate) const PAY_BESIDE_THE_BILLS: [&str; 8] = [
+/// answer the saved bill, entry, settlement or employee payment. Changing a settlement only
+/// refuses.
+pub(crate) const PAY_BESIDE_THE_BILLS: [&str; 9] = [
     "transaction:read",
     "transaction:update",
     "transaction:delete",
@@ -106,7 +107,12 @@ pub(crate) const PAY_BESIDE_THE_BILLS: [&str; 8] = [
     "title:update",
     "title:delete",
     "change_record:read",
+    "employee_payment:delete",
 ];
+
+/// Those of `PAY_BESIDE_THE_BILLS` that list everybody's pay, and not one record at a time.
+pub(crate) const PAY_LISTS: [&str; 3] =
+    ["transaction:read", "settlement:read", "change_record:read"];
 
 pub const PAYROLL_READ: &str = "payroll:read";
 pub const PAYROLL_SUMMARY_READ: &str = "payroll_summary:read";

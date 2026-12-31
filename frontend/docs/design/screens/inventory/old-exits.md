@@ -28,8 +28,8 @@ New exits take the grain sem safra first, then the oldest harvest; the ones post
 |                                    Milho 2026  600,00 sc de Milho 2025    |
 |                                                                           |
 | O que muda em cada safra                                                  |
-| Com todas mudadas. O total de cada dono não muda. Depois de mudar,        |
-| confira a lista de novo.                                                  |
+| Os números abaixo supõem que todas as saídas acima mudaram. O total de    |
+| cada dono não muda. Depois de mudar, confira a lista de novo.             |
 | “Vendido” e “Resultado bruto” são só do grão da companhia com safra. O    |
 | resultado fica “—” enquanto a safra não tem compra e venda com preço.     |
 |  Safra       Dono · Produto        Saldo          Vendido    Resultado    |

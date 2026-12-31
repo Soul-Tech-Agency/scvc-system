@@ -12,6 +12,7 @@ use super::note_maintenance::PgNoteMaintenance;
 use crate::application::repositories::traits::note_maintenance::{NoteMaintenance, NoteSnapshot};
 use crate::application::usecases::invoice::future_delivery::{kept_note, sale_note_kind};
 use crate::enterprise::value_objects::invoice::IssueStatus;
+use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
 
 pub type FiscalNoteRef = NoteSnapshot;
 
@@ -183,6 +184,7 @@ pub struct ActiveIssuedInvoice {
     pub number: String,
     pub series: String,
     pub status: IssueStatus,
+    pub environment: NfeEnvironment,
 }
 
 pub async fn active_issued_invoices_for_sales(
@@ -193,8 +195,8 @@ pub async fn active_issued_invoices_for_sales(
     if sale_ids.is_empty() {
         return Ok(Vec::new());
     }
-    let rows: Vec<(Uuid, Uuid, String, String, String)> = sqlx::query_as(
-        "SELECT i.id, d.sale_id, i.number, i.series, d.status
+    let rows: Vec<(Uuid, Uuid, String, String, String, String)> = sqlx::query_as(
+        "SELECT i.id, d.sale_id, i.number, i.series, d.status, d.environment
          FROM fiscal.issued_invoices d
          JOIN fiscal.invoices i ON i.id = d.invoice_id
          WHERE i.company_id = $1 AND i.direction = 'issued' AND i.deleted_at IS NULL
@@ -207,17 +209,22 @@ pub async fn active_issued_invoices_for_sales(
     .await
     .map_err(RepositoryError::from)?;
     rows.into_iter()
-        .map(|(invoice_id, sale_id, number, series, status)| {
-            Ok(ActiveIssuedInvoice {
-                invoice_id,
-                sale_id,
-                number,
-                series,
-                status: status
-                    .parse::<IssueStatus>()
-                    .map_err(|error| UseCaseError::from(corrupt(error)))?,
-            })
-        })
+        .map(
+            |(invoice_id, sale_id, number, series, status, environment)| {
+                Ok(ActiveIssuedInvoice {
+                    invoice_id,
+                    sale_id,
+                    number,
+                    series,
+                    status: status
+                        .parse::<IssueStatus>()
+                        .map_err(|error| UseCaseError::from(corrupt(error)))?,
+                    environment: environment
+                        .parse::<NfeEnvironment>()
+                        .map_err(|error| UseCaseError::from(corrupt(error)))?,
+                })
+            },
+        )
         .collect()
 }
 
@@ -554,6 +561,7 @@ mod tests {
                     number: "10".to_string(),
                     series: "1".to_string(),
                     status: IssueStatus::Processing,
+                    environment: NfeEnvironment::Production,
                 },
                 ActiveIssuedInvoice {
                     invoice_id: authorized,
@@ -561,6 +569,7 @@ mod tests {
                     number: "11".to_string(),
                     series: "1".to_string(),
                     status: IssueStatus::Authorized,
+                    environment: NfeEnvironment::Production,
                 },
             ]
         );

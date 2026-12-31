@@ -17,7 +17,7 @@ use crate::enterprise::entities::invoice_import::{
 };
 use crate::enterprise::value_objects::import::{
     ATTACHED_HIDDEN, IMPORTED_ATTACHED_HIDDEN, ISSUED_BY_SYSTEM, ImportMedia, ResultCode,
-    RowStatus, SECOND_UPGRADE, is_verified, signature_message,
+    RowStatus, SECOND_UPGRADE, ZIP_NOT_OPENED, is_verified, signature_message,
 };
 
 #[derive(Default)]
@@ -352,6 +352,7 @@ fn message(row: &ImportRow, enrichment: &Enrichment) -> Option<String> {
             ISSUED_BY_SYSTEM.to_string()
         }
         ResultCode::AlreadyImported if row.analysis.second_upgrade => SECOND_UPGRADE.to_string(),
+        ResultCode::ZipInvalid if row.analysis.failed_here => ZIP_NOT_OPENED.to_string(),
         ResultCode::New if is_attached => match &attached.description {
             Some(description) => format!("Já é anexo {description}."),
             None => ATTACHED_HIDDEN.to_string(),

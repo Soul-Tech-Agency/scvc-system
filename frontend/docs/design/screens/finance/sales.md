@@ -55,7 +55,7 @@ Between the header and the filters (6.16), title "Vendas que precisam de você",
 
 | Line | Shown when | Text | Button |
 |---|---|---|---|
-| Pending | the count is above 0 and the list is not already filtered to Pendente | "{n} vendas estão pendentes e ainda não geraram conta a receber." ("1 venda está pendente e ainda não gerou conta a receber.") | "Ver vendas" (sets `situacao=pending` and `periodo=todos`) |
+| Pending | the count is above 0 and the list is filtered neither to Pendente nor to "Esperando você escolher o contrato" | "{n} vendas estão pendentes e ainda não geraram conta a receber." ("1 venda está pendente e ainda não gerou conta a receber.") | "Ver vendas" (sets `situacao=pending` and `periodo=todos`) |
 
 The count is `GET /sales?status=pending&per_page=1` (reads `meta.total`).
 

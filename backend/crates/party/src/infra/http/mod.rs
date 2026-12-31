@@ -211,6 +211,7 @@ pub fn router(
             partners.clone(),
             documents.clone(),
             fiscal_notes.clone(),
+            SEVERAL_DOCUMENTS_OPEN,
         ),
         remove_partner_document: RemovePartnerDocumentUseCase::new(
             partners.clone(),
