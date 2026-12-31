@@ -1060,7 +1060,12 @@ mod tests {
             .enumerate()
             .map(|(index, name)| {
                 let lane = [Lane::Quick, Lane::External, Lane::Long][index % 3];
-                working_job(name, lane, done.clone())
+                let job = working_job(name, lane, done.clone());
+                if lane == Lane::Quick {
+                    job.quick()
+                } else {
+                    job
+                }
             })
             .collect();
         let handles = start(pool.clone(), jobs, shutdown.clone());
