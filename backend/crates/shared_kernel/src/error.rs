@@ -311,7 +311,9 @@ impl std::fmt::Display for RunFailures {
 impl std::error::Error for RunFailures {}
 
 /// The error under an error, for the logs: `Unexpected` says nothing of what happened.
-pub fn root_cause(error: &(dyn std::error::Error + 'static)) -> &(dyn std::error::Error + 'static) {
+pub fn root_cause<'a>(
+    error: &'a (dyn std::error::Error + 'static),
+) -> &'a (dyn std::error::Error + 'static) {
     let mut cause = error;
     while let Some(source) = cause.source() {
         cause = source;

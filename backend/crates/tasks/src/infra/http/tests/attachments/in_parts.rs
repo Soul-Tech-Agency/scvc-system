@@ -244,7 +244,7 @@ async fn a_refused_file_leaves_nothing_stored_and_gives_the_upload_back(pool: Pg
         (
             MediaType::Pdf,
             b"%PDF-1.7 ronda".to_vec(),
-            "Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM).",
+            "Este arquivo não é uma foto nem um vídeo válido. Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM).",
         ),
         (
             MediaType::Png,

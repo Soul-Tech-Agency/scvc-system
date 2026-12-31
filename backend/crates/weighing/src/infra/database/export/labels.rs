@@ -131,6 +131,7 @@ pub fn stock_rejection(code: &str) -> &str {
         "approval_refused" => "Recusado na aprovação",
         "application_required" => "Só sai por aplicação",
         "title_has_settlements" => "Conta com baixa",
+        "sale_invoiced" => "Venda com nota fiscal",
         other => other,
     }
 }
@@ -273,6 +274,7 @@ mod tests {
                 "approval_refused",
                 "application_required",
                 "title_has_settlements",
+                "sale_invoiced",
             ]
             .map(stock_rejection),
             [
@@ -288,6 +290,7 @@ mod tests {
                 "Recusado na aprovação",
                 "Só sai por aplicação",
                 "Conta com baixa",
+                "Venda com nota fiscal",
             ]
         );
     }
