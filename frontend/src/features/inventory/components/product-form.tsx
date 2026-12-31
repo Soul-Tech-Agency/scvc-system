@@ -61,7 +61,7 @@ const LIST_PATH = "/estoque/produtos";
 const TRAIL = [{ label: "Produtos", href: LIST_PATH }] as const;
 const NAME_HELP = "Como o produto aparece nas listas e nos movimentos.";
 const PACKAGE_LABEL = "Quilos por embalagem (saco ou big bag)";
-const PACKAGE_HELP = "Por enquanto só fica guardado: a compra e o estoque continuam em quilos.";
+const PACKAGE_HELP = "Serve para digitar a compra em embalagens. O estoque continua em quilos.";
 const PACKAGE_EDIT_HELP = `${PACKAGE_HELP} Mudar este peso não altera saldos, compras nem recebimentos já salvos.`;
 
 export const UNIT_LABELS: Readonly<Record<ProductUnit, string>> = {
