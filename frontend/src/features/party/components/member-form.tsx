@@ -173,19 +173,15 @@ function MemberForm({ member }: { member: Member | null }) {
       ? SHAREHOLDER_PERMISSIONS.filter((permission) => permissionCatalog.includes(permission.code))
       : [];
   const hasSharedAccount = Boolean(permissionCatalog?.includes(SHARED_ACCOUNT_USE));
-  const ownerOnlyPermissions = [
-    MANUAL_TICKET_PERMISSION,
-    MANUAL_TICKET_APPROVE_PERMISSION,
-    LINKED_TICKET_UNDO_PERMISSION,
-    PAYROLL_GUIDE_PERMISSION,
-  ].filter(
-    (permission) =>
-      (isOwner || permission === LINKED_TICKET_UNDO_PERMISSION) && permissionCatalog?.includes(permission.code),
-  );
   const ownerGrantedPermissions = [
     ...shareholderPermissions,
-    ...BANK_STATEMENT_PERMISSIONS.filter((permission) => permissionCatalog?.includes(permission.code)),
-    ...ownerOnlyPermissions,
+    ...[
+      ...BANK_STATEMENT_PERMISSIONS,
+      MANUAL_TICKET_PERMISSION,
+      MANUAL_TICKET_APPROVE_PERMISSION,
+      LINKED_TICKET_UNDO_PERMISSION,
+      PAYROLL_GUIDE_PERMISSION,
+    ].filter((permission) => permissionCatalog?.includes(permission.code)),
   ];
   const canOfferAccountant =
     isOwner && ACCOUNTANT_PERMISSIONS.every((code) => permissionCatalog?.includes(code));
