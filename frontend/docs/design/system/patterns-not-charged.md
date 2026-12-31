@@ -66,6 +66,7 @@ A `Dialog` (it has fields; never an `AlertDialog`), `sm:max-w-md` (`sm:max-w-2xl
 | 422 `period_closed` | under "Data" | the API's message |
 | 422 `not_charged_origin_excluded`, `not_charged_receivable_only`, `title_reversed` | `Alert` destructive at the top | the API's message (the screen never offers these cases: it is a stale screen); "Fechar" |
 | 422 `offset_title_intercompany` | `Alert` destructive | "Contas de acerto entre companhias só deixam de ser cobradas pelas duas companhias juntas." (proposed) |
+| 409 `category_name_in_use` (step 2; expense categories have both names of the broker's debit) | `Alert` destructive | the API's message; "Fechar" |
 | 409 `conflict` | `Alert` destructive | "Esta conta mudou desde que você abriu. Atualize e tente de novo." with `Atualizar` (closes the dialog and reads the conta) |
 | 409 `preview_stale` (step 2) | `Alert` warning | "A conta mudou depois da prévia. Confira de novo antes de confirmar." with `Conferir de novo` (asks the preview again and shows the new figures in step 2; nothing was written) |
 | 404 | the dialog closes | toast "Esta conta não existe mais." and the list or page is read again |

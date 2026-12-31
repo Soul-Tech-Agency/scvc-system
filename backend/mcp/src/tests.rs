@@ -22,6 +22,7 @@ mod employee_list;
 mod generic;
 mod harvest_record;
 mod hidden_names;
+mod input_arrival;
 mod int84_flags;
 mod invoices;
 mod manual_reversal;

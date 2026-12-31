@@ -61,7 +61,7 @@ Filters, in the address and always in sight: `situacao` ("Para decidir", the def
 | | Confirmar | Recusar |
 |---|---|---|
 | Title | "Confirmar a devolução?" | "Recusar a devolução?" |
-| Text | "João passa a dever R$ 30,00. Cria uma conta a receber na categoria “Devolução de comissão”." "Depois de confirmar, só um dono pode desistir, com “Não cobrar” na conta." | "João fica com R$ 30,00." "Nada é cobrado, e a comissão continua paga. Esta ação não pode ser desfeita." |
+| Text | "João passa a dever R$ 30,00. Cria uma conta a receber na categoria de devolução de comissão." (no exact name: it is “Devolução de comissão”, or “Devolução de comissão (a receber)” when an expense category has the first) "Depois de confirmar, só um dono pode desistir, com “Não cobrar” na conta." | "João fica com R$ 30,00." "Nada é cobrado, e a comissão continua paga. Esta ação não pode ser desfeita." |
 | Field | Vencimento, starts today: "Informe o vencimento.", "O vencimento não pode ser antes de hoje." | Motivo, 10 to 200 characters: "Escreva o motivo da recusa (pelo menos 10 caracteres)." |
 | Button | "Confirmar devolução" ("Confirmando…") | "Recusar" ("Recusando…") |
 | Sent | `{ version, due_on }` | `{ version, reason }` |

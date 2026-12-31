@@ -165,7 +165,7 @@ export function BrokerDebitDialog({
     action === "confirm"
       ? {
           title: BROKER_DEBIT_TEXTS.confirmTitle,
-          effect: `${brokerOf(debit)} passa a dever ${amount}. Cria uma conta a receber na categoria “Devolução de comissão”.`,
+          effect: `${brokerOf(debit)} passa a dever ${amount}. Cria uma conta a receber na categoria de devolução de comissão.`,
           after: BROKER_DEBIT_TEXTS.confirmAfter,
         }
       : {
