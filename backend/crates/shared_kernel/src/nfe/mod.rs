@@ -21,6 +21,7 @@ pub use verdict::{ChainTrust, SignatureProblem, SignatureVerdict};
 
 pub const MAX_XML_BYTES: usize = 1024 * 1024;
 pub const MAX_DUPLICATAS: usize = 120;
+pub const MAX_ITEMS: usize = 990;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NfeKind {
@@ -92,6 +93,28 @@ pub enum Duplicatas {
     Unreadable,
 }
 
+/// One item of the note, as printed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NoteItem {
+    pub description: String,
+    /// `None` when it is not eight digits.
+    pub ncm: Option<String>,
+    pub unit: String,
+    /// In ten-thousandths of `unit`.
+    pub quantity: i64,
+    /// Of one `unit`, in ten-billionths of a real.
+    pub unit_price: i64,
+    /// The same quantity in ten-thousandths of a kilogram, when the note is taxed by the kilogram.
+    pub kilograms: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NoteItems {
+    None,
+    Read(Vec<NoteItem>),
+    Unreadable,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Protocol {
     pub status: u16,
@@ -123,6 +146,9 @@ pub struct NfeData {
     pub recipient: Option<Party>,
     pub total: i64,
     pub duplicatas: Duplicatas,
+    /// Its "natureza da operação"; `None` too when it is odd.
+    pub nature: Option<String>,
+    pub items: NoteItems,
     /// From the CFOP of its items; `None` too when a code is missing or odd.
     pub future_delivery: Option<FutureDelivery>,
     pub protocol: Option<Protocol>,

@@ -52,6 +52,7 @@ impl LinkDocumentUseCase {
                     &self.documents,
                     actor.company_id(),
                     visibility(actor),
+                    &self.documents.hidden_partners(actor).await?,
                     &[same],
                 )
                 .await?;
@@ -116,12 +117,7 @@ impl LinkDocumentUseCase {
                 other => return Err(saved_error(&other)),
             }
         }
-        let views = self
-            .documents
-            .repositories
-            .documents
-            .views(actor.company_id(), &[document_id])
-            .await?;
+        let views = self.documents.views(actor, &[document_id]).await?;
         answers(&self.documents, actor, views, true)
             .await?
             .into_iter()

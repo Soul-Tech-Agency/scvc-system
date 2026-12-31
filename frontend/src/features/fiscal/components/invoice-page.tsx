@@ -72,6 +72,7 @@ import {
   isIssued,
 } from "../lib/invoice-view";
 import { noteImportFields } from "../lib/note-import-fields";
+import { canStartPurchase, isLinkingPurchase, livePurchaseOf } from "../lib/note-purchase";
 import { OPERATION_SEE_LABELS } from "../lib/labels";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { CancelInvoiceDialog } from "./cancel-invoice-dialog";
@@ -112,6 +113,12 @@ export const INVOICE_TEXTS = {
   edit: "Editar",
   remove: "Remover nota",
   changeTicket: "Trocar ticket",
+  options: "O que fazer com esta nota",
+  newPurchase: "Registrar compra a partir da nota",
+  linkPurchase: "Ligar a uma compra já registrada",
+  linking: "Ligando a nota…",
+  notLinked: "A nota ainda não está ligada à compra.",
+  linkInEdit: "Para ligar agora, use Editar.",
   history: "Ver histórico",
   historyLink: "Ver o histórico desta nota",
   howToFix: "Como corrigir",
@@ -199,6 +206,8 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
   const canSeeHistory = useCan("change_record:read");
   const canReadTickets = useCan("ticket:read");
   const canReadSales = useCan("sale:read");
+  const canReadPurchases = useCan("purchase:read");
+  const canCreatePurchase = useCan("purchase:create");
   const isGrainMerchant = useActiveCompany()?.company.kind === "grain_merchant";
   const { query, timedOut, restartWait } = useInvoice(id);
   const queryError = usePageError(query);
@@ -281,7 +290,8 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
 
   const issued = isIssued(invoice);
   const title = invoiceTitle(invoice);
-  const target = operationTarget(invoice);
+  const purchase = livePurchaseOf(invoice);
+  const target = operationTarget(purchase?.id ? { operation: "purchase", operation_id: purchase.id } : invoice);
 
   const openCancel = (opener: HTMLElement | null) => {
     canceledRef.current = false;
@@ -300,6 +310,11 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
   const refreshLink = () => {
     pendingFocus.current = LINK_VALUE_ID;
     refresh();
+  };
+
+  const refreshPurchaseLink = () => {
+    refresh();
+    document.getElementById(LINK_VALUE_ID)?.focus();
   };
 
   const runRetry = async () => {
@@ -409,7 +424,18 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
   const ticket = invoice.ticket;
   const hasEnd = canCancel || canEdit || canRemove;
   const duplicatasAction = !issued && mayCreateTitle && canCreateFromDuplicatas(invoice);
-  const hasMenu = duplicatasAction || menuDownloads.length > 0 || Boolean(target?.href) || canSeeHistory || hasEnd;
+  const duplicatasLabel = `${createLabel(noteImportFields(invoice).companyRole === "issuer" ? "receivable" : "payable")} a partir das duplicatas`;
+  const isFree = isGrainMerchant && canStartPurchase(invoice);
+  const newPurchaseHref = isFree && canCreatePurchase ? `/comercial/compras/nova?nota=${invoice.id}` : null;
+  const linkPurchaseHref =
+    isFree && canUpdate && canReadPurchases ? `${invoiceHref(invoice)}/editar?operacao=purchase` : null;
+  const hasMenu =
+    newPurchaseHref !== null ||
+    duplicatasAction ||
+    menuDownloads.length > 0 ||
+    Boolean(target?.href) ||
+    canSeeHistory ||
+    hasEnd;
 
   const menu = hasMenu ? (
     <DropdownMenu>
@@ -428,6 +454,11 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
           event.preventDefault();
         }}
       >
+        {newPurchaseHref ? (
+          <DropdownMenuItem asChild className="max-md:min-h-11">
+            <Link href={newPurchaseHref}>{INVOICE_TEXTS.newPurchase}</Link>
+          </DropdownMenuItem>
+        ) : null}
         {menuDownloads.map((item) => (
           <DropdownMenuItem
             key={item.label}
@@ -456,7 +487,7 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
             }}
             className="max-md:min-h-11"
           >
-            {`${createLabel(noteImportFields(invoice).companyRole === "issuer" ? "receivable" : "payable")} a partir das duplicatas`}
+            {duplicatasLabel}
           </DropdownMenuItem>
         ) : null}
         {hasEnd ? <DropdownMenuSeparator /> : null}
@@ -622,6 +653,54 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
     }
   })();
 
+  const linkNote = isLinkingPurchase(invoice) ? (
+    <span className="mt-1 flex flex-col items-start gap-2">
+      <span role="status" className="text-muted-foreground">
+        {!timedOut
+          ? INVOICE_TEXTS.linking
+          : canUpdate
+            ? `${INVOICE_TEXTS.notLinked} ${INVOICE_TEXTS.linkInEdit}`
+            : INVOICE_TEXTS.notLinked}
+      </span>
+      {timedOut ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={refreshPurchaseLink}
+          className="max-md:h-11 max-sm:w-full"
+        >
+          {REFRESH_LABEL}
+        </Button>
+      ) : null}
+    </span>
+  ) : null;
+
+  const option = `${wide} max-sm:h-auto max-sm:min-h-12 max-sm:whitespace-normal`;
+  const options =
+    isFree && (newPurchaseHref || duplicatasAction || linkPurchaseHref) ? (
+      <section aria-labelledby="o-que-fazer" className="flex flex-col gap-3">
+        <SectionHeading id="o-que-fazer">{INVOICE_TEXTS.options}</SectionHeading>
+        <div className="flex flex-col flex-wrap gap-2 sm:flex-row sm:items-center">
+          {newPurchaseHref ? (
+            <Button asChild className={option}>
+              <Link href={newPurchaseHref}>{INVOICE_TEXTS.newPurchase}</Link>
+            </Button>
+          ) : null}
+          {duplicatasAction ? (
+            <Button type="button" variant="outline" onClick={() => setDuplicatasOpen(true)} className={option}>
+              {duplicatasLabel}
+            </Button>
+          ) : null}
+          {linkPurchaseHref ? (
+            <Button asChild variant="outline" className={option}>
+              <Link href={linkPurchaseHref}>{INVOICE_TEXTS.linkPurchase}</Link>
+            </Button>
+          ) : null}
+        </div>
+      </section>
+    ) : null;
+
   const howToFixKey = issued ? status : "received";
   const howToFixActions: ReactNode[] = [];
   if (status === "processing" && issued) howToFixActions.push(refreshButton(wide));
@@ -740,12 +819,15 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
         <SectionHeading id="a-nota">A nota</SectionHeading>
         <InvoiceFacts
           invoice={invoice}
+          linkNote={linkNote}
           onLinkTicket={canLinkTicket && !linked ? () => setLinkingTicket(true) : undefined}
           onTieTicket={canTieTicket ? () => setTyingTicket(true) : undefined}
         />
       </section>
+      {options}
       <DuplicatasSection
         invoice={invoice}
+        showAction={duplicatasAction && !isFree}
         open={duplicatasOpen}
         onOpenChange={setDuplicatasOpen}
         renderCategory={renderCategory}

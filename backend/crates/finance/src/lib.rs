@@ -83,7 +83,7 @@ pub use infra::database::queries::{
     find_payroll_title_ids, find_planting_expenses, find_salary_payment_months,
     find_salary_payments_since, find_sale_titles_by_movement, find_sales,
     find_scheduled_salary_payment_states, find_settings, find_settlement_title_id,
-    find_shareholder_ids, find_title_partner_id,
+    find_shareholder_ids, find_title_partner_id, has_payroll_titles,
 };
 pub use infra::database::sale_contracts::{SaleContractSummary, find_sale_contracts_by_movement};
 pub use infra::database::ticket_links::{find_harvests_counting_ticket, ticket_commercial_links};

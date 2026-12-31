@@ -50,6 +50,7 @@ impl Used {
                 harvest_id: None,
                 quantity: sacks * SACK,
                 occurred_at: Utc::now(),
+                fiscal_invoice_id: None,
             })
             .await;
     }

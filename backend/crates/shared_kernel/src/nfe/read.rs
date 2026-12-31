@@ -3,8 +3,9 @@ use roxmltree::{Document as Xml, Node};
 
 use super::locate::{DSIG_NS, Located, SignatureSlot, is, locate};
 use super::{
-    AccessKey, Duplicata, Duplicatas, Environment, FutureDelivery, MAX_DUPLICATAS, MAX_XML_BYTES,
-    NfeData, NfeKind, NoteDirection, Party, Protocol, RawAddress, depth,
+    AccessKey, Duplicata, Duplicatas, Environment, FutureDelivery, MAX_DUPLICATAS, MAX_ITEMS,
+    MAX_XML_BYTES, NfeData, NfeKind, NoteDirection, NoteItem, NoteItems, Party, Protocol,
+    RawAddress, depth,
 };
 use crate::error::DomainError;
 use crate::value_objects::Document;
@@ -13,6 +14,9 @@ const UNREADABLE: &str =
     "Não foi possível ler o XML da nota. Envie o XML de uma NF-e ou de um CT-e.";
 const TOO_LARGE: &str = "O XML passa de 1 MB. Escolha um arquivo menor.";
 const MAX_DUPLICATA_NUMBER: usize = 60;
+const MAX_NATURE: usize = 60;
+const MAX_DESCRIPTION: usize = 120;
+const MAX_UNIT: usize = 6;
 const UTF8_BOM: &str = "\u{feff}";
 
 fn invalid(message: &str) -> DomainError {
@@ -86,24 +90,21 @@ fn document_of(node: Node<'_, '_>) -> Result<Option<Document>, DomainError> {
     cnpj.or(cpf).map(Document::new).transpose()
 }
 
-pub fn cents(value: &str) -> Option<i64> {
-    let (units, fraction) = match value.split_once('.') {
-        Some((units, fraction)) => (units, fraction),
-        None => (value, ""),
-    };
+/// A decimal of at most `places` places, in units of its last one.
+fn scaled(value: &str, places: usize) -> Option<i64> {
+    let (units, fraction) = value.split_once('.').unwrap_or((value, ""));
     if units.is_empty()
-        || fraction.len() > 2
+        || fraction.len() > places
         || !units.bytes().all(|byte| byte.is_ascii_digit())
         || !fraction.bytes().all(|byte| byte.is_ascii_digit())
     {
         return None;
     }
-    let fraction = format!("{fraction:0<2}");
-    units
-        .parse::<i64>()
-        .ok()?
-        .checked_mul(100)?
-        .checked_add(fraction.parse::<i64>().ok()?)
+    format!("{units}{fraction:0<places$}").parse().ok()
+}
+
+pub fn cents(value: &str) -> Option<i64> {
+    scaled(value, 2)
 }
 
 fn date(value: &str) -> Option<NaiveDate> {
@@ -193,6 +194,45 @@ fn duplicatas(info: Node<'_, '_>) -> Result<Duplicatas, DomainError> {
     } else {
         Duplicatas::Unreadable
     })
+}
+
+fn item(entry: Node<'_, '_>) -> Option<NoteItem> {
+    let product = child(entry, "prod").ok()??;
+    let leaf = |name| text(product, name).ok().flatten();
+    let short = |name, longest: usize| {
+        leaf(name)
+            .filter(|text| text.chars().count() <= longest)
+            .map(str::to_string)
+    };
+    let ten_thousandths = |name| leaf(name).and_then(|value| scaled(value, 4));
+    Some(NoteItem {
+        description: short("xProd", MAX_DESCRIPTION)?,
+        ncm: leaf("NCM")
+            .filter(|ncm| ncm.len() == 8 && ncm.bytes().all(|byte| byte.is_ascii_digit()))
+            .map(str::to_string),
+        unit: short("uCom", MAX_UNIT)?,
+        quantity: ten_thousandths("qCom")?,
+        unit_price: leaf("vUnCom").and_then(|value| scaled(value, 10))?,
+        kilograms: ten_thousandths("qTrib")
+            .filter(|_| leaf("uTrib").is_some_and(|unit| unit.eq_ignore_ascii_case("KG"))),
+    })
+}
+
+/// One item with something missing, repeated or odd makes them all unreadable, and never refuses
+/// the note.
+fn items(info: Node<'_, '_>) -> NoteItems {
+    let entries: Vec<_> = children_named(info, "det").collect();
+    if entries.is_empty() {
+        return NoteItems::None;
+    }
+    if entries.len() > MAX_ITEMS {
+        return NoteItems::Unreadable;
+    }
+    entries
+        .into_iter()
+        .map(item)
+        .collect::<Option<Vec<_>>>()
+        .map_or(NoteItems::Unreadable, NoteItems::Read)
 }
 
 /// One item is enough, because the duplicatas belong to the whole note. A code missing, repeated or
@@ -315,6 +355,12 @@ fn extract(located: &Located<'_, '_>) -> Result<NfeData, DomainError> {
             NfeKind::Nfe => duplicatas(info)?,
             NfeKind::Cte => Duplicatas::None,
         },
+        nature: text(ide, "natOp")
+            .ok()
+            .flatten()
+            .filter(|nature| nature.chars().count() <= MAX_NATURE)
+            .map(str::to_string),
+        items: items(info),
         future_delivery: match located.kind {
             NfeKind::Nfe => future_delivery(info),
             NfeKind::Cte => None,

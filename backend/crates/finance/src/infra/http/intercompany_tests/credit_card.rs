@@ -1659,3 +1659,169 @@ async fn the_amounts_of_a_refund_are_read_in_the_audit_by_who_reads_the_payment(
         }
     }
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_payment_is_payroll_by_its_mark_its_title_or_a_purge(pool: PgPool) {
+    use crate::infra::database::queries::find_payroll_record_ids;
+    let api = Api::new(&pool).await;
+    let card = api.offered_card().await;
+    let title = api.payable(9_000).await;
+    let (_, paid) = api
+        .pay_as(PAYER, purchase(title, &card, 9_000, "2026-01-20", 1))
+        .await;
+    let payment = id(&paid["data"]["id"]);
+    let category: Uuid = sqlx::query_scalar("SELECT category_id FROM finance.titles WHERE id = $1")
+        .bind(title)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let bill: Uuid = sqlx::query_scalar("SELECT id FROM finance.card_bills WHERE card_id = $1")
+        .bind(card.id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let uri = format!("/card-bills/{bill}");
+
+    for state in ["payroll", "left", "purged"] {
+        if state == "purged" {
+            api.purge(api.grain).await;
+        } else {
+            sqlx::query("UPDATE finance.categories SET is_payroll = $2 WHERE id = $1")
+                .bind(category)
+                .bind(state == "payroll")
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+        for mark in [Some(true), Some(false), None] {
+            sqlx::query("UPDATE finance.intercompany_payments SET payroll = $1")
+                .bind(mark)
+                .execute(&pool)
+                .await
+                .unwrap();
+            let expected = mark != Some(false) || state != "left";
+            let hidden = find_payroll_record_ids(&pool, api.farm).await.unwrap();
+            assert_eq!(hidden.contains(&payment), expected, "{state} {mark:?}");
+            let who = Who::Member(&["title:read", "settlement:read"]);
+            let (status, body) = api
+                .send(&api.finance, api.farm, who, Method::GET, &uri, None)
+                .await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            let line = &body["data"]["lines"][0];
+            assert_eq!(line["payroll"] == true, expected, "{state} {mark:?}");
+        }
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_documents_of_a_payroll_refund_are_restricted_on_both_sides(pool: PgPool) {
+    use crate::application::usecases::document::read::GetDocumentUseCase;
+    use crate::enterprise::entities::document::LinkTarget;
+    use crate::enterprise::value_objects::doc_type::DocType;
+    use crate::infra::database::document_tests::{Docs, form, pdf};
+    let api = Api::new(&pool).await;
+    let mut docs = Docs::new(&pool).await;
+    let card = api.offered_card().await;
+    let title = api.payable(9_000).await;
+    let (_, paid) = api
+        .pay_as(PAYER, purchase(title, &card, 9_000, "2026-01-20", 1))
+        .await;
+    api.settle_the_debt(8_000).await;
+    let (status, refund) = api
+        .refund(api.grain, PAYER, &paid["data"], 3_000, "2026-01-21")
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{refund}");
+    let (receivable, payable): (Uuid, Uuid) = sqlx::query_as(
+        "SELECT expense_receivable_id, account_payable_id FROM finance.intercompany_refunds",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let (bill, open): (Uuid, i64) =
+        sqlx::query_as("SELECT id, open_amount FROM finance.card_bill_figures($1)")
+            .bind(card.id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let (status, settled) = api
+        .finance(
+            api.farm,
+            Method::POST,
+            &format!("/card-bills/{bill}/payments"),
+            Some(json!({
+                "account_id": card.bank["id"], "amount": open, "expected_open_amount": open,
+                "paid_on": "2026-02-05"
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{settled}");
+    let mut attached = Vec::new();
+    for (company_id, doc_type, target, marker) in [
+        (
+            api.grain,
+            DocType::Outro,
+            LinkTarget::Title(receivable),
+            "b",
+        ),
+        (api.farm, DocType::Outro, LinkTarget::Title(payable), "a"),
+        (
+            api.farm,
+            DocType::Comprovante,
+            LinkTarget::CardBillPayment(id(&settled["data"]["id"])),
+            "fatura",
+        ),
+    ] {
+        docs.kit.company_id = company_id;
+        let answer = docs.attach(form(doc_type, &[target]), pdf(marker)).await;
+        attached.push((docs.clerk(), docs.owner(), answer.view.document.id()));
+    }
+    let seen = async || {
+        let mut seen = Vec::new();
+        for (clerk, owner, document) in &attached {
+            let get = GetDocumentUseCase::new(docs.documents());
+            assert!(get.handle(owner, *document).await.is_ok());
+            let get = GetDocumentUseCase::new(docs.documents());
+            seen.push(get.handle(clerk, *document).await.is_ok());
+        }
+        seen
+    };
+    let run = async |sql: String| {
+        sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
+            .execute(&pool)
+            .await
+            .unwrap();
+    };
+    assert_eq!(seen().await, [true; 3]);
+
+    for mark in ["true", "NULL"] {
+        run(format!(
+            "UPDATE finance.intercompany_payments SET payroll = {mark}"
+        ))
+        .await;
+        assert_eq!(seen().await, [false; 3], "{mark}");
+    }
+    run(format!(
+        "UPDATE finance.intercompany_payments SET payroll = false;
+         UPDATE finance.categories SET is_payroll = true
+         WHERE id = (SELECT category_id FROM finance.titles WHERE id = '{title}')"
+    ))
+    .await;
+    assert_eq!(seen().await, [false; 3]);
+
+    let other = api.payable(1).await;
+    let category: Uuid = sqlx::query_scalar("SELECT category_id FROM finance.titles WHERE id = $1")
+        .bind(other)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let (status, body) = api
+        .finance(
+            api.grain,
+            Method::PATCH,
+            &format!("/titles/{title}"),
+            Some(json!({ "category_id": category })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(seen().await, [false; 3]);
+}

@@ -1,6 +1,6 @@
 # Uma nota
 
-**Route:** `/fiscal/notas/{id}` · **Layout:** App · **Users:** the office clerk (checks what SEFAZ answered, sends a rejected note again, downloads the XML and the DANFE), the owner or manager (cancels a note) · **Permission to open:** owner or `invoice:read`; the actions need `invoice:create` (send again), `invoice:update` (cancel; edit a received note; link it to a ticket's sale; tie it to an entry ticket), and `invoice:delete` (remove a received note) · **Company kinds:** farm and grain merchant
+**Route:** `/fiscal/notas/{id}` · **Layout:** App · **Users:** the office clerk (checks what SEFAZ answered, sends a rejected note again, downloads the XML and the DANFE), the owner or manager (cancels a note) · **Permission to open:** owner or `invoice:read`; the actions need `invoice:create` (send again), `invoice:update` (cancel; edit a received note; link it to a ticket's sale; tie it to an entry ticket), `purchase:create` (register the purchase of a received note), and `invoice:delete` (remove a received note) · **Company kinds:** farm and grain merchant
 
 Rules: `backend/crates/fiscal/docs/invoices.md` (Invoice, IssueData, Keeping a note issued elsewhere, Usecases: invoice get / retry / cancel / download / update / remove; Routes; Errors), `backend/crates/fiscal/docs/issuing.md` (Issuing a note for a sale including retry, the 5-minute check, and cancel). Contract: `src/infra/http/invoice.rs` (`fiscal_invoice_get`, `fiscal_invoice_retry`, `fiscal_invoice_cancel`, `fiscal_invoice_remove`, `fiscal_invoice_download`, `fiscal_invoice_download_pdf`). Patterns: `design-system.md` 3.5 (Detail), 6.5, 6.7, 6.9 (fiscal), 6.13, 6.15 (the status block), 6.18, 7.1, 7.4, 7.11, 8, 9. **Invoice import** (ADR 0018) adds marks, a link suggestion and the duplicatas action to a received note: `import.md` section 11, the source for those parts.
 
@@ -86,7 +86,7 @@ Desktop, an issued note, authorized, in homologation:
 | Badges | the direction (Emitida, Recebida), the situation (an issued note), "Homologação" when it applies, and on a received note "Sem XML" and "Assinatura não verificada" when they apply |
 | Description | "{cliente ou fornecedor} · {data}", and "Série {s}" first when there is one |
 | Primary button | by situation: **Reenviar nota** (`default`) on a Rejeitada note, owner or `invoice:create`; **Baixar DANFE (PDF)** (`default`) on an Autorizada one; **Atualizar** (`outline`) while Processando; nothing on a Denegada or Cancelada note. On a received note: **Baixar XML** or **Baixar PDF** (`outline`). "Reenviar nota" and "Atualizar" are also in the status block, next to the words that explain them, and the header shows them only on phones (as in `screens/finance/sale.md`) |
-| Menu "Mais ações" | "Baixar XML" and "Baixar DANFE (PDF)" (when the primary is something else); "Ver a venda" (or "a compra…", when the member may read it); "Ver histórico" (owner or `change_record:read`); a `Separator`; for an issued Autorizada note, "Cancelar nota" (owner or `invoice:update`, `text-destructive`); for a received note, "Criar conta a pagar a partir das duplicatas" ("a receber" on an own note; `import.md` 11.3, before the `Separator`), "Editar" (owner or `invoice:update`) and "Remover nota" (owner or `invoice:delete`, `text-destructive`) |
+| Menu "Mais ações" | on a free received note, "Registrar compra a partir da nota" ("O que fazer com esta nota", below); "Baixar XML" and "Baixar DANFE (PDF)" (when the primary is something else); "Ver a venda" (or "a compra…", when the member may read it); "Ver histórico" (owner or `change_record:read`); a `Separator`; for an issued Autorizada note, "Cancelar nota" (owner or `invoice:update`, `text-destructive`); for a received note, "Criar conta a pagar a partir das duplicatas" ("a receber" on an own note; `import.md` 11.3, before the `Separator`), "Editar" (owner or `invoice:update`) and "Remover nota" (owner or `invoice:delete`, `text-destructive`) |
 
 ## The status block (issued notes)
 
@@ -128,9 +128,32 @@ A received note has no situation at SEFAZ for the company. The block is replaced
 | Total | `Money` | `total` |
 | Ambiente | "Homologação" or "Produção" (issued only) | `issue.environment` |
 | Regra fiscal | the rule's name as a link to `/fiscal/regras/{tax_rule_id}` (with `tax_rule:read`); issued only; a rule removed since (`tax_rule_name` is `null`) reads "Regra removida" | `issue.tax_rule_id`, `issue.tax_rule_name` |
-| Vínculo | the operation as a link to its page (with the permission to read it; plain text without): "Venda", "Compra de grão", "Compra de insumos", "Frete", "Conta"; the `outline` badge "Sem operação" when none (the API gives the kind and the id, no label). The label is always "Vínculo", the same word as the column of `invoices.md`. On an own note issued elsewhere with no operation, the row has the button "Ligar a um ticket" (its section below) | `operation`, `operation_id` |
+| Vínculo | the operation as a link to its page (with the permission to read it; plain text without): "Venda", "Compra de grão", "Compra de insumos", "Frete", "Conta"; the `outline` badge "Sem operação" when none (the API gives the kind and the id, no label). The label is always "Vínculo", the same word as the column of `invoices.md`. On an own note issued elsewhere with no operation, the row has the button "Ligar a um ticket" (its section below). A note with a grain purchase shows it as "O que fazer com esta nota" says | `operation`, `operation_id`, `purchase` |
 | Ticket | the entry ticket this received note is tied to: "Ticket {código} · {dia} · {peso final}", a link to its page, as the scale has it now; "sem peso final" while it has none. A removed ticket keeps its code, with the badge "Removido" (`warning`) and no day, weight, or link. With no ticket, "—" and the button "Ligar a um ticket" for who may tie it (its section below), and no row for anybody else. Never on a farm, nor without `ticket:read` | `ticket` |
 | Origem dos dados · Assinatura digital · Protocolo no arquivo · Quem é a empresa | received notes only, texts in `import.md` 11.1 | `source`, `signature`, `signature_problem`, `signature_kept_by_name`, `signature_kept_at`, `protocol`, `company_role` (ADR 0018 Amendment 3, A7) |
+
+### O que fazer com esta nota (received notes)
+
+Spec: `docs/product/features/note-to-purchase.md` (#154), AC-6, AC-7, AC-42, AC-43 and AC-46. Between "A nota" and "Duplicatas". All of it waits for the field `purchase` of `GET /invoices/{id}` (`null` when the note has none): while the server doesn't send the field, the page has none of this.
+
+**A free note** made no bill and has no link, or only the one to its canceled purchase; it isn't a CT-e, nor issued by the company. Grain merchant only. Each button only with its permission, and no section without any; on a phone they stack, full width:
+
+| Button | Permission | What it does |
+|---|---|---|
+| "Registrar compra a partir da nota" (`default`; also the first item of "Mais ações") | `purchase:create` | goes to `/comercial/compras/nova?nota={id}`, where the form reads the note itself |
+| "Criar conta a pagar a partir das duplicatas" (`outline`) | as in `import.md` 11.3 | its window; "Duplicatas" keeps the count and has no button |
+| "Ligar a uma compra já registrada" (`outline`) | `invoice:update` and `purchase:read` | goes to `/fiscal/notas/{id}/editar?operacao=purchase` |
+
+**A note with a purchase**, opened from it or linked by hand, has neither the section nor an action for the bill, until that purchase is canceled. The row "Vínculo" says:
+
+| The purchase | The row |
+|---|---|
+| linked | "Compra de 28/10/2026" and "Ver a compra", which is also in "Mais ações"; "· Desfeita" after the day when it was undone with a payment still on its bill |
+| seen without `purchase:read` | "Esta nota já tem uma compra." |
+| registered from the note, with the link on its way | the same as above and "Ligando a nota…" (`role="status"`), while the page asks for the note again every 3 seconds, up to 40 times. Then "A nota ainda não está ligada à compra. Para ligar agora, use Editar." (the second sentence with `invoice:update`) and "Atualizar" |
+| canceled | "Compra de 28/10/2026 · Cancelada" and "Ver a compra"; the note is free again |
+
+Texts that the drawing doesn't have, **proposed**: "Esta nota já tem uma compra.", "· Desfeita" and "· Cancelada" (as in the picker of "Editar"), and the ones of the link on its way.
 
 ### Duplicatas (received notes)
 
@@ -300,7 +323,7 @@ Rules: `backend/crates/fiscal/docs/issuing.md` (The correction letter), spec `do
 | Ligar a um ticket (own note issued elsewhere) | the dialog above | `PATCH /invoices/{id}` (`fiscal_invoice_update`) |
 | Ligar a um ticket, Trocar ticket (note received from somebody else) | the dialog above, with the entry tickets | `PUT /invoices/{id}/ticket` (`fiscal_invoice_ticket_set`) |
 | Desligar do ticket | asks first, then unties | `DELETE /invoices/{id}/ticket` (`fiscal_invoice_ticket_remove`) |
-| Remover nota (received) | the `simple` `ConfirmDialog` of `invoices.md`, with the title "Remover a nota {número}?"; success: toast "Nota removida." and back to `/fiscal/notas` | `DELETE /invoices/{id}` (`fiscal_invoice_remove`) |
+| Remover nota (received) | the `simple` `ConfirmDialog` of `invoices.md`, with the title "Remover a nota {número}?". While the note has a purchase that isn't canceled, the question adds "A compra desta nota continua valendo: o grão e a conta não mudam. Se ela não vale mais, estorne a compra." and "Ver a compra" (with `purchase:read`). Success: toast "Nota removida." and back to `/fiscal/notas` | `DELETE /invoices/{id}` (`fiscal_invoice_remove`) |
 
 **Refusals of "Reenviar nota"** (all 422, no number is lost: the note keeps its own). They are shown as an `Alert` (destructive, `role="alert"`) inside the status block, under the sentence, with the API's message and the same fix links as the issue (`issue-invoice-dialog.md`, "Refusals before a number is taken"): `fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete`, `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending` (one sentence per missing item, with the approved wording of `issue-invoice-dialog.md`; none of them says "definir com o contador" any more), `nfe_not_buildable`. Plus `invoice_not_rejected` ("Só uma nota rejeitada pela SEFAZ pode ser enviada de novo. Uma nota denegada mantém o número e não é reenviada."), which means the note changed since the page loaded: the `Alert` has "Atualizar". A 404 (the sale, the product, or the profile no longer exists) is the same `Alert` with the API's message; a 502 `gateway_error` is the network-failure case of the states table.
 | Copiar | copies the access key | none |
@@ -334,7 +357,7 @@ Rules: `backend/crates/fiscal/docs/issuing.md` (The correction letter), spec `do
 
 ## Acceptance criteria covered
 
-#176 AC-6 (the note's half), AC-9, AC-10 and AC-12 (`docs/product/features/note-on-ticket.md`); #154 AC-21 to AC-24 and AC-27 (`docs/product/features/note-to-purchase.md`). The rest has no feature spec and derives from the module: an issued note keeps every answer of SEFAZ in order; a Rejeitada note is sent again with the same number and chooses its rule again; a Denegada note keeps its number and is not sent again; a Processando note is resolved by the 5-minute check; cancel needs a reason of 15 to 255 characters, and a refusal leaves the note Autorizada with `cancel_rejected` and SEFAZ's message; a received note is edited only in its link and typed fields, and removed softly.
+#176 AC-6 (the note's half), AC-9, AC-10 and AC-12 (`docs/product/features/note-on-ticket.md`); #154 AC-6, AC-7, AC-21 to AC-24, AC-27, AC-42, AC-43 and AC-46 (`docs/product/features/note-to-purchase.md`). The rest has no feature spec and derives from the module: an issued note keeps every answer of SEFAZ in order; a Rejeitada note is sent again with the same number and chooses its rule again; a Denegada note keeps its number and is not sent again; a Processando note is resolved by the 5-minute check; cancel needs a reason of 15 to 255 characters, and a refusal leaves the note Autorizada with `cancel_rejected` and SEFAZ's message; a received note is edited only in its link and typed fields, and removed softly.
 
 ## Open points
 

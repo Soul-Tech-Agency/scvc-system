@@ -730,6 +730,7 @@ async fn a_commit_that_fails_at_the_end_leaves_no_row_no_inbox_entry_and_no_outb
             harvest_id: None,
             quantity: 1,
             occurred_at: chrono::Utc::now(),
+            fiscal_invoice_id: None,
         },
     ));
     changes.transactions.push(Stored::New(

@@ -475,6 +475,7 @@ impl RegisterPurchaseUseCase {
                 harvest_id: purchase.harvest_id(),
                 quantity: purchase.quantity(),
                 occurred_at: start_of(purchase.purchased_on()),
+                fiscal_invoice_id: None,
             },
         ));
         changes.purchases.push(Stored::New(purchase.clone()));

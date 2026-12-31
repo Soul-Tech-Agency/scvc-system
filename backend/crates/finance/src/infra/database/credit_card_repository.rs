@@ -7,6 +7,7 @@ use sqlx::{PgConnection, PgExecutor, PgPool};
 use uuid::Uuid;
 
 use super::document_repository::{bill_has_payroll, is_payroll_payment, restricted_in};
+use super::payroll_records::payroll_record_titles;
 use super::title_repository::{filtered_sql, like_pattern, status_text, titles_by_id};
 use super::{conflict, corrupt};
 use crate::application::repositories::traits::card_repository::CreditView;
@@ -883,6 +884,7 @@ impl CreditCardRepository for PgCreditCardRepository {
         &self,
         company_id: Uuid,
         id: Uuid,
+        hidden_partners: &[Uuid],
     ) -> Result<Option<BillDetail>, RepositoryError> {
         let mut tx = snapshot(&self.pool).await?;
         let Some((card_id, card_name)): Option<(Uuid, String)> = sqlx::query_as(
@@ -964,11 +966,16 @@ impl CreditCardRepository for PgCreditCardRepository {
             },
         )
         .collect();
-        let payroll: bool = sqlx::query_scalar(concat!("SELECT ", bill_has_payroll!("$2")))
-            .bind(company_id)
-            .bind(id)
-            .fetch_one(&mut *tx)
-            .await?;
+        let payroll: bool = sqlx::query_scalar(concat!(
+            "WITH ",
+            payroll_record_titles!(),
+            " SELECT ",
+            bill_has_payroll!("$2")
+        ))
+        .bind(company_id)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
         let linked: Vec<(Uuid, Uuid)> = sqlx::query_as(
             "SELECT p.id, l.document_id FROM finance.card_bill_payments p
              JOIN finance.document_links l
@@ -981,7 +988,7 @@ impl CreditCardRepository for PgCreditCardRepository {
         .fetch_all(&mut *tx)
         .await?;
         let documents: Vec<Uuid> = linked.iter().map(|(_, document)| *document).collect();
-        let restricted = restricted_in(&mut tx, company_id, &documents).await?;
+        let restricted = restricted_in(&mut tx, company_id, &documents, hidden_partners).await?;
         for payment in &mut payments {
             payment.documents_restricted = payroll
                 || linked

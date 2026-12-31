@@ -282,6 +282,29 @@ describe("InvoicesPage", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: "Ações da nota 4821" })).toBeNull());
   });
 
+  it("says that the purchase of the note stays, reading the note only when it is to be removed", async () => {
+    const linked = { ...receivedNote, operation: "purchase", operation_id: "p1" };
+    const purchase = { id: "p1", purchased_on: "2026-10-12", status: "priced", opened_from_note: false };
+    const detail = { ...linked, purchase };
+    let reads = 0;
+    serveInvoices(() => [linked]);
+    server.use(
+      http.get("/invoices/{id}", ({ response }) => {
+        reads += 1;
+        return response(200).json({ data: detail });
+      }),
+    );
+    renderPage(<InvoicesPage />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Ações da nota 4821" }));
+    expect(reads).toBe(0);
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Remover" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Remover a nota 4821?" });
+
+    expect(await within(dialog).findByText(/^A compra desta nota continua valendo: o grão e a conta não mudam/)).toBeInTheDocument();
+    expect(within(dialog).getByRole("link", { name: "Ver a compra" })).toHaveAttribute("href", "/comercial/compras/p1");
+  });
+
   it("keeps the confirmation open with invoice_issued", async () => {
     serveInvoices(() => [receivedNote]);
     server.use(

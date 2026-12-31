@@ -5,7 +5,9 @@ use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::doc_type::DocType;
 use crate::infra::database::document_tests::{Docs, form, pdf};
 use crate::infra::database::payroll_queries::{find_payroll_titles, find_unlinked_payroll_titles};
-use crate::infra::database::queries::{find_category_expenses, find_planting_expenses};
+use crate::infra::database::queries::{
+    find_category_expenses, find_payroll_record_ids, find_planting_expenses,
+};
 
 const OVER: &str = "card_refund_over_purchase";
 
@@ -1550,6 +1552,96 @@ async fn a_charge_or_a_refund_of_the_payroll_restricts_the_documents_of_its_bill
     let payroll_reader: Option<&[&str]> = Some(&["title:read", "settlement:read", "payroll:read"]);
     assert_eq!(shown(payroll_reader).await, [false; 4]);
     assert_eq!(opened(docs.owner()).await, [true; 4]);
+}
+
+/// The title of a payroll payment between companies, paid with the card, and its refund.
+#[sqlx::test(migrations = false)]
+async fn a_payroll_payment_between_companies_restricts_the_bills_that_paid_it(pool: PgPool) {
+    let (api, bank, card) = with_card(&pool).await;
+    let mut docs = Docs::new(&pool).await;
+    docs.kit.company_id = api.company_id;
+    let salary = api.bought(&card, 100, "2026-04-20", 1).await;
+    api.make_energy_payroll().await;
+    let ordinary = api.category("Impostos").await;
+    let owed = api
+        .created(
+            "/titles",
+            json!({
+                "kind": "payable", "description": "Outra conta", "category_id": ordinary,
+                "installments": [{ "due_on": "2026-04-10", "amount": 500 }]
+            }),
+        )
+        .await;
+    let bought = api
+        .created("/settlements", purchase(&owed, &card, 500, "2026-01-20", 1))
+        .await;
+    let entry = api.entry_of(&bought).await;
+    let refund = api.refund(&card, &entry, 10, "2026-02-20").await;
+    for on in ["2026-02-20", "2026-03-20"] {
+        let (status, answer) = api
+            .try_entry(&card, "charges", charge_body(&ordinary, 100, on))
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{answer}");
+    }
+    let mut receipts = Vec::new();
+    for due in ["2026-02-05", "2026-03-05", "2026-04-05"] {
+        let bill = api.bill_due(&card, due).await;
+        let open = bill["open_amount"].as_i64().unwrap();
+        let paid = api.pay(&bill, payment(&bank, open, open, due)).await;
+        let target = LinkTarget::CardBillPayment(id(&paid).parse().unwrap());
+        let receipt = docs
+            .attach(form(DocType::Comprovante, &[target]), pdf(due))
+            .await;
+        receipts.push((bill, receipt.view.document.id()));
+    }
+    let restricted = async || {
+        let mut flags = Vec::new();
+        for (bill, document) in &receipts {
+            let (_, answer) = api
+                .call(
+                    Some(&["title:read", "settlement:read"]),
+                    Method::GET,
+                    &at("card-bills", bill),
+                    None,
+                )
+                .await;
+            let opens = GetDocumentUseCase::new(docs.documents())
+                .handle(&docs.clerk(), *document)
+                .await
+                .is_ok();
+            let told = answer["data"]["payments"][0]["documents_restricted"] == true;
+            assert_eq!(told, !opens);
+            flags.push(told);
+        }
+        flags
+    };
+    let entries: [Uuid; 2] = [entry.parse().unwrap(), id(&refund).parse().unwrap()];
+    let hidden = async || {
+        let found = find_payroll_record_ids(&pool, api.company_id)
+            .await
+            .unwrap();
+        entries.map(|entry| found.contains(&entry))
+    };
+    assert_eq!(restricted().await, [false; 3]);
+    assert_eq!(hidden().await, [false; 2]);
+
+    sqlx::query(
+        "INSERT INTO finance.intercompany_payments
+           (id, expense_company_id, settlement_id, payable_title_id, expense_company_name,
+            account_company_name, account_name, description, net_amount, settled_on, created_by,
+            created_at)
+         VALUES ($1, $2, $3, $4, 'A', 'B', 'Caixa', 'Conta', 100, DATE '2026-04-20', $1, now())",
+    )
+    .bind(Uuid::now_v7())
+    .bind(api.company_id)
+    .bind(id(&salary).parse::<Uuid>().unwrap())
+    .bind(id(&owed).parse::<Uuid>().unwrap())
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    assert_eq!(restricted().await, [true, true, false]);
+    assert_eq!(hidden().await, [true; 2]);
 }
 
 #[path = "paid_by_other_tests.rs"]

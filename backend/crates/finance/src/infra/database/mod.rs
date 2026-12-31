@@ -44,6 +44,7 @@ pub mod partner_contract_repository;
 mod partner_credit_tests;
 mod partner_credits;
 pub mod payroll_queries;
+mod payroll_records;
 pub mod period_close_repository;
 pub mod purchase_repository;
 pub mod purchase_withholding_repository;

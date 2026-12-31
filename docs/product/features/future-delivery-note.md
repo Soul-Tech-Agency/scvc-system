@@ -98,7 +98,7 @@ No migration, and nothing is rewritten. An older screen shows the server's text,
 ## Notes for the Architect
 
 - **Slice 1 (built):** the refusal comes right after `refuse_entry` (`title/from_fiscal_note.rs`), from the same reading of the kept file: `fiscal::find_note_reading`, the port's `reading()`, and `NfeData.future_delivery` in `shared_kernel`.
-- `nfe::read` reads only `det/prod/CFOP` of the items, and never refuses a note for it: what is odd or missing is "not future delivery". Slice 2 of [note-to-purchase](note-to-purchase.md) (#154) reads the items in the same place: one after the other. Its form (slice 7) shows the text of AC-1 or AC-2 above the fields.
+- `nfe::read` never refuses a note for the CFOP of its items: what is odd or missing is "not future delivery". Slice 2 of [note-to-purchase](note-to-purchase.md) (#154) reads the items in the same place. Its form (slice 7) shows the text of AC-1 or AC-2 above the fields.
 - No screen in slice 1: `duplicatas-dialog.tsx:321` shows the server's text.
 - **Slice 2:** the key is in `ide/NFref/refNFe` and, in the notes of the new rule, also in `ide/gPagAntecipado/refNFe` (check it in the layout, NT 2025.002). It is read on request, as `partner_draft.rs` does, and not stored. AC-11 and AC-12 need only the kind and id of N's operation, which `fiscal` has: `finance` isn't touched.
 
