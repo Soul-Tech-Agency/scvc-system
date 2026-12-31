@@ -82,6 +82,7 @@ import {
   titleHref,
   titleListPath,
 } from "../lib/paths";
+import { WAITING_FOR_NOTE_TEXTS, guideWaitingText, waitingForNotePath } from "../lib/waiting-for-note";
 import { useTitleDocuments } from "../documents/api/hooks";
 import { documentInfoOf } from "../documents/lib/info";
 import { MAX_DOCUMENTS } from "../documents/lib/labels";
@@ -247,6 +248,26 @@ function WithheldTaxNotice() {
   );
 }
 
+function WaitingForNoteNotice({ title }: { title: TitleWithPaymentAccount }) {
+  const canReadPurchases = useCan("purchase:read");
+  const waiting = title.waiting_for_note;
+  if (!waiting?.purchases_count) return null;
+  const paid = title.status === "settled";
+  return (
+    <Alert variant="warning" role="status">
+      <TriangleAlert aria-hidden="true" />
+      <AlertDescription className="flex flex-col items-start gap-1">
+        <p>{guideWaitingText(waiting, paid)}</p>
+        {canReadPurchases ? (
+          <Link href={waitingForNotePath(title.id, paid)} className="font-medium">
+            {WAITING_FOR_NOTE_TEXTS.seePurchases}
+          </Link>
+        ) : null}
+      </AlertDescription>
+    </Alert>
+  );
+}
+
 function BrokerageNotice({ brokerageId }: { brokerageId: string | null }) {
   const canReadCommissions = useCan("commission:read");
   return (
@@ -281,13 +302,14 @@ function CreatedByNotice({ title }: { title: TitleDetail }) {
 
 const SELF_EXPLAINED_ORIGINS: readonly string[] = ["manual", BROKERAGE_ORIGIN, WITHHELD_TAX_ORIGIN];
 
-function OriginNotices({ title }: { title: TitleDetail }) {
+function OriginNotices({ title }: { title: TitleWithPaymentAccount }) {
   const isUndone = title.origin_status === "reverted" || title.origin_status === "canceled";
   return (
     <>
       <OperationNotice title={title} />
       {title.origin === BROKERAGE_ORIGIN ? <BrokerageNotice brokerageId={title.origin_id} /> : null}
       {title.origin === WITHHELD_TAX_ORIGIN ? <WithheldTaxNotice /> : null}
+      <WaitingForNoteNotice title={title} />
       {isUndone || SELF_EXPLAINED_ORIGINS.includes(title.origin) ? null : <CreatedByNotice title={title} />}
     </>
   );

@@ -52,6 +52,7 @@ import { TitleBadges, WithholdingStatusBadge } from "./finance-badges";
 import { FilteredEmpty } from "@/components/shared/list-parts";
 import { RowActions, type RowAction } from "./row-actions";
 import { TextLink } from "@/components/shared/text-link";
+import { WaitingForNote } from "./waiting-for-note";
 import { WithholdingsNav } from "./withholdings-nav";
 
 export const WITHHOLDINGS_TEXTS = {
@@ -562,6 +563,7 @@ function WithholdingsList() {
     <div className="flex min-w-0 flex-col">
       <PageHeader title={WITHHOLDINGS_TEXTS.title} description={WITHHOLDINGS_TEXTS.description} />
       <WithholdingsNav />
+      <WaitingForNote />
       <p role="status" className="sr-only">
         {status}
       </p>

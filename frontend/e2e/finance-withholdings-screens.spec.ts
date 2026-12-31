@@ -325,6 +325,64 @@ test.describe("A conta a pagar: Como pagar e o imposto do mês", () => {
     );
     await expectAccessible(page);
   });
+
+  test("leads from the conta to its purchases that wait for a note", { tag: "@visual" }, async ({ page }) => {
+    const march = {
+      title_id: TITLE_ID,
+      title_description: "Funrural retido em 03/2026",
+      due_on: "2026-04-20",
+      guide_paid: false,
+      purchases_count: 1,
+      amount: 32_600,
+    };
+    const february = {
+      ...march,
+      title_id: "01960000-0000-7000-8000-0000000004b9",
+      title_description: "Funrural retido em 02/2026",
+      due_on: "2026-03-20",
+    };
+    const purchase = {
+      purchase_id: PURCHASE_ID,
+      producer_name: "Pedro",
+      purchased_on: "2026-03-10",
+      product_name: "Soja",
+      gross_value: 2_000_000,
+      tax_name: "Funrural",
+      rate: "1.63",
+      amount: 32_600,
+      producer_note: "with_note",
+    };
+    await openWithholdings(page, `/financeiro/contas-a-pagar/${TITLE_ID}`, {
+      "GET /titles/*": () => ({
+        status: 200,
+        body: { data: { ...MONTHLY, waiting_for_note: { purchases_count: 1, amount: 32_600 } } },
+      }),
+      "GET /purchase-withholdings/waiting-for-note": () => ({
+        status: 200,
+        body: {
+          data: [february, march],
+          meta: { purchases_count: 2, amount: 65_200, months: ["2026-03-01", "2026-02-01"], paid_purchases_count: 27 },
+        },
+      }),
+      "GET /purchase-withholdings/waiting-for-note/purchases": () => ({
+        status: 200,
+        body: { data: [purchase], meta: { page: 1, per_page: 20, total: 1 } },
+      }),
+    });
+
+    await expect(page.getByText("1 compra desta guia está à espera de nota (R$ 326,00). Confira antes de pagar.")).toBeVisible();
+    await expectAccessible(page);
+    await page.getByRole("link", { name: "Ver as compras" }).click();
+
+    const waiting = page.getByRole("region", { name: "Compras à espera de nota" });
+    const guide = waiting.getByRole("button", { name: /Funrural retido em 03\/2026/ });
+    await expect(guide).toBeFocused();
+    await expect(guide).toHaveAttribute("aria-expanded", "true");
+    await expect(waiting.getByRole("button", { name: /Funrural retido em 02\/2026/ })).toHaveAttribute("aria-expanded", "false");
+    await expect(waiting.getByRole("link", { name: "Lançar nota da compra de Pedro em 10/03/2026" })).toBeVisible();
+    await expect(waiting.getByText("Há também 27 compras sem nota em guias já pagas.")).toBeVisible();
+    await expectAccessible(page);
+  });
 });
 
 test.describe("The registry's data stays inside the screen with long names", () => {
