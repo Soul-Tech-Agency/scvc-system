@@ -6,6 +6,7 @@ import {
   codeCountText,
   codeName,
   manualReasonText,
+  receivedTicketsText,
   scaleCountText,
   ticketCountText,
   ticketsFoundText,
@@ -35,6 +36,24 @@ describe("labels", () => {
   it("names a code the scale left blank by its code", () => {
     expect(codeName(null, "15")).toBe("Código 15");
     expect(codeName("Magno", "15")).toBe("Magno");
+  });
+
+  it("says how many tickets already received change, and how many end with two moistures", () => {
+    expect(receivedTicketsText({ tickets: 1234, with_two_moistures: 0 })).toBe(
+      "Isto muda a secagem e a taxa de 1.234 tickets já lançados. Medição já emitida não muda.",
+    );
+    expect(receivedTicketsText({ tickets: 200, with_two_moistures: 3 })).toBe(
+      "Isto muda a secagem e a taxa de 200 tickets já lançados. 3 deles ficam com duas umidades e deixam de ser cobrados. Medição já emitida não muda.",
+    );
+    expect(receivedTicketsText({ tickets: 200, with_two_moistures: 1 })).toBe(
+      "Isto muda a secagem e a taxa de 200 tickets já lançados. 1 deles fica com duas umidades e deixa de ser cobrado. Medição já emitida não muda.",
+    );
+    expect(receivedTicketsText({ tickets: 1, with_two_moistures: 1 })).toBe(
+      "Isto muda a secagem e a taxa de 1 ticket já lançado. Ele fica com duas umidades e deixa de ser cobrado. Medição já emitida não muda.",
+    );
+    expect(receivedTicketsText({ tickets: 0, with_two_moistures: 0 })).toBe(
+      "Não há mais ticket já lançado para mudar.",
+    );
   });
 
   it("says the reason of a manual ticket, and Não informado when nobody gave one", () => {

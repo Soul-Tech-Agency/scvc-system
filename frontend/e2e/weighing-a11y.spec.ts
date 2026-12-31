@@ -16,6 +16,7 @@ import {
   requested,
   reverted,
   skipped,
+  umidade,
   weighing,
 } from "./weighing-mock";
 
@@ -570,6 +571,40 @@ test.describe("Códigos da balança: accessibility in every state", () => {
     // A 500 is retried twice (lib/query-client.ts shouldRetry, 1 s + 2 s backoff) before the error shows.
     await expect(page.getByText("Erro interno. Tente novamente.")).toBeVisible({ timeout: 15_000 });
     await expectAccessible(page);
+  });
+
+  test("the question about the tickets already received, by keyboard and on a 320 px phone", { tag: "@visual" }, async ({ page }) => {
+    if (isPhone(page)) await page.setViewportSize({ width: 320, height: 640 });
+    const bodies: unknown[] = [];
+    let received = { tickets: 200, with_two_moistures: 3 };
+    await openAs(
+      page,
+      "/balanca/codigos/descontos",
+      weighing({
+        "GET /discount-aliases/*/received-tickets": () => ({ status: 200, body: { data: received } }),
+        "PATCH /discount-aliases/*": (request) => {
+          bodies.push(request.postDataJSON());
+          received = { tickets: 0, with_two_moistures: 0 };
+          return { status: 200, body: { data: umidade } };
+        },
+      }),
+    );
+
+    const button = page.getByRole("button", { name: "Valer para os já recebidos: Umidade (código 1)" });
+    await expect(button).toBeVisible();
+    if (isPhone(page)) expect((await button.boundingBox())?.height).toBeGreaterThanOrEqual(43);
+    await expectAccessible(page);
+
+    await button.press("Enter");
+    const dialog = page.getByRole("alertdialog", { name: "Marcar «Umidade» como umidade também nos tickets já recebidos?" });
+    await expect(dialog.getByRole("button", { name: "Só os próximos" })).toBeFocused();
+    await expect(dialog.getByText("Medição já emitida não muda.")).toBeVisible();
+    await dialogOk(page);
+
+    await dialog.getByRole("button", { name: "Valer para os já recebidos" }).press("Enter");
+    await expect(dialog).toBeHidden();
+    await expect(button).toBeHidden();
+    expect(bodies).toEqual([{ moisture: true, received_tickets: 200, received_with_two_moistures: 3 }]);
   });
 
   test("a list for a member who may read only one of the lists", { tag: "@visual" }, async ({ page }) => {

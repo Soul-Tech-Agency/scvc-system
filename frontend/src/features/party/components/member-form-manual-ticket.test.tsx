@@ -3,12 +3,13 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
+import { aMember } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
 import { renderInCompany, restrictedTo } from "@/test/render";
 
-import { MemberAddPage } from "./member-form";
+import { MemberAddPage, MemberEditPage } from "./member-form";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 
@@ -21,6 +22,11 @@ const CATALOG = [
   "payroll_guide:manage",
 ];
 const LABEL = "Criar ticket manual";
+const OWNER_ONLY = [
+  [LABEL, "manual_ticket:create"],
+  ["Aprovar ticket manual", "manual_ticket:manage"],
+  ["Registrar as guias de encargos da folha", "payroll_guide:manage"],
+] as const;
 
 const record = {
   id: "m9",
@@ -95,13 +101,45 @@ describe("Criar ticket manual in the member form (ADR 0049 D5)", { timeout: 20_0
     );
   });
 
-  it("is not shown to a member who is not an owner", async () => {
+  it.each(OWNER_ONLY)("shows %s to who is not an owner, who can't give it even holding it", async (name, code) => {
     serve();
-    renderInCompany(<MemberAddPage />, { membership: restrictedTo("member:create", "member:read", "ticket:read") });
+    renderInCompany(<MemberAddPage />, {
+      membership: restrictedTo("member:create", "member:read", "ticket:read", code),
+    });
 
-    expect(await screen.findByRole("checkbox", { name: "Ver Tickets" })).toBeInTheDocument();
-    expect(screen.queryByRole("checkbox", { name: LABEL })).not.toBeInTheDocument();
-    expect(screen.queryByRole("checkbox", { name: "Aprovar ticket manual" })).not.toBeInTheDocument();
+    const field = await screen.findByRole("checkbox", { name });
+    expect(field).toHaveAttribute("aria-disabled", "true");
+    expect(field).toHaveAccessibleDescription(/Só um dono pode dar esta permissão\.$/);
+    await userEvent.click(field);
+    expect(field).not.toBeChecked();
     expect(screen.queryByText(/Tickets manuais|manual_ticket/)).not.toBeInTheDocument();
+  });
+
+  it.each(OWNER_ONLY)("lets who is not an owner take %s away", async (name, code) => {
+    vi.spyOn(notify, "success").mockImplementation(() => 1);
+    const sent: unknown[] = [];
+    serve();
+    server.use(
+      http.get("/members/{id}", ({ response }) =>
+        response(200).json({ data: aMember({ id: "m9", permissions: ["ticket:read", code] }) }),
+      ),
+      http.patch("/members/{id}", async ({ request, response }) => {
+        sent.push(await request.json());
+        return response(200).json({ data: record });
+      }),
+    );
+    renderInCompany(<MemberEditPage id="m9" />, {
+      membership: restrictedTo("member:read", "member:update", "ticket:read"),
+    });
+
+    const field = await screen.findByRole("checkbox", { name });
+    expect(field).toBeChecked();
+    await userEvent.click(field);
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/membros"));
+    expect(sent).toEqual([
+      { permissions: ["ticket:read"], current_role: "restricted", current_permissions: ["ticket:read", code] },
+    ]);
   });
 });
