@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use super::{FakeFinance, State, paginate};
 use crate::application::repositories::traits::employee_payment_repository::{
-    EmployeePaymentFilter, EmployeePaymentPage, EmployeePaymentRepository,
+    EmployeePaymentFilter, EmployeePaymentPage, EmployeePaymentRepository, SalaryHistory,
 };
 use crate::application::usecases::employee_payment::salary_advances::undeducted;
 use crate::enterprise::entities::employee_payment::{EmployeePayment, EmployeePaymentOrigin};
@@ -137,6 +137,18 @@ impl EmployeePaymentRepository for FakeFinance {
             .collect())
     }
 
+    async fn salary_history(
+        &self,
+        company_id: Uuid,
+        employee_id: Uuid,
+    ) -> Result<SalaryHistory, RepositoryError> {
+        Ok(salary_history(
+            &self.state().employee_payments,
+            company_id,
+            employee_id,
+        ))
+    }
+
     async fn repeating_salary_lines(
         &self,
         company_id: Uuid,
@@ -183,6 +195,39 @@ pub(crate) fn stored_lines(
         .repeating_salary_lines
         .iter()
         .find(|set| set.company_id() == company_id && set.employee_id() == employee_id)
+}
+
+pub(crate) fn salary_history(
+    payments: &[EmployeePayment],
+    company_id: Uuid,
+    employee_id: Uuid,
+) -> SalaryHistory {
+    let own: Vec<&EmployeePayment> = payments
+        .iter()
+        .filter(|payment| {
+            payment.company_id() == company_id && payment.employee_id() == employee_id
+        })
+        .collect();
+    let mut registered: Vec<EmployeePayment> = own
+        .iter()
+        .filter(|payment| {
+            !payment.is_canceled()
+                && matches!(
+                    payment.kind(),
+                    EmployeePaymentKind::Salary | EmployeePaymentKind::Advance
+                )
+        })
+        .map(|payment| (*payment).clone())
+        .collect();
+    registered.sort_by_key(EmployeePayment::id);
+    SalaryHistory {
+        registered,
+        first_launched: own
+            .iter()
+            .filter(|payment| payment.is_scheduled_salary())
+            .map(|payment| payment.reference_month())
+            .min(),
+    }
 }
 
 pub(crate) fn registered_salary_month(

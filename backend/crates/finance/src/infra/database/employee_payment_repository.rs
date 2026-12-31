@@ -10,7 +10,7 @@ use uuid::Uuid;
 use super::corrupt;
 use super::salary_lines::{self, RepeatingPeriodRow, SalaryLineRow};
 use crate::application::repositories::traits::employee_payment_repository::{
-    EmployeePaymentFilter, EmployeePaymentPage, EmployeePaymentRepository,
+    EmployeePaymentFilter, EmployeePaymentPage, EmployeePaymentRepository, SalaryHistory,
 };
 use crate::enterprise::entities::employee_payment::{
     Deduction, EmployeePayment, EmployeePaymentRecord,
@@ -23,10 +23,13 @@ macro_rules! select_employee_payments {
                 p.half_days, p.due_on, p.category_id, p.notes, p.origin, p.origin_id, p.status, p.version, p.created_at,
                 p.gross_amount, p.deducted_from, p.deducted_amount, p.salary_lines,
                 EXISTS (SELECT 1 FROM finance.salary_advance_parts s
-                        JOIN finance.employee_payments a ON a.id = s.advance_id
-                        WHERE s.company_id = p.company_id
-                          AND p.id IN (s.salary_id, s.advance_id, a.deducted_from))
-                  AS shares_advance
+                        WHERE s.company_id = p.company_id AND s.advance_id = p.id) AS goes_on,
+                COALESCE((SELECT jsonb_agg(jsonb_build_object(
+                                             'salary_id', s.salary_id, 'amount', s.amount)
+                                           ORDER BY s.salary_id)
+                          FROM finance.salary_advance_parts s
+                          WHERE s.company_id = p.company_id AND s.advance_id = p.id
+                            AND s.salary_id <> s.advance_id), '[]'::jsonb) AS parts
          FROM finance.employee_payments p"
     };
 }
@@ -64,7 +67,14 @@ struct EmployeePaymentRow {
     deducted_from: Option<Uuid>,
     deducted_amount: Option<i64>,
     salary_lines: Json<Vec<SalaryLineRow>>,
-    shares_advance: bool,
+    goes_on: bool,
+    parts: Json<Vec<PartRow>>,
+}
+
+#[derive(serde::Deserialize)]
+struct PartRow {
+    salary_id: Uuid,
+    amount: i64,
 }
 
 fn restore(row: EmployeePaymentRow) -> Result<EmployeePayment, RepositoryError> {
@@ -90,7 +100,16 @@ fn restore(row: EmployeePaymentRow) -> Result<EmployeePayment, RepositoryError> 
             .zip(row.deducted_amount)
             .map(|(salary_id, amount)| Deduction { salary_id, amount }),
         lines: salary_lines::restore(row.salary_lines.0, row.gross_amount)?,
-        shares_advance: row.shares_advance,
+        goes_on: row.goes_on,
+        parts: row
+            .parts
+            .0
+            .into_iter()
+            .map(|part| Deduction {
+                salary_id: part.salary_id,
+                amount: part.amount,
+            })
+            .collect(),
     })
     .map_err(corrupt)
 }
@@ -231,6 +250,38 @@ impl EmployeePaymentRepository for PgEmployeePaymentRepository {
         .into_iter()
         .map(restore)
         .collect()
+    }
+
+    async fn salary_history(
+        &self,
+        company_id: Uuid,
+        employee_id: Uuid,
+    ) -> Result<SalaryHistory, RepositoryError> {
+        let registered = sqlx::query_as::<_, EmployeePaymentRow>(concat!(
+            select_employee_payments!(),
+            " WHERE p.company_id = $1 AND p.employee_id = $2
+                AND p.kind IN ('salary', 'advance') AND p.status = 'registered'
+              ORDER BY p.id"
+        ))
+        .bind(company_id)
+        .bind(employee_id)
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(restore)
+        .collect::<Result<_, _>>()?;
+        let first_launched = sqlx::query_scalar(
+            "SELECT min(reference_month) FROM finance.employee_payments
+             WHERE company_id = $1 AND employee_id = $2 AND origin = 'scheduled_salary'",
+        )
+        .bind(company_id)
+        .bind(employee_id)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(SalaryHistory {
+            registered,
+            first_launched,
+        })
     }
 
     async fn repeating_salary_lines(

@@ -5,6 +5,7 @@ use shared_kernel::value_objects::PartnerType;
 use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
+use super::advance_carry::count_again;
 use super::salary_advances::{Recompute, deducted_from, open_title, recompute};
 use super::salary_month::{ROUNDS, contention, month_changed};
 use crate::application::repositories::traits::unit_of_work::{
@@ -224,7 +225,7 @@ impl SetRepeatingLinesUseCase {
                 .cloned()
                 .chain(after.lines_of(month, salary.gross())?)
                 .collect();
-            if salary.lines() == lines || salary.shares_advance() {
+            if salary.lines() == lines {
                 continue;
             }
             let Some(title) = open_title(&self.repositories, salary).await? else {
@@ -246,6 +247,7 @@ impl SetRepeatingLinesUseCase {
             .map_err(|error| in_month(error, month))?;
             changes.periods.push(PeriodTouch::month(company_id, month));
         }
+        count_again(&self.repositories, actor, employee_id, &mut changes).await?;
         let mut launched: Vec<Uuid> = salaries.iter().map(|salary| salary.id()).collect();
         launched.sort();
         changes.repeating_lines = Some(RepeatingLinesGuard {

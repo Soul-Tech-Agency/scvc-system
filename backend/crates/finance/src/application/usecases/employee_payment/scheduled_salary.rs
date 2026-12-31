@@ -14,6 +14,7 @@ use shared_kernel::value_objects::{PartnerType, capped_money};
 use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
+use super::advance_carry::count_again;
 use super::employee_payment_json;
 use super::salary_advances::{Recompute, deducted_from, lines_json, recompute, undeducted};
 use super::salary_month::{ROUNDS, contention, month_changed};
@@ -265,6 +266,7 @@ impl RegisterScheduledSalaryUseCase {
             }
             Prepared::New { payment, title } => {
                 let (employee_payment_id, title_id) = (payment.id(), title.id());
+                let employee_id = payment.employee_id();
                 changes.actions.push(
                     ActionPerformed::new(
                         actor,
@@ -304,6 +306,7 @@ impl RegisterScheduledSalaryUseCase {
                     .employee_payments
                     .extend(deducted.into_iter().map(Stored::Changed));
                 changes.titles.push(Stored::New(*title));
+                count_again(&self.repositories, actor, employee_id, &mut changes).await?;
                 RegisterScheduledSalaryOutcome::Registered {
                     employee_payment_id,
                     title_id,
@@ -510,9 +513,8 @@ impl CancelScheduledSalaryUseCase {
             .titles
             .by_origins(company_id, &[TitleOrigin::EmployeePayment(payment.id())])
             .await?;
-        // A paid payable is never canceled by the system, nor a salary of a closed month, nor one
-        // that shares an advance with another month.
-        let refusal = if titles.iter().any(Title::has_settlements) || payment.shares_advance() {
+        // A paid payable is never canceled by the system, nor a salary of a closed month.
+        let refusal = if titles.iter().any(Title::has_settlements) {
             Some("title_has_settlements")
         } else if month_closed(&self.repositories, &payment).await? {
             Some(PERIOD_CLOSED)
@@ -576,7 +578,9 @@ impl CancelScheduledSalaryUseCase {
         changes
             .titles
             .extend(titles.into_iter().map(Stored::Changed));
+        let employee_id = payment.employee_id();
         changes.employee_payments.push(Stored::Changed(payment));
+        count_again(&self.repositories, actor, employee_id, &mut changes).await?;
         self.commit(changes, CancelScheduledSalaryOutcome::Canceled)
             .await
     }
@@ -700,7 +704,7 @@ impl ChangeScheduledSalaryAmountUseCase {
                     .await;
             }
         };
-        if title.has_settlements() || stored.shares_advance() {
+        if title.has_settlements() {
             return self
                 .refused(
                     actor,
@@ -764,6 +768,13 @@ impl ChangeScheduledSalaryAmountUseCase {
                 },
                 &mut changes,
             )?;
+            count_again(
+                &self.repositories,
+                actor,
+                stored.employee_id(),
+                &mut changes,
+            )
+            .await?;
         }
         changes.events.push(EventEnvelope::new(
             actor,

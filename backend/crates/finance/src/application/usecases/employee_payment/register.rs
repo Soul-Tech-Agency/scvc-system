@@ -8,6 +8,7 @@ use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use super::advance_carry::{ADVANCE_CARRY_ACTIVE, count_again, saved};
 use super::salary_advances::{Recompute, deducted_from, open_title, recompute};
 use super::salary_month::{ROUNDS, contention, month_changed};
 use super::{employee_payment_json, label_ids};
@@ -122,6 +123,7 @@ pub struct RegisterEmployeePaymentUseCase {
     repositories: Repositories,
     ports: Ports,
     confirm_smaller_salary: bool,
+    carry_advances: bool,
 }
 
 impl RegisterEmployeePaymentUseCase {
@@ -130,7 +132,15 @@ impl RegisterEmployeePaymentUseCase {
             repositories,
             ports,
             confirm_smaller_salary: false,
+            carry_advances: ADVANCE_CARRY_ACTIVE,
         }
+    }
+
+    /// As the release that turns [`ADVANCE_CARRY_ACTIVE`] on.
+    #[cfg(test)]
+    pub fn carrying_advances(mut self) -> Self {
+        self.carry_advances = true;
+        self
     }
 
     /// FOL-P13: a Salário smaller than the automatic one it cancels is saved only when the person
@@ -362,6 +372,13 @@ impl RegisterEmployeePaymentUseCase {
         for _ in 0..ROUNDS {
             let mut changes = base.clone();
             let duplicate = self.replace(actor, manual, &mut changes).await?;
+            count_again(
+                &self.repositories,
+                actor,
+                manual.employee_id(),
+                &mut changes,
+            )
+            .await?;
             match period_lock::commit(&self.repositories, changes).await {
                 Ok(_) => return Ok(duplicate),
                 Err(error) => {
@@ -382,10 +399,23 @@ impl RegisterEmployeePaymentUseCase {
         advance: EmployeePayment,
         base: Changes,
     ) -> Result<EmployeePayment, UseCaseError> {
+        let advance = if self.carry_advances {
+            advance.going_on()
+        } else {
+            advance
+        };
         for _ in 0..ROUNDS {
             let mut changes = base.clone();
             let advance = self.deduct(actor, advance.clone(), &mut changes).await?;
             changes.employee_payments.push(Stored::New(advance.clone()));
+            count_again(
+                &self.repositories,
+                actor,
+                advance.employee_id(),
+                &mut changes,
+            )
+            .await?;
+            let advance = saved(&changes, advance);
             match period_lock::commit(&self.repositories, changes).await {
                 Ok(_) => return Ok(advance),
                 Err(error) if month_changed(&error) => {}
@@ -395,9 +425,9 @@ impl RegisterEmployeePaymentUseCase {
         Err(contention())
     }
 
-    /// FOL F1: the advance comes off the salary in its own commit. Before the launch, with the
-    /// salary already paid in any part, or with one that can't change
-    /// ([`EmployeePayment::shares_advance`]), it is only recorded.
+    /// FOL F1: the advance comes off the salary in its own commit. Before the launch, or with the
+    /// salary already paid in any part, it is only recorded. One that goes on to other months is
+    /// left to `count_again`.
     async fn deduct(
         &self,
         actor: &Actor,
@@ -416,10 +446,10 @@ impl RegisterEmployeePaymentUseCase {
             advance.reference_month(),
             &month,
         ));
-        for salary in month
-            .iter()
-            .filter(|payment| payment.is_scheduled_salary() && !payment.shares_advance())
-        {
+        if advance.goes_on() {
+            return Ok(advance);
+        }
+        for salary in month.iter().filter(|payment| payment.is_scheduled_salary()) {
             let Some(title) = open_title(&self.repositories, salary).await? else {
                 continue;
             };

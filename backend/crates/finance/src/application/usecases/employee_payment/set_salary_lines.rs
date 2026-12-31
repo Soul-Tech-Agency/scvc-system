@@ -4,6 +4,7 @@ use serde_json::json;
 use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
+use super::advance_carry::{carried_into, count_again};
 use super::label_ids;
 use super::salary_advances::{Recompute, amount_due, deducted_from, recompute};
 use super::salary_month::{ROUNDS, contention, month_changed};
@@ -120,9 +121,9 @@ impl SetSalaryLinesUseCase {
             .cloned()
             .collect();
         let advances = deducted_from(&month, salary.id());
-        if salary.lines() == lines && amount_due(&salary, &advances)? == salary.amount() {
-            return Ok(());
-        }
+        let carried = carried_into(&self.repositories, &salary).await?;
+        let right =
+            salary.lines() == lines && amount_due(&salary, &advances)? == salary.amount() + carried;
         let mut changes = Changes {
             salary_month: Some(SalaryMonthGuard::new(
                 company_id,
@@ -134,19 +135,31 @@ impl SetSalaryLinesUseCase {
             ..Changes::default()
         };
         changes.periods.extend(period_lock::due_months(&title));
-        recompute(
+        if !right {
+            recompute(
+                actor,
+                Recompute {
+                    gross: salary.gross(),
+                    salary: &salary,
+                    title,
+                    advances,
+                    added: None,
+                    lines: Some(lines),
+                    cause: json!({}),
+                },
+                &mut changes,
+            )?;
+        }
+        count_again(
+            &self.repositories,
             actor,
-            Recompute {
-                gross: salary.gross(),
-                salary: &salary,
-                title,
-                advances,
-                added: None,
-                lines: Some(lines),
-                cause: json!({}),
-            },
+            salary.employee_id(),
             &mut changes,
-        )?;
+        )
+        .await?;
+        if changes.employee_payments.is_empty() {
+            return Ok(());
+        }
         self.repositories.unit_of_work.commit(changes).await?;
         Ok(())
     }

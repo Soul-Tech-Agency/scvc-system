@@ -10,6 +10,7 @@ mod paid_by_other;
 mod partner_attachments;
 mod partner_credits;
 mod repeating_salary_lines;
+mod salary_advances;
 mod sale_allocations;
 mod service;
 mod service_attachments;
@@ -162,6 +163,7 @@ async fn export_files(
         quality_items(&mut tx, company_id, QualityTable::Contracts).await?,
         employee_payments(&mut tx, company_id).await?,
         repeating_salary_lines::lines(&mut tx, company_id).await?,
+        salary_advances::parts(&mut tx, company_id).await?,
         shareholders(&mut tx, company_id).await?,
         harvest_closings(&mut tx, company_id).await?,
         harvest_closing_owners(&mut tx, company_id).await?,

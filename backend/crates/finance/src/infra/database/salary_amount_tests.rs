@@ -14,6 +14,9 @@ use super::repositories as pg_repositories;
 use super::testing::migrate;
 use crate::SalaryPayment;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::employee_payment::cancel::{
+    CancelEmployeePaymentRequest, CancelEmployeePaymentUseCase,
+};
 use crate::application::usecases::employee_payment::register::{
     RegisterEmployeePaymentRequest, RegisterEmployeePaymentUseCase,
 };
@@ -683,82 +686,118 @@ async fn an_advance_comes_off_the_salary_and_staff_still_reads_the_gross(pool: P
     assert_eq!(undeducted.get(&salary_id), Some(&50_000));
 }
 
+impl Pg {
+    async fn going_on(&self, month: &str, amount: i64) -> Uuid {
+        RegisterEmployeePaymentUseCase::new(self.repositories.clone(), self.ports.clone())
+            .carrying_advances()
+            .handle(
+                &self.clerk,
+                RegisterEmployeePaymentRequest {
+                    retry: None,
+                    employee_id: self.employee,
+                    kind: Some("advance".to_string()),
+                    reference_month: Some(month.to_string()),
+                    amount,
+                    days: None,
+                    category_id: self.salaries,
+                    notes: None,
+                    due_on: Some(date("2026-11-20")),
+                    paid_from: None,
+                },
+            )
+            .await
+            .unwrap()
+            .data
+            .id()
+    }
+
+    async fn taken(&self, advance: Uuid) -> i64 {
+        self.repositories
+            .employee_payments
+            .find(self.company_id, advance)
+            .await
+            .unwrap()
+            .unwrap()
+            .takes()
+            .map(|take| take.amount)
+            .sum()
+    }
+
+    async fn paid(&self, launch: &Launched) -> i64 {
+        let (amount, title) = self.amounts(launch.launch_id).await;
+        assert_eq!(amount, title);
+        amount
+    }
+
+    async fn cancel(&self, id: Uuid) -> Result<(), UseCaseError> {
+        CancelEmployeePaymentUseCase::new(self.repositories.clone())
+            .handle(&self.owner, CancelEmployeePaymentRequest { id })
+            .await
+            .map(|_| ())
+    }
+}
+
 #[sqlx::test(migrations = false)]
-async fn a_part_of_an_advance_holds_both_salaries_and_leaves_with_the_payments(pool: PgPool) {
+async fn an_advance_goes_on_to_the_next_salary_and_gives_back_what_it_took(pool: PgPool) {
     let pg = Pg::new(&pool).await;
     let own = pg.launched("2026-11-01").await;
-    let advance = RegisterEmployeePaymentUseCase::new(pg.repositories.clone(), pg.ports.clone())
-        .handle(
-            &pg.clerk,
-            RegisterEmployeePaymentRequest {
-                retry: None,
-                employee_id: pg.employee,
-                kind: Some("advance".to_string()),
-                reference_month: Some("2026-11".to_string()),
-                amount: 300_000,
-                days: None,
-                category_id: pg.salaries,
-                notes: None,
-                due_on: Some(date("2026-11-20")),
-                paid_from: None,
-            },
-        )
-        .await
-        .unwrap()
-        .data;
+    let advance = pg.going_on("2026-11", 300_000).await;
     let next = pg.launched("2026-12-01").await;
-    let free = pg.launched("2027-01-01").await;
-    sqlx::query(
-        "INSERT INTO finance.salary_advance_parts (company_id, advance_id, salary_id, amount)
-         SELECT company_id, $2, id, 50001 FROM finance.employee_payments WHERE origin_id = $1",
-    )
-    .bind(next.launch_id)
-    .bind(advance.id())
-    .execute(&pool)
-    .await
-    .unwrap();
 
-    for held in [&own, &next] {
-        let before = pg.amounts(held.launch_id).await;
-        assert_eq!(
-            pg.change(held.launch_id, 280_000).await.unwrap(),
-            ChangeScheduledSalaryAmountOutcome::Refused {
-                code: "title_has_settlements".to_string()
-            }
-        );
-        assert_eq!(pg.amounts(held.launch_id).await, before);
-    }
+    assert_eq!((pg.paid(&own).await, pg.paid(&next).await), (1, 199_999));
+    assert_eq!(pg.taken(advance).await, 300_000);
+
     assert_eq!(
-        pg.change(free.launch_id, 280_000).await.unwrap(),
+        pg.change(own.launch_id, 280_000).await.unwrap(),
         ChangeScheduledSalaryAmountOutcome::Changed
     );
-    let payments = &pg.repositories.employee_payments;
-    let stored = payments.find(pg.company_id, advance.id()).await.unwrap();
-    assert!(stored.unwrap().shares_advance());
-
-    sqlx::query(
-        "UPDATE finance.employee_payments SET deducted_from = NULL, deducted_amount = NULL",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
-    let salary = payments
-        .find_scheduled_salary_payments(pg.company_id, &[own.launch_id])
-        .await
-        .unwrap()[0]
-        .id();
-    let offered = payments
-        .undeducted_advances(pg.company_id, &[salary])
-        .await
-        .unwrap();
-    assert!(offered.is_empty());
+    assert_eq!((pg.paid(&own).await, pg.paid(&next).await), (1, 229_999));
+    let other = Pg::in_company(&pool, Some(pg.employee)).await;
+    let theirs = other.launched("2026-12-01").await;
+    assert_eq!(other.paid(&theirs).await, 250_000);
 
     let down = include_str!("../../../migrations/20270315100000_add_salary_advance_parts.down.sql");
     let refused = sqlx::raw_sql(down).execute(&pool).await.unwrap_err();
     assert!(refused.to_string().contains("salaries of other months"));
+    pg.cancel(advance).await.unwrap();
+    assert_eq!(
+        (pg.paid(&own).await, pg.paid(&next).await),
+        (280_000, 250_000)
+    );
+    assert_eq!(pg.taken(advance).await, 0);
     sqlx::query("DELETE FROM finance.employee_payments")
         .execute(&pool)
         .await
         .unwrap();
     sqlx::raw_sql(down).execute(&pool).await.unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn two_salaries_launched_at_once_never_take_the_same_cent(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let own = pg.launched("2026-11-01").await;
+    let advance = pg.going_on("2026-11", 380_000).await;
+
+    let (december, january) = tokio::join!(pg.launched("2026-12-01"), pg.launched("2027-01-01"));
+
+    assert_eq!(pg.paid(&own).await, 1);
+    assert_eq!(pg.paid(&december).await, 119_999);
+    assert_eq!(pg.paid(&january).await, 250_000);
+    assert_eq!(pg.taken(advance).await, 380_000);
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_advance_canceled_while_a_salary_is_launched_leaves_no_part(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let own = pg.launched("2026-11-01").await;
+    let advance = pg.going_on("2026-11", 380_000).await;
+
+    let (canceled, next) = tokio::join!(pg.cancel(advance), pg.launched("2026-12-01"));
+
+    canceled.unwrap();
+    assert_eq!(
+        (pg.paid(&own).await, pg.paid(&next).await),
+        (250_000, 250_000)
+    );
+    assert_eq!(pg.taken(advance).await, 0);
 }

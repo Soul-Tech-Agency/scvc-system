@@ -285,6 +285,22 @@ pub struct RepeatingLinesGuard {
     pub change: Option<RepeatingLinesChange>,
 }
 
+/// What each salary takes from the advances that go on (#183), decided on every registered Salário
+/// and advance of the employee. The unit of work takes the employee's lock, the one of the repeating
+/// lines, before the salary month's and refuses the commit with `SALARY_MONTH_CHANGED` when they, or
+/// the bills of the automatic ones, are no longer these.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdvanceCarryChange {
+    pub company_id: Uuid,
+    pub employee_id: Uuid,
+    /// `(id, version)`, ordered by id.
+    pub payments: Vec<(Uuid, i64)>,
+    /// `(id, version)` of the live bills of the automatic salaries, ordered by id.
+    pub titles: Vec<(Uuid, i64)>,
+    /// By salary, every `(advance, amount)` it takes from advances of other months.
+    pub parts: Vec<(Uuid, Vec<(Uuid, i64)>)>,
+}
+
 /// The new repeating lines. A salary launched meanwhile from `first_month` on, not in `launched`,
 /// refuses the commit too.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -494,6 +510,7 @@ pub struct Changes {
     pub inbox: Option<InboxEntry>,
     pub salary_month: Option<SalaryMonthGuard>,
     pub repeating_lines: Option<RepeatingLinesGuard>,
+    pub advance_carry: Option<AdvanceCarryChange>,
 }
 
 impl Changes {
@@ -530,7 +547,7 @@ impl Changes {
     /// safe. Only the writers of a Salário and of an advance set the guard and none sets a #78 part; a
     /// commit that combines them is a programming error, refused before any lock or write.
     pub fn check_salary_month_disjoint(&self) -> Result<(), RepositoryError> {
-        if self.salary_month.is_none() {
+        if self.salary_month.is_none() && self.advance_carry.is_none() {
             return Ok(());
         }
         let parts = self.intercompany_locked_parts();
