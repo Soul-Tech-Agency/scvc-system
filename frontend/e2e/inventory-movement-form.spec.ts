@@ -116,7 +116,7 @@ test.describe("Registrar movimento", () => {
     await open(page, "/estoque/movimentos/novo?tipo=exit", {
       "POST /movements": (request) => {
         body = request.postDataJSON();
-        return { status: 201, body: { data: aMovement() } };
+        return { status: 201, body: { negative_balances: [], data: aMovement() } };
       },
     });
 

@@ -72,6 +72,9 @@ pub use infra::database::legacy_link::{
     LegacyLinkReport, LegacyLinkRun, LegacyLinking, legacy_link_report, link_legacy_money,
 };
 pub use infra::database::month_close_repository::{find_closed_months, find_live_month_closes};
+pub use infra::database::old_exits::{
+    HarvestSales, find_closing_stocks, find_results_with_sales_moved,
+};
 pub use infra::database::payroll_queries::{
     PayrollEmployeePayment, PayrollTitle, find_payroll_employee_payments, find_payroll_titles,
     find_unlinked_payroll_titles,

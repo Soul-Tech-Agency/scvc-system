@@ -161,7 +161,7 @@ The same table by kind, as the form shows it (R = required, o = optional, – = 
 
 | Action | What it does | Call |
 |---|---|---|
-| Registrar {entrada, saída, transferência, ajuste, perda} (submit; Enter) | the button is named for the kind ("Registrar saída"). On 201: toast "{Entrada registrada.}" ("Saída registrada.", "Transferência registrada.", "Ajuste registrado.", "Perda registrada."), back to `/estoque/movimentos` | `POST /movements` (`inventory_movement_register`) |
+| Registrar {entrada, saída, transferência, ajuste, perda} (submit; Enter) | the button is named for the kind ("Registrar saída"). On 201: toast "{Entrada registrada.}" ("Saída registrada.", "Transferência registrada.", "Ajuste registrado.", "Perda registrada."), or, when it left the balance below zero, the one with the balance (`negative-balance.md`, section 4), back to `/estoque/movimentos` | `POST /movements` (`inventory_movement_register`) |
 | Registrar e adicionar outro | registers, shows the toast, and keeps the kind, the owner (a transfer's "De" owner), and (for an exit or loss) "Usado na safra"; clears the product, the quantity, the cost, the harvest, and the details ("Data e hora" back to untouched, "Mais detalhes" closed, the unit back to kg); the type of a transfer and the direction of an adjustment are asked again, and a transfer's "Para" goes back to the company's stock; focus on "Produto" | `POST /movements` |
 | Usar tudo | fills the quantity with the available balance | none |
 | Cancelar | back to `/estoque/movimentos`; with unsaved changes, asks "Descartar as alterações?"; a new one without `movement:read` goes to `/`, and the list in the breadcrumb is not a link | none |

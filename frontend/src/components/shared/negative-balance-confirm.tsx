@@ -41,13 +41,19 @@ export function useNegativeBalanceConfirm({ onBack }: { onBack: () => void }) {
   const ask = <T,>(
     refusal: unknown,
     send: () => Promise<T>,
-    content: NegativeBalanceContent | null = null,
+    content: NegativeBalanceContent | string | null = null,
   ) =>
     new Promise<T>((resolve, reject) => {
-      const message = isApiError(refusal) ? refusal.message : "";
+      const message = typeof content === "string" ? content : isApiError(refusal) ? refusal.message : "";
       wentBack.current = false;
       settled.current = false;
-      setPending({ message, content, send: async () => resolve(await send()), reject, refusal });
+      setPending({
+        message,
+        content: typeof content === "string" ? null : content,
+        send: async () => resolve(await send()),
+        reject,
+        refusal,
+      });
       setOpen(true);
     });
 

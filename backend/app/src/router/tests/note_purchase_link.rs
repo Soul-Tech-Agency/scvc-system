@@ -18,6 +18,13 @@ async fn import(world: &World, number: u32) -> String {
 /// A purchase registered from the note. The stock has no such product, so finance cancels it.
 async fn registered_from(world: &World, note: &str) -> Uuid {
     let purchase_id = world.purchase().await;
+    sqlx::query(
+        "INSERT INTO finance.purchase_items (purchase_id, line, quantity) VALUES ($1, 1, 1000)",
+    )
+    .bind(purchase_id)
+    .execute(&world.api.pool)
+    .await
+    .unwrap();
     let message = PurchaseRegistered {
         purchase_id,
         company_id: world.company_id(),

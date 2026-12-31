@@ -80,14 +80,29 @@ impl inventory::SaleDirectory for FinanceGrainDebtDirectory {
         Ok(contracts)
     }
 
-    /// Nothing is known until `finance` answers it (#175, slice 2).
     async fn sales_moved(
         &self,
-        _company_id: Uuid,
-        _harvest_ids: &[Uuid],
-        _moved: &[(Uuid, Option<Uuid>)],
+        company_id: Uuid,
+        harvest_ids: &[Uuid],
+        moved: &[(Uuid, Option<Uuid>)],
     ) -> Result<HashMap<(Uuid, Uuid), inventory::MovedSales>, UseCaseError> {
-        Ok(HashMap::new())
+        Ok(
+            finance::find_results_with_sales_moved(&self.pool, company_id, harvest_ids, moved)
+                .await?
+                .into_iter()
+                .map(|(place, sales)| {
+                    (
+                        place,
+                        inventory::MovedSales {
+                            sold_before: sales.sold_before,
+                            sold_after: sales.sold_after,
+                            gross_result_before: sales.gross_result_before,
+                            gross_result_after: sales.gross_result_after,
+                        },
+                    )
+                })
+                .collect(),
+        )
     }
 }
 

@@ -2,6 +2,7 @@ import { configure, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { seriousAxeViolations } from "@/test/axe";
 import { aCompany, aHarvest, errorBody } from "@/test/factories";
 import { setViewportWidth } from "@/test/match-media";
 import { http } from "@/test/msw/http";
@@ -175,6 +176,31 @@ describe("HarvestCostsPage on a farm, where defensivo and fertilizante leave by 
     renderPage(<HarvestCostsPage id="h1" />, { company: farm });
 
     expect(await screen.findByText(/As aplicações nos talhões entram aqui; as canceladas não\.$/)).toBeInTheDocument();
+  });
+
+  it.each([
+    ["a computer", 1280],
+    ["a phone", 360],
+  ])("goes to the cost of each talhão of this harvest on %s", async (_, width) => {
+    setViewportWidth(width);
+    serveCosts();
+    renderPage(<HarvestCostsPage id="h1" />, { company: farm });
+
+    const link = await screen.findByRole("link", { name: "Ver o custo por talhão" });
+    expect(link).toHaveAttribute("href", "/lavoura/comparacao?safra=h1");
+    expect(screen.getByText(/as canceladas não\.$/).nextElementSibling).toBe(link);
+    expect(await seriousAxeViolations()).toEqual([]);
+  });
+
+  it.each([
+    ["who can't see the costs of the fields", { company: farm, membership: restrictedTo("harvest:read") }],
+    ["a cerealista", {}],
+  ])("has no link to the talhões for %s", async (_, options) => {
+    serveCosts();
+    renderPage(<HarvestCostsPage id="h1" />, options);
+
+    expect(await screen.findByText(/^Saídas e perdas marcadas como usadas nesta safra/)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Ver o custo por talhão" })).toBeNull();
   });
 
   it("speaks of no application to a cerealista", async () => {

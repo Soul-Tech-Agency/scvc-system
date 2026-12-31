@@ -504,7 +504,7 @@ test("calls who chooses the contract of a load until it is split, and not for a 
 
   const bell = page.getByRole("banner").getByRole("button", { name: /^Avisos/ });
   const notices = page.getByRole("dialog", { name: "Avisos" });
-  const notice = notices.getByRole("link", { name: /Cargas para escolher o contrato, 1\./ });
+  const notice = notices.getByRole("link", { name: /Cargas para escolher o contrato ?, 1\./ });
   for (const [width, height] of [[390, 844], [1280, 720]] as const) {
     await page.setViewportSize({ width, height });
     await open(page, "/");

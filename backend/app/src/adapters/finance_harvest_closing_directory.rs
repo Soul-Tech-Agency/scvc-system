@@ -33,13 +33,12 @@ impl inventory::HarvestClosingDirectory for FinanceHarvestClosingDirectory {
         Ok(finance::find_closed_harvest_ids(&self.pool, company_id).await?)
     }
 
-    /// Nothing is known until `finance` answers it (#175, slice 2).
     async fn stock_kept(
         &self,
-        _company_id: Uuid,
-        _harvest_ids: &[Uuid],
+        company_id: Uuid,
+        harvest_ids: &[Uuid],
     ) -> Result<HashMap<(Uuid, Uuid), i64>, UseCaseError> {
-        Ok(HashMap::new())
+        Ok(finance::find_closing_stocks(&self.pool, company_id, harvest_ids).await?)
     }
 }
 
