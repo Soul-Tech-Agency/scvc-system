@@ -148,6 +148,43 @@ describe("TemplatesPage", () => {
     expect(screen.getByText("Passo 2 de 2")).toBeInTheDocument();
   });
 
+  it("can't be closed nor go back while it renames, so a failure stays in its own window", async () => {
+    const user = userEvent.setup();
+    let asked = 0;
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    serveTemplates(ROWS);
+    server.use(
+      http.post(url("/printable-forms/templates/:id/reactivate"), () => {
+        asked += 1;
+        return asked === 1
+          ? HttpResponse.json(errorJson("template_name_in_use", "Já existe um modelo com este nome."), { status: 409 })
+          : HttpResponse.json(errorJson("internal", "Erro interno. Tente novamente."), { status: 500 });
+      }),
+      http.patch(url("/printable-forms/templates/:id"), async () => {
+        await gate;
+        return HttpResponse.json({ data: aTemplate() });
+      }),
+    );
+    renderForms(<TemplatesPage />, { membership: OWNER_ALL });
+    await user.click(await screen.findByRole("button", { name: "Ações do modelo Contrato antigo" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Reativar" }));
+    await user.click(await screen.findByRole("button", { name: "Renomear este modelo (arquivado)" }));
+    await user.type(await screen.findByRole("textbox", { name: "Novo nome" }), "Contrato de 2025");
+    await user.click(screen.getByRole("button", { name: "Renomear e reativar" }));
+
+    const dialog = screen.getByRole("dialog", { name: "Renomear modelo" });
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Voltar" })).toBeDisabled());
+    await user.keyboard("{Escape}");
+    expect(dialog).toBeInTheDocument();
+
+    release();
+    await waitFor(() => expect(dialog).toHaveAccessibleName("Renomeado, falta reativar"));
+    expect(within(dialog).getByRole("button", { name: "Cancelar" })).toBeEnabled();
+  });
+
   it("can't be closed while it reactivates the renamed template", async () => {
     const user = userEvent.setup();
     let asked = 0;
