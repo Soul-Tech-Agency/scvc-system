@@ -84,6 +84,9 @@ export const titleKeys = resourceKeys<TitleListParams>("titles");
 export const settlementKeys = resourceKeys<SettlementListParams>("settlements");
 export const boardPriceKeys = resourceKeys<BoardPriceListParams>("board-prices");
 export const contractKeys = resourceKeys<ContractListParams>("contracts");
+export const linkableTransactionKeys = {
+  of: (contractId: string, search: string) => [FINANCE_SCOPE, "linkable-transactions", contractId, search] as const,
+};
 export const serverClockKeys = {
   offset: [FINANCE_SCOPE, "server-clock"] as const,
 };

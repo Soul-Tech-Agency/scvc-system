@@ -6,11 +6,11 @@ Feature: `docs/product/features/contract-advances.md` (its 2026-12-30 decisions 
 
 **Base copy and staleness.** Checked against the `r-compra` copy of the design docs and `features/finance`. Newer working copies (`socio-safra/w`) already have the "Comprovante da devolução", the "Deixar como crédito do cliente" choice and the customer credit notice on the conta, which `r-compra` lacks. The close dialog in both copies still says "O contrato fecha sem cobrar essa diferença", although `title.md` already names the origin `contract_shortfall`. The sócio's position may also have changed (SOC-12 moved it to `/parceiros/{partner_id}/posicao`; "Pago em nome do sócio" was removed from the conta). `frontend-dev` checks `main` before building.
 
-**API names of slices 4 and later are proposals**; those of slices 1 to 3 are the ones built. The Architect's names win; the screen shows the API's error message as it comes.
+**API names of slices 5 and later are proposals**; those of slices 1 to 4 are the ones built. The Architect's names win; the screen shows the API's error message as it comes.
 
-**Built: slice 3** (sections 1, 2, 3, 9 and 10, and the contract's removal), with two parts waiting for the API: the strip of section 9 and the field of section 10. The wireframes show the buttons of every slice; only those of a built slice are drawn.
+**Built: slices 3 and 4** (sections 1, 2, 3, 4, 9 and 10, and the contract's removal), with one part waiting for the API: the strip of section 9. The wireframes show the buttons of every slice; only those of a built slice are drawn.
 
-**Switch:** "Registrar adiantamento" is offered only while `CONTRACT_ADVANCES_OFFERED` (`src/features/finance/lib/contract-advances.ts`) is `true`. It goes on in the same release as the server's `CONTRACT_ADVANCE_ACTIVE`. While it is off, the block shows only on a contract that already has an advance, with its "Estornar", which the server accepts either way.
+**Switch:** "Registrar adiantamento" and "Ligar lançamento que já existe" are offered only while `CONTRACT_ADVANCES_OFFERED` (`src/features/finance/lib/contract-advances.ts`) is `true`. It goes on in the same release as the server's `CONTRACT_ADVANCE_ACTIVE`. While it is off, the block shows only on a contract that already has an advance, with its "Estornar" or "Desligar do contrato", which the server accepts either way.
 
 ## Slices
 
@@ -92,7 +92,7 @@ A reversed row, shown only with "Mostrar estornados", keeps its values struck th
 | Ligar lançamento que já existe | open contract, `settlement:create`, `transaction:read` (slice 4) |
 | Abater adiantamento | balance above 0 and an open bill of the contract accepts it, `settlement:create` (also on a closed contract) |
 | Registrar devolução | balance above 0, `settlement:create`, `account:read` (open or closed; slice 8) |
-| Estornar / Desligar do contrato | `settlement:delete`; open or closed contract. A linked advance has no button until slice 4 |
+| Estornar / Desligar do contrato | `settlement:delete`; open or closed contract. A linked advance has only "Desligar do contrato" |
 
 | State | What the person sees |
 |---|---|
@@ -180,10 +180,11 @@ A reversed row, shown only with "Mostrar estornados", keeps its values struck th
 
 | Label | Type | Required | Default | Message | API field |
 |---|---|---|---|---|---|
-| Buscar | `Input` search, by description or value | no | empty | — | `search` |
+| Buscar por descrição ou valor | `SearchInput` | no | empty | — | `search` |
 | Lançamento | `RadioGroup`, 20 per page, newest first, "Carregar mais" | yes | none | "Escolha o lançamento." | `transaction_id` |
 
 - List: `GET /contracts/{id}/advances/linkable-transactions`: only hand-typed, not removed, not linked, going out (sale: coming in). The screen filters nothing itself.
+- Each option: "10/01/2027 · R$ 20.000,00 · Adiantamento safra", with the account (only with `account:read`) and the category under it. The list scrolls by itself, so the chosen one is repeated above the buttons: "Lançamento escolhido: 10/01/2027, R$ 20.000,00". A new search clears the choice; without a list "Ligar ao contrato" is disabled.
 - Submit: `POST /contracts/{id}/advances/link` `{ transaction_id }` with `Idempotency-Key`. Above the contract: the same confirmation as in section 2, with "Ligar assim". Success: toast "Lançamento ligado ao contrato."
 - Sale text: "O dinheiro já entrou na conta…" and "…é deste comprador".
 - A closed month is accepted (AC-56); nothing about it is said.
@@ -194,7 +195,9 @@ A reversed row, shown only with "Mostrar estornados", keeps its values struck th
 | Empty | "Nenhum lançamento para ligar. Só aparecem os digitados à mão, que ainda não estão ligados a um contrato." |
 | Empty search | "Nenhum lançamento encontrado." |
 | Error | "Não foi possível carregar os lançamentos." with "Tentar de novo" |
-| Already linked or removed meanwhile (422/409) | API's message, list reloads, choice cleared |
+| `transaction_not_linkable`, `conflict`, or 404 of the entry | API's message in the form's `Alert`, list reloads, choice cleared |
+| `contract_closed`, or 404 of the contract | as in section 2: the message and "Fechar" |
+| 403, `contract_advance_unavailable`, no answer | as in section 2; the choice stays |
 
 **Desligar do contrato** (only for a linked advance, replaces "Estornar"): `ConfirmDialog` with required reason "Motivo". Title "Desligar o lançamento deste contrato?", text "O lançamento continua na conta e pode ser ligado de novo. O banco não muda." Confirm "Desligar do contrato"; pending "Desligando…"; success "Lançamento desligado do contrato." Same refusal as section 3 with a live deduction or devolução. `POST /contract-advances/{id}/reverse`.
 
@@ -310,7 +313,7 @@ For an entry of a live advance (`contract_advance: { contract_id, linked }`), "E
 - registered here: "Este lançamento é de um adiantamento. Estorne o adiantamento no contrato."
 - linked: "Este lançamento é de um adiantamento. Desligue o lançamento do contrato antes."
 
-**The API doesn't send `contract_advance` yet** (proposal: in `GET /transactions` and `GET /transactions/{id}`, only with `contract:read` and `title:read`). Until it does, and on a stale screen, "Estornar" and the category are offered and the API's `422` `transaction_of_contract_advance` shows its message: in the confirmation of "Estornar", and under "Categoria".
+The API sends `contract_advance` in `GET /transactions` and `GET /transactions/{id}` only with `contract:read` and `title:read`. Without it, and on a stale screen, "Estornar" and the category are offered and the API's `422` `transaction_of_contract_advance` shows its message: in the confirmation of "Estornar", and under "Categoria".
 
 Broker (AC-42): adding one to a contract with a live advance shows the API's refusal in the form. No new text.
 

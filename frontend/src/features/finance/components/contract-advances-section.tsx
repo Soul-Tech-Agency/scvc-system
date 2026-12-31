@@ -27,6 +27,7 @@ import {
   advanceReversalText,
   registeredByText,
   reverseAdvanceName,
+  unlinkAdvanceName,
 } from "../lib/contract-advances";
 import { kindOfContract, type ContractKind } from "../lib/contracts";
 import { titleHref } from "../lib/paths";
@@ -129,21 +130,21 @@ function AdvanceRow({
           ))}
         </ul>
       ) : null}
-      {onReverse && !advance.reversal && !advance.linked ? (
+      {onReverse && !advance.reversal ? (
         <>
           <Button
             type="button"
             variant="outline"
             size="sm"
             className="self-start aria-disabled:cursor-not-allowed aria-disabled:opacity-50 max-sm:h-11 max-sm:w-full"
-            aria-label={reverseAdvanceName(advance)}
+            aria-label={advance.linked ? unlinkAdvanceName(advance) : reverseAdvanceName(advance)}
             aria-disabled={inUse || undefined}
             aria-describedby={inUse ? reasonId : undefined}
             onClick={() => {
               if (!inUse) onReverse(advance);
             }}
           >
-            {ADVANCE_TEXTS.reverse}
+            {advance.linked ? ADVANCE_TEXTS.unlink : ADVANCE_TEXTS.reverse}
           </Button>
           {inUse ? (
             <p id={reasonId} className="text-muted-foreground">
@@ -218,6 +219,7 @@ export function ContractAdvancesSection({
   headingRef,
   onRetry,
   onRegister,
+  onLink,
   onReverse,
 }: {
   contract: Contract;
@@ -227,6 +229,7 @@ export function ContractAdvancesSection({
   headingRef: RefObject<HTMLHeadingElement | null>;
   onRetry: () => void;
   onRegister: (() => void) | null;
+  onLink: (() => void) | null;
   onReverse: ((advance: ContractAdvance) => void) | null;
 }) {
   return (
@@ -235,11 +238,18 @@ export function ContractAdvancesSection({
         <SectionHeading id="adiantamentos" headingRef={headingRef}>
           {ADVANCE_TEXTS.section}
         </SectionHeading>
-        {onRegister ? (
-          <Button type="button" variant="outline" className="max-sm:w-full" onClick={onRegister}>
-            {ADVANCE_TEXTS.register}
-          </Button>
-        ) : null}
+        <div className="flex flex-wrap gap-2 empty:hidden max-sm:w-full">
+          {onRegister ? (
+            <Button type="button" variant="outline" className="max-sm:w-full" onClick={onRegister}>
+              {ADVANCE_TEXTS.register}
+            </Button>
+          ) : null}
+          {onLink ? (
+            <Button type="button" variant="outline" className="max-sm:w-full" onClick={onLink}>
+              {ADVANCE_TEXTS.link}
+            </Button>
+          ) : null}
+        </div>
       </div>
       {failed ? (
         <ErrorAlert message={ADVANCE_TEXTS.loadError} onRetry={onRetry} />

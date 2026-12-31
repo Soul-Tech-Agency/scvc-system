@@ -1,4 +1,13 @@
-import type { AdvanceReversal, ContractAdvance, ContractAdvanceMove, ContractAdvances } from "../api/contract-advances";
+import { http } from "@/test/msw/http";
+import { server } from "@/test/msw/server";
+
+import type {
+  AdvanceReversal,
+  ContractAdvance,
+  ContractAdvanceMove,
+  ContractAdvances,
+  LinkableTransaction,
+} from "../api/contract-advances";
 import { TITLE_ID } from "./factories";
 
 export const ADVANCE_ID = "01960000-0000-7000-8000-0000000000ad";
@@ -47,4 +56,35 @@ export function advancesOf(...items: ContractAdvance[]): ContractAdvances {
   const deducted = sum(moves.filter((move) => move.kind === "deduction"));
   const returned = sum(moves.filter((move) => move.kind === "return"));
   return { advanced, deducted, returned, balance: advanced - deducted - returned, items };
+}
+
+export const ENTRY_ID = "01960000-0000-7000-8000-0000000000ae";
+
+export function aLinkable(overrides: Partial<LinkableTransaction> = {}): LinkableTransaction {
+  return {
+    id: ENTRY_ID,
+    occurred_on: "2026-01-10",
+    description: "Adiantamento safra",
+    amount: 2_000_000,
+    account_name: "Sicredi Principal",
+    category_name: "Compra de grão",
+    ...overrides,
+  };
+}
+
+export function serveLinkable(read: (query: URLSearchParams) => LinkableTransaction[], perPage = 20) {
+  const asked: URLSearchParams[] = [];
+  server.use(
+    http.get("/contracts/{id}/advances/linkable-transactions", ({ request, response }) => {
+      const query = new URL(request.url).searchParams;
+      asked.push(query);
+      const page = Number(query.get("page") ?? 1);
+      const rows = read(query);
+      return response(200).json({
+        data: rows.slice((page - 1) * perPage, page * perPage),
+        meta: { page, per_page: perPage, total: rows.length },
+      });
+    }),
+  );
+  return asked;
 }
