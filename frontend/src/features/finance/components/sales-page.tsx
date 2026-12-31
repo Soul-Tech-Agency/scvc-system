@@ -69,7 +69,7 @@ export const SALES_TEXTS = {
   registerExit: "Registrar saída",
   filteredText:
     "Nenhuma venda corresponde ao período e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.",
-  noPending: "Nenhuma venda está pendente. Todas as saídas já têm comprador e preço.",
+  noPending: "Nenhuma venda está pendente no período e nos filtros escolhidos.",
   various: "Vários preços",
   byFixation: "Por fixação",
   transfer: "Transferência",

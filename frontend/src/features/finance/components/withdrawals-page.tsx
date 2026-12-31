@@ -118,7 +118,7 @@ export const WITHDRAWALS_TEXTS = {
   changePeriod: "Mudar o período",
   filteredText:
     "Nenhuma retirada corresponde ao período e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.",
-  noPending: "Nenhuma retirada está sem taxa.",
+  noPending: "Nenhuma retirada está sem taxa no período e nos filtros escolhidos.",
   settledHint: "A cobrança já tem baixa.",
 };
 

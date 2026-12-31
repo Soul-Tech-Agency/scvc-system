@@ -314,6 +314,13 @@ test("suggests no purchase to two equal notes, and links the one imported alone"
   await expect(
     page.getByText("Esta compra já tem a nota 4821. Se esta é de outra carga, pode ligar também."),
   ).toBeVisible();
+
+  await open(page, `/fiscal/notas/anexar?operacao=purchase&operacao_id=${purchaseId}`);
+  await page.getByLabel("XML da nota (opcional)").setInputFiles(note(4821, recipient));
+  await page.getByRole("button", { name: "Continuar" }).click();
+  await page.getByRole("button", { name: "Anexar nota" }).click();
+  await expect(page.getByText("A nota 4821 já está no sistema, ligada a esta compra.")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("link", { name: "Abrir a nota 4821" })).toBeVisible();
 });
 
 test("keeps a member's typed ticket out of the stock until the owner approves it", async ({ page, browser }) => {

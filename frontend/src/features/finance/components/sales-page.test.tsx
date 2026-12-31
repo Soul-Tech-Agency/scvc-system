@@ -97,8 +97,17 @@ describe("SalesPage", () => {
     first.unmount();
 
     renderPage(<SalesPage />, { searchParams: "?situacao=pending&periodo=todos" });
-    expect(await screen.findByText("Nenhuma venda está pendente. Todas as saídas já têm comprador e preço.")).toBeInTheDocument();
+    expect(await screen.findByText("Nenhuma venda está pendente no período e nos filtros escolhidos.")).toBeInTheDocument();
     expect(lastQuery(sales).get("status")).toBe("pending");
+  });
+
+  it("looks for the pending ones in every period", async () => {
+    serveSales(() => []);
+    renderPage(<SalesPage />);
+    await userEvent.click(await screen.findByRole("combobox", { name: "Situação: Todas" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Pendentes" }));
+    expect(await screen.findByText("Nenhuma venda está pendente no período e nos filtros escolhidos.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Período: Todo o período" })).toBeInTheDocument();
   });
 
   it("offers the empty period a way to register an exit", async () => {

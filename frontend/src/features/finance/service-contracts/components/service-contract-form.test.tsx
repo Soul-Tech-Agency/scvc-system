@@ -47,6 +47,22 @@ async function heading(name: string | RegExp) {
 }
 
 describe("ServiceContractNewPage", () => {
+  it("leaves the end of the period empty for a harvest that ended before it starts", async () => {
+    setup();
+    serveHarvests([
+      aHarvest({ id: HARVEST_ID, name: "Soja 2000/01", starts_on: "2000-09-01", ends_on: "2001-04-30" }),
+    ]);
+    const { queryClient } = renderPage(<ServiceContractNewPage />, { searchParams: PREFILL });
+    await heading("Serviços e preços");
+    await userEvent.click(screen.getByRole("checkbox", { name: "Limpeza" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Por saca" }));
+    await userEvent.type(screen.getByRole("textbox", { name: /Preço da limpeza/ }), "150");
+    await next();
+    await heading("Período e pagamento");
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(screen.getByRole("textbox", { name: "Período, até" })).toHaveValue("");
+  });
+
   it("registers a contract with a typed price and never sends a trading field", async () => {
     const { bodies } = setup();
     const success = vi.spyOn(notify, "success").mockImplementation(() => undefined as never);

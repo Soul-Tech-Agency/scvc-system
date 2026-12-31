@@ -17,7 +17,10 @@ The user never picks a tax rule: the system chooses it from the buyer's customer
 
 ```mermaid
 flowchart TD
-    A["Venda precificada: Emitir nota fiscal"] --> B["Diálogo: informações adicionais (opcional)"]
+    A["Venda precificada: Emitir nota fiscal"] --> N{"Já tem nota emitida fora do sistema?"}
+    N -->|"Não"| B["Diálogo: informações adicionais (opcional)"]
+    N -->|"Sim"| Q["Emitir outra nota para esta venda?"]
+    Q -->|"Emitir outra nota"| B
     B -->|"Emitir nota"| C["POST /invoices/issue (síncrono: assina e envia)"]
     C -->|"422 antes de pegar número"| D["Alert com a mensagem e o link para corrigir"]
     D --> B
@@ -40,7 +43,7 @@ Notas fiscais
 Nenhuma outra nota.                              [ Emitir nota fiscal ]
 ```
 
-The block is an `h2` "Notas fiscais" with a small table of the sale's issued notes (`GET /invoices?operation=sale&operation_id={id}&direction=issued`), newest first. Columns: Nota (the number as a link to `/fiscal/notas/{id}`), Situação (badge, plus "Homologação"), Data, Total, and the row menu ("Ver nota", "Baixar DANFE (PDF)" on an Autorizada one). The menu button is named "Ações da nota {número}" (hidden header "Ações"). On a phone each note is a list item (the link "Nota {número}", the situation badges, "{data} · {total}", and the menu button at its right).
+The block is an `h2` "Notas fiscais" with a small table of the sale's notes, the ones issued here and the ones issued outside the system and linked to it (`GET /invoices?operation=sale&operation_id={id}`), newest first. Columns: Nota (the number as a link to `/fiscal/notas/{id}`), Situação (badge, plus "Homologação"; a note issued outside the system has no badge: "Emitida fora do sistema", with who issued it under it), Data, Total, and the row menu ("Ver nota", "Baixar DANFE (PDF)" on an Autorizada one). The menu button is named "Ações da nota {número}" (hidden header "Ações"). On a phone each note is a list item (the link "Nota {número}", the situation badges, "{data} · {total}", and the menu button at its right).
 
 When a note that was Processando settles, or the dialog's answer is Autorizada, a polite status says "Situação da nota {número}: {situação}." (for example "Situação da nota 12: Autorizada."), without a second toast.
 
@@ -51,6 +54,9 @@ When a note that was Processando settles, or the dialog's answer is Autorizada, 
 | A note Processando or Autorizada | the table; the button is not shown (the module refuses a second one: `sale_already_invoiced`) |
 | A note Rejeitada | the table and an `Alert` (warning): "A nota {n} foi rejeitada pela SEFAZ. Corrija o que ela apontou e reenvie a mesma nota." with the button "Abrir a nota". The button "Emitir nota fiscal" is not shown: a new note would take a new number and leave the rejected one as a hole in the numbering (Q50) |
 | Only Denegada or Cancelada notes | the table and the button "Emitir nota fiscal" ("Emitir nova nota" is not used: it is the same action) |
+| A note issued outside the system (imported, or attached, and linked to the sale), and none of the three rows above | the table and the button "Emitir nota fiscal", always `outline`, which asks first |
+
+**The question before a second note.** The module only refuses a second note when the first was issued by it, so the screen asks: a `ConfirmDialog` (`default`), "Emitir outra nota para esta venda?", with "Esta venda já tem a nota 1203, emitida fora do sistema por {emitente}. Se emitir outra, a venda fica com duas notas." or, with several, "Esta venda já tem as notas 1203 e 1204, emitidas fora do sistema. Se emitir outra, a venda fica com mais uma nota." "Voltar" changes nothing; "Emitir outra nota" opens the dialog below. A member who can't read the notes isn't asked, because the screen doesn't know about them.
 
 A member with `invoice:create` and no `invoice:read` sees only the button, without the table.
 
@@ -156,8 +162,8 @@ Texts, all approved by the user on 2026-12-16: F-1 "Placas do caminhão"; F-2 "C
 
 | Action | What it does | Call |
 |---|---|---|
-| Open the block | lists the notes of the operation | `GET /invoices?operation=&operation_id=&direction=` (`fiscal_invoice_list`; `operation_id` without `operation` is a 422) |
-| Emitir nota fiscal | opens the dialog | none |
+| Open the block | lists the notes of the operation | `GET /invoices?operation=&operation_id=`, with `direction=received` except on a sale (`fiscal_invoice_list`; `operation_id` without `operation` is a 422) |
+| Emitir nota fiscal | opens the dialog, after the question when the sale has a note issued outside the system | none |
 | Emitir nota (submit; Enter in the text is a new line, the button submits) | the module builds the note, takes the next number, signs it, and sends it to SEFAZ in the same request, so it can take several seconds: the button shows "Enviando para a SEFAZ…" with `Spinner`, and the dialog cannot be closed (no `X`, no Esc, the buttons disabled) while it runs. On the answer: see below | `POST /invoices/issue` `{ sale_id, additional_info }` (`fiscal_invoice_issue`; `POST /invoices` is the attach of a received note). The answer is 201 with the note whatever SEFAZ said: its `issue.status` is `authorized`, `rejected`, `denied`, or `processing` |
 | Abrir a nota | goes to the rejected note | none |
 | Anexar nota | goes to the attach form with the link set | none |
@@ -215,7 +221,7 @@ The dialog does not guess which rule would have been chosen, and it does not off
 ## Accessibility
 
 - The block is an `h2` "Notas fiscais"; the table has a hidden `caption` "Notas fiscais desta venda" (the list on a phone has it as its `aria-label`); the situation is a word with an icon. The menu button of a row is named "Ações da nota {número}", and a download from it announces its progress in a hidden `role="status"`. A visually hidden polite status beside the block says "Situação da nota {número}: {situação}." when a note settles.
-- The dialog's title and description name the sale. Focus starts on the text field and returns to "Emitir nota fiscal", or to the block's heading when that button is gone. While it sends, a visually hidden `aria-live` says "Enviando a nota para a SEFAZ."
+- The dialog's title and description name the sale. Focus starts on the text field and returns to "Emitir nota fiscal", or to the block's heading when that button is gone; the question before a second note gives the focus back to the same button. While it sends, a visually hidden `aria-live` says "Enviando a nota para a SEFAZ."
 - Refusals are `role="alert"`; the result of a rejected note is announced when the view replaces the form, and focus goes to its title.
 - The disabled "Emitir nota fiscal" keeps its reason as visible text tied to the button.
 

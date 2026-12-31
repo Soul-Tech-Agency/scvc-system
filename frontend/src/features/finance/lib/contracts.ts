@@ -259,6 +259,10 @@ export function fixationDueText(due: FixationDue): string {
   return `que vence ${days} depois da fixação (${date})`;
 }
 
+export function deliveryEndOf(harvest: { ends_on: string }, from: string): string {
+  return harvest.ends_on < from ? "" : harvest.ends_on;
+}
+
 export function toDeliverOf(contract: { quantity: number | null; delivered: number }): number | null {
   return contract.quantity === null ? null : Math.max(0, contract.quantity - contract.delivered);
 }

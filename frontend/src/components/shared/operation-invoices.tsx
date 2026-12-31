@@ -6,6 +6,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useId, useRef, useState, type ReactNode } from "react";
 
+import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { useFileDownload } from "@/components/shared/download-button";
 import { ErrorAlert } from "@/components/shared/error-state";
 import { DateTime, EmptyValue, Money } from "@/components/shared/formatted-values";
@@ -66,6 +67,10 @@ export const OPERATION_INVOICES_TEXTS = {
   seeNote: "Ver nota",
   danfe: "Baixar DANFE (PDF)",
   sefaz: "A SEFAZ",
+  outside: "Emitida fora do sistema",
+  askAnother: "Emitir outra nota para esta venda?",
+  issueAnother: "Emitir outra nota",
+  back: "Voltar",
 } as const;
 
 const RECEIVED_TEXTS: Readonly<
@@ -104,6 +109,14 @@ export type OperationInvoicesProps =
       operationId: string;
       empty?: ReactNode;
     };
+
+function outsideNotesText(notes: readonly Invoice[]): string {
+  if (notes.length === 1) {
+    return `Esta venda já tem a nota ${notes[0].number}, emitida fora do sistema por ${notes[0].issuer_name}. Se emitir outra, a venda fica com duas notas.`;
+  }
+  const numbers = new Intl.ListFormat("pt-BR", { type: "conjunction" }).format(notes.map((note) => note.number));
+  return `Esta venda já tem as notas ${numbers}, emitidas fora do sistema. Se emitir outra, a venda fica com mais uma nota.`;
+}
 
 export function settledStatusText(invoice: Invoice): string | null {
   const status = issueStatusOf(invoice);
@@ -157,9 +170,17 @@ function InvoiceActions({ invoice }: { invoice: Invoice }) {
   );
 }
 
-function SituationBadges({ invoice }: { invoice: Invoice }) {
+function Situation({ invoice, received }: { invoice: Invoice; received: boolean }) {
   const status = issueStatusOf(invoice);
-  if (!status) return <EmptyValue />;
+  if (!status && received) return <EmptyValue />;
+  if (!status) {
+    return (
+      <span className="flex flex-col whitespace-normal wrap-anywhere">
+        {OPERATION_INVOICES_TEXTS.outside}
+        <span className="text-muted-foreground">{invoice.issuer_name}</span>
+      </span>
+    );
+  }
   return (
     <span className="flex flex-wrap gap-1">
       <InvoiceStatusBadge status={status} />
@@ -189,7 +210,7 @@ function InvoiceRows({
                 {`Nota ${invoice.number}`}
               </Link>
               {received ? <span className="text-muted-foreground">{invoice.issuer_name}</span> : null}
-              <SituationBadges invoice={invoice} />
+              <Situation invoice={invoice} received={received} />
               <span className="text-muted-foreground">
                 <DateTime value={invoice.issued_on} format="date" /> · <Money value={invoice.total} />
               </span>
@@ -231,7 +252,7 @@ function InvoiceRows({
               </TableCell>
               {received ? <TableCell>{invoice.issuer_name}</TableCell> : null}
               <TableCell>
-                <SituationBadges invoice={invoice} />
+                <Situation invoice={invoice} received={received} />
               </TableCell>
               <TableCell className="text-right">
                 <DateTime value={invoice.issued_on} format="date" />
@@ -262,12 +283,14 @@ export function OperationInvoices(props: OperationInvoicesProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   const issueButton = useRef<HTMLButtonElement>(null);
   const [issuing, setIssuing] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const wantsAnother = useRef(false);
   const [announcement, setAnnouncement] = useState("");
   const wait = useWaitWindow(ANOTHER_MODULE_WINDOW);
   const params: InvoiceListParams = {
     operation,
     operation_id: operationId,
-    direction: isSale ? "issued" : "received",
+    direction: isSale ? undefined : "received",
     per_page: OPERATION_INVOICES_PAGE_SIZE,
   };
   const list = useQuery({
@@ -299,6 +322,7 @@ export function OperationInvoices(props: OperationInvoicesProps) {
   const statuses = invoices?.map(issueStatusOf) ?? [];
   const blocking = statuses.some((status) => status === "processing" || status === "authorized");
   const rejected = invoices?.find((invoice) => issueStatusOf(invoice) === "rejected");
+  const outside = invoices?.filter((invoice) => invoice.direction === "received") ?? [];
   const sale = props.operation === "sale" ? props.sale : null;
   const receivedTexts = props.operation === "sale" ? null : RECEIVED_TEXTS[props.operation];
   const empty = props.operation === "sale" || props.empty === undefined ? receivedTexts?.empty : props.empty;
@@ -372,10 +396,10 @@ export function OperationInvoices(props: OperationInvoicesProps) {
           <Button
             ref={issueButton}
             type="button"
-            variant={sale.primary ? "default" : "outline"}
+            variant={sale.primary && outside.length === 0 ? "default" : "outline"}
             disabled={issueDisabled}
             aria-describedby={issueDisabled ? reasonId : undefined}
-            onClick={() => setIssuing(true)}
+            onClick={() => (outside.length > 0 ? setAsking(true) : setIssuing(true))}
             className="max-md:w-full"
           >
             {OPERATION_INVOICES_TEXTS.issue}
@@ -401,6 +425,25 @@ export function OperationInvoices(props: OperationInvoicesProps) {
       <p role="status" className="sr-only">
         {announcement}
       </p>
+      {sale ? (
+        <ConfirmDialog
+          open={asking}
+          onOpenChange={setAsking}
+          title={OPERATION_INVOICES_TEXTS.askAnother}
+          description={outsideNotesText(outside)}
+          confirmLabel={OPERATION_INVOICES_TEXTS.issueAnother}
+          cancelLabel={OPERATION_INVOICES_TEXTS.back}
+          variant="default"
+          onConfirm={() => {
+            wantsAnother.current = true;
+          }}
+          onCloseAutoFocus={() => {
+            if (!wantsAnother.current) return;
+            wantsAnother.current = false;
+            setIssuing(true);
+          }}
+        />
+      ) : null}
       {sale && props.operation === "sale" ? (
         <IssueInvoiceDialog
           open={issuing}

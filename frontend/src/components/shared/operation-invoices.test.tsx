@@ -4,7 +4,8 @@ import { Toaster } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Invoice } from "@/lib/records/invoices";
-import { aCompany, anInvoice, anIssue, errorBody, pageOf } from "@/test/factories";
+import { aCompany, anInvoice, anInvoicePreview, anIssue, errorBody, pageOf } from "@/test/factories";
+import { setViewportWidth } from "@/test/match-media";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, setLocation } from "@/test/navigation";
@@ -56,7 +57,7 @@ function renderSale(sale: OperationInvoicesSale = pricedSale, options = {}) {
 describe("OperationInvoices on a sale", () => {
   beforeEach(() => resetNavigation());
 
-  it("asks for the issued notes of the sale and lists them with their situation", async () => {
+  it("asks for every note of the sale and lists them with their situation", async () => {
     const seen = listInvoices([[anInvoice()]]);
     renderSale();
 
@@ -71,7 +72,7 @@ describe("OperationInvoices on a sale", () => {
     expect(within(table).getByText("R$ 78.000,00")).toBeInTheDocument();
     expect(seen[0]?.get("operation")).toBe("sale");
     expect(seen[0]?.get("operation_id")).toBe(SALE_ID);
-    expect(seen[0]?.get("direction")).toBe("issued");
+    expect(seen[0]?.has("direction")).toBe(false);
     expect(screen.queryByRole("button", { name: "Emitir nota fiscal" })).not.toBeInTheDocument();
   });
 
@@ -195,6 +196,91 @@ describe("OperationInvoices on a sale", () => {
 
     expect(await screen.findByText("Não foi possível ler as vendas.", {}, { timeout: 5_000 })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Tentar de novo" })).toBeInTheDocument();
+  });
+});
+
+describe("OperationInvoices on a sale with a note issued outside the system", () => {
+  const outside = (overrides: Partial<Invoice> = {}) =>
+    anInvoice({
+      id: "01960000-0000-7000-8000-0000000000da",
+      number: "1203",
+      direction: "received",
+      issue: null,
+      ...overrides,
+    });
+  const ISSUE = { name: "Emitir nota fiscal" };
+
+  beforeEach(() => resetNavigation());
+
+  it("lists it with who issued it, and issuing another is no longer the main action", async () => {
+    listInvoices([[outside()]]);
+    renderSale({ ...pricedSale, primary: true });
+
+    const table = await screen.findByRole("table", { name: "Notas fiscais desta venda" });
+    expect(within(table).getByRole("link", { name: "1203" })).toHaveAttribute(
+      "href",
+      "/fiscal/notas/01960000-0000-7000-8000-0000000000da",
+    );
+    expect(within(table).getByText("Emitida fora do sistema")).toBeInTheDocument();
+    expect(within(table).getByText("Cerealista Boa Safra")).toBeInTheDocument();
+    expect(screen.queryByText("Esta venda ainda não tem nota fiscal.")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", ISSUE)).toHaveAttribute("data-variant", "outline");
+  });
+
+  it("says the same on a phone", async () => {
+    setViewportWidth(320);
+    listInvoices([[outside()]]);
+    renderSale();
+
+    const list = await screen.findByRole("list", { name: "Notas fiscais desta venda" });
+    expect(within(list).getByRole("link", { name: "Nota 1203" })).toBeInTheDocument();
+    expect(within(list).getByText("Emitida fora do sistema")).toBeInTheDocument();
+    expect(within(list).getByText("Cerealista Boa Safra")).toBeInTheDocument();
+  });
+
+  it("asks before issuing another, and Voltar changes nothing", async () => {
+    listInvoices([[outside()]]);
+    renderSale();
+
+    const issue = await screen.findByRole("button", ISSUE);
+    await userEvent.click(issue);
+    const question = await screen.findByRole("alertdialog", { name: "Emitir outra nota para esta venda?" });
+    expect(question).toHaveTextContent(
+      "Esta venda já tem a nota 1203, emitida fora do sistema por Cerealista Boa Safra. Se emitir outra, a venda fica com duas notas.",
+    );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    await userEvent.click(within(question).getByRole("button", { name: "Voltar" }));
+    await waitFor(() => expect(issue).toHaveFocus());
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("opens the window to issue after the yes, and closing it goes back to the button", async () => {
+    server.use(
+      http.post("/invoices/issue/preview", ({ response }) => response(200).json({ data: anInvoicePreview() })),
+    );
+    listInvoices([[outside()]]);
+    renderSale();
+
+    const issue = await screen.findByRole("button", ISSUE);
+    await userEvent.click(issue);
+    await userEvent.click(await screen.findByRole("button", { name: "Emitir outra nota" }));
+    expect(await screen.findByRole("dialog", { name: "Emitir nota fiscal" })).toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(issue).toHaveFocus());
+  });
+
+  it("names every note when there are several", async () => {
+    listInvoices([[outside(), outside({ id: "01960000-0000-7000-8000-0000000000db", number: "1204" })]]);
+    renderSale();
+
+    await userEvent.click(await screen.findByRole("button", ISSUE));
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent(
+      "Esta venda já tem as notas 1203 e 1204, emitidas fora do sistema. Se emitir outra, a venda fica com mais uma nota.",
+    );
   });
 });
 

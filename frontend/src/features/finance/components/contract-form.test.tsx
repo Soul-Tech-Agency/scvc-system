@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
-import { errorBody } from "@/test/factories";
+import { aHarvest, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
@@ -195,6 +195,20 @@ describe("ContractCreatePage, in steps", () => {
     expect(
       screen.getByText("Se a data já tiver passado quando a entrega acontecer, a conta vence no dia da entrega."),
     ).toBeInTheDocument();
+  });
+
+  it("leaves the end of the delivery empty for a harvest that ended before it starts", async () => {
+    const ended = aHarvest({ id: "ended", name: "Soja 2000/01", starts_on: "2000-09-01", ends_on: "2001-04-30" });
+    setupContractForm({ harvests: [CURRENT_HARVEST, ended] });
+    renderPage(<ContractCreatePage />);
+    await fillAbout("Venda");
+    await choose("Safra", "Soja 2000/01");
+    await continueTo(STEP_NAMES.price);
+    await fillFixedPrice();
+    await continueTo(STEP_NAMES.payment);
+    await userEvent.click(screen.getByRole("radio", { name: "Sobre rodas" }));
+    await continueTo(STEP_NAMES.delivery);
+    expect(screen.getByRole("textbox", { name: "Até" })).toHaveValue("");
   });
 
   it("puts a harvest of another crop under the harvest, on the first step", async () => {

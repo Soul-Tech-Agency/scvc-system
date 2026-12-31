@@ -71,6 +71,7 @@ import {
   type PartnerContractFormValues,
 } from "../schemas/partner-contract-schema";
 import { SuggestedNumberInput } from "../../components/suggested-number-input";
+import { deliveryEndOf } from "../../lib/contracts";
 import { SellerBalanceHint } from "./seller-balance-hint";
 
 export const PARTNER_FORM_TEXTS = {
@@ -247,7 +248,9 @@ function PartnerContractFields({ form, contract, sellers, announce }: FieldsProp
     suggestedFor.current = productId;
     if (form.getValues("harvest") !== null) return;
     form.setValue("harvest", suggestedHarvest.id);
-    if (!form.getFieldState("deliveryUntil").isDirty) form.setValue("deliveryUntil", suggestedHarvest.ends_on);
+    if (!form.getFieldState("deliveryUntil").isDirty) {
+      form.setValue("deliveryUntil", deliveryEndOf(suggestedHarvest, form.getValues("deliveryFrom")));
+    }
   }, [editing, suggestedHarvest, productId, harvestsQuery.isPending, form]);
   const suggestion = next.data ?? "";
 
@@ -407,7 +410,7 @@ function PartnerContractFields({ form, contract, sellers, announce }: FieldsProp
                       field.onChange(id);
                       setChosenHarvestName(harvest?.name ?? null);
                       if (harvest && !form.getFieldState("deliveryUntil").isDirty) {
-                        form.setValue("deliveryUntil", harvest.ends_on);
+                        form.setValue("deliveryUntil", deliveryEndOf(harvest, form.getValues("deliveryFrom")));
                       }
                     }}
                     onBlur={field.onBlur}

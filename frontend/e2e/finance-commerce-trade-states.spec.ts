@@ -249,7 +249,7 @@ for (const dataset of DATASETS) {
       await open(page, "/comercial/vendas?situacao=pending&periodo=todos", dataset, {
         "GET /sales": () => ({ status: 200, body: pageOf([]) }),
       });
-      await expect(page.getByText("Nenhuma venda está pendente. Todas as saídas já têm comprador e preço.")).toBeVisible();
+      await expect(page.getByText("Nenhuma venda está pendente no período e nos filtros escolhidos.")).toBeVisible();
       await expectAccessible(page);
     });
 
@@ -410,6 +410,37 @@ for (const dataset of DATASETS) {
       await expect(opener).toBeFocused();
     });
 
+    test("shows a note issued outside the system and asks before issuing another", { tag: "@visual" }, async ({ page }) => {
+      const outside = anInvoice({
+        id: id(51),
+        number: "1203",
+        direction: "received",
+        issue: null,
+        issuer_name: dataset.partner,
+        operation_id: id(22),
+      });
+      await open(page, `/comercial/vendas/${id(22)}`, dataset, {
+        "GET /invoices": () => ({ status: 200, body: pageOf([outside]) }),
+      });
+      await expect(page.getByText("Emitida fora do sistema")).toBeVisible();
+      await expectAccessible(page);
+
+      const opener = page.getByRole("button", { name: "Emitir nota fiscal" });
+      await opener.click();
+      const question = page.getByRole("alertdialog", { name: "Emitir outra nota para esta venda?" });
+      await expect(question.getByText(/^Esta venda já tem a nota 1203, emitida fora do sistema por /)).toBeVisible();
+      await expectReachable(page, question);
+      expect(await wcagViolations(page)).toEqual([]);
+
+      await question.getByRole("button", { name: "Emitir outra nota" }).click();
+      const dialog = page.getByRole("dialog", { name: "Emitir nota fiscal" });
+      await expect(dialog.getByRole("textbox", { name: "Informações adicionais" })).toBeFocused();
+      await expect(question).toBeHidden();
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+      await expect(opener).toBeFocused();
+    });
+
     test("shows the issue refusal of a note in the dialog and the note in the block after issuing", { tag: "@visual" }, async ({ page }) => {
       let issued = false;
       await open(page, `/comercial/vendas/${id(22)}`, dataset, {
@@ -454,7 +485,7 @@ for (const dataset of DATASETS) {
       await open(page, "/comercial/retiradas?situacao=pending&periodo=todos", dataset, {
         "GET /withdrawals": () => ({ status: 200, body: pageOf([]) }),
       });
-      await expect(page.getByText("Nenhuma retirada está sem taxa.")).toBeVisible();
+      await expect(page.getByText("Nenhuma retirada está sem taxa no período e nos filtros escolhidos.")).toBeVisible();
       await expectAccessible(page);
     });
 

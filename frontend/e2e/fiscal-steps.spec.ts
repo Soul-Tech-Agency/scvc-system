@@ -265,6 +265,28 @@ test.describe("Editar nota recebida, on one page with sections", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
+  test("opens with the purchase it came from already chosen, links it and goes back there", { tag: "@visual" }, async ({ page }) => {
+    let body: unknown = null;
+    const purchase = aPurchase();
+    await open(page, `/fiscal/notas/r1/editar?operacao=purchase&operacao_id=${purchase.id}&retorno=%2Ffiscal%2Fnotas`, {
+      "GET /invoices/*": () => ({ status: 200, body: { data: withXml } }),
+      "GET /purchases/*": () => ({ status: 200, body: { data: purchase } }),
+      "PATCH /invoices/*": (request) => {
+        body = request.postDataJSON();
+        return { status: 200, body: { data: withXml } };
+      },
+    });
+
+    await expect(page.getByText("Compra de Soja · Ana · 12/10/2026")).toBeVisible();
+    await expect(page.getByText("Salve para ligar esta nota à compra.")).toBeVisible();
+    expect(await wcagViolations(page)).toEqual([]);
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+
+    await page.getByRole("button", { name: "Salvar" }).click();
+    await expect(page).toHaveURL(/\/fiscal\/notas(\?|$)/);
+    expect(body).toEqual({ operation: "purchase", operation_id: purchase.id, expected_operation_id: null });
+  });
+
   test("saves with Enter and sends only what changed", async ({ page }) => {
     let body: unknown = null;
     await open(page, "/fiscal/notas/r1/editar", {

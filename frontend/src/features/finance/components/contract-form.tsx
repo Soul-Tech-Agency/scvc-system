@@ -77,6 +77,7 @@ import {
   PRICING_TEXTS,
   contractBarterSentence,
   contractTitle,
+  deliveryEndOf,
   isContractKind,
   isPaymentModality,
   isPricing,
@@ -708,7 +709,7 @@ function useContractSteps({
   const chosenHarvest = (harvests.data?.data ?? []).find((harvest) => harvest.id === values.harvest) ?? null;
   useEffect(() => {
     if (editing || !chosenHarvest || form.getValues("deliveryUntil") !== "") return;
-    form.setValue("deliveryUntil", chosenHarvest.ends_on);
+    form.setValue("deliveryUntil", deliveryEndOf(chosenHarvest, form.getValues("deliveryFrom")));
   }, [editing, chosenHarvest, form]);
 
   useEffect(() => {
@@ -717,7 +718,9 @@ function useContractSteps({
     suggestedFor.current = product;
     if (form.getValues("harvest") !== null) return;
     form.setValue("harvest", suggestion.id);
-    if (form.getValues("deliveryUntil") === "") form.setValue("deliveryUntil", suggestion.ends_on);
+    if (form.getValues("deliveryUntil") === "") {
+      form.setValue("deliveryUntil", deliveryEndOf(suggestion, form.getValues("deliveryFrom")));
+    }
   }, [editing, suggestion, product, harvests.isPending, form]);
 
   useEffect(() => {
@@ -852,7 +855,7 @@ function useContractSteps({
           onChange={(next, harvest) => {
             field.onChange(next);
             if (harvest && (form.getValues("deliveryUntil") === "" || !form.getFieldState("deliveryUntil").isDirty)) {
-              form.setValue("deliveryUntil", harvest.ends_on);
+              form.setValue("deliveryUntil", deliveryEndOf(harvest, form.getValues("deliveryFrom")));
             }
           }}
           onBlur={field.onBlur}
