@@ -456,6 +456,9 @@ impl Assistant {
         }
         let mut document = response.json()?;
         let employees = self.employees(identity).await?;
+        if employees.withholds_document(&document["data"]) {
+            return Ok(blocked("not_found", DOCUMENT_NOT_FOUND));
+        }
         privacy::apply("finance_document_get", &mut document, &employees)
             .map_err(ToolFailure::new)?;
         let document = document["data"].take();

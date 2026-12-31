@@ -44,6 +44,7 @@ const ASSISTANT_UPDATE: &str = "party_company_update_assistant";
 const CONNECTION_REMOVE: &str = "auth_assistant_connection_remove";
 const IMPORT_CONFIRM: &str = "fiscal_invoice_import_confirm";
 pub const INVOICE_ISSUE: &str = "fiscal_invoice_issue";
+pub const REMOVAL_REASON_SET: &str = "weighing_ticket_scale_removal_reason_set";
 pub const INVOICE_RETRY: &str = "fiscal_invoice_retry";
 pub const INVOICE_CANCEL: &str = "fiscal_invoice_cancel";
 const INVOICE_UPDATE: &str = "fiscal_invoice_update";
@@ -394,6 +395,23 @@ fn closed_month(months: &Value, month: &str) -> Option<Enriched> {
     })
 }
 
+/// The fields a write's body names differently from the record it changes, and where the record
+/// has them.
+pub fn stored_fields(operation_id: &str) -> &'static [(&'static str, &'static str)] {
+    match operation_id {
+        "procurement_purchase_request_update" => &[
+            ("bought_by", "/bought/bought_by"),
+            ("bought_on", "/bought/bought_on"),
+        ],
+        "weighing_ticket_update" => &[("source_document", "/manual/source_document")],
+        REMOVAL_REASON_SET => &[
+            ("note", "/scale_removal/reason_note"),
+            ("reason", "/scale_removal/reason"),
+        ],
+        _ => &[],
+    }
+}
+
 /// Whether the generic preview reads the record the write starts from. An
 /// issue creates a note, so the list of notes at its parent path is no record.
 pub fn reads_before(operation_id: &str) -> bool {
@@ -645,6 +663,9 @@ pub fn balance_row(
         _ => Err(()),
     }
 }
+
+/// Shown last on a note's preview and approval when a text the API put in the document is masked.
+pub const NOTE_MASKED: &str = "O texto desta nota tem um nome ou CPF que o assistente não mostra. Confira a nota na tela do sistema antes de aprovar.";
 
 fn freight_line(transport: &Value) -> String {
     let carrier = transport["carrier"]["name"].as_str();
@@ -1296,7 +1317,10 @@ impl Assistant {
                 self.account_transfer(identity, employees, path_args, body)
                     .await
             }
-            IMPORT_CONFIRM => self.import_confirm(identity, &path_args["id"], body).await,
+            IMPORT_CONFIRM => {
+                self.import_confirm(identity, employees, &path_args["id"], body)
+                    .await
+            }
             COMPANY_REMOVE => Ok(Enriched {
                 lines: vec![COMPANY_GONE.to_owned()],
                 ..Enriched::default()
@@ -1321,7 +1345,7 @@ impl Assistant {
                 }
             }
             INVOICE_ISSUE | INVOICE_RETRY => {
-                self.invoice_preview(identity, &operation.id, path_args, body)
+                self.invoice_preview(identity, employees, &operation.id, path_args, body)
                     .await
             }
             INVOICE_CANCEL => Ok(Self::invoice_cancel(before, body)),
@@ -1915,6 +1939,7 @@ impl Assistant {
     async fn invoice_preview(
         &self,
         identity: &Identity,
+        employees: &Employees,
         operation_id: &str,
         path_args: &Map<String, Value>,
         body: &Value,
@@ -1957,9 +1982,14 @@ impl Assistant {
             _ => Map::new(),
         };
         sent.insert("document_sha256".to_owned(), hash);
-        let Some((lines, total)) = note_lines(operation_id, &data) else {
+        let Some((mut lines, total)) = note_lines(operation_id, &data) else {
             return Ok(environment_unknown());
         };
+        let mut shown = data["document"].clone();
+        employees.without_typed([body]).mask(&mut shown);
+        if shown != data["document"] {
+            lines.push(NOTE_MASKED.to_owned());
+        }
         Ok(Enriched {
             lines,
             pinned: Some(total),

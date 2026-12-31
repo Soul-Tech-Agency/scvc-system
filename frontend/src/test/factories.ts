@@ -330,6 +330,7 @@ export function anInvoicePreview(overrides: Partial<InvoicePreviewData> = {}): I
     environment: "homologation",
     series: 1,
     expected_number: 12,
+    buyer_id: "01960000-0000-7000-8000-0000000000b2",
     buyer_name: "Empresa B",
     tax_rule: { id: "01960000-0000-7000-8000-0000000000e2", name: "Venda dentro do estado" },
     document: {},

@@ -96,6 +96,9 @@ fn push_filter(query: &mut QueryBuilder<Postgres>, company_id: Uuid, filter: &Ch
             .push(" AND assistant_connection_id = ")
             .push_bind(connection_id);
     }
+    if filter.without_documents {
+        query.push(" AND action NOT LIKE 'finance.document.%'");
+    }
 }
 
 pub struct PgChangeRecordRepository {
@@ -728,5 +731,51 @@ mod tests {
                 "{filter:?}"
             );
         }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_assistant_neither_lists_nor_counts_the_records_of_documents(pool: PgPool) {
+        let repository = repository(&pool).await;
+        let company_id = Uuid::now_v7();
+        let mut kept = Vec::new();
+        for (value, about_a_document) in [
+            ("finance.document.create", true),
+            ("finance.document.conflict_detected", true),
+            ("finance.documents_export.create", false),
+            ("finance.title.update", false),
+            ("party.partner.update", false),
+        ] {
+            let mut fields = change_record_fields(
+                Some(company_id),
+                CallerKind::User(Uuid::now_v7()),
+                minutes_ago(1),
+            );
+            fields.action = value.to_owned();
+            let record = ChangeRecord::new(fields).unwrap();
+            assert_eq!(record.is_about_a_document(), about_a_document, "{value}");
+            if !about_a_document {
+                kept.push(record.id());
+            }
+            repository
+                .register(record, Utc::now(), &inbox())
+                .await
+                .unwrap();
+        }
+        let page = PageRequest::new(None, None).unwrap();
+        let filter = ChangeRecordFilter {
+            without_documents: true,
+            ..ChangeRecordFilter::default()
+        };
+        let mut found = repository.list(company_id, &filter, &page).await.unwrap();
+        assert_eq!(found.total, i64::try_from(kept.len()).unwrap());
+        found.items.sort_by_key(ChangeRecord::id);
+        kept.sort();
+        let ids: Vec<Uuid> = found.items.iter().map(ChangeRecord::id).collect();
+        assert_eq!(ids, kept);
+        let everything = repository
+            .list(company_id, &ChangeRecordFilter::default(), &page)
+            .await
+            .unwrap();
+        assert_eq!(everything.total, 5);
     }
 }

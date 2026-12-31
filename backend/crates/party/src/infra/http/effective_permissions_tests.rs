@@ -12,6 +12,7 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 use super::*;
+use crate::application::ports::fakes::employee_history::no_employees;
 use crate::application::usecases::fixtures::{
     CATALOG, ana, anonymous, bruno, company_owned_by, jose, no_account_changes, nothing_open,
 };
@@ -51,6 +52,7 @@ async fn send(
         catalog(),
         nothing_open(),
         no_account_changes(),
+        no_employees(),
     )
     .oneshot(request)
     .await

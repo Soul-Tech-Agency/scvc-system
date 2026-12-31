@@ -9179,6 +9179,8 @@ export interface components {
         };
         AssistantEmployeesBody: {
             data: components["schemas"]["AssistantEmployee"][];
+            /** @description Whether a payroll title is among `payroll_record_ids` (#111, AC-8c) */
+            has_payroll_titles: boolean;
             /**
              * @description The names of the company's other partners that hold the full name of one in `data`, so a
              *     homonym is not taken for the employee
@@ -11897,6 +11899,8 @@ export interface components {
             /** Format: uuid */
             id: string;
             number: string | null;
+            /** Format: uuid */
+            partner_id: string | null;
             partner_name: string | null;
             product_name: string | null;
             /**
@@ -16011,6 +16015,11 @@ export interface components {
             /** Format: uuid */
             operation_id: string | null;
             recipient_document: string | null;
+            /**
+             * Format: uuid
+             * @description The partner `recipient_name` names.
+             */
+            recipient_id?: string | null;
             /** @example João da Silva */
             recipient_name: string | null;
             /** Format: date */
@@ -16077,6 +16086,8 @@ export interface components {
             data: components["schemas"]["InvoicePreviewData"];
         };
         InvoicePreviewData: {
+            /** Format: uuid */
+            buyer_id: string;
             /** @example João da Silva */
             buyer_name: string;
             document: Record<string, never>;

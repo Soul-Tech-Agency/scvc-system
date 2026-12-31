@@ -5,6 +5,7 @@ use shared_kernel::value_objects::PartnerType;
 use shared_kernel::{Actor, PageMeta, PageRequest, UseCaseError};
 use uuid::Uuid;
 
+use crate::application::ports::employee_history::EmployeeHistory;
 use crate::application::repositories::traits::partner_document_repository::{
     DocumentSummary, PartnerDocumentRepository,
 };
@@ -30,19 +31,23 @@ pub struct ListPartnersResponse {
 pub struct ListPartnersUseCase {
     partner_repository: Arc<dyn PartnerRepository>,
     document_repository: Arc<dyn PartnerDocumentRepository>,
+    employee_history: Arc<dyn EmployeeHistory>,
 }
 
 impl ListPartnersUseCase {
     pub fn new(
         partner_repository: Arc<dyn PartnerRepository>,
         document_repository: Arc<dyn PartnerDocumentRepository>,
+        employee_history: Arc<dyn EmployeeHistory>,
     ) -> Self {
         Self {
             partner_repository,
             document_repository,
+            employee_history,
         }
     }
 
+    /// An assistant caller gets no employee, in the data nor in the total (#111, AC-8c).
     pub async fn handle(
         &self,
         actor: &Actor,
@@ -50,10 +55,19 @@ impl ListPartnersUseCase {
     ) -> Result<ListPartnersResponse, UseCaseError> {
         actor.require("partner:read")?;
         let page = PageRequest::new(request.page, request.per_page)?;
+        let without_employees = match actor.caller().assistant_connection_id() {
+            Some(_) => Some(
+                self.employee_history
+                    .partner_ids(actor.company_id())
+                    .await?,
+            ),
+            None => None,
+        };
         let filter = PartnerFilter {
             partner_type: request.partner_type,
             search: request.search.as_deref().and_then(PartnerSearch::new),
             incomplete: request.incomplete,
+            without_employees,
         };
 
         let partners = self
@@ -81,6 +95,7 @@ impl ListPartnersUseCase {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::application::ports::fakes::employee_history::{FakeEmployeeHistory, no_employees};
     use crate::application::repositories::fakes::partner_repository::FakePartnerRepository;
     use crate::application::usecases::fixtures::no_documents;
     use crate::application::usecases::fixtures::{company_owned_by, partner, restricted_in};
@@ -105,7 +120,7 @@ mod tests {
         actor: &Actor,
         request: ListPartnersRequest,
     ) -> Vec<String> {
-        ListPartnersUseCase::new(repository, no_documents())
+        ListPartnersUseCase::new(repository, no_documents(), no_employees())
             .handle(actor, request)
             .await
             .unwrap()
@@ -127,7 +142,7 @@ mod tests {
             first, second, removed, elsewhere,
         ]));
 
-        let response = ListPartnersUseCase::new(repository, no_documents())
+        let response = ListPartnersUseCase::new(repository, no_documents(), no_employees())
             .handle(&actor(&company), request(None, None))
             .await
             .unwrap();
@@ -197,7 +212,7 @@ mod tests {
         let repository = Arc::new(FakePartnerRepository::default());
 
         assert!(matches!(
-            ListPartnersUseCase::new(repository, no_documents())
+            ListPartnersUseCase::new(repository, no_documents(), no_employees())
                 .handle(
                     &restricted_in(&company, Uuid::now_v7(), &[]),
                     request(None, None)
@@ -237,7 +252,7 @@ mod tests {
     async fn paginates_newest_first_without_repeating_or_losing_rows() {
         let company = company_owned_by(Uuid::now_v7());
         let repository = five_partners(&company);
-        let usecase = ListPartnersUseCase::new(repository, no_documents());
+        let usecase = ListPartnersUseCase::new(repository, no_documents(), no_employees());
         let mut seen = Vec::new();
 
         for page in 1..=3 {
@@ -270,7 +285,8 @@ mod tests {
     #[tokio::test]
     async fn rejects_page_zero_and_per_page_out_of_bounds() {
         let company = company_owned_by(Uuid::now_v7());
-        let usecase = ListPartnersUseCase::new(five_partners(&company), no_documents());
+        let usecase =
+            ListPartnersUseCase::new(five_partners(&company), no_documents(), no_employees());
 
         for (page, per_page, field) in [
             (Some(0), None, "page"),
@@ -293,7 +309,8 @@ mod tests {
     #[tokio::test]
     async fn accepts_the_largest_page_size() {
         let company = company_owned_by(Uuid::now_v7());
-        let usecase = ListPartnersUseCase::new(five_partners(&company), no_documents());
+        let usecase =
+            ListPartnersUseCase::new(five_partners(&company), no_documents(), no_employees());
 
         let response = usecase
             .handle(&actor(&company), paged(Some(1), Some(100)))
@@ -504,6 +521,7 @@ mod tests {
         let response = ListPartnersUseCase::new(
             Arc::new(FakePartnerRepository::with(vec![frangos.clone()])),
             documents,
+            no_employees(),
         )
         .handle(
             &actor,
@@ -521,5 +539,30 @@ mod tests {
         let summary = &response.documents[&frangos.id()];
         assert_eq!(summary.count, 2);
         assert_eq!(summary.matched, Some(matched));
+    }
+
+    #[tokio::test]
+    async fn an_assistant_caller_gets_and_counts_no_employee() {
+        let company = company_owned_by(Uuid::now_v7());
+        let repository = five_partners(&company);
+        let everyone = ListPartnersUseCase::new(repository.clone(), no_documents(), no_employees())
+            .handle(&actor(&company), paged(None, None))
+            .await
+            .unwrap();
+        let former = everyone.data[1].id();
+        let history = Arc::new(FakeEmployeeHistory(vec![former]));
+        let usecase = ListPartnersUseCase::new(repository, no_documents(), history);
+
+        let assistant = actor(&company).with_assistant_connection(Uuid::now_v7());
+        let response = usecase.handle(&assistant, paged(None, None)).await.unwrap();
+        let person = usecase
+            .handle(&actor(&company), paged(None, None))
+            .await
+            .unwrap();
+
+        assert_eq!(response.meta.total, 4);
+        assert_eq!(response.data.len(), 4);
+        assert!(response.data.iter().all(|partner| partner.id() != former));
+        assert_eq!(person.meta.total, 5);
     }
 }

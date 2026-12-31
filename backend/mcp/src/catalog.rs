@@ -164,6 +164,12 @@ impl Operation {
         described
     }
 
+    pub fn has_query(&self, name: &str) -> bool {
+        self.params
+            .iter()
+            .any(|param| param.location == "query" && param.name == name)
+    }
+
     pub fn build_request(
         &self,
         path_args: &Map<String, Value>,
@@ -214,7 +220,7 @@ impl Operation {
     }
 }
 
-fn invalid(name: &str) -> String {
+pub(crate) fn invalid(name: &str) -> String {
     format!("Valor inválido para {name}.")
 }
 
