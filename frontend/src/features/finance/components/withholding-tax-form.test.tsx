@@ -255,6 +255,7 @@ describe("WithholdingTaxEditPage", () => {
     renderPage(<WithholdingTaxEditPage id={FUNRURAL_ID} />);
     await userEvent.click(await screen.findByRole("button", { name: "Remover imposto" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Remover o imposto Funrural?" });
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo" }), "Cadastrado em dobro");
     await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/financeiro/impostos-retidos/impostos"));
   });

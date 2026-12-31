@@ -69,8 +69,8 @@ export async function updateWithholdingTax(id: string, body: UpdateWithholdingTa
   return dataOf(await api.PATCH("/withholding-taxes/{id}", { params: { path: { id } }, body }));
 }
 
-export async function removeWithholdingTax(id: string): Promise<WithholdingTax> {
-  return dataOf(await api.DELETE("/withholding-taxes/{id}", { params: { path: { id } } })).data;
+export async function removeWithholdingTax(id: string, reason: string): Promise<WithholdingTax> {
+  return dataOf(await api.DELETE("/withholding-taxes/{id}", { params: { path: { id } }, body: { reason } })).data;
 }
 
 export async function fetchPurchaseWithholdings(
@@ -251,7 +251,7 @@ export function useUpdateProducerWithholdings(producerId: string) {
 export function useRemoveWithholdingTax() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: removeWithholdingTax,
+    mutationFn: ({ id, reason }: { id: string; reason: string }) => removeWithholdingTax(id, reason),
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
     onSettled: () => refreshTaxes(queryClient),
   });
