@@ -40,6 +40,14 @@ const TITLE_WORDS: Readonly<Record<EmployeePaymentKind, string>> = {
 
 export const REMOVED_EMPLOYEE_LABEL = "Funcionário removido";
 
+export function staysOnSalary({ paid, month_closed: monthClosed }: { paid: boolean; month_closed?: boolean }): boolean {
+  return paid || monthClosed === true;
+}
+
+export function needsSeveralSalaries(waiting: number, taken: readonly number[]): boolean {
+  return waiting > Math.max(...taken);
+}
+
 export function isEmployeePaymentKind(value: unknown): value is EmployeePaymentKind {
   return EMPLOYEE_PAYMENT_KINDS.some((kind) => kind === value);
 }

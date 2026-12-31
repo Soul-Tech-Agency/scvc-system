@@ -12,7 +12,7 @@ For one month, show what makes each employee's salary and let who has the accoun
 
 - `PageHeader`, the `SectionNav` of `employee-payments.md`, and "Mês do salário" (`MonthInput`, the current month first).
 - A `Table`, a row per salary, by name: Funcionário (link to the payment), Bruto, Acréscimos, Descontos, Vales, A pagar, and the action. Below the table's width it scrolls inside its container.
-- **Vales of other months** (salary-advance-carry AC-15), under the value of "Vales": "do vale de 12/2026" (`advances_from_other_months`; its own month is named too when a vale of it also came off) and "Faltam R$ 800,01, no próximo salário" (`advances_left`). With the fields empty, only the value.
+- **Vales of other months** (salary-advance-carry AC-15), under the value of "Vales": "do vale de 12/2026" (`advances_from_other_months`; its own month is named too when a vale of it also came off) and "Faltam R$ 800,01, no próximo salário" (`advances_waiting`, what no later salary took yet), "nos próximos salários" when it is more than the vales this salary took. With the fields empty, only the value.
 - The action is "Editar" ("Acréscimos e descontos de {nome}") with `employee_payment:create`. A salary with a payment shows "Já tem pagamento: não muda"; a manual one, "Registrado à mão".
 - A salary paid in part, automatic or manual, says under "A pagar" "Pago R$ 1.000,00, falta R$ 2.000,00" (`amount` less `open_amount`, and `open_amount`), in the place of "Já tem pagamento: não muda". The list is read again each time the page opens, because the payment is made on another page.
 

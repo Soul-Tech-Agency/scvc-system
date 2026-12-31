@@ -88,7 +88,7 @@ function SalaryPartDialog({
     choices.push({
       answer: "whole",
       label: wholeLabel,
-      text: stopped.data ? `${effect} ${advanceNotTakenText(stopped.data)}` : effect,
+      text: stopped ? `${effect} ${advanceNotTakenText(stopped)}` : effect,
     });
   }
 

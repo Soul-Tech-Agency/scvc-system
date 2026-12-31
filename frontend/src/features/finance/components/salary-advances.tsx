@@ -20,6 +20,7 @@ import {
   type AdvanceCarry,
   type EmployeePayment,
 } from "../api/employee-payments";
+import { needsSeveralSalaries, staysOnSalary } from "../lib/employee-payments";
 import { employeePaymentPath } from "../lib/paths";
 import { advanceOrigins, salaryLineLabel, salaryParts, signedAmount } from "../lib/salary-lines";
 
@@ -55,22 +56,30 @@ export function advanceTakenLabel(month: string): string {
   return `Descontado do salário de ${formatYearMonth(month)}`;
 }
 
-export function advanceWaitingText(waiting: number): string {
-  return `Falta descontar: ${formatMoney(waiting)}, do próximo salário.`;
+export function advanceWaitingText(waiting: number, taken: readonly number[]): string {
+  const amount = formatMoney(waiting);
+  if (taken.length === 0) return `Falta descontar: ${amount}, a partir do próximo salário.`;
+  return `Falta descontar: ${amount}, ${needsSeveralSalaries(waiting, taken) ? "dos próximos salários" : "do próximo salário"}.`;
 }
 
 export function advanceStoppedText(month: string, waiting: number): string {
   return `O salário de ${formatYearMonth(month)} foi lançado à mão. Os ${formatMoney(waiting)} que faltavam não serão descontados de outro mês: confira se já saíram dele.`;
 }
 
-export function advanceKeptText(paid: AdvanceCarry["deductions"]): string {
-  if (paid.length === 1) {
-    return `${formatMoney(paid[0].amount)} foram descontados do salário de ${formatYearMonth(paid[0].month)}, que já foi pago e não muda. Acerte esse valor com o funcionário.`;
+export function advanceKeptText(kept: AdvanceCarry["deductions"]): string {
+  if (kept.length === 1) {
+    const [{ amount, month, paid }] = kept;
+    const why = paid ? "já foi pago" : "está em mês fechado";
+    return `${formatMoney(amount)} foram descontados do salário de ${formatYearMonth(month)}, que ${why} e não muda. Acerte esse valor com o funcionário.`;
   }
+  const why = [
+    ...(kept.some(({ paid }) => paid) ? ["já foram pagos"] : []),
+    ...(kept.some(({ paid }) => !paid) ? ["estão em mês fechado"] : []),
+  ].join(" ou ");
   const parts = PARTS_LIST.format(
-    paid.map(({ month, amount }) => `${formatMoney(amount)} do salário de ${formatYearMonth(month)}`),
+    kept.map(({ month, amount }) => `${formatMoney(amount)} do salário de ${formatYearMonth(month)}`),
   );
-  return `Foram descontados ${parts}, que já foram pagos e não mudam. Acerte esses valores com o funcionário.`;
+  return `Foram descontados ${parts}, que ${why} e não mudam. Acerte esses valores com o funcionário.`;
 }
 
 export function SalaryLines({
@@ -130,7 +139,7 @@ export function UndeductedAdvances({ payment }: { payment: EmployeePayment }) {
     <Alert variant="warning" role="status">
       <TriangleAlert aria-hidden="true" />
       <AlertDescription className="flex flex-col items-start gap-2">
-        <p>{undeductedText(payment, waiting.data)}</p>
+        <p>{undeductedText(payment, waiting)}</p>
         {canDeduct && !payment.title_has_settlements ? (
           <PendingButton
             type="button"
@@ -177,12 +186,12 @@ export function AdvanceTaken({ carry }: { carry: AdvanceCarry }) {
 
 export function AdvanceCarryNotice({ carry, status }: { carry: AdvanceCarry; status: string }) {
   if (status !== "registered") {
-    const paid = carry.deductions.filter((deduction) => deduction.paid);
-    if (paid.length === 0) return null;
+    const kept = carry.deductions.filter(staysOnSalary);
+    if (kept.length === 0) return null;
     return (
       <Alert variant="warning" role="status">
         <TriangleAlert aria-hidden="true" />
-        <AlertDescription>{advanceKeptText(paid)}</AlertDescription>
+        <AlertDescription>{advanceKeptText(kept)}</AlertDescription>
       </Alert>
     );
   }
@@ -193,7 +202,10 @@ export function AdvanceCarryNotice({ carry, status }: { carry: AdvanceCarry; sta
       <AlertDescription>
         {carry.stopped_by_month
           ? advanceStoppedText(carry.stopped_by_month, carry.waiting_amount)
-          : advanceWaitingText(carry.waiting_amount)}
+          : advanceWaitingText(
+              carry.waiting_amount,
+              carry.deductions.map(({ amount }) => amount),
+            )}
       </AlertDescription>
     </Alert>
   );
