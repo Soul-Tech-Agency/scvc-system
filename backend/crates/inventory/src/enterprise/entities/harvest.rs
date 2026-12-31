@@ -1,5 +1,6 @@
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::DomainError;
+use shared_kernel::text::harvest_text;
 use uuid::Uuid;
 
 use crate::enterprise::value_objects::crop::Crop;
@@ -153,8 +154,8 @@ impl Harvest {
         DomainError::Rule {
             code: "harvest_overlap",
             message: format!(
-                "O período se sobrepõe ao da safra {}, da mesma cultura e do mesmo tipo.",
-                self.name
+                "O período se sobrepõe ao da {}, da mesma cultura e do mesmo tipo.",
+                harvest_text(&self.name)
             ),
         }
     }
@@ -219,6 +220,17 @@ mod tests {
         assert!(farm.matches_in_another_company(&with(&touching, HarvestSeason::First)));
         assert!(second.matches_in_another_company(&with(&touching, HarvestSeason::Second)));
         assert!(!second.matches_in_another_company(&with(&touching, HarvestSeason::First)));
+    }
+
+    #[test]
+    fn a_harvest_named_safra_is_named_once_in_the_overlap() {
+        let mut harvest = harvest(Uuid::now_v7(), Crop::Soybean, "2025-09-01", "2026-04-30");
+        harvest.rename("Safra 25/26").unwrap();
+
+        assert_eq!(
+            harvest.overlap_error().to_string(),
+            "O período se sobrepõe ao da Safra 25/26, da mesma cultura e do mesmo tipo."
+        );
     }
 
     #[test]

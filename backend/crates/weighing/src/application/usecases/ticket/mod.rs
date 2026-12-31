@@ -50,6 +50,7 @@ use serde_json::{Value, json};
 use shared_kernel::events::{
     ActionPerformed, EventEnvelope, TicketStockRequested, TicketStockReversalRequested,
 };
+use shared_kernel::text::harvest_text;
 use shared_kernel::value_objects::PartnerType;
 use shared_kernel::{
     Actor, Detailed, DetailedStatus, DomainError, PathMessage, PeriodScope, UseCaseError,
@@ -1033,8 +1034,8 @@ pub async fn ensure_harvest_open(
         Some(harvest) => Err(UseCaseError::Refused {
             code: MANUAL_TICKET_HARVEST_CLOSED,
             message: format!(
-                "A safra {} está fechada. Reabra a safra para lançar um ticket nela.",
-                harvest.name
+                "A {} está fechada. Reabra a safra para lançar um ticket nela.",
+                harvest_text(&harvest.name)
             ),
             reason: None,
             harvest_id: Some(harvest.id),
@@ -1265,8 +1266,40 @@ pub fn reversal_requested(actor: &Actor, ticket: &Ticket, movement_id: Uuid) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::application::ports::closed_harvests::HarvestRef;
+    use crate::application::ports::fakes::closed_harvests::FakeClosedHarvests;
     use crate::application::usecases::fixtures::{World, nothing_linked, owner};
     use crate::enterprise::value_objects::ticket_link::{TicketLinkDetail, TicketLinkKind};
+
+    #[tokio::test]
+    async fn a_closed_harvest_named_safra_is_named_once() {
+        let world = World::new();
+        let harvest = HarvestRef {
+            id: world.harvest,
+            name: "Safra 26/27".to_string(),
+        };
+        let closed = FakeClosedHarvests::default().with(
+            world.company_id,
+            world.soybean,
+            (NaiveDate::MIN, NaiveDate::MAX),
+            harvest,
+        );
+
+        let refused = ensure_harvest_open(
+            &closed,
+            world.company_id,
+            world.soybean,
+            Some(world.harvest),
+            Utc::now(),
+        )
+        .await;
+
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::Refused { ref message, .. })
+                if message == "A Safra 26/27 está fechada. Reabra a safra para lançar um ticket nela."
+        ));
+    }
 
     #[tokio::test]
     async fn an_undo_records_the_kind_and_the_number_of_each_link_and_no_amount_or_name() {

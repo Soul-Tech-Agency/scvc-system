@@ -19,6 +19,9 @@ const BOOM_SALE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000043";
 const REFUSED_SALE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000044";
 const RUNNING_SALE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000045";
 const ELSEWHERE_SALE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000046";
+const NOTED_SALE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000047";
+const SECOND_NOTE: &str =
+    "Esta venda já tem a nota 1203, emitida fora do sistema. Confirme para emitir outra.";
 const APPROVAL_URL: &str =
     "https://app.example.com/assistente/aprovar?c=0190a8a8-7b1c-7c3e-8f00-000000000099";
 const AUTHORIZED: &str = "0190a8a8-7b1c-7c3e-8f00-000000000050";
@@ -88,6 +91,13 @@ fn invoices(
                             return (
                                 StatusCode::UNPROCESSABLE_ENTITY,
                                 Json(json!({ "error": { "code": "nfe_data_pending", "message": "Os impostos ainda não foram definidos." } })),
+                            )
+                                .into_response();
+                        }
+                        if sale == NOTED_SALE && body["confirm_second_note"] != true {
+                            return (
+                                StatusCode::UNPROCESSABLE_ENTITY,
+                                Json(json!({ "error": { "code": "sale_has_outside_note", "message": SECOND_NOTE } })),
                             )
                                 .into_response();
                         }
@@ -317,6 +327,36 @@ async fn a_hash_sent_by_the_model_is_replaced_by_the_preview_s() {
         HASH
     );
     assert!(asked.lock().unwrap()[0].get("document_sha256").is_none());
+}
+
+#[tokio::test]
+async fn a_second_note_is_confirmed_only_beside_the_warning_the_preview_shows() {
+    let (server, _, asked) = server("authorized").await;
+
+    for (sale, warned) in [(SALE, false), (NOTED_SALE, true)] {
+        let mut item = issue(sale);
+        item["body"]["confirm_second_note"] = json!(true);
+
+        let (error, answer) = preview(&server, json!([item])).await;
+
+        assert!(!error, "{answer}");
+        let lines = lines(&answer);
+        assert_eq!(lines[lines.len() - 2] == SECOND_NOTE, warned, "{lines:?}");
+        assert_eq!(
+            lines.last().unwrap(),
+            "Ao confirmar, a nota é enviada à SEFAZ."
+        );
+        let body = &answer["apply"]["items"][0]["body"];
+        assert_eq!(body["document_sha256"], HASH);
+        assert_eq!(body["confirm_second_note"] == true, warned, "{body}");
+    }
+    let flags: Vec<Value> = asked
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|body| body["confirm_second_note"].clone())
+        .collect();
+    assert_eq!(flags, [Value::Null, Value::Null, json!(true)]);
 }
 
 #[tokio::test]

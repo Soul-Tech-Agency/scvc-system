@@ -281,6 +281,35 @@ describe("OperationInvoices on a sale with a note issued outside the system", ()
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
+  it("sends the yes with the plates and with the note", async () => {
+    const sent: unknown[] = [];
+    server.use(
+      http.post("/invoices/issue/preview", async ({ request, response }) => {
+        sent.push(await request.json());
+        return response(200).json({ data: anInvoicePreview() });
+      }),
+      http.post("/invoices/issue", async ({ request, response }) => {
+        sent.push(await request.json());
+        return response(201).json({ data: anInvoice() });
+      }),
+    );
+    listInvoices([[outside()]]);
+    renderSale({ ...pricedSale, fromTicket: true });
+
+    await userEvent.click(await screen.findByRole("button", ISSUE));
+    await userEvent.click(await screen.findByRole("button", { name: "Emitir outra nota" }));
+    const submit = within(await screen.findByRole("dialog", ISSUE)).getByRole("button", { name: "Emitir nota" });
+    await waitFor(() => expect(submit).toBeEnabled());
+    await userEvent.click(submit);
+
+    await waitFor(() =>
+      expect(sent).toEqual([
+        { sale_id: SALE_ID, confirm_second_note: true },
+        { sale_id: SALE_ID, additional_info: null, confirm_second_note: true },
+      ]),
+    );
+  });
+
   it("opens the window to issue after the yes, and closing it goes back to the button", async () => {
     server.use(
       http.post("/invoices/issue/preview", ({ response }) => response(200).json({ data: anInvoicePreview() })),

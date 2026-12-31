@@ -8,7 +8,7 @@ use uuid::Uuid;
 use super::issuing::{
     Fingerprinted, IssuingDeps, PrepareInput, PrepareMode, Prepared, PreviewOperation,
     VehicleInput, VehicleSource, already_invoiced, check_plates, fingerprint, prepare,
-    preview_document, priced_sale, ready_profile, typed_vehicles,
+    preview_document, priced_sale, ready_profile, second_note_confirmed, typed_vehicles,
 };
 use super::retry::{RejectedNote, rejected_note, stored_vehicles};
 use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
@@ -23,6 +23,7 @@ pub enum PreviewInvoiceRequest {
         sale_id: Uuid,
         additional_info: Option<String>,
         vehicles: Vec<VehicleInput>,
+        confirm_second_note: bool,
     },
     Retry {
         id: Uuid,
@@ -88,9 +89,16 @@ impl PreviewInvoiceUseCase {
                 sale_id,
                 additional_info,
                 vehicles,
+                confirm_second_note,
             } => {
-                self.issue(actor, sale_id, additional_info, vehicles)
-                    .await?
+                self.issue(
+                    actor,
+                    sale_id,
+                    additional_info,
+                    vehicles,
+                    confirm_second_note,
+                )
+                .await?
             }
             PreviewInvoiceRequest::Retry {
                 id,
@@ -167,6 +175,7 @@ impl PreviewInvoiceUseCase {
         sale_id: Uuid,
         additional_info: Option<String>,
         vehicles: Vec<VehicleInput>,
+        confirm_second_note: bool,
     ) -> Result<Previewed, UseCaseError> {
         let user_info = ADDITIONAL_INFO.optional(additional_info.as_deref())?;
         let typed = typed_vehicles(vehicles)?;
@@ -178,6 +187,7 @@ impl PreviewInvoiceUseCase {
         let (series, number) = profile.numbering(profile.environment())?;
         let sale = priced_sale(deps, company_id, sale_id).await?;
         already_invoiced(deps, company_id, sale.id, None).await?;
+        second_note_confirmed(deps, company_id, sale.id, confirm_second_note).await?;
         let prepared = prepare(
             deps,
             actor,
@@ -277,13 +287,14 @@ mod tests {
     use crate::application::gateways::nfe_gateway::NfeDocument;
     use crate::application::ports::finance_directory::SaleInfo;
     use crate::application::ports::partner_directory::PartnerInfo;
+    use crate::application::repositories::fakes::invoice_repository::FakeInvoiceRepository;
     use crate::application::repositories::traits::fiscal_profile_repository::FiscalProfileRepository;
     use crate::application::usecases::fixtures::{
         FARMER_CPF, address, member, owner, partner, profile, sale, tax_rule, without_document,
     };
     use crate::application::usecases::invoice::issue::tests::{
         CARRIER_WITHOUT_DOCUMENT, Options, RECIPIENT_WITHOUT_DOCUMENT, World, buyer, calls_of,
-        carrier, ids, world, world_with_carrier,
+        carrier, ids, outside_note, world, world_with_carrier,
     };
     use crate::application::usecases::invoice::issue::{IssueInvoiceRequest, IssueInvoiceUseCase};
     use crate::application::usecases::invoice::issuing::HOMOLOGATION_RECIPIENT;
@@ -307,6 +318,7 @@ mod tests {
                     sale_id: world.sale_id,
                     additional_info: Some("Pedido 123".to_string()),
                     vehicles: Vec::new(),
+                    confirm_second_note: false,
                 },
             )
             .await
@@ -335,6 +347,7 @@ mod tests {
                     additional_info: Some("Pedido 123".to_string()),
                     document_sha256: hash,
                     vehicles: Vec::new(),
+                    confirm_second_note: false,
                 },
             )
             .await
@@ -677,6 +690,20 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_second_note_not_confirmed_is_refused_by_the_preview_like_by_the_issue() {
+        let ids = ids();
+        let world = world(ids, |_| Options {
+            invoices: FakeInvoiceRepository::with(vec![outside_note(ids.0, 1, "1203", ids.1)]),
+            ..Options::default()
+        });
+
+        let previewed = failure(preview_issue(&world).await);
+
+        assert!(previewed.starts_with("sale_has_outside_note: "));
+        assert_eq!(previewed, failure(issue(&world, None).await));
+    }
+
+    #[tokio::test]
     async fn the_issue_with_the_preview_s_hash_issues_the_previewed_note() {
         let world = world(ids(), |_| Options::default());
         let first = preview_issue(&world).await.unwrap();
@@ -832,6 +859,7 @@ mod tests {
                     sale_id: world.sale_id,
                     additional_info: None,
                     vehicles: Vec::new(),
+                    confirm_second_note: false,
                 },
             )
             .await;

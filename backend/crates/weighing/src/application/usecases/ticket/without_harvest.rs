@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::text::harvest_text;
 use shared_kernel::{Actor, DomainError, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
@@ -224,11 +225,11 @@ impl ChooseWithoutHarvestUseCase {
             Some(harvest) => Err(UseCaseError::Refused {
                 code: MANUAL_TICKET_HARVEST_CLOSED,
                 message: format!(
-                    "A safra {} está fechada e este ticket já entrou na conta do fechamento. Para \
+                    "A {} está fechada e este ticket já entrou na conta do fechamento. Para \
                      deixá-lo sem safra, reabra a safra, marque o ticket e feche de novo. Se a \
                      sobra já foi lançada no estoque, reabrir não a desfaz: acerte a diferença \
                      com um ajuste de estoque.",
-                    harvest.name
+                    harvest_text(&harvest.name)
                 ),
                 reason: None,
                 harvest_id: Some(harvest.id),

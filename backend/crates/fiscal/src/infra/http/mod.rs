@@ -3254,6 +3254,33 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn a_sale_with_an_outside_note_takes_another_only_when_confirmed(pool: PgPool) {
+        let api = api(&pool).await;
+        ready_to_issue(&api).await;
+        let sale_id = api.sale_id.to_string();
+        let mut parts = typed_note(b"%PDF-1.4 nota", b"1203");
+        parts.push(("operation", b"sale"));
+        parts.push(("operation_id", sale_id.as_bytes()));
+        let (status, linked) = api.attach(None, &Uuid::now_v7().to_string(), &parts).await;
+        assert_eq!(status, StatusCode::CREATED, "{linked}");
+
+        for uri in ["/invoices/issue/preview", "/invoices/issue"] {
+            let mut body = json!({ "sale_id": api.sale_id });
+            let (status, refused) = api.owner(Method::POST, uri, Some(body.clone())).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{uri}");
+            assert_eq!(refused["error"]["code"], "sale_has_outside_note");
+            assert_eq!(
+                refused["error"]["message"],
+                "Esta venda já tem a nota 1203, emitida fora do sistema. Confirme para emitir outra."
+            );
+
+            body["confirm_second_note"] = json!(true);
+            let (status, answer) = api.owner(Method::POST, uri, Some(body)).await;
+            assert!(status.is_success(), "{uri}: {answer}");
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn the_previews_refuse_unknown_fields_and_the_issue_a_malformed_hash(pool: PgPool) {
         let api = api(&pool).await;
         let id = Uuid::now_v7();

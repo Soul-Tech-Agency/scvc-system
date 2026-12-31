@@ -52,6 +52,8 @@ const INVOICE_REMOVE: &str = "fiscal_invoice_remove";
 const PURCHASE_REGISTER: &str = "finance_purchase_register";
 const PURCHASE_UPDATE: &str = "finance_purchase_update";
 const OVER_CONTRACT_FLAG: &str = "confirm_over_contract";
+const SECOND_NOTE: &str = "sale_has_outside_note";
+const SECOND_NOTE_FLAG: &str = "confirm_second_note";
 const WITHOUT_NOTE: &str = "Sem nota do produtor: o Funrural não será retido desta compra.";
 const NOTE_UNANSWERED: &str = "Nota do produtor não informada: se a empresa retém imposto, a compra só é lançada com a resposta. O produtor tem nota, emitida ou a emitir?";
 const TAXES_KEPT: &str = "Os impostos desta compra não mudam.";
@@ -1978,11 +1980,17 @@ impl Assistant {
         if let Some(info) = body.get("additional_info").filter(|info| !info.is_null()) {
             asked.insert("additional_info".to_owned(), info.clone());
         }
-        let response = self
-            .state
-            .api
-            .post(identity, &path, &Value::Object(asked))
-            .await?;
+        let mut asked = Value::Object(asked);
+        let mut response = self.state.api.post(identity, &path, &asked).await?;
+        let mut second_note = None;
+        if response.status == StatusCode::UNPROCESSABLE_ENTITY
+            && let (Some(code), Some(warning)) = response.error()
+            && code == SECOND_NOTE
+        {
+            asked[SECOND_NOTE_FLAG] = Value::Bool(true);
+            response = self.state.api.post(identity, &path, &asked).await?;
+            second_note = Some(warning);
+        }
         if response.status == StatusCode::UNPROCESSABLE_ENTITY {
             let (code, message) = response.error();
             return Ok(blocked(
@@ -2003,9 +2011,14 @@ impl Assistant {
             _ => Map::new(),
         };
         sent.insert("document_sha256".to_owned(), hash);
+        sent.remove(SECOND_NOTE_FLAG);
         let Some((mut lines, total)) = note_lines(operation_id, &data) else {
             return Ok(environment_unknown());
         };
+        if let Some(warning) = second_note {
+            sent.insert(SECOND_NOTE_FLAG.to_owned(), Value::Bool(true));
+            lines.insert(lines.len() - 1, warning);
+        }
         let mut shown = data["document"].clone();
         employees.without_typed([body]).mask(&mut shown);
         if shown != data["document"] {
