@@ -252,6 +252,7 @@ pub fn repositories(store: &Arc<FakeFinance>) -> Repositories {
         links: store.clone(),
         purchases: store.clone(),
         sales: store.clone(),
+        company_withdrawals: store.clone(),
         withdrawals: store.clone(),
         input_purchases: store.clone(),
         employee_payments: store.clone(),

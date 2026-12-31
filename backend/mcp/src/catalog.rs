@@ -17,9 +17,10 @@ pub fn is_post_read_tool(operation_id: &str) -> bool {
     POST_READ_TOOLS.contains(&operation_id)
 }
 
-/// Body fields an enricher fills with what its preview shows (ADR 0034 D9.1), or that the API no
-/// longer reads: never shown to the model, and refused as unknown when it sends them.
-pub const FILLED_FIELDS: [(&str, &[&str]); 3] = [
+/// Body fields an enricher fills with what its preview shows (ADR 0034 D9.1), that the API no
+/// longer reads, or that only a person answers: never shown to the model, and refused as unknown
+/// when it sends them.
+pub const FILLED_FIELDS: [(&str, &[&str]); 4] = [
     (
         "finance_service_statement_register",
         &["contract_version", "total"],
@@ -29,19 +30,32 @@ pub const FILLED_FIELDS: [(&str, &[&str]); 3] = [
         &["over_contract_quantity", "confirm_negative_balance"],
     ),
     ("finance_purchase_update", &["over_contract_quantity"]),
+    (
+        "finance_sale_cancel",
+        &["purpose", "reason", "recipient_id"],
+    ),
 ];
 
-fn without_filled_fields(operation_id: &str, mut body: Value) -> Value {
+/// `None` for an optional body with no field left: the operation then takes no body.
+fn without_filled_fields(operation_id: &str, mut body: Value) -> Option<Value> {
     let Some((_, filled)) = FILLED_FIELDS.iter().find(|(id, _)| *id == operation_id) else {
-        return body;
+        return Some(body);
     };
-    if let Some(properties) = body["properties"].as_object_mut() {
+    let object = if body["oneOf"][0].is_object() {
+        &mut body["oneOf"][0]
+    } else {
+        &mut body
+    };
+    if let Some(properties) = object["properties"].as_object_mut() {
         properties.retain(|name, _| !filled.contains(&name.as_str()));
+        if properties.is_empty() {
+            return None;
+        }
     }
-    if let Some(required) = body["required"].as_array_mut() {
+    if let Some(required) = object["required"].as_array_mut() {
         required.retain(|name| !name.as_str().is_some_and(|name| filled.contains(&name)));
     }
-    body
+    Some(body)
 }
 
 // shortcut: copied from each module's COMPANY_KINDS (drying, weighing serve only grain merchants); update when a module's kinds change.
@@ -307,7 +321,7 @@ impl Catalog {
                     .collect();
                 let body = operation["requestBody"]["content"]["application/json"]
                     .get("schema")
-                    .map(|schema| without_filled_fields(id, inline(doc, schema, 0)));
+                    .and_then(|schema| without_filled_fields(id, inline(doc, schema, 0)));
                 operations.insert(
                     id.to_owned(),
                     Operation {
@@ -1123,6 +1137,23 @@ mod tests {
                 .for_each(|(index, item)| empty_nodes(item, &format!("{at}[{index}]"), found)),
             _ => {}
         }
+    }
+
+    #[test]
+    fn why_the_grain_of_a_canceled_sale_left_is_never_asked_of_the_assistant() {
+        let catalog = catalog();
+        let doc: Value = serde_json::from_str(OPENAPI).unwrap();
+        let body = &doc["paths"]["/sales/{id}/cancel"]["post"]["requestBody"];
+        assert!(body.is_object());
+
+        assert!(catalog.get("finance_sale_cancel").unwrap().body.is_none());
+        assert!(
+            catalog
+                .get("inventory_movement_reverse")
+                .unwrap()
+                .body
+                .is_some()
+        );
     }
 
     #[test]

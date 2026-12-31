@@ -56,6 +56,12 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
   "brokerage_leftover.passes": "Passa ao novo corretor",
   "brokerage_leftover.reason": "Motivo da escolha sobre o que faltava pagar ao corretor",
   difference_due_on: "Vencimento da diferença",
+  company_withdrawal: "Retirada da companhia",
+  purpose: "Para quê",
+  recipient_id: "Quem recebeu",
+  withdrawn_on: "Data da saída",
+  answered_by: "Respondido por",
+  answered_at: "Respondido em",
   partner_id: "Parceiro",
   user_id: "Conta de acesso",
   employee_id: "Funcionário",
@@ -163,6 +169,7 @@ export const VALUE_LABELS: Readonly<Record<string, Readonly<Record<string, strin
     kept: "Mantido",
   },
   reason: { replaced_by_manual: "Substituído por um pagamento registrado à mão" },
+  purpose: { own_use: "Uso próprio", donation: "Doação", sample: "Amostra", other: "Outro" },
 };
 
 export type FieldKind = "phone" | "document" | "money" | "cep" | "duration" | "month" | "weight";

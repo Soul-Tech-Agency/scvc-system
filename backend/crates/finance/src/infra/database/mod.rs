@@ -9,6 +9,7 @@ pub mod cash_forecast_reader;
 pub mod category_repository;
 pub mod commission_repository;
 pub mod company_data_repository;
+pub mod company_withdrawal_repository;
 pub mod competence;
 #[cfg(test)]
 mod contract_advance_tests;
@@ -120,6 +121,9 @@ pub fn repositories(pool: &PgPool) -> Repositories {
         )),
         purchases: Arc::new(purchase_repository::PgPurchaseRepository::new(pool.clone())),
         sales: Arc::new(sale_repository::PgSaleRepository::new(pool.clone())),
+        company_withdrawals: Arc::new(
+            company_withdrawal_repository::PgCompanyWithdrawalRepository::new(pool.clone()),
+        ),
         withdrawals: Arc::new(withdrawal_repository::PgWithdrawalRepository::new(
             pool.clone(),
         )),
@@ -213,6 +217,8 @@ mod card_label_migration_tests;
 mod card_tests;
 #[cfg(test)]
 mod commission_reversal_tests;
+#[cfg(test)]
+mod company_withdrawal_tests;
 #[cfg(test)]
 mod competence_tests;
 #[cfg(test)]
@@ -328,7 +334,7 @@ pub(crate) mod testing {
         crate::migrate(pool).await.unwrap();
     }
 
-    const LATEST: [(&str, &str, &str); 60] = [
+    const LATEST: [(&str, &str, &str); 61] = [
         (
             "20261202100000",
             include_str!(
@@ -766,6 +772,11 @@ pub(crate) mod testing {
             include_str!(
                 "../../../migrations/20270307100000_add_commission_reversals_fixation_released.down.sql"
             ),
+        ),
+        (
+            "20270308100000",
+            include_str!("../../../migrations/20270308100000_create_company_withdrawals.up.sql"),
+            include_str!("../../../migrations/20270308100000_create_company_withdrawals.down.sql"),
         ),
     ];
 

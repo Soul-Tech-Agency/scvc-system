@@ -1764,6 +1764,7 @@ mod purge_and_defaults {
     use crate::application::usecases::freight::freight_title;
     use crate::enterprise::entities::account::BankDetails;
     use crate::enterprise::entities::board_price::BoardPrice;
+    use crate::enterprise::entities::company_withdrawal::CompanyWithdrawal;
     use crate::enterprise::entities::contract_link::ContractLink;
     use crate::enterprise::entities::employee_payment::{
         EmployeePayment, EmployeePaymentDraft, EmployeePaymentOrigin,
@@ -1796,7 +1797,7 @@ mod purge_and_defaults {
     use crate::enterprise::value_objects::withholding_reason::WithholdingReason;
     use crate::infra::database::company_data_repository::PgCompanyDataRepository;
 
-    const TABLES: [&str; 39] = [
+    const TABLES: [&str; 40] = [
         "withholding_notices",
         "brokerages",
         "commissions",
@@ -1826,6 +1827,7 @@ mod purge_and_defaults {
         "sales",
         "sale_items",
         "sale_allocations",
+        "company_withdrawals",
         "withdrawals",
         "withdrawal_charges",
         "input_purchases",
@@ -2200,6 +2202,25 @@ mod purge_and_defaults {
         .unwrap();
         changes.withdrawals.push(Stored::New(withdrawal));
         changes.titles.push(Stored::New(fee));
+        let mut no_sale = Sale::new(SaleDraft {
+            company_id,
+            movement_id: Uuid::now_v7(),
+            movement_kind: MovementKind::Exit,
+            ticket_id: None,
+            buyer_id: None,
+            product_id: soybean,
+            quantity: sacks(5),
+            occurred_at: moment("2026-03-14T15:00:00Z"),
+            harvest_id: Some(harvest),
+        })
+        .unwrap();
+        no_sale.cancel().unwrap();
+        changes
+            .company_withdrawals
+            .push(Stored::New(CompanyWithdrawal::of_canceled_sale(
+                &no_sale, None,
+            )));
+        changes.sales.push(Stored::New(no_sale));
 
         let input = InputPurchase::new(InputPurchaseDraft {
             company_id,

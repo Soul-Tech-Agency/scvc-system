@@ -72,6 +72,7 @@ struct Ids {
     sale_movement: Uuid,
     transfer_movement: Uuid,
     exit_movement: Uuid,
+    company_withdrawal: Uuid,
     withdrawal_movement: Uuid,
     other_withdrawal_movement: Uuid,
     partner_contract: Uuid,
@@ -160,6 +161,7 @@ impl Ids {
             sale_movement: id(),
             transfer_movement: id(),
             exit_movement: id(),
+            company_withdrawal: id(),
             withdrawal_movement: id(),
             other_withdrawal_movement: id(),
             partner_contract: id(),
@@ -265,6 +267,7 @@ impl Ids {
             self.sale_allocation,
             self.producer_sale,
             self.canceled_sale,
+            self.company_withdrawal,
             self.charged,
             self.uncharged,
             self.supplies,
@@ -1160,6 +1163,23 @@ async fn withdrawals(pool: &PgPool, s: &Ids) {
             .bind(s.uncharged),
     )
     .await;
+    exec(
+        pool,
+        sqlx::query(
+            "INSERT INTO finance.company_withdrawals
+               (id, company_id, movement_id, product_id, quantity, withdrawn_on, occurred_at,
+                status, purpose, reason, recipient_id, answered_at, created_at)
+             VALUES ($1, $2, $3, $4, 1500, '2026-03-15', '2026-03-15T12:00:00Z', 'answered',
+                     'donation', 'Festa da comunidade', $5, '2026-03-16T12:00:00Z',
+                     '2026-03-15T12:01:00Z')",
+        )
+        .bind(s.company_withdrawal)
+        .bind(s.company)
+        .bind(s.exit_movement)
+        .bind(s.soy)
+        .bind(s.producer),
+    )
+    .await;
 }
 
 async fn partner_contracts(pool: &PgPool, s: &Ids) {
@@ -1861,6 +1881,10 @@ const WITHDRAWALS_HEADER: &str = "Id;Id do movimento;Id do ticket;Id do produtor
                                   Isenta pelo contrato de serviço;\
                                   Quantidade isenta (kg);Quantidade cobrada (kg);\
                                   Isenção da taxa;Quantidade coberta pelo saldo (kg)";
+const COMPANY_WITHDRAWALS_HEADER: &str = "Id;Id do movimento;Id do ticket;Id do produto;\
+                                          Id da safra;Quantidade (kg);Data da saída;Situação;\
+                                          Para quê;Motivo;Id de quem recebeu;Respondido por;\
+                                          Respondido em;Criada em";
 const SERVICE_CONTRACTS_HEADER: &str = "Id;Número;Id do cliente;Id do produto;Id da safra;\
                                         Quantidade estimada (kg);Base de cobrança;Pagamento;\
                                         Dias de prazo;Vencimento;Período de;Período até;\
@@ -1978,7 +2002,7 @@ const MONTH_CLOSES_HEADER: &str = "Id;Mês;Fechado por;Fechado em;Causa do fecha
 const MONTH_MARKS_HEADER: &str =
     "Id;Id do fechamento;Mês;Id da nota;Número da nota;Cancelada na SEFAZ em";
 
-fn headers() -> [(&'static str, &'static str); 79] {
+fn headers() -> [(&'static str, &'static str); 80] {
     [
         ("financeiro/contas.csv", ACCOUNTS_HEADER),
         ("financeiro/cartoes.csv", CARDS_HEADER),
@@ -2003,6 +2027,10 @@ fn headers() -> [(&'static str, &'static str); 79] {
             LEGACY_LINKS_HEADER,
         ),
         ("financeiro/retiradas.csv", WITHDRAWALS_HEADER),
+        (
+            "financeiro/retiradas_da_companhia.csv",
+            COMPANY_WITHDRAWALS_HEADER,
+        ),
         ("financeiro/compras_de_insumos.csv", INPUT_PURCHASES_HEADER),
         (
             "financeiro/itens_das_compras_de_insumos.csv",
@@ -2195,7 +2223,7 @@ fn with_header(header: &str, rows: Vec<String>) -> String {
 }
 
 fn expected(s: &Ids) -> Vec<(String, String)> {
-    let rows: [Vec<String>; 79] = [
+    let rows: [Vec<String>; 80] = [
         vec![
             format!(
                 "{};Banco do Brasil;Banco;001;1234-5;98765-0;10000,00;01/03/2026;\
@@ -2398,6 +2426,11 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
                 s.uncharged, s.other_withdrawal_movement, s.producer, s.soy
             ),
         ],
+        vec![format!(
+            "{};{};;{};;1,5;15/03/2026;Com motivo;Doação;Festa da comunidade;{};;\
+             16/03/2026 09:00;15/03/2026 09:01",
+            s.company_withdrawal, s.exit_movement, s.soy, s.producer
+        )],
         vec![
             format!(
                 "{};{};NF 123;16/03/2026;{};Registrada;{};16/03/2026 09:00;150,00;",
@@ -2728,6 +2761,13 @@ async fn exports_the_withdrawals_with_their_fee(pool: PgPool) {
     let (company, _) = scenario(&pool).await;
 
     assert_files(&pool, &company, &["financeiro/retiradas.csv"]).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn exports_the_grain_that_left_without_a_buyer_and_why(pool: PgPool) {
+    let (company, _) = scenario(&pool).await;
+
+    assert_files(&pool, &company, &["financeiro/retiradas_da_companhia.csv"]).await;
 }
 
 #[sqlx::test(migrations = false)]

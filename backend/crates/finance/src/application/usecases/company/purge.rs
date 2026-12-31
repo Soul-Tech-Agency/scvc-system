@@ -106,6 +106,10 @@ impl PurgeCompanyFinanceUseCase {
                 json!(counts.sale_allocations),
             );
             fields.insert(
+                "company_withdrawals".to_string(),
+                json!(counts.company_withdrawals),
+            );
+            fields.insert(
                 "shareholder_reference_prices".to_string(),
                 json!(counts.shareholder_reference_prices),
             );

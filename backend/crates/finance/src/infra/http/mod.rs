@@ -10,6 +10,7 @@ mod cash_forecast;
 mod category;
 mod commission;
 mod common;
+mod company_withdrawal;
 mod contract;
 mod contract_advance;
 mod contract_attachment;
@@ -379,6 +380,11 @@ pub fn router(
         .route(
             "/sales/{id}/allocation-suggestion",
             get(sale::allocation_suggestion),
+        )
+        .route("/company-withdrawals", get(company_withdrawal::list))
+        .route(
+            "/company-withdrawals/{id}",
+            patch(company_withdrawal::update),
         )
         .route("/withdrawals", get(withdrawal::list))
         .route(
@@ -1139,6 +1145,8 @@ pub struct StatementsApiDoc;
         sale::cancel,
         sale::set_allocations,
         sale::allocation_suggestion,
+        company_withdrawal::list,
+        company_withdrawal::update,
         withdrawal::list,
         withdrawal::get,
         withdrawal::update,
@@ -1486,6 +1494,13 @@ pub struct StatementsApiDoc;
         sale::SaleData,
         sale::SaleBody,
         sale::SaleListBody,
+        sale::CancelSaleBody,
+        company_withdrawal::UpdateCompanyWithdrawalBody,
+        company_withdrawal::CompanyWithdrawalData,
+        company_withdrawal::CompanyWithdrawalBody,
+        company_withdrawal::CompanyWithdrawalTotals,
+        company_withdrawal::CompanyWithdrawalListMeta,
+        company_withdrawal::CompanyWithdrawalListBody,
         withdrawal::UpdateWithdrawalBody,
         withdrawal::WithdrawalChargeData,
         withdrawal::WithdrawalData,

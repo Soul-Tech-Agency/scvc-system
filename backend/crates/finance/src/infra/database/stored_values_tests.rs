@@ -25,6 +25,7 @@ use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::commission_origin::CommissionOriginKind;
 use crate::enterprise::value_objects::commission_rate::CommissionRateKind;
 use crate::enterprise::value_objects::commission_status::CommissionStatus;
+use crate::enterprise::value_objects::company_withdrawal_status::CompanyWithdrawalStatus;
 use crate::enterprise::value_objects::competence::{CompetenceSource, PendingReason};
 use crate::enterprise::value_objects::contract_attachment_kind::ContractAttachmentKind;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
@@ -58,6 +59,7 @@ use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 use crate::enterprise::value_objects::waiver_shortfall::{
     LevelingCause, ShortfallChargeStatus, ShortfallOrigin,
 };
+use crate::enterprise::value_objects::withdrawal_purpose::WithdrawalPurpose;
 use crate::enterprise::value_objects::withholding_rate::WithholdingRate;
 use crate::enterprise::value_objects::withholding_reason::WithholdingReason;
 use crate::enterprise::value_objects::withholding_status::WithholdingStatus;
@@ -200,6 +202,18 @@ async fn every_value_the_code_writes_passes_its_check(pool: PgPool) {
         .await;
     stored
         .column("finance.withdrawals.status", all!(CommercialStatus))
+        .await;
+    stored
+        .column(
+            "finance.company_withdrawals.status",
+            all!(CompanyWithdrawalStatus),
+        )
+        .await;
+    stored
+        .column(
+            "finance.company_withdrawals.purpose",
+            all!(WithdrawalPurpose),
+        )
         .await;
     stored
         .column("finance.sale_allocations.end_reason", all!(EndReason))

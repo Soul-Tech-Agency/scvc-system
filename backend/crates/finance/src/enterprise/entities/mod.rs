@@ -8,6 +8,7 @@ pub mod card_conversion;
 pub mod category;
 pub mod commission;
 pub mod commission_reversal;
+pub mod company_withdrawal;
 pub mod contract;
 pub mod contract_advance;
 pub mod contract_attachment;

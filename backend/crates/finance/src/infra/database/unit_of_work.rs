@@ -3236,6 +3236,9 @@ impl PgUnitOfWork {
         for change in &changes.sales {
             write_sale(&mut tx, change).await?;
         }
+        for change in &changes.company_withdrawals {
+            super::company_withdrawal_repository::write(&mut tx, change).await?;
+        }
         let reversals = reversal_ids(&changes);
         lock_titles(&mut tx, &changes, &reversals).await?;
         if let Some(guard) = &changes.unsettled_titles {
@@ -3328,6 +3331,8 @@ impl PgUnitOfWork {
             .await?;
             super::partner_credits::forget_reasons(&mut tx, company_id, partner_id).await?;
             super::contract_advances::forget_texts(&mut tx, company_id, partner_id).await?;
+            super::company_withdrawal_repository::forget_reasons(&mut tx, company_id, partner_id)
+                .await?;
         }
         write_uses(&mut tx, &changes.paid_by_other.used).await?;
         write_reimbursements(&mut tx, &changes.paid_by_other.reimbursements).await?;

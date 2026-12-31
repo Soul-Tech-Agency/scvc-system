@@ -108,6 +108,25 @@ A producer taking his own grain out of the warehouse. He pays only the drying an
 
 **The balance of the moment, as built.** `covered_quantity` is measured on the producer's balance of that harvest when the exit enters the stock, also when a ticket is undone, corrected and posted again, so what happened in between counts. Example: a balance of 500 sacks, a withdrawal of 500 (500 covered), then one of 200 (none covered, 200 owed). The first ticket is corrected to 490: undone, the balance goes to 300, so the new exit pays on 300. A delivery in between has the opposite effect. The other withdrawals are never recalculated. **Pending, the user:** whether the fee is charged when the debt is covered later, by a delivery, by "Abater com o saldo", or in such a correction; until he answers it isn't, and the quantity is shown.
 
+### CompanyWithdrawal
+
+The company's own grain that left with no buyer: own use, a donation, a sample (EST-P5, CVR-14; user, 2026-12-30). No sale, no bill, no money: what it was for, and what it cost. One per movement; spec `docs/product/features/company-withdrawals.md` (backlog #156). **Built: slice 1**, the row a canceled sale leaves, its answer, its correction, its undo, the list and the export. An exit without a buyer still creates a pending `Sale`, and "Foi venda" does not exist yet: `sold` is only read.
+
+| Field | Type | Rules |
+|---|---|---|
+| id, company_id | `Uuid` | |
+| movement_id, ticket_id, product_id, harvest_id, quantity, withdrawn_on, occurred_at | | the exit's, as the sale had them |
+| status | `CompanyWithdrawalStatus` | `waiting` (no reason yet), `answered`, `sold`, `undone`; the last two take no answer (`company_withdrawal_ended`) |
+| purpose | `Option<WithdrawalPurpose>` | `own_use` (Uso próprio), `donation` (Doação), `sample` (Amostra), `other` (Outro) |
+| reason | `Option<String>` | required with a purpose, up to 200 characters; the column holds 10,000 |
+| recipient_id | `Option<Uuid>` | who received it, a partner, optional |
+| answered_by, answered_at | | who answered; no author for an integration key |
+| version | `i64` | a correction of another version is 409 `conflict` |
+
+- **The cost is never stored:** it is the quantity at the average the company paid for that product and harvest, the one of the harvest position (`docs/harvest-position.md`), so a purchase priced later changes it. `null` without a priced purchase, and for a caller without `finance_report:read`.
+- The reason, the recipient and who answered are for people only: an integration key and the assistant read them `null`.
+- A sale to a producer never becomes one. A canceled sale of before this version has no row.
+
 ## Allocations of a sale
 
 **Decided by the user, 2026-12-01; built in part.** Backlog #121, spec `docs/product/features/sale-allocations.md`, design `docs/adr/0037-sale-allocations.md` (both at the repository root; schema, migration, title and commission origins there). Built: the table, the backfill and the dual write (B1: every path that sets `contract_id` writes one allocation of the whole quantity), the reads (B2, below), the per-allocation titles and commissions (B3, below), and the split (B4, below), which removes nothing: what it undoes is reversed (ADR 0037 R2 9.3, 9.4). Built too: the split of a priced sale, the note lock and the correction. Not built: the `sale_notes` key (B5a).
@@ -154,7 +173,9 @@ A producer taking his own grain out of the warehouse. He pays only the drying an
 | sale update | owner or `sale:update` | sets the buyer, the typed price, or the sale contract (of the sale's harvest); only while `Pending` (`sale_not_pending`). With a typed price and a buyer it takes `due_on` for the receivable, not before the sale's date (`invalid`, `due_on`); without it, the sale's date. A contract keeps its own date (user, 2026-12-29) |
 | sale allocations set | owner or `sale:update` | `SetSaleAllocationsUseCase`, `PUT /sales/{id}/allocations`; see The split in Allocations of a sale |
 | sale allocation suggestion | owner, or `sale:read` and `contract:read` | `SuggestAllocationsUseCase`, `GET /sales/{id}/allocation-suggestion`; see Suggestion in Allocations of a sale |
-| sale cancel | owner or `sale:update` | `CancelSaleUseCase`: a `Pending` sale that isn't a sale (an exit for another reason) becomes `Canceled` |
+| sale cancel | owner or `sale:update` | `CancelSaleUseCase`: a `Pending` sale that isn't a sale (an exit for another reason) becomes `Canceled`, and its grain a `CompanyWithdrawal`, `answered` with the optional `purpose`, `reason` and `recipient_id` of the body, `waiting` without them. A sale to a producer leaves none, and an answer on it is `invalid` on `purpose` |
+| company withdrawal list | owner or `sale:read` | `ListCompanyWithdrawalsUseCase`; filters `product_id`, `harvest_id`, `status`, `from`, `to`, `ticket_id`, `movement_id`; `meta.totals` sums the whole filter: without a `status`, the `sold` and the `undone` ones are listed and left out of them, and `quantity_without_cost` is what the cost doesn't cover |
+| company withdrawal update | owner or `sale:update` | `UpdateCompanyWithdrawalUseCase`: the first answer and its corrections, with the `version` read, also in a closed month or harvest: no quantity, value or date changes |
 | withdrawal get / list | owner or `withdrawal:read` | filters: `producer_id`, `product_id`, `harvest_id`, status, a period; each withdrawal carries `waived_quantity`, `charged_quantity`, `uncovered_quantity`, `waiver_allocations: [{ service_contract_id, number, quantity }]`, and `waived_by_service_contract: { id, number }` or `null` (position 1) (#84, not built; ADR 0034 D13.6), read from `finance`'s own table, a removed contract included (history); `[]` and `null` when the caller lacks `service_contract:read` (on an assistant connection too, which follows the member's permissions since #84 Q-4 was answered: the rules of purchase and sale contracts), while the fee of 0 and the status still show; always `null` for a farm; `retiradas.csv` keeps only the id |
 | withdrawal update | owner or `withdrawal:update` | sets `fee_per_sack` (on `charged_quantity`; `waived_quantity` and `covered_quantity` never change); then values the withdrawal and creates or updates its receivable, only while it has no settlement (`title_has_settlements`). The fee it already has is taken again: a receivable out of step with what is charged is put right, and nothing changes otherwise |
 | withdrawal cancel | owner or `withdrawal:update` | `CancelWithdrawalUseCase`: a withdrawal that shouldn't be charged becomes `Canceled`, and its receivable is reversed ("Estornada"), if it has no settlement |
@@ -187,6 +208,7 @@ Sales and withdrawals are never created through the API: they follow the stock. 
 | `sale_allocation_locked` | 422 | Esta venda já tem nota ou recebimento: corrija a alocação informando o motivo. | changing the allocations of a sale with an NF-e processing or authorized without a reason (Allocations) |
 | `sale_invoiced_terms_change` | 422 | A nota desta venda já foi autorizada: as parcelas não podem mudar. Cancele a nota ou faça a correção fiscal antes. | a correction of a sale with an authorized NF-e that keeps the total but changes the installments (due date, amount) of its receivables (Allocations) |
 | `sale_invoiced_value_change` | 422 | A nota desta venda já foi autorizada: cancele a nota ou faça a correção fiscal antes de mudar o valor. | a correction that changes the total of a sale with an authorized NF-e (Allocations) |
+| `company_withdrawal_ended` | 422 | Esta retirada já virou venda ou foi desfeita. | company withdrawal `update` of a `sold` or `undone` one |
 | `withdrawal_undone` | 422 | Esta retirada foi cancelada ou desfeita. | withdrawal `update` or `cancel` of a canceled or reverted withdrawal |
 
 ## Tables
@@ -203,6 +225,7 @@ Sales and withdrawals are never created through the API: they follow the stock. 
 | `finance.sale_allocation_legacy_links` | the `sale` receivables and commissions that were already the money of a whole allocation (ADR 0037 R2 §8.1): `allocation_id`, `sale_id`, and `title_id` or `commission_id`, never both; one link per receivable and per commission, each of origin `sale` of that same sale and company (trigger). Insert-only (deleted only by the company purge, before the titles, commissions and allocations). **Empty: nothing writes it yet**; the reads still use the rule `Sale::holds_legacy_money`; exported as `financeiro/vinculos_legados_alocacoes_das_vendas.csv` |
 | `finance.sale_allocation_money` (view) | the money of each allocation: its `sale_allocation` titles (not removed) and commissions (not canceled), and the linked legacy ones, with `reversed`; a reader of what is owed filters `NOT reversed`. No code reads it yet: until the links are written it doesn't show the legacy money |
 | `finance.offsets` | a barter's offsets (see Barter in `docs/contracts.md`); `allocation_id` (foreign key `(allocation_id, sale_id)` → `finance.sale_allocations`), and the composite foreign key `offsets_sale_company_fkey` `(sale_id, company_id)` → `finance.sales (id, company_id)` (#121 B2, migration `20261211120000`, added `NOT VALID` after a `DO` block that refuses an offset naming another company's sale ("empresa divergente"), then validated by migration `20261211120100`; a row with `sale_id` `NULL` is not checked) |
+| `finance.company_withdrawals` | the company's grain that left without a buyer, with `version` (migration `20270308100000`); unique `(company_id, movement_id)`; `company_withdrawals_answer_check` keeps the answer whole (purpose, reason and moment together; none while `waiting`). Taken by the company's purge |
 | `finance.withdrawals` | withdrawals; with `version`; unique `(company_id, movement_id)`; `covered_quantity` (nullable, `NULL` = the whole quantity, never filled for old rows; migration `20270302100000`, with the checks `withdrawals_covered_quantity_check`, between 0 and `quantity`, and `withdrawals_waived_within_covered_check`, validated by `20270302100100`) |
 | `finance.withdrawal_charges` | the fee of each withdrawal that has one, 1:1 (primary key `withdrawal_id`) |
 

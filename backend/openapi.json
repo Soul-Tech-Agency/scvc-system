@@ -11186,6 +11186,307 @@
         ]
       }
     },
+    "/company-withdrawals": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_company_withdrawal_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            },
+            "example": 1
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            },
+            "example": 20
+          },
+          {
+            "name": "product_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "harvest_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "waiting"
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-03-01"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-03-31"
+          },
+          {
+            "name": "ticket_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "movement_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The company's own grain that left without a buyer, latest first (`withdrawn_on`, `created_at`, then `id`); `from` and `to` are dates on `withdrawn_on`; `meta.totals` sums the whole filter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompanyWithdrawalListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `sale:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid page, status, or period (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/company-withdrawals/{id}": {
+      "patch": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_company_withdrawal_update",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The company withdrawal's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Why the grain left: the first answer or its correction, also in a closed month or harvest",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCompanyWithdrawalBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The withdrawal, answered",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompanyWithdrawalBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request, a missing `version` or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `sale:update` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such withdrawal or recipient in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Someone else answered it first (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "No `purpose` or an unknown one, no `reason` or one too long (`invalid`, with `field`), or it became a sale or was undone (`company_withdrawal_ended`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
     "/company/assistant": {
       "put": {
         "tags": [
@@ -65186,6 +65487,23 @@
             }
           }
         ],
+        "requestBody": {
+          "description": "Optional: why the grain left. No body, an empty body and `{}` cancel as before; a non-empty body needs `Content-Type: application/json`, otherwise 400 `bad_request`",
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/CancelSaleBody"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "The sale, canceled: a pending exit that isn't a sale; the names are null",
@@ -65198,7 +65516,7 @@
             }
           },
           "400": {
-            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "description": "Malformed id or body (`bad_request`) or no active company (`company_required`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -65228,7 +65546,7 @@
             }
           },
           "404": {
-            "description": "No such sale in the company (`not_found`)",
+            "description": "No such sale or recipient in the company (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -65248,7 +65566,7 @@
             }
           },
           "422": {
-            "description": "Not pending (`sale_not_pending`), or a fixation receivable already settled (`title_has_settlements`, with \"Estorne o Não cobrado antes.\" when a live Não cobrado blocks it)",
+            "description": "Not pending (`sale_not_pending`), an answer without `purpose` or `reason`, or on a sale to a producer (`invalid`, with `field`), or a fixation receivable already settled (`title_has_settlements`, with \"Estorne o Não cobrado antes.\" when a live Não cobrado blocks it)",
             "content": {
               "application/json": {
                 "schema": {
@@ -88477,6 +88795,37 @@
         },
         "additionalProperties": false
       },
+      "CancelSaleBody": {
+        "type": "object",
+        "description": "Why the grain left, when it was no sale. With none of the fields, the grain waits for it in\n`GET /company-withdrawals`",
+        "properties": {
+          "purpose": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`own_use`, `donation`, `sample` or `other`",
+            "example": "donation"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Up to 200 characters",
+            "example": "Festa da comunidade"
+          },
+          "recipient_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Who received it, a partner of the company"
+          }
+        },
+        "additionalProperties": false
+      },
       "CancellationData": {
         "type": "object",
         "required": [
@@ -92296,6 +92645,245 @@
           "canceled",
           "exporting"
         ]
+      },
+      "CompanyWithdrawalBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CompanyWithdrawalData"
+          }
+        }
+      },
+      "CompanyWithdrawalData": {
+        "type": "object",
+        "description": "The company's grain that left without a buyer: no sale and no bill",
+        "required": [
+          "id",
+          "movement_id",
+          "ticket_id",
+          "ticket_scale_code",
+          "product_id",
+          "product_name",
+          "harvest_id",
+          "harvest_name",
+          "quantity",
+          "withdrawn_on",
+          "status",
+          "purpose",
+          "reason",
+          "recipient_id",
+          "recipient_name",
+          "answered_by_name",
+          "answered_at",
+          "can_become_sale",
+          "cost",
+          "version"
+        ],
+        "properties": {
+          "answered_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "answered_by_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` also when an integration key answered",
+            "example": "Maria"
+          },
+          "can_become_sale": {
+            "type": "boolean",
+            "description": "Whether \"Foi venda\" may be answered; `false` for the grain of a canceled sale"
+          },
+          "cost": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Cents: the quantity at the average the company paid for this product and harvest. `null`\nwith no purchase priced, or without `finance_report:read`",
+            "example": 472000
+          },
+          "harvest_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "harvest_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Milho 2026"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "movement_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Milho"
+          },
+          "purpose": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`own_use`, `donation`, `sample` or `other`; `null` without an answer",
+            "example": "donation"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Grams",
+            "example": 2400000
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` without an answer. The reason, the recipient and who answered are always `null` for\nan integration key and the assistant",
+            "example": "Festa da comunidade"
+          },
+          "recipient_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "recipient_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "João da Silva"
+          },
+          "status": {
+            "type": "string",
+            "description": "`waiting` (no reason yet), `answered`, `sold` (it became a sale) or `undone`",
+            "example": "answered"
+          },
+          "ticket_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "ticket_scale_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "000123"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "example": 1
+          },
+          "withdrawn_on": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "CompanyWithdrawalListBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CompanyWithdrawalData"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/CompanyWithdrawalListMeta"
+          }
+        }
+      },
+      "CompanyWithdrawalListMeta": {
+        "type": "object",
+        "required": [
+          "page",
+          "per_page",
+          "total",
+          "totals"
+        ],
+        "properties": {
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "per_page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/CompanyWithdrawalTotals"
+          }
+        }
+      },
+      "CompanyWithdrawalTotals": {
+        "type": "object",
+        "description": "Of the whole filter; without `status`, the `sold` and the `undone` ones are left out",
+        "required": [
+          "quantity",
+          "cost",
+          "quantity_without_cost"
+        ],
+        "properties": {
+          "cost": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The sum of the lines' `cost`; `null` when no line has one"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Grams"
+          },
+          "quantity_without_cost": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Grams of the lines without `cost`"
+          }
+        }
       },
       "CompetenceWarningData": {
         "type": "object",
@@ -135284,6 +135872,45 @@
               "string",
               "null"
             ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "UpdateCompanyWithdrawalBody": {
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "purpose": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`own_use`, `donation`, `sample` or `other`",
+            "example": "donation"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Up to 200 characters",
+            "example": "Festa da comunidade"
+          },
+          "recipient_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Who received it, a partner of the company"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The version read; another one answers 409",
+            "example": 0
           }
         },
         "additionalProperties": false

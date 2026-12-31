@@ -11,6 +11,7 @@ use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::commission_origin::CommissionOriginKind;
 use crate::enterprise::value_objects::commission_rate::CommissionRateKind;
 use crate::enterprise::value_objects::commission_status::CommissionStatus;
+use crate::enterprise::value_objects::company_withdrawal_status::CompanyWithdrawalStatus;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::employee_payment_kind::EmployeePaymentKind;
 use crate::enterprise::value_objects::employee_payment_status::EmployeePaymentStatus;
@@ -26,6 +27,7 @@ use crate::enterprise::value_objects::quality_limit::{QualityLimitKind, QualityU
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOriginKind;
 use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
+use crate::enterprise::value_objects::withdrawal_purpose::WithdrawalPurpose;
 use crate::enterprise::value_objects::withholding_status::WithholdingStatus;
 
 const CANCELED: &str = "Cancelada";
@@ -239,6 +241,24 @@ pub fn withdrawal_status(status: CommercialStatus, farm: bool) -> &'static str {
         CommercialStatus::Priced => "Taxa definida",
         CommercialStatus::Canceled => "Não cobrada",
         CommercialStatus::Reverted => UNDONE,
+    }
+}
+
+pub fn company_withdrawal_status(status: CompanyWithdrawalStatus) -> &'static str {
+    match status {
+        CompanyWithdrawalStatus::Waiting => "Sem motivo",
+        CompanyWithdrawalStatus::Answered => "Com motivo",
+        CompanyWithdrawalStatus::Sold => "Virou venda",
+        CompanyWithdrawalStatus::Undone => UNDONE,
+    }
+}
+
+pub fn withdrawal_purpose(purpose: WithdrawalPurpose) -> &'static str {
+    match purpose {
+        WithdrawalPurpose::OwnUse => "Uso próprio",
+        WithdrawalPurpose::Donation => "Doação",
+        WithdrawalPurpose::Sample => "Amostra",
+        WithdrawalPurpose::Other => "Outro",
     }
 }
 
@@ -489,6 +509,14 @@ mod tests {
         assert_eq!(
             words(InputPurchaseStatus::ALL, input_purchase_status),
             ["Registrada", "Cancelada", "Desfeita"]
+        );
+        assert_eq!(
+            words(CompanyWithdrawalStatus::ALL, company_withdrawal_status),
+            ["Sem motivo", "Com motivo", "Virou venda", "Desfeita"]
+        );
+        assert_eq!(
+            words(WithdrawalPurpose::ALL, withdrawal_purpose),
+            ["Uso próprio", "Doação", "Amostra", "Outro"]
         );
     }
 

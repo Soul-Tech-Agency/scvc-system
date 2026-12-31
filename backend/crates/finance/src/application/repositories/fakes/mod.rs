@@ -6,6 +6,7 @@ pub mod card_repository;
 pub mod category_repository;
 pub mod commission_repository;
 pub mod company_data_repository;
+pub mod company_withdrawal_repository;
 pub mod competence_mover;
 pub mod competence_reader;
 pub mod contract_attachment_repository;
@@ -57,6 +58,7 @@ use crate::enterprise::entities::card::Card;
 use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::commission::Commission;
 use crate::enterprise::entities::commission_reversal::{BrokerDebitProposal, CommissionReversal};
+use crate::enterprise::entities::company_withdrawal::CompanyWithdrawal;
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::contract_attachment::ContractAttachment;
 use crate::enterprise::entities::contract_link::ContractLink;
@@ -141,6 +143,7 @@ pub struct State {
     pub purchases: Vec<Purchase>,
     pub sales: Vec<Sale>,
     pub allocation_sales: std::collections::HashMap<Uuid, Uuid>,
+    pub company_withdrawals: Vec<CompanyWithdrawal>,
     pub withdrawals: Vec<Withdrawal>,
     pub input_purchases: Vec<InputPurchase>,
     pub employee_payments: Vec<EmployeePayment>,

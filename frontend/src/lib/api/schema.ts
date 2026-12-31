@@ -1184,6 +1184,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/company-withdrawals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_company_withdrawal_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/company-withdrawals/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["finance_company_withdrawal_update"];
+        trace?: never;
+    };
     "/company/assistant": {
         parameters: {
             query?: never;
@@ -9665,6 +9697,27 @@ export interface components {
             /** @example Venda desfeita a pedido do comprador */
             reason: string;
         };
+        /**
+         * @description Why the grain left, when it was no sale. With none of the fields, the grain waits for it in
+         *     `GET /company-withdrawals`
+         */
+        CancelSaleBody: {
+            /**
+             * @description `own_use`, `donation`, `sample` or `other`
+             * @example donation
+             */
+            purpose?: string | null;
+            /**
+             * @description Up to 200 characters
+             * @example Festa da comunidade
+             */
+            reason?: string | null;
+            /**
+             * Format: uuid
+             * @description Who received it, a partner of the company
+             */
+            recipient_id?: string | null;
+        };
         CancellationData: {
             /** Format: date-time */
             canceled_at: string;
@@ -11146,6 +11199,108 @@ export interface components {
         };
         /** @enum {string} */
         CompanyPurgeStatus: "awaiting_code" | "scheduled" | "canceled" | "exporting";
+        CompanyWithdrawalBody: {
+            data: components["schemas"]["CompanyWithdrawalData"];
+        };
+        /** @description The company's grain that left without a buyer: no sale and no bill */
+        CompanyWithdrawalData: {
+            /** Format: date-time */
+            answered_at: string | null;
+            /**
+             * @description `null` also when an integration key answered
+             * @example Maria
+             */
+            answered_by_name: string | null;
+            /** @description Whether "Foi venda" may be answered; `false` for the grain of a canceled sale */
+            can_become_sale: boolean;
+            /**
+             * Format: int64
+             * @description Cents: the quantity at the average the company paid for this product and harvest. `null`
+             *     with no purchase priced, or without `finance_report:read`
+             * @example 472000
+             */
+            cost: number | null;
+            /** Format: uuid */
+            harvest_id: string | null;
+            /** @example Milho 2026 */
+            harvest_name: string | null;
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            movement_id: string;
+            /** Format: uuid */
+            product_id: string;
+            /** @example Milho */
+            product_name: string | null;
+            /**
+             * @description `own_use`, `donation`, `sample` or `other`; `null` without an answer
+             * @example donation
+             */
+            purpose: string | null;
+            /**
+             * Format: int64
+             * @description Grams
+             * @example 2400000
+             */
+            quantity: number;
+            /**
+             * @description `null` without an answer. The reason, the recipient and who answered are always `null` for
+             *     an integration key and the assistant
+             * @example Festa da comunidade
+             */
+            reason: string | null;
+            /** Format: uuid */
+            recipient_id: string | null;
+            /** @example João da Silva */
+            recipient_name: string | null;
+            /**
+             * @description `waiting` (no reason yet), `answered`, `sold` (it became a sale) or `undone`
+             * @example answered
+             */
+            status: string;
+            /** Format: uuid */
+            ticket_id: string | null;
+            /** @example 000123 */
+            ticket_scale_code: string | null;
+            /**
+             * Format: int64
+             * @example 1
+             */
+            version: number;
+            /** Format: date */
+            withdrawn_on: string;
+        };
+        CompanyWithdrawalListBody: {
+            data: components["schemas"]["CompanyWithdrawalData"][];
+            meta: components["schemas"]["CompanyWithdrawalListMeta"];
+        };
+        CompanyWithdrawalListMeta: {
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            per_page: number;
+            /** Format: int64 */
+            total: number;
+            totals: components["schemas"]["CompanyWithdrawalTotals"];
+        };
+        /** @description Of the whole filter; without `status`, the `sold` and the `undone` ones are left out */
+        CompanyWithdrawalTotals: {
+            /**
+             * Format: int64
+             * @description The sum of the lines' `cost`; `null` when no line has one
+             */
+            cost: number | null;
+            /**
+             * Format: int64
+             * @description Grams
+             */
+            quantity: number;
+            /**
+             * Format: int64
+             * @description Grams of the lines without `cost`
+             */
+            quantity_without_cost: number;
+        };
         /** @description A note about how the competence was resolved, with its pt-BR text (ADR 0028 Delta 1 §6). */
         CompetenceWarningData: {
             /** @example notes_in_different_months */
@@ -26014,6 +26169,29 @@ export interface components {
         UpdateCompanyBody: {
             name?: string | null;
         };
+        UpdateCompanyWithdrawalBody: {
+            /**
+             * @description `own_use`, `donation`, `sample` or `other`
+             * @example donation
+             */
+            purpose?: string | null;
+            /**
+             * @description Up to 200 characters
+             * @example Festa da comunidade
+             */
+            reason?: string | null;
+            /**
+             * Format: uuid
+             * @description Who received it, a partner of the company
+             */
+            recipient_id?: string | null;
+            /**
+             * Format: int64
+             * @description The version read; another one answers 409
+             * @example 0
+             */
+            version: number;
+        };
         UpdateContractBody: {
             additional_buyer_ids?: string[] | null;
             /**
@@ -35830,6 +36008,185 @@ export interface operations {
             };
             /** @description The link was removed at the same time (`conflict`) */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_company_withdrawal_list: {
+        parameters: {
+            query?: {
+                /** @example 1 */
+                page?: number;
+                /** @example 20 */
+                per_page?: number;
+                product_id?: string;
+                harvest_id?: string;
+                /** @example waiting */
+                status?: string;
+                /** @example 2026-03-01 */
+                from?: string;
+                /** @example 2026-03-31 */
+                to?: string;
+                ticket_id?: string;
+                movement_id?: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The company's own grain that left without a buyer, latest first (`withdrawn_on`, `created_at`, then `id`); `from` and `to` are dates on `withdrawn_on`; `meta.totals` sums the whole filter */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyWithdrawalListBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `sale:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid page, status, or period (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_company_withdrawal_update: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The company withdrawal's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Why the grain left: the first answer or its correction, also in a closed month or harvest */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateCompanyWithdrawalBody"];
+            };
+        };
+        responses: {
+            /** @description The withdrawal, answered */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyWithdrawalBody"];
+                };
+            };
+            /** @description Malformed request, a missing `version` or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `sale:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such withdrawal or recipient in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Someone else answered it first (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No `purpose` or an unknown one, no `reason` or one too long (`invalid`, with `field`), or it became a sale or was undone (`company_withdrawal_ended`) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -75323,7 +75680,12 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        /** @description Optional: why the grain left. No body, an empty body and `{}` cancel as before; a non-empty body needs `Content-Type: application/json`, otherwise 400 `bad_request` */
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["CancelSaleBody"] | null;
+            };
+        };
         responses: {
             /** @description The sale, canceled: a pending exit that isn't a sale; the names are null */
             200: {
@@ -75334,7 +75696,7 @@ export interface operations {
                     "application/json": components["schemas"]["SaleBody"];
                 };
             };
-            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            /** @description Malformed id or body (`bad_request`) or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -75361,7 +75723,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such sale in the company (`not_found`) */
+            /** @description No such sale or recipient in the company (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -75379,7 +75741,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not pending (`sale_not_pending`), or a fixation receivable already settled (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it) */
+            /** @description Not pending (`sale_not_pending`), an answer without `purpose` or `reason`, or on a sale to a producer (`invalid`, with `field`), or a fixation receivable already settled (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it) */
             422: {
                 headers: {
                     [name: string]: unknown;

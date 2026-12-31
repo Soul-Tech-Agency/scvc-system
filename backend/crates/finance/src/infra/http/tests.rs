@@ -3241,7 +3241,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 225);
+    assert_eq!(total, 227);
 }
 
 impl Api {
@@ -3588,6 +3588,13 @@ fn routes() -> Vec<Route> {
             Some("sale:update"),
         ),
         route(Method::POST, "/sales/{a}/cancel", None, Some("sale:update")),
+        route(Method::GET, "/company-withdrawals", None, Some("sale:read")),
+        route(
+            Method::PATCH,
+            "/company-withdrawals/{a}",
+            Some(json!({ "version": 0, "purpose": "sample", "reason": "Prova" })),
+            Some("sale:update"),
+        ),
         route(Method::GET, "/withdrawals", None, Some("withdrawal:read")),
         route(
             Method::GET,
@@ -3849,7 +3856,7 @@ async fn each_route_asks_for_its_own_permission_and_the_owner_only_ones_for_the_
 ) {
     let api = api(&pool).await;
     let routes = routes();
-    assert_eq!(routes.len(), 108);
+    assert_eq!(routes.len(), 110);
 
     for route in &routes {
         let context = format!("{} {}", route.method, route.uri);
@@ -5732,6 +5739,7 @@ async fn every_list_refuses_a_page_or_a_page_size_out_of_bounds_and_defaults_to_
         "/contract-links",
         "/purchases",
         "/sales",
+        "/company-withdrawals",
         "/withdrawals",
         "/input-purchases",
         "/freights",
@@ -9635,6 +9643,9 @@ mod card_account_qa;
 
 #[path = "removed_account_tests.rs"]
 mod removed_accounts;
+
+#[path = "company_withdrawal_tests.rs"]
+mod company_withdrawals;
 
 #[path = "card_tests.rs"]
 mod card;

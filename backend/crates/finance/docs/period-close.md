@@ -252,7 +252,7 @@ One step does not follow the order yet: splitting or changing a sale whose own r
 | Paying and undoing on both sides between companies (`both_sides`, `reverse_both_sides`) | the payment's date, in either company | `infra/http/intercompany_tests/not_charged/both_sides.rs` |
 | A tax setting's change over the payables' due dates | each payable's month; a closed one keeps its date and counts in `months_kept` | `a_tax_setting_change_keeps_the_dates_of_a_closed_month` |
 
-Free: paying what is owed to an employee of a closed month, and undoing that (user, 2026-12-30; the account's own close holds the money), contracts except their commissions, the broker's bill and the charge of the difference, charge profiles, provisions and the accountant's PDF. Not built: the #126 offset, which does not exist yet.
+Free: why the company's own grain left (`PATCH /company-withdrawals/{id}`, which changes no value nor date; the cancel that carries it asks the sale's month), paying what is owed to an employee of a closed month, and undoing that (user, 2026-12-30; the account's own close holds the money), contracts except their commissions, the broker's bill and the charge of the difference, charge profiles, provisions and the accountant's PDF. Not built: the #126 offset, which does not exist yet.
 
 ### What the rule locks
 
