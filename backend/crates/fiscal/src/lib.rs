@@ -19,7 +19,9 @@ pub use application::ports::finance_directory::{
 };
 pub use application::ports::integration_key_directory::IntegrationKeyDirectory;
 pub use application::ports::member_directory::MemberDirectory;
-pub use application::ports::partner_directory::{PartnerDirectory, PartnerInfo, PartnerRef};
+pub use application::ports::partner_directory::{
+    PartnerDirectory, PartnerDocument, PartnerInfo, PartnerRef,
+};
 pub use application::ports::product_catalog::{ProductCatalog, ProductInfo};
 pub use application::ports::tax_rule_history::{
     ACTION_PREFIX as TAX_RULE_HISTORY_ACTION_PREFIX, ENTITY as TAX_RULE_HISTORY_ENTITY,

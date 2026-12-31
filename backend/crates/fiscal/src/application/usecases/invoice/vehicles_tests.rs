@@ -68,6 +68,7 @@ async fn issue(world: &World, vehicles: Vec<VehicleInput>) -> Result<Invoice, Us
             &actor(world),
             IssueInvoiceRequest {
                 sale_id: world.sale_id,
+                recipient_document_id: None,
                 additional_info: None,
                 document_sha256: None,
                 vehicles,
@@ -87,6 +88,7 @@ async fn preview(
             &actor(world),
             PreviewInvoiceRequest::Issue {
                 sale_id: world.sale_id,
+                recipient_document_id: None,
                 additional_info: None,
                 vehicles,
                 confirm_second_note: false,

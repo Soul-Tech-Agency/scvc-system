@@ -111,6 +111,31 @@ impl TextRules {
     }
 }
 
+/// A CPF or CNPJ with its dots, as people read it.
+pub fn formatted_document(value: &str) -> String {
+    if !value.bytes().all(|byte| byte.is_ascii_digit()) {
+        return value.to_string();
+    }
+    match value.len() {
+        14 => format!(
+            "{}.{}.{}/{}-{}",
+            &value[..2],
+            &value[2..5],
+            &value[5..8],
+            &value[8..12],
+            &value[12..]
+        ),
+        11 => format!(
+            "{}.{}.{}-{}",
+            &value[..3],
+            &value[3..6],
+            &value[6..9],
+            &value[9..]
+        ),
+        _ => value.to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

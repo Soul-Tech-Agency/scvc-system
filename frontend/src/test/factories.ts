@@ -332,6 +332,11 @@ export function anInvoicePreview(overrides: Partial<InvoicePreviewData> = {}): I
     expected_number: 12,
     buyer_id: "01960000-0000-7000-8000-0000000000b2",
     buyer_name: "Empresa B",
+    recipient_document: {
+      id: "01960000-0000-7000-8000-0000000000b3",
+      unit_name: null,
+      document: "52998224725",
+    },
     tax_rule: { id: "01960000-0000-7000-8000-0000000000e2", name: "Venda dentro do estado" },
     document: {},
     notes: [],

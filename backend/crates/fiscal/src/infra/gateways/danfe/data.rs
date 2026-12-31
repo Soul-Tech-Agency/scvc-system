@@ -1,6 +1,7 @@
 use roxmltree::{Document as Xml, Node};
 
 use crate::application::usecases::invoice::xml_depth;
+use crate::enterprise::value_objects::text::formatted_document;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Party {
@@ -128,30 +129,6 @@ fn unit_price(value: &str) -> String {
     decimal(value, decimals.max(2))
 }
 
-pub fn document(value: &str) -> String {
-    if !value.bytes().all(|byte| byte.is_ascii_digit()) {
-        return value.to_string();
-    }
-    match value.len() {
-        14 => format!(
-            "{}.{}.{}/{}-{}",
-            &value[..2],
-            &value[2..5],
-            &value[5..8],
-            &value[8..12],
-            &value[12..]
-        ),
-        11 => format!(
-            "{}.{}.{}-{}",
-            &value[..3],
-            &value[3..6],
-            &value[6..9],
-            &value[9..]
-        ),
-        _ => value.to_string(),
-    }
-}
-
 fn date(value: &str) -> String {
     match (value.get(..4), value.get(5..7), value.get(8..10)) {
         (Some(year), Some(month), Some(day)) => format!("{day}/{month}/{year}"),
@@ -184,7 +161,7 @@ fn party(node: Option<Node<'_, '_>>, address: &str) -> Party {
         .unwrap_or_default();
     Party {
         name: text(node, &["xNome"]),
-        document: self::document(&document),
+        document: formatted_document(&document),
         state_registration: text(node, &["IE"]),
         street,
         district: field("xBairro"),
@@ -374,8 +351,8 @@ pub(crate) mod tests {
         assert_eq!(decimal("0.00", 2), "0,00");
         assert_eq!(decimal("", 2), "");
         assert_eq!(group_thousands("1000"), "1.000");
-        assert_eq!(document("11222333000181"), "11.222.333/0001-81");
-        assert_eq!(document("52998224725"), "529.982.247-25");
+        assert_eq!(formatted_document("11222333000181"), "11.222.333/0001-81");
+        assert_eq!(formatted_document("52998224725"), "529.982.247-25");
     }
 
     #[test]
