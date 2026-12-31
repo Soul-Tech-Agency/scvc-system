@@ -27,10 +27,11 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { useCan } from "@/lib/account/active-company-context";
+import { useCan, useCanAny } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError, isHandledByTheShell } from "@/lib/api/api-error";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
+import { REGISTER_MOVEMENT } from "@/lib/permissions";
 import { formatArea, formatHundredths } from "@/lib/units";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { ANOTHER_MODULE_WINDOW, useWaitWindow } from "@/lib/wait-window";
@@ -73,6 +74,7 @@ export const APPLICATION_PAGE_TEXTS = {
   seeMovement: "Ver o movimento",
   seeProductMovements: "Ver movimentos do produto",
   insufficientHint: "Registre a entrada do produto no estoque e lance de novo.",
+  askForEntry: "Peça a quem lança no estoque a entrada do produto; depois lance de novo.",
   nothingLeft: "Nada saiu do estoque.",
   requestedTitle: "Aguardando o estoque",
   requestedText: "Estamos tirando os produtos do estoque da fazenda. Isso leva alguns instantes.",
@@ -91,7 +93,7 @@ export const APPLICATION_PAGE_TEXTS = {
     "Uma aplicação não muda depois de registrada. Se algo está errado, cancele esta e registre outra: os produtos voltam ao estoque com o custo com que saíram.",
   fixWaiting: "Espere o estoque responder. Depois, se algo estiver errado, você poderá cancelar.",
   fixRejected:
-    "Para trocar os produtos ou as quantidades, cancele esta aplicação e registre outra. Se só faltou saldo, registre a entrada no estoque e lance de novo.",
+    "Para trocar os produtos ou as quantidades, cancele esta aplicação e registre outra. Se só faltou saldo, lance de novo depois que a entrada estiver no estoque.",
   fixCanceled: "Esta aplicação está cancelada e não pode ser desfeita. Para repetir, registre outra.",
 };
 
@@ -160,6 +162,7 @@ function ApplicationStatus({
   const canCreate = useCan("field_application:create");
   const canDelete = useCan("field_application:delete");
   const canSeeMovements = useCan("movement:read");
+  const canRegister = useCanAny(REGISTER_MOVEMENT);
   const status = statusOf(application);
   const cancelButton = canDelete ? (
     <Button type="button" variant="outline" className="text-foreground max-md:w-full" onClick={onCancel}>
@@ -208,7 +211,9 @@ function ApplicationStatus({
     return (
       <StatusBlock variant="destructive" icon={CircleX} title={APPLICATION_PAGE_TEXTS.rejectedTitle} headingRef={headingRef}>
         <p>{resendError ?? rejectionText(code, application.rejected_product_name, application.started_on)}</p>
-        {insufficient ? <p>{APPLICATION_PAGE_TEXTS.insufficientHint}</p> : null}
+        {insufficient ? (
+          <p>{canRegister ? APPLICATION_PAGE_TEXTS.insufficientHint : APPLICATION_PAGE_TEXTS.askForEntry}</p>
+        ) : null}
         {insufficient && canSeeMovements && application.rejected_product_id ? (
           <TextLink href={productMovementsPath(application.rejected_product_id)}>
             {APPLICATION_PAGE_TEXTS.seeProductMovements}

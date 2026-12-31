@@ -114,6 +114,15 @@ describe("ApplicationPage", () => {
     ).toBeInTheDocument();
   });
 
+  it("sends who can't post in the stock to someone who can", async () => {
+    serveApplication(() => rejected);
+    renderPage(<ApplicationPage id={APPLICATION_ID} />, {
+      membership: restrictedTo("field_application:read", "field_application:create"),
+    });
+    expect(await screen.findByText("Peça a quem lança no estoque a entrada do produto; depois lance de novo.")).toBeInTheDocument();
+    expect(screen.queryByText(/Registre a entrada do produto/)).not.toBeInTheDocument();
+  });
+
   it("keeps the refusal on the page when the balance is still short", async () => {
     serveApplication(() => rejected);
     server.use(
