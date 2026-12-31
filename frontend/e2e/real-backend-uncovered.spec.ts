@@ -295,6 +295,7 @@ test("withholds nothing without the producer's note and makes the guide when the
     producer_id: producer.id,
     quantity: sacks(200),
     purchased_on: dayInBrasilia(),
+    spot_price: {},
     producer_note: "without_note",
   });
   const purchase = () =>
