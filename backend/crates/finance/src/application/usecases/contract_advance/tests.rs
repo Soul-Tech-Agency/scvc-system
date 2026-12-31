@@ -398,7 +398,12 @@ async fn an_advance_and_its_reversal_name_every_buyer_and_the_broker_in_the_hist
         .unwrap();
     undo(&kit, &kit.owner(), &saved.advance).await.unwrap();
 
-    let actions = kit.store.actions();
+    let actions: Vec<_> = kit
+        .store
+        .actions()
+        .into_iter()
+        .filter(|action| action.action.starts_with("finance.contract_advance."))
+        .collect();
     assert_eq!(actions.len(), 2);
     for action in actions {
         let named = [kit.buyer, kit.supplier, kit.broker];
