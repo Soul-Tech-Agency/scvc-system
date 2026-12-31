@@ -10,12 +10,14 @@ import { useCan } from "@/lib/account/active-company-context";
 import { formatDateTime } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { MANUAL_TICKET_APPROVE } from "@/lib/permissions";
+import { formatQuantity, kgDecimalToGrams } from "@/lib/units";
 
 import { useDecideManualTicket } from "../api/manual-approval";
+import { useOwnerBalances } from "../api/owner-balances";
 import type { Ticket } from "../api/tickets";
 import { EX_MEMBER, NOT_LINKED, OWN_STOCK_LABEL, situationOf } from "../lib/labels";
 import { manualOf, type ManualInfo } from "../lib/manual-ticket";
-import { discountsTotal, participantOf } from "../lib/ticket-view";
+import { discountsTotal, isGrainTicket, participantOf } from "../lib/ticket-view";
 import { settledText } from "../lib/use-waited-ticket";
 import { kilos, movementWord } from "./stock-dialogs";
 
@@ -91,7 +93,35 @@ function harvestText(ticket: Ticket): string {
   return ticket.harvest_name ?? "O estoque escolhe";
 }
 
+function ExitBalance({ ticket }: { ticket: Ticket }) {
+  const { data, isError, isLoading } = useOwnerBalances(ticket, true);
+  if (isError || isLoading) {
+    return (
+      <LabeledValue label="Saldo hoje" value={isError ? "Não foi possível ler o saldo agora." : "Carregando…"} />
+    );
+  }
+  if (!data) return null;
+  const oneHarvest = ticket.without_harvest || ticket.harvest_id !== null;
+  const today = data.data
+    .filter(({ harvest_id }) => !oneHarvest || harvest_id === ticket.harvest_id)
+    .reduce((sum, { quantity }) => sum + quantity, 0);
+  const after = today - (kgDecimalToGrams(ticket.final_weight_kg) ?? 0);
+  return (
+    <>
+      <LabeledValue
+        label={isGrainTicket(ticket) && !oneHarvest ? "Saldo hoje, todas as safras" : "Saldo hoje"}
+        value={formatQuantity(today, "kg")}
+      />
+      <LabeledValue
+        label="Depois desta saída"
+        value={`${formatQuantity(after, "kg")}${after < 0 ? " (negativo)" : ""}`}
+      />
+    </>
+  );
+}
+
 function TicketFactsToApprove({ ticket }: { ticket: Ticket }) {
+  const canReadBalances = useCan("stock_balance:read");
   const customer = partnerText(ticket, "customer");
   const discounts = discountsTotal(ticket);
   const plates = [ticket.tractor_plate, ...ticket.trailer_plates].filter(Boolean).join(", ");
@@ -107,6 +137,7 @@ function TicketFactsToApprove({ ticket }: { ticket: Ticket }) {
       <LabeledValue label="Descontos" value={discounts > 0 ? kilos(discounts) : "Sem desconto"} />
       <LabeledValue label="Peso final" value={kilos(ticket.final_weight_kg)} />
       <LabeledValue label="Safra" value={harvestText(ticket)} />
+      {canReadBalances && ticket.direction === "outbound" ? <ExitBalance ticket={ticket} /> : null}
     </LabeledValueList>
   );
 }

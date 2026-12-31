@@ -195,7 +195,14 @@ describe("ManualTicketPage", () => {
 
     expect(screen.getByText("Confira os dados. Ainda não foi salvo nada.")).toBeInTheDocument();
     expect(
-      await screen.findByText("Ao registrar, o estoque lança a entrada de 18.000 kg de Soja. O ticket recebe o número na hora."),
+      screen.getByText(
+        "Para a carga que a balança não registrou. O ticket só entra no estoque depois que um responsável aprovar.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        "Ao registrar, o ticket espera a aprovação de um responsável. Depois dela, o estoque lança a entrada de 18.000 kg de Soja. O ticket recebe o número na hora.",
+      ),
     ).toBeInTheDocument();
     expect(screen.getByText("15/12/2026 09:12 (igual à 2ª)")).toBeInTheDocument();
     expect(screen.getByText("Não informado")).toBeInTheDocument();

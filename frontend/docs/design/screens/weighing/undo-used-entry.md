@@ -70,7 +70,7 @@ The numbers and the `preview_token` always come from the same answer, and nothin
 | `closed_month` | above all: "O mês {10/2026} está fechado no financeiro. Antes de desfazer, o dono precisa reabrir o mês."; no reason, no "Aceitar" |
 | `closed_harvest` | "A safra {nome} está fechada. Antes de desfazer, o dono precisa reabrir a safra." with "Ver fechamento da safra" (`harvest:read` and `finance_report:read`); no reason, no "Aceitar" |
 | Month and harvest | both sentences, the month first (the order of `blockers`) |
-| `insufficient_stock` (the company's own grain, which can't go below zero yet) | "O estoque da companhia não tem mais esta quantidade e não pode ficar negativo. Registre o que falta no estoque e tente de novo." (without `stock_entry_exit:create`, "… Peça a quem lança no estoque a entrada que faltou; depois tente de novo."); no reason, no "Aceitar", no sentence of what stays |
+| `insufficient_stock` (a product of the company that isn't grain, which can't go below zero) | "O estoque da companhia não tem mais esta quantidade e não pode ficar negativo. Registre o que falta no estoque e tente de novo." (without `stock_entry_exit:create`, "… Peça a quem lança no estoque a entrada que faltou; depois tente de novo."); no reason, no "Aceitar", no sentence of what stays |
 | Unknown blocker | "Esta entrada não pode ser desfeita agora." |
 | `not_posted`, or a ticket that is no longer in the stock | only "Este lançamento já foi desfeito ou mudou." and "Voltar ao ticket" |
 | An exit | "Registro não encontrado" (6.7): only entries have a preview |

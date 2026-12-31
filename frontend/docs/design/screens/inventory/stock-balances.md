@@ -113,7 +113,7 @@ The page has no primary button: registering a movement is in the Movimentos area
 
 ## Acceptance criteria covered
 
-None (no feature spec). Derived: `list` shows each balance with its value and average cost and filters by `product_id`, `owner_id`, `harvest_id`, and the product's `category` and `subcategory`; grain is kept per harvest (and "sem safra") and is not valued here; only a partner's balance can be negative, for any product (#72, amendment 2026-11-15, `negative-balance.md`); a negative balance of a product that is not grain has the value R$ 0,00 and no average cost.
+None (no feature spec). Derived: `list` shows each balance with its value and average cost and filters by `product_id`, `owner_id`, `harvest_id`, and the product's `category` and `subcategory`; grain is kept per harvest (and "sem safra") and is not valued here; only a partner's balance, of any product, and the company's own grain can be negative (#72; EST-10; `negative-balance.md`); a negative balance of a product that is not grain has the value R$ 0,00 and no average cost.
 
 ## Open points
 

@@ -27,7 +27,7 @@ describe("refused loads", () => {
       "Quando foi recusada: o saldo do parceiro não podia ficar negativo (regra antiga).",
     );
     expect(refusedText(anOwnExitTicket({ stock_rejection: "insufficient_stock" }))).toBe(
-      "Quando foi recusada: o estoque da companhia não tinha essa quantidade.",
+      "Quando foi recusada: o estoque da companhia não podia ficar negativo (regra antiga).",
     );
     expect(refusedText(aTicket({ stock_rejection: "a_new_code" }))).toBe(
       "O estoque recusou esta carga (código a_new_code).",

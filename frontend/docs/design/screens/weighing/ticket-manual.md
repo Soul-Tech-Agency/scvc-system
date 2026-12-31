@@ -139,7 +139,7 @@ The reason's text and the plates are personal fields: they are on this page only
 
 | Dialog | Manual ticket |
 |---|---|
-| Aprovar | `ConfirmDialog` "Aprovar o ticket manual M-12?": what the stock records, and the product, producer, customer, date, plates, weights, discounts and harvest to check against the paper. `POST /manual-tickets/{id}/approve`. Toast "Ticket M-12 aprovado e enviado ao estoque." or, when it stops elsewhere, "Ticket M-12 aprovado. Situação do ticket: Conferir duplicado." |
+| Aprovar | `ConfirmDialog` "Aprovar o ticket manual M-12?": what the stock records, and the product, producer, customer, date, plates, weights, discounts and harvest to check against the paper. On an exit, who has `stock_balance:read` also sees "Saldo hoje" (of the harvest chosen for the ticket, or of sem safra; "Saldo hoje, todas as safras" when the stock chooses) and "Depois desta saída", with "(negativo)" below zero: they are read as the window opens ("Carregando…"; "Não foi possível ler o saldo agora." when it fails) and never hold "Aprovar". `POST /manual-tickets/{id}/approve`. Toast "Ticket M-12 aprovado e enviado ao estoque." or, when it stops elsewhere, "Ticket M-12 aprovado. Situação do ticket: Conferir duplicado." |
 | Recusar ticket | `ConfirmDialog` "Recusar o ticket manual M-12?" with "Motivo da recusa", required. `POST /manual-tickets/{id}/refuse`. Toast "Ticket M-12 recusado." |
 | Both, answered 409 `conflict`, 422 `manual_ticket_not_waiting` or 404 | the message in the dialog, only "Fechar", and the page reads the ticket again. After deciding, focus goes to the situation's heading |
 | Desfazer lançamento | as today |

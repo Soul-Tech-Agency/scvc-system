@@ -48,7 +48,9 @@ test.describe(TITLE, () => {
     await openAs(page, PATH, refused(() => loads));
 
     const main = page.getByRole("main");
-    await expect(main).toContainText("Quando foi recusada: o estoque da companhia não tinha essa quantidade.");
+    await expect(main).toContainText(
+      "Quando foi recusada: o estoque da companhia não podia ficar negativo (regra antiga).",
+    );
     await expect(main).toContainText("Hoje o estoque recusaria de novo: falta saldo.");
     await expect(page.getByRole("region", { name: "De mês fechado" })).toContainText("O mês 09/2026 está fechado.");
     await expectAccessible(page);
@@ -97,6 +99,7 @@ test.describe(TITLE, () => {
     await page.getByRole("button", { name: "Relançar o ticket 48229" }).press("Enter");
     const dialog = page.getByRole("alertdialog", { name: "Relançar o ticket 48229 no estoque?" });
     await expect(dialog).toContainText("Saldo hoje: 9.000 kg. Depois, só com esta: −8.460 kg.");
+    await expect(dialog).toContainText("O estoque da companhia pode ficar negativo, e a carga vira venda.");
     await expectAccessible(page);
 
     await dialog.getByRole("button", { name: "Relançar", exact: true }).press("Enter");
