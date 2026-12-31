@@ -5,16 +5,21 @@ use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
 
 use super::cash_forecast_reader::OPEN_AMOUNTS;
+use super::category_repository::CATEGORY_TOTALS;
 use super::contract_advance_tests::{delivered, fixed_load, owed_on, purchase, test_changes};
 use super::dashboard_chart_queries::{OPEN_BY_DUE, OPEN_BY_PARTNER, PAYABLE_BY_CATEGORY};
 use super::dashboard_queries::{RECEIVING_CAPACITY_TOTALS, TITLE_TOTALS};
 use super::document_tests::Docs;
+use super::expense_report_repository::INSTALLMENTS;
 use super::figure_rules::without_undone;
-use super::shareholder_repository::TITLE_LINES;
+use super::queries::CATEGORY_EXPENSES;
+use super::shareholder_repository::{RETURNS, ReturnRow, TITLE_LINES};
 use super::title_repository::{UNDONE_AMONG, filtered_sql};
 use crate::application::repositories::traits::title_repository::TitleFilter;
 use crate::application::repositories::traits::unit_of_work::Stored;
 use crate::application::usecases::fixtures::date;
+use crate::enterprise::value_objects::title_kind::TitleKind;
+use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 type Read = fn(&str) -> String;
 
@@ -237,4 +242,130 @@ async fn a_fixations_bill_is_undone_only_when_every_load_it_priced_is(pool: PgPo
     }
 
     assert_eq!(found, [vec![], vec![bill]]);
+}
+
+/// What was due in October, in the expense report, the category report and `find_category_expenses`.
+async fn due_in_october(docs: &Docs, read: Read) -> [i64; 3] {
+    let company_id = docs.company_id();
+    let category = docs.expense.id();
+    let (from, to) = (date("2026-10-01"), date("2026-10-31"));
+    let report: Vec<(Uuid, bool, Option<Uuid>, i64)> =
+        sqlx::query_as(AssertSqlSafe(read(INSTALLMENTS)))
+            .bind(company_id)
+            .bind(from)
+            .bind(to)
+            .fetch_all(&docs.pool)
+            .await
+            .unwrap();
+    let categories: Vec<(Uuid, i64, i64, i64, i64, i64, i64)> =
+        sqlx::query_as(AssertSqlSafe(read(CATEGORY_TOTALS)))
+            .bind(company_id)
+            .bind(from)
+            .bind(to)
+            .bind(false)
+            .fetch_all(&docs.pool)
+            .await
+            .unwrap();
+    let expenses: Vec<(Uuid, i64)> = sqlx::query_as(AssertSqlSafe(read(CATEGORY_EXPENSES)))
+        .bind(company_id)
+        .bind(vec![category])
+        .bind(from)
+        .bind(to)
+        .bind(false)
+        .fetch_all(&docs.pool)
+        .await
+        .unwrap();
+    [
+        report.iter().map(|row| row.3).sum(),
+        categories.iter().map(|row| row.1).sum(),
+        expenses.iter().map(|row| row.1).sum(),
+    ]
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_expense_by_due_date_counts_only_what_was_paid_of_an_undone_bill(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let bill = undone_bill(&docs).await;
+    docs.title().await;
+    let as_it_is: Read = |sql| sql.to_string();
+
+    assert_eq!(due_in_october(&docs, as_it_is).await, [200_000; 3]);
+    assert_eq!(due_in_october(&docs, without_undone).await, [140_000; 3]);
+
+    let company_id = docs.company_id();
+    sqlx::raw_sql(AssertSqlSafe(format!(
+        "DO $$ DECLARE name text; BEGIN
+           FOR name IN SELECT conname FROM pg_constraint
+             WHERE conrelid = 'finance.offsets'::regclass AND contype = 'c'
+           LOOP EXECUTE format('ALTER TABLE finance.offsets DROP CONSTRAINT %I', name);
+           END LOOP; END $$;
+         SET session_replication_role = replica;
+         WITH forgiven AS (
+           INSERT INTO finance.offsets (id, company_id, amount, settled_on, created_at, purpose)
+           VALUES (gen_random_uuid(), '{company_id}', 10000, '2026-10-20', now(),
+                   'creditor_forgave')
+           RETURNING id)
+         INSERT INTO finance.settlements
+           (id, company_id, title_id, installment_number, amount, interest, discount,
+            settled_on, created_at, kind, offset_id)
+         SELECT gen_random_uuid(), '{company_id}', '{bill}', 1, 10000, 0, 0, '2026-10-20', now(),
+                'offset', id FROM forgiven;
+         UPDATE finance.installments SET settled = 50000 WHERE title_id = '{bill}';
+         SET session_replication_role = origin;"
+    )))
+    .execute(&docs.pool)
+    .await
+    .unwrap();
+    assert_eq!(due_in_october(&docs, without_undone).await, [140_000; 3]);
+}
+
+async fn returns(docs: &Docs, company_id: Uuid, limit: i64) -> Vec<(String, Uuid, i64, i64)> {
+    let rows: Vec<ReturnRow> = sqlx::query_as(RETURNS)
+        .bind(company_id)
+        .bind(vec![docs.kit.supplier])
+        .bind(limit)
+        .fetch_all(&docs.pool)
+        .await
+        .unwrap();
+    rows.into_iter()
+        .map(|row| {
+            let total = i64::try_from(row.8).unwrap();
+            (row.1, row.2, row.7, total)
+        })
+        .collect()
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_money_paid_on_undone_bills_is_to_be_returned_by_who_received_it(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let bill = undone_bill(&docs).await;
+    let standing = docs.title().await;
+    docs.settle(&standing, 40_000, 0, 0).await;
+    let load = docs.kit.sale(docs.kit.buyer, 40, "2026-03-11T15:00:00Z");
+    let mut changes = test_changes(&docs);
+    changes.sales.push(Stored::New(load.clone()));
+    let work = &docs.repositories.unit_of_work;
+    work.commit(changes).await.unwrap();
+    let sold = docs
+        .title_with(
+            TitleKind::Receivable,
+            &docs.expense,
+            TitleOrigin::Sale(load.id()),
+        )
+        .await;
+    docs.settle(&sold, 30_000, 500, 0).await;
+    sqlx::query("UPDATE finance.sales SET status = 'reverted' WHERE id = $1")
+        .bind(load.id())
+        .execute(&docs.pool)
+        .await
+        .unwrap();
+
+    let expected = [
+        ("payable".to_string(), bill, 1, 40_000),
+        ("receivable".to_string(), sold.id(), 1, 30_500),
+    ];
+    for limit in [0, 500] {
+        assert_eq!(returns(&docs, docs.company_id(), limit).await, expected);
+    }
+    assert!(returns(&docs, Uuid::now_v7(), 500).await.is_empty());
 }

@@ -520,8 +520,8 @@ pub struct TitleDetailData {
     can_settle_both_sides: Option<bool>,
     /// Only in `GET /titles/{id}`, on an open inter-company title for who may pay it, and absent while
     /// the server doesn't refuse one side alone. `refused`: `POST /settlements` answers
-    /// `settlement_one_side_only`, except with interest, a discount or a credit card. `alone`: it goes
-    /// through, and the other company's side doesn't change
+    /// `settlement_one_side_only`, except with interest, a discount, a credit card or a date before the
+    /// accounts. `alone`: it goes through, and the other company's side doesn't change
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = "refused")]
     one_side_settlement: Option<String>,
@@ -1338,7 +1338,7 @@ pub async fn get(
                 payment_on(switch)
                     && can_settle_both_sides(repositories, owners.as_ref(), &actor, title).await?,
                 if one_side_refused(one_side) {
-                    one_side_payment(repositories, owners.as_ref(), &actor, title).await?
+                    one_side_payment(repositories, owners.as_ref(), &actor, title, None).await?
                 } else {
                     None
                 },

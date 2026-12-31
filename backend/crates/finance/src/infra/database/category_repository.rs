@@ -8,7 +8,8 @@ use uuid::Uuid;
 use super::corrupt;
 use super::expense_refunds::{expense_refunds, refunded_by_category};
 use super::figure_rules::{
-    entry_amount, is_advance_return, is_charged, is_own_category, reversed_shares, settled_amount,
+    due_amount, entry_amount, is_advance_return, is_charged, is_own_category, reversed_shares,
+    settled_amount, still_owed,
 };
 use crate::application::repositories::traits::category_repository::{
     CategoryRepository, CategoryTotals,
@@ -328,36 +329,30 @@ impl CategoryRepository for PgCategoryRepository {
     }
 }
 
-impl PgCategoryRepository {
-    async fn category_totals(
-        &self,
-        company_id: Uuid,
-        from: NaiveDate,
-        to: NaiveDate,
-        without_payroll: bool,
-    ) -> Result<Vec<CategoryTotals>, RepositoryError> {
-        let rows: Vec<(Uuid, i64, i64, i64, i64, i64, i64)> = sqlx::query_as(concat!(
-            "WITH ",
-            expense_refunds!(),
-            ", ",
-            refunded_by_category!("$2", "$3", "$4"),
-            ", due AS MATERIALIZED (
-               SELECT t.category_id, SUM(i.amount) - COALESCE(SUM(v.amount), 0) AS amount
+pub(super) const CATEGORY_TOTALS: &str = concat!(
+    "WITH ",
+    expense_refunds!(),
+    ", ",
+    refunded_by_category!("$2", "$3", "$4"),
+    ", due AS MATERIALIZED (
+               SELECT t.category_id, SUM(",
+    due_amount!(),
+    ") - COALESCE(SUM(v.amount), 0) AS amount
                FROM finance.titles t
                JOIN finance.installments i ON i.title_id = t.id
                LEFT JOIN ",
-            reversed_shares!(),
-            " v ON v.title_id = i.title_id AND v.installment_number = i.number
+    reversed_shares!(),
+    " v ON v.title_id = i.title_id AND v.installment_number = i.number
                WHERE t.company_id = $1 AND t.deleted_at IS NULL
                  AND NOT ($4 AND t.origin = 'employee_payment')
                  AND t.reversed_by_offset_id IS NULL AND i.due_on BETWEEN $2 AND $3
                GROUP BY t.category_id
              ), settled AS MATERIALIZED (
                SELECT t.category_id, SUM(",
-            settled_amount!(),
-            ") FILTER (WHERE ",
-            is_charged!(),
-            ") AS amount,
+    settled_amount!(),
+    ") FILTER (WHERE ",
+    is_charged!(),
+    ") AS amount,
                       SUM(s.amount) FILTER (
                         WHERE o.deleted_at IS NULL
                           AND o.purpose IN ('not_charged', 'creditor_forgave',
@@ -375,8 +370,8 @@ impl PgCategoryRepository {
                GROUP BY t.category_id
              ), manual AS MATERIALIZED (
                SELECT x.category_id, SUM(",
-            entry_amount!(),
-            ") AS amount
+    entry_amount!(),
+    ") AS amount
                FROM finance.transactions x
                WHERE x.company_id = $1 AND x.category_id IS NOT NULL AND x.deleted_at IS NULL
                  AND x.occurred_on BETWEEN $2 AND $3
@@ -397,16 +392,27 @@ impl PgCategoryRepository {
              LEFT JOIN refunded ON refunded.category_id = c.id
              WHERE c.company_id = $1 AND c.deleted_at IS NULL AND NOT ($4 AND c.is_payroll)
                AND ",
-            is_own_category!(),
-            "
+    is_own_category!(),
+    "
              ORDER BY c.kind, c.name, c.id"
-        ))
-        .bind(company_id)
-        .bind(from)
-        .bind(to)
-        .bind(without_payroll)
-        .fetch_all(&self.pool)
-        .await?;
+);
+
+impl PgCategoryRepository {
+    async fn category_totals(
+        &self,
+        company_id: Uuid,
+        from: NaiveDate,
+        to: NaiveDate,
+        without_payroll: bool,
+    ) -> Result<Vec<CategoryTotals>, RepositoryError> {
+        let rows: Vec<(Uuid, i64, i64, i64, i64, i64, i64)> =
+            sqlx::query_as(sqlx::AssertSqlSafe(still_owed(CATEGORY_TOTALS)))
+                .bind(company_id)
+                .bind(from)
+                .bind(to)
+                .bind(without_payroll)
+                .fetch_all(&self.pool)
+                .await?;
         Ok(rows
             .into_iter()
             .map(

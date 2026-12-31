@@ -94,6 +94,7 @@ Above "A conta", in this order, only the ones that apply (each an `Alert`, `role
 | Notice | Shown when | Text |
 |---|---|---|
 | Operation undone | the origin's situation is Desfeita | `warning`: "A {compra} foi desfeita no estoque, mas esta conta já tinha baixa e foi mantida. Estorne as baixas dela para fechar a conta." followed by the link "Ver a {compra}". Nothing else is offered: how a conta like this leaves the lists is Q38 |
+| Nobody owes the rest any more | `no_longer_owed_amount` comes (FIN-P3; absent while the server's switch is off) | `warning`, in the place of the one above: its first sentence when the origin is Desfeita, "R$ 600,00 não são mais devidos. Estorne as baixas para fechar a conta." (without `settlement:delete`, "Peça a quem pode estornar as baixas para fechar a conta."), the button "Ver as baixas", which puts the focus on "Baixas", and "Ver a {compra}". Then there is no "Dar baixa" (nor on a parcela), "Corrigir", encontro, "Não cobrar", "pago por outra pessoa" or "Abater adiantamento", and a parcela with no baixa has the badge "Não é mais devida" |
 | Operation canceled | the origin's situation is Cancelada and the conta still exists | `info`: "A {compra} foi cancelada." (this does not happen in the normal flow; the notice is a guard) |
 | Total fixed | the conta is generated and the member may edit | `info`, inside the edit form only (`title-form.md`) |
 

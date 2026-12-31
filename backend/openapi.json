@@ -21053,7 +21053,7 @@
             }
           },
           "409": {
-            "description": "`card_id` debits another account than `account_id`, or has another account of its own (`card_account_changed`); The category or the account was removed at the same time, or the month's payments kept changing during the registration (`conflict`)",
+            "description": "`card_id` debits another account than `account_id`, or has another account of its own (`card_account_changed`); The category or the account was removed at the same time, or the month's payments kept changing during the registration (`conflict`); the month's advances or salaries changed since `month_seen` (`salary_month_changed`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -92543,6 +92543,15 @@
             ],
             "example": "1234"
           },
+          "no_longer_owed_amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "What was left of its bill when the purchase was undone after a payment: nobody owes it, and\n`payable_open_amount` is 0. Absent on any other purchase",
+            "example": 1800000
+          },
           "payable_open_amount": {
             "type": "integer",
             "format": "int64",
@@ -97353,6 +97362,17 @@
           "open_payables_truncated": {
             "type": "boolean",
             "description": "True when the sócio has more than 500 open payables"
+          },
+          "to_return": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PositionReturns",
+                "description": "What he paid of undone operations, still to be returned to him; in `total`. Absent when none"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "total": {
             "type": "integer",
@@ -114739,6 +114759,13 @@
             "description": "What that salary would leave to pay, after its lines and advances; `null` when none is to come,\nand without `employee_payment:read`",
             "example": 230000
           },
+          "month_seen": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Opaque: sent back in `POST /employee-payments`, which refuses the `salary` when the month changed\nsince. It holds no amount"
+          },
           "will_launch": {
             "type": "boolean",
             "description": "The automatic salary of the month is still to come. `false` for a month launched already (even if\ncanceled since), typed by hand, closed or stopped, and for who has no automatic salary in it"
@@ -120600,6 +120627,59 @@
           }
         }
       },
+      "PositionReturnLine": {
+        "type": "object",
+        "required": [
+          "title_id",
+          "description",
+          "last_settled_on",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "example": 40000
+          },
+          "description": {
+            "type": "string",
+            "example": "Compra de milho 16/09/2026"
+          },
+          "last_settled_on": {
+            "type": "string",
+            "format": "date",
+            "description": "The last payment to be returned"
+          },
+          "title_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "PositionReturns": {
+        "type": "object",
+        "required": [
+          "total",
+          "truncated",
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PositionReturnLine"
+            },
+            "maxItems": 500
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        }
+      },
       "PossibleDuplicateBody": {
         "type": "object",
         "required": [
@@ -125846,6 +125926,13 @@
           "kind": {
             "type": "string",
             "example": "salary"
+          },
+          "month_seen": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Only for a `salary`: the `month_seen` of `GET /employee-payments/month-salary`, refused when the\nmonth's advances or salaries changed since. Without it nothing is compared"
           },
           "notes": {
             "type": [
@@ -135476,6 +135563,17 @@
           "paid_bills": {
             "$ref": "#/components/schemas/PaidBillsData"
           },
+          "to_return": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PositionReturns",
+                "description": "What he was paid of undone operations, still to be returned by him; in `total`. Absent when none"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "total": {
             "type": "integer",
             "format": "int64"
@@ -141386,7 +141484,7 @@
                   "string",
                   "null"
                 ],
-                "description": "Only in `GET /titles/{id}`, on an open inter-company title for who may pay it, and absent while\nthe server doesn't refuse one side alone. `refused`: `POST /settlements` answers\n`settlement_one_side_only`, except with interest, a discount or a credit card. `alone`: it goes\nthrough, and the other company's side doesn't change",
+                "description": "Only in `GET /titles/{id}`, on an open inter-company title for who may pay it, and absent while\nthe server doesn't refuse one side alone. `refused`: `POST /settlements` answers\n`settlement_one_side_only`, except with interest, a discount, a credit card or a date before the\naccounts. `alone`: it goes through, and the other company's side doesn't change",
                 "example": "refused"
               },
               "settlements": {

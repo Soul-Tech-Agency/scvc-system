@@ -10,6 +10,7 @@ import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
 
+import { NOT_CHARGED_KIND_TEXTS } from "../lib/not-charged-texts";
 import {
   PLANTING_ID,
   REQUEST_EXPENSE,
@@ -253,6 +254,36 @@ describe("TitlesPage", () => {
     expect(await screen.findByRole("link", { name: "Compra de Soja em 14/10/2026" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Filtros/ })).toBeInTheDocument();
     expect(plain(screen.getByText(/^Vence\s+· Parcela 2 de 2$/))).toBe("Vence 10/11/2026 · Parcela 2 de 2");
+  });
+
+  it.each([
+    ["in the table", 1280],
+    ["as a block on a phone", 360],
+  ])("shows a bill nobody owes any more with nothing open, and no payment, %s", async (_, width) => {
+    setViewportWidth(width);
+    setup([
+      {
+        ...soy,
+        origin_status: "reverted",
+        open_amount: 0,
+        next_due_on: null,
+        no_longer_owed_amount: 1_098_000,
+        installments: soy.installments.map((installment) => ({ ...installment, open: 0 })),
+      },
+    ]);
+    renderPage(<TitlesPage kind="payable" />);
+    expect(
+      await screen.findByText("R$ 10.980,00 não são mais devidos. Estorne as baixas para fechar a conta."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Desfeita")).toBeInTheDocument();
+    expect(screen.queryByText("Vencida")).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Vence /)).not.toBeInTheDocument();
+    const menu = await openMenu(soy.description);
+    expect(within(menu).getByRole("menuitem", { name: "Ver conta" })).toBeInTheDocument();
+    expect(within(menu).queryByRole("menuitem", { name: /^Dar baixa/ })).not.toBeInTheDocument();
+    expect(
+      within(menu).queryByRole("menuitem", { name: NOT_CHARGED_KIND_TEXTS.payable.menuName(soy.description) }),
+    ).not.toBeInTheDocument();
   });
 
   describe("a month's guide (#155, AC-35)", () => {

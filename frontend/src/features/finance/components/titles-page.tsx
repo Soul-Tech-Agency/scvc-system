@@ -50,6 +50,7 @@ import {
   titleHref,
   titleOriginPath,
 } from "../lib/paths";
+import { takesNothingMore } from "../lib/no-longer-owed";
 import { peopleToReimburse } from "../lib/paid-by-other";
 import { toReimburseText } from "../lib/paid-by-other-texts";
 import { useSettlementAdvice } from "../lib/settlement-advice";
@@ -66,6 +67,7 @@ import { PLANTING_TEXTS, PlantingFilter, useShowsPlanting } from "./planting-fie
 import { PURCHASE_REQUEST_TEXTS } from "./purchase-request-value";
 import { RemoveTitleDialog } from "./remove-title-dialog";
 import { NotChargedDialog } from "./not-charged-dialog";
+import { NoLongerOwedLine } from "./no-longer-owed-line";
 import { canOfferNotCharged, listNotChargedAmount } from "../api/not-charged";
 import { NOT_CHARGED_KIND_TEXTS, NOT_CHARGED_LIST_TEXTS, notChargedWordsOf } from "../lib/not-charged-texts";
 import { RowActions, type RowAction } from "./row-actions";
@@ -290,7 +292,7 @@ function useTitleActions(kind: TitleKind) {
           : null;
     return [
       { kind: "link", label: "Ver conta", href: titleHref(title.id, kind) },
-      ...(canSettle && title.status !== "settled" && title.status !== "reversed"
+      ...(canSettle && title.status !== "settled" && title.status !== "reversed" && !takesNothingMore(title)
         ? [
             {
               kind: "select" as const,
@@ -476,6 +478,7 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
                 {title.description}
               </TextLink>
               <SecondLine title={title} />
+              <NoLongerOwedLine bill={title} />
               {notChargedOnly ? (
                 <span className="text-sm tabular-nums text-muted-foreground xl:hidden">
                   {NOT_CHARGED_LIST_TEXTS[notChargedWordsOf(kind, title.origin)].line(listNotChargedAmount(title))}
@@ -911,6 +914,7 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
                 <RowActions label={menuLabel(title)} actions={actions(title)} />
               </div>
               <SecondLine title={title} />
+              <NoLongerOwedLine bill={title} />
               {next && title.status !== "settled" ? (
                 <span className={cn("text-sm", title.overdue && "text-destructive")}>
                   {"Vence "}

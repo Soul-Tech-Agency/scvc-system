@@ -17,10 +17,12 @@ use crate::application::usecases::card::used::with_card;
 use crate::application::usecases::commercial::{
     GeneratedTitle, PaidFromInput, generated, settle_paid,
 };
+use crate::application::usecases::not_charged::token::PreviewKey;
 use crate::application::usecases::period_lock;
 use crate::application::usecases::settlement::card_race;
 use crate::application::usecases::{
-    Labels, Ports, Repositories, attempt_of, brl, invalid, load_labels, record_removed, rule,
+    Labels, Ports, Repositories, attempt_of, brl, conflict, invalid, load_labels, record_removed,
+    rule,
 };
 use crate::enterprise::entities::employee_payment::{
     EmployeePayment, EmployeePaymentDraft, EmployeePaymentOrigin,
@@ -124,6 +126,8 @@ pub struct RegisterEmployeePaymentUseCase {
     ports: Ports,
     confirm_smaller_salary: bool,
     carry_advances: bool,
+    month_seen: Option<String>,
+    key: Option<PreviewKey>,
 }
 
 impl RegisterEmployeePaymentUseCase {
@@ -133,6 +137,8 @@ impl RegisterEmployeePaymentUseCase {
             ports,
             confirm_smaller_salary: false,
             carry_advances: ADVANCE_CARRY_ACTIVE,
+            month_seen: None,
+            key: None,
         }
     }
 
@@ -148,6 +154,14 @@ impl RegisterEmployeePaymentUseCase {
     /// whose automatic one has any payment (#183, AC-18).
     pub fn confirming_smaller_salary(mut self, confirmed: bool) -> Self {
         self.confirm_smaller_salary = confirmed;
+        self
+    }
+
+    /// `month_seen` is the one `MonthSalaryUseCase` answered: a Salário is refused when its month is
+    /// no longer that. Without it nothing is compared.
+    pub fn seeing_month(mut self, month_seen: Option<String>, key: Option<PreviewKey>) -> Self {
+        self.month_seen = month_seen;
+        self.key = key;
         self
     }
 
@@ -488,12 +502,27 @@ impl RegisterEmployeePaymentUseCase {
             .employee_payments
             .registered_salary_month(company_id, manual.employee_id(), manual.reference_month())
             .await?;
-        changes.salary_month = Some(SalaryMonthGuard::new(
+        let guard = SalaryMonthGuard::new(
             company_id,
             manual.employee_id(),
             manual.reference_month(),
             &registered,
-        ));
+        );
+        let changed = self.month_seen.as_ref().is_some_and(|seen| {
+            !self
+                .key
+                .as_ref()
+                .is_some_and(|key| key.is_month(seen, &guard))
+        });
+        changes.salary_month = Some(guard);
+        if changed {
+            period_lock::check(&self.repositories, changes).await?;
+            return Err(conflict(
+                "salary_month_changed",
+                "Os vales ou o salário deste mês mudaram depois que você abriu esta tela. Confira o \
+                 mês de novo antes de salvar.",
+            ));
+        }
         let mut found = false;
         let mut canceled = Vec::new();
         let mut canceled_amount = 0;

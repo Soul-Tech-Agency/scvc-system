@@ -152,6 +152,61 @@ async fn interest_a_discount_and_a_credit_card_go_on_one_side(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn one_side_goes_alone_while_the_other_company_has_only_a_credit_card(pool: PgPool) {
+    let world = World::new(&pool).await;
+    let api = &world.api;
+    assert_eq!(world.told(world.owner(api.farm)).await, "alone");
+    let card = api.credit_card(api.grain).await;
+    sqlx::query(
+        "UPDATE finance.accounts SET deleted_at = now() WHERE company_id = $1 AND id <> $2",
+    )
+    .bind(api.grain)
+    .bind(card.account_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    assert_eq!(world.told(world.owner(api.farm)).await, "alone");
+    world.paid_alone(world.owner(api.farm), json!({})).await;
+
+    assert_eq!(world.open().await, [OWED, OWED - 30]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_date_before_every_opening_of_the_other_company_goes_on_one_side(pool: PgPool) {
+    let world = World::new(&pool).await;
+    let api = &world.api;
+    let opened = today() - Duration::days(1);
+    api.account(api.grain, "Banco novo", &opened.to_string())
+        .await;
+    let on = |days| json!({ "settled_on": (opened - Duration::days(days)).to_string() });
+
+    assert_eq!(world.told(world.owner(api.farm)).await, "refused");
+    world
+        .refused_alone(world.owner(api.farm), on(0), ONE_SIDE)
+        .await;
+    world.paid_alone(world.owner(api.farm), on(1)).await;
+
+    assert_eq!(world.open().await, [OWED, OWED - 30]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_date_before_every_opening_of_the_own_company_is_refused_for_the_date(pool: PgPool) {
+    let world = World::new(&pool).await;
+    let api = &world.api;
+    let opened = today() - Duration::days(1);
+    let own = api
+        .account(api.grain, "Banco novo", &opened.to_string())
+        .await;
+    let before = (opened - Duration::days(1)).to_string();
+
+    let extra = json!({ "account_id": own, "settled_on": before });
+    world
+        .refused_alone(world.owner(api.grain), extra, "invalid")
+        .await;
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_month_closed_in_the_other_company_is_named_only_to_who_can_pay_there(pool: PgPool) {
     let world = World::new(&pool).await;
     let api = &world.api;

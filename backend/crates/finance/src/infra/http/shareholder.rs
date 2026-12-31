@@ -27,7 +27,7 @@ use crate::application::usecases::shareholder::unmark_bill_mark::{
     UnmarkShareholderBillMarkRequest, UnmarkShareholderBillMarkUseCase,
 };
 use crate::application::usecases::shareholder::{
-    GrainDebt, PaidBill, PositionAdvance, PositionTitleLine,
+    GrainDebt, PaidBill, PositionAdvance, PositionReturn, PositionTitleLine, Section,
 };
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -253,6 +253,46 @@ pub struct NotChargedLineData {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(as = PositionReturnLine)]
+pub struct ReturnLineData {
+    title_id: Uuid,
+    #[schema(example = "Compra de milho 16/09/2026")]
+    description: String,
+    /// The last payment to be returned
+    last_settled_on: NaiveDate,
+    #[schema(example = 40_000)]
+    amount: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[schema(as = PositionReturns)]
+pub struct ReturnsData {
+    total: i64,
+    truncated: bool,
+    #[schema(max_items = 500)]
+    items: Vec<ReturnLineData>,
+}
+
+impl ReturnsData {
+    fn of(returns: Section<PositionReturn>) -> Option<Self> {
+        (!returns.items.is_empty()).then(|| Self {
+            total: returns.total,
+            truncated: returns.truncated,
+            items: returns
+                .items
+                .into_iter()
+                .map(|line| ReturnLineData {
+                    title_id: line.title_id,
+                    description: line.description,
+                    last_settled_on: line.last_settled_on,
+                    amount: line.amount,
+                })
+                .collect(),
+        })
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct CompanyOwesData {
     /// Over every line, not only the returned ones
     total: i64,
@@ -263,6 +303,9 @@ pub struct CompanyOwesData {
     open_payables: Vec<PayableLineData>,
     /// True when the sócio has more than 500 open payables
     open_payables_truncated: bool,
+    /// What he paid of undone operations, still to be returned to him; in `total`. Absent when none
+    #[serde(skip_serializing_if = "Option::is_none")]
+    to_return: Option<ReturnsData>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -334,6 +377,9 @@ pub struct ShareholderOwesData {
     #[schema(required = false)]
     advances: AdvancesOwedData,
     grain_debts: GrainDebtsData,
+    /// What he was paid of undone operations, still to be returned by him; in `total`. Absent when none
+    #[serde(skip_serializing_if = "Option::is_none")]
+    to_return: Option<ReturnsData>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -420,6 +466,7 @@ impl From<ShareholderPosition> for PositionData {
                     .map(PayableLineData::new)
                     .collect(),
                 open_payables_truncated: detail.open_payables.truncated,
+                to_return: ReturnsData::of(detail.returns_to_him),
             },
             shareholder_owes: ShareholderOwesData {
                 total: detail.totals.shareholder_owes,
@@ -463,6 +510,7 @@ impl From<ShareholderPosition> for PositionData {
                         .map(GrainDebtLineData::new)
                         .collect(),
                 },
+                to_return: ReturnsData::of(detail.returns_from_him),
             },
             net: PositionNetData {
                 amount: detail.totals.net,

@@ -505,27 +505,32 @@ fn api_routes(
         ))
         .merge(company_kind::serving(
             finance::with_staged_uploads(
-                finance::with_salary_launches(
-                    finance::with_owner_directory(
-                        finance::with_fiscal_notes(
-                            finance::router(
-                                pool.clone(),
-                                partners.clone(),
-                                products.clone(),
-                                harvests.clone(),
-                                Arc::new(WeighingTicketDirectory::new(pool.clone())),
-                                Arc::new(InventoryStockDirectory::new(pool.clone())),
-                                Arc::new(PartyMemberDirectory::new(pool.clone())),
-                                Arc::new(FarmingPlantingDirectory::new(pool.clone())),
-                                Arc::new(ProcurementPurchaseRequestDirectory::new(pool.clone())),
-                                gateways.file_storage.clone(),
+                finance::with_month_key(
+                    finance::with_salary_launches(
+                        finance::with_owner_directory(
+                            finance::with_fiscal_notes(
+                                finance::router(
+                                    pool.clone(),
+                                    partners.clone(),
+                                    products.clone(),
+                                    harvests.clone(),
+                                    Arc::new(WeighingTicketDirectory::new(pool.clone())),
+                                    Arc::new(InventoryStockDirectory::new(pool.clone())),
+                                    Arc::new(PartyMemberDirectory::new(pool.clone())),
+                                    Arc::new(FarmingPlantingDirectory::new(pool.clone())),
+                                    Arc::new(ProcurementPurchaseRequestDirectory::new(
+                                        pool.clone(),
+                                    )),
+                                    gateways.file_storage.clone(),
+                                ),
+                                Arc::new(FiscalNoteDirectory::new(pool.clone())),
+                                note_reader.clone(),
                             ),
-                            Arc::new(FiscalNoteDirectory::new(pool.clone())),
-                            note_reader.clone(),
+                            Arc::new(PartyOwnerDirectory::new(pool.clone())),
                         ),
-                        Arc::new(PartyOwnerDirectory::new(pool.clone())),
+                        Arc::new(StaffSalaryLaunchDirectory::new(pool.clone())),
                     ),
-                    Arc::new(StaffSalaryLaunchDirectory::new(pool.clone())),
+                    config.not_charged_preview_key.clone(),
                 ),
                 staged.clone(),
             ),

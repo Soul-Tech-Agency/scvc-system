@@ -15,6 +15,7 @@ use uuid::Uuid;
 
 use super::not_charged::{NOT_INTERCOMPANY, PaidSide, check_months, commit, sides_of};
 use crate::application::ports::owner_directory::OwnerDirectory;
+use crate::application::repositories::traits::account_repository::AccountView;
 use crate::application::repositories::traits::sharing_repository::DifferingBalance;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::bank_statement::ACCOUNT_READ;
@@ -220,7 +221,8 @@ async fn payable_in_both(
 /// What the ordinary payment of an open inter-company title does with [`ONE_SIDE_REFUSED_ACTIVE`].
 pub enum OneSidePayment {
     /// It goes through, and the other company's side doesn't change. The same answer for who may not
-    /// pay in both, for different amounts and for a purged company: which one it is isn't told.
+    /// pay in both, for different amounts, for a purged company and for one with no account to use:
+    /// which one it is isn't told.
     Alone,
     /// The person pays both sides at once.
     Both(BothCompanies),
@@ -233,12 +235,34 @@ pub struct BothCompanies {
     other: PaidSide,
 }
 
-/// `None` for any other title, a refund's balance included, and with nothing open.
+/// The company's accounts that pay a balance on both sides: any but a credit card's.
+async fn usable_accounts(
+    repositories: &Repositories,
+    company_id: Uuid,
+) -> Result<Vec<AccountView>, UseCaseError> {
+    let mut accounts = Vec::new();
+    let mut read = 0;
+    for number in 1.. {
+        let page = PageRequest::new(Some(number), Some(PER_PAGE))?;
+        let found = repositories.accounts.list(company_id, None, &page).await?;
+        let last = found.items.is_empty();
+        read += found.items.len();
+        accounts.extend(found.items.into_iter().filter(|view| !view.has_bills));
+        if last || read as i64 >= found.total {
+            break;
+        }
+    }
+    Ok(accounts)
+}
+
+/// `None` for any other title, a refund's balance included, and with nothing open. Without the date
+/// of a payment only the other company's accounts are looked at, whatever their openings.
 pub async fn one_side_payment(
     repositories: &Repositories,
     owners: &dyn OwnerDirectory,
     actor: &Actor,
     title: &Title,
+    settled_on: Option<NaiveDate>,
 ) -> Result<Option<OneSidePayment>, UseCaseError> {
     if title.origin().intercompany_payment_id().is_none()
         || title.open_amount() <= 0
@@ -257,12 +281,20 @@ pub async fn one_side_payment(
         .titles
         .find(other.company_id, other.title_id)
         .await?;
-    let same = mirror.is_some_and(|mirror| mirror.open_amount() == title.open_amount());
-    Ok(Some(if same {
-        OneSidePayment::Both(BothCompanies { own, other })
-    } else {
-        OneSidePayment::Alone
-    }))
+    if mirror.is_none_or(|mirror| mirror.open_amount() != title.open_amount()) {
+        return Ok(Some(OneSidePayment::Alone));
+    }
+    let paying = settled_on.map(|_| own.company_id);
+    for company_id in paying.into_iter().chain([other.company_id]) {
+        let usable = usable_accounts(repositories, company_id)
+            .await?
+            .iter()
+            .any(|view| settled_on.is_none_or(|date| view.account.opening_on() <= date));
+        if !usable {
+            return Ok(Some(OneSidePayment::Alone));
+        }
+    }
+    Ok(Some(OneSidePayment::Both(BothCompanies { own, other })))
 }
 
 pub fn one_side_off_screen() -> UseCaseError {
@@ -557,35 +589,13 @@ impl GetBothSidesTermsUseCase {
             version: title.version(),
             open_amount: oldest_open(&title).map_or(0, Installment::open),
             differs: title.open_amount() != mirror.open_amount(),
-            other_accounts: self.accounts(other.company_id).await?,
+            other_accounts: usable_accounts(&self.repositories, other.company_id)
+                .await?
+                .iter()
+                .map(|view| (view.account.id(), view.account.name().to_string()))
+                .collect(),
             other_company_name: other.company_name,
         })
-    }
-
-    async fn accounts(&self, company_id: Uuid) -> Result<Vec<(Uuid, String)>, UseCaseError> {
-        let mut accounts = Vec::new();
-        let mut read = 0;
-        for number in 1.. {
-            let page = PageRequest::new(Some(number), Some(PER_PAGE))?;
-            let found = self
-                .repositories
-                .accounts
-                .list(company_id, None, &page)
-                .await?;
-            let last = found.items.is_empty();
-            read += found.items.len();
-            accounts.extend(
-                found
-                    .items
-                    .into_iter()
-                    .filter(|view| !view.has_bills)
-                    .map(|view| (view.account.id(), view.account.name().to_string())),
-            );
-            if last || read as i64 >= found.total {
-                break;
-            }
-        }
-        Ok(accounts)
     }
 }
 
@@ -674,7 +684,7 @@ mod tests {
                 }],
             })
             .unwrap();
-            let answer = one_side_payment(&kit.repositories, &owners, &kit.owner(), &title)
+            let answer = one_side_payment(&kit.repositories, &owners, &kit.owner(), &title, None)
                 .await
                 .unwrap();
             found.push(answer.is_some());

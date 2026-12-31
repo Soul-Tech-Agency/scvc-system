@@ -91,6 +91,15 @@ macro_rules! owed_mark {
     };
 }
 
+/// What the installment `i` of the bill `t` cost when it was due: its amount or, of a payable of
+/// [`undone_bills`], once `UNDONE_LEFT_ZERO_ACTIVE`, only what was paid, never what was forgiven or not
+/// charged.
+macro_rules! due_amount {
+    () => {
+        "i.amount /* due */"
+    };
+}
+
 pub(super) fn still_owed(sql: &str) -> String {
     if UNDONE_LEFT_ZERO_ACTIVE {
         without_undone(sql)
@@ -103,6 +112,20 @@ pub(super) fn without_undone(sql: &str) -> String {
     sql.replace(
         owed_mark!(),
         concat!(" AND NOT t.id IN (", undone_bills!(), ")"),
+    )
+    .replace(
+        due_amount!(),
+        concat!(
+            "CASE WHEN t.kind = 'payable' AND t.id IN (",
+            undone_bills!(),
+            ") THEN i.settled - COALESCE((
+                SELECT SUM(w.amount) FROM finance.settlements w
+                JOIN finance.offsets f ON f.id = w.offset_id AND f.company_id = w.company_id
+                WHERE w.company_id = $1 AND w.title_id = i.title_id
+                  AND w.installment_number = i.number AND w.deleted_at IS NULL
+                  AND f.purpose IN ('not_charged', 'creditor_forgave', 'intercompany_not_charged')
+              ), 0) ELSE i.amount END"
+        ),
     )
 }
 
@@ -318,9 +341,10 @@ macro_rules! left_value {
 }
 
 pub(super) use {
-    account_balance, counted_accounts, counted_purchases, counted_sales, encontro_shares,
-    entry_amount, is_advance_return, is_card_with_bills, is_charged, is_open, is_outside,
-    is_own_category, is_past_due, is_payroll_title, left_value, manual_entries_by_category,
-    open_amount, open_credits, open_titles_by_category, owed_mark, reversed_shares, settled_amount,
-    settlements_by_category, title_adjustments, undone_bills, withheld_pieces,
+    account_balance, counted_accounts, counted_purchases, counted_sales, due_amount,
+    encontro_shares, entry_amount, is_advance_return, is_card_with_bills, is_charged, is_open,
+    is_outside, is_own_category, is_past_due, is_payroll_title, left_value,
+    manual_entries_by_category, open_amount, open_credits, open_titles_by_category, owed_mark,
+    reversed_shares, settled_amount, settlements_by_category, title_adjustments, undone_bills,
+    withheld_pieces,
 };
