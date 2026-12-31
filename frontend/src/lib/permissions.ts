@@ -55,6 +55,13 @@ export const MANUAL_TICKET_APPROVE_PERMISSION: OwnerGrantedPermission = {
     "Aprova ou recusa os tickets digitados à mão, inclusive os próprios. Só depois disso eles entram no estoque. Exige também Ver em Tickets.",
 };
 
+export const LINKED_TICKET_UNDO_PERMISSION: OwnerGrantedPermission = {
+  code: "linked_ticket:manage",
+  label: "Desfazer ticket ligado a nota, contrato ou conta",
+  description:
+    "Desfaz o lançamento de um ticket que já tem nota, contrato ou conta. Exige também Editar em Tickets. Por enquanto, o sistema ainda não bloqueia quem não tem esta permissão.",
+};
+
 export const PAYROLL_GUIDE_MANAGE = "payroll_guide:manage";
 
 export const PAYROLL_GUIDE_PERMISSION: OwnerGrantedPermission = {
@@ -129,6 +136,7 @@ export function isOwnerGrantedPermission(code: string): boolean {
     code === SHARED_ACCOUNT_USE ||
     code === MANUAL_TICKET_CREATE ||
     code === MANUAL_TICKET_APPROVE ||
+    code === LINKED_TICKET_UNDO_PERMISSION.code ||
     code === PAYROLL_GUIDE_MANAGE ||
     OWNER_GRANTED_LINES.some((permission) => permission.code === code)
   );
@@ -154,6 +162,7 @@ export const RESOURCE_LABELS: Readonly<Record<string, string>> = {
   scale: "Balanças",
   ticket: "Tickets",
   manual_ticket: "Tickets manuais",
+  linked_ticket: "Tickets ligados a nota, contrato ou conta",
   participant_alias: "Participantes da balança",
   product_alias: "Produtos da balança",
   discount_alias: "Descontos da balança",
@@ -274,7 +283,7 @@ export const EXTRA_PERMISSIONS: readonly ExtraPermission[] = [
     resource: "price",
     label: "Negociar preço",
     description:
-      "Dê a quem vai poder usar um preço acima ou abaixo da lousa nas compras, nas fixações de compra e no fechamento de safra. Por enquanto, o sistema ainda não bloqueia quem não tem esta permissão.",
+      "Dê a quem vai poder usar um preço diferente do sugerido nas compras, nas fixações de compra, nas sacas acima de um contrato de compra e na venda de grão a produtor. Por enquanto, o sistema ainda não bloqueia quem não tem esta permissão.",
   },
 ];
 
@@ -304,6 +313,7 @@ export function permissionLabel(code: string): string {
   if (code === SHARED_ACCOUNT_USE) return SHARED_ACCOUNT_USE_LABEL;
   if (code === MANUAL_TICKET_CREATE) return MANUAL_TICKET_CREATE_LABEL;
   if (code === MANUAL_TICKET_APPROVE) return MANUAL_TICKET_APPROVE_PERMISSION.label;
+  if (code === LINKED_TICKET_UNDO_PERMISSION.code) return LINKED_TICKET_UNDO_PERMISSION.label;
   if (code === PAYROLL_GUIDE_MANAGE) return PAYROLL_GUIDE_PERMISSION.label;
   const ownerGranted = OWNER_GRANTED_LINES.find((permission) => permission.code === code);
   if (ownerGranted) return ownerGranted.label;
@@ -363,7 +373,7 @@ export function permissionLines(permissions: readonly string[]): string[] {
       `${resourceLabel(resource)}: ${actions.map((action) => actionLabel(resource, action)).join(", ")}`,
   );
   const extras = EXTRA_PERMISSIONS.filter((extra) => permissions.includes(extra.code)).map((extra) => extra.label);
-  const manual = [MANUAL_TICKET_PERMISSION, MANUAL_TICKET_APPROVE_PERMISSION]
+  const manual = [MANUAL_TICKET_PERMISSION, MANUAL_TICKET_APPROVE_PERMISSION, LINKED_TICKET_UNDO_PERMISSION]
     .filter((permission) => permissions.includes(permission.code))
     .map((permission) => permission.label);
   const guides = permissions.includes(PAYROLL_GUIDE_MANAGE) ? [PAYROLL_GUIDE_PERMISSION.label] : [];
@@ -423,6 +433,7 @@ export const RESOURCE_MODULES: Readonly<Record<string, AppModule>> = {
   scale: "weighing",
   ticket: "weighing",
   manual_ticket: "weighing",
+  linked_ticket: "weighing",
   participant_alias: "weighing",
   product_alias: "weighing",
   discount_alias: "weighing",

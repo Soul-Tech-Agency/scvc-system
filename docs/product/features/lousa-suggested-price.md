@@ -70,7 +70,7 @@ Assistant and keys:
 | Where | Text |
 |---|---|
 | Permission | "Negociar preço" · "Usar um preço acima ou abaixo da lousa nas compras, nas fixações de compra e no fechamento de safra." |
-| Permission, until the refusal is turned on (slice 1; slices 3 and 4 replace it with the line above) | "Negociar preço" · "Dê a quem vai poder usar um preço acima ou abaixo da lousa nas compras, nas fixações de compra e no fechamento de safra. Por enquanto, o sistema ainda não bloqueia quem não tem esta permissão." |
+| Permission, until the refusal is turned on (slice 1; slices 3 and 4 replace it with the line above) | "Negociar preço" · "Dê a quem vai poder usar um preço diferente do sugerido nas compras, nas fixações de compra, nas sacas acima de um contrato de compra e na venda de grão a produtor. Por enquanto, o sistema ainda não bloqueia quem não tem esta permissão." |
 | Refusal | "Você não pode usar um preço diferente do sugerido pela lousa. Peça ao dono a permissão Negociar preço." (no value in it: the caller may lack `board_price:read`) |
 | Read-only price | "Preço da lousa. Para mudar, é preciso a permissão Negociar preço." |
 
