@@ -96,7 +96,7 @@ impl ReopenContractUseCase {
                     .after(after)
                     .personal_fields(["/notes", "/reopen_reason"])
                     .read_permission("contract:read")
-                    .subject_ids([contract.partner_id()]);
+                    .subject_ids(contract.buyer_ids());
             changes.actions.push(action);
             changes.reopenings.push(ContractReopening {
                 contract: contract.clone(),

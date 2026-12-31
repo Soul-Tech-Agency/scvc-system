@@ -1,9 +1,13 @@
 use shared_kernel::{DomainError, PageRequest, UseCaseError};
 use uuid::Uuid;
 
+use super::close::{CloseContractRequest, CloseContractUseCase};
 use super::get::{GetContractRequest, GetContractUseCase};
 use super::list::{ListContractsRequest, ListContractsUseCase};
 use super::register::{RegisterContractRequest, RegisterContractUseCase};
+use super::remove::{RemoveContractRequest, RemoveContractUseCase};
+use super::reopen::{ReopenContractRequest, ReopenContractUseCase};
+use super::restore::{RestoreContractRequest, RestoreContractUseCase};
 use super::update::{UpdateContractRequest, UpdateContractUseCase};
 use crate::application::repositories::traits::contract_repository::ContractFilter;
 use crate::application::usecases::fixtures::{Kit, date, sacks};
@@ -146,6 +150,57 @@ async fn registers_a_sale_contract_with_additional_buyers_and_audits_them() {
             .iter()
             .any(|path| path.contains("buyer"))
     );
+}
+
+#[tokio::test]
+async fn closing_reopening_removing_and_bringing_back_name_every_buyer_in_the_history() {
+    let kit = Kit::new();
+    let owner = kit.owner();
+    let id = with_buyers(&kit, &[kit.supplier]).id();
+    let (repositories, ports) = (&kit.repositories, &kit.ports);
+    let reason = "Digitado duas vezes".to_string();
+
+    CloseContractUseCase::new(repositories.clone(), ports.clone())
+        .handle(&owner, CloseContractRequest { id, charge: None })
+        .await
+        .unwrap();
+    ReopenContractUseCase::new(repositories.clone(), ports.clone())
+        .handle(
+            &owner,
+            ReopenContractRequest {
+                id,
+                reason: reason.clone(),
+            },
+        )
+        .await
+        .unwrap();
+    let removed = RemoveContractUseCase::new(repositories.clone(), ports.clone())
+        .handle(
+            &owner,
+            RemoveContractRequest {
+                id,
+                reason: Some(reason),
+            },
+        )
+        .await
+        .unwrap();
+    RestoreContractUseCase::new(repositories.clone(), ports.clone())
+        .handle(
+            &owner,
+            RestoreContractRequest {
+                id,
+                version: removed.data.contract.version(),
+            },
+        )
+        .await
+        .unwrap();
+
+    let actions = kit.store.actions();
+    assert_eq!(actions.len(), 4);
+    for action in actions {
+        let named = [kit.buyer, kit.supplier];
+        assert_eq!(action.subject_ids, named, "{}", action.action);
+    }
 }
 
 #[tokio::test]

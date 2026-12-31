@@ -183,7 +183,8 @@ pub(super) async fn write(
     Ok(())
 }
 
-/// The partner was forgotten: what was typed on the advances of his contracts goes with him.
+/// The partner was forgotten: what was typed on the advances of his contracts goes with him, and why
+/// a contract of his, also as an additional buyer, was removed.
 pub(super) async fn forget_texts(
     conn: &mut PgConnection,
     company_id: Uuid,
@@ -203,6 +204,18 @@ pub(super) async fn forget_texts(
          FROM theirs
          WHERE m.contract_advance_id = theirs.id AND m.company_id = $1
            AND m.reversed_at IS NOT NULL",
+    )
+    .bind(company_id)
+    .bind(partner_id)
+    .bind(FORGOTTEN_REASON)
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query(
+        "UPDATE finance.contracts c SET removal_reason = $3
+         WHERE c.company_id = $1 AND c.removal_reason IS NOT NULL
+           AND (c.partner_id = $2
+                OR EXISTS (SELECT 1 FROM finance.contract_buyers b
+                           WHERE b.contract_id = c.id AND b.partner_id = $2))",
     )
     .bind(company_id)
     .bind(partner_id)

@@ -53,7 +53,7 @@ Maria typed the same sale contract twice, as 901/2026 and 902/2026. "Remover con
 - **AC-7** Given its number was used meanwhile, then 409 `contract_number_in_use`, "Já existe um contrato de venda com o número 902/2026. Mude o número dele antes de trazer este de volta."
 - **AC-8** Given two people act at the same time, then the second gets 409 `conflict` and reads the contract again.
 - **AC-9** The bell's "Contrato removido" (30 days, "Estou ciente") also shows the reason, and leaves by itself if the contract comes back.
-- **AC-10** Audit: `finance.contract.remove` with the reason (a personal text) and `finance.contract.restore`. The contracts' export gains the reason, and hands the copies that were kept.
+- **AC-10** Audit: `finance.contract.remove` with the reason (a personal text) and `finance.contract.restore`, both naming every buyer. A partner or a buyer deleted for good takes the reason with him, there and in the contract. The contracts' export gains the reason, and hands the copies that were kept.
 - **AC-11** The assistant removes as today, with the reason in the preview that the person confirms, and can't bring back (`closed`, as reopening a contract). A key with `contract:delete` does both.
 - **AC-12** Another company's contract, removed or not, answers 404.
 - **AC-13** A closed month: the removal keeps today's refusal, only for the broker's part. Bringing back writes no bill and no stock, so no month refuses it.
