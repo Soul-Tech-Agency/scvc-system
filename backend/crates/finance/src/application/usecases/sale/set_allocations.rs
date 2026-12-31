@@ -1459,7 +1459,8 @@ mod tests {
 
     #[tokio::test]
     async fn only_a_contract_that_leaves_the_sale_gives_its_date_and_two_dates_give_none() {
-        let scenarios: [(fn(&TwoPartLoad) -> Vec<LineRequest>, Option<&str>); 3] = [
+        type Lines = fn(&TwoPartLoad) -> Vec<LineRequest>;
+        let scenarios: [(Lines, Option<&str>); 3] = [
             (|t| vec![line(&t.c032, 57_780_600)], Some("2026-03-05")),
             (
                 |t| vec![line(&t.c031, 10_000_000), line(&t.c032, 57_780_600)],

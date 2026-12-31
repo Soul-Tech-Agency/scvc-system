@@ -779,7 +779,7 @@ mod tests {
             update(priced()).await,
             Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-04-01")
         ));
-        assert_eq!(kit.store.state().purchases, [purchase.clone()]);
+        assert_eq!(kit.store.state().purchases, std::slice::from_ref(&purchase));
         assert!(kit.store.titles().is_empty());
 
         kit.store.seed(|state| state.month_closes.clear());
