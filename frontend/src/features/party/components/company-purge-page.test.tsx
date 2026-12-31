@@ -293,6 +293,26 @@ describe("ActiveCompanyPurgePage, step 1", { timeout: 30_000 }, () => {
     expect(screen.queryByRole("heading", { name: "Confirme o pedido" })).not.toBeInTheDocument();
   });
 
+  it("says in the step's alert, not in a toast, that the person already asked 3 times in 24 hours", async () => {
+    const refusal =
+      "Cada pessoa pede para apagar companhias no máximo 3 vezes em 24 horas. Tente de novo amanhã.";
+    const toast = vi.spyOn(notify, "error").mockImplementation(() => 1);
+    serveActive();
+    server.use(
+      http.post("/company/purge", ({ response }) =>
+        response(429).json(errorBody("company_purge_day_limit", refusal)),
+      ),
+    );
+    renderActive();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Receber código" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(refusal);
+    expect(toast).not.toHaveBeenCalled();
+    expect(screen.queryByRole("heading", { name: "Confirme o pedido" })).not.toBeInTheDocument();
+    toast.mockRestore();
+  });
+
   it("keeps a network failure on the request in the step's alert", async () => {
     serveActive();
     server.use(http.post("/company/purge", () => HttpResponse.error()));

@@ -77,41 +77,105 @@ The kinds of record and the actions are shown in words. A registry in `features/
 |---|---|
 | `partner` | Parceiro |
 | `partner_payment_account` | Conta para pagamento do parceiro |
+| `partner_document` | CPF ou CNPJ do parceiro |
+| `partner_tax_profile` | Perfil fiscal do parceiro |
+| `partner_credit` | Crédito do cliente |
 | `member` | Membro |
 | `company` | Companhia |
+| `company_link` | Vínculo entre fazenda e cerealista |
+| `company_export` | Exportação dos dados |
 | `integration_key` | Chave de integração |
+| `assistant_authorization` | Pedido de acesso do assistente |
+| `assistant_connection` | Conexão do assistente |
+| `assistant_confirmation` | Gravação pedida pelo assistente |
 | `product` | Produto |
+| `product_tax` | Dados fiscais do produto |
+| `quality_standard` | Padrão de classificação |
 | `harvest` | Safra |
 | `movement` | Movimento |
+| `grain_debt_action` | Dívida de grão |
 | `company_purge_request` | Pedido para apagar a companhia |
 | `delivery` | Mensagem enviada |
 | `scale` | Balança |
 | `ticket` | Ticket |
 | `participant_alias` | Código de participante da balança |
 | `product_alias` | Código de produto da balança |
+| `discount_alias` | Código de desconto da balança |
 | `account` | Conta bancária ou caixa |
+| `account_offer` | Conta oferecida a outra companhia |
+| `account_period_close` | Fechamento do mês de uma conta |
+| `month_close` | Fechamento do mês no financeiro |
+| `account_close_settings` | Configurações do fechamento |
+| `bank_statement` | Extrato bancário |
+| `statement_match` | Conciliação do extrato |
+| `card` | Cartão |
+| `card_entry` | Lançamento na fatura |
+| `card_bill_payment` | Pagamento de fatura |
+| `card_label` | Cartão de outra pessoa |
 | `transaction` | Lançamento |
+| `transfer` | Transferência |
 | `title` | Conta a pagar ou a receber |
 | `settlement` | Baixa |
+| `offset` | Compensação entre contas |
+| `intercompany_payment` | Pagamento com conta de outra companhia |
+| `intercompany_refund` | Reembolso entre companhias |
+| `intercompany_settlement` | Não cobrado entre companhias |
+| `sharing_link` | Vínculo para contas entre companhias |
+| `shareholder_bill_mark` | Conta paga em nome do sócio |
+| `shareholder_reference_price` | Preço de referência do sócio |
+| `document` | Documento |
+| `document_link` | Ligação do documento |
 | `contract` | Contrato |
+| `contract_attachment` | Via assinada do contrato |
 | `fixation` | Fixação |
 | `contract_link` | Ligação entre contratos |
 | `purchase` | Compra de grão |
 | `sale` | Venda |
 | `withdrawal` | Retirada |
+| `company_withdrawal` | Retirada da companhia |
 | `input_purchase` | Compra de insumos |
 | `freight` | Frete |
 | `board_price` | Lousa |
 | `category` | Categoria |
+| `withholding_tax` | Imposto retido |
+| `producer_withholding` | Impostos retidos do produtor |
+| `partner_contract` | Contrato de sócio |
+| `partner_contract_attachment` | Anexo do contrato de sócio |
+| `service_contract` | Contrato de prestação de serviço |
+| `service_contract_attachment` | Anexo do contrato de serviço |
+| `service_statement` | Medição de serviço |
+| `waiver_shortfall_charge` | Cobrança de isenção excedida |
 | `settings` (`finance`) | Configurações do financeiro |
 | `settings` (`procurement`) | Configurações dos pedidos de compra |
 | `harvest_closing` | Fechamento de safra |
 | `employee_payment` | Pagamento a funcionário |
+| `scheduled_salary_launch` | Salário do mês |
 | `purchase_request` | Pedido de compra |
 | `quote` | Cotação |
+| `quote_file` | Arquivo da cotação |
+| `invoice` | Nota fiscal |
+| `invoice_import` | Importação de notas |
+| `invoice_import_file` | Arquivo da importação de notas |
+| `number_voiding` | Inutilização de número |
+| `fiscal_profile` | Perfil fiscal da companhia |
+| `certificate` | Certificado digital |
+| `tax_profile` | Perfil fiscal de cliente |
+| `tax_rule` | Regra fiscal |
+| `payroll_run` | Folha de pagamento |
+| `payroll_allocation` | Rateio da folha |
+| `payroll_guide` | Guia da folha |
+| `payroll_import` | Importação da folha |
+| `charge_profile` | Encargos da folha |
+| `cost_center` | Setor da folha |
+| `provision_opening` | Saldo inicial das provisões |
+| `revenue_code` | Código de receita |
+| `rubric` | Rubrica |
 | `area` | Área |
 | `sector` | Setor |
 | `task` | Tarefa |
+| `task_step` | Passo da tarefa |
+| `task_comment` | Comentário da tarefa |
+| `task_file` | Arquivo da tarefa |
 | `observation` | Observação |
 | `attachment` | Foto ou vídeo |
 | `routine` | Rotina |
@@ -127,10 +191,15 @@ The kinds of record and the actions are shown in words. A registry in `features/
 | `planting` | Plantio |
 | `application` | Aplicação |
 | `harvest_record` | Colheita |
+| `machine` | Máquina |
 | `dryer` | Secador |
 | `silo` | Silo |
-| `shift` | Turno de secagem (its readings are changed through it) |
-| `cost_items` | O que entra no custo da secagem |
+| `shift` | Turno de secagem |
+| `reading` | Leitura da secagem |
+| `drying_cost_items` | O que entra no custo da secagem |
+| `dashboard` | Dashboard |
+| `template` | Modelo de formulário |
+| `issued_form` | Formulário emitido |
 | `camera` | Câmera |
 | `camera_stream_event` | Evento da transmissão da câmera |
 | `user` | Conta de acesso (the entity of an anonymization of a person; `audit.records.anonymize`, which is also recorded with `partner` and `company` as the entity when a partner or a company is erased) |
@@ -139,7 +208,7 @@ An action is `<module>.<entity>.<usecase>`. Its label is "{noun of the usecase} 
 
 | Usecase | Noun |
 |---|---|
-| `register` | Cadastro |
+| `register`, `create` | Cadastro |
 | `update` | Alteração |
 | `remove` | Remoção |
 | `purge` | Apagamento |
@@ -147,8 +216,11 @@ An action is `<module>.<entity>.<usecase>`. Its label is "{noun of the usecase} 
 | `confirm` | Confirmação |
 | `cancel` | Cancelamento |
 | `repost` | Relançamento |
+| `reopen` | Reabertura |
+| `restore` | Restauração |
+| `send` | Envio |
 
-("Cadastro de parceiro", "Alteração de membro", "Remoção de chave de integração", "Apagamento de produto".) The ones that read badly that way, or that are not a plain usecase, are written out:
+("Cadastro de parceiro", "Alteração de membro", "Remoção de chave de integração", "Apagamento de produto".) The ones that read badly that way, or that are not a plain usecase, are written out. `ACTION_LABELS` in the registry is the whole list; these are the ones the specs name:
 
 | Action | Label |
 |---|---|
@@ -237,9 +309,9 @@ An action is `<module>.<entity>.<usecase>`. Its label is "{noun of the usecase} 
 | `farming.application.cancel` | Cancelamento de aplicação |
 | `farming.application.resend` | Aplicação lançada de novo |
 | `farming.application.apply_stock_result` | Resposta do estoque à aplicação |
-| `<module>.<event>` (a subscriber that erased or unlinked data, for example `weighing.partner_purged`) | the code as it came |
+| `<module>.company_purged`, `<module>.partner_purged`, `<module>.product_purged` (a subscriber that erased or unlinked data) | one name per module: "Apagamento dos dados do estoque", "Dados do parceiro apagados dos tickets" |
 
-Every action and saved field of `staff` has a name, and `features/audit/lib/staff-server.test.ts` reads the module's Rust files to keep it so: a new one without a name fails there.
+Every action, kind of record, and saved field of every module has a name. `features/audit/lib/server-names.test.ts` reads the modules' Rust files to keep it so: a new one without a name fails there, and the message says the file where the name goes. It leaves out what no company's history shows (signing in, a person's own account, clean-ups, the purge of a company). It can't see the codes inside a value: those are added by hand (`change-record.md`, "Codes in words").
 
 ## Columns
 
@@ -309,8 +381,6 @@ None (no feature spec). Derived from the audit module: owner or `change_record:r
 - `notification.delivery.register` records one row per message sent, for each person, including every login code (the code itself is never saved). If those rows have a company, they fill this list. The screen shows what the API returns; if it becomes noise, the answer is a default filter or hiding that action in the API, a decision for the product owner.
 - The saved `before` and `after` are the entity's state as each module builds it; their shape is not in the docs. The detail shows them generically (`change-record.md`) and each module's spec may add the labels of its fields.
 - The foundation lists (partners, members, keys) can add "Ver histórico" to their row menus, linking here with `entidade` and `registro` (6.1). The lists of `tasks` link with `entidade=task`, `observation`, `routine`, `sector`, or `area`; `staff` with `employee`; `procurement` with `purchase_request`; `farming` and `drying` with `field`, `property`, `planting`, `application`, `harvest_record`, `dryer`, `silo`, or `shift`. The harvest screens do not link "Ver histórico" yet; if wanted, the closing's page links `entidade=harvest_closing&registro={id}`.
-- The entity and action names of the later modules follow their docs (`<module>.<entity>.<usecase>`); the harvest closing's (`close`, `reopen`) are named after its usecases. Confirm them against the audit filter's list when the modules are built.
-- The weighing action names of the jobs (`weighing.ticket.request_stock`, `weighing.ticket.apply_stock_result`) are written from the usecase names in the module doc; the exact strings the audit stores are confirmed in the data. A code not in the registry is shown as it came, so a wrong guess never breaks the screen.
 
 ## Open points (assistant filter)
 

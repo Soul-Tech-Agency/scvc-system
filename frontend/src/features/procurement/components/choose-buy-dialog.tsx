@@ -108,12 +108,6 @@ function schemaFor(faceOf: (amount: NumberFieldValue) => BuyFace, reason: boolea
 
 const API_ERRORS: ApiErrorOptions<Values> = { fallback: "toast" };
 
-export function noticeSentence(canApprove: boolean): string {
-  return canApprove
-    ? "Se outra pessoa também aprova e pode ver os pedidos, o aviso aparece no sininho dela."
-    : "O aviso aparece no sininho do sistema, para quem aprova e pode ver os pedidos.";
-}
-
 function storeOf(request: PurchaseRequest, quote: Quote | null, face: BuyFace): string {
   if (face === "approved") return request.approval?.store_name ?? request.choice?.store_name ?? "";
   return quote?.store_name ?? "";
@@ -220,7 +214,6 @@ function BuyForm({
   const router = useRouter();
   const buy = useBuy(request.id);
   const choose = useChooseStore(request.id);
-  const canApprove = useCan("purchase_approval:create");
   const canSuggestStores = useCan("quote:read");
   const stale = useStaleError();
   const warningId = useId();
@@ -304,7 +297,7 @@ function BuyForm({
     : "fica em “Falta lançar” até o financeiro lançar a despesa.";
   const consequence = isBuy(face)
     ? `Ao marcar, o pedido passa para Comprado e ${afterBuying}`
-    : `O pedido vai para a aprovação. A compra só pode ser marcada depois de aprovada. ${noticeSentence(canApprove)}`;
+    : "O pedido vai para a aprovação. A compra só pode ser marcada depois de aprovada. O aviso aparece no sininho do sistema, para quem aprova e pode ver os pedidos.";
 
   return (
     <Form form={form} onSubmit={onSubmit} apiErrors={API_ERRORS} warnOnLeave={false} className="gap-4">

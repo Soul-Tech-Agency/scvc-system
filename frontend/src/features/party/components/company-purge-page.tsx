@@ -184,7 +184,9 @@ const purgeParams = {
   canal: parseAsStringLiteral(PURGE_CHANNELS),
 };
 
-const REQUEST_ERRORS: ApiErrorOptions<PurgeChannelValues> = { codes: { invalid: "alert", ...CODE_STEP_ALERTS } };
+const REQUEST_ERRORS: ApiErrorOptions<PurgeChannelValues> = {
+  codes: { invalid: "alert", company_purge_day_limit: "alert", ...CODE_STEP_ALERTS },
+};
 const CONFIRM_ERRORS: ApiErrorOptions<PurgeCodeValues> = {
   codes: { [INVALID_CODE]: "code", ...CODE_STEP_ALERTS },
 };

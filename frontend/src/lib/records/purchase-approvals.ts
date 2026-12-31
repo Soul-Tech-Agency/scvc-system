@@ -13,6 +13,8 @@ export function procurementSettingsQueryOptions() {
   return queryOptions({
     queryKey: ["procurement", "settings"],
     queryFn: async ({ signal }) => dataOf(await api.GET("/procurement/settings", { signal })).data,
+    refetchInterval: ({ state: { error } }) =>
+      error && !isUnauthenticated(error) ? PURCHASE_APPROVALS_REFRESH_MS : false,
   });
 }
 

@@ -23,7 +23,7 @@ Used to choose the permissions of a restricted member and of an integration key.
   |---|---|
   | `purchase_request` | Pedir e acompanhar. Remover cancela o pedido. Não mostra preços. |
   | `quote` | Preços das lojas e a compra. Editar também escolhe a loja, marca a compra e a desfaz. Dê Ver junto. |
-  | `purchase_approval` | Criar aprova ou não aprova a compra. |
+  | `purchase_approval` | Criar aprova ou não aprova a compra. Dê Ver em Pedidos de compra junto. |
   | `field_application` | Remover cancela a aplicação. Criar também lança de novo no estoque. |
   | `payroll_summary` | Numa empresa pequena, o total pode ser o salário de uma pessoa. |
   | `camera` | Editar também gera uma nova chave para a câmera. |

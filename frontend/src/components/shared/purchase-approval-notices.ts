@@ -17,7 +17,6 @@ type Card = {
   one: string;
   many: string;
   authorOf: (request: PurchaseRequest) => string | null | undefined;
-  leavesOwnOut: boolean;
 };
 
 const CARDS: Card[] = [
@@ -27,7 +26,6 @@ const CARDS: Card[] = [
     one: "Pedido espera aprovação",
     many: "Pedidos esperam aprovação",
     authorOf: ({ choice }) => choice?.chosen_by,
-    leavesOwnOut: true,
   },
   {
     status: "approved",
@@ -35,7 +33,6 @@ const CARDS: Card[] = [
     one: "Pedido aprovado, já pode comprar",
     many: "Pedidos aprovados, já pode comprar",
     authorOf: ({ approval }) => approval?.decided_by,
-    leavesOwnOut: false,
   },
   {
     status: "rejected",
@@ -43,7 +40,6 @@ const CARDS: Card[] = [
     one: "Pedido não aprovado, escolha outra loja",
     many: "Pedidos não aprovados, escolha outra loja",
     authorOf: ({ approval }) => approval?.decided_by,
-    leavesOwnOut: false,
   },
 ];
 
@@ -60,17 +56,14 @@ export function usePurchaseApprovalNotices(membership: Membership): NoticeSource
 
   if (!settings.data) return noticeSource(settings, allowed, () => [], () => []);
 
-  const inState = (data: PurchaseRequest[], { status, authorOf }: Card, leavesOwnOut: boolean) =>
-    data.filter(
-      (request) => request.status === status && !(leavesOwnOut && me !== undefined && authorOf(request) === me),
-    );
+  const inState = (data: PurchaseRequest[], card: Card) => data.filter(({ status }) => status === card.status);
 
   return noticeSource(
     requests,
     isRequired,
     ({ data }) =>
       cards.flatMap((card): AppNotice[] => {
-        const listed = inState(data, card, card.leavesOwnOut);
+        const listed = inState(data, card);
         if (listed.length === 0) return [];
         const isOne = listed.length === 1;
         return [
@@ -88,7 +81,7 @@ export function usePurchaseApprovalNotices(membership: Membership): NoticeSource
       }),
     ({ data, meta: { total } }, readAt) =>
       cards.map((card) => {
-        const byOthers = inState(data, card, true);
+        const byOthers = inState(data, card).filter((request) => me === undefined || card.authorOf(request) !== me);
         return {
           id: idOf(card),
           count: byOthers.length,
