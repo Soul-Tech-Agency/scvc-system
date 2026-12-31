@@ -7,6 +7,7 @@ export type TaskListParams = SchemaTaskListParams & { responsible_kind?: "employ
 export type MyTaskListParams = NonNullable<operations["tasks_task_list_mine"]["parameters"]["query"]>;
 export type TaskSummaryParams = NonNullable<operations["tasks_task_summary"]["parameters"]["query"]>;
 export type ObservationListParams = NonNullable<operations["tasks_observation_list"]["parameters"]["query"]>;
+export type RoutineListParams = NonNullable<operations["tasks_routine_list"]["parameters"]["query"]>;
 
 const ROOT = ["tasks"] as const;
 
@@ -42,6 +43,14 @@ export const taskKeys = {
   steps: (id: string) => [...taskKeys.all, "steps", id] as const,
   files: (id: string) => [...taskKeys.all, "files", id] as const,
   filePreview: (id: string, fileId: string) => [...taskKeys.all, "file-preview", id, fileId] as const,
+};
+
+export const routineKeys = {
+  all: [...ROOT, "routines"] as const,
+  lists: () => [...routineKeys.all, "list"] as const,
+  list: (params: RoutineListParams) => [...routineKeys.lists(), params] as const,
+  details: () => [...routineKeys.all, "detail"] as const,
+  detail: (id: string) => [...routineKeys.details(), id] as const,
 };
 
 export const observationKeys = {

@@ -45,6 +45,7 @@ import {
   Receipt,
   ReceiptText,
   Recycle,
+  Repeat,
   Scale,
   ScanBarcode,
   ShoppingCart,
@@ -558,6 +559,14 @@ export const NAV_ITEMS: readonly NavItem[] = [
     icon: MessageSquareText,
     kinds: EVERY_KIND,
     requires: "observation:read",
+  },
+  {
+    group: "tasks",
+    label: "Rotinas",
+    href: "/tarefas/rotinas",
+    icon: Repeat,
+    kinds: EVERY_KIND,
+    requires: "routine:read",
   },
   {
     group: "tasks",

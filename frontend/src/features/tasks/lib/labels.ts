@@ -11,12 +11,15 @@ export const AREAS_PATH = "/tarefas/areas";
 export const NEW_SECTOR_PATH = "/tarefas/setores/novo";
 export const OBSERVATIONS_PATH = "/tarefas/observacoes";
 export const NEW_OBSERVATION_PATH = "/tarefas/observacoes/nova";
+export const ROUTINES_PATH = "/tarefas/rotinas";
+export const NEW_ROUTINE_PATH = "/tarefas/rotinas/nova";
 
 export const taskHref = (id: string) => `${TASKS_PATH}/${id}`;
 export const editTaskHref = (id: string) => `${TASKS_PATH}/${id}/editar`;
 export const sectorHref = (id: string) => `/tarefas/setores/${id}`;
 export const observationHref = (id: string) => `${OBSERVATIONS_PATH}/${id}`;
 export const editObservationHref = (id: string) => `${OBSERVATIONS_PATH}/${id}/editar`;
+export const routineHref = (id: string) => `${ROUTINES_PATH}/${id}`;
 export const auditHref = (entity: string, id: string) => `/auditoria/alteracoes?entidade=${entity}&registro=${id}`;
 
 export const NO_AREA_FILTER = "sem";
@@ -40,6 +43,10 @@ export function personName(person: Person): string {
 
 export function peopleText(people: readonly Person[]): string {
   return people.map(personName).join(", ");
+}
+
+export function placeText({ area, sector }: { area: { name: string }; sector: { name: string } | null }): string {
+  return sector ? `${area.name} · ${sector.name}` : area.name;
 }
 
 export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
@@ -84,6 +91,14 @@ export function situationText(situation: TaskSituation, daysLate: number | null)
 
 export function taskCountText(count: number): string {
   return count === 1 ? "1 tarefa" : `${formatCount(count)} tarefas`;
+}
+
+export function routineCountText(count: number): string {
+  return count === 1 ? "1 rotina" : `${formatCount(count)} rotinas`;
+}
+
+export function itemCountText(count: number): string {
+  return count === 1 ? "1 item" : `${formatCount(count)} itens`;
 }
 
 export function frequencyText(days: number): string {

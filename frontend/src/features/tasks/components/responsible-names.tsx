@@ -11,6 +11,17 @@ type Props = {
   className?: string;
 };
 
+export function FirstResponsibles({ people }: { people: readonly Responsible[] }) {
+  const names = people.map(personLabel);
+  const extra = names.length - 2;
+  return (
+    <span title={names.join(", ")}>
+      {names.slice(0, 2).join(", ")}
+      {extra > 0 ? ` +${extra}` : null}
+    </span>
+  );
+}
+
 export function ResponsibleNames({ people, empty, className }: Props) {
   if (people.length === 0) return <span className={cn("text-muted-foreground", className)}>{empty}</span>;
   return (
