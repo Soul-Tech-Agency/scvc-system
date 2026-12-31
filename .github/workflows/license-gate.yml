@@ -30,11 +30,11 @@ jobs:
         with:
           workspaces: backend
           cache-on-failure: true
-          key: fiscal
+          key: tasks
       - working-directory: backend
-        run: cargo test -p fiscal --locked --no-run
+        run: cargo test -p tasks --locked --no-run
       - working-directory: backend
         run: |
           failed=0
-          for i in $(seq 1 2); do cargo test -p fiscal --locked --no-fail-fast -- usecases::import::tests || failed=1; done
+          for i in $(seq 1 5); do cargo test -p tasks --locked --no-fail-fast -- the_export_counts_a_row || failed=1; done
           exit $failed
