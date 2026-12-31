@@ -82,6 +82,7 @@ No default filter. A change goes back to page 1.
 | Action | What it does | Call |
 |---|---|---|
 | Nova safra (`harvest:create`) | goes to `/estoque/safras/nova` | none |
+| Saídas antigas e a safra (the owner of a grain merchant; `outline`, before "Nova safra"; in "Mais ações" on a phone) | goes to `/estoque/safras/saidas-antigas` (`old-exits.md`) | none |
 | Filter, page | change the URL, then the query | `GET /harvests?page=&per_page=&crop=&date=` (`inventory_harvest_list`) → `{ data: [{ id, name, crop, season, starts_on, ends_on, created_at, deleted_at }], meta }`, latest `starts_on` first. A 422 `invalid` for a crop the API does not know is a toast |
 | Limpar filtros | clears `cultura` and `vigente_em`, goes to page 1 | same list call |
 

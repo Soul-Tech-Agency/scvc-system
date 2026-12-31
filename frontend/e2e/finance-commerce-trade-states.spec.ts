@@ -350,10 +350,12 @@ for (const dataset of DATASETS) {
         }),
       });
       await page.getByRole("button", { name: "Cancelar venda" }).first().click();
-      const confirm = page.getByRole("alertdialog", { name: "Cancelar esta venda?" });
+      const confirm = page.getByRole("dialog", { name: "Cancelar esta venda?" });
       await expect(confirm.getByRole("button", { name: "Voltar" })).toBeVisible();
       await expectReachable(page, confirm);
       expect(await wcagViolations(page)).toEqual([]);
+      await confirm.getByRole("radio", { name: "Doação" }).check();
+      await confirm.getByRole("textbox", { name: "Motivo" }).fill("Festa da comunidade");
       await confirm.getByRole("button", { name: "Cancelar venda" }).click();
       await expect(confirm.getByText("Esta venda já tem preço ou foi cancelada.")).toBeVisible();
       await expect(confirm.getByRole("button", { name: "Atualizar" })).toBeVisible();

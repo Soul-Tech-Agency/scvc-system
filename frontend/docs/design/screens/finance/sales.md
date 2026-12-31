@@ -20,6 +20,7 @@ Desktop:
 | 31 vendas                                                                                            |
 | Cada saída de grão do estoque da companhia vira uma venda aqui. A venda gera a conta a receber       |
 | quando tem comprador e preço.                                                                        |
+| Vendas   Retiradas da companhia                                                                      |
 |                                                                                                      |
 | (!) Vendas que precisam de você                                                                      |
 |     4 vendas estão pendentes e ainda não geraram conta a receber.             [ Ver vendas ]         |
@@ -46,7 +47,7 @@ Phone (360 px): the period and the situation inline; the other three filters ins
 
 ## Components
 
-`PageHeader` (no primary button: a sale is never created here), `FilterBar` (`PeriodFilter` with "Todo o período", `PartnerCombobox`, `ProductCombobox` for grain, `HarvestSelect`, `Select`, "Limpar filtros", and the "Filtros" `Sheet` on phones), `Alert` (the strip, 6.16), `DataTable` with `mobileRow` and the pager, `Badge` (6.9), `Quantity`, `Money`, `DateTime`, `DropdownMenu`, `Dialog` (the price, `sale.md`), `ConfirmDialog` (`simple`: cancelar venda), `ReverseMovementDialog`, `Empty`, `Skeleton`, `Button`, `RequirePermission`.
+`PageHeader` (no primary button: a sale is never created here), `SectionNav` "Vendas · Retiradas da companhia" (the second tab is `company-withdrawals.md`), `FilterBar` (`PeriodFilter` with "Todo o período", `PartnerCombobox`, `ProductCombobox` for grain, `HarvestSelect`, `Select`, "Limpar filtros", and the "Filtros" `Sheet` on phones), `Alert` (the strip, 6.16), `DataTable` with `mobileRow` and the pager, `Badge` (6.9), `Quantity`, `Money`, `DateTime`, `DropdownMenu`, `Dialog` (the price, `sale.md`), `ConfirmDialog` (`simple`: cancelar venda of a transfer; an exit's is the `Dialog` of `sale.md`), `ReverseMovementDialog`, `Empty`, `Skeleton`, `Button`, `RequirePermission`.
 
 ## The attention strip
 
@@ -101,7 +102,7 @@ The menu button is named "Ações da venda de {data} para {comprador}".
 | Ver venda | always | goes to `/comercial/vendas/{id}` |
 | Definir comprador e preço | owner or `sale:update`, and the status is Pendente | opens the dialog of `sale.md` |
 | Dividir entre contratos (#121) | owner or `sale:update`, the status is Pendente or Precificada, and not a sale to a producer | goes to `/comercial/vendas/{id}/dividir` (`sale-split.md`) |
-| Cancelar venda | owner or `sale:update`, and the status is Pendente; separated by a `Separator` | the confirmation of `sale.md` |
+| Cancelar venda | owner or `sale:update`, and the status is Pendente; separated by a `Separator` | the dialog of `sale.md`, which asks what the grain left for when the sale came from an exit |
 | Ver conta a receber | owner or `title:read`, and the sale has one (`title_id` is not `null`); a sale of a contract a fixar has none of its own (its value is in the fixations' contas), so it opens the sale's page, where they are listed | goes to `/financeiro/contas-a-receber/{title_id}` or to the sale |
 | Ver ticket | owner or `ticket:read`, and the sale came from a ticket | goes to `/balanca/tickets/{id}` |
 | Ver movimento | owner or `movement:read` | goes to `/estoque/movimentos/{movement_id}` |

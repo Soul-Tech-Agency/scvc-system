@@ -14,11 +14,22 @@ import {
   SALE_ID,
   TICKET_ID,
   TITLE_ID,
+  aCompanyWithdrawal,
   aSale,
   aSaleContract,
   sacks,
 } from "../test/factories";
-import { farmCompany, renderPage, serveContract, serveContracts, serveNoInvoices, servePartners, serveSale } from "../test/helpers";
+import {
+  farmCompany,
+  lastQuery,
+  renderPage,
+  serveCompanyWithdrawals,
+  serveContract,
+  serveContracts,
+  serveNoInvoices,
+  servePartners,
+  serveSale,
+} from "../test/helpers";
 import { SalePage } from "./sale-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -262,16 +273,17 @@ describe("SalePage", () => {
     expect(calls).toEqual([]);
   });
 
-  it("cancels a sale that was not a sale, and shows why when it cannot", async () => {
+  it("cancels an exit that was not a sale with what the grain left for, and links the withdrawal it became", async () => {
     serveNoInvoices();
     const success = vi.spyOn(notify, "success");
     let current = noBuyer;
     serveSale(() => current);
-    let fail = true;
+    const withdrawals = serveCompanyWithdrawals(() => [aCompanyWithdrawal()]);
+    const bodies: unknown[] = [];
     server.use(
-      http.post("/sales/{id}/cancel", ({ response }) => {
-        if (fail) {
-          fail = false;
+      http.post("/sales/{id}/cancel", async ({ request, response }) => {
+        bodies.push(await request.json());
+        if (bodies.length === 1) {
           return response(422).json(errorBody("sale_not_pending", "Esta venda já tem preço ou foi cancelada."));
         }
         current = aSale({ ...noBuyer, status: "canceled" });
@@ -280,22 +292,86 @@ describe("SalePage", () => {
     );
     renderPage(<SalePage id={SALE_ID} />);
     await userEvent.click(await screen.findByRole("button", { name: "Cancelar venda" }));
-    let dialog = await screen.findByRole("alertdialog", { name: "Cancelar esta venda?" });
+    let dialog = await screen.findByRole("dialog", { name: "Cancelar esta venda?" });
     expect(plain(within(dialog).getByText(/^A saída de/))).toBe(
-      "A saída de 450,00 sc de Milho não foi uma venda. A venda é cancelada e não gera conta a receber. O estoque não muda.",
+      "A saída de 450,00 sc de Milho não foi uma venda. Ela não gera conta a receber. O estoque não muda. Diga para que o grão saiu.",
     );
-    expect(within(dialog).getByRole("button", { name: "Voltar" })).toBeInTheDocument();
+    await waitFor(() => expect(within(dialog).getByRole("radio", { name: "Uso próprio" })).toHaveFocus());
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancelar venda" }));
+    expect(await within(dialog).findByText("Escolha para que o grão saiu.")).toBeInTheDocument();
+    expect(within(dialog).getByText("Informe o motivo.")).toBeInTheDocument();
+    expect(bodies).toEqual([]);
+
+    const answer = async () => {
+      await userEvent.click(within(dialog).getByRole("radio", { name: "Amostra" }));
+      await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo" }), "Amostra para o laboratório");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Cancelar venda" }));
+    };
+    await answer();
     expect(await within(dialog).findByText("Esta venda já tem preço ou foi cancelada.")).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Atualizar" }));
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
     await userEvent.click(screen.getByRole("button", { name: "Cancelar venda" }));
-    dialog = await screen.findByRole("alertdialog", { name: "Cancelar esta venda?" });
-    await userEvent.click(within(dialog).getByRole("button", { name: "Cancelar venda" }));
+    dialog = await screen.findByRole("dialog", { name: "Cancelar esta venda?" });
+    expect(within(dialog).getByRole("textbox", { name: "Motivo" })).toHaveValue("");
+    expect(withdrawals.queries).toEqual([]);
+    await answer();
     await waitFor(() => expect(success).toHaveBeenCalledWith("Venda cancelada."));
+    const sent = { purpose: "sample", reason: "Amostra para o laboratório", recipient_id: null };
+    expect(bodies).toEqual([sent, sent]);
     expect(await screen.findByText("Esta venda foi cancelada e não gera cobrança.")).toBeInTheDocument();
     expect(screen.getByText("Nada a corrigir: esta venda não vale.")).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Ver retirada da companhia" })).toHaveAttribute(
+      "href",
+      `/comercial/vendas/retiradas?movimento=${noBuyer.movement_id}`,
+    );
+    expect(lastQuery(withdrawals).get("movement_id")).toBe(noBuyer.movement_id);
+  });
+
+  it("goes back from the cancel without sending anything", async () => {
+    serveNoInvoices();
+    serveSale(() => noBuyer);
+    const calls: string[] = [];
+    server.use(
+      http.post("/sales/{id}/cancel", ({ response }) => {
+        calls.push("cancel");
+        return response(200).json({ data: noBuyer });
+      }),
+    );
+    renderPage(<SalePage id={SALE_ID} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Cancelar venda" }));
+    const dialog = await screen.findByRole("dialog", { name: "Cancelar esta venda?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Voltar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(calls).toEqual([]);
+  });
+
+  it("cancels a sale to a producer as before: no grain of the company left without a sale", async () => {
+    serveNoInvoices();
+    let current = unpricedTransfer;
+    serveSale(() => current);
+    const withdrawals = serveCompanyWithdrawals(() => []);
+    const bodies: string[] = [];
+    server.use(
+      http.post("/sales/{id}/cancel", async ({ request, response }) => {
+        bodies.push(await request.text());
+        current = aSale({ ...unpricedTransfer, status: "canceled" });
+        return response(200).json({ data: current });
+      }),
+    );
+    renderPage(<SalePage id={SALE_ID} />);
+    expect(await screen.findByText(/, cancele a venda: ela não gera cobrança e o estoque não muda\.$/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Cancelar venda" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Cancelar esta venda?" });
+    expect(plain(within(dialog).getByText(/^A saída de/))).toBe(
+      "A saída de 100,00 sc de Soja não foi uma venda. A venda é cancelada e não gera conta a receber. O estoque não muda.",
+    );
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancelar venda" }));
+    expect(await screen.findByText("Esta venda foi cancelada e não gera cobrança.")).toBeInTheDocument();
+    expect(bodies).toEqual([""]);
+    expect(withdrawals.queries).toEqual([]);
+    expect(screen.queryByRole("link", { name: "Ver retirada da companhia" })).not.toBeInTheDocument();
   });
 
   it("shows a sale to a producer priced by the lousa, with its estorno and the note", async () => {
@@ -391,7 +467,11 @@ describe("SalePage", () => {
     expect(await screen.findByRole("heading", { level: 2, name: "Situação: Pendente" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Definir comprador e preço" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Cancelar venda" })).not.toBeInTheDocument();
-    expect(screen.getByText(/^Peça a quem pode definir o comprador e o preço, .* peça para cancelar a venda: /)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Peça a quem pode definir o comprador e o preço, para gerar a conta a receber. Se esta saída não foi uma venda (uso próprio, doação, amostra), peça para cancelar a venda, com o motivo.",
+      ),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Notas fiscais" })).not.toBeInTheDocument();
   });
 
