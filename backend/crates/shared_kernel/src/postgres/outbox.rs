@@ -109,6 +109,25 @@ pub async fn requeue(
     Ok(result.rows_affected())
 }
 
+/// Deletes the events of a purged company that nobody will deliver: the ones that failed for good
+/// and the ones of a type outside `delivered_types`, the types that have a subscriber.
+pub async fn purge_company(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    delivered_types: &[String],
+) -> Result<u64, RepositoryError> {
+    let result = sqlx::query(
+        "DELETE FROM outbox.events
+         WHERE payload -> 'payload' ->> 'company_id' = $1::text
+           AND (failed_at IS NOT NULL OR event_type <> ALL($2))",
+    )
+    .bind(company_id)
+    .bind(delivered_types)
+    .execute(&mut *conn)
+    .await?;
+    Ok(result.rows_affected())
+}
+
 async fn insert<'a>(
     conn: &mut PgConnection,
     envelopes: impl Iterator<Item = &'a EventEnvelope>,
@@ -866,6 +885,55 @@ mod tests {
 
         assert_eq!(requeued, 0);
         assert!(row(&pool, event.id).await.unwrap().failed);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn purge_company_deletes_only_what_nobody_will_deliver(pool: PgPool) {
+        create_outbox(&pool).await;
+        let company_id = Uuid::now_v7();
+        let heard = |company_id: Uuid| {
+            EventEnvelope::new(
+                &Caller::system(None),
+                &PartnerPurged {
+                    partner_id: Uuid::now_v7(),
+                    company_id,
+                },
+            )
+        };
+        let unheard = |company_id: Uuid| EventEnvelope {
+            event_type: "Retired".to_string(),
+            ..heard(company_id)
+        };
+        let waiting = heard(company_id);
+        let gone = [heard(company_id), unheard(company_id)];
+        let others = [
+            heard(Uuid::now_v7()),
+            unheard(Uuid::now_v7()),
+            user_purged(),
+        ];
+        store(&pool, std::slice::from_ref(&waiting)).await;
+        store(&pool, &gone).await;
+        store(&pool, &others).await;
+        for failed in [&gone[0], &others[0], &others[2]] {
+            fail(&pool, failed.id).await;
+        }
+
+        let mut conn = pool.acquire().await.unwrap();
+        let delivered = types(&["PartnerPurged"]);
+        let first = purge_company(&mut conn, company_id, &delivered)
+            .await
+            .unwrap();
+        let again = purge_company(&mut conn, company_id, &delivered)
+            .await
+            .unwrap();
+
+        assert_eq!((first, again), (2, 0));
+        for event in &gone {
+            assert!(row(&pool, event.id).await.is_none(), "{event:?}");
+        }
+        for event in others.iter().chain([&waiting]) {
+            assert!(row(&pool, event.id).await.is_some(), "{event:?}");
+        }
     }
 
     #[sqlx::test(migrations = false)]

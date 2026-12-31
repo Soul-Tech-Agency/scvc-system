@@ -30,6 +30,7 @@ app/
     ├── server.rs      # the HTTP server: accepts connections, the header-read timeout, and the graceful shutdown
     ├── middleware/    # one file per layer
     ├── dispatcher.rs  # outbox dispatcher
+    ├── outbox_events.rs # what the outbox does on CompanyPurged
     ├── upload_events.rs # what the uploads in parts do on MemberRemoved, UserPurged and CompanyPurged
     ├── openapi.rs     # merges the modules' OpenAPI docs
     ├── adapters/      # one file per port adapter

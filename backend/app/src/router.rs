@@ -4041,11 +4041,17 @@ mod tests {
                 .any(|(table, _)| table == "payroll.cost_centers")
         );
         sqlx::query(
-            "INSERT INTO outbox.events (id, event_type, payload)
-             VALUES ($1, 'PurchaseApprovalRequested', $2)",
+            "INSERT INTO outbox.events
+               (id, event_type, payload, attempts, next_attempt_at, failed_at)
+             SELECT gen_random_uuid(), queued.event_type,
+                    jsonb_build_object('payload', jsonb_build_object('company_id', company_id)),
+                    queued.attempts, now() + interval '1 day',
+                    CASE WHEN queued.attempts = 10 THEN now() END
+             FROM UNNEST($1::uuid[]) AS company_id
+             CROSS JOIN (VALUES ('PurchaseApprovalRequested', 0), ('ProductPurged', 1),
+                                ('ProductPurged', 10)) AS queued (event_type, attempts)",
         )
-        .bind(Uuid::now_v7())
-        .bind(json!({ "payload": { "company_id": company_id } }))
+        .bind(vec![company_id, neighbor_id])
         .execute(&api.pool)
         .await
         .unwrap();
@@ -4135,14 +4141,29 @@ mod tests {
 
         assert!(rows_of_company(&api.pool, company_id).await.is_empty());
         assert_eq!(rows_of_company(&api.pool, neighbor_id).await, neighbor_rows);
-        let retired_type: (i32, bool) = sqlx::query_as(
-            "SELECT attempts, failed_at IS NOT NULL FROM outbox.events
-             WHERE event_type = 'PurchaseApprovalRequested'",
+        let queued: Vec<(bool, String, i32)> = sqlx::query_as(
+            "SELECT payload -> 'payload' ->> 'company_id' = $1::text, event_type, attempts
+             FROM outbox.events
+             WHERE event_type IN ('PurchaseApprovalRequested', 'ProductPurged')
+             ORDER BY 1, 2, 3",
         )
-        .fetch_one(&api.pool)
+        .bind(company_id)
+        .fetch_all(&api.pool)
         .await
         .unwrap();
-        assert_eq!(retired_type, (0, false));
+        let queued: Vec<(bool, &str, i32)> = queued
+            .iter()
+            .map(|(own, event_type, attempts)| (*own, event_type.as_str(), *attempts))
+            .collect();
+        assert_eq!(
+            queued,
+            [
+                (false, "ProductPurged", 1),
+                (false, "ProductPurged", 10),
+                (false, "PurchaseApprovalRequested", 0),
+                (true, "ProductPurged", 1),
+            ]
+        );
         let (status, _, partners) = api
             .call("GET", "/partners", Some(&token), Some(&neighbor), None)
             .await;
