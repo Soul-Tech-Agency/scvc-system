@@ -77,8 +77,8 @@ test("ties a producer's note to an entry ticket from both pages without touching
     types: ["producer"],
   });
   const entry = { direction: "inbound", product_id: soy.productId, partners: { producer: producer.id } };
-  const first = await approvedTicket(world, { ...entry, gross_weight_kg: 30_000 });
-  const second = await approvedTicket(world, { ...entry, gross_weight_kg: 25_000 });
+  const first = await approvedTicket(world, { ...entry, gross_weight_kg: 30_000, tractor_plate: "ABC1D23" });
+  const second = await approvedTicket(world, { ...entry, gross_weight_kg: 25_000, tractor_plate: "DEF4G56" });
   await api(world, "post", "/movements", {
     kind: "entry",
     lines: [{ ...line, owner_id: producer.id, quantity: sacks(200) }],
