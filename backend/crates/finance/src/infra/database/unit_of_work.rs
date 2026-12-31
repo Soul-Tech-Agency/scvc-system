@@ -11,6 +11,7 @@ use super::allocations::{self, SALE_ALLOCATIONS, WITHDRAWAL_WAIVER_ALLOCATIONS};
 use super::card_repository::{
     check_account_without_card, lock_names, lock_payment_cards, write_card, write_mark,
 };
+use super::contract_advances::is_in_contract;
 use super::contract_repository::highest_sequence;
 use super::credit_card_repository::{lock_credit_cards, write_card_entries, write_credit_cards};
 use super::fiscal_note_titles::lets_its_note_go;
@@ -1497,8 +1498,15 @@ async fn write_contract(
 async fn write_buyers(conn: &mut PgConnection, contract: &Contract) -> Result<(), RepositoryError> {
     let ids = contract.additional_buyer_ids();
     sqlx::query(
-        "DELETE FROM finance.contract_buyers
-         WHERE contract_id = $1 AND company_id = $2 AND partner_id <> ALL($3)",
+        "WITH gone AS (
+           DELETE FROM finance.contract_buyers
+           WHERE contract_id = $1 AND company_id = $2 AND partner_id <> ALL($3)
+           RETURNING partner_id
+         )
+         UPDATE finance.contracts c
+         SET former_partner_ids = c.former_partner_ids || g.partner_ids
+         FROM (SELECT array_agg(partner_id) AS partner_ids FROM gone) g
+         WHERE c.id = $1 AND c.company_id = $2 AND g.partner_ids IS NOT NULL",
     )
     .bind(contract.id())
     .bind(contract.company_id())
@@ -2817,7 +2825,14 @@ async fn write_brokerage(
         }
         Stored::Changed(brokerage) => {
             let updated = sqlx::query(
-                "UPDATE finance.brokerages
+                "WITH replaced AS (
+                   UPDATE finance.contracts c
+                   SET former_partner_ids = c.former_partner_ids || k.broker_id
+                   FROM finance.brokerages k
+                   WHERE k.id = $1 AND k.company_id = $2 AND k.broker_id <> $3
+                     AND c.id = k.contract_id
+                 )
+                 UPDATE finance.brokerages
                  SET broker_id = $3, rate_kind = $4, rate_value = $5, due_on = $6, ended_at = $7,
                      on_net = $8, leftover = $9
                  WHERE id = $1 AND company_id = $2",
@@ -2986,10 +3001,19 @@ async fn write_brokerages(
         .map(Brokerage::id)
         .collect();
     if !ids.is_empty() {
-        sqlx::query("DELETE FROM finance.brokerages WHERE id = ANY($1)")
-            .bind(&ids)
-            .execute(&mut *conn)
-            .await?;
+        sqlx::query(
+            "WITH gone AS (
+               DELETE FROM finance.brokerages WHERE id = ANY($1) RETURNING contract_id, broker_id
+             )
+             UPDATE finance.contracts c
+             SET former_partner_ids = c.former_partner_ids || g.broker_ids
+             FROM (SELECT contract_id, array_agg(broker_id) AS broker_ids
+                   FROM gone GROUP BY contract_id) g
+             WHERE c.id = g.contract_id",
+        )
+        .bind(&ids)
+        .execute(&mut *conn)
+        .await?;
     }
     let (changed, new): (Vec<_>, Vec<_>) = changes
         .brokerages
@@ -3439,7 +3463,7 @@ impl PgUnitOfWork {
             .bind(crate::enterprise::entities::offset::FORGOTTEN_REASON)
             .execute(&mut *tx)
             .await?;
-            sqlx::query(
+            sqlx::query(concat!(
                 "UPDATE finance.sale_allocations a SET correction_note = $3
                  WHERE a.company_id = $1 AND a.correction_note IS NOT NULL
                    AND (EXISTS (SELECT 1 FROM finance.sales s
@@ -3447,13 +3471,10 @@ impl PgUnitOfWork {
                         OR EXISTS (
                           SELECT 1 FROM finance.sale_allocations o
                           JOIN finance.contracts c ON c.id = o.contract_id
-                          WHERE o.sale_id = a.sale_id
-                            AND (c.partner_id = $2
-                                 OR EXISTS (SELECT 1 FROM finance.contract_buyers b
-                                            WHERE b.contract_id = c.id AND b.partner_id = $2)
-                                 OR EXISTS (SELECT 1 FROM finance.brokerages k
-                                            WHERE k.contract_id = c.id AND k.broker_id = $2))))",
-            )
+                          WHERE o.sale_id = a.sale_id AND ",
+                is_in_contract!(),
+                "))",
+            ))
             .bind(company_id)
             .bind(partner_id)
             .bind(crate::enterprise::entities::offset::FORGOTTEN_REASON)

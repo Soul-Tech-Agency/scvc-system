@@ -134,6 +134,8 @@ pub struct State {
     pub settings: Vec<Settings>,
     pub contracts: Vec<Contract>,
     pub contract_marks: std::collections::HashMap<Uuid, ContractMarks>,
+    /// `former_partner_ids`: the contract and who left it without a row.
+    pub former_partners: Vec<(Uuid, Uuid)>,
     pub tolerance_percents: std::collections::HashMap<Uuid, i32>,
     pub tolerances: std::collections::HashMap<
         Uuid,

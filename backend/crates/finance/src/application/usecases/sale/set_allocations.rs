@@ -14,7 +14,7 @@ use super::reallocation::{
 use super::{label_ids, sale_json};
 use crate::application::ports::fiscal_note_directory::FiscalNoteDirectory;
 use crate::application::repositories::traits::unit_of_work::{Stored, UnsettledTitles};
-use crate::application::usecases::brokerage::{books_json, brokers, write_books};
+use crate::application::usecases::brokerage::{books_json, write_books};
 use crate::application::usecases::reversal::reversals_json;
 use crate::application::usecases::{Labels, Ports, Repositories, invalid, load_labels, rule};
 use crate::enterprise::entities::sale::{RemainderPricing, Sale};
@@ -225,17 +225,19 @@ impl SetSaleAllocationsUseCase {
             });
         }
         let books = done.books;
-        let mut subjects: Vec<Uuid> = stored
-            .buyer_id()
-            .into_iter()
-            .chain(done.contracts.iter().flat_map(|contract| {
-                std::iter::once(contract.partner_id())
-                    .chain(contract.additional_buyer_ids().iter().copied())
-            }))
-            .chain(brokers(&books))
+        let contract_ids: Vec<Uuid> = done
+            .contracts
+            .iter()
+            .map(|contract| contract.id())
             .collect();
-        subjects.sort();
-        subjects.dedup();
+        let mut people = self
+            .repositories
+            .contracts
+            .people(actor.company_id(), &contract_ids)
+            .await?;
+        people.extend(stored.buyer_id());
+        people.sort();
+        people.dedup();
         let (action, personal) = match reason {
             EndReason::Corrected => ("finance.sale.allocations.correct", Some("/correction/note")),
             EndReason::Replaced => ("finance.sale.allocations.set", None),
@@ -257,7 +259,7 @@ impl SetSaleAllocationsUseCase {
                 }))
                 .personal_fields(personal)
                 .read_permission("sale:read")
-                .subject_ids(subjects),
+                .subject_ids(people),
         );
         write_books(&books, &mut changes);
         self.repositories.unit_of_work.commit(changes).await?;
@@ -720,6 +722,8 @@ mod tests {
         let twin = contract(12_000, PaymentModality::OnDelivery, None);
         let dearer = contract(12_500, PaymentModality::OnDelivery, None);
         let later = contract(12_000, PaymentModality::Term, Some(30));
+        let left = kit.brokerage(&first, CommissionRate::PerSack(10), None);
+        kit.end_brokerage(left.id(), "2026-01-15T15:00:00Z");
         let sale = kit.sale(kit.buyer, 100, "2026-03-05T15:00:00Z");
         let whole = |contract: &Contract| vec![line(contract, sacks(100))];
         let priced = set(&kit, request(&sale, whole(&first))).await.unwrap();
@@ -761,6 +765,10 @@ mod tests {
             action.after.as_ref().unwrap()["correction"]["note"],
             "Contrato trocado na digitação"
         );
+        assert!(kit.commissions().is_empty());
+        let mut named = vec![kit.buyer, kit.broker];
+        named.sort();
+        assert_eq!(action.subject_ids, named);
     }
 
     #[tokio::test]

@@ -1449,8 +1449,8 @@ async fn a_correction_ends_the_shares_corrected_with_its_note(pool: PgPool) {
     );
 }
 
-/// The buyer of the load, an additional buyer of the contract it went to and the broker of the one
-/// it left: the ones the history names.
+/// The buyer of the load, an additional buyer of the contract it went to, the broker of the one it
+/// left and who had left that one: the ones the history names.
 #[sqlx::test(migrations = false)]
 async fn whoever_is_forgotten_takes_the_note_of_the_corrected_load_with_him(pool: PgPool) {
     let pg = Pg::new(&pool).await;
@@ -1472,6 +1472,12 @@ async fn whoever_is_forgotten_takes_the_note_of_the_corrected_load_with_him(pool
              VALUES (gen_random_uuid(), $1, $2, $3, 'per_sack', 10, now(), now())",
             &first,
             pg.kit.broker,
+        ),
+        (
+            "UPDATE finance.contracts SET former_partner_ids = ARRAY[$2]::uuid[]
+             WHERE id = $1 AND company_id = $3",
+            &first,
+            pg.kit.carrier,
         ),
     ] {
         sqlx::query(sql)
@@ -1512,7 +1518,7 @@ async fn whoever_is_forgotten_takes_the_note_of_the_corrected_load_with_him(pool
         note_without(system(Uuid::now_v7()), pg.kit.buyer).await,
         "Contrato trocado"
     );
-    for partner_id in [pg.kit.buyer, pg.kit.supplier, pg.kit.broker] {
+    for partner_id in [pg.kit.buyer, pg.kit.supplier, pg.kit.broker, pg.kit.carrier] {
         assert_eq!(
             note_without(pg.kit.system(), partner_id).await,
             "Removido a pedido do titular"

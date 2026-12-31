@@ -73,6 +73,11 @@ impl TolerateContractUseCase {
                 record["tolerated_missing"] = json!(accepted);
                 record
             };
+            let people = self
+                .repositories
+                .contracts
+                .people(company_id, &[contract.id()])
+                .await?;
             let name = if request.tolerated {
                 "finance.contract.tolerate"
             } else {
@@ -82,7 +87,7 @@ impl TolerateContractUseCase {
                 .before(record(data.tolerated, None))
                 .after(record(stamp, stamp.map(|_| short)))
                 .personal_fields(["/notes"])
-                .subject_ids(contract.buyer_ids());
+                .subject_ids(people);
             let mut changes = Changes::audited(action);
             changes.tolerances.push(ContractTolerance {
                 company_id,
@@ -156,6 +161,11 @@ impl SetTolerancePercentUseCase {
                 record["tolerance_hundredths"] = json!(percent);
                 record
             };
+            let people = self
+                .repositories
+                .contracts
+                .people(company_id, &[contract.id()])
+                .await?;
             let action = ActionPerformed::new(
                 actor,
                 "finance.contract.tolerance_percent",
@@ -165,7 +175,7 @@ impl SetTolerancePercentUseCase {
             .before(record(data.tolerance_percent))
             .after(record(hundredths))
             .personal_fields(["/notes"])
-            .subject_ids(contract.buyer_ids());
+            .subject_ids(people);
             let mut changes = Changes::audited(action);
             changes.tolerance_percents.push(TolerancePercent {
                 company_id,

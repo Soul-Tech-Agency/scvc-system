@@ -57,18 +57,17 @@ impl ReverseAdvanceUseCase {
         }
         line.advance.reverse(user_id, reason.as_str());
 
-        let contract = self
+        let contract_id = line.advance.contract_id;
+        let people = self
             .repositories
             .contracts
-            .find_many(company_id, &[line.advance.contract_id])
-            .await?
-            .pop()
-            .ok_or(UseCaseError::NotFound("contract"))?;
+            .people(company_id, &[contract_id])
+            .await?;
         let action = ActionPerformed::new(
             actor,
             "finance.contract_advance.reverse",
             "contract",
-            contract.id(),
+            contract_id,
         )
         .after(json!({
             "advance_id": line.advance.id,
@@ -79,7 +78,7 @@ impl ReverseAdvanceUseCase {
         }))
         .personal_fields(["/reversal_reason"])
         .read_permission("title:read")
-        .subject_ids([contract.partner_id()]);
+        .subject_ids(people);
         let mut changes = Changes::audited(action);
         changes
             .contract_advances
