@@ -85,7 +85,11 @@ describe("PurchasePage: where the note is", () => {
     expect(screen.queryByText(ON_BILL)).not.toBeInTheDocument();
   });
 
-  const fromNote = { ...billed, producer_note: "with_note", fiscal_note: { invoice_id: NOTE_ID, number: "4821" } };
+  const fromNote: Purchase = {
+    ...billed,
+    producer_note: "with_note",
+    fiscal_note: { invoice_id: NOTE_ID, number: "4821" },
+  };
 
   it("waits for the note it was registered from instead of saying that there is none", async () => {
     servePurchase(() => fromNote);
