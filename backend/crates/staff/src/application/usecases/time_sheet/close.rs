@@ -157,6 +157,11 @@ impl CloseTimeSheetUseCase {
         let user_id = actor.caller().require_user()?;
 
         let month = Month::parse(&request.month)?;
+        let read = self
+            .sources
+            .closings
+            .sheet_read(actor.company_id(), request.employee_id)
+            .await?;
         let employee = self
             .employee_repository
             .find_by_id(actor.company_id(), request.employee_id)
@@ -172,11 +177,6 @@ impl CloseTimeSheetUseCase {
             },
             today(),
         )?;
-        let read = self
-            .sources
-            .closings
-            .sheet_read(actor.company_id(), employee.id())
-            .await?;
         let view = time_sheet(
             &self.sources,
             employee,
@@ -567,7 +567,7 @@ mod tests {
     #[tokio::test]
     async fn a_change_of_what_makes_the_sheet_while_the_month_is_closing_makes_the_closing_retry() {
         type Change = (&'static str, fn(&World));
-        let changes: [Change; 3] = [
+        let changes: [Change; 4] = [
             ("a punch", |world| {
                 world.punch(&world.jose, at(days_ago(0), "12:00"));
             }),
@@ -576,6 +576,12 @@ mod tests {
             }),
             ("an absence", |world| {
                 world.absence(&world.jose, "day_off", "2026-01-05", "2026-01-05");
+            }),
+            ("a dismissal", |world| {
+                world.store.update_employee(world.jose.id(), |jose| {
+                    jose.change_termination(Some(days_ago(0)));
+                    jose.mark_saved();
+                });
             }),
         ];
         for (changed, change) in changes {

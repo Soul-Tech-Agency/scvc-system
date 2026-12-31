@@ -68,8 +68,10 @@ async fn sheet_read(
     company_id: Uuid,
     employee_id: Uuid,
 ) -> Result<SheetRead, RepositoryError> {
-    let (punches, punch_versions) = sqlx::query_as(
-        "SELECT count(*), COALESCE(sum(version), 0)::bigint FROM staff.time_punches
+    let (employee_version, punches, punch_versions) = sqlx::query_as(
+        "SELECT (SELECT version FROM staff.employees WHERE id = $2 AND company_id = $1),
+                count(*), COALESCE(sum(version), 0)::bigint
+         FROM staff.time_punches
          WHERE company_id = $1 AND employee_id = $2",
     )
     .bind(company_id)
@@ -78,6 +80,7 @@ async fn sheet_read(
     .await?;
     let ids = [employee_id];
     Ok(SheetRead {
+        employee_version,
         punches,
         punch_versions,
         schedules: work_schedule_repository::of_employees(&mut *conn, company_id, &ids).await?,
@@ -238,6 +241,7 @@ mod tests {
     use crate::infra::database::work_schedule_repository::PgWorkScheduleRepository;
 
     const NO_PUNCHES: SheetRead = SheetRead {
+        employee_version: Some(1),
         punches: 0,
         punch_versions: 0,
         schedules: Vec::new(),
@@ -303,16 +307,14 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn a_closing_is_refused_when_a_schedule_or_an_absence_was_saved_after_the_sheet_was_read(
+    async fn a_closing_is_refused_when_a_schedule_an_absence_or_his_record_was_saved_meanwhile(
         pool: PgPool,
     ) {
         migrate(&pool).await;
         let world = World::new();
         let jose = &world.jose;
-        PgEmployeeRepository::new(pool.clone())
-            .register(jose, &action(jose.id()))
-            .await
-            .unwrap();
+        let employees = PgEmployeeRepository::new(pool.clone());
+        employees.register(jose, &action(jose.id())).await.unwrap();
         let closing = october(&world);
         let closings = PgTimeSheetClosingRepository::new(pool.clone());
         let read = async || {
@@ -321,21 +323,20 @@ mod tests {
                 .await
                 .unwrap()
         };
+        let nothing = ExpectedHoursRead {
+            employee_version: jose.version(),
+            ..ExpectedHoursRead::default()
+        };
         let empty = read().await;
         let schedule = world.schedule(jose, "2026-10-01", FULL_WEEK);
         PgWorkScheduleRepository::new(pool.clone())
-            .save(
-                &schedule,
-                world.manager_user,
-                &ExpectedHoursRead::default(),
-                &action(jose.id()),
-            )
+            .save(&schedule, world.manager_user, &nothing, &action(jose.id()))
             .await
             .unwrap();
         let scheduled = read().await;
         let expected = ExpectedHoursRead {
             schedules: vec![schedule],
-            ..ExpectedHoursRead::default()
+            ..nothing
         };
         PgAbsenceRepository::new(pool.clone())
             .register(
@@ -347,7 +348,12 @@ mod tests {
             .await
             .unwrap();
 
-        for before in [empty, scheduled] {
+        let absent = read().await;
+        let mut ended = jose.clone();
+        ended.change_termination(Some(date("2026-10-30")));
+        employees.save(&ended, &action(jose.id())).await.unwrap();
+
+        for before in [empty, scheduled, absent] {
             let refused = closings
                 .register(&closing, before, &action(closing.id()))
                 .await;

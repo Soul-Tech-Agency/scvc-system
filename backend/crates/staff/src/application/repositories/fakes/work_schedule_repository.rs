@@ -19,7 +19,10 @@ impl FakeStore {
         employee_id: Uuid,
         read: &ExpectedHoursRead,
     ) -> Result<(), RepositoryError> {
-        if !self.employee_is_live(company_id, employee_id) {
+        let live = self
+            .employee(employee_id)
+            .filter(|employee| employee.company_id() == company_id && !employee.is_removed());
+        if live.map(|employee| employee.version()) != Some(read.employee_version) {
             return Err(conflict("staff.employees"));
         }
         let mut closed_months = read.closed_months.clone();

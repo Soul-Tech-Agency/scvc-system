@@ -87,7 +87,7 @@ pub struct RegisterAbsenceBody {
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `time_punch:update`, or an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such employee in the company, or removed (`not_found`)", body = ErrorBody),
-        (status = 409, description = "A month was closed or reopened, or his schedules or absences changed, at the same time (`conflict`); try again", body = ErrorBody),
+        (status = 409, description = "A month was closed or reopened, or his record, schedules or absences changed, at the same time (`conflict`); try again", body = ErrorBody),
         (status = 422, description = "Not a registered employee (`only_registered`), a day in a closed month (`month_closed`), another absence on one of the days (`absence_overlaps`, its message has the day), or invalid data (`invalid`, with `field`: `kind`, `starts_on`, `ends_on`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -131,7 +131,7 @@ pub async fn register(
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `time_punch:update`, or an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such absence in the company, or already removed (`not_found`)", body = ErrorBody),
-        (status = 409, description = "A month was closed or reopened, or his schedules or absences changed, at the same time (`conflict`); try again", body = ErrorBody),
+        (status = 409, description = "A month was closed or reopened, or his record, schedules or absences changed, at the same time (`conflict`); try again", body = ErrorBody),
         (status = 422, description = "A day in a closed month (`month_closed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )

@@ -62,7 +62,7 @@ Rita is Registrado. Her schedule, from 01/10/2026: Monday to Friday 8h00, Saturd
 - **AC-1** Given Rita without a schedule and without absences, then her sheet, its print and "Meu ponto" are today's, with no new column.
 - **AC-2** Given her schedule and no absence, then October expects 188h00: 21 weekdays (168h00, the 12th left out) and 5 Saturdays (20h00).
 - **AC-3** Given a second schedule of 7h30 from 19/10/2026, then the days until 18/10 still expect 8h00. The one in force is the latest already started. One with every day at 0h00 ends the expected hours.
-- **AC-4** Given September closed, when someone saves, corrects or removes a schedule that would change a day of September, then 422 `month_closed`, nothing saved: "O ponto de 09/2026 já está fechado, e este horário mudaria esse mês. Comece em 01/10/2026 ou peça ao dono para reabrir o mês." One that touches no closed month can be corrected or removed.
+- **AC-4** Given September closed, when someone saves, corrects or removes a schedule that would change a day of September, then 422 `month_closed`, nothing saved: "O ponto de 09/2026 já está fechado, e este horário mudaria esse mês. Comece em 01/10/2026 ou peça ao dono para reabrir o mês." One that touches no closed month can be corrected or removed. With several closed months, the message names them all.
 - **AC-5** Given a day above 24h00, then 422 `invalid`: "Informe de 0h00 a 24h00 em cada dia." For a diarista or a PJ, 422 `only_registered`: "Só funcionário registrado tem horário previsto e ausências."
 - **AC-6** Given the six dated lines of the table and every other day worked as expected, then the total is "Previsto 100h00 · Trabalhado 89h04 · Diferença −10h56", with "1 feriado, 1 folga, 12 dias de férias, 1 falta justificada, 1 dia sem marcação" and "A diferença é só a conta entre o previsto e o trabalhado. Não é hora extra nem banco de horas, e não muda nenhum pagamento."
 - **AC-7** Given today is 16/10/2026, then the total goes "até 15/10" and expects 88h00 (10 weekdays and 2 Saturdays).
@@ -77,6 +77,7 @@ Rita is Registrado. Her schedule, from 01/10/2026: Monday to Friday 8h00, Saturd
 - **AC-16** The assistant reads and writes none of it, not even the owner's (`closed`), as the rest of the time clock (FOL-44).
 - **AC-17** Given any schedule or absence, then no salary, payment, bill, payroll or cost changes.
 - **AC-18** The export brings `funcionarios/horarios_previstos.csv` and `funcionarios/ausencias.csv`; purging the employee or the company takes both away.
+- **AC-19** Given two managers with Rita's schedule open, when one saves or removes it over a change of the other that he hadn't seen, then 409 `conflict`, and nothing is saved. The API compares what the screen sends (`updated_at`), and the screen still has to send it.
 
 ## What exists, and what an older version does
 

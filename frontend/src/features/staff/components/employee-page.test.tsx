@@ -243,7 +243,7 @@ describe("EmployeePage", () => {
         "it would change a closed month",
         422,
         "month_closed",
-        "O ponto de 10/2026 já está fechado, e esta alteração mudaria o que ele mostra. Escolha outra data ou peça ao dono para reabrir o mês.",
+        "O ponto de 10/2026 já está fechado, e esta alteração mudaria o que ele mostra. Se ela está certa, peça ao dono para reabrir o mês.",
       ],
     ] as const)("keeps the undo open with the API's message when %s", async (_, status, code, message) => {
       server.use(http.patch("/employees/{id}", ({ response }) => response(status).json(errorBody(code, message))));

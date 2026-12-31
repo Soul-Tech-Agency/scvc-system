@@ -1,4 +1,4 @@
-use chrono::{Datelike, NaiveDate};
+use chrono::{DateTime, Datelike, NaiveDate, SubsecRound, Utc};
 use shared_kernel::DomainError;
 use uuid::Uuid;
 
@@ -12,15 +12,18 @@ pub struct WorkSchedule {
     employee_id: Uuid,
     starts_on: NaiveDate,
     minutes: [i32; 7],
+    saved_at: DateTime<Utc>,
 }
 
 impl WorkSchedule {
-    /// `minutes`: from Monday to Sunday.
+    /// `minutes`: from Monday to Sunday. `saved_at` tells it from what was there before and after
+    /// it, so it has only the microseconds that the database keeps.
     pub fn new(
         company_id: Uuid,
         employee_id: Uuid,
         starts_on: NaiveDate,
         minutes: &[i32],
+        saved_at: DateTime<Utc>,
     ) -> Result<Self, DomainError> {
         let minutes = <[i32; 7]>::try_from(minutes)
             .ok()
@@ -34,6 +37,7 @@ impl WorkSchedule {
             employee_id,
             starts_on,
             minutes,
+            saved_at: saved_at.trunc_subsecs(6),
         })
     }
 
@@ -51,6 +55,10 @@ impl WorkSchedule {
 
     pub fn minutes(&self) -> &[i32] {
         &self.minutes
+    }
+
+    pub fn saved_at(&self) -> DateTime<Utc> {
+        self.saved_at
     }
 
     pub fn minutes_on(&self, date: NaiveDate) -> i64 {
@@ -73,6 +81,7 @@ mod tests {
             Uuid::nil(),
             NaiveDate::from_ymd_opt(2026, 10, 1).unwrap(),
             minutes,
+            DateTime::UNIX_EPOCH,
         )
     }
 

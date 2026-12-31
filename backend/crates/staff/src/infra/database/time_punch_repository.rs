@@ -148,7 +148,7 @@ async fn lock_employee_of(
     conn: &mut PgConnection,
     punch: &TimePunch,
 ) -> Result<(), RepositoryError> {
-    let last_day = lock_employee(conn, punch.company_id(), punch.employee_id()).await?;
+    let (last_day, _) = lock_employee(conn, punch.company_id(), punch.employee_id()).await?;
     if punch.counts_after(last_day) {
         return Err(conflict("staff.employees"));
     }

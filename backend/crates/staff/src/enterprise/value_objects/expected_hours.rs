@@ -9,7 +9,7 @@ use crate::enterprise::entities::absence::Absence;
 use crate::enterprise::entities::employee::Employee;
 use crate::enterprise::entities::work_schedule::WorkSchedule;
 use crate::enterprise::value_objects::absence_kind::AbsenceKind;
-use crate::enterprise::value_objects::month::Month;
+use crate::enterprise::value_objects::month::{Month, months_text};
 
 /// What one day expects; the default is a day with nothing to compare.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -18,6 +18,18 @@ pub struct ExpectedDay {
     pub holiday: bool,
     /// The one that covers the day, with or without a schedule.
     pub absence: Option<(Uuid, AbsenceKind)>,
+}
+
+impl ExpectedDay {
+    /// 0h00 that no holiday or absence explains, as on a Sunday, says no more than a day out of the
+    /// employment.
+    fn or_nothing(self) -> Self {
+        if self.minutes == Some(0) && !self.holiday && self.absence.is_none() {
+            Self::default()
+        } else {
+            self
+        }
+    }
 }
 
 /// The hours expected of an employee: his schedules, within his employment, less the days he was
@@ -52,13 +64,13 @@ impl<'a> ExpectedHours<'a> {
         self.on(date, &national_holidays(date.year()).unwrap_or_default())
     }
 
-    /// The last of `months` that `other` expects differently.
-    pub fn last_change(&self, other: &ExpectedHours<'_>, months: &[Month]) -> Option<Month> {
+    /// Those of `months` that `other` expects differently.
+    pub fn changed_months(&self, other: &ExpectedHours<'_>, months: &[Month]) -> Vec<Month> {
         months
             .iter()
             .copied()
             .filter(|month| self.of_month(*month) != other.of_month(*month))
-            .max()
+            .collect()
     }
 
     fn on(&self, date: NaiveDate, holidays: &BTreeSet<NaiveDate>) -> ExpectedDay {
@@ -93,6 +105,14 @@ impl<'a> ExpectedHours<'a> {
     }
 }
 
+fn the_months(months: &[Month]) -> &'static str {
+    if months.len() == 1 {
+        "o mês"
+    } else {
+        "os meses"
+    }
+}
+
 /// A closed month keeps its sheet: refuses to remove the employee, and the dates of `after` when
 /// one of the `closed` months would show something else than with the dates of `before`.
 pub fn keep_closed_months(
@@ -102,29 +122,40 @@ pub fn keep_closed_months(
     absences: &[Absence],
     closed: &[Month],
 ) -> Result<(), DomainError> {
-    if after.is_removed()
-        && let Some(month) = closed.iter().max()
-    {
+    if after.is_removed() && !closed.is_empty() {
         return Err(DomainError::Rule {
             code: "employee_has_records",
             message: format!(
                 "O ponto de {} deste funcionário está fechado. Use Desligar, ou peça ao dono para \
-                 reabrir o mês.",
-                month.first_day().format("%m/%Y")
+                 reabrir {}.",
+                months_text(closed),
+                the_months(closed)
             ),
         });
     }
     let before = ExpectedHours::new(before, schedules.to_vec(), absences);
     let after = ExpectedHours::new(after, schedules.to_vec(), absences);
-    let Some(month) = before.last_change(&after, closed) else {
-        return Ok(());
+    let shown = |hours: &ExpectedHours<'_>, month: Month| {
+        hours
+            .of_month(month)
+            .into_iter()
+            .map(ExpectedDay::or_nothing)
     };
+    let changed: Vec<Month> = closed
+        .iter()
+        .copied()
+        .filter(|month| shown(&before, *month).ne(shown(&after, *month)))
+        .collect();
+    if changed.is_empty() {
+        return Ok(());
+    }
     Err(DomainError::Rule {
         code: "month_closed",
         message: format!(
-            "O ponto de {} já está fechado, e esta alteração mudaria o que ele mostra. Escolha \
-             outra data ou peça ao dono para reabrir o mês.",
-            month.first_day().format("%m/%Y")
+            "O ponto de {} já está fechado, e esta alteração mudaria o que ele mostra. Se ela \
+             está certa, peça ao dono para reabrir {}.",
+            months_text(&changed),
+            the_months(&changed)
         ),
     })
 }
@@ -155,7 +186,14 @@ mod tests {
     }
 
     fn schedule(starts_on: &str, minutes: &[i32]) -> WorkSchedule {
-        WorkSchedule::new(Uuid::nil(), Uuid::nil(), date(starts_on), minutes).unwrap()
+        WorkSchedule::new(
+            Uuid::nil(),
+            Uuid::nil(),
+            date(starts_on),
+            minutes,
+            chrono::DateTime::UNIX_EPOCH,
+        )
+        .unwrap()
     }
 
     fn absence(kind: AbsenceKind, first: &str, last: &str) -> Absence {
@@ -336,7 +374,14 @@ mod tests {
             refused(&ending("2026-09-20")).as_deref(),
             Some(
                 "O ponto de 09/2026 já está fechado, e esta alteração mudaria o que ele mostra. \
-                 Escolha outra data ou peça ao dono para reabrir o mês."
+                 Se ela está certa, peça ao dono para reabrir o mês."
+            )
+        );
+        assert_eq!(
+            refused(&ending("2026-08-14")).as_deref(),
+            Some(
+                "O ponto de 08/2026 e 09/2026 já está fechado, e esta alteração mudaria o que ele \
+                 mostra. Se ela está certa, peça ao dono para reabrir os meses."
             )
         );
         assert!(refused(&ending("2026-08-31")).unwrap().contains("09/2026"));
@@ -374,6 +419,50 @@ mod tests {
     }
 
     #[test]
+    fn a_weekend_at_zero_says_no_more_than_a_day_out_of_the_employment() {
+        let schedules = [schedule("2026-10-01", &[480, 480, 480, 480, 480, 0, 0])];
+        let joao = employee("2026-10-01");
+        let ended = |last_day: &str| {
+            let mut joao = joao.clone();
+            joao.change_termination(Some(date(last_day)));
+            joao
+        };
+        let day_off = [absence(AbsenceKind::DayOff, "2027-01-30", "2027-01-30")];
+        for (before, after, absences, closed, accepted) in [
+            (&joao, &ended("2027-01-29"), &[][..], "2027-01", true),
+            (&ended("2027-01-29"), &joao, &[][..], "2027-01", true),
+            (&joao, &ended("2027-01-28"), &[][..], "2027-01", false),
+            (&joao, &ended("2027-01-29"), &day_off[..], "2027-01", false),
+            (
+                &employee("2027-08-01"),
+                &employee("2027-08-02"),
+                &[][..],
+                "2027-08",
+                true,
+            ),
+            (
+                &employee("2027-05-01"),
+                &employee("2027-05-03"),
+                &[][..],
+                "2027-05",
+                false,
+            ),
+        ] {
+            let closed = [Month::parse(closed).unwrap()];
+
+            let kept = keep_closed_months(before, after, &schedules, absences, &closed);
+
+            assert_eq!(
+                kept.is_ok(),
+                accepted,
+                "{:?} to {:?}",
+                (before.admitted_on(), before.terminated_on()),
+                (after.admitted_on(), after.terminated_on())
+            );
+        }
+    }
+
+    #[test]
     fn an_employee_with_a_closed_month_is_not_removed() {
         let months = ["2026-09", "2026-08"].map(|month| Month::parse(month).unwrap());
         let rita = employee("2024-03-01");
@@ -385,7 +474,7 @@ mod tests {
         assert!(matches!(
             refused,
             Err(DomainError::Rule { code: "employee_has_records", message })
-                if message.contains("09/2026")
+                if message.contains("08/2026 e 09/2026") && message.ends_with("reabrir os meses.")
         ));
         assert!(keep_closed_months(&rita, &removed, &[], &[], &[]).is_ok());
     }

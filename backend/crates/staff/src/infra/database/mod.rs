@@ -30,14 +30,15 @@ fn conflict(table: &str) -> RepositoryError {
     RepositoryError::Conflict(table.to_string())
 }
 
-/// Locks the employee's row and returns his last day, `None` while he has none.
+/// Locks the employee's row and returns his last day, `None` while he has none, and the version of
+/// his record.
 async fn lock_employee(
     conn: &mut PgConnection,
     company_id: Uuid,
     employee_id: Uuid,
-) -> Result<Option<chrono::NaiveDate>, RepositoryError> {
-    let locked: Option<Option<chrono::NaiveDate>> = sqlx::query_scalar(
-        "SELECT terminated_on FROM staff.employees
+) -> Result<(Option<chrono::NaiveDate>, i64), RepositoryError> {
+    let locked: Option<(Option<chrono::NaiveDate>, i64)> = sqlx::query_as(
+        "SELECT terminated_on, version FROM staff.employees
          WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL
          FOR UPDATE",
     )

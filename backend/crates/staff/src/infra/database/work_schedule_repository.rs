@@ -31,8 +31,8 @@ pub(super) async fn of_employees(
     company_id: Uuid,
     employee_ids: &[Uuid],
 ) -> Result<Vec<WorkSchedule>, RepositoryError> {
-    sqlx::query_as::<_, (Uuid, NaiveDate, Vec<i32>)>(
-        "SELECT employee_id, starts_on, minutes FROM staff.work_schedules
+    sqlx::query_as::<_, (Uuid, NaiveDate, Vec<i32>, DateTime<Utc>)>(
+        "SELECT employee_id, starts_on, minutes, saved_at FROM staff.work_schedules
          WHERE company_id = $1 AND employee_id = ANY($2) AND removed_at IS NULL
          ORDER BY employee_id, starts_on",
     )
@@ -41,8 +41,8 @@ pub(super) async fn of_employees(
     .fetch_all(executor)
     .await?
     .into_iter()
-    .map(|(employee_id, starts_on, minutes)| {
-        WorkSchedule::new(company_id, employee_id, starts_on, &minutes).map_err(corrupt)
+    .map(|(employee_id, starts_on, minutes, saved_at)| {
+        WorkSchedule::new(company_id, employee_id, starts_on, &minutes, saved_at).map_err(corrupt)
     })
     .collect()
 }
@@ -75,7 +75,10 @@ pub(super) async fn lock_and_check(
     employee_id: Uuid,
     read: &ExpectedHoursRead,
 ) -> Result<(), RepositoryError> {
-    lock_employee(conn, company_id, employee_id).await?;
+    let (_, employee_version) = lock_employee(conn, company_id, employee_id).await?;
+    if employee_version != read.employee_version {
+        return Err(conflict("staff.employees"));
+    }
     check_closed_months(conn, company_id, employee_id, &read.closed_months).await?;
     let ids = [employee_id];
     if of_employees(&mut *conn, company_id, &ids).await? != read.schedules {
@@ -166,7 +169,7 @@ impl WorkScheduleRepository for PgWorkScheduleRepository {
         .bind(schedule.starts_on())
         .bind(schedule.minutes())
         .bind(saved_by)
-        .bind(Utc::now())
+        .bind(schedule.saved_at())
         .execute(&mut *tx)
         .await?;
         outbox::enqueue(&mut tx, action, &[]).await?;
@@ -249,6 +252,7 @@ mod tests {
 
         async fn read(&self, employee: &Employee) -> ExpectedHoursRead {
             ExpectedHoursRead {
+                employee_version: employee.version(),
                 schedules: self.of(employee).await,
                 ..ExpectedHoursRead::default()
             }
@@ -340,6 +344,12 @@ mod tests {
         assert!(!pg.remove(&october, &before).await);
 
         let open = pg.read(jose).await;
+        let of_another_record = ExpectedHoursRead {
+            employee_version: jose.version() + 1,
+            ..open.clone()
+        };
+        assert!(!pg.save(&november, &of_another_record).await);
+        assert!(!pg.remove(&october, &of_another_record).await);
         pg.world.close_month(jose, "2026-10");
         let closing = pg.world.store.closings().remove(0);
         let closings = PgTimeSheetClosingRepository::new(pool.clone());
@@ -430,15 +440,19 @@ mod tests {
         let pg = stored(&pool).await;
         let jose = &pg.world.jose;
         let october = pg.world.schedule(jose, "2026-10-01", FULL_WEEK);
-        let from_another =
-            WorkSchedule::new(Uuid::now_v7(), jose.id(), october.starts_on(), &SHORT_WEEK).unwrap();
+        let from_another = WorkSchedule::new(
+            Uuid::now_v7(),
+            jose.id(),
+            october.starts_on(),
+            &SHORT_WEEK,
+            Utc::now(),
+        )
+        .unwrap();
 
-        assert!(!pg.save(&from_another, &ExpectedHoursRead::default()).await);
-        assert!(pg.save(&october, &ExpectedHoursRead::default()).await);
-        assert!(
-            !pg.remove(&from_another, &ExpectedHoursRead::default())
-                .await
-        );
+        let nothing = pg.read(jose).await;
+        assert!(!pg.save(&from_another, &nothing).await);
+        assert!(pg.save(&october, &nothing).await);
+        assert!(!pg.remove(&from_another, &nothing).await);
         assert_eq!(pg.of(jose).await, [october]);
 
         PgEmployeeRepository::new(pool.clone())

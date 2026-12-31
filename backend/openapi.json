@@ -105,7 +105,7 @@
             }
           },
           "409": {
-            "description": "A month was closed or reopened, or his schedules or absences changed, at the same time (`conflict`); try again",
+            "description": "A month was closed or reopened, or his record, schedules or absences changed, at the same time (`conflict`); try again",
             "content": {
               "application/json": {
                 "schema": {
@@ -21115,7 +21115,7 @@
             }
           },
           "409": {
-            "description": "A month was closed or reopened, or his schedules or absences changed, at the same time (`conflict`); try again",
+            "description": "A month was closed or reopened, or his record, schedules or absences changed, at the same time (`conflict`); try again",
             "content": {
               "application/json": {
                 "schema": {
@@ -22864,7 +22864,7 @@
             }
           },
           "409": {
-            "description": "The month is already closed (`month_already_closed`), or it was closed, or a punch, a schedule or an absence changed, at the same time (`conflict`); close again",
+            "description": "The month is already closed (`month_already_closed`), or it was closed, or his record, a punch, a schedule or an absence changed, at the same time (`conflict`); close again",
             "content": {
               "application/json": {
                 "schema": {
@@ -23227,7 +23227,7 @@
             }
           },
           "409": {
-            "description": "A month was closed or reopened, or his schedules or absences changed, at the same time (`conflict`); try again",
+            "description": "The schedule isn't the one of `updated_at` any more, or a month was closed or reopened, or his record, schedules or absences changed, at the same time (`conflict`); read it again",
             "content": {
               "application/json": {
                 "schema": {
@@ -23295,6 +23295,16 @@
               "format": "date"
             },
             "example": "2026-10-01"
+          },
+          {
+            "name": "updated_at",
+            "in": "query",
+            "description": "The schedule's `updated_at` as it was read; without it, nothing is compared",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
           }
         ],
         "responses": {
@@ -23302,7 +23312,7 @@
             "description": "Removed: its days go back to the schedule before it, or to none"
           },
           "400": {
-            "description": "Malformed id or date (`bad_request`) or no active company (`company_required`)",
+            "description": "Malformed id, date or `updated_at` (`bad_request`) or no active company (`company_required`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -23342,7 +23352,7 @@
             }
           },
           "409": {
-            "description": "A month was closed or reopened, or his schedules or absences changed, at the same time (`conflict`); try again",
+            "description": "The schedule isn't the one of `updated_at` any more, or a month was closed or reopened, or his record, schedules or absences changed, at the same time (`conflict`); read it again",
             "content": {
               "application/json": {
                 "schema": {
@@ -125181,6 +125191,14 @@
             ],
             "maxItems": 7,
             "minItems": 7
+          },
+          "updated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "The `updated_at` of this day's schedule as it was read, `null` when there was none; without it, nothing is compared"
           }
         },
         "additionalProperties": false
@@ -138109,7 +138127,8 @@
         "type": "object",
         "required": [
           "starts_on",
-          "minutes"
+          "minutes",
+          "updated_at"
         ],
         "properties": {
           "minutes": {
@@ -138134,6 +138153,11 @@
             "format": "date",
             "description": "In force from this day until the next schedule's",
             "example": "2026-10-01"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was last saved, to be sent back with a change of it"
           }
         }
       },

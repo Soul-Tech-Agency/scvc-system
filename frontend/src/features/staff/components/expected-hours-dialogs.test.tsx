@@ -21,8 +21,17 @@ vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextN
 vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 5_000 });
 
-const SINCE_OCTOBER: WorkSchedule = { starts_on: "2026-10-01", minutes: [480, 480, 480, 480, 480, 240, 0] };
-const SINCE_MARCH: WorkSchedule = { starts_on: "2026-03-01", minutes: [540, 540, 540, 540, 480, 0, 0] };
+const UPDATED_AT = "2026-10-01T12:00:00.123456Z";
+const SINCE_OCTOBER: WorkSchedule = {
+  starts_on: "2026-10-01",
+  minutes: [480, 480, 480, 480, 480, 240, 0],
+  updated_at: UPDATED_AT,
+};
+const SINCE_MARCH: WorkSchedule = {
+  starts_on: "2026-03-01",
+  minutes: [540, 540, 540, 540, 480, 0, 0],
+  updated_at: UPDATED_AT,
+};
 const MONTH_CLOSED =
   "O ponto de 09/2026 já está fechado, e este horário mudaria esse mês. Comece em 01/10/2026 ou peça ao dono para reabrir o mês.";
 const EMPTY_DAY = "Informe as horas (use 0h00 para o dia sem trabalho).";
@@ -30,14 +39,18 @@ const OVERLAPS = "Já existe uma ausência em 19/10/2026. Remova a outra antes."
 const CONFLICT = "Este registro já existe ou foi alterado por outra pessoa. Atualize e tente novamente.";
 
 function serveSchedules(initial: WorkSchedule[]) {
-  const state = { schedules: initial, saved: [] as WorkSchedule[], removed: [] as string[] };
+  const state = {
+    schedules: initial,
+    saved: [] as Omit<WorkSchedule, "updated_at">[],
+    removed: [] as string[],
+  };
   server.use(
     http.get("/employees/{id}/work-schedules", ({ response }) => response(200).json({ data: state.schedules })),
     http.put("/employees/{id}/work-schedules/{starts_on}", async ({ params, request, response }) => {
       const { minutes } = await request.json();
       const schedule = { starts_on: String(params.starts_on), minutes };
       state.saved.push(schedule);
-      return response(200).json({ data: schedule });
+      return response(200).json({ data: { ...schedule, updated_at: UPDATED_AT } });
     }),
     http.delete("/employees/{id}/work-schedules/{starts_on}", ({ params, response }) => {
       state.removed.push(String(params.starts_on));

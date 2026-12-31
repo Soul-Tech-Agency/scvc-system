@@ -381,6 +381,7 @@ mod tests {
                 rita.id(),
                 starts_on.parse().unwrap(),
                 &[480, 480, 480, 480, 480, 240, 0],
+                DateTime::UNIX_EPOCH,
             )
             .unwrap()
         };

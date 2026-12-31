@@ -111,8 +111,8 @@ The standard routes (`/employees`), plus `GET /employees/me` (`get_own`) and `PO
 | `employee_already_ended` | 422 | Este funcionário já tem data de desligamento. Desfaça o desligamento para mudar o tipo. | `change_kind` of a record with `terminated_on` |
 | `invalid` (`starts_on`) | 422 | names the day or the month | `change_kind` with a date outside the rules of Changing the kind |
 | `employee_has_records` | 422 | O funcionário já tem marcações de ponto. Use Desligar. | `remove` or `purge` of an employee with punches |
-| `employee_has_records` | 422 | O ponto de {mm/aaaa} deste funcionário está fechado. Use Desligar, ou peça ao dono para reabrir o mês. | `remove` of an employee with a closed month; the last one |
-| `month_closed` | 422 | O ponto de {mm/aaaa} já está fechado, e esta alteração mudaria o que ele mostra. Escolha outra data ou peça ao dono para reabrir o mês. | `update`, `terminate` or `change_kind` with a date that would change a closed month; the last one |
+| `employee_has_records` | 422 | O ponto de {mm/aaaa} deste funcionário está fechado. Use Desligar, ou peça ao dono para reabrir o mês. | `remove` of an employee with a closed month; every one, as in "08/2026 e 09/2026", with "reabrir os meses" |
+| `month_closed` | 422 | O ponto de {mm/aaaa} já está fechado, e esta alteração mudaria o que ele mostra. Se ela está certa, peça ao dono para reabrir o mês. | `update`, `terminate` or `change_kind` with a date that would change a closed month; every one, as above. It doesn't suggest another date, because a false one would be typed |
 | `employee_has_salary_launches` | 422 | Remova o funcionário antes: isso cancela os salários lançados ainda não pagos. | `purge` while a salary month is `requested`, `launched` or `withdrawing` |
 | `category_kind_mismatch` | 422 | Escolha uma categoria de despesa. | a salary category of kind `income` |
 | `invalid` (`salary`, `pay_day`, `salary_category_id`) | 422 | see `docs/salary.md` | the salary fields |
