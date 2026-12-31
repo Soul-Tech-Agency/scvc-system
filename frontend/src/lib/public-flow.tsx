@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 
 export type FlowPurpose = "sign_up" | "login";
 
@@ -22,6 +22,7 @@ export type PublicFlow = {
 type PublicFlowState = {
   flow: PublicFlow | null;
   setFlow: (flow: PublicFlow | null) => void;
+  typedKey: number;
 };
 
 const PublicFlowContext = createContext<PublicFlowState | null>(null);
@@ -33,8 +34,16 @@ export function PublicFlowProvider({
   initialFlow?: PublicFlow | null;
   children: ReactNode;
 }) {
-  const [flow, setFlow] = useState<PublicFlow | null>(initialFlow);
-  const value = useMemo(() => ({ flow, setFlow }), [flow]);
+  const [{ flow, typedKey }, setState] = useState({ flow: initialFlow, typedKey: 0 });
+  const setFlow = useCallback(
+    (next: PublicFlow | null) =>
+      setState((before) => ({
+        flow: next,
+        typedKey: before.flow?.typed && !next?.typed ? before.typedKey + 1 : before.typedKey,
+      })),
+    [],
+  );
+  const value = useMemo(() => ({ flow, setFlow, typedKey }), [flow, setFlow, typedKey]);
   return <PublicFlowContext.Provider value={value}>{children}</PublicFlowContext.Provider>;
 }
 

@@ -181,7 +181,7 @@ test.describe("Criar chave when something goes wrong", () => {
   test("unticks the permissions the member no longer holds after a 403 and sends the rest", { tag: "@visual" }, async ({
     page,
   }) => {
-    let held = ["integration_key:read", "integration_key:create", "ticket:read", "ticket:create"];
+    let held = ["integration_key:read", "integration_key:create", "ticket:read", "ticket:create", "manual_ticket:manage"];
     const member = () =>
       aCompany({
         id: "c8",

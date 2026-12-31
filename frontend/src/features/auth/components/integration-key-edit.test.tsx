@@ -331,6 +331,26 @@ describe("IntegrationKeyEditPage", { timeout: 20_000 }, () => {
     expect(screen.getByRole("checkbox", { name: "Ver Tickets" })).toBeEnabled();
   });
 
+  it("blocks Criar in Tickets for who can't approve manual tickets, on a key that doesn't have it", async () => {
+    serveKey([anIntegrationKey({ permissions: ["ticket:read"] })]);
+    renderEdit(restrictedTo("integration_key:read", "integration_key:update", "ticket:read", "ticket:create"));
+
+    expect(await screen.findByRole("checkbox", { name: "Criar Tickets" })).toBeDisabled();
+    expect(screen.getByText(/só um dono ou quem aprova ticket manual pode dar a uma chave/)).toBeInTheDocument();
+  });
+
+  it("lets who can't approve take Criar in Tickets off a key that has it, and tick it again before saving", async () => {
+    serveKey();
+    renderEdit(restrictedTo("integration_key:read", "integration_key:update", "ticket:read", "ticket:create"));
+
+    const box = await screen.findByRole("checkbox", { name: "Criar Tickets" });
+    await userEvent.click(box);
+    expect(box).not.toBeChecked();
+    await userEvent.click(box);
+    expect(box).toBeChecked();
+    expect(screen.queryByText(/quem aprova ticket manual/)).not.toBeInTheDocument();
+  });
+
   it("shows a reader the key as text, without a form", async () => {
     serveKey();
     renderEdit(restrictedTo("integration_key:read"));
