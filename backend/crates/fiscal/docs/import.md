@@ -21,6 +21,7 @@ Members and integration keys import received NF-e by XML, PDF (DANFE) or `.zip` 
 | `POST /invoice-imports/{id}/confirm`, `GET …/summary.csv` | confirm with `analysis_sha256` and one item per row; the per-file summary |
 | `GET /invoices/{id}` | adds the A7 detail: `signature_problem`, `signature_kept_by(_name|_at)`, `protocol`, `duplicatas`, `title` (`{hidden: true}` without `title:read`, or a payroll title without `payroll:read`), `purchase` (see The purchase registered from a note in `docs/invoices.md`), `link_suggestion` (owner or `invoice:update`; see Link suggestion), `purge_on_removal` |
 | `GET /invoices/{id}/partner-draft` | the counterpart: the registered partner, or a draft from the stored XML (read again) or from the typed name and document; 422 on an issued note |
+| `GET /invoices/{id}/future-delivery` | the sale for future delivery the note belongs to: see The notes of a sale for future delivery |
 | `POST /invoices` (hand attach) | 201 `{restored: false}`; on a removed key, a member's attach restores it: 200 `{restored: true, ignored}` (A10); a retry with the same `Idempotency-Key`: 200, see Hand attach retries |
 
 `Idempotency-Key` (a UUID header) on the upload is kept in `fiscal.invoice_import_idempotency`, keyed by `(company_id, import_id, caller_kind, caller_id, key)` with the file's SHA-256 as `request_hash`. The same key with the same file in the same batch answers that row; the same key with another file in the same batch answers 409 `idempotency_key_reused`. Keys are per batch (K-I L1, ADR 0018 Note 1): the same key in another batch is a new request, and an answer never returns a file of another batch.
@@ -67,12 +68,23 @@ The answer shows the restored note to a caller with `invoice:read`, or when its 
 - **None** when the note is linked, removed, already made an account from its duplicatas, or is held by the purchase registered from it (the same for who doesn't see purchases); on a row that was not imported; on every row of a batch that would get the same operation (two equal notes, one purchase: the person chooses which one is its); and when 20 operations are that near, the most `finance` answers, because there may be others. The answer to one upload or to one `PATCH` of a file doesn't look at the other rows; the batch does.
 - **Never in the way:** when the search fails, or takes more than 3 seconds, the reason goes to the log and nothing is suggested. The note's page, the batch and the confirm answer as usual.
 
+## The notes of a sale for future delivery
+
+One sale has the **invoice note**, of the whole value, and a **trip note** with each delivery (backlog #109, `docs/product/features/future-delivery-note.md`).
+
+- **Which one a note is** comes from the codes of its items (`crates/shared_kernel/docs/nfe.md`). An exit note with other codes is a trip note too when its XML names an invoice note of the same issuer that the company has (AC-10). The rule is in one place, `usecases/invoice/future_delivery.rs`, for the account from the duplicatas, the purchase a note fills, and this route. Nothing is stored: the kept XML is read at each request.
+- `GET /invoices/{id}/future-delivery` (owner or `invoice:read`, any company) answers four fields, all empty for any other note and for one without an XML that can be read:
+  - `kind`: `invoice`, `trip`, or `null`;
+  - `invoice_note` `{ id, number }`: the note of the whole value that a trip note names. `id` is `null` when the company doesn't have it: never imported, removed, or of another company. It is `null` when the file names none of the issuer's, or only notes that are something else, and, without `payroll:read`, when the note is linked to a payroll account. Of several, the first the company has, among the first 20 of the file;
+  - `link_suggestion` `{ kind, id }`: the purchase that the invoice note is in, of inputs or of grain, not canceled, even with a note already. For who has `invoice:update` and reads that kind, while the trip note has no link, no purchase, and no account of its own. The screen shows it before the one of `GET /invoices/{id}`, and links with `PATCH /invoices/{id}`, by its rules;
+  - `another_input_purchase`: the two notes are in different purchases of inputs. Each load of grain has its own purchase, so grain is never told.
+
 ## The account from the duplicatas
 
 Importing or linking a note never creates an account. On the page of a received note whose XML has duplicatas, a person may start one already filled in, "Criar conta a pagar a partir das duplicatas" ("a receber" when the company is the note's issuer). Nothing is saved before the confirmation; then the note has one account, with one installment per duplicata, and confirming again answers that same account.
 
 - **Who:** the owner, or whoever has both `title:create` and `invoice:read`, a member or an integration key. Not the assistant: the two operations are `closed` to it.
-- **Before:** the note is not an entry one (`tpNF` 0: its issuer's purchase, be it the company or a customer) nor one of a sale for future delivery (backlog #109), its other side is a registered partner, it is linked to no operation, and the months of the note and of the installments are open. The routes (`GET /fiscal-notes/{invoice_id}/title-draft` and `POST /titles/from-fiscal-note`), the refusals and the warnings are `finance`'s, in `crates/finance/docs/titles-from-fiscal-notes.md`; it reads the note through `find_note_for_title` and `find_note_reading` (`docs/integration.md`).
+- **Before:** the note is not an entry one (`tpNF` 0: its issuer's purchase, be it the company or a customer) nor one of a sale for future delivery (above), its other side is a registered partner, it is linked to no operation, and the months of the note and of the installments are open. The routes (`GET /fiscal-notes/{invoice_id}/title-draft` and `POST /titles/from-fiscal-note`), the refusals and the warnings are `finance`'s, in `crates/finance/docs/titles-from-fiscal-notes.md`; it reads the note through `find_note_for_title` and `find_note_reading` (`docs/integration.md`).
 - **After:** `title` in `GET /invoices/{id}` is that account (looked for in every received note, with duplicatas or not), and linking the note to an operation answers 422 `invoice_has_title` while the account lives.
 
 ## Jobs (bodies here, scheduled by `app`)

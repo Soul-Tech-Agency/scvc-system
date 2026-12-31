@@ -1,5 +1,6 @@
 mod import;
 mod invoice;
+mod invoice_future_delivery;
 mod invoice_purchase_draft;
 mod invoice_recipients;
 mod invoice_ticket;
@@ -44,6 +45,7 @@ use crate::application::usecases::invoice::correct::CorrectInvoiceUseCase;
 use crate::application::usecases::invoice::correction_file::DownloadCorrectionUseCase;
 use crate::application::usecases::invoice::correction_preview::PreviewCorrectionUseCase;
 use crate::application::usecases::invoice::download::DownloadInvoiceUseCase;
+use crate::application::usecases::invoice::future_delivery::FutureDeliveryUseCase;
 use crate::application::usecases::invoice::get::GetInvoiceUseCase;
 use crate::application::usecases::invoice::issue::IssueInvoiceUseCase;
 use crate::application::usecases::invoice::issuing::IssuingDeps;
@@ -150,6 +152,7 @@ struct UseCases {
     update_invoice: UpdateInvoiceUseCase,
     remove_invoice: RemoveInvoiceUseCase,
     purge_invoice: PurgeInvoiceUseCase,
+    future_delivery: FutureDeliveryUseCase,
     partner_draft: PartnerDraftUseCase,
 }
 
@@ -434,6 +437,11 @@ fn router_with(
         update_invoice: UpdateInvoiceUseCase::new(invoices.clone(), ports.finance.clone()),
         remove_invoice: RemoveInvoiceUseCase::new(invoices.clone()),
         purge_invoice: PurgeInvoiceUseCase::new(invoices.clone()),
+        future_delivery: FutureDeliveryUseCase::new(
+            invoices.clone(),
+            ports.finance.clone(),
+            file_storage.clone(),
+        ),
         partner_draft: PartnerDraftUseCase::new(
             invoices,
             ports.partners.clone(),
@@ -521,6 +529,10 @@ fn router_with(
         .route("/invoices/{id}/pdf", get(invoice::pdf))
         .route("/invoices/{id}/partner-draft", get(invoice::partner_draft))
         .route(
+            "/invoices/{id}/future-delivery",
+            get(invoice_future_delivery::get),
+        )
+        .route(
             "/number-voidings",
             post(number_voiding::register).get(number_voiding::list),
         )
@@ -590,6 +602,7 @@ fn router_with(
         invoice::xml,
         invoice::pdf,
         invoice::partner_draft,
+        invoice_future_delivery::get,
         invoice_purchase_draft::get,
         invoice_ticket::set,
         invoice_ticket::remove,

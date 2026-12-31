@@ -384,6 +384,7 @@ fiscal_invoice_correct_preview             closed     -        -
 fiscal_invoice_correction_download         closed     -        -
 fiscal_invoice_download                    closed     -        -
 fiscal_invoice_download_pdf                closed     -        -
+fiscal_invoice_future_delivery             closed     -        -
 fiscal_invoice_get                         read       -        Consultar nota fiscal
 fiscal_invoice_import_confirm              write_s    -        Importar notas do lote
 fiscal_invoice_import_discard              closed     soft     -

@@ -17,6 +17,8 @@ const MAX_DUPLICATA_NUMBER: usize = 60;
 const MAX_NATURE: usize = 60;
 const MAX_DESCRIPTION: usize = 120;
 const MAX_UNIT: usize = 6;
+/// The layout's 999 `NFref` and 99 keys of `gPagAntecipado`.
+const MAX_NAMED_NOTES: usize = 999 + 99;
 const UTF8_BOM: &str = "\u{feff}";
 
 fn invalid(message: &str) -> DomainError {
@@ -253,6 +255,24 @@ fn future_delivery(info: Node<'_, '_>) -> Option<FutureDelivery> {
     found
 }
 
+fn named(info: Node<'_, '_>) -> Vec<AccessKey> {
+    let Some(ide) = child(info, "ide").ok().flatten() else {
+        return Vec::new();
+    };
+    let mut keys = Vec::new();
+    for key in children_named(ide, "NFref")
+        .chain(children_named(ide, "gPagAntecipado"))
+        .flat_map(|group| children_named(group, "refNFe"))
+        .take(MAX_NAMED_NOTES)
+        .filter_map(|entry| AccessKey::parse_strict(leaf(entry).ok().flatten()?).ok())
+    {
+        if !keys.contains(&key) {
+            keys.push(key);
+        }
+    }
+    keys
+}
+
 fn claimed_digest<'a>(signature: SignatureSlot<'a, '_>) -> Option<&'a str> {
     let SignatureSlot::One(signature) = signature else {
         return None;
@@ -412,4 +432,11 @@ pub(crate) fn with_located<R>(
 
 pub fn read(bytes: &[u8]) -> Result<NfeData, DomainError> {
     with_located(bytes, |_, data| data)
+}
+
+/// The keys of the notes an NF-e names: `NFref`, then the payments made before the delivery
+/// (`gPagAntecipado`, NT 2025.002), in the file's order and each once. An odd key is left out, and a
+/// file that can't be read names none.
+pub fn named_notes(bytes: &[u8]) -> Vec<AccessKey> {
+    with_located(bytes, |located, _| named(located.info)).unwrap_or_default()
 }

@@ -894,6 +894,7 @@ mod tests {
     mod farm_balance_at_grain_merchant;
     mod farm_exits_at_grain_merchant;
     mod fix_invoice_detail_matching;
+    mod future_delivery;
     mod int84_flags;
     mod linked_ticket_permission;
     mod login_device;

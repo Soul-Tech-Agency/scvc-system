@@ -17,7 +17,7 @@ pub enum KeyIssuer { Cnpj(Document), Cpf(Document), Either { cnpj, cpf }, Unknow
 pub enum NfeKind { Nfe, Cte }
 pub enum Environment { Production, Homologation }   // tpAmb 1 / 2
 pub enum NoteDirection { Inbound, Outbound }        // tpNF 0 / 1; a CT-e is Outbound
-pub enum FutureDelivery { Invoice, Trip }           // the note of the whole value / of each trip
+pub enum FutureDelivery { Invoice, Trip }           // the note of the whole value / of each trip; code() invoice | trip
 pub struct NoteReading { direction, future_delivery: Option<FutureDelivery> }   // what fiscal tells finance about a kept note
 pub struct Party { document: Document, name, trade_name, state_registration, address: Option<RawAddress>, phone }
 pub struct RawAddress { street, number, complement, district, city, city_code, state, zip }   // all Option<String>, as printed
@@ -33,6 +33,7 @@ pub struct NfeData { kind, model, environment, direction, access_key, number, se
 pub struct ContentDigest;                 // as_str() "sha1:<b64>" | "sha256:<b64>"; parse(stored); no PartialEq (SEC-L6)
 pub fn same_content(a: Option<&ContentDigest>, b: Option<&ContentDigest>) -> bool;   // false if either is None
 pub fn read(bytes: &[u8]) -> Result<NfeData, DomainError>;
+pub fn named_notes(bytes: &[u8]) -> Vec<AccessKey>;   // the notes that an NF-e names
 pub fn read_verified(bytes: &[u8], anchors: &TrustAnchors) -> Result<(NfeData, SignatureVerdict), DomainError>;
 pub fn cents(value: &str) -> Option<i64>;
 pub enum ChainTrust { Checked /* valid */, Legacy /* valid_legacy_chain */, Unchecked /* valid_unchained, tests only */ }
@@ -76,6 +77,7 @@ Every other refusal is "Não foi possível ler o XML da nota. Envie o XML de uma
 - `Party` reads `xFant`, `IE`, and `enderEmit`/`enderDest` (with its `fone`).
 - **Duplicatas** (`infNFe/cobr/dup`): none is `None`; more than 120, or any `dup` with a missing or bad `dVenc`, a `vDup` not above zero, or an `nDup` over 60 characters, is `Unreadable`; a bad value never refuses the note, but a split leaf or a repeated `cobr` does. A CT-e has none.
 - **Future delivery** (`infNFe/det/prod/CFOP`, backlog #109): any item with 5922 or 6922 is the `Invoice` note; otherwise any with 5116, 5117, 6116 or 6117 is a `Trip` note.
+- **Notes it names** (`ide/NFref/refNFe`, then `ide/gPagAntecipado/refNFe`, NT 2025.002): `named_notes` answers their keys, in the file's order and each once, under the same limits as `read`. It is asked apart, and `NfeData` doesn't carry them. An odd key is left out, and a file that can't be read names none.
 - **Items** (`infNFe/det/prod`, #154): `xProd` (up to 120 characters), `NCM`, `uCom` (up to 6), `qCom` with its 4 decimals and `vUnCom` with its 10, as integers so that nothing is rounded; `kilograms` is `qTrib` when `uTrib` is KG, the only thing in a note that tells the weight of a sack or a bag. None is `None`; more than 990, or one item without its description, unit, quantity or price, makes them all `Unreadable`. An `NCM` that isn't eight digits is only left out.
 - **Natureza** (`ide/natOp`): as printed, up to 60 characters.
 - The CFOP, the items and the natureza are the exception to the rule above: one that is missing, repeated, split or odd never refuses the note.

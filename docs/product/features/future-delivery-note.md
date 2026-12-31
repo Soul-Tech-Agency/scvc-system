@@ -1,6 +1,6 @@
 # Future delivery: one sale, several notes, one debt (backlog #109)
 
-**Status:** slice 1 in code (2026-12-30), for the big release; slices 2 and 3 ready to build; no question for the owner, two for the accountant · **Track:** Full (money); slice 3 Normal · **Modules:** `fiscal`, `finance`, `shared_kernel`, `app`, frontend (`fiscal`) · **Company kinds:** farm and grain merchant · **Input:** user, 2026-11-26 (directive 4.1) and 2026-12-29 (FIS-50) · **Rules:** [Titles from fiscal notes](../../../backend/crates/finance/docs/titles-from-fiscal-notes.md), [Invoices](../../../backend/crates/fiscal/docs/invoices.md)
+**Status:** slices 1 and 2 in code (2026-12-30 and 2026-12-31), the first for the big release; slice 3 ready to build; no question for the owner, two for the accountant · **Track:** Full (money); slice 3 Normal · **Modules:** `fiscal`, `finance`, `shared_kernel`, `app`, frontend (`fiscal`) · **Company kinds:** farm and grain merchant · **Input:** user, 2026-11-26 (directive 4.1) and 2026-12-29 (FIS-50) · **Rules:** [Titles from fiscal notes](../../../backend/crates/finance/docs/titles-from-fiscal-notes.md), [Invoices](../../../backend/crates/fiscal/docs/invoices.md)
 
 All names and figures here are invented. "Note" is the nota fiscal and "bill" the conta a pagar or a receber.
 
@@ -100,14 +100,14 @@ No migration, and nothing is rewritten. An older screen shows the server's text,
 - **Slice 1 (built):** the refusal comes right after `refuse_entry` (`title/from_fiscal_note.rs`), from the same reading of the kept file: `fiscal::find_note_reading`, the port's `reading()`, and `NfeData.future_delivery` in `shared_kernel`.
 - `nfe::read` never refuses a note for the CFOP of its items: what is odd or missing is "not future delivery". Slice 2 of [note-to-purchase](note-to-purchase.md) (#154) reads the items in the same place. Its form (slice 7) shows the text of AC-1 or AC-2 above the fields.
 - No screen in slice 1: `duplicatas-dialog.tsx:321` shows the server's text.
-- **Slice 2:** the key is in `ide/NFref/refNFe` and, in the notes of the new rule, also in `ide/gPagAntecipado/refNFe` (check it in the layout, NT 2025.002). It is read on request, as `partner_draft.rs` does, and not stored. AC-11 and AC-12 need only the kind and id of N's operation, which `fiscal` has: `finance` isn't touched.
+- **Slice 2 (built):** `GET /invoices/{id}/future-delivery` answers all that slice 3 shows (The notes of a sale for future delivery, in `backend/crates/fiscal/docs/import.md`). The key is in `ide/NFref/refNFe` and, in the notes of the new rule, also in `ide/gPagAntecipado/refNFe`. It is read on request, and not stored. AC-11 and AC-12 need only the kind and id of N's operation, which `fiscal` has: `finance` isn't touched, and gets AC-10 through `find_note_reading`.
 
 ## Slices (each at most a day; none has a migration)
 
 | # | What goes live | Module | Depends on |
 |---|---|---|---|
 | 1 | **Built.** Neither note makes a bill (AC-1 to AC-8) | `shared_kernel`, `fiscal`, `finance`, `app` | nothing; **for the big release**, which opens the hole |
-| 2 | The trip note finds its sale, the suggestion and the warning, in the API (AC-10 to AC-13, and what AC-9 shows) | `shared_kernel`, `fiscal` | 1 |
+| 2 | **Built.** The trip note finds its sale, the suggestion and the warning, in the API (AC-10 to AC-13, and what AC-9 shows) | `shared_kernel`, `fiscal` | 1 |
 | 3 | The same on the note's page (AC-9, AC-11, AC-12) | frontend `fiscal` | 2 |
 
 **Out of scope:** the list of trip notes on the invoice note's page (it would need storing the key; the purchase's page already lists all its notes); quantities read from the notes; sales delivered to a third party ("venda à ordem"); returns; a warning, when a purchase is registered, that an equal bill exists.
