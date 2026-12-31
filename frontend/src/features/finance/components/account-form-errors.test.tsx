@@ -120,6 +120,28 @@ describe("AccountCreatePage: API failures", () => {
     );
   });
 
+  it("puts a closed month of the company under the opening date, with the focus on it", async () => {
+    const message = "O mês 09/2026 está fechado no financeiro. Escolha uma data de um mês aberto.";
+    server.use(
+      http.post("/accounts", ({ response }) =>
+        response.untyped(
+          Response.json({ error: { code: "period_closed", message, scope: "month", month: "2026-09" } }, { status: 422 }),
+        ),
+      ),
+    );
+    renderPage(<AccountCreatePage />);
+    await fillBank();
+    await userEvent.click(screen.getByRole("button", { name: "Cadastrar conta" }));
+
+    const date = screen.getByRole("textbox", { name: "Data do saldo inicial" });
+    await waitFor(() =>
+      expect(date).toHaveAccessibleDescription(
+        /O mês 09\/2026 está fechado no financeiro\. Escolha uma data de um mês aberto\./,
+      ),
+    );
+    await waitFor(() => expect(date).toHaveFocus());
+  });
+
   it("puts a 422 on a field the form does not have in an Alert at the top", async () => {
     server.use(
       http.post("/accounts", ({ response }) =>
