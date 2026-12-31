@@ -101,6 +101,9 @@ test("offsets a payable against a receivable and reverses it with a reason", asy
   const dialog = page.getByRole("dialog", { name: "Encontro de contas com Produtor E2E" });
   await dialog.getByRole("radio", { name: /Frete devido ao produtor/ }).check();
   await expect(dialog.getByRole("textbox", { name: "Valor" })).toHaveValue(/400,00/);
+  await dialog
+    .getByRole("textbox", { name: "Data do acordo" })
+    .fill(dayInBrasilia().split("-").reverse().join("/"));
   await dialog.getByRole("textbox", { name: /^Motivo/ }).fill("Acerto combinado com o produtor");
   await dialog.getByRole("button", { name: "Conferir", exact: true }).click();
   await checkAccessible(page);

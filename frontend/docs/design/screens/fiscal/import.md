@@ -665,7 +665,7 @@ Opening: `GET /fiscal-notes/{invoice_id}/title-draft`, `Skeleton`; nothing is cr
 +----------------------------------------------------------------+
 ```
 
-The sentence of the stock ("Se o item entra no estoque…") shows only on a conta a pagar: the purchase of supplies makes its own conta, and a second one would be paid twice.
+The sentence of the stock ("Se o item entra no estoque…") shows only on a conta a pagar: the purchase of supplies makes its own conta, and a second one would be paid twice. Without `input_purchase:create` it reads "Se o item entra no estoque, não crie a conta aqui: peça a quem pode registrar em Compras de insumos e ligar a nota."
 
 `sm:max-w-lg`, `grid-cols-[minmax(0,1fr)]`, full screen below 640 px; the table has `caption` "Parcelas das duplicatas" and scrolls inside the form with up to 120 rows, the totals in `tfoot`. The note's marks ("Assinatura não verificada", "Sem XML") sit next to the title (Amendment 1 L6).
 

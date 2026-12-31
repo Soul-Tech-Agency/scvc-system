@@ -528,7 +528,9 @@ describe("the time clock invitation on the employee's page", () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderPage(<EmployeePage id={employee.id} />);
     await user.click(await screen.findByRole("button", { name: "Liberar o ponto" }));
-    await user.click(await screen.findByRole("button", { name: "É esta pessoa, liberar" }));
+    const confirm = await screen.findByRole("button", { name: "É esta pessoa, liberar" });
+    await waitFor(() => expect(getComputedStyle(confirm).pointerEvents).not.toBe("none"));
+    await user.click(confirm);
     await act(() => vi.advanceTimersByTimeAsync(14_000));
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
     await act(() => vi.advanceTimersByTimeAsync(1_500));

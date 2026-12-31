@@ -147,7 +147,7 @@ it("says that the bill could not be read, and reads it again", async () => {
         : response(200).json({ data: aBill(9_575, 4_575) }),
     ),
   );
-  ask(perSack);
+  ask(fixed);
 
   expect(await screen.findByText("Você não tem permissão para esta ação.")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Continuar" })).toBeDisabled();

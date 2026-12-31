@@ -156,6 +156,20 @@ describe("HarvestCostsPage on a farm, where defensivo and fertilizante leave by 
     expect(screen.getAllByRole("link", { name: "Registrar uso" })).toHaveLength(2);
   });
 
+  it.each([
+    ["talhões", "product:read"],
+    ["produtos", "field:read"],
+  ])("offers no application to who can't see the %s its form asks for", async (_missing, permission) => {
+    serveCosts([], 0);
+    renderPage(<HarvestCostsPage id="h1" />, {
+      company: farm,
+      membership: restrictedTo("harvest:read", "field_application:create", permission),
+    });
+
+    expect(await screen.findByText(FARM_TEXT)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Registrar aplicação" })).toBeNull();
+  });
+
   it("says under the table that the applications count", async () => {
     serveCosts();
     renderPage(<HarvestCostsPage id="h1" />, { company: farm });
