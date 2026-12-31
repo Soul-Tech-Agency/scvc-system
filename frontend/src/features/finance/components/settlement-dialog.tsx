@@ -100,6 +100,7 @@ import {
   type ReceiptFailure,
 } from "../documents/components/receipt-part";
 import {
+  MONEY_STATEMENTS,
   MoneyChoice,
   REFUND_CHOICE_TEXTS,
   REFUND_PROOF_CODES,
@@ -1090,7 +1091,7 @@ export function ReverseSettlementDialog({
   const offersCredit = settlement?.can_keep_as_credit === true && settlement.card?.kind !== "credit" && !again;
   const asksProof = proof.field !== null;
   const keeps = offersCredit && money === "kept";
-  const mistake = asksProof && money === "mistake";
+  const statement = asksProof ? MONEY_STATEMENTS[money] : undefined;
   const onOpenChange = (next: boolean) => {
     if (!next) {
       confirmation.reset();
@@ -1172,17 +1173,22 @@ export function ReverseSettlementDialog({
               options={[
                 { value: "given_back", label: asksProof ? REFUND_CHOICE_TEXTS.givenBack : CREDIT_TEXTS.giveBack },
                 ...(offersCredit ? [{ value: "kept" as const, label: CREDIT_TEXTS.keep }] : []),
-                ...(asksProof ? [{ value: "mistake" as const, label: REFUND_CHOICE_TEXTS.mistake }] : []),
+                ...(asksProof
+                  ? [
+                      { value: "mistake" as const, label: REFUND_CHOICE_TEXTS.mistake },
+                      { value: "wrong_data" as const, label: REFUND_CHOICE_TEXTS.wrongData },
+                    ]
+                  : []),
               ]}
-              value={keeps || mistake ? money : "given_back"}
+              value={keeps || statement ? money : "given_back"}
               onChange={setMoney}
             >
-              {keeps || mistake ? null : proof.field}
+              {keeps || statement ? null : proof.field}
             </MoneyChoice>
           ) : null}
         </>
       }
-      confirmDisabled={load.missing || (!keeps && !mistake && proof.preparing)}
+      confirmDisabled={load.missing || (!keeps && !statement && proof.preparing)}
       codeHints={{
         conflict: (
           <Button
@@ -1198,12 +1204,12 @@ export function ReverseSettlementDialog({
           </Button>
         ),
       }}
-      reason={mistake ? EXPLAINED_REVERSAL_REASON : REVERSAL_REASON}
+      reason={statement ? EXPLAINED_REVERSAL_REASON : REVERSAL_REASON}
       onConfirm={async (reason) => {
         if (!settlement) return;
         try {
           if (keeps) await remove.mutateAsync({ id: settlement.id, reason, to_correct: false, keep_as_credit: true, ...load.body });
-          else if (mistake) await remove.mutateAsync({ id: settlement.id, reason, to_correct: again, no_money_moved: true, ...load.body });
+          else if (statement) await remove.mutateAsync({ id: settlement.id, reason, to_correct: again, ...statement, ...load.body });
           else await confirmation.reverse((flag) => remove.mutateAsync({ id: settlement.id, reason, to_correct: again, ...load.body, ...flag }));
         } catch (error) {
           if (!isNotFound(error)) throw error;

@@ -27,6 +27,8 @@ pub struct AdvanceMoveLine {
     pub entry: ContractAdvanceMove,
     /// The bill a deduction was taken off.
     pub title_id: Option<Uuid>,
+    /// The day of that bill's load.
+    pub load_on: Option<NaiveDate>,
     /// The account the returned money moved in.
     pub account_id: Option<Uuid>,
 }
@@ -229,6 +231,13 @@ pub trait ContractRepository: Send + Sync {
         &self,
         company_id: Uuid,
         id: Uuid,
+    ) -> Result<Option<ContractAdvanceLine>, RepositoryError>;
+
+    /// The advance this offset took a part of, the deduction undone or not.
+    async fn advance_of_offset(
+        &self,
+        company_id: Uuid,
+        offset_id: Uuid,
     ) -> Result<Option<ContractAdvanceLine>, RepositoryError>;
 
     /// Whether this entry is of a live advance or of a live return of one, and if it was linked.

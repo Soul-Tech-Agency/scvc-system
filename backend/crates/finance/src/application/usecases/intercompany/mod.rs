@@ -33,7 +33,7 @@ use crate::application::usecases::period_lock::{
     check_undone_accounts, closed_months, first_closed, intercompany_closed, saved_transactions,
 };
 use crate::application::usecases::sharing::{SHARED_ACCOUNT_USE, Sharing};
-use crate::application::usecases::{invalid, rule};
+use crate::application::usecases::{hidden_pay, invalid, rule};
 use crate::enterprise::entities::intercompany_payment::PaymentSide;
 use crate::enterprise::value_objects::period_touch::ClosedPeriod;
 
@@ -185,8 +185,16 @@ async fn shown(
     let company_id = actor.company_id();
     let ids: Vec<Uuid> = views.iter().map(|view| view.id).collect();
     let hidden = hidden_payroll(sharing.repositories.sharing.as_ref(), actor, &ids).await?;
-    for view in views.iter_mut().filter(|view| hidden.contains(&view.id)) {
-        view.description = PAYROLL_LINE.to_string();
+    let pay = hidden_pay(sharing.repositories.titles.as_ref(), actor, &ids).await?;
+    for view in &mut views {
+        if pay.contains(&view.id) {
+            view.payroll_hidden = true;
+            view.expense = None;
+            view.account = None;
+        }
+        if view.payroll_hidden || hidden.contains(&view.id) {
+            view.description = PAYROLL_LINE.to_string();
+        }
     }
     for refund in sharing
         .repositories

@@ -88,6 +88,9 @@ pub struct PaymentView {
     pub credit_card: bool,
     /// The live refunds, filled by the use cases that show the payment by itself.
     pub refunds: Vec<IntercompanyRefund>,
+    /// Of a person's pay, for who may not see it: set by the same use cases, which leave both sides
+    /// out.
+    pub payroll_hidden: bool,
 }
 
 #[derive(Debug, Clone, Copy)]

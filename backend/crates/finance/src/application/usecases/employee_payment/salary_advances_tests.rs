@@ -48,7 +48,7 @@ pub(super) async fn launch(kit: &Kit, employee: Uuid) -> (Uuid, Uuid) {
     (launch_id, employee_payment_id)
 }
 
-fn payment(kit: &Kit, id: Uuid) -> EmployeePayment {
+pub(super) fn payment(kit: &Kit, id: Uuid) -> EmployeePayment {
     kit.store
         .state()
         .employee_payments
@@ -110,6 +110,10 @@ pub(super) async fn cancel(kit: &Kit, id: Uuid) {
 }
 
 pub(super) async fn pay_part(kit: &Kit, salary: Uuid) {
+    pay(kit, salary, 1_000).await;
+}
+
+pub(super) async fn pay(kit: &Kit, salary: Uuid, amount: i64) {
     let origin =
         crate::enterprise::value_objects::title_origin::TitleOrigin::EmployeePayment(salary);
     let title_id = kit
@@ -132,7 +136,7 @@ pub(super) async fn pay_part(kit: &Kit, salary: Uuid) {
                 version: None,
                 installment_number: 1,
                 account_id: account.id(),
-                amount: 1_000,
+                amount,
                 interest: 0,
                 discount: 0,
                 settled_on: date("2026-12-05"),
@@ -167,6 +171,8 @@ async fn launched_before_the_rule(kit: &Kit, employee: Uuid) -> (Uuid, Uuid) {
             gross_amount: None,
             deduction: None,
             lines: Vec::new(),
+            goes_on: false,
+            parts: Vec::new(),
         },
     )
     .unwrap();

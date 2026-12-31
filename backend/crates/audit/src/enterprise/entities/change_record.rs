@@ -224,6 +224,22 @@ impl ChangeRecord {
         }
     }
 
+    /// Hides every value of the record: who, when and what was done stay, with the names of the
+    /// fields and the `null`s.
+    pub fn restrict_everything(&mut self) {
+        for state in [&mut self.before, &mut self.after].into_iter().flatten() {
+            match state {
+                Value::Object(fields) => {
+                    for value in fields.values_mut().filter(|value| !value.is_null()) {
+                        *value = Value::String(RESTRICTED.to_string());
+                    }
+                }
+                Value::Null => {}
+                other => *other = Value::String(RESTRICTED.to_string()),
+            }
+        }
+    }
+
     pub fn restrict_other_companies_lines(&mut self) {
         for state in [&mut self.before, &mut self.after].into_iter().flatten() {
             restrict_other_companies(state, self.company_id);
@@ -313,6 +329,23 @@ mod tests {
             assistant_connection_id: None,
             occurred_at: Utc::now(),
         }
+    }
+
+    #[test]
+    fn restricting_everything_keeps_only_the_names_of_the_fields_and_the_nulls() {
+        let mut fields = fields(CallerKind::System);
+        fields.before = Some(json!({ "amount": 300_000, "notes": null, "lines": [{ "a": 1 }] }));
+        fields.after = Some(json!(["Salário"]));
+        fields.personal_fields = Vec::new();
+        let mut record = ChangeRecord::new(fields).unwrap();
+
+        record.restrict_everything();
+
+        assert_eq!(
+            record.before(),
+            Some(&json!({ "amount": RESTRICTED, "notes": null, "lines": RESTRICTED }))
+        );
+        assert_eq!(record.after(), Some(&json!(RESTRICTED)));
     }
 
     #[test]

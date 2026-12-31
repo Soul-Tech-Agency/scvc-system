@@ -12,7 +12,7 @@ use crate::application::repositories::traits::purchase_repository::{
 };
 use crate::enterprise::entities::purchase::{
     LousaReference, OverContract, Purchase, PurchaseItem, PurchaseNote, PurchaseRecord,
-    PurchaseWithholding, SpotPrice,
+    PurchaseWithholding, SpotPrice, WithheldPart,
 };
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::producer_grain::ProducerGrain;
@@ -111,10 +111,37 @@ struct WithholdingRow {
     guide_title_id: Option<Uuid>,
 }
 
+#[derive(sqlx::FromRow)]
+struct PartRow {
+    purchase_id: Uuid,
+    tax_id: Uuid,
+    guide_title_id: Uuid,
+    amount: i64,
+}
+
 async fn assemble(pool: &PgPool, rows: Vec<PurchaseRow>) -> Result<Vec<Purchase>, RepositoryError> {
     let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
     let mut withholdings: HashMap<Uuid, Vec<PurchaseWithholding>> = HashMap::new();
     if !ids.is_empty() {
+        let mut parts: HashMap<(Uuid, Uuid), Vec<WithheldPart>> = HashMap::new();
+        for row in sqlx::query_as::<_, PartRow>(
+            "SELECT purchase_id, tax_id, guide_title_id, amount
+             FROM finance.purchase_withholding_parts
+             WHERE purchase_id = ANY($1)
+             ORDER BY purchase_id, tax_id, guide_title_id",
+        )
+        .bind(&ids)
+        .fetch_all(pool)
+        .await?
+        {
+            parts
+                .entry((row.purchase_id, row.tax_id))
+                .or_default()
+                .push(WithheldPart {
+                    guide_title_id: row.guide_title_id,
+                    amount: row.amount,
+                });
+        }
         for row in sqlx::query_as::<_, WithholdingRow>(
             "SELECT purchase_id, tax_id, name, rate, amount, status, guide_title_id
              FROM finance.purchase_withholdings
@@ -134,7 +161,12 @@ async fn assemble(pool: &PgPool, rows: Vec<PurchaseRow>) -> Result<Vec<Purchase>
                     row.status.parse::<WithholdingStatus>().map_err(corrupt)?,
                 )
                 .map_err(corrupt)?
-                .on_guide(row.guide_title_id),
+                .on_guide(row.guide_title_id)
+                .with_parts(
+                    parts
+                        .remove(&(row.purchase_id, row.tax_id))
+                        .unwrap_or_default(),
+                ),
             );
         }
     }

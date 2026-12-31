@@ -372,14 +372,14 @@ mod tests {
         let paid =
             world
                 .finance()
-                .salary_paid(world.company_id, world.carlos_partner, date("2026-10-01"));
+                .salary_paid(world.company_id, world.cassio_partner, date("2026-10-01"));
         let with_partner = |partner_id| SalaryPreviewRequest {
             partner_id: Some(partner_id),
             ..request("registered", None, "2024-03-01")
         };
 
         let moved = usecase_with(&world, "2026-11-04", paid.clone())
-            .handle(&owner(world.company_id), with_partner(world.carlos_partner))
+            .handle(&owner(world.company_id), with_partner(world.cassio_partner))
             .await
             .unwrap();
         let other = usecase_with(&world, "2026-11-04", paid)
@@ -450,7 +450,7 @@ mod tests {
         let paid =
             world
                 .finance()
-                .salary_paid(world.company_id, world.carlos_partner, date("2026-10-01"));
+                .salary_paid(world.company_id, world.cassio_partner, date("2026-10-01"));
         let actor = owner(world.company_id);
 
         let not_due = usecase(&world, "2026-11-07")
@@ -465,7 +465,7 @@ mod tests {
             .handle(
                 &actor,
                 SalaryPreviewRequest {
-                    partner_id: Some(world.carlos_partner),
+                    partner_id: Some(world.cassio_partner),
                     ..request("registered", None, "2026-03-02")
                 },
             )
@@ -487,13 +487,13 @@ mod tests {
         let paid =
             world
                 .finance()
-                .salary_paid(world.company_id, world.carlos_partner, date("2026-11-01"));
+                .salary_paid(world.company_id, world.cassio_partner, date("2026-11-01"));
 
         let preview = usecase_with(&world, "2026-11-20", paid)
             .handle(
                 &owner(world.company_id),
                 SalaryPreviewRequest {
-                    partner_id: Some(world.carlos_partner),
+                    partner_id: Some(world.cassio_partner),
                     ..request("registered", None, "2026-11-20")
                 },
             )
@@ -584,9 +584,9 @@ mod tests {
         let finance =
             world
                 .finance()
-                .salary_paid(world.company_id, world.carlos_partner, date("2026-11-01"));
+                .salary_paid(world.company_id, world.cassio_partner, date("2026-11-01"));
         let mut asked = request("registered", None, "2026-11-04");
-        asked.partner_id = Some(world.carlos_partner);
+        asked.partner_id = Some(world.cassio_partner);
 
         let preview = usecase_with(&world, "2026-11-04", finance)
             .handle(&owner(world.company_id), asked)

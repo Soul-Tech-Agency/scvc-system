@@ -1068,7 +1068,7 @@ Release unchanged: S6a1..S6c ship together after R2; S7 with them or after.
 
 Q-25 (estoque) (`charge_on` changeable or fixed, R10.1), R9-Q1 to R9-Q6 (R9.10), P-1's conditional return (R6).
 
-## R11. Revision 11: the user's answers (Luan, 2026-12-15 night) and K-14 (wins over R9 and R10)
+## R11. Revision 11: the user's answers (Lauro, 2026-12-15 night) and K-14 (wins over R9 and R10)
 
 Source: the user's answers relayed by the Maestro, 2026-12-15 night (to be logged in `docs/delivery/decisions.md`). Every "pending", "waits for" and "not built until answered" in R9.9, R9.10, R10.1, R10.5 and R10.7 that names one of these questions is resolved here. Only **R11.4 (K-14)** is new design and goes to review (Database Architect, QA [Security]); the rest is the decided text of designs already reviewed.
 
@@ -1088,7 +1088,7 @@ Source: the user's answers relayed by the Maestro, 2026-12-15 night (to be logge
 
 ### R11.2 Approval recorded (R9-Q6, `production-data.md`)
 
-**Approved by the user (Luan) on 2026-12-15 night**, as `backend/docs/production-data.md` requires for adding a `CHECK` over existing rows: migration M-F2 drops `NOT NULL` on `finance.service_contracts.delivery_until` and adds `service_contracts_until_required_check CHECK (delivery_until IS NOT NULL OR billing_mode = 'per_ticket')` (`NOT VALID` in M-F2, `VALIDATE` in M-F3). The migration's `DO` block proves first that no existing row breaks it (every existing contract has `delivery_until` set and `billing_mode = 'statement'`) and raises otherwise. No data changes. The S6a1 task brief states this approval; the fallback of R9.6 (typed end date) is withdrawn.
+**Approved by the user (Lauro) on 2026-12-15 night**, as `backend/docs/production-data.md` requires for adding a `CHECK` over existing rows: migration M-F2 drops `NOT NULL` on `finance.service_contracts.delivery_until` and adds `service_contracts_until_required_check CHECK (delivery_until IS NOT NULL OR billing_mode = 'per_ticket')` (`NOT VALID` in M-F2, `VALIDATE` in M-F3). The migration's `DO` block proves first that no existing row breaks it (every existing contract has `delivery_until` set and `billing_mode = 'statement'`) and raises otherwise. No data changes. The S6a1 task brief states this approval; the fallback of R9.6 (typed end date) is withdrawn.
 
 ### R11.3 Backfill of Prado's earlier inbound tickets (R9-Q4, the user's conditions)
 

@@ -60,6 +60,7 @@ impl FakeFinance {
             created_at: payment.created_at(),
             credit_card: false,
             refunds: Vec::new(),
+            payroll_hidden: false,
         })
     }
 

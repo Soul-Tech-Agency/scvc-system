@@ -18,6 +18,15 @@ pub struct Named<T> {
     pub actor_name: Option<String>,
 }
 
+/// `Actor::hides_pay` (#158). In the tests, `fixtures::WITHOUT_PAY` answers too: until
+/// `effective_codes` opens the bills without the pay, no permission gives such an actor.
+#[cfg(not(test))]
+fn hides_pay(actor: &shared_kernel::Actor) -> bool {
+    actor.hides_pay()
+}
+#[cfg(test)]
+use fixtures::hides_pay;
+
 fn require_system(origin: &impl Origin) -> Result<(), UseCaseError> {
     match origin.caller().kind() {
         CallerKind::System => Ok(()),

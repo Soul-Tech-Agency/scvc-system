@@ -83,7 +83,11 @@ describe("audit labels", () => {
       "finance.settlement.register",
       "finance.settlement.update",
       "finance.settlement.remove",
+      "finance.settlement.remove_wrong_data",
     ]);
+    expect(actionOptions("intercompany_payment").map((option) => option.value)).toContain(
+      "finance.intercompany_payment.remove_wrong_data",
+    );
     expect(actionOptions("transaction").map((option) => option.value)).toEqual([
       "finance.transaction.register",
       "finance.transaction.update",
@@ -107,7 +111,10 @@ describe("audit labels", () => {
       "finance.contract.tolerance_remove",
       "finance.contract.notice_seen",
       "finance.contract_advance.register",
+      "finance.contract_advance.link",
       "finance.contract_advance.reverse",
+      "finance.contract_advance.deduct",
+      "finance.contract_advance.undo_deduction",
     ]);
   });
 

@@ -30,8 +30,8 @@ function AccountHarness({ initial = null, variant }: { initial?: string | null; 
   );
 }
 
-function CategoryHarness({ kind }: { kind: "expense" | "income" | null }) {
-  const [value, setValue] = useState<string | null>(null);
+function CategoryHarness({ kind, initial = null }: { kind: "expense" | "income" | null; initial?: string | null }) {
+  const [value, setValue] = useState<string | null>(initial);
   return (
     <>
       <label htmlFor="categoria">Categoria</label>
@@ -141,6 +141,46 @@ describe("CategorySelect", () => {
     expect(await within(listbox).findByRole("group", { name: "Despesas" })).toBeInTheDocument();
     expect(within(listbox).getByRole("group", { name: "Receitas" })).toBeInTheDocument();
     expect(within(listbox).queryByRole("option", { name: "Cadastrar categoria" })).not.toBeInTheDocument();
+  });
+
+  it("says that a filter's category was not found, instead of Todas, and lets it be cleared", async () => {
+    serveCategories([aCategory()]);
+    renderPage(<CategoryHarness kind={null} initial="01960000-0000-7000-8000-0000000000f9" />);
+    await userEvent.click(await screen.findByRole("combobox", { name: "Categoria: não encontrada" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Todas as categorias" }));
+    expect(screen.getByText("nenhuma")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Categoria: Todas" })).toBeInTheDocument();
+  });
+
+  describe("for who may not see the pay (#158)", () => {
+    const reader = restrictedTo("category:read", "employee_payment:create", "title:read", "title_without_salary:read");
+    const salaries = aCategory({ id: "01960000-0000-7000-8000-0000000000fa", name: "Salários", is_payroll: true });
+
+    it.each([
+      ["a form", "expense", "Categoria"],
+      ["a filter", null, "Categoria: Todas"],
+    ] as const)("leaves the payroll categories the API still sends out of %s", async (_where, kind, name) => {
+      serveCategories([aCategory(), salaries]);
+      renderPage(<CategoryHarness kind={kind} />, { membership: reader });
+      await userEvent.click(screen.getByRole("combobox", { name }));
+      expect(await screen.findByRole("option", { name: "Energia" })).toBeInTheDocument();
+      expect(screen.queryByRole("option", { name: "Salários" })).not.toBeInTheDocument();
+    });
+
+    it("doesn't name one that a filter of an old address brings", async () => {
+      serveCategories([aCategory(), salaries]);
+      renderPage(<CategoryHarness kind={null} initial={salaries.id} />, { membership: reader });
+      expect(await screen.findByRole("combobox", { name: "Categoria: não encontrada" })).toBeInTheDocument();
+    });
+
+    it("keeps offering them to everyone else", async () => {
+      serveCategories([aCategory(), salaries]);
+      renderPage(<CategoryHarness kind="expense" />, {
+        membership: restrictedTo("category:read", "title:read", "title_without_salary:read", "salary:read"),
+      });
+      await userEvent.click(screen.getByRole("combobox", { name: "Categoria" }));
+      expect(await screen.findByRole("option", { name: "Salários" })).toBeInTheDocument();
+    });
   });
 
   it("hides the register option from a member without category:create", async () => {

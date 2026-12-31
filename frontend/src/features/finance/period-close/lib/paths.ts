@@ -25,6 +25,7 @@ export function monthTransactionsPath(accountId: string, month: string): string 
 }
 
 export function systemRowPath(row: SystemRow): string | null {
+  if (row.payroll_hidden) return null;
   if (row.origin === "settlement") {
     return row.title_id ? titlePath(row.title_id, row.amount_cents < 0 ? "out" : "in") : null;
   }

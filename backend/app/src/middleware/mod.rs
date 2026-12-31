@@ -3033,6 +3033,35 @@ pub(crate) mod tests {
         );
     }
 
+    #[test]
+    fn an_unexpected_error_is_logged_without_the_value_it_quotes() {
+        let captured = logs::Captured::default();
+        let writer = captured.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_writer(move || writer.clone())
+            .finish();
+        let _guard = tracing::subscriber::set_default(subscriber);
+
+        // Same retry as the log test below.
+        for _ in 0..5 {
+            tracing::callsite::rebuild_interest_cache();
+            let quoted = serde_json::from_str::<i32>("\"Maria\"").unwrap_err();
+            let error = shared_kernel::RepositoryError::Unexpected(Box::new(quoted));
+            let response = axum::response::IntoResponse::into_response(
+                shared_kernel::UseCaseError::from(error),
+            );
+            assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+            if !captured.text().is_empty() {
+                break;
+            }
+        }
+
+        let text = captured.text();
+        assert!(text.contains("error=json error Data at line 1"), "{text}");
+        assert!(!text.contains("Maria"), "{text}");
+    }
+
     #[sqlx::test]
     async fn a_panic_is_logged_once_with_its_message_and_the_request_never_with_its_input(
         pool: PgPool,

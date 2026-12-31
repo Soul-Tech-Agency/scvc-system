@@ -22,6 +22,7 @@ pub trait MonthlyWithholdingRepository: Send + Sync {
         tax_id: Uuid,
     ) -> Result<Vec<MonthlyWithholding>, RepositoryError>;
 
+    /// Those with a settlement, reversed ones included. What a system reversal took is no payment.
     async fn titles_ever_settled(
         &self,
         company_id: Uuid,

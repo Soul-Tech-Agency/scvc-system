@@ -76,11 +76,17 @@ pub fn opening_account_closed(account_id: Uuid, last_closed: NaiveDate) -> UseCa
 }
 
 /// ADR 0045 R9.4: a new account, or an opening change, with `opening_on` at or before a closed
-/// month of the company; `month` is the latest such month close.
-pub fn opening_month_closed(month: NaiveDate) -> UseCaseError {
+/// month of the company; `month` is the latest such month close. No date helps an account whose
+/// `stored` opening is already there.
+fn opening_month_closed(month: NaiveDate, stored: Option<NaiveDate>) -> UseCaseError {
+    let way_out = if stored.is_some_and(|stored| first_of_month(stored) <= month) {
+        "Um dono precisa reabrir o mês para mudar o saldo de abertura."
+    } else {
+        "Escolha uma data de um mês aberto."
+    };
     refused(
         format!(
-            "O mês {} está fechado no financeiro. Escolha uma data de um mês aberto.",
+            "O mês {} está fechado no financeiro. {way_out}",
             format_month(month)
         ),
         PeriodScope::Month,
@@ -426,17 +432,20 @@ pub async fn check(repositories: &Repositories, changes: &Changes) -> Result<(),
     check_undone_accounts(repositories, changes).await
 }
 
-/// ADR 0045 R9.4: commits an account write whose opening falls on `from`. Refused while a live
-/// month close of the company is at or after `from`'s month. The unit of work holds the company
+/// ADR 0045 R9.4: commits an account write with this `opening_on`, over the `stored` one of an
+/// account that exists. Refused while a live month close of the company is at or after the month of
+/// the older of the two (`from`). The unit of work holds the company
 /// key (shared) for that horizon, so the lock count never depends on how old `from` is.
 pub async fn commit_opening(
     repositories: &Repositories,
     company_id: Uuid,
-    from: NaiveDate,
+    stored: Option<NaiveDate>,
+    opening_on: NaiveDate,
     mut changes: Changes,
 ) -> Result<bool, UseCaseError> {
+    let from = stored.map_or(opening_on, |stored| stored.min(opening_on));
     if let Some(month) = month_horizon(repositories, company_id, from).await? {
-        return Err(opening_month_closed(month));
+        return Err(opening_month_closed(month, stored));
     }
     changes
         .periods
@@ -450,6 +459,7 @@ pub async fn commit_opening(
             month_horizon(repositories, company_id, from)
                 .await?
                 .unwrap_or(month),
+            stored,
         )),
         other => other,
     }

@@ -593,7 +593,7 @@ fn scale_app_download_base_url(
     let url = reqwest::Url::parse(&value).map_err(|_| {
         invalid(
             VARIABLE,
-            "expected the URL of the scale app's releases on the downloads host, such as https://github.com/LvDias/scvc-balanca-releases/releases",
+            "expected the URL of the scale app's releases on the downloads host, such as https://github.com/Lv--Ex/scvc-balanca-releases/releases",
         )
     })?;
     let scheme_allowed = match environment {
@@ -626,7 +626,7 @@ fn scale_app_download_base_url(
     {
         return Err(invalid(
             VARIABLE,
-            "expected a plain URL without a user, query, fragment, or trailing slash, with a lowercase host and a path of letters, digits, '.', '_', '-', and '/', such as https://github.com/LvDias/scvc-balanca-releases/releases",
+            "expected a plain URL without a user, query, fragment, or trailing slash, with a lowercase host and a path of letters, digits, '.', '_', '-', and '/', such as https://github.com/Lv--Ex/scvc-balanca-releases/releases",
         ));
     }
     Ok(Some(value))

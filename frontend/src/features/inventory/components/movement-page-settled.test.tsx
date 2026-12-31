@@ -160,6 +160,7 @@ describe("MovementPage estorno, the warning about a baixa", () => {
     });
 
     const dialog = await openDialog("Estornar a compra de Soja?");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo do estorno" }), "Lançada por engano");
     await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
 
     expect(await screen.findByRole("link", { name: "Ver o estorno" })).toBeInTheDocument();
@@ -199,6 +200,7 @@ describe("MovementPage estorno, the warning about a baixa", () => {
 
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(within(dialog).queryByRole("note")).toBeNull();
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo do estorno" }), "Lançada por engano");
     await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
     expect(await screen.findByRole("link", { name: "Ver o estorno" })).toBeInTheDocument();
   });

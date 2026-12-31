@@ -62,14 +62,22 @@ impl ReversalReason {
     }
 
     pub fn reason(self, moved_to: Option<NaiveDate>) -> String {
-        match moved_to {
-            Some(date) => format!(
-                "{} (mês fechado: lançado em {})",
-                self.text(),
-                date.format("%d/%m/%Y")
-            ),
-            None => self.text().to_string(),
-        }
+        moved(self.text().to_string(), moved_to)
+    }
+
+    /// The reason with what caused it, "Retenção saiu do mês: compra desfeita".
+    pub fn because(self, cause: &str, moved_to: Option<NaiveDate>) -> String {
+        moved(format!("{}: {cause}", self.text()), moved_to)
+    }
+}
+
+fn moved(text: String, moved_to: Option<NaiveDate>) -> String {
+    match moved_to {
+        Some(date) => format!(
+            "{text} (mês fechado: lançado em {})",
+            date.format("%d/%m/%Y")
+        ),
+        None => text,
     }
 }
 

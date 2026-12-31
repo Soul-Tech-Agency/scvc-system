@@ -1,6 +1,7 @@
 use chrono::{Datelike, Months, NaiveDate};
 use uuid::Uuid;
 
+use crate::enterprise::entities::title::Title;
 use crate::enterprise::entities::withholding_tax::WithholdingTax;
 use crate::enterprise::value_objects::calendar::{first_of_month, format_month};
 use crate::enterprise::value_objects::due_day_adjustment::DueDayAdjustment;
@@ -51,6 +52,67 @@ pub fn adjusted_due_date(
 
 pub fn describe(tax_name: &str, month: NaiveDate) -> String {
     format!("{tax_name} retido em {}", format_month(month))
+}
+
+/// One of a month's payables to the government (guias).
+#[derive(Debug, Clone)]
+pub struct MonthGuide {
+    pub title: Title,
+    /// What reversals took from it: in the title's `settled`, and no payment.
+    pub reversed: i64,
+}
+
+impl MonthGuide {
+    pub fn paid(&self) -> i64 {
+        self.title.settled() - self.reversed
+    }
+
+    pub fn in_force(&self) -> i64 {
+        self.title.amount() - self.reversed
+    }
+
+    fn has_payment(&self) -> bool {
+        self.paid() != 0 || self.title.is_reimbursed()
+    }
+
+    /// Whether what enters its month opens another guide: with any payment, while `second_guide`.
+    pub fn is_followed(&self, second_guide: bool) -> bool {
+        second_guide && self.has_payment()
+    }
+
+    /// Whether what leaves it is a reversal: with nothing paid, always while `active`, and after its
+    /// first one even when it no longer is (AC-48).
+    pub fn loses_by_reversal(&self, active: bool) -> bool {
+        (active || self.reversed > 0) && !self.has_payment()
+    }
+
+    /// Whether `value` can leave it: by a reversal, all it still has.
+    pub fn can_lose(&self, value: i64, active: bool) -> bool {
+        if self.loses_by_reversal(active) {
+            return value <= self.title.open_amount();
+        }
+        self.title.can_adjust(-value)
+    }
+
+    /// How much its title changes to have `withheld` in force, never less than was paid.
+    pub fn delta_to(&self, withheld: i64) -> i64 {
+        withheld.max(self.paid()) - self.in_force()
+    }
+}
+
+/// The guide of a month that receives, of its guides from the first to the newest: the newest in
+/// force with nothing paid or, without one, the newest in force, unless it
+/// [`MonthGuide::is_followed`] by another.
+pub fn receiving_guide(guides: &[MonthGuide]) -> Option<&MonthGuide> {
+    let in_force = || {
+        guides
+            .iter()
+            .rev()
+            .filter(|guide| !guide.title.is_reversed())
+    };
+    in_force()
+        .find(|guide| !guide.has_payment())
+        .or_else(|| in_force().next())
 }
 
 impl MonthlyWithholding {
@@ -113,11 +175,107 @@ impl MonthlyWithholding {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::enterprise::entities::title::{Installment, TitleRecord};
     use crate::enterprise::entities::withholding_tax::WithholdingTaxDraft;
+    use crate::enterprise::value_objects::title_kind::TitleKind;
+    use crate::enterprise::value_objects::title_origin::TitleOrigin;
     use crate::enterprise::value_objects::withholding_rate::WithholdingRate;
 
     fn date(text: &str) -> NaiveDate {
         text.parse().unwrap()
+    }
+
+    fn guide(amount: i64, paid: i64, reversed: i64, retired: bool) -> MonthGuide {
+        let due_on = date("2026-12-18");
+        MonthGuide {
+            title: Title::restore(TitleRecord {
+                id: Uuid::now_v7(),
+                company_id: Uuid::nil(),
+                kind: TitleKind::Payable,
+                partner_id: Some(Uuid::now_v7()),
+                description: "Funrural retido em 11/2026".to_string(),
+                category_id: Uuid::now_v7(),
+                origin: TitleOrigin::MonthlyWithholding(Uuid::nil()),
+                planting_id: None,
+                machine_id: None,
+                purchase_request_id: None,
+                fiscal_invoice_id: None,
+                installments: vec![
+                    Installment::restore(1, due_on, amount, paid + reversed, None).unwrap(),
+                ],
+                version: 1,
+                created_at: chrono::Utc::now(),
+                deleted_at: None,
+                origin_seq: 1,
+                reversed_by_offset_id: retired.then(Uuid::now_v7),
+            })
+            .unwrap(),
+            reversed,
+        }
+    }
+
+    #[test]
+    fn a_new_amount_goes_to_the_newest_guide_in_force_with_nothing_paid() {
+        let paid = || guide(48_900, 48_900, 0, false);
+        let one_cent = || guide(48_900, 1, 0, false);
+        let open = || guide(48_900, 0, 0, false);
+        let reduced = || guide(48_900, 0, 16_300, false);
+        let retired = || guide(48_900, 0, 48_900, true);
+        for (guides, expected) in [
+            (vec![], None),
+            (vec![retired()], None),
+            (vec![paid()], Some(0)),
+            (vec![paid(), retired()], Some(0)),
+            (vec![paid(), one_cent()], Some(1)),
+            (vec![paid(), reduced()], Some(1)),
+            (vec![reduced(), one_cent()], Some(0)),
+            (vec![open(), open(), retired()], Some(1)),
+        ] {
+            let found = receiving_guide(&guides).map(|guide| guide.title.id());
+
+            assert_eq!(found, expected.map(|index: usize| guides[index].title.id()));
+        }
+    }
+
+    #[test]
+    fn only_a_guide_with_a_payment_is_followed_by_another_and_only_with_the_switch_on() {
+        for (guide, second_guide, followed) in [
+            (guide(48_900, 1, 0, false), true, true),
+            (guide(48_900, 48_900, 0, false), true, true),
+            (guide(48_900, 0, 0, false), true, false),
+            (guide(48_900, 0, 16_300, false), true, false),
+            (guide(48_900, 48_900, 0, false), false, false),
+        ] {
+            assert_eq!(guide.is_followed(second_guide), followed);
+        }
+    }
+
+    #[test]
+    fn a_guide_with_nothing_paid_loses_all_it_has_and_a_paid_one_only_what_it_owes() {
+        for (guide, value, active, can) in [
+            (guide(48_900, 0, 16_300, false), 32_600, true, true),
+            (guide(48_900, 0, 16_300, false), 32_601, true, false),
+            (guide(48_900, 0, 16_300, false), 32_600, false, true),
+            (guide(48_900, 0, 16_300, false), 32_601, false, false),
+            (guide(48_900, 0, 0, false), 16_300, false, true),
+            (guide(48_900, 20_000, 0, false), 16_300, true, true),
+            (guide(48_900, 20_000, 0, false), 32_600, true, false),
+        ] {
+            assert_eq!(guide.can_lose(value, active), can);
+        }
+    }
+
+    #[test]
+    fn a_guide_changes_to_what_is_withheld_never_below_what_was_paid() {
+        for (guide, withheld, delta) in [
+            (guide(48_900, 0, 0, false), 32_600, -16_300),
+            (guide(48_900, 0, 16_300, false), 32_600, 0),
+            (guide(48_900, 0, 16_300, false), 52_160, 19_560),
+            (guide(48_900, 0, 16_300, false), 0, -32_600),
+            (guide(48_900, 20_000, 16_300, false), 10_000, -12_600),
+        ] {
+            assert_eq!(guide.delta_to(withheld), delta);
+        }
     }
 
     fn tax(due_day: i16) -> WithholdingTax {

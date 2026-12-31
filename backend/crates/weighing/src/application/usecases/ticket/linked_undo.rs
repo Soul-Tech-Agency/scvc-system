@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use shared_kernel::{Actor, Detailed, DetailedStatus, UseCaseError};
+use shared_kernel::{Actor, Detailed, DetailedStatus, UseCaseError, root_cause};
 use uuid::Uuid;
 
 use crate::application::ports::ticket_link_directory::TicketLinkDirectory;
@@ -64,7 +64,11 @@ impl LinkedUndo {
             .links(actor.company_id(), ticket_id)
             .await
             .map_err(|error| {
-                tracing::error!(?error, %ticket_id, "the links of a ticket to undo were not read");
+                tracing::error!(
+                    error = %root_cause(&error),
+                    %ticket_id,
+                    "the links of a ticket to undo were not read"
+                );
                 UseCaseError::from(Detailed::new(
                     DetailedStatus::ServiceUnavailable,
                     "links_unavailable",

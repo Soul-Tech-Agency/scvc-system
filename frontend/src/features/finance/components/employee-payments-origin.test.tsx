@@ -45,6 +45,7 @@ describe("employee payments, scheduled salary origin", () => {
     expect(
       await screen.findByText(/^Já existe um salário lançado automaticamente para \d{2}\/\d{4}\. Ao registrar este pagamento, ele será cancelado\.$/),
     ).toBeInTheDocument();
-    expect(lastQuery(payments).get("kind")).toBe("salary");
+    const launchedReads = payments.queries.filter((query) => query.get("origin") === "scheduled_salary");
+    expect(launchedReads.at(-1)?.get("kind")).toBe("salary");
   });
 });

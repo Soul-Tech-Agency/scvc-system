@@ -76,6 +76,10 @@ pub struct EmployeePayment {
     deduction: Option<Deduction>,
     /// What the accountant adds to and takes off an automatic salary (FOL F3).
     lines: Vec<SalaryLine>,
+    /// What this advance passes of its month's salary comes off the next ones (#183).
+    goes_on: bool,
+    /// What salaries of other months took from this advance.
+    parts: Vec<Deduction>,
 }
 
 pub struct EmployeePaymentDraft<'a> {
@@ -110,6 +114,8 @@ pub struct EmployeePaymentRecord {
     pub gross_amount: Option<i64>,
     pub deduction: Option<Deduction>,
     pub lines: Vec<SalaryLine>,
+    pub goes_on: bool,
+    pub parts: Vec<Deduction>,
 }
 
 fn check(
@@ -150,6 +156,8 @@ impl EmployeePayment {
             gross_amount: None,
             deduction: None,
             lines: Vec::new(),
+            goes_on: false,
+            parts: Vec::new(),
         })
     }
 
@@ -174,6 +182,8 @@ impl EmployeePayment {
             gross_amount: record.gross_amount,
             deduction: record.deduction,
             lines: record.lines,
+            goes_on: record.goes_on,
+            parts: record.parts,
         })
     }
 
@@ -221,6 +231,34 @@ impl EmployeePayment {
     /// The canceled advance gives back what it took off the salary.
     pub fn undo_deduction(&mut self) {
         self.deduction = None;
+    }
+
+    pub fn goes_on(&self) -> bool {
+        self.goes_on
+    }
+
+    /// Marks a new advance.
+    pub fn going_on(mut self) -> Self {
+        self.goes_on = true;
+        self
+    }
+
+    /// What every salary took from this advance.
+    pub fn takes(&self) -> impl Iterator<Item = Deduction> + '_ {
+        self.deduction.into_iter().chain(self.parts.iter().copied())
+    }
+
+    /// The part of the salary of the advance's own month.
+    pub fn taken_by(mut self, deduction: Option<Deduction>) -> Self {
+        self.deduction = deduction;
+        self
+    }
+
+    #[cfg(test)]
+    pub fn replace_part(&mut self, salary_id: Uuid, amount: Option<i64>) {
+        self.parts.retain(|part| part.salary_id != salary_id);
+        self.parts
+            .extend(amount.map(|amount| Deduction { salary_id, amount }));
     }
 
     pub fn is_scheduled_salary(&self) -> bool {
@@ -359,9 +397,16 @@ impl EmployeePayment {
             });
         }
         self.lines = lines;
+        self.gross_amount = Some(gross);
+        self.leave(left);
+        Ok(())
+    }
+
+    /// What is left to pay of a scheduled salary, over the gross it has.
+    pub fn leave(&mut self, left: i64) {
+        let gross = self.gross();
         self.gross_amount = (left != gross || !self.lines.is_empty()).then_some(gross);
         self.amount = left;
-        Ok(())
     }
 }
 
@@ -604,6 +649,8 @@ mod tests {
             gross_amount: saved.gross_amount,
             deduction: saved.deduction,
             lines: saved.lines.clone(),
+            goes_on: false,
+            parts: Vec::new(),
         })
         .unwrap();
 

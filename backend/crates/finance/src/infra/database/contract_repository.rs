@@ -643,6 +643,25 @@ impl ContractRepository for PgContractRepository {
         )
     }
 
+    async fn advance_of_offset(
+        &self,
+        company_id: Uuid,
+        offset_id: Uuid,
+    ) -> Result<Option<ContractAdvanceLine>, RepositoryError> {
+        let id: Option<Uuid> = sqlx::query_scalar(
+            "SELECT contract_advance_id FROM finance.contract_advance_moves
+             WHERE company_id = $1 AND offset_id = $2",
+        )
+        .bind(company_id)
+        .bind(offset_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        match id {
+            Some(id) => self.advance(company_id, id).await,
+            None => Ok(None),
+        }
+    }
+
     async fn advance_of_transaction(
         &self,
         company_id: Uuid,

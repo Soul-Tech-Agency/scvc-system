@@ -444,9 +444,9 @@ function BillView({ detail, companyId }: { detail: CardBillDetail; companyId: st
     if (line.reversed || cardRemoved) return [];
     const bought = line.kind === "purchase" || line.kind === "charge";
     const hiddenPayroll = line.payroll && !canSeePayroll;
-    const movable = canMove && (bought || line.kind === "credit");
+    const movable = canMove && !hiddenPayroll && (bought || line.kind === "credit");
     const { intercompany } = line;
-    const reversible = line.kind === "carry" ? canMove : canReverseMoney && !intercompany && line.settlement_id === null && (bought || line.kind === "credit");
+    const reversible = line.kind === "carry" ? canMove : canReverseMoney && !hiddenPayroll && !intercompany && line.settlement_id === null && (bought || line.kind === "credit");
     return [
       ...(canRefund && bought && !hiddenPayroll && !intercompany
         ? [

@@ -66,7 +66,7 @@ pub struct UpdateSaleBody {
 #[serde(deny_unknown_fields)]
 pub struct AllocationLineBody {
     contract_id: Uuid,
-    #[schema(example = 19_819_800)]
+    #[schema(example = 19_219_800)]
     quantity: i64,
 }
 
@@ -385,11 +385,17 @@ fn money_ids(sale: &Sale, allocation_id: Uuid) -> impl Iterator<Item = Uuid> {
 }
 
 fn allocation_title(sale: &Sale, allocation_id: Uuid, labels: &Labels) -> TitleSummaryData {
+    let contract_id = sale
+        .allocations()
+        .active()
+        .iter()
+        .find(|allocation| allocation.id() == allocation_id && !sale.is_undone())
+        .map(|allocation| allocation.target_id());
     money_ids(sale, allocation_id)
         .find(|id| labels.title_of(*id).is_some())
         .map_or_else(
             || TitleSummaryData::of(None, 0, 0, 0),
-            |id| TitleSummaryData::from_labels(labels, id),
+            |id| TitleSummaryData::of_load(labels, id, contract_id),
         )
 }
 
@@ -446,7 +452,7 @@ impl SaleData {
             value: sale.value(),
             title: match sale.whole_allocation_id() {
                 Some(id) => allocation_title(sale, id, labels),
-                None => TitleSummaryData::from_labels(labels, sale.id()),
+                None => TitleSummaryData::of_load(labels, sale.id(), None),
             },
             commission: match sale.whole_allocation_id() {
                 Some(id) => allocation_commission(sale, id, labels),

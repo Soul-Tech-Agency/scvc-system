@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use async_trait::async_trait;
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
@@ -9,7 +11,7 @@ use crate::application::repositories::traits::settlement_repository::{
     ForgivenPayables, NotChargedOfTitles, NotChargedShare, PartnerCreditLine, PayableAuthor,
     SettlementFilter, SettlementRepository,
 };
-use crate::application::repositories::traits::title_repository::TitleAuthor;
+use crate::application::repositories::traits::title_repository::{TitleAuthor, TitleRepository};
 use crate::enterprise::entities::offset::Offset;
 use crate::enterprise::entities::partner_credit::{CreditMoveTarget, PartnerCredit};
 use crate::enterprise::entities::settlement::{Settlement, SettlementKind};
@@ -248,6 +250,17 @@ impl SettlementRepository for FakeFinance {
         filter: &SettlementFilter,
         page: &PageRequest,
     ) -> Result<Page<Settlement>, RepositoryError> {
+        let hidden = if filter.hide_pay {
+            let ids: Vec<Uuid> = self
+                .state()
+                .settlements
+                .iter()
+                .map(Settlement::id)
+                .collect();
+            self.payroll_among(company_id, &ids).await?
+        } else {
+            HashSet::new()
+        };
         let mut settlements: Vec<Settlement> = self
             .state()
             .settlements
@@ -259,6 +272,7 @@ impl SettlementRepository for FakeFinance {
                         .account_id
                         .is_none_or(|id| settlement.account_id() == Some(id))
                     && filter.period.contains(settlement.settled_on())
+                    && !hidden.contains(&settlement.id())
             })
             .cloned()
             .collect();
@@ -414,7 +428,7 @@ impl SettlementRepository for FakeFinance {
         title_ids: &[Uuid],
     ) -> Result<Vec<NotChargedShare>, RepositoryError> {
         let state = self.state();
-        let mut shares: std::collections::BTreeMap<(Uuid, i16), (i64, i64, i64)> =
+        let mut shares: std::collections::BTreeMap<(Uuid, i16), (i64, i64, i64, i64)> =
             Default::default();
         for settlement in state.settlements.iter().filter(|settlement| {
             settlement.company_id() == company_id
@@ -441,18 +455,24 @@ impl SettlementRepository for FakeFinance {
                 OffsetPurpose::Encontro => {
                     shares.entry(key).or_default().2 += settlement.amount();
                 }
+                OffsetPurpose::ContractAdvance => {
+                    shares.entry(key).or_default().3 += settlement.amount();
+                }
                 _ => {}
             }
         }
         Ok(shares
             .into_iter()
             .map(
-                |((title_id, installment_number), (amount, reversed, encontro))| NotChargedShare {
-                    title_id,
-                    installment_number,
-                    amount,
-                    reversed,
-                    encontro,
+                |((title_id, installment_number), (amount, reversed, encontro, advance))| {
+                    NotChargedShare {
+                        title_id,
+                        installment_number,
+                        amount,
+                        reversed,
+                        encontro,
+                        advance,
+                    }
                 },
             )
             .collect())

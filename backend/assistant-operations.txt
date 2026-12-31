@@ -165,6 +165,9 @@ finance_commission_get                     read       -        Consultar comiss�
 finance_commission_list                    read       -        Listar comissões
 finance_company_withdrawal_list            read       -        Listar retiradas da companhia
 finance_company_withdrawal_update          closed     -        -
+finance_contract_advance_deduct            closed     -        Abater adiantamento da conta
+finance_contract_advance_link              closed     -        Ligar lançamento ao contrato
+finance_contract_advance_linkable          closed     -        -
 finance_contract_advance_register          closed     -        Registrar adiantamento no contrato
 finance_contract_advance_reverse           closed     soft     Estornar adiantamento do contrato
 finance_contract_attachment_file           closed     -        -
@@ -203,6 +206,7 @@ finance_document_update                    closed     -        -
 finance_document_version_file              closed     -        -
 finance_document_versions                  closed     -        -
 finance_document_xml_preview               closed     -        -
+finance_employee_payment_advance_split     closed     -        Simular desconto do vale
 finance_employee_payment_cancel            closed     soft     Cancelar pagamento de funcionário
 finance_employee_payment_deduct_advances   closed     -        Descontar vale do salário do mês
 finance_employee_payment_get               closed     -        Consultar pagamento de funcionário
@@ -312,7 +316,7 @@ finance_service_contract_list               read       -        Listar contratos
 finance_service_contract_next_number        read       -        Consultar próximo número de contrato de serviço
 finance_service_contract_register           write      -        Cadastrar contrato de serviço
 finance_service_contract_remove             write      soft     Remover contrato de serviço
-finance_service_contract_reopen             write      -        Reabrir contrato de serviço
+finance_service_contract_reopen             closed     -        -
 finance_service_contract_ticket_suggestions read       -        Sugerir tickets do contrato de serviço
 finance_service_contract_update             write      -        Atualizar contrato de serviço
 finance_service_statement_get               read       -        Consultar medição

@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use super::advance_carries::AdvanceCarries;
 use super::label_ids;
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels};
 use crate::enterprise::entities::employee_payment::EmployeePayment;
@@ -15,6 +16,7 @@ pub struct GetEmployeePaymentResponse {
     pub data: EmployeePayment,
     pub labels: Labels,
     pub undeducted_advances: HashMap<Uuid, i64>,
+    pub carries: AdvanceCarries,
 }
 
 pub struct GetEmployeePaymentUseCase {
@@ -43,10 +45,18 @@ impl GetEmployeePaymentUseCase {
             .find(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("employee_payment"))?;
-        let undeducted_advances = self
-            .repositories
-            .employee_payments
-            .undeducted_advances(actor.company_id(), &[payment.id()])
+        let carries = AdvanceCarries::load(
+            &self.repositories,
+            actor.company_id(),
+            &[payment.employee_id()],
+        )
+        .await?;
+        let undeducted_advances = carries
+            .undeducted(
+                &self.repositories,
+                actor.company_id(),
+                std::slice::from_ref(&payment),
+            )
             .await?;
         let labels = load_labels(
             &self.repositories,
@@ -60,6 +70,7 @@ impl GetEmployeePaymentUseCase {
             data: payment,
             labels,
             undeducted_advances,
+            carries,
         })
     }
 }

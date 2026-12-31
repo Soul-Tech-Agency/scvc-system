@@ -426,7 +426,10 @@ export function DuplicatasDialog({
           {DUPLICATAS_TEXTS.note}
           {draft.kind === "payable" && !draft.warnings.from_producer ? ` ${stockItem}` : null}
         </p>
-        <DialogFooter className="sticky bottom-0 z-10 -mx-6 mt-auto border-t bg-popover px-6 py-4 max-sm:pb-[calc(1rem+env(safe-area-inset-bottom))]">
+        <DialogFooter
+          data-bottom-actions
+          className="sticky bottom-0 z-10 -mx-6 mt-auto border-t bg-popover px-6 py-4 max-sm:pb-[calc(1rem+env(safe-area-inset-bottom))]"
+        >
           <Button
             type="button"
             variant="outline"

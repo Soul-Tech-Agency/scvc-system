@@ -9,6 +9,14 @@ use uuid::Uuid;
 use crate::enterprise::entities::change_record::{ChangeRecord, ChangeRecordFields};
 use crate::enterprise::entities::request_record::{RequestRecord, RequestRecordFields};
 
+/// Given beside `title:read`: a reader who sees the bills and not each person's pay, as
+/// `title_without_salary:read` alone will make them.
+pub const WITHOUT_PAY: &str = "test:without_pay";
+
+pub fn hides_pay(actor: &Actor) -> bool {
+    actor.hides_pay() || (!actor.is_owner() && actor.has(WITHOUT_PAY))
+}
+
 pub fn inbox() -> InboxEntry {
     InboxEntry {
         event_id: Uuid::now_v7(),

@@ -111,6 +111,7 @@ import {
   ToBeFixedBadge,
 } from "./finance-badges";
 import { FixationDialog } from "./fixation-dialog";
+import { LinkAdvanceDialog } from "./link-advance-dialog";
 import { RestoreContractDialog } from "./restore-contract-dialog";
 import { RowActions, type RowAction } from "./row-actions";
 import { TextLink } from "@/components/shared/text-link";
@@ -674,6 +675,7 @@ type Opened =
   | { kind: "broker-date" }
   | { kind: "split-ticket" }
   | { kind: "advance" }
+  | { kind: "link-advance" }
   | { kind: "reverse-advance"; advance: ContractAdvance };
 
 function ContractView({ contract, query }: { contract: Contract; query: ReturnType<typeof useContract> }) {
@@ -706,6 +708,7 @@ function ContractView({ contract, query }: { contract: Contract; query: ReturnTy
     commissions: useCan("commission:read"),
     pay: useCan("settlement:create"),
     readAccounts: useCan("account:read"),
+    readTransactions: useCan("transaction:read"),
     reverse: useCan("settlement:delete"),
   };
   const queryClient = useQueryClient();
@@ -896,6 +899,11 @@ function ContractView({ contract, query }: { contract: Contract; query: ReturnTy
         onRegister={
           CONTRACT_ADVANCES_OFFERED && open && can.pay && can.readAccounts ? () => show({ kind: "advance" }) : null
         }
+        onLink={
+          CONTRACT_ADVANCES_OFFERED && open && can.pay && can.readTransactions
+            ? () => show({ kind: "link-advance" })
+            : null
+        }
         onReverse={can.reverse ? (advance) => show({ kind: "reverse-advance", advance }) : null}
       />
     ) : null;
@@ -1073,6 +1081,15 @@ function ContractView({ contract, query }: { contract: Contract; query: ReturnTy
         open={visible && opened?.kind === "advance"}
         onOpenChange={changeVisible}
         onRegistered={() => {
+          focusAfter.current = "advances";
+        }}
+        onCloseAutoFocus={closeAutoFocus}
+      />
+      <LinkAdvanceDialog
+        contract={contract}
+        open={visible && opened?.kind === "link-advance"}
+        onOpenChange={changeVisible}
+        onLinked={() => {
           focusAfter.current = "advances";
         }}
         onCloseAutoFocus={closeAutoFocus}

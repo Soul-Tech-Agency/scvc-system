@@ -558,12 +558,14 @@ async fn a_month_created_from_a_stale_tax_read_takes_the_setting_committed_befor
         stale.id(),
     ));
     changes.monthly_withholdings.push(MonthlyWithholdingChange {
+        purchase_id: Uuid::now_v7(),
         month: stale,
         delta: FUNRURAL,
         payable: Some(MonthPayable {
             description: describe("Funrural", stale.month()),
             category_id: case.category().await,
         }),
+        exit: None,
     });
 
     assert!(
@@ -997,12 +999,14 @@ async fn a_month_created_while_a_tax_update_is_open_waits_and_takes_the_committe
         stale.id(),
     ));
     changes.monthly_withholdings.push(MonthlyWithholdingChange {
+        purchase_id: Uuid::now_v7(),
         month: stale,
         delta: FUNRURAL,
         payable: Some(MonthPayable {
             description: describe("Funrural", stale.month()),
             category_id: case.category().await,
         }),
+        exit: None,
     });
     let unit_of_work = case.docs.repositories.unit_of_work.clone();
     let creation = tokio::spawn(async move { unit_of_work.commit(changes).await });

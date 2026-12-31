@@ -4,7 +4,7 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
-use super::{label_ids, transaction_json};
+use super::{hide_advances, label_ids, transaction_json};
 use crate::application::repositories::traits::transaction_repository::TransactionEntry;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::card::{transaction_of_bill, transaction_on_card};
@@ -13,7 +13,8 @@ use crate::application::usecases::intercompany::transaction_from_payment;
 use crate::application::usecases::partner_credit::transaction_of_credit;
 use crate::application::usecases::period_lock;
 use crate::application::usecases::{
-    Labels, Ports, Repositories, load_labels, require_planting, rule,
+    Labels, Ports, Repositories, load_labels, named_category, refuse_hidden_pay, require_planting,
+    rule,
 };
 use crate::enterprise::entities::transaction::{Transaction, TransactionCorrection, other_shape};
 use crate::enterprise::value_objects::cash_direction::CashDirection;
@@ -67,6 +68,7 @@ impl UpdateTransactionUseCase {
         request: UpdateTransactionRequest,
     ) -> Result<UpdateTransactionResponse, UseCaseError> {
         actor.require("transaction:update")?;
+        refuse_hidden_pay(&self.repositories, actor, request.id, "transaction").await?;
 
         let stored = self
             .repositories
@@ -115,12 +117,13 @@ impl UpdateTransactionUseCase {
             period_lock::commit(&self.repositories, changes).await?;
         }
 
-        let entry = self
+        let mut entry = self
             .repositories
             .transactions
             .entry(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("transaction"))?;
+        hide_advances(actor, std::slice::from_mut(&mut entry));
         let labels = load_labels(
             &self.repositories,
             &self.ports,
@@ -158,12 +161,7 @@ impl UpdateTransactionUseCase {
         let category_id = request.category_id.unwrap_or(stored_category);
         if category_id != stored_category {
             refuse_entry_of_advance(&self.repositories, actor.company_id(), stored.id()).await?;
-            let category = self
-                .repositories
-                .categories
-                .find(actor.company_id(), category_id)
-                .await?
-                .ok_or(UseCaseError::NotFound("category"))?;
+            let category = named_category(&self.repositories, actor, category_id).await?;
             stored.direction().check_category(category.kind())?;
         }
         let planting_id = request.planting_id.unwrap_or(stored.planting_id());

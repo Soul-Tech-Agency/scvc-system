@@ -1,6 +1,7 @@
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use super::hides_payroll;
 use crate::application::repositories::traits::settlement_repository::ForgivenPayables;
 use crate::application::usecases::{Repositories, ensure_categories};
 use crate::enterprise::entities::category::Category;
@@ -36,6 +37,7 @@ impl GetCategoryUseCase {
             .categories
             .find(actor.company_id(), request.id)
             .await?
+            .filter(|category| !category.is_payroll() || !hides_payroll(actor))
             .ok_or(UseCaseError::NotFound("category"))?;
 
         let forgiven_payables = if actor.is_owner() {

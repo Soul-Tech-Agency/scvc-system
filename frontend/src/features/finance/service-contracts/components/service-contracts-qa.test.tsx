@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { notify } from "@/lib/notify";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
+import { restrictedTo } from "@/test/render";
 
 import { renderPage } from "../../test/helpers";
 import {
@@ -274,6 +275,19 @@ describe("Uma medição (QA)", () => {
     await waitFor(() => expect(trigger).toHaveFocus());
   });
 
+  it("leaves the reopening to the owner on a reversed medição of a closed contract", async () => {
+    serveServiceContract(aServiceContract({ status: "closed", closed_at: "2026-11-28T12:00:00Z" }));
+    serveStatement(aStatement({ status: "reversed", reversed_at: "2026-11-29T12:00:00Z" }));
+    serveCategories();
+    renderPage(<StatementPage contractId={CONTRACT_ID} id={STATEMENT_ID} />, {
+      membership: restrictedTo("service_statement:read", "service_contract:read", "service_contract:update"),
+    });
+    expect(
+      await screen.findByText("O contrato está encerrado: para cobrar de novo, o dono precisa reabrir o contrato."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reabrir contrato" })).not.toBeInTheDocument();
+  });
+
   it("counts one ticket in the singular in the header", async () => {
     serveServiceContract(aServiceContract());
     serveStatement(aStatement());
@@ -302,6 +316,7 @@ describe("Um contrato de serviço (QA)", () => {
     const [reopen] = await screen.findAllByRole("button", { name: "Reabrir contrato" });
     await user.click(reopen as HTMLElement);
     const dialog = await screen.findByRole("alertdialog", { name: "Reabrir o contrato de serviço 001/2026 com Prado Cereais?" });
+    await user.type(within(dialog).getByRole("textbox", { name: /Motivo da reabertura/ }), "Encerrado por engano.");
     await user.click(within(dialog).getByRole("button", { name: "Reabrir contrato" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     const shown = [...failure.mock.calls, ...info.mock.calls].map((call) => call[0]);
@@ -384,7 +399,7 @@ describe("Sugerir tickets (QA)", () => {
         response(422).json(
           apiError(
             "service_contract_closed",
-            "Este contrato de serviço está encerrado e não aceita novos tickets nem medições. Reabra o contrato para cobrar de novo.",
+            "Este contrato de serviço está encerrado e não aceita novos tickets nem medições. Para cobrar de novo, o dono precisa reabrir o contrato.",
           ) as never,
         ),
       ),
@@ -395,7 +410,7 @@ describe("Sugerir tickets (QA)", () => {
     await user.click(screen.getByRole("button", { name: "Vincular 1 ticket" }));
     expect(
       await screen.findByText(
-        "Este contrato de serviço está encerrado e não aceita novos tickets nem medições. Reabra o contrato para cobrar de novo.",
+        "Este contrato de serviço está encerrado e não aceita novos tickets nem medições. Para cobrar de novo, o dono precisa reabrir o contrato.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Voltar ao contrato" })).toBeInTheDocument();

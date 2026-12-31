@@ -559,7 +559,7 @@ async fn a_shift_follows_the_paper_sheet_with_readings_averages_and_names(pool: 
     let api = api(&pool).await;
     let dryer = api.dryer("Secador 1").await;
     let silo = api.silo("Silo 3").await;
-    api.world.add_member(Uuid::nil(), "Carlos");
+    api.world.add_member(Uuid::nil(), "Cassio");
 
     let (status, opened) = api
         .open(
@@ -585,7 +585,7 @@ async fn a_shift_follows_the_paper_sheet_with_readings_averages_and_names(pool: 
     assert_eq!(shift["ends_at"], "2026-03-15T22:00:00Z");
     assert_eq!(shift["period"], "day");
     assert_eq!(shift["dryer_name"], "Secador 1");
-    assert_eq!(shift["operator_name"], "Carlos");
+    assert_eq!(shift["operator_name"], "Cassio");
     assert_eq!(shift["product_name"], "Soja");
     assert_eq!(shift["helper_name"], "João");
     assert_eq!(

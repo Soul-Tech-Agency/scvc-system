@@ -6,7 +6,7 @@ use uuid::Uuid;
 
 use super::export::export_company;
 use super::repositories as pg_repositories;
-use super::testing::migrate;
+use super::testing::{migrate, reapply_after, revert_after};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::Repositories;
 use crate::application::usecases::fixtures::Kit;
@@ -17,6 +17,11 @@ use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
 use crate::enterprise::value_objects::reversal_reason::ReversalReason;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
+
+const DROP_ACTIVE_KEY_UP: &str =
+    include_str!("../../../migrations/20270316110000_drop_titles_origin_active_key.up.sql");
+const DROP_ACTIVE_KEY_DOWN: &str =
+    include_str!("../../../migrations/20270316110000_drop_titles_origin_active_key.down.sql");
 
 async fn run(conn: &mut PgConnection, sql: &str) -> Result<(), String> {
     sqlx::raw_sql(AssertSqlSafe(sql.to_string()))
@@ -156,10 +161,7 @@ async fn the_old_origin_key_is_gone_and_the_new_indexes_and_columns_exist(pool: 
     .await
     .unwrap();
 
-    assert_eq!(
-        indexes,
-        ["titles_origin_active_key", "titles_origin_seq_key"]
-    );
+    assert_eq!(indexes, ["titles_origin_live_key", "titles_origin_seq_key"]);
     assert_eq!(seq, ("smallint".into(), "NO".into(), Some("1".to_string())));
 }
 
@@ -188,9 +190,57 @@ async fn the_history_number_of_an_origin_is_unique_even_when_the_first_title_is_
 
     assert!(same_seq.contains("titles_origin_seq_key"), "{same_seq}");
     assert!(
-        second_active.contains("titles_origin_active_key"),
+        second_active.contains("titles_origin_live_key"),
         "{second_active}"
     );
+}
+
+#[sqlx::test(migrations = false)]
+async fn only_the_months_guides_may_have_two_live_bills(pool: PgPool) {
+    migrate(&pool).await;
+    let kit = Kit::new();
+    seeded(&pool, &kit).await;
+    let month = Uuid::now_v7();
+    let guide = |seq| raw_title(&kit, "monthly_withholding", Some(month), seq);
+    for origin in ["sale", "sale_allocation", "withdrawal", "purchase"] {
+        let id = Uuid::now_v7();
+        let mut tx = pool.begin().await.unwrap();
+        run(&mut tx, &raw_title(&kit, origin, Some(id), 1))
+            .await
+            .unwrap();
+        let second = run(&mut tx, &raw_title(&kit, origin, Some(id), 2))
+            .await
+            .unwrap_err();
+        assert!(second.contains("titles_origin_live_key"), "{second}");
+    }
+    for (refused, reason) in [
+        (guide(2), "titles_origin_seq_key"),
+        (DROP_ACTIVE_KEY_DOWN.to_string(), "more than one live title"),
+    ] {
+        let mut tx = pool.begin().await.unwrap();
+        run(&mut tx, &guide(1)).await.unwrap();
+        run(&mut tx, &guide(2)).await.unwrap();
+
+        let error = run(&mut tx, &refused).await.unwrap_err();
+
+        assert!(error.contains(reason), "{error}");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_old_protection_only_goes_once_the_new_one_is_there(pool: PgPool) {
+    migrate(&pool).await;
+    revert_after(&pool, "20270313130000").await;
+    let mut tx = pool.begin().await.unwrap();
+
+    let alone = run(&mut tx, DROP_ACTIVE_KEY_UP).await.unwrap_err();
+
+    assert!(
+        alone.contains("titles_origin_live_key is missing"),
+        "{alone}"
+    );
+    drop(tx);
+    reapply_after(&pool, "20270313130000").await;
 }
 
 #[sqlx::test(migrations = false)]
@@ -228,7 +278,10 @@ async fn a_removed_title_frees_its_origin_and_other_origins_never_collide(pool: 
         .await
         .unwrap_err();
 
-    assert!(error.contains("titles_origin_active_key"), "{error}");
+    assert!(
+        error.contains("titles_origin_live_key") || error.contains("titles_origin_seq_key"),
+        "{error}"
+    );
 }
 
 #[sqlx::test(migrations = false)]

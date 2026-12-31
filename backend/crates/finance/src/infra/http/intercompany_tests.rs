@@ -46,6 +46,7 @@ use crate::infra::database::unit_of_work::PgUnitOfWork;
 
 mod credit_card;
 mod export;
+mod hidden_pay;
 mod not_charged;
 mod removal;
 

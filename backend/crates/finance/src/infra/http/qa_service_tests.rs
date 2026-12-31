@@ -274,7 +274,7 @@ async fn another_companys_contract_is_404_on_every_read_and_write(pool: PgPool) 
         (
             Method::POST,
             format!("/service-contracts/{id}/reopen"),
-            Some(json!({ "version": 1 })),
+            Some(json!({ "version": 1, "reason": "Falta uma carga." })),
         ),
         (Method::DELETE, format!("/service-contracts/{id}"), None),
         (
@@ -377,7 +377,7 @@ async fn reopen_of_an_open_contract_is_422_and_a_stale_version_is_409(pool: PgPo
         .owner(
             Method::POST,
             &format!("/service-contracts/{id}/reopen"),
-            Some(json!({ "version": contract["version"] })),
+            Some(json!({ "version": contract["version"], "reason": "Falta uma carga." })),
         )
         .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{answer}");
@@ -394,16 +394,25 @@ async fn reopen_of_an_open_contract_is_422_and_a_stale_version_is_409(pool: PgPo
         .owner(
             Method::POST,
             &format!("/service-contracts/{id}/reopen"),
-            Some(json!({ "version": 999 })),
+            Some(json!({ "version": 999, "reason": "Falta uma carga." })),
         )
         .await;
     assert_eq!(status, StatusCode::CONFLICT, "{answer}");
     assert_eq!(code(&answer), "conflict");
-    let (status, reopened) = http
+    let (status, answer) = http
         .owner(
             Method::POST,
             &format!("/service-contracts/{id}/reopen"),
             Some(json!({ "version": closed["data"]["version"] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{answer}");
+    assert_eq!(answer["error"]["field"], "reason");
+    let (status, reopened) = http
+        .owner(
+            Method::POST,
+            &format!("/service-contracts/{id}/reopen"),
+            Some(json!({ "version": closed["data"]["version"], "reason": "Falta uma carga." })),
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{reopened}");

@@ -7,7 +7,7 @@ use super::{
 };
 use crate::application::repositories::traits::shareholder_repository::LIVE_MARK_KEY;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
-use crate::application::usecases::{Ports, Repositories, conflict, rule};
+use crate::application::usecases::{Ports, Repositories, conflict, refuse_hidden_pay, rule};
 use crate::enterprise::entities::settlement::SettlementKind;
 use crate::enterprise::entities::shareholder_bill_mark::ShareholderBillMark;
 use crate::enterprise::value_objects::title_kind::TitleKind;
@@ -128,6 +128,7 @@ impl RegisterShareholderBillMarkUseCase {
         {
             return Err(not_a_shareholder());
         }
+        refuse_hidden_pay(&self.repositories, actor, request.title_id, "title").await?;
         let title = self
             .repositories
             .titles
@@ -222,6 +223,8 @@ mod tests {
     use shared_kernel::DomainError;
 
     use super::*;
+    use crate::application::usecases::fixtures::WITHOUT_PAY;
+    use crate::application::usecases::shareholder::POST;
     use crate::application::usecases::shareholder::fixtures::Shareholders;
     use crate::enterprise::entities::title::Title;
     use crate::enterprise::value_objects::title_origin::TitleOrigin;
@@ -281,6 +284,23 @@ mod tests {
         let title = kit.title(TitleKind::Payable, partner_id, origin, 1_000);
         kit.settle(&title, 1_000, 0, 0, "2026-08-10");
         title
+    }
+
+    #[tokio::test]
+    async fn a_payroll_bill_does_not_exist_for_who_may_not_see_the_pay() {
+        let kit = Shareholders::new();
+        let salary = paid(
+            &kit,
+            TitleOrigin::EmployeePayment(Uuid::now_v7()),
+            Some(kit.kit.supplier),
+        );
+        let granted = [READ, POST, "title:read", WITHOUT_PAY];
+
+        let hidden = mark(&kit, &kit.kit.member(&granted), salary.id(), kit.magno).await;
+        let seen = mark(&kit, &kit.marker(), salary.id(), kit.magno).await;
+
+        assert!(matches!(hidden, Err(UseCaseError::NotFound("title"))));
+        assert_eq!(code(seen), "shareholder_bill_salary");
     }
 
     #[tokio::test]

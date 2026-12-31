@@ -41,6 +41,7 @@ import { phoneChips } from "../lib/phone-chips";
 import { isForbidden } from "../lib/page-errors";
 import { REMOVED_PRODUCT_LABEL } from "../lib/labels";
 import { WITHHOLDING_PATHS, purchasePath, titleHref } from "../lib/paths";
+import { isOnSeveralGuides } from "../lib/withholding-guides";
 import {
   competenceText,
   monthText,
@@ -143,11 +144,13 @@ function MonthGuide({
   row,
   notice,
   today,
+  split,
   phone = false,
 }: {
   row: WithheldAmount;
   notice: TaxMonthNotice | null;
   today: string;
+  split: boolean;
   phone?: boolean;
 }) {
   const canRead = useCan("title:read");
@@ -159,7 +162,7 @@ function MonthGuide({
     ) : (
       <>
         <span className="whitespace-nowrap">{`${competence} ·`}</span>{" "}
-        {number > 1 ? (
+        {split || number > 1 ? (
           <>
             <span className="whitespace-nowrap">{`guia ${number} ·`}</span>{" "}
           </>
@@ -469,7 +472,9 @@ function WithholdingsList() {
     />
   );
 
-  const menuLabel = (row: WithheldAmount) => `Ações do imposto ${row.tax_name} da compra de ${producerName(row)}`;
+  const isSplit = (row: WithheldAmount) => isOnSeveralGuides(row, withholdings.data?.data ?? []);
+  const menuLabel = (row: WithheldAmount) =>
+    `Ações do imposto ${row.tax_name} da compra de ${producerName(row)}${isSplit(row) ? `, guia ${row.title_number ?? 1}` : ""}`;
   const actions = (row: WithheldAmount): RowAction[] => [
     { kind: "link", label: "Ver compra", href: purchasePath(row.purchase_id) },
     ...(canReadTitles && row.title_id
@@ -528,7 +533,12 @@ function WithholdingsList() {
         <span className="flex flex-col items-start gap-2">
           <StatusCell row={info.row.original} />
           <span className="lg:hidden">
-            <MonthGuide row={info.row.original} notice={noticeOf(info.row.original)} today={today} />
+            <MonthGuide
+              row={info.row.original}
+              notice={noticeOf(info.row.original)}
+              today={today}
+              split={isSplit(info.row.original)}
+            />
           </span>
         </span>
       ),
@@ -537,7 +547,14 @@ function WithholdingsList() {
       id: "title",
       header: WITHHOLDINGS_TEXTS.monthColumn,
       meta: { className: "max-lg:hidden" },
-      cell: (info) => <MonthGuide row={info.row.original} notice={noticeOf(info.row.original)} today={today} />,
+      cell: (info) => (
+        <MonthGuide
+          row={info.row.original}
+          notice={noticeOf(info.row.original)}
+          today={today}
+          split={isSplit(info.row.original)}
+        />
+      ),
     }),
     helper.display({
       id: "actions",
@@ -593,7 +610,7 @@ function WithholdingsList() {
         columns={columns}
         data={data?.data}
         total={total}
-        getRowId={(row) => `${row.purchase_id}-${row.tax_id}`}
+        getRowId={(row) => `${row.purchase_id}-${row.tax_id}-${row.title_id}`}
         isPending={withholdings.isPending}
         isFetching={withholdings.isFetching}
         error={withholdings.error}
@@ -627,7 +644,7 @@ function WithholdingsList() {
               <Money value={row.amount} />
               <StatusCell row={row} />
             </span>
-            <MonthGuide row={row} notice={noticeOf(row)} today={today} phone />
+            <MonthGuide row={row} notice={noticeOf(row)} today={today} split={isSplit(row)} phone />
           </div>
         )}
       />

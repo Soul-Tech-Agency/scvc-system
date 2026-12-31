@@ -13,8 +13,10 @@ import type { components } from "@/lib/api/schema";
 import { isYearMonth } from "@/lib/month";
 
 import {
+  advanceSplitKeys,
   cardBillKeys,
   cardKeys,
+  carriedAdvancesKeys,
   employeePaymentKeys,
   employeePaymentSummaryKeys,
   employmentKindKeys,
@@ -37,6 +39,8 @@ export type RepeatingSalaryLines = components["schemas"]["RepeatingSalaryLinesDa
 export type SetRepeatingSalaryLinesBody = components["schemas"]["SetRepeatingSalaryLinesBody"];
 export type SetSalaryLinesBody = components["schemas"]["SetSalaryLinesBody"];
 export type EmploymentKind = components["schemas"]["EmploymentKindData"];
+export type AdvanceCarry = components["schemas"]["AdvanceCarryData"];
+export type AdvanceSplit = components["schemas"]["AdvanceSplitData"];
 
 export async function fetchEmployeePayments(
   params: EmployeePaymentListParams,
@@ -229,6 +233,80 @@ export function useScheduledSalaryLaunched(employeeId: string | null, month: str
 
 export function useOpenScheduledSalary(employeeId: string | null, month: string | null, { enabled }: { enabled: boolean }) {
   return useScheduledSalary(employeeId, month, enabled, (page) => openSalaryOf(page.data));
+}
+
+const TYPING_PAUSE_MS = 400;
+
+export function useAdvanceSplit(
+  employeeId: string | null,
+  month: string | null,
+  amount: number | null,
+  { enabled }: { enabled: boolean },
+) {
+  return useQuery({
+    queryKey: advanceSplitKeys.split(employeeId, month, amount),
+    queryFn: async ({ signal }) => {
+      await new Promise((resolve) => setTimeout(resolve, TYPING_PAUSE_MS));
+      signal.throwIfAborted();
+      const query = { employee_id: employeeId ?? "", reference_month: month ?? "", amount: amount ?? 0 };
+      return dataOf(await api.GET("/employee-payments/advance-split", { params: { query }, signal })).data;
+    },
+    enabled: enabled && Boolean(employeeId) && isYearMonth(month) && amount !== null && amount > 0,
+    placeholderData: keepPreviousData,
+    staleTime: 0,
+    retry: false,
+    networkMode: "always",
+  });
+}
+
+const ADVANCES_READ = 100;
+
+function useCarriedAdvances(
+  employeeId: string | null,
+  month: string | null,
+  enabled: boolean,
+  select: (page: EmployeePaymentPage) => number,
+) {
+  return useQuery({
+    queryKey: carriedAdvancesKeys.until(employeeId, month),
+    queryFn: ({ signal }) =>
+      fetchEmployeePayments(
+        {
+          employee_id: employeeId ?? "",
+          kind: "advance",
+          status: "registered",
+          to_month: month ?? "",
+          per_page: ADVANCES_READ,
+        },
+        signal,
+      ),
+    enabled: enabled && Boolean(employeeId) && isYearMonth(month),
+    staleTime: 0,
+    retry: false,
+    networkMode: "always",
+    select,
+  });
+}
+
+function waitingAdvances({ meta }: EmployeePaymentPage): number {
+  return meta.totals.waiting_advances ?? 0;
+}
+
+export function useWaitingAdvances(employeeId: string, month: string, { enabled }: { enabled: boolean }) {
+  return useCarriedAdvances(employeeId, month, enabled, waitingAdvances);
+}
+
+export function useAdvancesStoppedBySalary(
+  employeeId: string | null,
+  month: string | null,
+  { enabled }: { enabled: boolean },
+) {
+  return useCarriedAdvances(employeeId, month, enabled, (page) =>
+    page.data
+      .flatMap(({ advance_carry: carry }) => (carry && !carry.stopped_by_month ? carry.deductions : []))
+      .filter((deduction) => deduction.month === month && !deduction.paid)
+      .reduce((total, deduction) => total + deduction.amount, waitingAdvances(page)),
+  );
 }
 
 function refreshAfterChange(queryClient: ReturnType<typeof useQueryClient>) {

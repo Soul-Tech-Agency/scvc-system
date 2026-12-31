@@ -128,7 +128,7 @@ describe("Não cobrar title helpers", () => {
       offset_id: "b",
       amount: 50,
       created_at: "2026-12-11T10:00:00Z",
-      reversed: { by_name: "Carlos Lima", at: "2026-12-12T10:00:00Z", reason: "Foi lançado na conta errada." },
+      reversed: { by_name: "Cassio Lima", at: "2026-12-12T10:00:00Z", reason: "Foi lançado na conta errada." },
     });
     const title = { ...aTitle({ not_charged_amount: 100 }), not_charged: [older, reversed] };
     expect(liveNotChargedAmount(title)).toBe(100);

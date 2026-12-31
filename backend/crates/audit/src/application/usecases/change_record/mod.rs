@@ -1,9 +1,11 @@
 pub mod get;
 pub mod list;
+mod pay;
 pub mod register;
 
-use shared_kernel::Actor;
+use shared_kernel::{Actor, UseCaseError};
 
+use crate::application::ports::pay_directory::PayDirectory;
 use crate::enterprise::entities::change_record::ChangeRecord;
 
 const ASSISTANT_HIDDEN_PREFIXES: &[&str] = &["partner_contract:"];
@@ -43,6 +45,19 @@ fn hidden_from_a_key(actor: &Actor, action: &str) -> bool {
 
 fn is_a_person(actor: &Actor) -> bool {
     actor.user_id().is_some() && actor.caller().assistant_connection_id().is_none()
+}
+
+/// The records as the reader may see them; the stored ones never change.
+async fn as_read_by(
+    actor: &Actor,
+    pay_directory: &dyn PayDirectory,
+    records: Vec<ChangeRecord>,
+) -> Result<Vec<ChangeRecord>, UseCaseError> {
+    let records = pay::hide(actor, pay_directory, records).await?;
+    Ok(records
+        .into_iter()
+        .map(|record| readable_by(actor, record))
+        .collect())
 }
 
 fn readable_by(actor: &Actor, mut record: ChangeRecord) -> ChangeRecord {

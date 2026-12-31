@@ -1,5 +1,6 @@
-//! #155, parts 4 and 5 against Postgres: the migration that only adds, and each guide of a month
-//! read by itself. No version writes a second guide or a guide's reversal yet: both are made here.
+//! #155 against Postgres, parts 4 and 5 and the way back (AC-48): the migration that only adds, and
+//! each guide of a month read and written by itself. No version writes a second guide or a guide's
+//! reversal yet: both are made here.
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Caller, PageRequest};
 
@@ -14,6 +15,9 @@ use crate::application::usecases::company::purge::{
 };
 use crate::application::usecases::title::get::{
     GetTitleRequest, GetTitleUseCase, ReversedPurchase,
+};
+use crate::application::usecases::withholding_tax::update::{
+    UpdateWithholdingTaxRequest, UpdateWithholdingTaxUseCase,
 };
 use crate::enterprise::entities::offset::{Offset, OffsetRecord};
 use crate::enterprise::entities::settlement::Settlement;
@@ -155,6 +159,49 @@ impl Case {
             .unwrap();
     }
 
+    /// 09/2026 with its only guide emptied by a reversal.
+    async fn reversed_month(&self) -> Title {
+        let left = self.purchase("2026-09-05").await;
+        let guide = self.month("2026-09-01").await.unwrap();
+        self.reverse_guide(&guide, FUNRURAL, Some(&left)).await;
+        sqlx::raw_sql(
+            "UPDATE finance.purchase_withholdings SET status = 'canceled';
+             UPDATE finance.titles t SET reversed_by_offset_id = o.id
+             FROM finance.settlements s
+             JOIN finance.offsets o ON o.id = s.offset_id AND o.purpose = 'reversal'
+             WHERE s.title_id = t.id",
+        )
+        .execute(self.pool())
+        .await
+        .unwrap();
+        guide
+    }
+
+    /// 09/2026 with its first guide paid, the first purchase on it, and a second one with the other
+    /// purchase and a part reversed.
+    async fn month_of_two_guides(&self) -> ([Purchase; 2], [Title; 2]) {
+        let paid = self.purchase("2026-09-05").await;
+        self.settle_month("2026-09-01", FUNRURAL).await;
+        let open = self.purchase("2026-09-06").await;
+        sqlx::raw_sql("UPDATE finance.installments SET amount = settled WHERE settled > 0")
+            .execute(self.pool())
+            .await
+            .unwrap();
+        let first = self.month("2026-09-01").await.unwrap();
+        let second = self.guide_after(&first, 1, 2 * FUNRURAL).await;
+        self.reverse_guide(&second, FUNRURAL, None).await;
+        self.put_on(&open, &second).await;
+        ([paid, open], [first, second])
+    }
+
+    async fn figures(&self) -> Vec<Figures> {
+        self.guides(self.docs.company_id(), GuideFilter::default())
+            .await
+            .iter()
+            .map(figures)
+            .collect()
+    }
+
     async fn guides(&self, company_id: Uuid, filter: GuideFilter) -> Vec<Guide> {
         self.docs
             .repositories
@@ -189,7 +236,9 @@ fn period(from: &str, to: &str) -> DatePeriod {
 }
 
 /// `[amount, settled, reversed, difference]`.
-fn figures(guide: &Guide) -> (Uuid, i64, [i64; 4], &'static str) {
+type Figures = (Uuid, i64, [i64; 4], &'static str);
+
+fn figures(guide: &Guide) -> Figures {
     (
         guide.title_id,
         guide.number,
@@ -213,13 +262,10 @@ async fn each_guide_of_a_month_reads_only_what_is_on_it(pool: PgPool) {
     let first = case.month("2026-09-01").await.unwrap();
     let open = case.purchase("2026-09-07").await;
     let october = case.purchase("2026-10-05").await;
-    sqlx::raw_sql(
-        "DROP INDEX finance.titles_origin_active_key;
-         UPDATE finance.installments SET amount = settled WHERE settled > 0",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
+    sqlx::raw_sql("UPDATE finance.installments SET amount = settled WHERE settled > 0")
+        .execute(&pool)
+        .await
+        .unwrap();
     let second = case.guide_after(&first, 1, FUNRURAL).await;
     case.reverse_guide(&second, FUNRURAL, None).await;
     let third = case.guide_after(&first, 2, 2 * FUNRURAL).await;
@@ -434,6 +480,166 @@ async fn what_a_guide_lost_is_in_no_total_to_pay(pool: PgPool) {
         [FUNRURAL]
     );
 }
+
+#[sqlx::test(migrations = false)]
+async fn turning_the_switches_off_keeps_the_guides_already_written(pool: PgPool) {
+    let case = Case::new(&pool).await;
+    let ([paid, _], [first, second]) = case.month_of_two_guides().await;
+    let on_first = (first.id(), 1, [FUNRURAL, FUNRURAL, 0, 0], "settled");
+    let on_second = (
+        second.id(),
+        2,
+        [2 * FUNRURAL, FUNRURAL, FUNRURAL, 0],
+        "open",
+    );
+    assert_eq!(case.figures().await, [on_first, on_second]);
+
+    let entered = case.purchase("2026-09-07").await;
+
+    let grown = [3 * FUNRURAL, FUNRURAL, FUNRURAL, 0];
+    assert_eq!(
+        case.figures().await,
+        [on_first, (second.id(), 2, grown, "open")]
+    );
+    assert_eq!(case.guide_kept(&entered).await, Some(second.id()));
+
+    case.undo_purchase(&entered).await;
+
+    let reversed = [3 * FUNRURAL, 2 * FUNRURAL, 2 * FUNRURAL, 0];
+    let on_second = (second.id(), 2, reversed, "open");
+    assert_eq!(case.figures().await, [on_first, on_second]);
+
+    case.undo_purchase(&paid).await;
+
+    let difference = [FUNRURAL, FUNRURAL, 0, FUNRURAL];
+    let on_first = (first.id(), 1, difference, "settled");
+    assert_eq!(case.figures().await, [on_first, on_second]);
+    assert_eq!(
+        case.stored(&paid).await.withholdings()[0].status(),
+        WithholdingStatus::Reverted
+    );
+
+    case.docs.settle(&second, FUNRURAL, 0, 0).await;
+    let after_both_paid = case.purchase("2026-09-08").await;
+
+    let owing = [4 * FUNRURAL, 3 * FUNRURAL, 2 * FUNRURAL, 0];
+    assert_eq!(
+        case.figures().await,
+        [on_first, (second.id(), 2, owing, "partial")]
+    );
+    assert_eq!(case.guide_kept(&after_both_paid).await, Some(second.id()));
+    let titles = &case.docs.repositories.titles;
+    assert_eq!(
+        titles
+            .find(case.docs.company_id(), first.id())
+            .await
+            .unwrap(),
+        Some(first)
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_month_with_only_a_reversed_guide_opens_the_next_one(pool: PgPool) {
+    let case = Case::new(&pool).await;
+    let first = case.reversed_month().await;
+    let reversed = [FUNRURAL, FUNRURAL, FUNRURAL, 0];
+    let on_first = (first.id(), 1, reversed, "reversed");
+
+    let entered = [
+        case.purchase("2026-09-06").await,
+        case.purchase("2026-09-07").await,
+    ];
+
+    let guides = case
+        .guides(case.docs.company_id(), GuideFilter::default())
+        .await;
+    let second = guides.last().unwrap();
+    assert_eq!(second.description, "Funrural retido em 09/2026 (guia 2)");
+    assert_eq!(second.due_on, date("2026-10-20"));
+    assert_eq!(
+        guides.iter().map(figures).collect::<Vec<_>>(),
+        [
+            on_first,
+            (second.title_id, 2, [2 * FUNRURAL, 0, 0, 0], "open")
+        ]
+    );
+    for purchase in &entered {
+        assert_eq!(case.guide_kept(purchase).await, Some(second.title_id));
+        case.undo_purchase(purchase).await;
+    }
+    assert_eq!(case.figures().await, [on_first]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_reversed_guide_does_not_hold_the_due_day_of_its_tax(pool: PgPool) {
+    let case = Case::new(&pool).await;
+    case.reversed_month().await;
+    case.purchase("2026-10-05").await;
+
+    let changed = UpdateWithholdingTaxUseCase::new(
+        case.docs.repositories.clone(),
+        case.docs.kit.ports.clone(),
+    )
+    .handle(
+        &case.docs.owner(),
+        UpdateWithholdingTaxRequest {
+            id: case.funrural.id(),
+            due_day_adjustment: Some("previous_business_day".to_string()),
+            ..UpdateWithholdingTaxRequest::default()
+        },
+    )
+    .await
+    .unwrap();
+
+    assert_eq!((changed.months_recalculated, changed.months_kept), (1, 0));
+    let october = case.month("2026-10-01").await.unwrap();
+    assert_eq!(october.installments()[0].due_on(), date("2026-11-19"));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_note_moves_an_amount_between_the_unpaid_guides_only(pool: PgPool) {
+    let case = Case::new(&pool).await;
+    let ([paid, open], [first, second]) = case.month_of_two_guides().await;
+    let on_first = (first.id(), 1, [FUNRURAL, FUNRURAL, 0, 0], "settled");
+
+    case.note(&paid, Some("2026-10-02"), 1, false).await;
+    case.note(&open, Some("2026-10-02"), 1, false).await;
+
+    let held = case.stored(&paid).await;
+    assert_eq!(held.competence().month(), month("2026-09-01"));
+    assert_eq!(
+        held.competence().pending().unwrap().reason().as_str(),
+        "held_leaving_settled"
+    );
+    let october = case.month("2026-10-01").await.unwrap();
+    let emptied = [2 * FUNRURAL, 2 * FUNRURAL, 2 * FUNRURAL, 0];
+    assert_eq!(
+        case.figures().await,
+        [
+            on_first,
+            (second.id(), 2, emptied, "reversed"),
+            (october.id(), 1, [FUNRURAL, 0, 0, 0], "open")
+        ]
+    );
+    assert_eq!(case.guide_kept(&open).await, None);
+
+    let back = case.purchase("2026-10-06").await;
+    case.note(&back, Some("2026-09-20"), 1, false).await;
+
+    let entered = [3 * FUNRURAL, 2 * FUNRURAL, 2 * FUNRURAL, 0];
+    assert_eq!(
+        case.figures().await,
+        [
+            on_first,
+            (second.id(), 2, entered, "open"),
+            (october.id(), 1, [FUNRURAL, 0, 0, 0], "open")
+        ]
+    );
+    assert_eq!(case.guide_kept(&back).await, Some(second.id()));
+}
+
+#[path = "guide_reversal_tests.rs"]
+mod reversal;
 
 async fn rows_kept(pool: &PgPool) -> Vec<String> {
     let mut rows = Vec::new();

@@ -18,6 +18,9 @@ import {
   CATEGORY_KIND_PLURALS,
   type CategoryKind,
 } from "../lib/labels";
+import { CATEGORY_NAME_UNKNOWN } from "../lib/filter-names";
+import { useHidesPay } from "../lib/hidden-pay";
+import { isNotFound } from "../lib/page-errors";
 import { CategoryDialog } from "./category-dialog";
 import { SystemCategoryBadge } from "./finance-badges";
 import { PickerSelect, type PickerAriaProps, type PickerGroup } from "./picker-select";
@@ -34,6 +37,7 @@ export type CategorySelectProps = PickerAriaProps & {
   kind?: CategoryKind | null;
   companyId?: string;
   variant?: "field" | "filter";
+  forEmployeePayment?: boolean;
   label?: string;
   placeholder?: string;
   disabled?: boolean;
@@ -62,6 +66,7 @@ export function CategorySelect({
   kind = null,
   companyId,
   variant = "field",
+  forEmployeePayment = false,
   label = "Categoria",
   placeholder = CATEGORY_PLACEHOLDER,
   disabled,
@@ -72,11 +77,12 @@ export function CategorySelect({
 }: CategorySelectProps) {
   const canRead = useCan("category:read");
   const canCreate = useCan("category:create");
+  const hidesPayroll = useHidesPay() && !forEmployeePayment;
   const trigger = useRef<HTMLButtonElement | null>(null);
   const [creating, setCreating] = useState(false);
   const params = { page: 1, per_page: CATEGORY_PAGE_SIZE, ...(kind ? { kind } : {}) };
   const list = useQuery({ ...categoryListQueryOptions(params, companyId), enabled: canRead });
-  const categories = list.data?.data ?? [];
+  const categories = (list.data?.data ?? []).filter((category) => !hidesPayroll || !category.is_payroll);
   const listed = value ? categories.find((category) => category.id === value) : undefined;
   const detail = useQuery({
     ...categoryQueryOptions(value ?? "", companyId),
@@ -86,10 +92,12 @@ export function CategorySelect({
 
   if (!canRead) return <NoPermissionText id={id} text={CATEGORIES_NO_PERMISSION} />;
 
-  const name = value === null ? null : (listed?.name ?? detail.data?.name ?? null);
+  const isFilter = variant === "filter";
+  const found = isFilter && hidesPayroll && detail.data?.is_payroll ? undefined : detail.data;
+  const unknownName = isFilter && (isNotFound(detail.error) || (detail.data && !found)) ? CATEGORY_NAME_UNKNOWN : null;
+  const name = value === null ? null : (listed?.name ?? found?.name ?? unknownName);
   const loadingName = value !== null && name === null && (list.isPending || detail.isPending);
   const shownValue = name === null && !loadingName ? null : value;
-  const isFilter = variant === "filter";
 
   const groups: PickerGroup[] =
     isFilter && kind === null

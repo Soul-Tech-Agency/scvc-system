@@ -6,13 +6,13 @@ use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{CONTRACT_ADVANCE_ACTIVE, left_to_advance, require_person, unavailable};
+use super::{CONTRACT_ADVANCE_ACTIVE, ask_above_contract, require_person, unavailable};
 use crate::application::repositories::traits::contract_repository::ContractAdvanceLine;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::contract::kind_name;
 use crate::application::usecases::transaction::transaction_json;
 use crate::application::usecases::{
-    Repositories, attempt_of, brl, invalid, period_lock, record_removed, rule, system_category,
+    Repositories, attempt_of, invalid, period_lock, record_removed, system_category,
 };
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::contract_advance::{ContractAdvance, advance_direction};
@@ -144,18 +144,13 @@ impl RegisterAdvanceUseCase {
         })?;
         let advance =
             ContractAdvance::register(&contract, &transaction, request.notes.as_deref(), user_id)?;
-        if !request.above_contract_confirmed
-            && let Some(left) = left_to_advance(&self.repositories, &contract).await?
-            && request.amount > left
-        {
-            return Err(rule(
-                "advance_above_contract",
-                &format!(
-                    "Este adiantamento passa em {} o que falta do contrato. Confirme para registrar assim.",
-                    brl(request.amount - left)
-                ),
-            ));
-        }
+        ask_above_contract(
+            &self.repositories,
+            &contract,
+            request.amount,
+            request.above_contract_confirmed,
+        )
+        .await?;
 
         let people = self
             .repositories

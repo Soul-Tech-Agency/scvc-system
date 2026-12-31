@@ -88,7 +88,7 @@ Reversed (the line keeps its text, gains the badge and a second line; never stru
 
 ```
 Não cobrado: R$ 1.240,00 · Combinado com o dono: não será cobrado. · Ana Souza, 14/12/2026   [Estornado]
-Estornado por Carlos Lima em 15/12/2026: Foi lançado na conta errada.
+Estornado por Cassio Lima em 15/12/2026: Foi lançado na conta errada.
 ```
 
 - Text pattern: "Não cobrado: {valor} · {motivo} · {quem}, {data}" and, when reversed, "Estornado por {quem} em {data}: {motivo do estorno}" as a **second line**, never joined to the first with "—" (approved; the PO spec's AC-6 still has the "—" and is to be updated). A payable reads "Perdoado pelo credor: …". Between companies the prefix is "Não cobrado entre companhias: …" and a muted second line gives the other side by name only, never its figures: "Feito junto com a {outra companhia}." (proposed).

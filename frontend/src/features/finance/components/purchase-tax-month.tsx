@@ -11,6 +11,9 @@ import { useTaxMonthNotices } from "../api/withholdings";
 import { useSimulateFunrural } from "../period-close/api/period-close";
 import { SimulateButton, SimulationResult } from "../period-close/components/funrural-recompute";
 import { TAX_MONTH_TEXTS } from "../period-close/lib/texts";
+import { SPLIT_GUIDE_TEXTS } from "../lib/withholding-guides";
+import { monthText } from "../lib/withholdings";
+import { TaxGuides, usePurchaseTaxGuides } from "./purchase-tax-guides";
 
 export function PurchaseTaxMonth({
   purchase,
@@ -21,6 +24,14 @@ export function PurchaseTaxMonth({
 }) {
   const isOwner = useIsOwner();
   const notice = useTaxMonthNotices([purchase])(purchase);
+  const { split, paid } = usePurchaseTaxGuides(purchase);
+  const noteMonth = purchase.competence_pending;
+  const waits =
+    split.length > 0 &&
+    noteMonth !== null &&
+    noteMonth !== purchase.competence &&
+    (purchase.competence_pending_reason === "held_leaving_settled" ||
+      purchase.competence_pending_reason === "emptying_settled_month");
   const simulate = useSimulateFunrural();
   const recompute = { target: { purchaseId: purchase.id }, texts: TAX_MONTH_TEXTS, simulate };
 
@@ -31,7 +42,12 @@ export function PurchaseTaxMonth({
           <Info aria-hidden="true" />
           <AlertTitle>{notice.mark}</AlertTitle>
           <AlertDescription className="flex flex-col items-start gap-1">
-            <p>{notice.sentence}</p>
+            <p>
+              {waits && paid.length > 0
+                ? SPLIT_GUIDE_TEXTS.waits(monthText(purchase.competence), monthText(noteMonth), paid)
+                : notice.sentence}
+            </p>
+            {waits ? <TaxGuides split={split} /> : null}
             {isOwner ? <SimulateButton {...recompute} /> : <p>{TAX_MONTH_TEXTS.ownerOnly}</p>}
           </AlertDescription>
         </Alert>
@@ -43,6 +59,15 @@ export function PurchaseTaxMonth({
           focusAfter={heading}
           corrected={notice === null}
         />
+      ) : null}
+      {split.length > 0 && !waits ? (
+        <Alert variant="info" role="status">
+          <Info aria-hidden="true" />
+          <AlertTitle>{SPLIT_GUIDE_TEXTS.title}</AlertTitle>
+          <AlertDescription className="flex flex-col items-start gap-2">
+            <TaxGuides split={split} />
+          </AlertDescription>
+        </Alert>
       ) : null}
     </>
   );

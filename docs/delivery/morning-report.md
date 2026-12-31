@@ -37,7 +37,7 @@ Registro de cada entrega em `docs/delivery/log/2026-10-27-*.md`.
 1. **Push.** Posso enviar o `build/first-round` (94 commits) ao GitHub?
 2. **Texto do consentimento do MCP (LGPD).** O dev acrescentou: "incluindo dados pessoais de parceiros" e "Funcionários e ponto nunca são compartilhados". Aprova? O aviso não diz o nome do provedor nem que os dados podem sair do Brasil — isso é com o advogado (A5).
 3. **"Sempre permitir" no Claude.** Toda gravação passa pela prévia (A3), mas quem guarda o código entre a prévia e a gravação é o Claude. Com "sempre permitir", a prévia aparece na conversa, mas nenhum clique humano fica entre ela e a gravação. Aceita, ou quer exigir um clique na tela do sistema?
-4. **Nome do produto nas telas:** "Management" (como está no código) ou "Marco"?
+4. **Nome do produto nas telas:** "Management" (como está no código) ou "Magno"?
 5. **Programa da balança:** espero o arquivo do n8n e as informações do computador da balança.
 
 ## Antes de publicar (consultas só de leitura, para você rodar em produção)

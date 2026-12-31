@@ -1408,6 +1408,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/contracts/{id}/advances/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_contract_advance_link"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/contracts/{id}/advances/linkable-transactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_contract_advance_linkable"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/contracts/{id}/attachments": {
         parameters: {
             query?: never;
@@ -2058,6 +2090,22 @@ export interface paths {
         get: operations["finance_employee_payment_list"];
         put?: never;
         post: operations["finance_employee_payment_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/employee-payments/advance-split": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_employee_payment_advance_split"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -8425,6 +8473,22 @@ export interface paths {
         patch: operations["finance_title_update"];
         trace?: never;
     };
+    "/titles/{id}/advance-deductions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_contract_advance_deduct"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/titles/{id}/documents": {
         parameters: {
             query?: never;
@@ -9040,11 +9104,105 @@ export interface components {
         AdjustmentDirectionData: "increase" | "decrease";
         /** @enum {string} */
         AdjustmentKindData: "add" | "change" | "disregard";
+        AdvanceCarryData: {
+            /**
+             * @description What each salary took of it, by month, its own month too; on a canceled advance, what the
+             *     salaries already paid keep
+             */
+            deductions: components["schemas"]["AdvanceDeductionData"][];
+            /**
+             * @description The month of the `salary` typed by hand that stopped it: `waiting_amount` comes off no
+             *     other salary. `null` while it goes on, or with nothing waiting
+             * @example 2027-01
+             */
+            stopped_by_month: string | null;
+            /**
+             * Format: int64
+             * @description What no salary took yet
+             * @example 80001
+             */
+            waiting_amount: number;
+        };
+        AdvanceDeductedBody: {
+            data: components["schemas"]["AdvanceDeductedData"];
+        };
+        /** @description The bill and the contract after the deduction */
+        AdvanceDeductedData: {
+            /**
+             * Format: int64
+             * @description What the contract still has in advance
+             * @example 0
+             */
+            balance: number;
+            /** Format: uuid */
+            title_id: string;
+            /**
+             * Format: int64
+             * @description What the bill still owes
+             * @example 2800000
+             */
+            title_open_amount: number;
+        };
+        AdvanceDeductionData: {
+            /**
+             * Format: int64
+             * @example 299999
+             */
+            amount: number;
+            /** @example 2026-12 */
+            month: string;
+            /** @description The salary has a payment, so it doesn't change */
+            paid: boolean;
+            /** Format: uuid */
+            salary_id: string;
+        };
+        AdvanceOpenTitleData: {
+            /**
+             * Format: date
+             * @description The first open installment's
+             */
+            due_on: string;
+            /**
+             * Format: date
+             * @description The day of the load
+             */
+            load_on: string;
+            /** Format: int64 */
+            open_amount: number;
+            /** Format: uuid */
+            title_id: string;
+        };
         AdvanceReversalData: {
             /** Format: date-time */
             at: string;
             by_name?: string | null;
             reason: string;
+        };
+        AdvanceSplitBody: {
+            data: components["schemas"]["AdvanceSplitData"] | null;
+        };
+        AdvanceSplitData: {
+            /**
+             * @description What each automatic salary launched already would take, by month; one with a payment, or of
+             *     a closed month, takes nothing
+             */
+            deductions: components["schemas"]["AdvanceSplitPartData"][];
+            no_deduction_reason: components["schemas"]["NoDeductionReasonData"] | null;
+            /**
+             * Format: int64
+             * @description What would wait for the next automatic salaries
+             * @example 80001
+             */
+            waiting_amount: number;
+        };
+        AdvanceSplitPartData: {
+            /**
+             * Format: int64
+             * @example 299999
+             */
+            amount: number;
+            /** @example 2026-12 */
+            month: string;
         };
         AlikeInputPurchaseData: {
             /** @example Combustível */
@@ -9071,7 +9229,7 @@ export interface components {
             contract_id: string;
             /**
              * Format: int64
-             * @example 19819800
+             * @example 19219800
              */
             quantity: number;
         };
@@ -11748,8 +11906,18 @@ export interface components {
              * @example deduction
              */
             kind: string;
+            /**
+             * Format: date
+             * @description The day of the load that bill is of
+             */
+            load_on?: string | null;
             /** Format: date */
             moved_on: string;
+            /**
+             * Format: uuid
+             * @description Of a deduction, what `POST /offsets/{id}/reverse` undoes
+             */
+            offset_id?: string | null;
             reversal?: components["schemas"]["AdvanceReversalData"] | null;
             /**
              * Format: uuid
@@ -11767,6 +11935,11 @@ export interface components {
             deducted: number;
             /** @description Oldest money first, reversed ones included */
             items: components["schemas"]["ContractAdvanceData"][];
+            /**
+             * @description The bills of the contract's loads the balance can be deducted from, the first due first, at
+             *     most 50; empty without a balance, absent while deducting is off
+             */
+            open_titles?: components["schemas"]["AdvanceOpenTitleData"][] | null;
             /** Format: int64 */
             returned: number;
         };
@@ -13176,6 +13349,20 @@ export interface components {
              */
             version?: number | null;
         };
+        DeductContractAdvanceBody: {
+            /**
+             * Format: int64
+             * @description Cents, above 0, at most the contract's balance in advance and what the bill still owes
+             * @example 2000000
+             */
+            amount: number;
+            /**
+             * Format: int64
+             * @description The bill's version the screen read
+             * @example 3
+             */
+            version: number;
+        };
         DefaultDueBody: {
             data: components["schemas"]["DefaultDueData"];
         };
@@ -13890,6 +14077,19 @@ export interface components {
             data: components["schemas"]["EmployeePaymentData"];
         };
         EmployeePaymentData: components["schemas"]["TitleSummaryData"] & {
+            advance_carry?: components["schemas"]["AdvanceCarryData"] | null;
+            /**
+             * @description What this automatic salary took of the advances of earlier months; the part of its own
+             *     month's advances isn't here
+             */
+            advances_from_other_months?: components["schemas"]["OtherMonthAdvanceData"][];
+            /**
+             * Format: int64
+             * @description What the advances taken off this automatic salary, and the others of its month, still had
+             *     after it, for the next salaries
+             * @example 80001
+             */
+            advances_left?: number;
             /** Format: int64 */
             amount: number;
             /** Format: uuid */
@@ -13943,7 +14143,8 @@ export interface components {
             status: string;
             /**
              * Format: int64
-             * @description The sum of the month's advances not taken off this automatic salary; 0 when there is none
+             * @description The sum of the month's advances not taken off this automatic salary, with what it could
+             *     still take of the ones that go on to other months; 0 when there is none
              * @example 0
              */
             undeducted_advances: number;
@@ -13973,6 +14174,11 @@ export interface components {
         EmployeePaymentTotals: {
             /** Format: int64 */
             amount: number;
+            /**
+             * Format: int64
+             * @description What the filtered advances that go on to other months still have for the next salaries
+             */
+            waiting_advances?: number;
         };
         /** @enum {string} */
         EmploymentKindData: "registered" | "day_laborer" | "contractor";
@@ -14115,6 +14321,12 @@ export interface components {
         EndedSessionsBody: {
             data: components["schemas"]["SessionData"][];
         };
+        EntryAdvanceData: {
+            /** Format: uuid */
+            contract_id: string;
+            /** @description The entry already existed: undoing the advance leaves it in the account */
+            linked: boolean;
+        };
         EntryReversalBlockerData: {
             /**
              * Format: uuid
@@ -14223,7 +14435,7 @@ export interface components {
              * Format: int64
              * @description The balance before the line, in the product's smallest unit; `null` without
              *     `stock_balance:read`.
-             * @example -131234940
+             * @example -97418530
              */
             current: number | null;
             /**
@@ -14251,7 +14463,7 @@ export interface components {
             /**
              * Format: int64
              * @description `current` plus the line's quantity; `null` without `stock_balance:read`.
-             * @example -202460980
+             * @example -145734150
              */
             resulting: number | null;
             unit: components["schemas"]["ErrorBalanceUnit"];
@@ -14995,14 +15207,14 @@ export interface components {
             /**
              * Format: int64
              * @description The debt, positive
-             * @example 170779800
+             * @example 194059800
              */
             quantity_grams: number;
             reference_price: components["schemas"]["GrainReferencePriceData"] | null;
             /**
              * Format: int64
              * @description quantity_grams × price_per_sack / 60000, half up
-             * @example 17077980
+             * @example 19405980
              */
             reference_value: number | null;
         };
@@ -16017,6 +16229,8 @@ export interface components {
              */
             other_company_name: string;
             other_company_purged: boolean;
+            /** @description Only `true`: a payroll line, for who may not see it; the description is "Pagamento de pessoal" and both sides are `null` */
+            payroll_hidden?: boolean | null;
             /** @description The live refunds, by date; only a payment with a credit card has them */
             refunds: components["schemas"]["IntercompanyRefundData"][];
             reversed: boolean;
@@ -16694,6 +16908,15 @@ export interface components {
             /** @example Cartão SCVC */
             account_name: string;
         };
+        LinkContractAdvanceBody: {
+            /** @description It passes what the contract is still worth and the person saw it */
+            confirm_above_contract?: boolean;
+            /**
+             * Format: uuid
+             * @description One of the entries `linkable-transactions` answers
+             */
+            transaction_id: string;
+        };
         LinkDocumentBody: {
             /** @description `true`: links in spite of `possible_duplicate` */
             confirm_duplicate?: boolean;
@@ -16758,6 +16981,22 @@ export interface components {
             /** @description The load was reversed: nothing can be linked and `contracts` is empty */
             reversed: boolean;
             withdrawal: components["schemas"]["LinkableWithdrawalData"];
+        };
+        LinkableTransactionData: {
+            /** @description Only with `account:read` */
+            account_name?: string | null;
+            /** Format: int64 */
+            amount: number;
+            category_name?: string | null;
+            description: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            occurred_on: string;
+        };
+        LinkableTransactionListBody: {
+            data: components["schemas"]["LinkableTransactionData"][];
+            meta: components["schemas"]["PageMeta"];
         };
         LinkableWithdrawalData: {
             /** Format: uuid */
@@ -17394,6 +17633,8 @@ export interface components {
             /** @example (14) 97777-6666 */
             phone: string;
         };
+        /** @enum {string} */
+        NoDeductionReasonData: "salary_paid" | "month_closed" | "salary_not_launched" | "first_salary_not_launched" | "salary_used_up";
         NoPayeeData: {
             /** Format: int64 */
             paid: number;
@@ -18055,6 +18296,21 @@ export interface components {
         OtherCompanyData: {
             /** @example Fazenda São Carlos */
             name: string;
+        };
+        OtherMonthAdvanceData: {
+            /** Format: uuid */
+            advance_id: string;
+            /**
+             * Format: int64
+             * @description What this salary took of it
+             * @example 80001
+             */
+            amount: number;
+            /**
+             * @description The advance's month
+             * @example 2026-12
+             */
+            month: string;
         };
         OtherSuppliersData: {
             /** Format: int64 */
@@ -19198,7 +19454,7 @@ export interface components {
         PositionNetData: {
             /**
              * Format: int64
-             * @example -6077980
+             * @example -8405980
              */
             amount: number;
             grain_value_missing: boolean;
@@ -19233,7 +19489,7 @@ export interface components {
             /**
              * Format: int64
              * @description The balance before this line, after the earlier lines of the batch.
-             * @example -131234940
+             * @example -97418530
              */
             current: number;
             /** Format: uuid */
@@ -19248,7 +19504,7 @@ export interface components {
             product_id: string;
             /**
              * Format: int64
-             * @example -202460980
+             * @example -145734150
              */
             resulting: number;
             /** @example kilogram */
@@ -19319,7 +19575,7 @@ export interface components {
             product_id: string;
             /**
              * Format: int64
-             * @example 428773960
+             * @example 451684380
              */
             resulting: number;
             /** @example kilogram */
@@ -22154,6 +22410,8 @@ export interface components {
              * @example Lançada em duplicidade.
              */
             reason: string;
+            /** @description `true`: the payment exists, typed with wrong data: no proof is asked, `reason` takes 10 characters */
+            wrong_data?: boolean;
         };
         RemoveSettlementBody: {
             /** @description `true`: reverses despite `refund_proof_amount_differs` */
@@ -22174,6 +22432,8 @@ export interface components {
             reason: string;
             /** @description `true`: another payment comes next; `false`: none. Required once the operation was undone */
             to_correct?: boolean | null;
+            /** @description `true`: the payment exists, typed with wrong data: no proof is asked, `reason` takes 10 characters */
+            wrong_data?: boolean;
         };
         RemoveTicketBody: {
             /** @example Pesagem repetida */
@@ -22831,7 +23091,7 @@ export interface components {
         };
         /**
          * @description ADR 0032 D5: the optional body of `POST /movements/{id}/reverse`; no body,
-         *     an empty body and `{}` reverse as before.
+         *     an empty body and `{}` reverse as before, except a grain purchase, which needs `reason`.
          */
         ReverseMovementBody: {
             /**
@@ -22844,7 +23104,7 @@ export interface components {
             /**
              * @description Optional. Trimmed; empty or blank is `null`. At most 200 characters, no control
              *     characters (line breaks included): otherwise 422 `invalid` on `reason`. Stored on the
-             *     reversal and in the audit (personal field). Accepted on every reversal.
+             *     reversal and in the audit (personal field). Accepted on every reversal; required to undo a grain purchase.
              * @example Saída lançada por engano; o uso vai pelas aplicações no talhão.
              */
             reason?: string | null;
@@ -23615,7 +23875,7 @@ export interface components {
             /** @example 2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881 */
             sha256?: string | null;
             status: components["schemas"]["ScaleProgramStatusData"];
-            /** @example https://github.com/LvDias/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe */
+            /** @example https://github.com/Lv--Ex/scvc-balanca-releases/releases/download/scale-app-v1.2.0/scvc-balanca_1.2.0_x64-setup.exe */
             url?: string | null;
             /** @example 1.2.0 */
             version?: string | null;
@@ -24003,7 +24263,9 @@ export interface components {
             /** @example 005/2026 */
             number: string;
         };
-        ServiceContractVersionBody: {
+        ServiceContractReopenBody: {
+            /** @description Why it is opened again, 10 to 200 characters. Required (422 `invalid` without it) */
+            reason?: string | null;
             /** Format: int64 */
             version: number;
         };
@@ -24541,7 +24803,7 @@ export interface components {
             /**
              * Format: int64
              * @description > 0 a favor do sócio; < 0 a favor da empresa; 0 zerado
-             * @example -6077980
+             * @example -8405980
              */
             net: number;
             /** Format: uuid */
@@ -24550,7 +24812,7 @@ export interface components {
             partner_name: string | null;
             /**
              * Format: int64
-             * @example 21077980
+             * @example 23405980
              */
             shareholder_owes_total: number;
         };
@@ -24671,7 +24933,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             notes: string | null;
-            /** @example Carlos */
+            /** @example Cassio */
             operator_name: string | null;
             /** Format: uuid */
             operator_user_id: string;
@@ -25253,6 +25515,8 @@ export interface components {
             /** Format: uuid */
             partner_id: string | null;
             partner_name: string | null;
+            /** @description Only `true`: a payroll line, for who may not see it; the description is "Pagamento de pessoal", without the partner, the category and the title */
+            payroll_hidden?: boolean | null;
             /** Format: uuid */
             title_id: string | null;
             /** Format: uuid */
@@ -26188,6 +26452,35 @@ export interface components {
         TitleBody: {
             data: components["schemas"]["TitleDetailData"];
         };
+        /** @description What can be deducted from the bill */
+        TitleContractAdvanceData: {
+            /**
+             * Format: int64
+             * @description The balance, up to what the bill still owes
+             */
+            available: number;
+            /**
+             * Format: int64
+             * @description What the contract has in advance
+             */
+            balance: number;
+            /** Format: uuid */
+            contract_id: string;
+            contract_number?: string | null;
+            /** @description The advances with something left, the oldest money first */
+            items: components["schemas"]["TitleContractAdvanceItemData"][];
+            /**
+             * Format: int64
+             * @description The taxes withheld on the purchase, already out of the bill; 0 on a sale
+             */
+            tax_withheld: number;
+        };
+        TitleContractAdvanceItemData: {
+            /** Format: int64 */
+            balance: number;
+            /** Format: date */
+            paid_on: string;
+        };
         /** @description Money of a reversed payment the customer left as a credit */
         TitleCustomerCreditData: {
             /** Format: int64 */
@@ -26512,7 +26805,7 @@ export interface components {
             amount: number;
             /** @example Compra de grão */
             category_name: string | null;
-            /** @example Compra de milho 23/09/2026 */
+            /** @example Compra de milho 16/09/2026 */
             description: string;
             /**
              * Format: int64
@@ -26702,6 +26995,17 @@ export interface components {
             partner_name: string | null;
         };
         TitleSummaryData: {
+            /**
+             * Format: int64
+             * @description The part of `title_settled_amount` deducted from the contract's advance; absent at zero
+             */
+            title_advance_amount?: number | null;
+            /**
+             * Format: int64
+             * @description What can be deducted now from the contract's advance; absent when nothing can, or without
+             *     `contract:read`
+             */
+            title_advance_available?: number | null;
             /** Format: int64 */
             title_amount: number | null;
             title_description: string | null;
@@ -26718,7 +27022,15 @@ export interface components {
             title_next_due_on: string | null;
             /** @description Closed with no money: everything settled on it came from an encontro de contas */
             title_offset_only?: boolean;
+            /** Format: int64 */
+            title_open_amount?: number | null;
             title_overdue: boolean | null;
+            /**
+             * Format: int64
+             * @description Only on a purchase, a sale and a part of it, for who has `title:read`, as the next two: what
+             *     was paid or deducted from it, in cents
+             */
+            title_settled_amount?: number | null;
             /** @example open */
             title_status: string | null;
         };
@@ -26780,12 +27092,18 @@ export interface components {
             data: components["schemas"]["TitleWithPaymentAccountData"];
         };
         TitleWithPaymentAccountData: components["schemas"]["TitleDetailData"] & {
+            /**
+             * Format: int64
+             * @description The part of `settled_amount` deducted from a contract's advance, in cents; absent at zero
+             */
+            advance_amount?: number | null;
             author?: components["schemas"]["TitleAuthor"] | null;
             /**
              * @description Whether the caller may record an "Encontro de contas" from this title now; the server still
              *     checks
              */
             can_encontro: boolean;
+            contract_advance?: components["schemas"]["TitleContractAdvanceData"] | null;
             /**
              * Format: int64
              * @description Only on a broker's payable of a sale contract, for who has `sale:read`: what the buyers of
@@ -26958,6 +27276,7 @@ export interface components {
             category_id: string | null;
             /** @example Energia */
             category_name: string | null;
+            contract_advance?: components["schemas"]["EntryAdvanceData"] | null;
             /** Format: uuid */
             counterpart_account_id: string | null;
             /** @description The other side's account name on a side of a transfer or of a bill's payment, also when that account was removed */
@@ -26983,6 +27302,8 @@ export interface components {
             origin: string;
             /** Format: uuid */
             origin_id: string | null;
+            /** @description Only `true`: a payroll line, for who may not see it; the description is "Pagamento de pessoal" and what it pays is `null` */
+            payroll_hidden?: boolean | null;
             /** Format: uuid */
             planting_id: string | null;
             /** @example Talhão A · Soja 2025/26 */
@@ -35616,7 +35937,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's categories not removed, by kind, then name; the first read creates the system categories and the suggestions */
+            /** @description The company's categories not removed, by kind, then name; the first read creates the system categories and the suggestions. Who sees the bills and not each person's pay doesn't get the payroll ones (`is_payroll`), nor finds them by id, unless they have `employee_payment:create`: then show those only when registering a payment to an employee, since any other record refuses them as unknown */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -36041,7 +36362,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's change records, newest first. `from` and `to` are ISO 8601 times with an offset (`+` encoded as `%2B`), both included and both optional; the text filters match the whole value. A personal value the caller may not see (a partner's payment account without `partner_payment_account:read`) is `"[restricted]"` in `before` and `after`. A movement's ids (product, owner, harvest) and balance of another company are `"[restricted]"` for every reader. The grain merchant's ticket on a harvest record, and the reason, the recipient and who answered of a company withdrawal, are `"[restricted]"` for an integration key and the assistant */
+            /** @description The company's change records, newest first. `from` and `to` are ISO 8601 times with an offset (`+` encoded as `%2B`), both included and both optional; the text filters match the whole value. A personal value the caller may not see (a partner's payment account without `partner_payment_account:read`) is `"[restricted]"` in `before` and `after`. A movement's ids (product, owner, harvest) and balance of another company are `"[restricted]"` for every reader. The grain merchant's ticket on a harvest record, and the reason, the recipient and who answered of a company withdrawal, are `"[restricted]"` for an integration key and the assistant. For a reader of the bills who may not see each person's pay (no `salary:read`), every value of a record of pay is `"[restricted]"` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -36113,7 +36434,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The change record. When it needs a permission the caller lacks to show its personal values (a partner's payment account without `partner_payment_account:read`), each of them, in `before` and `after`, is `"[restricted]"`. A movement's ids (product, owner, harvest) and balance of another company (a transfer between companies) are `"[restricted]"` for every reader. The grain merchant's ticket on a harvest record, and the reason, the recipient and who answered of a company withdrawal, are `"[restricted]"` for an integration key and the assistant */
+            /** @description The change record. When it needs a permission the caller lacks to show its personal values (a partner's payment account without `partner_payment_account:read`), each of them, in `before` and `after`, is `"[restricted]"`. A movement's ids (product, owner, harvest) and balance of another company (a transfer between companies) are `"[restricted]"` for every reader. The grain merchant's ticket on a harvest record, and the reason, the recipient and who answered of a company withdrawal, are `"[restricted]"` for an integration key and the assistant. For a reader of the bills who may not see each person's pay (no `salary:read`), every value of a record of pay is `"[restricted]"` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -38940,6 +39261,202 @@ export interface operations {
                 };
             };
             /** @description `contract_advance_unavailable`; `invalid` on `amount`, `paid_on`, `account_id` (a card) or `notes`; `contract_closed`; `advance_above_contract`: above what the contract is still worth, sent again with `confirm_above_contract`; the account of a credit card (`card_has_bills`); in a closed month (`period_closed`); `idempotency_key_reused` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_contract_advance_link: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional: a UUID per link, sent again with every retry of the same request. For 7 days, the same key and body answer the advance the first request saved, and save nothing */
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                /** @description The contract's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkContractAdvanceBody"];
+            };
+        };
+        responses: {
+            /** @description The same `Idempotency-Key` and body again: the advance the first request saved; nothing is saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedContractAdvanceBody"];
+                };
+            };
+            /** @description The advance, of the whole entry. The entry, its account and the reports stay as they were, so a closed month doesn't refuse it; `POST /contract-advances/{id}/reverse` unlinks it */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedContractAdvanceBody"];
+                };
+            };
+            /** @description Malformed id, body or `Idempotency-Key` (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `settlement:create`, `transaction:read`, `contract:read` or `title:read`, or not a person on screen (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such contract or entry in the company, or an entry of payroll the person may not see (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The contract or the entry changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `contract_advance_unavailable`; `contract_closed`; `transaction_not_linkable`: not one of the entries `linkable-transactions` answers; `advance_above_contract`: above what the contract is still worth, sent again with `confirm_above_contract`; `idempotency_key_reused` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_contract_advance_linkable: {
+        parameters: {
+            query?: {
+                /** @example 1 */
+                page?: number;
+                /** @example 20 */
+                per_page?: number;
+                /**
+                 * @description Part of the description, or the exact value as typed on the screen
+                 * @example 20.000,00
+                 */
+                search?: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The contract's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The entries that may be linked to the contract as its advance, the newest first: typed by hand in a bank or cash account, out for a purchase contract and in for a sale one, and not yet the money of an advance or of its return. An entry of payroll never comes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkableTransactionListBody"];
+                };
+            };
+            /** @description Malformed id or query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `settlement:create`, `transaction:read`, `contract:read` or `title:read`, or not a person on screen (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such contract in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `contract_advance_unavailable`; an invalid page (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -43550,7 +44067,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's payments to employees, latest month first (`reference_month`, `created_at`, then `id`); `from_month` and `to_month` (`yyyy-mm`) bound the month of reference; `origin` (`manual` or `scheduled_salary`) filters who created the payment, and every item carries its `origin`; each one carries its payable (`title_id`, `title_status`, `open_amount`, `title_next_due_on`, `title_overdue`, all `null` once canceled); `meta.totals.amount` sums the filtered payments not canceled */
+            /** @description The company's payments to employees, latest month first (`reference_month`, `created_at`, then `id`); `from_month` and `to_month` (`yyyy-mm`) bound the month of reference; `origin` (`manual` or `scheduled_salary`) filters who created the payment, and every item carries its `origin`; each one carries its payable (`title_id`, `title_status`, `open_amount`, `title_next_due_on`, `title_overdue`, all `null` once canceled); `meta.totals.amount` sums the filtered payments not canceled, and `meta.totals.waiting_advances` what the filtered advances still have for the next salaries, on every page */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -43690,6 +44207,81 @@ export interface operations {
                 };
             };
             /** @description A closed month (`period_closed`, with `scope`, `month`, and as `field` the typed date it refused: `reference_month`, `due_on`, or `paid_from.settled_on`, always for a closed account or a card's bill already checked; none when it is the due date of the automatic salary this payment changes). The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`); A partner without the type `employee` (`partner_not_employee`), an income category (`category_kind_mismatch`), a `salary` that cancels a bigger automatic one, or any for a caller without `employee_payment:read`, without `confirm_smaller_salary` (`salary_smaller_than_automatic`), one more `salary` of a month whose automatic one has any payment, without it too (`salary_month_already_paid`), or invalid data (`invalid`, with `field`: `amount`, `kind`, `reference_month`, `days`, `due_on` when both or neither of `due_on` and `paid_from` come, `notes`, `paid_from.settled_on`); the `Idempotency-Key` already saved a payment with another body (`idempotency_key_reused`), or that payment was canceled since (`idempotency_record_removed`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_employee_payment_advance_split: {
+        parameters: {
+            query: {
+                employee_id: string;
+                /** @example 2026-12 */
+                reference_month: string;
+                /** @example 380000 */
+                amount: number;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What an `advance` of this employee, `reference_month` (`yyyy-mm`) and `amount` would take off each automatic salary if it were recorded now; nothing is saved. `data` is `null` when an advance of that month does not go on to another one: it only comes off the salary of its own month */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdvanceSplitBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `employee_payment:create` or `employee_payment:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A missing or invalid month, or an invalid amount (`invalid`, with `field`); or the automatic salaries leave no room to count it (`salary_deductions_exceed`), as recording it would answer */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -44015,7 +44607,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not an automatic salary, or canceled (`not_scheduled_salary`), its payable has a settlement (`title_has_settlements`), the month has no advance to deduct (`no_advance_to_deduct`), or its month or the one its payable is due in is closed (`period_closed`) */
+            /** @description Not an automatic salary, or canceled (`not_scheduled_salary`), its payable has a settlement (`title_has_settlements`), the month has no advance to deduct (`no_advance_to_deduct`), it leaves no room for an advance taken already (`salary_deductions_exceed`), or its month or the one its payable is due in is closed (`period_closed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -52903,7 +53495,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `invalid` on `reason`: no reason, or only spaces; with `no_money_moved`, fewer than 10 characters; the other company was purged (`intercompany_payment_side_purged`); side expense only: the two companies no longer share an owner (`account_not_offered`); an inter-company title has a settlement (`intercompany_title_has_settlements`); a refund stands (`card_purchase_has_refund`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); the month of the payment closed in the paying company or, unless it was paid with a credit card, in the account's company (`period_closed`); side expense: what the card refuses, whatever the reason (`card_unavailable_in_other_company`); side account: a bill with a payment (`card_bill_has_payment`) or the card removed (`card_removed`); `invalid` on `account_id` (the account was removed: restore it before undoing); `refund_proof_required`: no proof that the money came back nor `no_money_moved`, or `refund_proof_is_payment_proof` */
+            /** @description `invalid` on `reason`: no reason, or only spaces; with `no_money_moved` or `wrong_data`, fewer than 10 characters; `invalid` on `wrong_data`: together with `no_money_moved`; the other company was purged (`intercompany_payment_side_purged`); side expense only: the two companies no longer share an owner (`account_not_offered`); an inter-company title has a settlement (`intercompany_title_has_settlements`); a refund stands (`card_purchase_has_refund`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); the month of the payment closed in the paying company or, unless it was paid with a credit card, in the account's company (`period_closed`); side expense: what the card refuses, whatever the reason (`card_unavailable_in_other_company`); side account: a bill with a payment (`card_bill_has_payment`) or the card removed (`card_removed`); `invalid` on `account_id` (the account was removed: restore it before undoing); `refund_proof_required`: no proof that the money came back nor `no_money_moved` or `wrong_data`, or `refund_proof_is_payment_proof` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -59166,7 +59758,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `grain_debt_charge_reversal_unavailable` for a grain-debt charge (not reversible yet, nothing written); `input_receipt_reversal_unavailable` for `scope` `receipt` while the financeiro keeps no receipts (nothing written); `period_closed`, with the month, when the original's month is closed in the financeiro (nothing written; an owner reopens it first); `movement_not_reversible` with `error.reason` (`already_reversed`, `is_reversal` or `not_reversible`); `harvest_closing_in_force` with `error.harvest_id` (manual reversals and purchases: a closing in force, partial included, on the original's `used_in_harvest_id` or a line's `harvest_id`); `exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details` (a manual exit that covers a ticket marked "Não lançar"; undo the mark first); `title_has_settlements` when the purchase, input purchase, sale or withdrawal it undoes still has a payment, receipt or other baixa (reverse it first), with the account's name in the message and `title_id` and `title_kind` (`payable` or `receivable`) in `error.details` for who has `title:read`; `negative_balance_unconfirmed` with `error.balance` (a manual reversal taking a partner's balance or the company's own grain below zero, or a purchase's taking the company's grain, without `confirm_negative_balance`); `insufficient_stock` (with `error.balance` on a manual reversal of the company's other products, flag or not; as today on the other reversals); `invalid` on `reason` (`scope` without one included), on `scope` (another kind of movement, or `receipt` on an entry without one), or with `field` `lines.<index>.quantity` when a balance would pass the largest quantity or value it holds */
+            /** @description `grain_debt_charge_reversal_unavailable` for a grain-debt charge (not reversible yet, nothing written); `input_receipt_reversal_unavailable` for `scope` `receipt` while the financeiro keeps no receipts (nothing written); `period_closed`, with the month, when the original's month is closed in the financeiro (nothing written; an owner reopens it first); `movement_not_reversible` with `error.reason` (`already_reversed`, `is_reversal` or `not_reversible`); `harvest_closing_in_force` with `error.harvest_id` (manual reversals and purchases: a closing in force, partial included, on the original's `used_in_harvest_id` or a line's `harvest_id`); `exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details` (a manual exit that covers a ticket marked "Não lançar"; undo the mark first); `title_has_settlements` when the purchase, input purchase, sale or withdrawal it undoes still has a payment, receipt or other baixa (reverse it first), with the account's name in the message and `title_id` and `title_kind` (`payable` or `receivable`) in `error.details` for who has `title:read`; `sale_invoiced` while the sale it undoes has an NF-e of the system authorized or in processing (cancel it first), with `invoice_id` and `invoice_number` in `error.details` for who has `invoice:read`; `negative_balance_unconfirmed` with `error.balance` (a manual reversal taking a partner's balance or the company's own grain below zero, or a purchase's taking the company's grain, without `confirm_negative_balance`); `insufficient_stock` (with `error.balance` on a manual reversal of the company's other products, flag or not; as today on the other reversals); `invalid` on `reason` (`scope` without one included, and a grain purchase without one), on `scope` (another kind of movement, or `receipt` on an entry without one), or with `field` `lines.<index>.quantity` when a balance would pass the largest quantity or value it holds */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -60872,7 +61464,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description A "Não cobrar" (`not_charged` or `creditor_forgave`) or an encontro (`encontro`, with `title_id`; both titles open again) reversed whole: its rows are kept, marked reversed with who and why, and the installments open again; a broker's bill of undone loads falls with it, or is removed. The title as `finance_title_get` answers it */
+            /** @description A "Não cobrar" (`not_charged` or `creditor_forgave`), an encontro (`encontro`, with `title_id`; both titles open again) or a part of a contract's advance deducted from a bill (`contract_advance`, back on the advance) reversed whole: its rows are kept, marked reversed with who and why, and the installments open again; a broker's bill of undone loads falls with it, or is removed. The title as `finance_title_get` answers it */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -60899,7 +61491,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not an owner of the active company, an integration key, or an assistant connection (`forbidden`); checked before the body is validated */
+            /** @description Not an owner of the active company, an integration key, or an assistant connection (`forbidden`); checked before the body is validated. For a `contract_advance`, missing `settlement:delete`, `contract:read` or `title:read`, or not a person on screen */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -60908,7 +61500,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such "Não cobrar" or encontro in the company, or it was already reversed (`not_found`) */
+            /** @description No such "Não cobrar", encontro or deduction in the company, or it was already reversed (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -80838,14 +81430,14 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description The contract's current `version` */
+        /** @description The contract's current `version` and the reason */
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ServiceContractVersionBody"];
+                "application/json": components["schemas"]["ServiceContractReopenBody"];
             };
         };
         responses: {
-            /** @description The contract, open again ("Reabrir contrato"), with a new `version`; audited with who reopened. Nothing already written changes */
+            /** @description The contract, open again ("Reabrir contrato"), with a new `version`; audited with who reopened and why. Nothing already written changes */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -80872,7 +81464,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `service_contract:update` (`forbidden`) */
+            /** @description Not the owner, an integration key, or the assistant (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -80899,7 +81491,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The contract is not closed (`service_contract_open`, "Este contrato de serviço já está aberto.") */
+            /** @description A reason out of 10 to 200 characters (`invalid`, `reason`), or the contract is not closed (`service_contract_open`, "Este contrato de serviço já está aberto.") */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -82006,7 +82598,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `settlement:delete`, `keep_as_credit` without `transaction:read` or without a person on screen, or `no_money_moved` from an integration key (`forbidden`) */
+            /** @description Missing `settlement:delete`, `keep_as_credit` without `transaction:read` or without a person on screen, or `no_money_moved` or `wrong_data` from an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -82033,7 +82625,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `invalid` on `reason`: no reason, or only spaces; with `no_money_moved`, fewer than 10 characters; `invalid` on `no_money_moved`: with `keep_as_credit`, or on an offset; paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`); paid with a customer's credit (`settlement_of_customer_credit`): undo the use in the credit; settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); in a closed month (`period_closed`); `refund_proof_required`: no proof that the money came back (`POST /documents`, `refund=true`) nor `no_money_moved`, or `refund_proof_is_payment_proof`; `keep_as_credit`: `customer_credit_not_allowed` or `customer_credit_unavailable`; on the bill of an undone operation, `to_correct` absent (`invalid`) or `true` (`correction_of_undone_operation`, also on a broker's bill that falls with the payment); `load_sale_id` absent with `payment_loads` on the title, or not one of its loads (`invalid`); `invalid` on `account_id` (the account was removed: restore it before undoing) */
+            /** @description `invalid` on `reason`: no reason, or only spaces; with `no_money_moved` or `wrong_data`, fewer than 10 characters; `invalid` on `no_money_moved` or `wrong_data`: with `keep_as_credit`, on an offset, or both together (on `wrong_data`); paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`); paid with a customer's credit (`settlement_of_customer_credit`): undo the use in the credit; settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); in a closed month (`period_closed`); `refund_proof_required`: no proof that the money came back (`POST /documents`, `refund=true`) nor `no_money_moved` or `wrong_data`, or `refund_proof_is_payment_proof`; `keep_as_credit`: `customer_credit_not_allowed` or `customer_credit_unavailable`; on the bill of an undone operation, `to_correct` absent (`invalid`) or `true` (`correction_of_undone_operation`, also on a broker's bill that falls with the payment); `load_sale_id` absent with `payment_loads` on the title, or not one of its loads (`invalid`); `invalid` on `account_id` (the account was removed: restore it before undoing) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -90031,6 +90623,111 @@ export interface operations {
                 };
             };
             /** @description Installments with a settlement (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it), a generated title's total (`title_total_fixed`), the category of an inter-company title (`title_category_fixed`), a category of the other kind (`category_kind_mismatch`), or invalid data (`invalid`, with `field`), such as other installments for a broker's payable (`installments`) or a plantio or machine on a title that isn't a manual payable (`planting_id`, `machine_id`), an inactive machine (`machine_id`), or a partner change on a title that isn't a manual payable (`partner_id`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_contract_advance_deduct: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional: a UUID per deduction, sent again with every retry of the same request. For 7 days, the same key and body answer the bill as it is now, and save nothing */
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                /** @description The bill's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeductContractAdvanceBody"];
+            };
+        };
+        responses: {
+            /** @description The same `Idempotency-Key` and body again: the bill and the balance as they are now; nothing is saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdvanceDeductedBody"];
+                };
+            };
+            /** @description Deducted today from the bill of a load of the contract, the oldest advance first: one offset (`contract_advance`) per advance, which settles the earliest due installment first; no account and no transaction. `POST /offsets/{id}/reverse` undoes each one */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdvanceDeductedBody"];
+                };
+            };
+            /** @description Malformed id, body or `Idempotency-Key` (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `settlement:create`, `contract:read` or `title:read`, or not a person on screen (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such bill in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The bill changed since its `version`, or the advance was used or reversed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `contract_advance_unavailable`; `invalid` on `amount`: 0 or less, above the balance or above what the bill owes; `contract_advance_other_bill`: not the bill of a load of a contract; `contract_advance_bill_undone`; `title_reversed`; `title_has_settlements`: marked to be paid back to a person; in a closed month (`period_closed`); `idempotency_key_reused` */
             422: {
                 headers: {
                     [name: string]: unknown;

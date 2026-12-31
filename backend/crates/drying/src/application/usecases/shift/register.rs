@@ -152,11 +152,11 @@ mod tests {
         let world = World::new();
         world.now("2026-03-15T07:10:00-03:00");
         let dryer = world.dryer("Secador 1");
-        let carlos = world.operator("Carlos", &["drying_shift:create"]);
+        let cassio = world.operator("Cassio", &["drying_shift:create"]);
 
         let response = RegisterShiftUseCase::new(world.sources())
             .handle(
-                &carlos,
+                &cassio,
                 RegisterShiftRequest {
                     helper_name: Some(" João ".to_string()),
                     notes: Some("Secando soja úmida".to_string()),
@@ -169,10 +169,10 @@ mod tests {
         let shift = &response.data;
         assert_eq!(shift.starts_at(), at("2026-03-15T07:00:00-03:00"));
         assert_eq!(shift.ends_at(), at("2026-03-15T19:00:00-03:00"));
-        assert_eq!(shift.operator_user_id(), carlos.user_id().unwrap());
+        assert_eq!(shift.operator_user_id(), cassio.user_id().unwrap());
         assert_eq!(
             response.labels.operator_name(shift.operator_user_id()),
-            Some("Carlos")
+            Some("Cassio")
         );
         assert_eq!(
             response.labels.dryer(dryer).unwrap().temperature_names()[0],
@@ -323,8 +323,8 @@ mod tests {
         let dryer = world.dryer("Secador 1");
         let actor = owner(world.company_id);
         let usecase = RegisterShiftUseCase::new(world.sources());
-        let carlos = Uuid::now_v7();
-        world.add_member(carlos, "Carlos");
+        let cassio = Uuid::now_v7();
+        world.add_member(cassio, "Cassio");
 
         assert!(matches!(
             usecase
@@ -368,14 +368,14 @@ mod tests {
             .handle(
                 &actor,
                 RegisterShiftRequest {
-                    operator_user_id: Some(carlos),
+                    operator_user_id: Some(cassio),
                     product_id: Some(world.soja),
                     ..request(dryer, "day")
                 },
             )
             .await
             .unwrap();
-        assert_eq!(response.labels.operator_name(carlos), Some("Carlos"));
+        assert_eq!(response.labels.operator_name(cassio), Some("Cassio"));
         assert_eq!(response.labels.product_name(world.soja), Some("Soja"));
     }
 

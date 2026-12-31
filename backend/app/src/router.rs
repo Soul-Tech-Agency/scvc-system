@@ -23,9 +23,9 @@ use crate::adapters::{
     DashboardEvaluationSources, DashboardSavedCards, FarmingFieldDirectory,
     FarmingGrainMerchantTickets, FarmingPlantingDirectory, FinanceClosedMonths,
     FinanceCostDirectory, FinanceExpensePaymentDirectory, FinanceGrainDebtDirectory,
-    FinanceHarvestClosingDirectory, FinancePayrollDirectory, FinancePlantingExpenses,
-    FinanceSalaryDirectory, FinanceTicketLinkDirectory, FinanceUndoGuard, FiscalNoteDirectory,
-    FiscalNoteReader, InventoryFinanceClosedHarvests, InventoryHarvestCatalog,
+    FinanceHarvestClosingDirectory, FinancePayDirectory, FinancePayrollDirectory,
+    FinancePlantingExpenses, FinanceSalaryDirectory, FinanceTicketLinkDirectory, FinanceUndoGuard,
+    FiscalNoteDirectory, FiscalNoteReader, InventoryFinanceClosedHarvests, InventoryHarvestCatalog,
     InventoryManualExits, InventoryProductCatalog, InventoryStockDirectory,
     PartyAssistantCompanyDirectory, PartyAuthActorDirectory, PartyCompanyDirectory,
     PartyCompanyLinkDirectory, PartyEmployeeHistory, PartyMemberDirectory,
@@ -420,7 +420,11 @@ fn api_routes(
             auth::COMPANY_KINDS,
         ))
         .merge(company_kind::serving(
-            audit::router(pool.clone(), actors),
+            audit::router(
+                pool.clone(),
+                actors,
+                Arc::new(FinancePayDirectory::new(pool.clone())),
+            ),
             audit::COMPANY_KINDS,
         ))
         .merge(company_kind::serving(

@@ -29,7 +29,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { useCan } from "@/lib/account/active-company-context";
+import { useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { formatCalendarDate, formatCount, formatDate } from "@/lib/formatters";
@@ -141,7 +141,7 @@ export const SERVICE_PAGE_TEXTS = {
 };
 
 export function closedNotice(closedAt: string | null): string {
-  return `Este contrato foi encerrado em ${formatDate(closedAt)}. Ele não recebe mais tickets nem medições. As medições já feitas continuam aqui e podem ser estornadas. Para cobrar de novo, reabra o contrato.`;
+  return `Este contrato foi encerrado em ${formatDate(closedAt)}. Ele não recebe mais tickets nem medições. As medições já feitas continuam aqui e podem ser estornadas. Para cobrar de novo, o dono precisa reabrir o contrato.`;
 }
 
 export function flaggedTitle(count: number): string {
@@ -209,7 +209,7 @@ function percentOf(progress: string | null): number {
 }
 
 function Notices({ contract }: { contract: ServiceContract }) {
-  const canUpdate = useCan("service_contract:update");
+  const isOwner = useIsOwner();
   const flagged = contract.flagged_tickets ?? [];
   const billAgain = useBillAgainText();
   const [reopening, setReopening] = useState(false);
@@ -221,7 +221,7 @@ function Notices({ contract }: { contract: ServiceContract }) {
           <Info aria-hidden="true" />
           <AlertDescription className="flex flex-col items-start gap-3">
             <p>{closedNotice(contract.closed_at)}</p>
-            {canUpdate ? (
+            {isOwner ? (
               <Button type="button" variant="outline" onClick={() => setReopening(true)}>
                 {SERVICE_PAGE_TEXTS.reopen}
               </Button>
@@ -794,6 +794,7 @@ function ContractView({ contract }: { contract: ServiceContract }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const canUpdate = useCan("service_contract:update");
+  const isOwner = useIsOwner();
   const canDelete = useCan("service_contract:delete");
   const canBill = useCan("service_statement:create");
   const canHistory = useCan("change_record:read");
@@ -837,7 +838,7 @@ function ContractView({ contract }: { contract: ServiceContract }) {
         {SERVICE_PAGE_TEXTS.close}
       </DropdownMenuItem>
     ) : null,
-    canUpdate && !open ? (
+    isOwner && !open ? (
       <DropdownMenuItem key="reopen" onSelect={() => setDialog("reopen")}>
         {SERVICE_PAGE_TEXTS.reopen}
       </DropdownMenuItem>

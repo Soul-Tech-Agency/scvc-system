@@ -21,8 +21,8 @@ use crate::application::usecases::purchase_request_expense::{
 use crate::application::usecases::settlement::card_race;
 use crate::application::usecases::title::{InstallmentInput, capped_installments, drafts};
 use crate::application::usecases::{
-    Labels, Ports, Repositories, attempt_of, invalid, load_labels, record_removed, require_partner,
-    rule, system_category,
+    Labels, Ports, Repositories, attempt_of, invalid, load_labels, named_category, record_removed,
+    require_partner, rule, system_category,
 };
 use crate::enterprise::entities::freight::{Freight, FreightPayment, FreightTermsDraft};
 use crate::enterprise::entities::input_purchase::{
@@ -240,12 +240,7 @@ impl RegisterInputPurchaseUseCase {
             purchase.purchased_on(),
         )
         .await?;
-        let category = self
-            .repositories
-            .categories
-            .find(actor.company_id(), request.category_id)
-            .await?
-            .ok_or(UseCaseError::NotFound("category"))?;
+        let category = named_category(&self.repositories, actor, request.category_id).await?;
         TitleKind::Payable.check_category(category.kind())?;
         refuse_payroll(
             "purchase_request_id",
@@ -407,7 +402,7 @@ mod tests {
     use super::*;
     use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
     use crate::application::ports::product_catalog::ProductInfo;
-    use crate::application::usecases::fixtures::{Kit, date, decode};
+    use crate::application::usecases::fixtures::{Kit, WITHOUT_PAY, date, decode};
     use crate::enterprise::value_objects::cash_direction::CashDirection;
     use crate::enterprise::value_objects::installment_status::InstallmentStatus;
 
@@ -456,6 +451,36 @@ mod tests {
         let event: InputPurchaseRegistered = decode(&kit.store.events()[0]);
         assert_eq!(event.items[0].cost, 1_200_000);
         assert_eq!(event.input_purchase_id, purchase.id());
+    }
+
+    #[tokio::test]
+    async fn a_payroll_category_is_unknown_to_who_may_not_see_the_pay() {
+        let kit = Kit::new();
+        let fuel = kit.category("Combustível").id();
+        kit.store.seed(|state| {
+            for category in &mut state.categories {
+                if category.id() == fuel {
+                    category.mark_payroll(true).unwrap();
+                }
+            }
+        });
+        let usecase =
+            RegisterInputPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        assert!(matches!(
+            usecase
+                .handle(
+                    &kit.member(&["input_purchase:create", "title:read", WITHOUT_PAY]),
+                    request(&kit),
+                )
+                .await,
+            Err(UseCaseError::NotFound("category"))
+        ));
+        assert!(kit.store.titles().is_empty());
+        usecase
+            .handle(&kit.member(&["input_purchase:create"]), request(&kit))
+            .await
+            .unwrap();
     }
 
     #[tokio::test]

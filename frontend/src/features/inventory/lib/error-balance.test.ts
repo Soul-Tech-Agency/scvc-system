@@ -24,8 +24,8 @@ describe("errorBalanceOf", () => {
           owner_id: "pj",
           harvest_id: null,
           unit: "kilogram",
-          current: -131_234_940,
-          resulting: -202_460_980,
+          current: -97_418_530,
+          resulting: -145_734_150,
         }),
       ),
     ).toEqual({
@@ -35,8 +35,8 @@ describe("errorBalanceOf", () => {
       owner_id: "pj",
       harvest_id: null,
       unit: "kilogram",
-      current: -131_234_940,
-      resulting: -202_460_980,
+      current: -97_418_530,
+      resulting: -145_734_150,
     });
   });
 

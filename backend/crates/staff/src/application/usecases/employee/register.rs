@@ -297,7 +297,7 @@ mod tests {
         let response = usecase(&world)
             .handle(
                 &member(world.company_id, &SALARY_WRITE),
-                salaried(&world, world.carlos_partner),
+                salaried(&world, world.cassio_partner),
             )
             .await
             .unwrap();
@@ -308,14 +308,14 @@ mod tests {
             EmploymentStatus::Active
         );
         assert_eq!(
-            response.labels.partner_name(world.carlos_partner),
-            Some("Carlos Pereira")
+            response.labels.partner_name(world.cassio_partner),
+            Some("Cassio Pereira")
         );
         assert!(world.store.employee(response.data.id()).is_some());
         let action = &world.store.actions()[0];
         assert_eq!(action.action, "staff.employee.register");
         assert_eq!(action.personal_fields, ["/job_title", "/notes"]);
-        assert_eq!(action.subject_ids, [world.carlos_partner]);
+        assert_eq!(action.subject_ids, [world.cassio_partner]);
         assert!(action.after.as_ref().unwrap().get("salary").is_none());
     }
 
@@ -326,7 +326,7 @@ mod tests {
         let response = usecase(&world)
             .handle(
                 &owner(world.company_id),
-                salaried(&world, world.carlos_partner),
+                salaried(&world, world.cassio_partner),
             )
             .await
             .unwrap();
@@ -365,7 +365,7 @@ mod tests {
         assert_eq!(requests.len(), 2);
         assert_eq!(
             requests[0].payload["partner_id"],
-            serde_json::json!(world.carlos_partner)
+            serde_json::json!(world.cassio_partner)
         );
         assert_eq!(requests[0].payload["reference_month"], "2026-10-01");
         assert_eq!(requests[0].payload["due_on"], "2026-11-07");
@@ -397,7 +397,7 @@ mod tests {
                 &owner(world.company_id),
                 RegisterEmployeeRequest {
                     previous_month_paid: Some(false),
-                    ..salaried(&world, world.carlos_partner)
+                    ..salaried(&world, world.cassio_partner)
                 },
             )
             .await
@@ -420,7 +420,7 @@ mod tests {
                 &owner(world.company_id),
                 RegisterEmployeeRequest {
                     previous_month_paid: Some(true),
-                    ..salaried(&world, world.carlos_partner)
+                    ..salaried(&world, world.cassio_partner)
                 },
             )
             .await
@@ -448,7 +448,7 @@ mod tests {
         let refused = usecase_on(&world, "2026-11-20")
             .handle(
                 &owner(world.company_id),
-                salaried(&world, world.carlos_partner),
+                salaried(&world, world.cassio_partner),
             )
             .await;
 
@@ -476,7 +476,7 @@ mod tests {
                     &owner(world.company_id),
                     RegisterEmployeeRequest {
                         previous_month_paid: Some(true),
-                        ..salaried(&world, world.carlos_partner)
+                        ..salaried(&world, world.cassio_partner)
                     },
                 )
                 .await
@@ -497,7 +497,7 @@ mod tests {
                 &owner(world.company_id),
                 RegisterEmployeeRequest {
                     expected_to_punch: Some(true),
-                    ..request(world.carlos_partner)
+                    ..request(world.cassio_partner)
                 },
             )
             .await
@@ -519,7 +519,7 @@ mod tests {
         ])));
         let of = |cost_center_id| RegisterEmployeeRequest {
             cost_center_id: Some(cost_center_id),
-            ..request(world.carlos_partner)
+            ..request(world.cassio_partner)
         };
 
         let refused = usecase.handle(&owner(world.company_id), of(theirs)).await;
@@ -550,7 +550,7 @@ mod tests {
                     salary: Some(400_000),
                     pay_day: Some(10),
                     admitted_on: Some(date("2026-11-01")),
-                    ..salaried(&world, world.carlos_partner)
+                    ..salaried(&world, world.cassio_partner)
                 },
             )
             .await
@@ -573,21 +573,21 @@ mod tests {
             (
                 RegisterEmployeeRequest {
                     salary: None,
-                    ..salaried(&world, world.carlos_partner)
+                    ..salaried(&world, world.cassio_partner)
                 },
                 "salary",
             ),
             (
                 RegisterEmployeeRequest {
                     salary: Some(0),
-                    ..salaried(&world, world.carlos_partner)
+                    ..salaried(&world, world.cassio_partner)
                 },
                 "salary",
             ),
             (
                 RegisterEmployeeRequest {
                     kind: Some("contractor".to_string()),
-                    ..salaried(&world, world.carlos_partner)
+                    ..salaried(&world, world.cassio_partner)
                 },
                 "pay_day",
             ),
@@ -595,35 +595,35 @@ mod tests {
                 RegisterEmployeeRequest {
                     kind: Some("contractor".to_string()),
                     pay_day: Some(29),
-                    ..salaried(&world, world.carlos_partner)
+                    ..salaried(&world, world.cassio_partner)
                 },
                 "pay_day",
             ),
             (
                 RegisterEmployeeRequest {
                     pay_day: Some(5),
-                    ..salaried(&world, world.carlos_partner)
+                    ..salaried(&world, world.cassio_partner)
                 },
                 "pay_day",
             ),
             (
                 RegisterEmployeeRequest {
                     kind: Some("day_laborer".to_string()),
-                    ..salaried(&world, world.carlos_partner)
+                    ..salaried(&world, world.cassio_partner)
                 },
                 "salary",
             ),
             (
                 RegisterEmployeeRequest {
                     salary_category_id: None,
-                    ..salaried(&world, world.carlos_partner)
+                    ..salaried(&world, world.cassio_partner)
                 },
                 "salary_category_id",
             ),
             (
                 RegisterEmployeeRequest {
                     salary_category_id: Some(Uuid::now_v7()),
-                    ..salaried(&world, world.carlos_partner)
+                    ..salaried(&world, world.cassio_partner)
                 },
                 "salary_category_id",
             ),
@@ -638,7 +638,7 @@ mod tests {
                         &actor,
                         RegisterEmployeeRequest {
                             salary_category_id: Some(world.income_category),
-                            ..salaried(&world, world.carlos_partner)
+                            ..salaried(&world, world.cassio_partner)
                         },
                     )
                     .await
@@ -667,7 +667,7 @@ mod tests {
                             RegisterEmployeeRequest {
                                 kind: Some(kind.to_string()),
                                 pay_day: (kind == "contractor").then_some(10),
-                                ..salaried(&world, world.carlos_partner)
+                                ..salaried(&world, world.cassio_partner)
                             },
                         )
                         .await,
@@ -679,7 +679,7 @@ mod tests {
             usecase
                 .handle(
                     &member(world.company_id, &["employee:create"]),
-                    request(world.carlos_partner),
+                    request(world.cassio_partner),
                 )
                 .await
                 .is_ok()
@@ -693,7 +693,7 @@ mod tests {
         let response = usecase(&world)
             .handle(
                 &member(world.company_id, &["employee:create"]),
-                request(world.carlos_partner),
+                request(world.cassio_partner),
             )
             .await
             .unwrap();
@@ -718,7 +718,7 @@ mod tests {
                 &owner(world.company_id),
                 RegisterEmployeeRequest {
                     job_title: Some("Colheita".to_string()),
-                    ..request(world.carlos_partner)
+                    ..request(world.cassio_partner)
                 },
             )
             .await
@@ -747,7 +747,7 @@ mod tests {
 
         assert!(matches!(
             usecase(&world)
-                .handle(&owner(Uuid::now_v7()), request(world.carlos_partner))
+                .handle(&owner(Uuid::now_v7()), request(world.cassio_partner))
                 .await,
             Err(UseCaseError::NotFound("partner"))
         ));
@@ -777,21 +777,21 @@ mod tests {
             (
                 RegisterEmployeeRequest {
                     kind: None,
-                    ..request(world.carlos_partner)
+                    ..request(world.cassio_partner)
                 },
                 "kind",
             ),
             (
                 RegisterEmployeeRequest {
                     job_title: None,
-                    ..request(world.carlos_partner)
+                    ..request(world.cassio_partner)
                 },
                 "job_title",
             ),
             (
                 RegisterEmployeeRequest {
                     admitted_on: None,
-                    ..request(world.carlos_partner)
+                    ..request(world.cassio_partner)
                 },
                 "admitted_on",
             ),
@@ -843,7 +843,7 @@ mod tests {
                 &owner(world.company_id),
                 RegisterEmployeeRequest {
                     user_id: Some(user_id),
-                    ..request(world.carlos_partner)
+                    ..request(world.cassio_partner)
                 },
             )
             .await
@@ -864,7 +864,7 @@ mod tests {
         let world = World::new();
         let with_user = |user_id: Uuid| RegisterEmployeeRequest {
             user_id: Some(user_id),
-            ..request(world.carlos_partner)
+            ..request(world.cassio_partner)
         };
         let usecase = usecase(&world);
         let actor = owner(world.company_id);
@@ -892,7 +892,7 @@ mod tests {
             usecase(&world)
                 .handle(
                     &member(world.company_id, &["employee:read"]),
-                    request(world.carlos_partner)
+                    request(world.cassio_partner)
                 )
                 .await,
             Err(UseCaseError::Forbidden("employee:create"))
@@ -909,7 +909,7 @@ mod tests {
                 RegisterEmployeeRequest {
                     kind: Some("day_laborer".to_string()),
                     notes: Some("Safra".to_string()),
-                    ..request(world.carlos_partner)
+                    ..request(world.cassio_partner)
                 },
             )
             .await
@@ -921,7 +921,7 @@ mod tests {
         assert!(action.before.is_none());
         let after = action.after.as_ref().unwrap();
         assert_eq!(after["kind"], "day_laborer");
-        assert_eq!(after["partner_id"], serde_json::json!(world.carlos_partner));
+        assert_eq!(after["partner_id"], serde_json::json!(world.cassio_partner));
         assert_eq!(after["admitted_on"], "2024-03-01");
         assert_eq!(after["notes"], "Safra");
         assert_eq!(action.personal_fields, ["/job_title", "/notes"]);
@@ -936,14 +936,14 @@ mod tests {
                 &owner(world.company_id),
                 RegisterEmployeeRequest {
                     user_id: Some(world.manager_user),
-                    ..request(world.carlos_partner)
+                    ..request(world.cassio_partner)
                 },
             )
             .await
             .unwrap();
 
         let action = &world.store.actions()[0];
-        assert!(action.subject_ids.contains(&world.carlos_partner));
+        assert!(action.subject_ids.contains(&world.cassio_partner));
         assert!(action.subject_ids.contains(&world.manager_user));
     }
 
@@ -958,7 +958,7 @@ mod tests {
                 &actor,
                 RegisterEmployeeRequest {
                     kind: Some("intern".to_string()),
-                    ..request(world.carlos_partner)
+                    ..request(world.cassio_partner)
                 },
             )
             .await;
@@ -967,7 +967,7 @@ mod tests {
                 &actor,
                 RegisterEmployeeRequest {
                     notes: Some("x".repeat(10_001)),
-                    ..request(world.carlos_partner)
+                    ..request(world.cassio_partner)
                 },
             )
             .await;
@@ -982,16 +982,16 @@ mod tests {
         let world = World::new();
 
         let response = usecase(&world)
-            .handle(&owner(world.company_id), request(world.carlos_partner))
+            .handle(&owner(world.company_id), request(world.cassio_partner))
             .await
             .unwrap();
 
         assert_eq!(
-            response.labels.partner_name(world.carlos_partner),
-            Some("Carlos Pereira")
+            response.labels.partner_name(world.cassio_partner),
+            Some("Cassio Pereira")
         );
         assert_eq!(
-            response.labels.partner_document(world.carlos_partner),
+            response.labels.partner_document(world.cassio_partner),
             Some("28625587887")
         );
     }
@@ -1021,7 +1021,7 @@ mod tests {
         let world = World::new();
         let with_own = RegisterEmployeeRequest {
             user_id: Some(world.manager_user),
-            ..request(world.carlos_partner)
+            ..request(world.cassio_partner)
         };
 
         let result = usecase(&world)
@@ -1047,7 +1047,7 @@ mod tests {
                 &member(world.company_id, &["employee:create", "time_punch:update"]),
                 RegisterEmployeeRequest {
                     user_id: Some(world.manager_user),
-                    ..request(world.carlos_partner)
+                    ..request(world.cassio_partner)
                 },
             )
             .await
@@ -1055,10 +1055,10 @@ mod tests {
 
         let labels = &response.labels;
         assert_eq!(
-            labels.partner_name(world.carlos_partner),
-            Some("Carlos Pereira")
+            labels.partner_name(world.cassio_partner),
+            Some("Cassio Pereira")
         );
-        assert_eq!(labels.partner_document(world.carlos_partner), None);
+        assert_eq!(labels.partner_document(world.cassio_partner), None);
         assert_eq!(labels.user_phone(world.manager_user), None);
         assert!(labels.user_is_member(world.manager_user));
     }

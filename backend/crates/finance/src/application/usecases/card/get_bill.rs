@@ -3,7 +3,7 @@ use uuid::Uuid;
 
 use crate::application::repositories::traits::credit_card_repository::BillDetail;
 use crate::application::usecases::document::{PAYROLL_LINE, hidden_partners, sees_payroll};
-use crate::application::usecases::{Ports, Repositories};
+use crate::application::usecases::{Ports, Repositories, hides_pay};
 
 pub struct GetCardBillRequest {
     pub id: Uuid,
@@ -48,6 +48,11 @@ impl GetCardBillUseCase {
         } else {
             for line in data.lines.iter_mut().filter(|line| line.payroll) {
                 line.description = Some(PAYROLL_LINE.to_string());
+                if hides_pay(actor) {
+                    line.title_id = None;
+                    line.settlement_id = None;
+                    line.intercompany = None;
+                }
             }
         }
         Ok(GetCardBillResponse { data })

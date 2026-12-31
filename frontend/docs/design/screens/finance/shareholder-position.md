@@ -1,6 +1,6 @@
 # Posição dos sócios e Posição do sócio
 
-**Routes:** `/financeiro/posicao-de-socios` (the list of sócios) and `/financeiro/posicao-de-socios/{partner_id}` (one sócio's position) · **Layout:** App · **Users:** the owner (first user: reading Dr. Magno's position to settle with him), and the member the owner gave "Ver conta corrente de sócios" · **Permission to open:** owner or `shareholder_account:read` (Q-6; no `title:read` needed to read the lines) · **Reference price:** owner only · **Mark and unmark a bill:** owner, or `shareholder_account:read` **and** `shareholder_account:post` **and** `title:read` (decided by the Maestro on the designer's recommendation, Q-1; the user may revise) · **Company kinds:** `grain_merchant` only (a farm: `NotAvailableState` without calling the API; the API answers 404 there)
+**Routes:** `/financeiro/posicao-de-socios` (the list of sócios) and `/financeiro/posicao-de-socios/{partner_id}` (one sócio's position) · **Layout:** App · **Users:** the owner (first user: reading a sócio's position to settle with him), and the member the owner gave "Ver conta corrente de sócios" · **Permission to open:** owner or `shareholder_account:read` (Q-6; no `title:read` needed to read the lines) · **Reference price:** owner only · **Mark and unmark a bill:** owner, or `shareholder_account:read` **and** `shareholder_account:post` **and** `title:read` (decided by the Maestro on the designer's recommendation, Q-1; the user may revise) · **Company kinds:** `grain_merchant` only (a farm: `NotAvailableState` without calling the API; the API answers 404 there)
 
 Texts: approved by the user 2026-12-17 (72 items, with the changes listed in docs/delivery/decisions.md, 2026-12-17).
 
@@ -54,8 +54,8 @@ One job: choose the sócio and see, at a glance, who owes whom. At most 50 rows 
 | +----------------------------------------------------------------------------------------+ |
 | | Sócio                    A Cerealista deve   O sócio deve    Saldo após o encontro      | |
 | |                                                                                        | |
-| | Magno Antônio Moreira    R$ 150.000,00       R$ 210.781,00   A favor da Cerealista       | |
-| | Lemos                                                        R$ 60.781,00      [>]      | |
+| | Magno Antônio Moreira    R$ 150.000,00       R$ 234.061,00   A favor da Cerealista       | |
+| | Lemos                                                        R$ 84.061,00      [>]      | |
 | | Magno Filho              R$ 0,00             R$ 0,00         Zerado                     | |
 | | Clovis                   R$ 0,00             R$ 0,00         Zerado                     | |
 | +----------------------------------------------------------------------------------------+ |
@@ -70,7 +70,7 @@ One job: choose the sócio and see, at a glance, who owes whom. At most 50 rows 
 | Sócio | the name, as a link (`Link`) to the detail; accessible name "Ver a posição de {nome}"; `ChevronRight` at the row's end (`aria-hidden`) | left | `partner_name` (`null`: "Sem nome") |
 | A Cerealista deve | `Money` | right, `tabular-nums` | `company_owes_total` |
 | O sócio deve | `Money`. With `grain_value_missing`, under it `text-muted-foreground`: "sem o valor do grão" | right | `shareholder_owes_total` |
-| Saldo após o encontro | `ShareholderNetCell`: the direction in words on the first line, the **absolute** amount on the second ("A favor da Cerealista" / "R$ 60.781,00"; "A favor de {nome}" / amount; "Zerado" alone). With `grain_value_missing`, a `Badge` `warning` "Sem preço de referência" under it | right | `net`, `grain_value_missing` |
+| Saldo após o encontro | `ShareholderNetCell`: the direction in words on the first line, the **absolute** amount on the second ("A favor da Cerealista" / "R$ 84.061,00"; "A favor de {nome}" / amount; "Zerado" alone). With `grain_value_missing`, a `Badge` `warning` "Sem preço de referência" under it | right | `net`, `grain_value_missing` |
 
 - **The net is never written with a minus sign or in red**: "A favor da Cerealista" is not an error. The words carry the direction; the amount is `foreground`. (This is the one place where a signed money value is shown as words, because the sign of `net` means "who", not "negative".)
 - **Order:** the API's (by name). The first row is not opened automatically, even with a single sócio: the list is the home of the area.
@@ -100,20 +100,20 @@ One job: choose the sócio and see, at a glance, who owes whom. At most 50 rows 
 | (i) Posição para conferência: nada foi lançado.                                            |
 |                                                                                            |
 | Saldo após o encontro                                                                      |
-| A favor da Cerealista: R$ 60.781,00                                      (display figure)  |
-| A Cerealista deve R$ 150.000,00  −  o sócio deve R$ 210.781,00                             |
+| A favor da Cerealista: R$ 84.061,00                                      (display figure)  |
+| A Cerealista deve R$ 150.000,00  −  o sócio deve R$ 234.061,00                             |
 |--------------------------------------------------------------------------------------------|
 | A Cerealista deve ao sócio                                          R$ 150.000,00          |
 | +----------------------------------------------------------------------------------------+ |
 | | Conta                         Vencimento   Valor da conta   Já pago     Em aberto       | |
-| | Compra de milho 23/09/2026    30/09/2026   R$ 150.000,00    R$ 0,00     R$ 150.000,00  | |
+| | Compra de milho 16/09/2026    30/09/2026   R$ 150.000,00    R$ 0,00     R$ 150.000,00  | |
 | |   Bruto R$ 152.485,50 · Retido R$ 2.485,50 · Líquido R$ 150.000,00 (conta pelo líquido) | |
 | |----------------------------------------------------------------------------------------| |
 | | Total                                                                   R$ 150.000,00  | |
 | +----------------------------------------------------------------------------------------+ |
 | Não entram: salários e o que já foi pago ao sócio.                                         |
 |--------------------------------------------------------------------------------------------|
-| O sócio deve à Cerealista                                           R$ 210.781,00          |
+| O sócio deve à Cerealista                                           R$ 234.061,00          |
 |                                                                                            |
 | Contas pagas pela Cerealista em nome do sócio                        R$ 40.000,00          |
 | +----------------------------------------------------------------------------------------+ |
@@ -126,11 +126,11 @@ One job: choose the sócio and see, at a glance, who owes whom. At most 50 rows 
 | Contas a receber do sócio em aberto                                  R$ 0,00               |
 |   Nenhuma conta a receber em aberto. Armazenagem, limpeza e secagem não são cobradas.      |
 |                                                                                            |
-| Grão devido                                                          R$ 170.781,00         |
+| Grão devido                                                          R$ 194.061,00         |
 | +----------------------------------------------------------------------------------------+ |
-| | Grão devido: Milho safrinha 2026: 2.846,35 sc                 [ Alterar preço ]        | |
-| |   170.781 kg                                                                            | |
-| |   Valor de referência: R$ 170.781,00 (R$ 60,00/sc)                                      | |
+| | Grão devido: Milho safrinha 2026: 3.234,35 sc                 [ Alterar preço ]        | |
+| |   194.061 kg                                                                            | |
+| |   Valor de referência: R$ 194.061,00 (R$ 60,00/sc)                                      | |
 | |   Preço definido por Magno... em 11/12/2026                                             | |
 | +----------------------------------------------------------------------------------------+ |
 | O valor de referência é só para conferir. O grão continua devido em sacas.                 |
@@ -157,7 +157,7 @@ One job: choose the sócio and see, at a glance, who owes whom. At most 50 rows 
 `ShareholderNet`, the display figure of 2.2, one per page, in a `section` named by its label.
 
 - **Label:** "Saldo após o encontro".
-- **Figure:** the direction and the absolute amount in one string: "A favor da Cerealista: R$ 60.781,00", "A favor de {nome}: R$ x" or "Zerado". `net.amount < 0` is "A favor da Cerealista", `> 0` "A favor de {nome}".
+- **Figure:** the direction and the absolute amount in one string: "A favor da Cerealista: R$ 84.061,00", "A favor de {nome}: R$ x" or "Zerado". `net.amount < 0` is "A favor da Cerealista", `> 0` "A favor de {nome}".
 - **Equation line** (`text-muted-foreground`): "A Cerealista deve R$ {company_owes.total} − o sócio deve R$ {shareholder_owes.total}". Amounts by `Money`, with "−" (U+2212).
 - **Sem preço de referência** (`net.grain_value_missing`): the label changes to "Saldo sem o valor do grão" and an `Alert` `warning` sits right under the figure: title "Falta o preço de referência", text "O saldo não conta o grão de {produtos sem preço}. Defina o preço para incluir o valor dele." and, for the owner, the button "Definir preço" that scrolls to and focuses the first grain line without price. For a member who is not the owner: "Peça a um dono para definir o preço."
 - Colour: none. No red or green; the words carry the direction.
@@ -215,8 +215,8 @@ One job: choose the sócio and see, at a glance, who owes whom. At most 50 rows 
 
 | Part | Content | API field |
 |---|---|---|
-| Title | "Grão devido: {produto} {safra}: {sc} sc" ("{produto}" without safra when `harvest_name` is `null`: "Grão devido: Milho (sem safra): 2.846,35 sc") | `product_name`, `harvest_name`, `quantity_grams` |
-| Quantity | `Quantity` in sacas with 2 decimals; under it in `text-muted-foreground` the kilos ("170.781 kg"), as 7.2 asks for grain. The sacas are the system's balance as it is, never typed | `quantity_grams` ÷ 60.000 (display only, integer math) |
+| Title | "Grão devido: {produto} {safra}: {sc} sc" ("{produto}" without safra when `harvest_name` is `null`: "Grão devido: Milho (sem safra): 3.234,35 sc") | `product_name`, `harvest_name`, `quantity_grams` |
+| Quantity | `Quantity` in sacas with 2 decimals; under it in `text-muted-foreground` the kilos ("194.061 kg"), as 7.2 asks for grain. The sacas are the system's balance as it is, never typed | `quantity_grams` ÷ 60.000 (display only, integer math) |
 | With price | "Valor de referência: R$ {valor} (R$ {preço}/sc)" with `Money` and `per="sc"`; under it `text-muted-foreground`: "Preço definido por {set_by_name} em {dd/MM/yyyy}" | `reference_value`, `reference_price.price_per_sack`, `set_by_name`, `set_at` |
 | Without price | `Badge` `warning` "Sem preço de referência" with the sacas still shown | `reference_price: null` |
 | Action | owner only: "Alterar preço" (`outline`, `sm`) with a price, "Definir preço" (`default`, `sm`) without one; accessible name "Definir preço de referência do {produto}" (e.g. "Definir preço de referência do Milho"). Opens `ReferencePriceDialog`. Not drawn for anyone else; without a price a non-owner reads "Peça a um dono para definir o preço." | — |
@@ -335,8 +335,8 @@ The mark is made **on the conta**, not on this screen: the office finds the cand
 | R$ [ 60,00 ] por saca                                        |
 | Preço atual: R$ 60,00/sc, definido em 11/12/2026 por Lauro.  |
 |                                                              |
-| Grão devido: 2.846,35 sc                                     |
-| Valor de referência: R$ 170.781,00                           |
+| Grão devido: 3.234,35 sc                                     |
+| Valor de referência: R$ 194.061,00                           |
 |                                                              |
 |                     [ Cancelar ] [ Salvar preço ]            |
 +--------------------------------------------------------------+
@@ -348,7 +348,7 @@ The mark is made **on the conta**, not on this screen: the office finds the cand
 | (the sócio and the product) | context in the title and the description, not editable | — | — | the line's | — | `partner_id`, `product_id` |
 
 - **The preview** ("Grão devido" and "Valor de referência") is computed on the client with `valueOf` (7.1: `quantity in grams × price in cents ÷ 60.000`, half up to the cent, integer math, `lib/units.ts`) as the owner types, in a polite `role="status"` region (announced after a pause, not at every digit). It is marked as a preview by the dialog's line "É só para conferir"; the number shown on the page afterwards is the API's. With the field empty or zero, the preview line reads "Digite o preço para ver o valor."
-- **When the product has lines in more than one safra**, the preview lists each line ("Milho safrinha 2026: 2.846,35 sc → R$ 170.781,00") and the description says "O preço vale para todas as safras de {produto} deste sócio."
+- **When the product has lines in more than one safra**, the preview lists each line ("Milho safrinha 2026: 3.234,35 sc → R$ 194.061,00") and the description says "O preço vale para todas as safras de {produto} deste sócio."
 - **A new price replaces the current one** and keeps the old in the history (append-only, audited). The screen does not show the history in S0; it does show who and when set the current one.
 - **Submit** ("Salvar preço", Enter): `POST /shareholder-reference-prices` `{ partner_id, product_id, price_per_sack }`. Pending "Salvando…", field and buttons disabled. **Same value as the current one:** the button still saves (a new row, who and when); no special case.
 - **201:** closes; toast "Preço de referência salvo."; the position is read again (the list's net too); focus returns to the button that opened it (now "Alterar preço").
@@ -419,7 +419,7 @@ The field users are not the audience (this is an office screen), but it must wor
 ## 9. Accessibility
 
 - **Headings:** `h1` "Posição de {nome}" (the list: "Posição dos sócios"); "Saldo após o encontro" is a `section` named by its label; "A Cerealista deve ao sócio", "O sócio deve à Cerealista" and "Não cobrado" are `h2`; the three sub-blocks are `h3`.
-- **The net** is read as one sentence: "Saldo após o encontro: A favor da Cerealista: R$ 60.781,00". The equation line is text, not an image or an icon.
+- **The net** is read as one sentence: "Saldo após o encontro: A favor da Cerealista: R$ 84.061,00". The equation line is text, not an image or an icon.
 - **Tables** are real `table`s with hidden `caption`s ("Contas a pagar em aberto ao sócio", "Contas pagas em nome do sócio", "Contas a receber em aberto do sócio"), `th scope`, and the totals in `tfoot`. Money is `Money` (right, `tabular-nums`, "−" U+2212 when negative, which does not happen here).
 - **No colour as the only signal:** direction is words; "Sem preço de referência" is a `Badge` with text and an icon (`TriangleAlert`, `aria-hidden`); the warning `Alert` has its icon and title.
 - **Buttons carry their line:** "Desmarcar {descrição}", "Definir preço de referência do {produto}", "Ver a posição de {nome}". An icon is never alone.
@@ -470,7 +470,7 @@ Words the screen avoids: "lançar", "cobrar", "acertar" and "encontro de contas"
 
 ## Acceptance criteria covered
 
-AC-25 (the grain lines in sacas as the system has them, with the reference value, and "Sem preço de referência" with "Saldo sem o valor do grão"), AC-25a (the price dialog: owner only, above zero, capped, no default; posts nothing), AC-26 (the two sides line by line, what never enters, the "Não cobrado" block), AC-26a (the mark on the conta, the lines, the unmark with a reason; the candidates are found in Contas a pagar), AC-27 (the net, in words, with the equation), AC-28 (the notice on screen and print, no posting action), AC-29 (gross, withheld and net of the 23/09/2026 purchase side by side), AC-29a (CSV and print to PDF), AC-22 (menu hidden, 403 → `ForbiddenState`, Q-6 permissions), AC-23 (a farm: not available), AC-9 (writes audited by the API; reads and exports write none), AC-21 has no screen. AC-30 ("Não cobrar") is #127 S3; only its display (`not_charged`) is here.
+AC-25 (the grain lines in sacas as the system has them, with the reference value, and "Sem preço de referência" with "Saldo sem o valor do grão"), AC-25a (the price dialog: owner only, above zero, capped, no default; posts nothing), AC-26 (the two sides line by line, what never enters, the "Não cobrado" block), AC-26a (the mark on the conta, the lines, the unmark with a reason; the candidates are found in Contas a pagar), AC-27 (the net, in words, with the equation), AC-28 (the notice on screen and print, no posting action), AC-29 (gross, withheld and net of the 16/09/2026 purchase side by side), AC-29a (CSV and print to PDF), AC-22 (menu hidden, 403 → `ForbiddenState`, Q-6 permissions), AC-23 (a farm: not available), AC-9 (writes audited by the API; reads and exports write none), AC-21 has no screen. AC-30 ("Não cobrar") is #127 S3; only its display (`not_charged`) is here.
 
 ## Open points
 

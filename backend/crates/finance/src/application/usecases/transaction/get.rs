@@ -1,9 +1,9 @@
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{hide_payroll, label_ids};
+use super::{hide_advances, hide_payroll, label_ids};
 use crate::application::repositories::traits::transaction_repository::TransactionEntry;
-use crate::application::usecases::{Labels, Ports, Repositories, load_labels};
+use crate::application::usecases::{Labels, Ports, Repositories, load_labels, refuse_hidden_pay};
 
 pub struct GetTransactionRequest {
     pub id: Uuid,
@@ -33,6 +33,7 @@ impl GetTransactionUseCase {
         request: GetTransactionRequest,
     ) -> Result<GetTransactionResponse, UseCaseError> {
         actor.require("transaction:read")?;
+        refuse_hidden_pay(&self.repositories, actor, request.id, "transaction").await?;
 
         let mut entry = self
             .repositories
@@ -41,6 +42,7 @@ impl GetTransactionUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("transaction"))?;
         hide_payroll(&self.repositories, actor, std::slice::from_mut(&mut entry)).await?;
+        hide_advances(actor, std::slice::from_mut(&mut entry));
         let labels = load_labels(
             &self.repositories,
             &self.ports,

@@ -9,8 +9,9 @@ use uuid::Uuid;
 use super::barter;
 use super::brokerage::{refuse_closed_bills, sale_commission_origins};
 use super::commercial::{fixation_titles, release_fixation_items, sale_title_origins, title_of};
+use super::contract_advance::undo_deduction::give_back_deductions;
 use super::not_charged::origin_guard::settled_refusal;
-use super::period_lock::{closed_months, refusal_of};
+use super::period_lock::{closed_months, refusal_of, refuse_closed};
 use super::reversal::asked_by;
 use super::sale::invoiced::refuse_undo;
 use crate::application::ports::fiscal_note_directory::FiscalNoteDirectory;
@@ -21,6 +22,7 @@ use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::period_touch::ClosedPeriod;
+use crate::enterprise::value_objects::reversal_cause::ReversalCause;
 use crate::enterprise::value_objects::reversal_reason::ReversalReason;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
@@ -42,7 +44,9 @@ pub type UndoAccounts = BTreeMap<Uuid, i64>;
 /// the system, which reverses a ticket's stock and answers with the id only. Before it, 422
 /// `period_closed` when the Funrural of a purchase is in a closed month: its competence, which may
 /// not be the month of the movement (Q-11); or when a broker's bill the undo would lower is due in
-/// one. Then, also before the money, 422 `sale_invoiced` while a sale has a live NF-e.
+/// one, or when a contract's advance was deducted from the bill in one: what was only deducted goes
+/// back with the load, and is no money. Then 422 `sale_invoiced` while a sale has a live NF-e, which
+/// names the account with money too.
 pub async fn check_undo(
     repositories: &Repositories,
     notes: &dyn FiscalNoteDirectory,
@@ -84,11 +88,12 @@ pub async fn check_undo(
     }
     let mut accounts = UndoAccounts::new();
     if !origins.is_empty() {
-        let titles = repositories.titles.by_origins(company_id, &origins).await?;
+        let mut titles = repositories.titles.by_origins(company_id, &origins).await?;
+        accounts.extend(versions(&titles));
+        give_back(repositories, actor, &mut titles).await?;
         if let Some(title) = titles.iter().find(|title| title.has_settlements()) {
             return Err(refusal(repositories, actor, title).await);
         }
-        accounts.extend(versions(&titles));
     }
     for movement_id in &targets.movement_ids {
         match of_movement(repositories, notes, actor, *movement_id).await? {
@@ -97,6 +102,22 @@ pub async fn check_undo(
         }
     }
     Ok(accounts)
+}
+
+/// On copies, as the undo will do it, but refused when a deduction is of a closed month.
+async fn give_back(
+    repositories: &Repositories,
+    actor: &Actor,
+    titles: &mut [Title],
+) -> Result<(), UseCaseError> {
+    let mut months = Vec::new();
+    for title in titles {
+        let nothing = &mut Changes::default();
+        months.extend(
+            give_back_deductions(repositories, actor, actor.user_id(), title, nothing).await?,
+        );
+    }
+    refuse_closed(repositories, &months).await
 }
 
 async fn refuse_closed_competence(
@@ -171,7 +192,6 @@ async fn of_movement(
     })
 }
 
-/// The barter goes back with the sale, so it is undone on a copy before looking for money.
 async fn of_sale(
     repositories: &Repositories,
     notes: &dyn FiscalNoteDirectory,
@@ -187,7 +207,23 @@ async fn of_sale(
         Some(cause),
     )
     .await?;
-    refuse_undo(notes, actor, sale.id()).await?;
+    let accounts = free_accounts(repositories, actor, sale, cause).await?;
+    let paid = match &accounts {
+        Err(title) => Some(refusal(repositories, actor, title).await),
+        Ok(_) => None,
+    };
+    refuse_undo(notes, actor, sale.id(), paid.as_ref()).await?;
+    Ok(accounts)
+}
+
+/// The barter goes back with the sale, so it is undone on a copy before looking for money.
+async fn free_accounts(
+    repositories: &Repositories,
+    actor: &Actor,
+    sale: &Sale,
+    cause: ReversalCause,
+) -> Result<Accounts, UseCaseError> {
+    let company_id = actor.company_id();
     let fixations = fixation_titles(repositories, company_id, sale).await?;
     if let Err(blocking) = release_fixation_items(
         sale.fixation_items(),
@@ -218,6 +254,7 @@ async fn of_sale(
             &mut Changes::default(),
         )
         .await?;
+        give_back(repositories, actor, &mut titles).await?;
     }
     Ok(
         match titles.into_iter().find(|title| title.has_settlements()) {
@@ -525,7 +562,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_sale_with_an_nfe_is_not_undone_and_the_note_comes_before_the_money() {
+    async fn a_sale_with_an_nfe_and_money_is_not_undone_and_the_refusal_names_both() {
         let kit = Kit::new();
         let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
         let receivable = title(&kit, TitleKind::Receivable, TitleOrigin::Sale(sale.id()));
@@ -562,15 +599,20 @@ mod tests {
             kit.company_id,
             ["movement:create".to_string()].into(),
         );
-        let text = "A nota fiscal 1204 desta venda está autorizada. Cancele a nota antes de desfazer a venda.";
-        let unnamed = "A nota fiscal desta venda está autorizada. Peça a quem cuida das notas para cancelar a nota antes de desfazer a venda.";
+        let account = vec![
+            PathMessage::new("title_id", receivable.id().to_string()),
+            PathMessage::new("title_kind", "receivable"),
+        ];
+        let text = "A nota fiscal 1204 desta venda está autorizada. Cancele a nota antes de desfazer a venda. A conta já tem baixas. Estorne as baixas antes.";
+        let whole = "A nota fiscal 1204 desta venda está autorizada. Cancele a nota antes de desfazer a venda. Conta \"Conta da operação\": A conta já tem baixas. Estorne as baixas antes.";
+        let unnamed = "A nota fiscal desta venda está autorizada. Peça a quem cuida das notas para cancelar a nota antes de desfazer a venda. A conta já tem baixas. Estorne as baixas antes.";
         for (actor, message, details) in [
             (
                 kit.member(&["movement:create", "invoice:read"]),
                 text,
                 named.clone(),
             ),
-            (kit.system(), text, named),
+            (kit.system(), whole, [named, account].concat()),
             (kit.member(&["movement:create"]), unnamed, Vec::new()),
             (key, unnamed, Vec::new()),
         ] {

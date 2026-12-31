@@ -19,8 +19,8 @@ export function aSummary(overrides: Partial<ShareholderPositionSummary> = {}): S
     partner_id: PARTNER_ID,
     partner_name: PARTNER_NAME,
     company_owes_total: 15000000,
-    shareholder_owes_total: 21077980,
-    net: -6077980,
+    shareholder_owes_total: 23405980,
+    net: -8405980,
     grain_value_missing: false,
     ...overrides,
   };
@@ -29,7 +29,7 @@ export function aSummary(overrides: Partial<ShareholderPositionSummary> = {}): S
 export function aPayable(overrides: Partial<ShareholderPayableLine> = {}): ShareholderPayableLine {
   return {
     title_id: "0c000000-0000-4000-8000-000000000010",
-    description: "Compra de milho 23/09/2026",
+    description: "Compra de milho 16/09/2026",
     origin: "purchase",
     category_name: "Compra de grão",
     next_due_on: "2026-09-30",
@@ -39,7 +39,7 @@ export function aPayable(overrides: Partial<ShareholderPayableLine> = {}): Share
     open_amount: 15000000,
     purchase: {
       purchase_id: "0c000000-0000-4000-8000-000000000011",
-      occurred_on: "2026-09-23",
+      occurred_on: "2026-09-16",
       gross_value: 15248550,
       withheld: 248550,
       net_value: 15000000,
@@ -69,9 +69,9 @@ export function aGrainLine(overrides: Partial<ShareholderGrainDebtLine> = {}): S
     product_name: "Milho",
     harvest_id: "0c000000-0000-4000-8000-000000000031",
     harvest_name: "Milho safrinha 2026",
-    quantity_grams: 170779800,
+    quantity_grams: 194059800,
     reference_price: { price_per_sack: 6000, set_by_name: PARTNER_NAME, set_at: "2026-12-11T13:00:00Z" },
-    reference_value: 17077980,
+    reference_value: 19405980,
     ...overrides,
   };
 }
@@ -88,12 +88,12 @@ export function aPosition(overrides: Partial<ShareholderPosition> = {}): Shareho
       open_payables: [aPayable()],
     },
     shareholder_owes: {
-      total: 21077980,
+      total: 23405980,
       paid_bills: { total: 4000000, truncated: false, items: [aPaidBill()] },
       open_receivables: { total: 0, truncated: false, items: [] },
-      grain_debts: { total_value: 17077980, truncated: false, items: [aGrainLine()] },
+      grain_debts: { total_value: 19405980, truncated: false, items: [aGrainLine()] },
     },
-    net: { amount: -6077980, grain_value_missing: false },
+    net: { amount: -8405980, grain_value_missing: false },
     not_charged: [],
     not_charged_truncated: false,
     ...overrides,

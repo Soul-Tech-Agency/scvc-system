@@ -203,6 +203,16 @@ describe("TitlesPage: the filters", () => {
   });
 });
 
+describe("TitlesPage: a filter by a category the member can't find", () => {
+  it("says so in the chip, with a way to remove it", async () => {
+    setup();
+    renderPage(<TitlesPage kind="payable" />, { searchParams: "?categoria=01960000-0000-7000-8000-0000000000f9" });
+
+    await userEvent.click(await screen.findByRole("button", { name: "Categoria: não encontrada (remover filtro)" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^Categoria:/ })).not.toBeInTheDocument());
+  });
+});
+
 describe("TitlesPage: the strip and the totals", () => {
   it("writes the strip of a receber in its own words", async () => {
     setup([OPEN_RECEIVABLE], { count: 2, amount: 1_200_000 });

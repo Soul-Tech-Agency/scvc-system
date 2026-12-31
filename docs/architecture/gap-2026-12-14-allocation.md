@@ -89,7 +89,7 @@ An `UPDATE transactions SET origin='settlement', origin_id=<new settlement>, cat
 
 1. **The append-only rule** the user set on 2026-12-12 for money rows (an existing row's identity changes, as in R2 step 3a, which was rejected).
 2. **The manual category is lost** (the CHECK): the amount moves in the category report from the manual category to the title's category, in the original month, which may be a closed period.
-3. **1:1 settlement ↔ transaction:** an aggregated transaction (Nutrimel, R$ 84.620,75 over several loads) cannot be the transaction of several settlements (`origin_id` is single); a leftover ("valor não alocado") has no place, since the settlement's net must equal the transaction's amount.
+3. **1:1 settlement ↔ transaction:** an aggregated transaction (one receipt over several loads) cannot be the transaction of several settlements (`origin_id` is single); a leftover ("valor não alocado") has no place, since the settlement's net must equal the transaction's amount.
 4. **Estorno deletes the bank movement:** removing the settlement would soft-delete the original manual transaction and change the balance; a new "unlink" path is needed.
 5. **ADR 0022 correction** of such a settlement would move or change the bank movement; it must be refused.
 6. `settled_on` must equal `occurred_on`, and the date checks against the account's opening apply.

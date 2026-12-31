@@ -282,8 +282,20 @@ pub fn router(
         .route("/contracts/{id}/close", post(contract::close))
         .route("/contracts/{id}/advances", post(contract_advance::register))
         .route(
+            "/contracts/{id}/advances/link",
+            post(contract_advance::link),
+        )
+        .route(
+            "/contracts/{id}/advances/linkable-transactions",
+            get(contract_advance::linkable),
+        )
+        .route(
             "/contract-advances/{id}/reverse",
             post(contract_advance::reverse),
+        )
+        .route(
+            "/titles/{id}/advance-deductions",
+            post(contract_advance::deduct),
         )
         .route("/contracts/{id}/reopen", post(contract::reopen))
         .route("/contracts/{id}/restore", post(contract::restore))
@@ -409,6 +421,10 @@ pub fn router(
             post(employee_payment::register).get(employee_payment::list),
         )
         .route("/employee-payments/summary", get(employee_payment::summary))
+        .route(
+            "/employee-payments/advance-split",
+            get(employee_payment::advance_split),
+        )
         .route("/employee-payments/{id}", get(employee_payment::get))
         .route(
             "/employee-payments/{id}/cancel",
@@ -1050,6 +1066,9 @@ pub struct StatementsApiDoc;
         encontro_list::export,
         encontro_list::authors,
         contract_advance::register,
+        contract_advance::linkable,
+        contract_advance::link,
+        contract_advance::deduct,
         contract_advance::reverse,
         partner_credit::use_on_bill,
         partner_credit::give_back,
@@ -1175,6 +1194,7 @@ pub struct StatementsApiDoc;
         employee_payment::register,
         employee_payment::list,
         employee_payment::summary,
+        employee_payment::advance_split,
         employee_payment::get,
         employee_payment::cancel,
         employee_payment::deduct_advances,
@@ -1416,7 +1436,7 @@ pub struct StatementsApiDoc;
         service_contract::ServiceLineBody,
         service_contract::RegisterServiceContractBody,
         service_contract::UpdateServiceContractBody,
-        service_contract::ServiceContractVersionBody,
+        service_contract::ServiceContractReopenBody,
         service_contract::ServiceLineData,
         service_contract::ServiceFiguresData,
         service_contract::FlaggedTicketData,
@@ -1584,6 +1604,9 @@ pub struct StatementsApiDoc;
         receiving_capacity::ReceivingCapacityBody,
         employee_payment::RegisterEmployeePaymentBody,
         employee_payment::EmployeePaymentData,
+        employee_payment::AdvanceCarryData,
+        employee_payment::AdvanceDeductionData,
+        employee_payment::OtherMonthAdvanceData,
         employee_payment::EmployeePaymentBody,
         employee_payment::SalaryLineData,
         employee_payment::SalaryLineBody,
@@ -1602,6 +1625,10 @@ pub struct StatementsApiDoc;
         employee_payment::EmployeePaymentListBody,
         employee_payment::EmployeeMonthData,
         employee_payment::EmployeePaymentSummaryBody,
+        employee_payment::AdvanceSplitPartData,
+        employee_payment::AdvanceSplitData,
+        employee_payment::NoDeductionReasonData,
+        employee_payment::AdvanceSplitBody,
         freight::FreightPaymentBody,
         freight::RegisterFreightBody,
         freight::UpdateFreightBody,

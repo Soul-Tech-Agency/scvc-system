@@ -2888,10 +2888,23 @@ async fn an_input_purchase_already_paid_is_settled_and_its_reversal_reverts_it(p
         )
         .await;
 
+    let purchase_id = Uuid::parse_str(&id(&purchase)).unwrap();
+    let to_link = async || {
+        find_operation_ids(
+            &api.pool,
+            api.company_id,
+            OperationKind::InputPurchase,
+            &[purchase_id, Uuid::now_v7()],
+        )
+        .await
+        .unwrap()
+    };
+    assert_eq!(to_link().await, [purchase_id]);
+
     api.deliver(&MovementRegistered {
         category: "fuel".to_string(),
         product_id: api.diesel,
-        input_purchase_id: Some(Uuid::parse_str(&id(&purchase)).unwrap()),
+        input_purchase_id: Some(purchase_id),
         ..api.movement(MovementKind::Reversal, None, vec![])
     })
     .await;
@@ -2902,20 +2915,12 @@ async fn an_input_purchase_already_paid_is_settled_and_its_reversal_reverts_it(p
             None,
         )
         .await;
-    let ids = find_operation_ids(
-        &api.pool,
-        api.company_id,
-        OperationKind::InputPurchase,
-        &[Uuid::parse_str(&id(&purchase)).unwrap(), Uuid::now_v7()],
-    )
-    .await
-    .unwrap();
 
     assert_eq!(purchase["title_status"], "settled");
     assert_eq!(purchase["items"][0]["product_unit"], "liter");
     assert_eq!(purchase["category_name"], "Combustível");
     assert_eq!(reverted["data"]["status"], "reverted");
-    assert_eq!(ids.len(), 1);
+    assert!(to_link().await.is_empty());
     assert!(
         outbox_types(&pool)
             .await
@@ -3466,6 +3471,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                     "/freights",
                     "/contracts",
                     "/contracts/{id}/advances",
+                    "/contracts/{id}/advances/link",
                     "/partner-contracts",
                     "/service-contracts",
                     "/shareholder-reference-prices",
@@ -3477,6 +3483,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                     "/card-labels",
                     "/titles/{id}/paid-by-other",
                     "/titles/{id}/not-charged",
+                    "/titles/{id}/advance-deductions",
                     "/intercompany-settlements",
                     "/intercompany-settlements/both-sides",
                 ]
@@ -3505,7 +3512,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 232);
+    assert_eq!(total, 236);
 }
 
 impl Api {
@@ -7555,6 +7562,17 @@ async fn employee_payments_create_their_payables_list_summarize_and_cancel(pool:
     assert_eq!(listed["data"].as_array().unwrap().len(), 2);
     assert_eq!(listed["meta"]["total"], 2);
     assert_eq!(listed["meta"]["totals"]["amount"], 295_000);
+    assert_eq!(listed["meta"]["totals"]["waiting_advances"], 0);
+    assert_eq!(listed["data"][0]["advances_from_other_months"], json!([]));
+    let split = format!(
+        "/employee-payments/advance-split?employee_id={}&reference_month=2026-09&amount=380000",
+        api.supplier
+    );
+    assert_eq!(
+        api.ok(Method::GET, &split, None).await,
+        json!({ "data": null })
+    );
+    assert!(listed["data"][0].get("advance_carry").is_none());
     let summary = api
         .ok(
             Method::GET,

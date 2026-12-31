@@ -10,7 +10,7 @@ use crate::application::usecases::contract_advance::refuse_entry_of_advance;
 use crate::application::usecases::intercompany::transaction_from_payment;
 use crate::application::usecases::partner_credit::transaction_of_credit;
 use crate::application::usecases::period_lock;
-use crate::application::usecases::{Repositories, rule};
+use crate::application::usecases::{Repositories, refuse_hidden_pay, rule};
 use crate::enterprise::entities::settlement::explained_reversal;
 use crate::enterprise::entities::transaction::Transaction;
 use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
@@ -59,6 +59,7 @@ impl RemoveTransactionUseCase {
             None if self.reason_required => Some(explained_reversal("")?),
             None => None,
         };
+        refuse_hidden_pay(&self.repositories, actor, request.id, "transaction").await?;
 
         let transaction = self
             .repositories

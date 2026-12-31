@@ -84,6 +84,9 @@ export const titleKeys = resourceKeys<TitleListParams>("titles");
 export const settlementKeys = resourceKeys<SettlementListParams>("settlements");
 export const boardPriceKeys = resourceKeys<BoardPriceListParams>("board-prices");
 export const contractKeys = resourceKeys<ContractListParams>("contracts");
+export const linkableTransactionKeys = {
+  of: (contractId: string, search: string) => [FINANCE_SCOPE, "linkable-transactions", contractId, search] as const,
+};
 export const serverClockKeys = {
   offset: [FINANCE_SCOPE, "server-clock"] as const,
 };
@@ -113,6 +116,16 @@ export const waitingForNoteKeys = {
 export const commissionKeys = resourceKeys<CommissionListParams>("commissions");
 export const encontroKeys = resourceKeys<EncontroListParams>("encontros");
 export const employeePaymentKeys = resourceKeys<EmployeePaymentListParams>("employee-payments");
+
+export const advanceSplitKeys = {
+  split: (employeeId: string | null, month: string | null, amount: number | null) =>
+    [FINANCE_SCOPE, "advance-split", employeeId, month, amount] as const,
+};
+
+export const carriedAdvancesKeys = {
+  until: (employeeId: string | null, month: string | null) =>
+    [FINANCE_SCOPE, "carried-advances", employeeId, month] as const,
+};
 
 export const employeePaymentSummaryKeys = {
   all: [FINANCE_SCOPE, "employee-payment-summary"] as const,

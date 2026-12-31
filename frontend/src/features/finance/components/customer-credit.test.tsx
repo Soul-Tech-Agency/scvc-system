@@ -104,6 +104,7 @@ async function show(props: Parameters<typeof Reverser>[0] = {}) {
 const KEEP = "Deixar como crédito do cliente";
 const GIVEN_BACK = "O dinheiro foi devolvido";
 const MISTAKE = "Foi digitado por engano: nenhum dinheiro saiu nem entrou";
+const WRONG_DATA = "O pagamento existe, lancei com dado errado";
 const keepOption = (dialog: HTMLElement) => within(dialog).getByRole("radio", { name: KEEP });
 const confirm = (dialog: HTMLElement) => userEvent.click(within(dialog).getByRole("button", { name: "Estornar baixa" }));
 
@@ -146,10 +147,10 @@ describe("the money of a sale kept as the customer's credit", () => {
   });
 
   it.each<[Parameters<typeof Reverser>[0], string[]]>([
-    [{}, [GIVEN_BACK, KEEP, MISTAKE]],
+    [{}, [GIVEN_BACK, KEEP, MISTAKE, WRONG_DATA]],
     [{ proof: false }, ["Devolver o dinheiro", KEEP]],
-    [{ allowed: false }, [GIVEN_BACK, MISTAKE]],
-    [{ again: true }, [GIVEN_BACK, MISTAKE]],
+    [{ allowed: false }, [GIVEN_BACK, MISTAKE, WRONG_DATA]],
+    [{ again: true }, [GIVEN_BACK, MISTAKE, WRONG_DATA]],
     [{ allowed: false, proof: false }, []],
   ])("offers with %o only %o", async (props, labels) => {
     const dialog = await show(props);

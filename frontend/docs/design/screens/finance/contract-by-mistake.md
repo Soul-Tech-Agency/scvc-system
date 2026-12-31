@@ -18,7 +18,7 @@ Rules: `docs/product/features/contract-by-mistake.md`; `backend/crates/finance/d
 | Reabrir | closed with something tied, or with the charge of its difference | "Reabra o contrato, em “Mais ações”." (not the owner: "Peça ao dono para reabrir o contrato."); with the charge, "A cobrança da diferença fica como Estornada." | none |
 | Cargas | `delivered` above zero | sale: "Tire as cargas do contrato: em cada venda, use “Dividir entre contratos” ou cancele a venda."; purchase: "Estorne as compras do contrato." Without `sale:update`: "Peça a quem pode dividir ou cancelar as vendas para tirar as cargas do contrato."; without `movement:create`: "Peça a quem pode estornar as compras do contrato." | "Ver as vendas (compras) deste contrato", with `sale:read` (`purchase:read`) |
 | Fixações | sale contract with `fixed` above zero (a purchase's fixação is a purchase) | "Remova as fixações."; without `fixation:delete`, "Peça a quem pode remover as fixações." | on the page, "Ir para Fixações", with `fixation:read` |
-| Adiantamento | one not reversed | "Estorne o adiantamento." (who can't: "Peça a quem pode…") | on the page, "Ir para Adiantamentos" |
+| Adiantamento | one not reversed | "Estorne o adiantamento."; for one linked to an existing lançamento, "Desligue do contrato o lançamento ligado como adiantamento."; with both kinds, both. The list doesn't know which kind it is and says the first (who can't: "Peça a quem pode…") | on the page, "Ir para Adiantamentos" |
 
 From the list, one link "Abrir o contrato" takes the place of the ways inside the page. After a refusal the API's message comes first, and at the end "Uma carga dividida e já desfeita ainda conta enquanto o pagamento da parte dela existir."; with nothing known, only the first step.
 

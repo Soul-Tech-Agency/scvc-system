@@ -205,6 +205,7 @@ test("registers one purchase from a received note, frees it by the undo and fill
   const reversal = page.getByRole("alertdialog", { name: "Estornar a compra de Soja E2E?" });
   await expect(reversal).toContainText("A nota ligada a esta compra, se houver, pode ser usada de novo");
   await checkAccessible(page);
+  await reversal.getByRole("textbox", { name: "Motivo do estorno" }).fill("Lançada por engano");
   await reversal.getByRole("button", { name: "Estornar", exact: true }).click();
   await expect(page.getByText("Compra estornada.")).toBeVisible();
   await expect.poll(async () => (await purchase()).status, { timeout: 30_000 }).toBe("canceled");

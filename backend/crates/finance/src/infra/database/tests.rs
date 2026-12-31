@@ -2317,12 +2317,14 @@ mod purge_and_defaults {
             false,
         ));
         changes.monthly_withholdings.push(MonthlyWithholdingChange {
+            purchase_id: withheld.id(),
             month: MonthlyWithholding::new(&funrural, withheld.purchased_on()),
             delta: 48_900,
             payable: Some(MonthPayable {
                 description: "Funrural retido em 03/2026".to_string(),
                 category_id: category(SystemCategory::WithheldTax),
             }),
+            exit: None,
         });
         changes.withholding_notices.push(WithholdingNotice::new(
             company_id,
@@ -3415,6 +3417,7 @@ mod lists {
                         title_id: title,
                         account_id,
                         period: window,
+                        hide_pay: false,
                     };
                     let (a, b) = (
                         real.settlements
@@ -6661,6 +6664,8 @@ mod employee_payments {
                     gross_amount: None,
                     deduction: None,
                     lines: Vec::new(),
+                    goes_on: false,
+                    parts: Vec::new(),
                 },
             )
             .unwrap();

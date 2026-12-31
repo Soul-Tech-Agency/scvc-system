@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
@@ -17,6 +17,7 @@ use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
 use crate::enterprise::value_objects::pricing::Pricing;
+use crate::enterprise::value_objects::title_origin::TitleOrigin;
 use crate::enterprise::value_objects::value_left::ValueLeft;
 
 /// `ContractRepository::people`, the partner first.
@@ -38,6 +39,30 @@ pub(super) fn people_of(state: &State, contract: &Contract) -> Vec<Uuid> {
         }
     }
     people
+}
+
+fn load_on(state: &State, title_id: Uuid) -> Option<NaiveDate> {
+    let title = state.titles.iter().find(|title| title.id() == title_id)?;
+    match title.origin() {
+        TitleOrigin::Purchase(id) => state
+            .purchases
+            .iter()
+            .find(|purchase| purchase.id() == id)
+            .map(|purchase| purchase.purchased_on()),
+        TitleOrigin::Sale(id) | TitleOrigin::SaleAllocation(id) => state
+            .sales
+            .iter()
+            .find(|sale| {
+                sale.id() == id
+                    || sale
+                        .allocations()
+                        .active()
+                        .iter()
+                        .any(|part| part.id() == id)
+            })
+            .map(|sale| sale.sold_on()),
+        _ => None,
+    }
 }
 
 fn advance_line(state: &State, advance: &ContractAdvance) -> Option<ContractAdvanceLine> {
@@ -68,6 +93,7 @@ fn advance_line(state: &State, advance: &ContractAdvance) -> Option<ContractAdva
                 AdvanceMoveLine {
                     entry: entry.clone(),
                     title_id,
+                    load_on: title_id.and_then(|id| load_on(state, id)),
                     account_id,
                 }
             })
@@ -409,6 +435,23 @@ impl ContractRepository for FakeFinance {
             .iter()
             .find(|advance| advance.company_id == company_id && advance.id == id)
             .and_then(|advance| advance_line(&state, advance)))
+    }
+
+    async fn advance_of_offset(
+        &self,
+        company_id: Uuid,
+        offset_id: Uuid,
+    ) -> Result<Option<ContractAdvanceLine>, RepositoryError> {
+        let id = self
+            .state()
+            .contract_advance_moves
+            .iter()
+            .find(|entry| entry.company_id == company_id && entry.takes(offset_id))
+            .map(|entry| entry.advance_id);
+        match id {
+            Some(id) => self.advance(company_id, id).await,
+            None => Ok(None),
+        }
     }
 
     async fn advance_of_transaction(

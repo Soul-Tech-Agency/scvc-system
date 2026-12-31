@@ -14,6 +14,7 @@ use shared_kernel::value_objects::{PartnerType, capped_money};
 use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
+use super::advance_carry::count_again;
 use super::employee_payment_json;
 use super::salary_advances::{Recompute, deducted_from, lines_json, recompute, undeducted};
 use super::salary_month::{ROUNDS, contention, month_changed};
@@ -265,6 +266,7 @@ impl RegisterScheduledSalaryUseCase {
             }
             Prepared::New { payment, title } => {
                 let (employee_payment_id, title_id) = (payment.id(), title.id());
+                let employee_id = payment.employee_id();
                 changes.actions.push(
                     ActionPerformed::new(
                         actor,
@@ -304,6 +306,7 @@ impl RegisterScheduledSalaryUseCase {
                     .employee_payments
                     .extend(deducted.into_iter().map(Stored::Changed));
                 changes.titles.push(Stored::New(*title));
+                count_again(&self.repositories, actor, employee_id, &mut changes).await?;
                 RegisterScheduledSalaryOutcome::Registered {
                     employee_payment_id,
                     title_id,
@@ -575,7 +578,9 @@ impl CancelScheduledSalaryUseCase {
         changes
             .titles
             .extend(titles.into_iter().map(Stored::Changed));
+        let employee_id = payment.employee_id();
         changes.employee_payments.push(Stored::Changed(payment));
+        count_again(&self.repositories, actor, employee_id, &mut changes).await?;
         self.commit(changes, CancelScheduledSalaryOutcome::Canceled)
             .await
     }
@@ -677,7 +682,7 @@ impl ChangeScheduledSalaryAmountUseCase {
             // Only the launch's own payment is ever changed, whatever other origin carries the
             // same id (QA Security I-1, as `SalaryMonthGuard` does).
             return self
-                .refused(actor, changes, &request, None, "not_found")
+                .refused(actor, changes, &request, None, "not_found", &[])
                 .await;
         };
         let title = self
@@ -695,6 +700,7 @@ impl ChangeScheduledSalaryAmountUseCase {
                         &request,
                         Some(stored.id()),
                         "payment_canceled",
+                        &[],
                     )
                     .await;
             }
@@ -707,6 +713,7 @@ impl ChangeScheduledSalaryAmountUseCase {
                     &request,
                     Some(stored.id()),
                     "title_has_settlements",
+                    &[],
                 )
                 .await;
         }
@@ -719,6 +726,7 @@ impl ChangeScheduledSalaryAmountUseCase {
                     &request,
                     Some(stored.id()),
                     DEDUCTIONS_EXCEED,
+                    &[],
                 )
                 .await;
         }
@@ -736,9 +744,17 @@ impl ChangeScheduledSalaryAmountUseCase {
         } else {
             if month_closed(&self.repositories, &stored).await? {
                 return self
-                    .refused(actor, changes, &request, Some(stored.id()), PERIOD_CLOSED)
+                    .refused(
+                        actor,
+                        changes,
+                        &request,
+                        Some(stored.id()),
+                        PERIOD_CLOSED,
+                        &[stored.reference_month()],
+                    )
                     .await;
             }
+            let refusal = changes.clone();
             changes
                 .periods
                 .push(PeriodTouch::month(company_id, stored.reference_month()));
@@ -763,6 +779,30 @@ impl ChangeScheduledSalaryAmountUseCase {
                 },
                 &mut changes,
             )?;
+            let counted = count_again(
+                &self.repositories,
+                actor,
+                stored.employee_id(),
+                &mut changes,
+            )
+            .await;
+            let code = match counted {
+                Ok(()) => None,
+                Err(UseCaseError::Domain(DomainError::Rule { code, .. }))
+                    if code == DEDUCTIONS_EXCEED =>
+                {
+                    Some(code)
+                }
+                Err(error) => return Err(error),
+            };
+            let touched: Vec<NaiveDate> = changes.periods.iter().map(|touch| touch.month).collect();
+            let closed = closed_months(&self.repositories, company_id, &touched).await?;
+            let code = code.or((!closed.is_empty()).then_some(PERIOD_CLOSED));
+            if let Some(code) = code {
+                return self
+                    .refused(actor, refusal, &request, Some(stored.id()), code, &closed)
+                    .await;
+            }
         }
         changes.events.push(EventEnvelope::new(
             actor,
@@ -784,7 +824,19 @@ impl ChangeScheduledSalaryAmountUseCase {
         request: &ChangeScheduledSalaryAmountRequest,
         payment_id: Option<Uuid>,
         code: &str,
+        closed: &[NaiveDate],
     ) -> Result<ChangeScheduledSalaryAmountOutcome, UseCaseError> {
+        let mut after = json!({
+            "launch_id": request.launch_id,
+            "change_id": request.change_id,
+            "code": code,
+        });
+        if code == PERIOD_CLOSED {
+            after["closed_months"] = closed
+                .iter()
+                .map(|month| month.format("%Y-%m").to_string())
+                .collect();
+        }
         changes.actions.push(
             ActionPerformed::new(
                 actor,
@@ -796,11 +848,7 @@ impl ChangeScheduledSalaryAmountUseCase {
                 },
                 payment_id.unwrap_or(request.launch_id),
             )
-            .after(json!({
-                "launch_id": request.launch_id,
-                "change_id": request.change_id,
-                "code": code,
-            })),
+            .after(after),
         );
         changes.events.push(EventEnvelope::new(
             actor,

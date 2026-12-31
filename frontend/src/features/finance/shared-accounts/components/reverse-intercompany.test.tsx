@@ -153,6 +153,7 @@ describe("ReverseIntercompanyDialog", () => {
 });
 
 const MISTAKE = "Foi digitado por engano: nenhum dinheiro saiu nem entrou";
+const WRONG_DATA = "O pagamento existe, lancei com dado errado";
 
 function keepBodies(refusal?: string): unknown[] {
   const bodies: unknown[] = [];
@@ -168,7 +169,10 @@ function keepBodies(refusal?: string): unknown[] {
 }
 
 describe("a payment of another company typed by mistake", () => {
-  it("is stated from the account's side only after the API asks for the proof", async () => {
+  it.each([
+    [MISTAKE, { no_money_moved: true }],
+    [WRONG_DATA, { wrong_data: true }],
+  ])("is stated from the account's side only after the API asks for the proof: %s", async (choice, statement) => {
     const refusal = `Falta o comprovante de que o dinheiro foi devolvido. Anexe o comprovante na baixa, na companhia ${OTHER}, antes de estornar. Se a baixa foi digitada por engano e nenhum dinheiro saiu nem entrou, marque essa opção e escreva o motivo.`;
     const bodies = keepBodies(refusal);
     const { onReversed } = renderSide("account");
@@ -178,12 +182,12 @@ describe("a payment of another company typed by mistake", () => {
 
     expect(await screen.findByText(refusal)).toBeInTheDocument();
     expect(onReversed).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByRole("radio", { name: MISTAKE }));
+    await userEvent.click(screen.getByRole("radio", { name: choice }));
     await userEvent.click(screen.getByRole("button", { name: "Estornar pagamento" }));
     await waitFor(() => expect(onReversed).toHaveBeenCalledOnce());
     expect(bodies).toEqual([
       { reason: "Pago em duplicidade." },
-      { reason: "Pago em duplicidade.", no_money_moved: true },
+      { reason: "Pago em duplicidade.", ...statement },
     ]);
   });
 
@@ -198,7 +202,7 @@ describe("a payment of another company typed by mistake", () => {
     expect(error).not.toHaveBeenCalled();
   });
 
-  it("is one of the two choices in the company of the expense, and needs no proof", async () => {
+  it("is one of the choices in the company of the expense, and needs no proof", async () => {
     const bodies = keepBodies();
     const settlement = {
       ...aSettlement({ account_id: null, kind: "intercompany", settled_on: "2026-11-11" }),

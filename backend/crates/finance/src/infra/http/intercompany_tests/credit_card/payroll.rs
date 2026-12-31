@@ -2,8 +2,13 @@
 //! "Pagamento de pessoal" where its description would come, in both companies.
 use std::collections::HashSet;
 
+use shared_kernel::idempotency::RequestKey;
+
 use super::*;
 use crate::application::repositories::traits::sharing_repository::SharingRepository;
+use crate::application::usecases::card::refund::{RegisterRefundRequest, RegisterRefundUseCase};
+use crate::application::usecases::fixtures::WITHOUT_PAY;
+use crate::infra::database::queries::find_payroll_among;
 use crate::infra::database::sharing_repository::PgSharingRepository;
 
 const CLERK: &[&str] = &["title:read", "settlement:read", "transaction:read"];
@@ -13,6 +18,16 @@ const PAYROLL: &[&str] = &[
     "transaction:read",
     "payroll:read",
 ];
+/// Who opens the bills and may not see each person's pay.
+const PAYS_BILLS: Who<'static> = Who::Member(&[
+    "title:read",
+    "settlement:read",
+    "settlement:create",
+    "settlement:delete",
+    "shared_account:use",
+    "transaction:read",
+    WITHOUT_PAY,
+]);
 const NEUTRAL: &str = "Pagamento de pessoal";
 const WRITTEN: &str = "Peças do secador";
 
@@ -29,7 +44,49 @@ fn of(route: &str, origin: &str) -> String {
     format!("{route}?origin={origin}")
 }
 
+/// The line as its owner reads it, without what says whose pay it is.
+fn hidden(line: &Value, left_out: &[&str]) -> Value {
+    let mut line = line.clone();
+    for field in left_out {
+        line[*field] = Value::Null;
+    }
+    line["description"] = json!(NEUTRAL);
+    line["payroll_hidden"] = json!(true);
+    line
+}
+
+fn hidden_entry(line: &Value) -> Value {
+    hidden(
+        line,
+        &[
+            "card",
+            "origin_id",
+            "category_id",
+            "category_name",
+            "title_id",
+            "intercompany",
+            "planting_id",
+            "planting_name",
+        ],
+    )
+}
+
 impl Api {
+    async fn lines(&self, company_id: Uuid, who: Who<'_>, uri: &str) -> Vec<Value> {
+        let router = if uri.starts_with(PAY) {
+            &self.sharing
+        } else {
+            &self.finance
+        };
+        let (status, body) = self
+            .send(router, company_id, who, Method::GET, uri, None)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{uri}: {body}");
+        let lines = body["data"].as_array().unwrap().clone();
+        assert_eq!(body["meta"]["total"], lines.len(), "{uri}");
+        lines
+    }
+
     async fn set_payroll(&self, title: Uuid, mark: Option<bool>, category: bool) {
         sqlx::query("UPDATE finance.intercompany_payments SET payroll = $1")
             .bind(mark)
@@ -291,6 +348,16 @@ async fn a_payroll_debt_between_companies_paid_by_card_is_a_payroll_entry(pool: 
             let line = &body["data"]["lines"][0];
             let text = if hidden { NEUTRAL } else { WRITTEN };
             assert_eq!(line["description"], text, "{mark:?} {category}");
+            assert!(line["title_id"].is_string() && line["settlement_id"].is_string());
+        }
+        let uri = format!("/card-bills/{bill}");
+        let (status, body) = api
+            .send(&api.finance, api.grain, PAYS_BILLS, Method::GET, &uri, None)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let line = &body["data"]["lines"][0];
+        for named in ["title_id", "settlement_id"] {
+            assert_eq!(line[named].is_null(), hidden, "{named} {mark:?} {category}");
         }
         for (read, hidden) in [("title:read", hidden), ("payroll:read", false)] {
             let uri = format!("/card-entries/{entry}/move");
@@ -303,5 +370,199 @@ async fn a_payroll_debt_between_companies_paid_by_card_is_a_payroll_entry(pool: 
             };
             assert_eq!(status, expected, "{read} {mark:?} {category}: {body}");
         }
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn who_may_not_see_the_pay_reads_only_the_date_and_the_amount_in_either_company(
+    pool: PgPool,
+) {
+    let api = Api::new(&pool).await;
+    let card = api.offered_card().await;
+    let title = api.payable(9_000).await;
+    let (_, paid) = api
+        .pay_as(PAYER, purchase(title, &card, 9_000, "2026-01-20", 1))
+        .await;
+    api.settle_the_debt(8_000).await;
+    let (status, refund) = api
+        .refund(api.grain, PAYER, &paid["data"], 3_000, "2026-01-21")
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{refund}");
+    api.set_payroll(title, Some(true), true).await;
+
+    for (company_id, entries) in [(api.farm, 3), (api.grain, 1)] {
+        let whole = api.lines(company_id, Who::Owner, "/transactions").await;
+        assert_eq!(whole.len(), entries);
+        let expected: Vec<Value> = whole.iter().map(hidden_entry).collect();
+        assert_eq!(
+            api.lines(company_id, PAYS_BILLS, "/transactions").await,
+            expected
+        );
+
+        let whole = api.lines(company_id, Who::Owner, PAY).await;
+        let sides = ["amount", "interest", "discount", "expense", "account"];
+        assert_eq!(
+            api.lines(company_id, PAYS_BILLS, PAY).await,
+            [hidden(&whole[0], &sides)]
+        );
+        for who in [
+            Who::Owner,
+            Who::Member(&["settlement:read", "transaction:read"]),
+        ] {
+            for uri in ["/transactions", PAY] {
+                for line in api.lines(company_id, who, uri).await {
+                    assert!(line["payroll_hidden"].is_null(), "{uri}: {line}");
+                }
+            }
+        }
+
+        let owners = api.lines(company_id, Who::Owner, "/settlements").await;
+        assert!(!owners.is_empty());
+        assert!(
+            api.lines(company_id, PAYS_BILLS, "/settlements")
+                .await
+                .is_empty()
+        );
+    }
+
+    let before = api.rows().await;
+    let mut answers = Vec::new();
+    for (payment, refund) in [
+        (paid["data"]["id"].clone(), refund["data"]["id"].clone()),
+        (json!(Uuid::now_v7()), json!(Uuid::now_v7())),
+    ] {
+        let uri = format!("{PAY}/{}", id(&payment));
+        answers.push([
+            api.call(api.grain, PAYS_BILLS, Method::GET, &uri, None)
+                .await,
+            api.reverse(api.grain, PAYS_BILLS, &payment).await,
+            api.refund(
+                api.grain,
+                PAYS_BILLS,
+                &json!({ "id": payment }),
+                100,
+                "2026-01-22",
+            )
+            .await,
+            api.undo_refund(api.grain, PAYS_BILLS, &json!({ "data": { "id": refund } }))
+                .await,
+        ]);
+    }
+    for (status, body) in &answers[0] {
+        assert_eq!(*status, StatusCode::NOT_FOUND, "{body}");
+    }
+    assert_eq!(answers[0], answers[1]);
+    assert_eq!(api.rows().await, before);
+
+    api.set_payroll(title, Some(false), false).await;
+    let uri = format!("{PAY}/{}", id(&paid["data"]["id"]));
+    let (status, body) = api
+        .call(api.grain, PAYS_BILLS, Method::GET, &uri, None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+#[sqlx::test(migrations = false)]
+async fn every_entry_of_pay_is_hidden_and_no_filter_tells_which_one_it_is(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    let card = api.credit_card(api.grain).await;
+    let title = api.payable(1_000).await;
+    let mut body = purchase(title, &card, 1_000, "2026-01-20", 1);
+    body["card_id"] = json!(card.id);
+    let (status, bought) = api
+        .finance(api.grain, Method::POST, "/settlements", Some(body))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{bought}");
+    let entry: Uuid = sqlx::query_scalar("SELECT id FROM finance.card_entries")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let categories: Vec<Uuid> = {
+        let ordinary = api.payable(500).await;
+        sqlx::query_scalar(
+            "SELECT category_id FROM finance.titles WHERE id = ANY($1) ORDER BY id = $2 DESC",
+        )
+        .bind(vec![title, ordinary])
+        .bind(title)
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+    };
+    for (entry_id, category_id, amount) in
+        [(Some(entry), None, 300), (None, Some(categories[0]), 200)]
+    {
+        RegisterRefundUseCase::new(repositories(&pool))
+            .handle(
+                &api.actor(api.grain, Who::Owner),
+                RegisterRefundRequest {
+                    card_id: card.id,
+                    amount,
+                    refunded_on: date("2026-01-21"),
+                    entry_id,
+                    category_id,
+                    retry: RequestKey {
+                        key: Uuid::now_v7(),
+                        request_hash: "a".repeat(64),
+                    },
+                },
+            )
+            .await
+            .unwrap();
+    }
+    let account = api.account(api.grain, "Caixa", "2026-01-01").await;
+    for category in &categories {
+        let (status, body) = api
+            .finance(
+                api.grain,
+                Method::POST,
+                "/transactions",
+                Some(json!({
+                    "account_id": account, "direction": "out", "amount": 700,
+                    "occurred_on": "2026-01-22", "description": "Conta de janeiro",
+                    "category_id": category,
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+    let planting = Uuid::now_v7();
+    sqlx::query("UPDATE finance.transactions SET planting_id = $1 WHERE origin = 'manual'")
+        .bind(planting)
+        .execute(&pool)
+        .await
+        .unwrap();
+    api.set_payroll(title, Some(false), true).await;
+
+    let whole = api.lines(api.grain, Who::Owner, "/transactions").await;
+    assert_eq!(whole.len(), 5);
+    let ids: Vec<Uuid> = whole.iter().map(|line| id(&line["id"])).collect();
+    let pay = find_payroll_among(&pool, api.grain, &ids).await.unwrap();
+    assert_eq!(pay.len(), 4);
+    let expected: Vec<Value> = whole
+        .iter()
+        .map(|line| match pay.contains(&id(&line["id"])) {
+            true => hidden_entry(line),
+            false => line.clone(),
+        })
+        .collect();
+    assert_eq!(
+        api.lines(api.grain, PAYS_BILLS, "/transactions").await,
+        expected
+    );
+
+    for (filter, every, seen) in [
+        (format!("category_id={}", categories[0]), 2, 0),
+        (format!("category_id={}", categories[1]), 1, 1),
+        (format!("planting_id={planting}"), 2, 1),
+    ] {
+        let uri = format!("/transactions?{filter}");
+        assert_eq!(
+            api.lines(api.grain, Who::Owner, &uri).await.len(),
+            every,
+            "{uri}"
+        );
+        let lines = api.lines(api.grain, PAYS_BILLS, &uri).await;
+        assert_eq!(lines.len(), seen, "{uri}");
+        assert!(lines.iter().all(|line| line["payroll_hidden"].is_null()));
     }
 }

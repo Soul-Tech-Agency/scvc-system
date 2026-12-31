@@ -780,10 +780,7 @@ mod tests {
             quick.data.iter().map(Ticket::id).collect::<Vec<_>>(),
             [last.id()]
         );
-        assert_eq!(
-            root_cause(&quick.failures[0]).to_string(),
-            "the database failed"
-        );
+        assert_eq!(root_cause(&quick.failures[0]), "the database failed");
     }
 
     #[test]

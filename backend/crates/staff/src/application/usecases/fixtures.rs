@@ -135,7 +135,7 @@ pub struct World {
     pub antonio_user: Uuid,
     pub manager_user: Uuid,
     pub outsider_user: Uuid,
-    pub carlos_partner: Uuid,
+    pub cassio_partner: Uuid,
     pub pedro_partner: Uuid,
     /// An expense category of the company ("Salários").
     pub salary_category: Uuid,
@@ -207,7 +207,7 @@ impl World {
             antonio_user,
             manager_user: Uuid::now_v7(),
             outsider_user: Uuid::now_v7(),
-            carlos_partner: Uuid::now_v7(),
+            cassio_partner: Uuid::now_v7(),
             pedro_partner: Uuid::now_v7(),
             salary_category: Uuid::now_v7(),
             income_category: Uuid::now_v7(),
@@ -276,8 +276,8 @@ impl World {
             )
             .with(
                 self.company_id,
-                self.carlos_partner,
-                "Carlos Pereira",
+                self.cassio_partner,
+                "Cassio Pereira",
                 "28625587887",
                 &[PartnerType::Employee, PartnerType::Producer],
             )

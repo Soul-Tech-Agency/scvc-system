@@ -12,6 +12,7 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::usecases::commercial::{ContractRequest, SpotRequest};
+use crate::application::usecases::contract_advance::ask_advances;
 use crate::application::usecases::{LabelIds, invalid};
 use crate::enterprise::entities::purchase::Purchase;
 use crate::enterprise::entities::title::Title;
@@ -151,5 +152,6 @@ pub fn label_ids<'a>(actor: &Actor, purchases: impl Iterator<Item = &'a Purchase
         ids.board_prices.extend(purchase.item().board_price_id());
         ids.titles.push(TitleOrigin::Purchase(purchase.id()));
     }
+    ask_advances(actor, &mut ids);
     ids
 }

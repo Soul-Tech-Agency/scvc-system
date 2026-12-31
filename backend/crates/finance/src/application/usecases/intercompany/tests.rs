@@ -875,8 +875,8 @@ async fn neither_side_reverses_the_payment_of_a_purchase_without_the_proof() {
 }
 
 #[tokio::test]
-async fn either_side_states_that_no_money_moved_and_both_audits_tell_it() {
-    for account_side in [false, true] {
+async fn either_side_states_what_happened_and_both_audits_tell_it() {
+    for (account_side, wrong_data) in [(false, false), (true, false), (false, true), (true, true)] {
         let kit = Kit::new().await;
         let category = kit.title(kit.grain, TitleKind::Payable).category_id();
         let purchase = Title::new(TitleDraft {
@@ -904,7 +904,8 @@ async fn either_side_states_that_no_money_moved_and_both_audits_tell_it() {
         let reverse = async |reason: &str| {
             RemoveIntercompanyPaymentUseCase::new(kit.sharing.clone())
                 .asking_refund_proof()
-                .stating_no_money_moved(true)
+                .stating_no_money_moved(!wrong_data)
+                .stating_wrong_data(wrong_data)
                 .handle(
                     &kit.owner_in(company),
                     RemoveIntercompanyPaymentRequest {
@@ -921,9 +922,23 @@ async fn either_side_states_that_no_money_moved_and_both_audits_tell_it() {
 
         let state = kit.store.state();
         assert!(state.intercompany_payments[0].is_reversed());
-        assert!(state.settlements[0].is_removed() && state.settlements[0].no_money_moved());
-        let told =
-            "Digitado por engano, nenhum dinheiro saiu nem entrou: Digitei na compra errada.";
+        assert!(
+            state.settlements[0].is_removed()
+                && state.settlements[0].no_money_moved() != wrong_data
+        );
+        let (told, name, key) = if wrong_data {
+            (
+                "O pagamento existe e foi lançado com dado errado: Digitei na compra errada.",
+                "finance.intercompany_payment.remove_wrong_data",
+                "wrong_data",
+            )
+        } else {
+            (
+                "Digitado por engano, nenhum dinheiro saiu nem entrou: Digitei na compra errada.",
+                "finance.intercompany_payment.remove",
+                "no_money_moved",
+            )
+        };
         assert!(
             state
                 .transactions
@@ -933,8 +948,8 @@ async fn either_side_states_that_no_money_moved_and_both_audits_tell_it() {
         let copies: Vec<_> = state
             .actions
             .iter()
-            .filter(|action| action.action == "finance.intercompany_payment.remove")
-            .map(|action| action.after.as_ref().unwrap()["no_money_moved"].clone())
+            .filter(|action| action.action == name)
+            .map(|action| action.after.as_ref().unwrap()[key].clone())
             .collect();
         assert_eq!(copies, [true, true]);
     }

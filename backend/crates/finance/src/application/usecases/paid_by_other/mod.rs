@@ -12,7 +12,7 @@ use uuid::Uuid;
 use crate::application::usecases::document::sees_payroll;
 use crate::application::usecases::intercompany::both_sides::settled_on_both_sides;
 use crate::application::usecases::not_charged::origin_guard;
-use crate::application::usecases::{Ports, Repositories, rule};
+use crate::application::usecases::{Ports, Repositories, refuse_hidden_pay, rule};
 use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
@@ -31,6 +31,7 @@ async fn title_of(
     actor: &Actor,
     id: Uuid,
 ) -> Result<(Title, &'static str), UseCaseError> {
+    refuse_hidden_pay(repositories, actor, id, "title").await?;
     let title = repositories
         .titles
         .find(actor.company_id(), id)

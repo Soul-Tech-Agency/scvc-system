@@ -1,5 +1,6 @@
 //! SOC-22: a balance between two companies is paid on both sides at once, or on neither.
 use super::*;
+use crate::application::usecases::fixtures::WITHOUT_PAY;
 
 const BOTH: &str = "/intercompany-settlements/both-sides";
 const DIFFERING: &str = "/intercompany-settlements/differing";
@@ -588,4 +589,58 @@ async fn the_screen_reads_the_other_company_s_accounts_only_with_the_permissions
     api.owners.grant(api.farm, user_id, "account:read");
     let (status, terms) = world.terms(member).await;
     assert_eq!(status, StatusCode::OK, "{terms}");
+}
+
+#[sqlx::test(migrations = false)]
+async fn who_may_not_see_the_pay_finds_no_payroll_balance_and_no_payment_of_one(pool: PgPool) {
+    let world = World::new(&pool).await;
+    let api = &world.api;
+    let accounts = world.accounts().await;
+    let pair = world.paid(&accounts, 400).await;
+    let user_id = Uuid::now_v7();
+    let holding = |company_id: Uuid, permissions: &[&str]| {
+        let permissions = permissions.iter().map(|name| name.to_string()).collect();
+        Actor::user(None, user_id, company_id, false, permissions)
+    };
+    api.owners.grant(api.farm, user_id, "settlement:delete");
+    api.owners.grant(api.grain, user_id, "title:read");
+    let mark = async |payroll: bool| {
+        sqlx::query("UPDATE finance.intercompany_payments SET payroll = $1")
+            .bind(payroll)
+            .execute(&pool)
+            .await
+            .unwrap();
+    };
+    mark(true).await;
+
+    let clerk = holding(api.grain, &["title:read", "settlement:delete", WITHOUT_PAY]);
+    let before = api.rows().await;
+    let hidden = world.undo(clerk.clone(), &pair, UNDO).await;
+    let unknown = world
+        .undo(clerk, &json!({ "id": Uuid::now_v7() }), UNDO)
+        .await;
+    assert_eq!(hidden.0, StatusCode::NOT_FOUND, "{}", hidden.1);
+    assert_eq!(hidden, unknown);
+    assert_eq!(api.rows().await, before);
+
+    world.settle(api.grain, 30).await;
+    for (payroll, granted, pay_there, listed) in [
+        (true, vec!["title:read", WITHOUT_PAY], false, 0),
+        (false, vec!["title:read", WITHOUT_PAY], false, 1),
+        (true, vec!["title:read"], false, 0),
+        (true, vec!["title:read"], true, 1),
+        (true, vec!["title:read", WITHOUT_PAY], true, 0),
+    ] {
+        if pay_there {
+            api.owners.grant(api.grain, user_id, "salary:read");
+        }
+        mark(payroll).await;
+        let (status, body) = world.differing(holding(api.farm, &granted)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(
+            body["data"].as_array().unwrap().len(),
+            listed,
+            "{granted:?}"
+        );
+    }
 }

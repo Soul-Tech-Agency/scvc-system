@@ -52,7 +52,9 @@ describe("attaching a note with only invoice_import:create (AC-41, AC-43)", () =
       server.use(
         http.post("/invoices", ({ response }) => {
           sent.count += 1;
-          return response.untyped(Response.json({ data: { id: `n${sent.count}` }, ignored: [], restored }));
+          return response.untyped(
+            Response.json({ data: { id: `n${sent.count}` }, ignored: [], restored }, { status: restored ? 200 : 201 }),
+          );
         }),
       );
       return sent;

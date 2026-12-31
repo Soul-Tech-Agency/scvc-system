@@ -14,6 +14,7 @@ export const handlers = [
   http.get("/permissions", ({ response }) =>
     response(200).json({ data: [], implied: {}, not_configured: [] }),
   ),
+  http.get("/employee-payments/advance-split", ({ response }) => response(200).json({ data: null })),
   http.get("/payroll/cost-centers", ({ response }) => response(200).json({ data: [] })),
   http.get("/health", ({ response }) =>
     response(200).json({ data: { status: "ok" } }),
@@ -57,6 +58,9 @@ export const handlers = [
   http.get("/finance/reports/contracts-totals", ({ response }) =>
     response(200).json({ company_kind: "grain_merchant", groups: [] }),
   ),
+  http.get("/purchase-withholdings", ({ response }) =>
+    response(200).json({ data: [], meta: { page: 1, per_page: 20, total: 0, totals: [] } }),
+  ),
   http.get("/purchase-withholdings/guides", ({ response }) =>
     response(200).json({ data: [], meta: { in_force: 0, paid: 0, open: 0, count: 0, reversed_count: 0 } }),
   ),
@@ -91,6 +95,9 @@ export const handlers = [
   http.get("/movements/changes", ({ response }) => response(200).json({ data: [], total: 0 })),
   http.get("/movements/{id}/reversal-preview", ({ response }) =>
     response(404).json({ error: { code: "not_found", message: "Registro não encontrado.", field: null } }),
+  ),
+  http.get("/change-records", ({ response }) =>
+    response(200).json({ data: [], meta: { page: 1, per_page: 100, total: 0 } }),
   ),
   http.get("/payment-account-changes", ({ response }) => response(200).json({ data: [], total: 0 })),
   http.get("/payment-account-changes/companies", ({ response }) => response(200).json({ data: [] })),

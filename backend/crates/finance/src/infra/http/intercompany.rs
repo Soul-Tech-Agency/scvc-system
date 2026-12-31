@@ -48,6 +48,9 @@ pub struct RemoveIntercompanyPaymentBody {
     /// `true`: typed by mistake, no money moved: no proof is asked, `reason` takes 10 characters
     #[serde(default)]
     no_money_moved: bool,
+    /// `true`: the payment exists, typed with wrong data: no proof is asked, `reason` takes 10 characters
+    #[serde(default)]
+    wrong_data: bool,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -137,6 +140,9 @@ pub struct IntercompanyPaymentData {
     credit_card: bool,
     /// The live refunds, by date; only a payment with a credit card has them
     refunds: Vec<IntercompanyRefundData>,
+    /// Only `true`: a payroll line, for who may not see it; the description is "Pagamento de pessoal" and both sides are `null`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    payroll_hidden: Option<bool>,
 }
 
 /// A refund of what was paid with the other company's credit card, the same for both companies
@@ -215,6 +221,7 @@ impl From<PaymentView> for IntercompanyPaymentData {
             created_at: view.created_at,
             credit_card: view.credit_card,
             refunds: view.refunds.into_iter().map(Into::into).collect(),
+            payroll_hidden: view.payroll_hidden.then_some(true),
         }
     }
 }
@@ -394,7 +401,7 @@ pub async fn get(
         (status = 403, description = "Side expense without `settlement:delete` or `shared_account:use`; side account and not an owner; an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "Not a payment of the active company, or already reversed (`not_found`)", body = ErrorBody),
         (status = 409, description = "A change at the same time (`conflict`) or, for the proof of a refund, an amount other than the payment's and `confirm_refund_amount` was not sent (`refund_proof_amount_differs`)", body = ErrorBody),
-        (status = 422, description = "`invalid` on `reason`: no reason, or only spaces; with `no_money_moved`, fewer than 10 characters; the other company was purged (`intercompany_payment_side_purged`); side expense only: the two companies no longer share an owner (`account_not_offered`); an inter-company title has a settlement (`intercompany_title_has_settlements`); a refund stands (`card_purchase_has_refund`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); the month of the payment closed in the paying company or, unless it was paid with a credit card, in the account's company (`period_closed`); side expense: what the card refuses, whatever the reason (`card_unavailable_in_other_company`); side account: a bill with a payment (`card_bill_has_payment`) or the card removed (`card_removed`); `invalid` on `account_id` (the account was removed: restore it before undoing); `refund_proof_required`: no proof that the money came back nor `no_money_moved`, or `refund_proof_is_payment_proof`", body = ErrorBody),
+        (status = 422, description = "`invalid` on `reason`: no reason, or only spaces; with `no_money_moved` or `wrong_data`, fewer than 10 characters; `invalid` on `wrong_data`: together with `no_money_moved`; the other company was purged (`intercompany_payment_side_purged`); side expense only: the two companies no longer share an owner (`account_not_offered`); an inter-company title has a settlement (`intercompany_title_has_settlements`); a refund stands (`card_purchase_has_refund`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); the month of the payment closed in the paying company or, unless it was paid with a credit card, in the account's company (`period_closed`); side expense: what the card refuses, whatever the reason (`card_unavailable_in_other_company`); side account: a bill with a payment (`card_bill_has_payment`) or the card removed (`card_removed`); `invalid` on `account_id` (the account was removed: restore it before undoing); `refund_proof_required`: no proof that the money came back nor `no_money_moved` or `wrong_data`, or `refund_proof_is_payment_proof`", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -404,12 +411,20 @@ pub async fn remove(
     ApiPath(id): ApiPath<Uuid>,
     body: Option<ApiJson<RemoveIntercompanyPaymentBody>>,
 ) -> Result<StatusCode, UseCaseError> {
-    let (reason, confirmed, no_money) = body
-        .map(|ApiJson(body)| (body.reason, body.confirm_refund_amount, body.no_money_moved))
+    let (reason, confirmed, no_money, wrong_data) = body
+        .map(|ApiJson(body)| {
+            (
+                body.reason,
+                body.confirm_refund_amount,
+                body.no_money_moved,
+                body.wrong_data,
+            )
+        })
         .unwrap_or_default();
     RemoveIntercompanyPaymentUseCase::new(Sharing::clone(&sharing))
         .confirming_refund_amount(confirmed)
         .stating_no_money_moved(no_money)
+        .stating_wrong_data(wrong_data)
         .handle(&actor, RemoveIntercompanyPaymentRequest { id, reason })
         .await?;
     Ok(StatusCode::NO_CONTENT)

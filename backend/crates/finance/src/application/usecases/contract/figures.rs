@@ -8,7 +8,7 @@ use crate::application::repositories::traits::contract_repository::{
 };
 use crate::application::usecases::Repositories;
 use crate::application::usecases::barter::{BarterView, barter_views};
-use crate::application::usecases::contract_advance::sees_advances;
+use crate::application::usecases::contract_advance::{BillToDeduct, sees_advances};
 use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::commission::Commission;
 use crate::enterprise::entities::contract::Contract;
@@ -76,6 +76,8 @@ pub struct ContractView {
     pub attachments: Vec<ContractAttachment>,
     /// Only for who reads contracts and titles.
     pub advances: Option<Vec<ContractAdvanceLine>>,
+    /// The bills to deduct them from; only in the contract's own page, while the advances are on.
+    pub open_bills: Option<Vec<BillToDeduct>>,
     /// Only of a removed contract.
     pub removal: Option<RemovalNote>,
 }
@@ -376,6 +378,7 @@ pub async fn views(
                 attachments: attachments.remove(&contract.id()).unwrap_or_default(),
                 removal: removals.remove(&contract.id()),
                 advances: None,
+                open_bills: None,
                 owed: None,
                 shortfall_title_id: None,
                 tolerated: tolerances

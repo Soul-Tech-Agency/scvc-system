@@ -1,5 +1,6 @@
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 
+use super::hides_payroll;
 use crate::application::usecases::{Repositories, ensure_categories, page, parse};
 use crate::enterprise::entities::category::Category;
 
@@ -36,7 +37,7 @@ impl ListCategoriesUseCase {
         let categories = self
             .repositories
             .categories
-            .list(actor.company_id(), kind, &page)
+            .list(actor.company_id(), kind, hides_payroll(actor), &page)
             .await?;
 
         Ok(ListCategoriesResponse {

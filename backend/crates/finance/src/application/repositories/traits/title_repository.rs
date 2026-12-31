@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
 use chrono::NaiveDate;
@@ -94,6 +94,9 @@ pub struct TitleFilter {
     /// `q` finds a bill of a payroll payment between companies only by `PAYROLL_LINE`, the text
     /// who can't see the payroll reads in it.
     pub hide_payroll: bool,
+    /// Leaves out the payroll bills and those of a payroll payment between companies, for who may
+    /// not see each person's pay (#158).
+    pub hide_pay: bool,
     /// Only the titles with a live "Não cobrar" (#140 A2.6).
     pub not_charged: bool,
     /// Only the titles an encontro accepts (ADR 0048 D2.2): no payroll, withheld tax,
@@ -159,6 +162,14 @@ pub trait TitleRepository: Send + Sync {
         today: NaiveDate,
         page: &PageRequest,
     ) -> Result<TitlePage, RepositoryError>;
+
+    /// Of these records of the company, whatever they are, the ones that show a person's pay: the
+    /// rule of `find_payroll_among` (#158).
+    async fn payroll_among(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashSet<Uuid>, RepositoryError>;
 
     async fn origin_statuses(
         &self,

@@ -84,7 +84,7 @@ pub mod withholding;
 pub mod withholding_competence;
 pub mod withholding_tax;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use serde_json::json;
@@ -246,6 +246,61 @@ pub fn require_on_screen(
         });
     }
     Ok(user_id)
+}
+
+/// `Actor::hides_pay` (#158). In the tests, `fixtures::WITHOUT_PAY` answers too: until
+/// `effective_codes` opens the bills without the pay, no permission gives such an actor.
+#[cfg(not(test))]
+pub(crate) fn hides_pay(actor: &Actor) -> bool {
+    actor.hides_pay()
+}
+#[cfg(test)]
+pub(crate) use fixtures::hides_pay;
+
+/// Each person's pay doesn't exist for who may not see it (#158): the record `id`, an `entity`, is
+/// not found. Asked right after the permission, before any answer that would tell it exists: its
+/// version, or what an earlier `Idempotency-Key` saved.
+pub async fn refuse_hidden_pay(
+    repositories: &Repositories,
+    actor: &Actor,
+    id: Uuid,
+    entity: &'static str,
+) -> Result<(), UseCaseError> {
+    if hidden_pay(repositories.titles.as_ref(), actor, &[id])
+        .await?
+        .is_empty()
+    {
+        return Ok(());
+    }
+    Err(UseCaseError::NotFound(entity))
+}
+
+/// Of these records, the ones that show a person's pay, when this caller may not see it (#158).
+/// None to everyone else.
+pub async fn hidden_pay(
+    titles: &dyn TitleRepository,
+    actor: &Actor,
+    ids: &[Uuid],
+) -> Result<HashSet<Uuid>, UseCaseError> {
+    if ids.is_empty() || !hides_pay(actor) {
+        return Ok(HashSet::new());
+    }
+    Ok(titles.payroll_among(actor.company_id(), ids).await?)
+}
+
+/// The category a request names. A payroll one doesn't exist for who doesn't see each person's pay
+/// (#158).
+pub async fn named_category(
+    repositories: &Repositories,
+    actor: &Actor,
+    id: Uuid,
+) -> Result<Category, UseCaseError> {
+    repositories
+        .categories
+        .find(actor.company_id(), id)
+        .await?
+        .filter(|category| !category.is_payroll() || !hides_pay(actor))
+        .ok_or(UseCaseError::NotFound("category"))
 }
 
 /// The attempt of a request that came with an `Idempotency-Key`. Call it after the permission
@@ -590,6 +645,9 @@ pub struct Labels {
     not_charged_shares: HashMap<(Uuid, i16), i64>,
     reversed_shares: HashMap<(Uuid, i16), i64>,
     encontro_shares: HashMap<(Uuid, i16), i64>,
+    advance_shares: HashMap<(Uuid, i16), i64>,
+    advance_balances: HashMap<Uuid, i64>,
+    reads_title_money: bool,
     guides: HashMap<Uuid, Guide>,
 }
 
@@ -635,6 +693,24 @@ impl Labels {
     /// What a live encontro settled of the title's installment (or of the whole title with `None`).
     pub fn encontro_share(&self, title_id: Uuid, number: Option<i16>) -> i64 {
         share_of(&self.encontro_shares, title_id, number)
+    }
+
+    /// What a contract's advance settled of the title.
+    pub fn advance_share(&self, title_id: Uuid) -> i64 {
+        share_of(&self.advance_shares, title_id, None)
+    }
+
+    /// What can be deducted now from the bill of a load of the contract; `None` when nothing can,
+    /// or the read did not ask for it.
+    pub fn advance_available(&self, title: &Title, contract_id: Uuid) -> Option<i64> {
+        let balance = *self.advance_balances.get(&contract_id)?;
+        (balance > 0 && contract_advance::takes_deduction(title))
+            .then(|| balance.min(title.open_amount()))
+    }
+
+    /// Whether the caller sees how much of each load's bill was settled.
+    pub fn reads_title_money(&self) -> bool {
+        self.reads_title_money
     }
 
     /// Whether the producer is the seller of an open contract of the product; `None` when the
@@ -837,6 +913,10 @@ pub struct LabelIds {
     /// (producer, product) of the withdrawals whose `partner_contract_linkable` is wanted;
     /// `None` when it is not asked.
     pub linkable_pairs: Option<Vec<(Uuid, Uuid)>>,
+    /// The contracts whose balance in advance is wanted.
+    pub advance_balances: Vec<Uuid>,
+    /// Whether the caller reads the titles of the loads.
+    pub title_money: bool,
 }
 
 fn unique(mut ids: Vec<Uuid>) -> Vec<Uuid> {
@@ -851,7 +931,10 @@ pub async fn load_labels(
     company_id: Uuid,
     ids: LabelIds,
 ) -> Result<Labels, UseCaseError> {
-    let mut labels = Labels::default();
+    let mut labels = Labels {
+        reads_title_money: ids.title_money,
+        ..Labels::default()
+    };
     let mut partners = ids.partners;
     let mut products = ids.products;
     let mut harvests = ids.harvests;
@@ -869,6 +952,19 @@ pub async fn load_labels(
             products.push(contract.product_id());
             harvests.push(contract.harvest_id());
             labels.contracts.insert(contract.id(), contract);
+        }
+    }
+    let advanced_ids = unique(ids.advance_balances);
+    if !advanced_ids.is_empty() {
+        for line in repositories
+            .contracts
+            .advances(company_id, &advanced_ids)
+            .await?
+        {
+            *labels
+                .advance_balances
+                .entry(line.advance.contract_id)
+                .or_default() += line.balance();
         }
     }
     let delivery_ids = unique(ids.contract_deliveries);
@@ -1188,6 +1284,7 @@ pub async fn load_labels(
             labels.not_charged_shares.insert(key, share.amount);
             labels.reversed_shares.insert(key, share.reversed);
             labels.encontro_shares.insert(key, share.encontro);
+            labels.advance_shares.insert(key, share.advance);
         }
     }
     if !ids.guides.is_empty() {

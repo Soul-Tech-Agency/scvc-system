@@ -1410,7 +1410,7 @@ fn the_assistant_always_offers_the_service_contract_operations() {
 
     let operations = service_contract_operations(&state);
 
-    assert_eq!(operations.len(), 17, "{operations:?}");
+    assert_eq!(operations.len(), 16, "{operations:?}");
     assert!(
         state
             .catalog

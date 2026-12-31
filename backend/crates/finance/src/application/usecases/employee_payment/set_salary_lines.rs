@@ -4,6 +4,8 @@ use serde_json::json;
 use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
+use super::advance_carries::AdvanceCarries;
+use super::advance_carry::{carried_into, count_again};
 use super::label_ids;
 use super::salary_advances::{Recompute, amount_due, deducted_from, recompute};
 use super::salary_month::{ROUNDS, contention, month_changed};
@@ -37,6 +39,7 @@ pub struct SetSalaryLinesResponse {
     pub data: EmployeePayment,
     pub labels: Labels,
     pub undeducted_advances: HashMap<Uuid, i64>,
+    pub carries: AdvanceCarries,
 }
 
 /// What adds to and what is taken off one month's automatic salary (FOL F3, FOL-23).
@@ -120,9 +123,9 @@ impl SetSalaryLinesUseCase {
             .cloned()
             .collect();
         let advances = deducted_from(&month, salary.id());
-        if salary.lines() == lines && amount_due(&salary, &advances)? == salary.amount() {
-            return Ok(());
-        }
+        let carried = carried_into(&self.repositories, &salary).await?;
+        let right =
+            salary.lines() == lines && amount_due(&salary, &advances)? == salary.amount() + carried;
         let mut changes = Changes {
             salary_month: Some(SalaryMonthGuard::new(
                 company_id,
@@ -134,19 +137,31 @@ impl SetSalaryLinesUseCase {
             ..Changes::default()
         };
         changes.periods.extend(period_lock::due_months(&title));
-        recompute(
+        if !right {
+            recompute(
+                actor,
+                Recompute {
+                    gross: salary.gross(),
+                    salary: &salary,
+                    title,
+                    advances,
+                    added: None,
+                    lines: Some(lines),
+                    cause: json!({}),
+                },
+                &mut changes,
+            )?;
+        }
+        count_again(
+            &self.repositories,
             actor,
-            Recompute {
-                gross: salary.gross(),
-                salary: &salary,
-                title,
-                advances,
-                added: None,
-                lines: Some(lines),
-                cause: json!({}),
-            },
+            salary.employee_id(),
             &mut changes,
-        )?;
+        )
+        .await?;
+        if changes.employee_payments.is_empty() {
+            return Ok(());
+        }
         self.repositories.unit_of_work.commit(changes).await?;
         Ok(())
     }
@@ -165,10 +180,18 @@ impl SetSalaryLinesUseCase {
         id: Uuid,
     ) -> Result<SetSalaryLinesResponse, UseCaseError> {
         let data = self.find(actor, id).await?;
-        let undeducted_advances = self
-            .repositories
-            .employee_payments
-            .undeducted_advances(actor.company_id(), &[id])
+        let carries = AdvanceCarries::load(
+            &self.repositories,
+            actor.company_id(),
+            &[data.employee_id()],
+        )
+        .await?;
+        let undeducted_advances = carries
+            .undeducted(
+                &self.repositories,
+                actor.company_id(),
+                std::slice::from_ref(&data),
+            )
             .await?;
         let labels = load_labels(
             &self.repositories,
@@ -181,6 +204,7 @@ impl SetSalaryLinesUseCase {
             data,
             labels,
             undeducted_advances,
+            carries,
         })
     }
 }
