@@ -918,19 +918,20 @@ class Estado(r7.Estado):
             return codigo, linha.get("status"), linha.get("result_code")
 
         def muitas():
-            tempos, vieram = [], set()
-            for _ in range(10):
+            tempos, vieram, fim = [], set(), time.time() + 5
+            while len(tempos) < 10 or time.time() < fim:
                 comeco = time.time()
                 vieram.add(le(com_namespaces(5_000)))
                 tempos.append(time.time() - comeco)
-            return max(tempos), vieram
+                time.sleep(0.2)
+            return max(tempos), vieram, len(tempos)
 
         def par(dentro, fora):
             veio = [le(dentro), le(fora)]
             return [] if veio == [lida, recusada] else ["não bate"], f"dentro: {veio[0]}; acima: {veio[1]}"
 
         bytes_, namespaces = par(com_bytes(4_096), com_bytes(4_097)), par(com_namespaces(16), com_namespaces(17))
-        (pior, vieram), telas = self.com_gente_usando(muitas)
+        (pior, vieram, notas), telas = self.com_gente_usando(muitas)
         erros, detalhe = self.responde(telas, 8)
         if vieram != {recusada} or pior >= 2:
             erros.append(f"as notas responderam {vieram}")
@@ -938,7 +939,7 @@ class Estado(r7.Estado):
         erro = corpo.get("error", {})
         certo = (codigo, erro.get("code"), erro.get("field"), erro.get("message")) == (
             422, "invalid", "xml", XML_RECUSADO)
-        return [bytes_, namespaces, (erros, f"10 notas, a mais lenta em {pior:.2f} s; telas: {detalhe}"),
+        return [bytes_, namespaces, (erros, f"{notas} notas, a mais lenta em {pior:.2f} s; telas: {detalhe}"),
                 ([] if certo else ["não bate"], f"{codigo} {erro.get('code')} em {erro.get('field')}")]
 
     def contas_por_endereco(self):
