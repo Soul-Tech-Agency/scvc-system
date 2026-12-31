@@ -6,6 +6,8 @@ import { CONTRACT_KIND_TEXTS, kindOfContract } from "./contracts";
 export const RATE_KINDS = ["per_sack", "percentage", "fixed"] as const;
 export type RateKind = (typeof RATE_KINDS)[number];
 
+export const LEFTOVER_BY_RATE_OFFERED: boolean = false;
+
 export function isRateKind(value: unknown): value is RateKind {
   return RATE_KINDS.some((kind) => kind === value);
 }

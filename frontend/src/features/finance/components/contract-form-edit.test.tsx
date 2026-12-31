@@ -249,7 +249,7 @@ describe("ContractEditPage, the broker", () => {
     renderPage(<ContractEditPage id="c" />);
     expect(
       await screen.findByText(
-        "A comissão deste corretor já tem pagamento. Mudar o corretor, o valor ou a data não altera o que já foi ganho nem pago: vale para as entregas daqui em diante.",
+        "A comissão deste corretor já tem pagamento. Mudar o valor ou a data vale para as cargas com data a partir de hoje. Ao trocar ou tirar o corretor, você escolhe o que fazer com o que falta pagar a ele.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByText("Não muda depois do pagamento.")).toBeInTheDocument();
@@ -264,7 +264,7 @@ describe("ContractEditPage, the broker", () => {
     });
     expect(
       await screen.findByText(
-        "Você não vê as comissões nem os pagamentos do corretor. Se a conta dele já tem pagamento, mudar o corretor, o valor ou a data não altera o que já foi ganho nem pago: vale para as entregas daqui em diante.",
+        "Você não vê as comissões nem os pagamentos do corretor. Se a conta dele já tem pagamento, mudar o corretor, o valor ou a data não altera o que já foi ganho nem pago: vale para as cargas com data a partir de hoje.",
       ),
     ).toBeInTheDocument();
     await userEvent.click(await screen.findByRole("button", { name: "Limpar corretor" }));

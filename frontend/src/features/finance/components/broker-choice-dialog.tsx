@@ -15,11 +15,11 @@ export const BROKER_CHOICE_TEXTS = {
   broker: "Trocar ou corrigir o corretor?",
   rate: "A nova comissão vale para quais cargas?",
   text: "Escolha uma opção para salvar.",
-  replace: (name: string) => `Troca: ${name} fica com o que já é dele, e o novo corretor vale para as próximas cargas.`,
+  replace: (name: string) => `Troca: ${name} fica com o que já é dele, e o novo corretor vale para as cargas com data a partir de hoje.`,
   replaceFixed: (name: string) => `Troca: o valor fixo de ${name} continua devido, e o novo é devido também.`,
   correct: "Correção do cadastro: tudo o que ainda não foi pago passa para o novo corretor.",
-  newLoads: "Só para as cargas novas",
-  newLoadsFixed: (name: string) => `Só para as cargas novas: o valor fixo de ${name} continua devido por inteiro.`,
+  newLoads: "Só para as cargas com data a partir de hoje",
+  newLoadsFixed: (name: string) => `Só para as cargas com data a partir de hoje: o valor fixo de ${name} continua devido por inteiro.`,
   previousDate: (name: string) => `Data de pagamento a ${name}`,
   previousDateHint: "Ainda não há data para o que ele já ganhou. Sem comissão ganha, a data não é usada.",
   unpaid: "Também para as antigas ainda não pagas",
@@ -55,6 +55,8 @@ export function BrokerChoiceDialog({
   const fixed = rateTerms(brokerage.rate)?.kind === "fixed";
   const replace = fixed ? BROKER_CHOICE_TEXTS.replaceFixed : BROKER_CHOICE_TEXTS.replace;
   const needsDate = selected === "new_loads" && !brokerage.due_on;
+  const hasEarned = Boolean(brokerage.commissions_total);
+  const dateReady = isCalendarDate(date) || (date === "" && !hasEarned);
   const options: [AppliesTo, string][] =
     choice === "broker"
       ? [
@@ -76,7 +78,7 @@ export function BrokerChoiceDialog({
       description={BROKER_CHOICE_TEXTS.text}
       confirmLabel={BROKER_CHOICE_TEXTS.confirm}
       variant="default"
-      confirmDisabled={selected === "" || (needsDate && !isCalendarDate(date))}
+      confirmDisabled={selected === "" || (needsDate && !dateReady)}
       notice={
         <div className="flex flex-col gap-3">
           <RadioGroup
@@ -98,7 +100,7 @@ export function BrokerChoiceDialog({
                 id={`${id}-date`}
                 value={date}
                 onChange={setDate}
-                aria-required
+                aria-required={hasEarned}
                 aria-describedby={`${id}-date-hint`}
               />
               <p id={`${id}-date-hint`} className="text-sm text-muted-foreground">

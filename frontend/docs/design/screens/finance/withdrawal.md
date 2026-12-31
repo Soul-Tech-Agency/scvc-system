@@ -120,7 +120,7 @@ One block, always first; its title is the situation's word with the hidden prefi
 
 | Label | Content | API field |
 |---|---|---|
-| Conta a receber | the description as a link to `/financeiro/contas-a-receber/{title_id}`, "vence em {title_next_due_on}", and the situation badge. "Ainda não há: ela nasce quando a taxa for definida." while Sem taxa; "Não há: a taxa é R$ 0,00." for a zero fee; "Não há: o grão a comprar não paga a taxa." when none of the grain was his; "Removida." when Não cobrada | `title_id`, `title_description`, `title_amount`, `title_status`, `title_overdue`, `title_next_due_on`, `title_has_settlements` |
+| Conta a receber | the description as a link to `/financeiro/contas-a-receber/{title_id}`, "vence em {title_next_due_on}", and the situation badge. "Ainda não há: ela nasce quando a taxa for definida." while Sem taxa; "Não há: a taxa é R$ 0,00." for a zero fee; "Não há: o grão a comprar não paga a taxa." when none of the grain was his; when Não cobrada, the reversed conta with the badge "Estornada", or "Nada a receber: a retirada não é cobrada." when the API sends no `title_id` | `title_id`, `title_description`, `title_amount`, `title_status`, `title_overdue`, `title_next_due_on`, `title_has_settlements` |
 | Movimento | "Ver o movimento" (a link to `/estoque/movimentos/{movement_id}` with `movement:read`) | `movement_id` |
 | Ticket | "Ver o ticket {ticket_scale_code}" (a link to `/balanca/tickets/{ticket_id}` with `ticket:read`; a grain merchant only) | `ticket_id`, `ticket_scale_code` |
 

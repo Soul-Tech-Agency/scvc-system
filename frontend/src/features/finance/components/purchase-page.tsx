@@ -119,7 +119,7 @@ export const PURCHASE_TEXTS = {
     "A lousa muda ao longo do dia. Esta compra guarda a que usou: se uma lousa nova for lançada depois, o preço dela não muda.",
   money: "No financeiro e no estoque",
   noTitleYet: "Ainda não há: ela nasce quando o preço for definido.",
-  removed: "Removida.",
+  canceledNoTitle: "Nada a pagar: a compra foi cancelada.",
   awaitingShort: "Aguardando o estoque",
   fix: "Como corrigir",
   fixPending: "Defina o preço para gerar a conta a pagar. Se a compra foi registrada por engano, estorne.",
@@ -534,7 +534,7 @@ function WithholdingsSection({ purchase }: { purchase: Purchase }) {
 function MoneyAndStock({ purchase }: { purchase: Purchase }) {
   const canSeeMovements = useCan("movement:read");
   let title: ReactNode;
-  if (purchase.status === "canceled") title = PURCHASE_TEXTS.removed;
+  if (purchase.status === "canceled" && purchase.title_id === null) title = PURCHASE_TEXTS.canceledNoTitle;
   else if (purchase.title_id) title = <TitleSummary record={purchase} kind="payable" reverted={purchase.status === "reverted"} />;
   else if (purchase.status === "pending") title = PURCHASE_TEXTS.noTitleYet;
   else title = null;

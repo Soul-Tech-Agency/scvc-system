@@ -219,7 +219,7 @@ describe("ContractPage, the broker", () => {
     expect(plain(broker)).not.toContain("R$ 0,00");
     expect(within(broker).queryByRole("link", { name: "Ver as comissões deste contrato" })).not.toBeInTheDocument();
     expect(plain(broker)).toContain(
-      "Você não vê os pagamentos do corretor. Se a conta dele já tem pagamento, mudar o corretor, o valor ou a data vale só para as entregas daqui em diante.",
+      "Você não vê os pagamentos do corretor. Se a conta dele já tem pagamento, mudar o corretor, o valor ou a data vale só para as cargas com data a partir de hoje.",
     );
   });
 

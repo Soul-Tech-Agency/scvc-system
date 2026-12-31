@@ -200,7 +200,7 @@ A `Table`, caption "Medições do contrato de serviço {número}" (hidden), newe
 | Data | `issued_on`, a link to `/comercial/contratos/servico/{id}/medicoes/{statement_id}` | left | `issued_on`, `id` |
 | Tickets | how many tickets the items hold (distinct `ticket_id`) | right | `items[]` |
 | Total | `Money` | right, `tabular-nums` | `total` |
-| Conta a receber | with `title:read`: the situation badge of the conta (Em aberto, Parcial, Recebida, with **Vencida**), "vence {data}", as a link to `/financeiro/contas-a-receber/{title_id}`; "Sem conta: o total é R$ 0,00." for a zero total; "Removida." once reversed | left | `title_id` + the conta's situation (**API addition**, `service-contract-messages.md`) |
+| Conta a receber | with `title:read`: the situation badge of the conta (Em aberto, Parcial, Recebida, with **Vencida**), "vence {data}", as a link to `/financeiro/contas-a-receber/{title_id}`; "Sem conta: o total é R$ 0,00." for a zero total; "Desfeita com o estorno." once reversed | left | `title_id` + the conta's situation (**API addition**, `service-contract-messages.md`) |
 | Situação | **Confirmada** (`success`, `CheckCircle2`) or **Estornada** (`secondary`, `Undo2`) | left | `status` |
 | (Ações) | menu "Ações da medição de {data}": "Ver medição", "Ver a conta a receber" (`title:read`; confirmed with a conta), "Estornar medição" (owner or `service_statement:delete`; confirmed; after a `Separator`, `text-destructive`) | | |
 

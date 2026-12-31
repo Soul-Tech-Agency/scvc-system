@@ -117,7 +117,7 @@ describe("StatementPage", () => {
     serveCategory();
     renderPage(<StatementPage contractId={CONTRACT_ID} id={STATEMENT_ID} />);
     expect(await screen.findByText(/Esta medição foi estornada em 25\/11\/2026 14:05/)).toBeInTheDocument();
-    expect(screen.getByText("Removida com o estorno.")).toBeInTheDocument();
+    expect(screen.getByText("Desfeita com o estorno.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Gerar nova medição" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Estornar medição" })).not.toBeInTheDocument();
   });
