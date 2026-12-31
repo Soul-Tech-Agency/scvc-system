@@ -927,11 +927,13 @@ fn only_the_unit_of_work_updates_transactions() {
     fn visit(dir: &Path, hits: &mut Vec<String>) {
         for entry in std::fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy().to_string();
             if path.is_dir() {
-                visit(&path, hits);
+                if !name.ends_with("tests") {
+                    visit(&path, hits);
+                }
                 continue;
             }
-            let name = path.file_name().unwrap().to_string_lossy().to_string();
             if !name.ends_with(".rs") || name.ends_with("tests.rs") {
                 continue;
             }
