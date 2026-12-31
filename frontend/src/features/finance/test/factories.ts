@@ -517,6 +517,7 @@ export function anInputPurchaseItem(overrides: Partial<InputPurchaseItemData> = 
     product_category: "fuel",
     product_subcategory: "diesel_s10",
     product_unit: "liter",
+    package_grams: null,
     quantity: 2_000_000,
     cost: 1_200_000,
     stock_cost: overrides.cost ?? 1_200_000,

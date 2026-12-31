@@ -239,8 +239,8 @@ test("buys a seed by the package and by the kilo", async ({ page }) => {
   await expect(page.getByText(/R\$\s110,00 por embalagem/)).toBeVisible();
   await checkAccessible(page);
   await picture(page, "ge1-semente-por-embalagem");
-  expect(await register(/800\skg/, /4\.400,00/)).toMatchObject([
-    { product_id: seed.id, quantity: 800_000, cost: 440_000, stock_cost: 440_000 },
+  expect(await register(/800\skg\s\(40 embalagens de 20\skg\)/, /4\.400,00/)).toMatchObject([
+    { product_id: seed.id, package_grams: 20_000, quantity: 800_000, cost: 440_000, stock_cost: 440_000 },
   ]);
 
   await start();
@@ -249,8 +249,9 @@ test("buys a seed by the package and by the kilo", async ({ page }) => {
   await page.getByRole("textbox", { name: "Custo total do item 1" }).fill("1.705,00");
   await expect(page.getByText(/por embalagem/)).toHaveCount(0);
   expect(await register(/310\skg/, /1\.705,00/)).toMatchObject([
-    { product_id: seed.id, quantity: 310_000, cost: 170_500, stock_cost: 170_500 },
+    { product_id: seed.id, package_grams: 20_000, quantity: 310_000, cost: 170_500, stock_cost: 170_500 },
   ]);
+  await expect(page.getByRole("row").filter({ hasText: "Semente Exemplo" })).not.toContainText("embalage");
   await expect
     .poll(async () => (await balances(world)).filter((row) => row.product_id === seed.id), { timeout: 30_000 })
     .toMatchObject([{ quantity: 1_110_000, value: 610_500 }]);

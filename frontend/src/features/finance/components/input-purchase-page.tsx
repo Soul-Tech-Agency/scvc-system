@@ -59,6 +59,7 @@ import {
   titleEditPath,
   titleHref,
 } from "../lib/paths";
+import { packagesText } from "../lib/seed-packages";
 import { useSettlementAdvice } from "../lib/settlement-advice";
 import { unitCost } from "../lib/unit-cost";
 import { useCanAll } from "../lib/use-can-all";
@@ -117,7 +118,18 @@ function hasEntries(page: MovementPage | undefined): boolean {
 function ItemQuantity({ item }: { item: InputPurchaseItem }) {
   const unit = productUnitSymbol(item.product_unit);
   if (!unit) return <span className="tabular-nums">{`${formatCount(item.quantity)} ${INPUT_PURCHASE_TEXTS.unknownUnit}`}</span>;
-  return <Quantity value={item.quantity} unit={unit} />;
+  const packages = packagesText(item.quantity, item.package_grams);
+  return (
+    <>
+      <Quantity value={item.quantity} unit={unit} />
+      {packages ? (
+        <>
+          {" "}
+          <span className="text-muted-foreground md:block">{`(${packages})`}</span>
+        </>
+      ) : null}
+    </>
+  );
 }
 
 function ItemUnitCost({ item }: { item: InputPurchaseItem }) {
