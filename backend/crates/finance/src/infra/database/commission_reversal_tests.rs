@@ -520,7 +520,10 @@ async fn each_change_of_a_debit_says_only_what_it_means_and_stays_in_its_company
         DECLINED,
         own.as_str(),
         "'to_check', 'payment_undone', 2000, NULL, NULL, NULL",
+        "'to_check', 'load_back', 0, NULL, NULL, NULL",
         "'canceled', 'load_back', 0, NULL, NULL, NULL",
+        "'checked', NULL, 0, NULL, NULL, gen_random_uuid()",
+        "'reopened', NULL, 2000, NULL, repeat('x', 10000), gen_random_uuid()",
     ];
     for (seq, change) in (1..).zip(kept) {
         run(&pool, broker.event(proposal, seq, change))
@@ -535,15 +538,21 @@ async fn each_change_of_a_debit_says_only_what_it_means_and_stays_in_its_company
         "'confirmed', NULL, 2000, NULL, NULL, gen_random_uuid()",
         "'declined', NULL, 2000, NULL, NULL, gen_random_uuid()",
         "'declined', NULL, 2000, NULL, 'Acertado por fora', NULL",
+        "'to_check', 'payment_undone', 2000, NULL, 'Acertado por fora', NULL",
+        "'checked', 'payment_undone', 0, NULL, NULL, NULL",
+        "'reopened', NULL, 0, NULL, NULL, gen_random_uuid()",
     ] {
-        let event = broker.event(proposal, 6, change);
+        let event = broker.event(proposal, 9, change);
         refused(&pool, event, "broker_debit_events_shape_check").await;
     }
+    let endless = "'checked', NULL, 0, NULL, repeat('x', 10001), gen_random_uuid()";
+    let endless = broker.event(proposal, 9, endless);
+    refused(&pool, endless, "broker_debit_events_reason_check").await;
     let twice = broker.event(proposal, 5, LOWERED);
     refused(&pool, twice, "broker_debit_events_seq_key").await;
-    let of_another = another.event(proposal, 6, LOWERED);
+    let of_another = another.event(proposal, 9, LOWERED);
     refused(&pool, of_another, "broker_debit_events_proposal_fkey").await;
-    let with_its_bill = broker.event(proposal, 6, &confirmed(foreign));
+    let with_its_bill = broker.event(proposal, 9, &confirmed(foreign));
     refused(&pool, with_its_bill, "broker_debit_events_title_fkey").await;
 }
 

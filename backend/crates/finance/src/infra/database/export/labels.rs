@@ -135,6 +135,8 @@ pub fn broker_debit_event(kind: BrokerDebitEventKind) -> &'static str {
         BrokerDebitEventKind::Confirmed => "Confirmado",
         BrokerDebitEventKind::Declined => "Recusado",
         BrokerDebitEventKind::ToCheck => "A conferir",
+        BrokerDebitEventKind::Checked => "Conferido",
+        BrokerDebitEventKind::Reopened => "Recusa desfeita",
     }
 }
 

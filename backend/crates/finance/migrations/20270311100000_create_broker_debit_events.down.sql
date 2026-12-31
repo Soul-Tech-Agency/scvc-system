@@ -1,6 +1,6 @@
 SET LOCAL lock_timeout = '5s';
 
-LOCK TABLE finance.commission_reversals IN ACCESS EXCLUSIVE MODE;
+LOCK TABLE finance.commission_reversals, finance.broker_debit_events IN ACCESS EXCLUSIVE MODE;
 
 DO $$
 BEGIN

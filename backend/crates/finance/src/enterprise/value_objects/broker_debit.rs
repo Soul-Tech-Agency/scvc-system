@@ -7,6 +7,10 @@ pub enum BrokerDebitEventKind {
     Declined,
     /// A payment to the broker was undone when he had already given something back.
     ToCheck,
+    /// Somebody closed a `ToCheck`. Read only: nothing writes it.
+    Checked,
+    /// Somebody took a refusal back. Read only: nothing writes it.
+    Reopened,
 }
 
 text_enum!(BrokerDebitEventKind, "kind", "Mudança inválida do débito do corretor.", {
@@ -15,6 +19,8 @@ text_enum!(BrokerDebitEventKind, "kind", "Mudança inválida do débito do corre
     Confirmed => "confirmed",
     Declined => "declined",
     ToCheck => "to_check",
+    Checked => "checked",
+    Reopened => "reopened",
 });
 
 /// Why the system changed a debit by itself.
