@@ -199,6 +199,7 @@ test.describe("Invoice import S7: notes", () => {
         status: 200,
         body: {
           data: {
+            company_role: "recipient",
             kind: "trip",
             invoice_note: { id: SALE_NOTE, number: "1234" },
             link_suggestion: { kind: "input_purchase", id: OP },
@@ -227,7 +228,8 @@ test.describe("Invoice import S7: notes", () => {
   });
 
   test("a sale for future delivery says so, and its second purchase is warned", { tag: "@visual" }, async ({ page }) => {
-    let sale: object = { kind: "invoice", invoice_note: null, link_suggestion: null, another_input_purchase: false };
+    const bought = { company_role: "recipient", link_suggestion: null };
+    let sale: object = { ...bought, kind: "invoice", invoice_note: null, another_input_purchase: false };
     await open(page, `/fiscal/notas/${ID}`, { operation: "input_purchase", operation_id: OP }, {
       "GET /invoices/*/future-delivery": () => ({ status: 200, body: { data: sale } }),
     });
@@ -235,9 +237,9 @@ test.describe("Invoice import S7: notes", () => {
     await expectAccessible(page);
 
     sale = {
+      ...bought,
       kind: "trip",
       invoice_note: { id: SALE_NOTE, number: "1234" },
-      link_suggestion: null,
       another_input_purchase: true,
     };
     await page.reload();

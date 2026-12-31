@@ -1,4 +1,4 @@
-import { configure, screen, waitFor } from "@testing-library/react";
+import { act, configure, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -37,6 +37,7 @@ const byValue = {
 };
 
 const ordinary: FutureDelivery = {
+  company_role: "recipient",
   kind: null,
   company_role: "recipient",
   invoice_note: null,
@@ -78,11 +79,12 @@ function serve(note: Note, sale: FutureDelivery) {
 beforeEach(() => resetNavigation());
 
 describe("the sale for future delivery on the note's page (#109, AC-9)", () => {
-  it.each([
+  it.each<[string, string | null, string]>([
     ["bought", "recipient", "Venda para entrega futura: a mercadoria vem em outras notas."],
     ["sold by the company itself", "issuer", "Venda para entrega futura: a mercadoria sai em outras notas."],
-  ])("says that the goods %s move in other notes", async (_case, company_role, text) => {
-    serve(received({ company_role }), { ...ordinary, kind: "invoice" });
+    ["of a sale between others", null, "Venda para entrega futura: a mercadoria é entregue em outras notas."],
+  ])("says that the goods %s move in other notes, on a note attached by hand too", async (_case, company_role, text) => {
+    serve(received({ company_role: null }), { ...ordinary, kind: "invoice", company_role });
     renderPage(<InvoicePage id={ID} />);
 
     expect(await screen.findByText(text)).toBeInTheDocument();
@@ -100,7 +102,7 @@ describe("the sale for future delivery on the note's page (#109, AC-9)", () => {
   });
 
   it.each<[string, FutureDelivery["invoice_note"], string]>([
-    ["isn't in the system", { id: null, number: "1234" }, "Entrega da nota 1234, que ainda não está no sistema."],
+    ["isn't in the system", { id: null, number: "1234" }, "Entrega da nota 1234, que não está no sistema."],
     ["isn't named in the file", null, "Entrega de uma venda para entrega futura."],
   ])("says so when the note of the sale %s", async (_case, invoice_note, text) => {
     serve(received(), { ...delivery, invoice_note });
@@ -180,6 +182,48 @@ describe("the purchase of the sale (#109, AC-11 and AC-12)", () => {
 
     expect(await screen.findByText(SAME_PURCHASE)).toBeInTheDocument();
     expect(screen.queryByText(BY_VALUE)).toBeNull();
+  });
+
+  it("shows the line of the sale while the purchase is still being read", async () => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    serve(received({ link_suggestion: byValue }), bought);
+    server.use(
+      http.get("/input-purchases/{id}", async ({ params, response }) => {
+        await held;
+        return response(200).json({ data: anInputPurchase({ id: params.id }) });
+      }),
+    );
+    renderPage(<InvoicePage id={ID} />);
+
+    expect(await screen.findByRole("link", { name: "nota 1234" })).toBeInTheDocument();
+    expect(screen.queryByText("Sugestão de vínculo")).toBeNull();
+    release();
+
+    expect(await screen.findByText(SAME_PURCHASE)).toBeInTheDocument();
+  });
+
+  it("leaves the error of a suggestion behind when another takes its place", async () => {
+    const message = "Esta nota já foi ligada. Atualize para ver.";
+    let status = "registered";
+    serve(received({ link_suggestion: byValue }), bought);
+    server.use(
+      http.get("/input-purchases/{id}", ({ params, response }) =>
+        response(200).json({ data: anInputPurchase({ id: params.id, status }) }),
+      ),
+      http.patch("/invoices/{id}", ({ response }) => response(409).json(errorBody("conflict", message))),
+    );
+    const { queryClient } = renderPage(<InvoicePage id={ID} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Vincular" }));
+    expect(await screen.findByText(message)).toBeInTheDocument();
+
+    status = "reverted";
+    await act(() => queryClient.invalidateQueries({ queryKey: invoiceKeys.detail(ID) }));
+
+    expect(await screen.findByText(BY_VALUE)).toBeInTheDocument();
+    expect(screen.queryByText(message)).toBeNull();
   });
 
   it.each<[string, string, object | null]>([
