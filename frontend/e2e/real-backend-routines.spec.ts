@@ -131,6 +131,7 @@ test("registers a daily routine that the member marks and concludes in Hoje, kee
   await expect(phone.getByRole("radio", { name: "Feito" })).toBeChecked();
   await expect(phone.getByRole("combobox", { name: "Setor" })).toContainText("Galpão");
   await phone.getByRole("textbox", { name: "O que você viu ou fez" }).fill("Ovos recolhidos");
+  await phone.getByRole("button", { name: "Continuar", exact: true }).click();
   await phone.getByRole("button", { name: "Registrar observação", exact: true }).click();
   await expect(phone).toHaveURL(runUrl);
   await expect(phone.getByRole("checkbox", { name: "Ração" })).toBeChecked();

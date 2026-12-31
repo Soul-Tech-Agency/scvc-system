@@ -40,6 +40,8 @@ const see = async (text: string) => {
   const box = await screen.findByLabelText("O que você viu ou fez");
   await userEvent.clear(box);
   await userEvent.type(box, text);
+  await press("Continuar");
+  await screen.findByRole("heading", { name: "Fotos e vídeos (opcional)" });
 };
 
 beforeEach(() => {
@@ -135,7 +137,10 @@ describeRegisterRetries([
       await screen.findByText("Moega · Silos e Armazenagem");
       await see("Tudo em ordem");
     },
-    edit: () => see("Tudo limpo"),
+    edit: async () => {
+      await press("Voltar");
+      await see("Tudo limpo");
+    },
   },
 ]);
 

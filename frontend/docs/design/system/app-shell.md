@@ -69,7 +69,7 @@ A header narrower than 32rem hides the kind of the company and the first name of
 - **Initial state:** expanded from 1024 px; icon rail between 768 and 1023 px; sheet below 768 px. The user's choice is kept in the `sidebar_state` cookie (shadcn's own). `Ctrl/Cmd+B` toggles it (shadcn's own shortcut).
 - **Header:** the brand mark and `APP_NAME`. In the rail, only the mark.
 - **Groups:** `SidebarGroup` with a `SidebarGroupLabel` (sentence case, `text-xs`, `text-muted-foreground`), one per module area. Items are `SidebarMenuButton` with a 20 px icon and a label; in the rail, the label becomes a tooltip.
-- **Active item:** the route starts with the item's `href` or with one of its `alsoActiveFor` prefixes.
+- **Active item:** the route starts with the item's `href` or with one of its `alsoActiveFor` prefixes. The longest match wins; when two items name the same prefix, the last one the person sees in the menu does ("Rotinas" over "Hoje" on a routine's run).
 - **No footer.** The user menu is in the header.
 - **Navigation is data**, a registry in `lib/navigation.ts`; each module's specs add rows. A row:
 

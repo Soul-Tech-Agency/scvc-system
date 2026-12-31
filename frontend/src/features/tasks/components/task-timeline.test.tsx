@@ -101,7 +101,16 @@ describe("TaskTimeline", () => {
   });
 
   it("keeps an observation's situation, files, opened task and link", async () => {
-    const { section } = await open([
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:foto");
+    vi.spyOn(URL, "revokeObjectURL").mockReturnValue(undefined);
+    const asked: string[] = [];
+    server.use(
+      http.get("/observations/{id}/attachments/{attachment_id}/preview", ({ params, response }) => {
+        asked.push(`${params.id} ${params.attachment_id}`);
+        return response.untyped(new HttpResponse("jpeg", { headers: { "Content-Type": "image/jpeg" } }));
+      }),
+    );
+    const { section, container } = await open([
       anEntry({
         kind: "observation",
         id: "o1",
@@ -112,14 +121,16 @@ describe("TaskTimeline", () => {
           point: "telhado",
           text: "Ver https://loja.example/telha",
           situation: "severe",
-          attachments: [{ id: "a1", kind: "photo" }],
+          attachments: [{ id: "a1", kind: "photo" }, { id: "a2", kind: "video" }],
           opened_task: { id: "t9", number: 9 },
         },
       }),
     ]);
     expect(await section.findByText("Pedro Lima registrou uma observação")).toBeInTheDocument();
     expect(section.getByText("Grave")).toBeInTheDocument();
-    expect(section.getByText("Fotos e vídeos (1)")).toBeInTheDocument();
+    expect(section.getByText("Fotos e vídeos (2)")).toBeInTheDocument();
+    await waitFor(() => expect(asked).toEqual(["o1 a1"]));
+    await waitFor(() => expect(container.querySelectorAll('img[src="blob:foto"]')).toHaveLength(1));
     expect(section.getByRole("link", { name: /loja\.example/ })).toHaveAttribute("rel", "noopener noreferrer");
     expect(section.getByRole("link", { name: "Abriu a tarefa nº 9" })).toHaveAttribute("href", "/tarefas/t9");
     expect(section.getByRole("link", { name: "Ver a observação de 17/10/2026" })).toHaveAttribute("href", "/tarefas/observacoes/o1");

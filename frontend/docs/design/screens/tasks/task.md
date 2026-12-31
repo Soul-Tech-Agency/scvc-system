@@ -77,7 +77,7 @@ The task's comments, observations and changes of status together, newest first (
 - **The field "Escreva um comentário"** with "Comentar" (`outline`) is on top, for a responsible or `task:update`. After sending, the field is empty and the toast says "Comentário adicionado."; a refused text stays typed. When the answer is lost, the list is read again, the text stays and an `Alert` says "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado." (the text of every register): the same text sent again enters once.
 - **Each item** has who and when: "Ana criou a tarefa", "Ana mudou de A fazer para Em andamento", "Ana concluiu a tarefa", "Ana registrou uma observação"; a comment has the name over its text, line breaks kept and links clickable. "Integração" stands for an integration key.
 - **A comment** has "Editado" after its time once corrected. Only its author sees "Editar", which opens a dialog with the text. When it changed meanwhile, the API's message shows, the list is read again and what was typed stays.
-- **An observation** keeps its situation, sector and point, text (3 lines), "Fotos e vídeos (n)", "Abriu a tarefa nº 12" (link) and "Ver" to `/tarefas/observacoes/{id}`.
+- **An observation** keeps its situation, sector and point, text (3 lines), "Fotos e vídeos (n)" with up to 4 small previews (`attachments.md`), "Abriu a tarefa nº 12" (link) and "Ver" to `/tarefas/observacoes/{id}`.
 - **A task from before the history:** "Tarefa criada" and "Tarefa concluída" with the date, no name.
 - Loading: two skeletons. An error stays inside the block, with "Tentar de novo"; one on "Mostrar mais" keeps what was read.
 

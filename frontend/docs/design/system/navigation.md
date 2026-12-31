@@ -143,7 +143,7 @@ Entries defined by the tasks specs (backlog #35); the group serves both company 
 
 | Group | Label | Route | Icon | Visible when |
 |---|---|---|---|---|
-| Tarefas | Hoje | `/tarefas/hoje` | `Sun` | every member with at least one permission |
+| Tarefas | Hoje | `/tarefas/hoje` (also current on a run's page for who doesn't see Rotinas) | `Sun` | every member with at least one permission |
 | Tarefas | Minhas tarefas (an outline `Badge` with the count of the person's tasks that are new, due today or late, while above 0; hidden text ", {n} precisam de você") | `/tarefas/minhas` | `ListChecks` | every member |
 | Tarefas | Vistoria | `/tarefas/vistoria` | `Footprints` | `observation:create` |
 | Tarefas | Tarefas | `/tarefas` | `ListTodo` | `task:read` |

@@ -5,6 +5,7 @@ import { isCalendarDate } from "@/lib/validators";
 import type { PersonRef } from "../api/people";
 import type { ObservationSituation } from "../api/observations";
 import type { Priority } from "../api/tasks";
+import type { ChosenMedia } from "../lib/chosen-media";
 import { LONG_TEXT_MAX, LONG_TOO_LONG, TEXT_MAX, TOO_LONG } from "../lib/labels";
 
 export const OBSERVATION_MESSAGES = {
@@ -39,6 +40,7 @@ export type ObservationFormInput = {
   date: string;
   openTask: boolean;
   action: { title: string; responsibles: PersonRef[]; deadline: string; priority: Priority | "" };
+  files: ChosenMedia[];
 };
 
 export function isFinding(situation: ObservationSituation | ""): situation is ObservationSituation {
@@ -73,6 +75,7 @@ export function observationSchema({
       deadline: z.string(),
       priority: z.enum(["high", "medium", "low", ""]),
     }),
+    files: z.array(z.custom<ChosenMedia>()),
   });
   return shape.superRefine((values, context) => {
     const issue = (path: (string | number)[], message: string) => context.addIssue({ code: "custom", path, message });

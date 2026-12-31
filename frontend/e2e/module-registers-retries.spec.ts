@@ -444,7 +444,10 @@ const OFFICE: (Omit<Register, "done" | "link"> & { name: string; saved: (page: P
     handlers: working,
     data: { data: observation },
     submit: "Registrar observação",
-    fill: (page) => page.getByLabel("O que você viu ou fez").fill("Tudo em ordem"),
+    fill: async (page) => {
+      await page.getByLabel("O que você viu ou fez").fill("Tudo em ordem");
+      await page.getByRole("button", { name: "Continuar" }).click();
+    },
     saved: (page) => expect(page).toHaveURL(new RegExp(`/tarefas/observacoes/${OBSERVATION_ID}$`)),
   },
 ];

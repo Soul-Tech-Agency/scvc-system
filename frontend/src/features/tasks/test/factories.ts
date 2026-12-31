@@ -10,6 +10,7 @@ import type { components } from "@/lib/api/schema";
 
 type AreaData = components["schemas"]["AreaData"];
 type PersonData = components["schemas"]["PersonData"];
+type AttachmentData = components["schemas"]["AttachmentData"];
 type ObservationData = components["schemas"]["ObservationData"];
 type TaskStepData = components["schemas"]["TaskStepData"];
 type FiguresData = components["schemas"]["FiguresData"];
@@ -204,6 +205,20 @@ export function aComment(id: string, text: string, overrides: Partial<TimelineEn
 
 export function theComment({ id, at, author, comment }: TimelineEntry) {
   return { id, at, author, text: "", edited_at: null, editable: false, ...comment };
+}
+
+export function anAttachment(overrides: Partial<AttachmentData> = {}): AttachmentData {
+  return {
+    id: "attachment-1",
+    kind: "photo",
+    content_type: "image/jpeg",
+    size_bytes: 1_887_437,
+    uploaded_by: ANA,
+    uploaded_at: "2026-10-17T11:33:00Z",
+    removed_by: null,
+    removed_at: null,
+    ...overrides,
+  };
 }
 
 export function anObservation(overrides: Partial<ObservationData> = {}): ObservationData {
