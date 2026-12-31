@@ -170,9 +170,6 @@ impl RegisterTaskUseCase {
         )
         .await?;
 
-        let without_login =
-            responsibles::without_login(&self.lookups, company_id, task.responsibles(), today)
-                .await?;
         let id = task.id();
         let action = ActionPerformed::new(actor, "tasks.task.register", "task", id)
             .personal_fields(PERSONAL_FIELDS);
@@ -183,7 +180,6 @@ impl RegisterTaskUseCase {
                     action,
                     state: task_state,
                 }],
-                without_login,
                 attempt: attempt.map(|attempt| (attempt.clone(), id)),
                 ..Changes::default()
             })

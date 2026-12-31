@@ -10,7 +10,7 @@ use uuid::Uuid;
 use super::paginate;
 use crate::application::ports::partner_purge_guard::PartnerPurgeGuard;
 use crate::application::repositories::traits::partner_repository::{
-    PartnerFilter, PartnerName, PartnerRepository,
+    PartnerFilter, PartnerRepository,
 };
 use crate::enterprise::entities::partner::Partner;
 
@@ -82,23 +82,6 @@ impl PartnerRepository for FakePartnerRepository {
             .all()
             .into_iter()
             .find(|partner| partner.company_id() == company_id && partner.id() == id))
-    }
-
-    async fn names(
-        &self,
-        company_id: Uuid,
-        ids: &[Uuid],
-    ) -> Result<Vec<PartnerName>, RepositoryError> {
-        Ok(self
-            .all()
-            .into_iter()
-            .filter(|partner| partner.company_id() == company_id && ids.contains(&partner.id()))
-            .map(|partner| PartnerName {
-                id: partner.id(),
-                name: partner.name().to_string(),
-                removed: partner.deleted_at().is_some(),
-            })
-            .collect())
     }
 
     async fn list(

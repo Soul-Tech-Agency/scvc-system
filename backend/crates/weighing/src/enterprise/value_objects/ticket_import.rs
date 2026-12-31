@@ -316,33 +316,8 @@ impl TicketImport {
         &self.participants
     }
 
-    pub fn participant(&self, partner_type: PartnerType) -> Option<&ImportedParticipant> {
-        self.participants
-            .iter()
-            .find(|participant| participant.partner_type == partner_type)
-    }
-
     pub fn discounts(&self) -> &[ImportedDiscount] {
         &self.discounts
-    }
-
-    /// The same version with this driver and this carrier.
-    pub fn with_transport(
-        &self,
-        driver: Option<&ImportedParticipant>,
-        carrier: Option<&ImportedParticipant>,
-    ) -> Self {
-        let mut import = self.clone();
-        import.participants.retain(|participant| {
-            !matches!(
-                participant.partner_type,
-                PartnerType::Driver | PartnerType::Carrier
-            )
-        });
-        import
-            .participants
-            .extend([driver, carrier].into_iter().flatten().cloned());
-        import
     }
 
     pub fn third_party(&self) -> bool {
@@ -714,24 +689,6 @@ mod tests {
         assert_eq!(
             TicketImport::new(reordered).unwrap().fingerprint(),
             fingerprint
-        );
-    }
-
-    #[test]
-    fn with_the_transport_of_an_older_version_it_is_that_version() {
-        let mut before = draft();
-        before.participants.pop();
-        let before = TicketImport::new(before).unwrap();
-        let import = TicketImport::new(draft()).unwrap();
-        let driver = import.participant(PartnerType::Driver);
-
-        assert_eq!(
-            import.with_transport(None, None).fingerprint(),
-            before.fingerprint()
-        );
-        assert_eq!(
-            before.with_transport(driver, None).fingerprint(),
-            import.fingerprint()
         );
     }
 

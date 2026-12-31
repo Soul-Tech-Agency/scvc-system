@@ -3,7 +3,6 @@ mod attach;
 mod catalog;
 mod config;
 mod corrections;
-mod discount_mark;
 mod do_not_post;
 mod enrichers;
 mod generic;

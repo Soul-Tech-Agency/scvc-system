@@ -21,8 +21,7 @@ use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::product_alias::ProductAlias;
 use crate::enterprise::entities::scale::{Scale, ScaleKind};
 use crate::enterprise::entities::ticket::{
-    Discount, LastVersion, Participant, ParticipantChange, Ticket, TicketChanges, TicketDraft,
-    TicketProduct,
+    Discount, Participant, ParticipantChange, Ticket, TicketChanges, TicketDraft, TicketProduct,
 };
 use crate::enterprise::value_objects::awaiting_alert::AwaitingAlertMode;
 use crate::enterprise::value_objects::direction::Direction;
@@ -133,7 +132,7 @@ fn hold_change(
     let wrote = next.hold_scale_change(
         fingerprint,
         event_id,
-        resent_changes(ticket, import, aliases, previous)?,
+        resent_changes(ticket, import, aliases)?,
         date_harvest,
         setup.changed_at_scale_at,
         setup.now,
@@ -362,48 +361,19 @@ fn admit(
     })
 }
 
-/// Which version at hand the scale sent last, whatever driver and carrier it had.
-fn last_version(ticket: &Ticket, import: &TicketImport, previous: &TicketAliasMap) -> LastVersion {
-    let now = current_import(ticket, previous);
-    let transport = |role: PartnerType| {
-        [
-            import.participant(role),
-            now.as_ref().and_then(|now| now.participant(role)),
-            None,
-        ]
-    };
-    let was_sent = |version: &TicketImport| {
-        transport(PartnerType::Driver).into_iter().any(|driver| {
-            transport(PartnerType::Carrier).into_iter().any(|carrier| {
-                ticket.was_last_sent_as(&version.with_transport(driver, carrier).fingerprint())
-            })
-        })
-    };
-    if was_sent(import) {
-        LastVersion::AsSent
-    } else if now.as_ref().is_some_and(was_sent) {
-        LastVersion::AsTheTicket
-    } else {
-        LastVersion::Unknown
-    }
-}
-
-/// A driver or a carrier a person chose or took off stays, whatever comes with it.
 fn resent_changes(
     ticket: &Ticket,
     import: &TicketImport,
     aliases: &TicketAliases,
-    previous: &TicketAliasMap,
 ) -> Result<TicketChanges, DomainError> {
     let (product, participants, discounts) = body(import, aliases)?;
     let mut types: Vec<PartnerType> = Vec::new();
     for participant in ticket.participants().iter().chain(&participants) {
-        let partner_type = participant.partner_type();
-        if !types.contains(&partner_type) && !ticket.transport_set_by_hand(partner_type) {
-            types.push(partner_type);
+        if !types.contains(&participant.partner_type()) {
+            types.push(participant.partner_type());
         }
     }
-    let sent = TicketChanges {
+    Ok(TicketChanges {
         scale_code: Some(import.scale_code().to_string()),
         direction: Some(import.direction()),
         tare_weight_kg: Some(import.tare_weight_kg()),
@@ -425,8 +395,7 @@ fn resent_changes(
             .collect(),
         discounts: Some(discounts),
         third_party: Some(import.third_party()),
-    };
-    ticket.news_of(sent, last_version(ticket, import, previous))
+    })
 }
 
 fn keep(failure: &Mutex<Option<DomainError>>, error: &DomainError) {
@@ -454,14 +423,17 @@ fn domain_error(error: DomainError) -> UseCaseError {
     }
 }
 
-/// The codes as the ticket and its history already know them.
-fn provisional(candidates: &TicketAliases, known: &TicketAliasMap) -> TicketAliases {
+fn provisional(
+    candidates: &TicketAliases,
+    ticket: &Ticket,
+    current: &TicketAliasMap,
+) -> TicketAliases {
     TicketAliases {
         product: candidates.product.as_ref().map(|candidate| {
-            known
-                .products
-                .values()
-                .find(|alias| alias.external_id() == candidate.external_id())
+            ticket
+                .product()
+                .and_then(|product| current.product(product.alias_id()))
+                .filter(|alias| alias.external_id() == candidate.external_id())
                 .unwrap_or(candidate)
                 .clone()
         }),
@@ -469,13 +441,10 @@ fn provisional(candidates: &TicketAliases, known: &TicketAliasMap) -> TicketAlia
             .participants
             .iter()
             .map(|candidate| {
-                known
-                    .participants
-                    .values()
-                    .find(|alias| {
-                        alias.partner_type() == candidate.partner_type()
-                            && alias.external_id() == candidate.external_id()
-                    })
+                ticket
+                    .participant(candidate.partner_type())
+                    .and_then(|participant| current.participant(participant.alias_id()))
+                    .filter(|alias| alias.external_id() == candidate.external_id())
                     .unwrap_or(candidate)
                     .clone()
             })
@@ -484,9 +453,10 @@ fn provisional(candidates: &TicketAliases, known: &TicketAliasMap) -> TicketAlia
             .discounts
             .iter()
             .map(|candidate| {
-                known
-                    .discounts
-                    .values()
+                ticket
+                    .discounts()
+                    .iter()
+                    .filter_map(|discount| current.discount(discount.alias_id()))
                     .find(|alias| alias.external_id() == candidate.external_id())
                     .unwrap_or(candidate)
                     .clone()
@@ -519,7 +489,7 @@ fn amend(
     let moves = next
         .resend_at(
             fingerprint,
-            resent_changes(ticket, import, aliases, previous)?,
+            resent_changes(ticket, import, aliases)?,
             setup.now,
         )?
         .ok_or_else(|| DomainError::Rule {
@@ -873,8 +843,7 @@ impl RegisterTicketUseCase {
         let changes = resent_changes(
             &ticket,
             import,
-            &provisional(&candidates, &previous),
-            &previous,
+            &provisional(&candidates, &ticket, &previous),
         )?;
         match ticket.clone().resend_at(&fingerprint, changes, setup.now) {
             Ok(Some(_)) => {}
@@ -2622,7 +2591,9 @@ mod tests {
             .iter()
             .map(|change| change.field.as_str())
             .collect();
-        assert_eq!(waiting, ["gross_weight_kg"]);
+        assert_eq!(waiting.len(), 2);
+        assert!(waiting.contains(&"gross_weight_kg"));
+        assert!(waiting.contains(&"tractor_plate"));
         assert_eq!(event_ids(&world), ["e-1"]);
     }
 

@@ -6,9 +6,7 @@ use super::label_ids;
 use crate::application::repositories::traits::transaction_repository::{
     PeriodBalance, TransactionEntry, TransactionFilter,
 };
-use crate::application::usecases::{
-    Labels, Ports, Repositories, load_labels, page, parse, reads_reasons,
-};
+use crate::application::usecases::{Labels, Ports, Repositories, load_labels, page, parse};
 use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::period::DatePeriod;
 
@@ -28,14 +26,11 @@ pub struct ListTransactionsResponse {
     pub meta: PageMeta,
     pub labels: Labels,
     pub period_balances: Option<Vec<PeriodBalance>>,
-    /// Whether the caller is shown why each entry was reversed.
-    pub reads_reasons: bool,
 }
 
 pub struct ListTransactionsUseCase {
     repositories: Repositories,
     ports: Ports,
-    reversed: bool,
 }
 
 impl ListTransactionsUseCase {
@@ -43,14 +38,7 @@ impl ListTransactionsUseCase {
         Self {
             repositories,
             ports,
-            reversed: false,
         }
-    }
-
-    /// The reversed manual entries and transfers too: they stay in the statement (FIN-P6).
-    pub fn including_reversed(mut self, reversed: bool) -> Self {
-        self.reversed = reversed;
-        self
     }
 
     pub async fn handle(
@@ -66,7 +54,6 @@ impl ListTransactionsUseCase {
             direction: parse(request.direction.as_deref())?,
             category_id: request.category_id,
             planting_id: request.planting_id,
-            reversed: self.reversed,
         };
 
         let entries = self
@@ -99,7 +86,6 @@ impl ListTransactionsUseCase {
             data: entries.items,
             labels,
             period_balances,
-            reads_reasons: reads_reasons(actor),
         })
     }
 }
@@ -111,10 +97,8 @@ mod tests {
 
     use super::*;
     use crate::application::usecases::fixtures::{Kit, date};
-    use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
     use crate::enterprise::value_objects::calendar::first_of_month;
     use crate::enterprise::value_objects::cash_direction::CashDirection;
-    use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 
     fn request() -> ListTransactionsRequest {
         ListTransactionsRequest {
@@ -148,94 +132,6 @@ mod tests {
             .collect();
         assert_eq!(balances, [1_300, 1_500]);
         assert_eq!(response.meta.total, 2);
-    }
-
-    #[tokio::test]
-    async fn a_reversed_entry_stays_in_the_statement_only_when_asked_and_counts_as_zero() {
-        let kit = Kit::new();
-        let account = kit.account("Caixa", 1_000);
-        kit.manual_transaction(&account, CashDirection::In, 500, "2026-03-01");
-        kit.manual_transaction(&account, CashDirection::Out, 200, "2026-03-05");
-        kit.manual_transaction(&account, CashDirection::In, 10, "2026-03-06");
-        let mut of_payment = Transaction::new(TransactionDraft {
-            company_id: kit.company_id,
-            account_id: account.id(),
-            direction: CashDirection::Out,
-            amount: 70,
-            occurred_on: date("2026-03-04"),
-            description: "Baixa",
-            origin: TransactionOrigin::Settlement(Uuid::now_v7()),
-        })
-        .unwrap();
-        of_payment.remove();
-        kit.store.seed(|state| {
-            state.transactions[1].reverse(Some("Lancei duas vezes.".to_string()));
-            state.transactions.push(of_payment.clone());
-        });
-        let listed = async |actor: Actor, reversed: bool| {
-            ListTransactionsUseCase::new(kit.repositories.clone(), kit.ports.clone())
-                .including_reversed(reversed)
-                .handle(
-                    &actor,
-                    ListTransactionsRequest {
-                        account_id: Some(account.id()),
-                        ..request()
-                    },
-                )
-                .await
-                .unwrap()
-        };
-
-        let shown = listed(kit.owner(), true).await;
-        let rows: Vec<(i64, i64, bool)> = shown
-            .data
-            .iter()
-            .map(|entry| {
-                (
-                    entry.transaction.amount(),
-                    entry.balance_after,
-                    entry.transaction.is_removed(),
-                )
-            })
-            .collect();
-        assert_eq!(
-            rows,
-            [(10, 1_510, false), (200, 1_500, true), (500, 1_500, false)]
-        );
-        assert_eq!(shown.meta.total, 3);
-        assert_eq!(
-            shown.data[1].transaction.reversal_reason(),
-            Some("Lancei duas vezes.")
-        );
-        assert_eq!(listed(kit.owner(), false).await.data.len(), 2);
-    }
-
-    #[tokio::test]
-    async fn why_an_entry_was_reversed_is_shown_only_to_who_reads_the_history() {
-        let kit = Kit::new();
-        let reads = async |actor: Actor| {
-            ListTransactionsUseCase::new(kit.repositories.clone(), kit.ports.clone())
-                .handle(&actor, request())
-                .await
-                .unwrap()
-                .reads_reasons
-        };
-        let key = Actor::integration(
-            None,
-            Uuid::now_v7(),
-            kit.company_id,
-            [
-                "transaction:read".to_string(),
-                "change_record:read".to_string(),
-            ]
-            .into(),
-        );
-
-        assert!(reads(kit.owner()).await);
-        assert!(reads(kit.member(&["transaction:read", "change_record:read"])).await);
-        assert!(!reads(kit.member(&["transaction:read"])).await);
-        assert!(!reads(key).await);
-        assert!(!reads(kit.owner().with_assistant_connection(Uuid::now_v7())).await);
     }
 
     #[tokio::test]

@@ -45,7 +45,7 @@ impl Refusal {
                 "Este ticket já foi cobrado em uma medição. Para desvinculá-lo ou cobrá-lo de novo, estorne a medição."
             }
             Refusal::WithoutMoisture => {
-                "Este ticket não tem umidade medida, ou o desconto não estava marcado como umidade quando ele chegou. Marque o código em Descontos da balança, valendo também para os já recebidos, ou corrija o ticket na balança."
+                "Este ticket não tem umidade medida. Corrija o ticket, ou marque o código de umidade da balança, para cobrar a secagem."
             }
             Refusal::MoistureAmbiguous => {
                 "Não foi possível ler a umidade deste ticket: há mais de um desconto marcado como umidade ou o valor está fora de 0 a 100%. Corrija na balança para cobrar a secagem."

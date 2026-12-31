@@ -28,7 +28,7 @@ use crate::enterprise::value_objects::reversal_reason::ReversalReason;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
-pub(super) fn to_be_fixed(kit: &Kit) -> Contract {
+fn to_be_fixed(kit: &Kit) -> Contract {
     kit.contract(
         ContractKind::Sale,
         2_000,
@@ -63,12 +63,12 @@ async fn update(
         .map(|response| response.data)
 }
 
-pub(super) async fn delivered(kit: &Kit, contract: &Contract, sacks_count: i64) -> Sale {
+async fn delivered(kit: &Kit, contract: &Contract, sacks_count: i64) -> Sale {
     let sale = kit.sale(kit.buyer, sacks_count, "2026-03-10T15:00:00Z");
     update(kit, &sale, Some(contract), None).await.unwrap()
 }
 
-pub(super) async fn cancel(kit: &Kit, sale: &Sale) -> Result<Sale, UseCaseError> {
+async fn cancel(kit: &Kit, sale: &Sale) -> Result<Sale, UseCaseError> {
     CancelSaleUseCase::new(kit.repositories.clone())
         .handle(&kit.owner(), CancelSaleRequest { id: sale.id() })
         .await
@@ -377,7 +377,7 @@ async fn a_forgiven_and_reversed_commission_never_shows_the_next_one_as_paid() {
     );
 }
 
-pub(super) async fn undoing(kit: &Kit, sale: &Sale) -> Changes {
+async fn undoing(kit: &Kit, sale: &Sale) -> Changes {
     let mut books: Vec<Book> = undo(
         &kit.repositories,
         kit.company_id,

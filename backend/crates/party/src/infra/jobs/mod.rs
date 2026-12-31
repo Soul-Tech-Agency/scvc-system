@@ -216,12 +216,7 @@ mod tests {
                 owners_can_download: true,
             },
         );
-        let subscribers = crate::infra::events::subscribers(
-            pool.clone(),
-            std::sync::Arc::new(
-                crate::application::ports::fakes::employee_directory::FakeEmployeeDirectory(true),
-            ),
-        );
+        let subscribers = crate::infra::events::subscribers(pool.clone());
         let subscriber = subscribers
             .iter()
             .find(|subscriber| subscriber.name() == "party.CompanyExportReady")
@@ -382,17 +377,10 @@ mod tests {
         }
 
         fn subscriber(pool: &PgPool, name: &str) -> Arc<dyn EventSubscriber> {
-            crate::infra::events::subscribers(
-                pool.clone(),
-                std::sync::Arc::new(
-                    crate::application::ports::fakes::employee_directory::FakeEmployeeDirectory(
-                        true,
-                    ),
-                ),
-            )
-            .into_iter()
-            .find(|subscriber| subscriber.name() == name)
-            .unwrap()
+            crate::infra::events::subscribers(pool.clone())
+                .into_iter()
+                .find(|subscriber| subscriber.name() == name)
+                .unwrap()
         }
 
         async fn deliver(subscriber: &Arc<dyn EventSubscriber>, event: &EventEnvelope) {

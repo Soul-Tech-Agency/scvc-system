@@ -307,7 +307,7 @@ export const CHART_LINES: Record<ChartId, string> = {
   grain_losses_by_month: "Quantas sacas do estoque da companhia se perderam em cada mês.",
   input_purchases_by_month: "Quanto foi comprado de insumos em cada mês, em reais.",
   harvested_by_month: "Quantas sacas foram colhidas em cada mês.",
-  field_cost_per_hectare: "Quanto custou cada hectare na safra, por talhão, já sem os descontos das contas.",
+  field_cost_per_hectare: "Quanto custou cada hectare na safra, por talhão.",
   withdrawals_by_month: "Quantas sacas os produtores retiraram em cada mês.",
   field_yield_per_hectare: "Quantas sacas cada hectare rendeu na safra, por talhão.",
 };

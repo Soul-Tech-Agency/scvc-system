@@ -205,7 +205,7 @@ export function dueDateOf(terms: PaymentTerms, issuedOn: string): string {
   return issuedOn;
 }
 
-export const WAIVER_LABEL = "Taxa de secagem e limpeza";
+export const WAIVER_LABEL = "Taxa de retirada";
 
 export function waiverSentence(product: string | null, deliveryUntil: string | null): string {
   const of = product ? `de ${product}` : "do produto";

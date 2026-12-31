@@ -3,7 +3,6 @@ import { renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import { harvestClosingKeys } from "@/lib/records/finance-keys";
 import { harvestKeys } from "@/lib/records/harvests";
 import { movementKeys } from "@/lib/records/movements";
 import { productKeys } from "@/lib/records/products";
@@ -217,7 +216,7 @@ describe("movements api", () => {
     expect(one.result.current.data?.id).toBe("m2");
   });
 
-  it("registers and refreshes the movements, the balances, the costs, and the harvest closings", async () => {
+  it("registers and refreshes the movements, the balances, and the costs", async () => {
     let body: unknown = null;
     server.use(
       http.post("/movements", async ({ request, response }) => {
@@ -241,7 +240,6 @@ describe("movements api", () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: movementKeys.lists() });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: stockBalanceKeys.all });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: harvestCostKeys.all });
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: harvestClosingKeys.all });
   });
 
   it("keeps a 404 without a field as the API sent it", async () => {

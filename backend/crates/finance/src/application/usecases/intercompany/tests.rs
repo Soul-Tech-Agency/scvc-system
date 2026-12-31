@@ -418,9 +418,6 @@ async fn a_payment_is_never_after_today_and_its_reversal_keeps_the_reason_in_bot
         state.settlements[0].reversal_reason(),
         Some("Pago pela conta errada.")
     );
-    assert!(state.transactions.iter().any(|entry| {
-        entry.is_removed() && entry.reversal_reason() == Some("Pago pela conta errada.")
-    }));
     let copies: Vec<_> = state
         .actions
         .iter()
@@ -872,70 +869,4 @@ async fn neither_side_reverses_the_payment_of_a_purchase_without_the_proof() {
         );
     }
     assert!(!kit.store.state().intercompany_payments[0].is_reversed());
-}
-
-#[tokio::test]
-async fn either_side_states_that_no_money_moved_and_both_audits_tell_it() {
-    for account_side in [false, true] {
-        let kit = Kit::new().await;
-        let category = kit.title(kit.grain, TitleKind::Payable).category_id();
-        let purchase = Title::new(TitleDraft {
-            company_id: kit.grain,
-            kind: TitleKind::Payable,
-            partner_id: Some(Uuid::now_v7()),
-            description: "Compra de soja",
-            category_id: category,
-            origin: TitleOrigin::Purchase(Uuid::now_v7()),
-            installments: vec![InstallmentDraft {
-                due_on: date("2026-11-20"),
-                amount: 1_000,
-            }],
-        })
-        .unwrap();
-        kit.store.seed(|state| state.titles.push(purchase.clone()));
-        let view = kit
-            .register(
-                &kit.owner_in(kit.grain),
-                kit.request(purchase.id(), kit.card),
-            )
-            .await
-            .unwrap();
-        let company = if account_side { kit.farm } else { kit.grain };
-        let reverse = async |reason: &str| {
-            RemoveIntercompanyPaymentUseCase::new(kit.sharing.clone())
-                .asking_refund_proof()
-                .stating_no_money_moved(true)
-                .handle(
-                    &kit.owner_in(company),
-                    RemoveIntercompanyPaymentRequest {
-                        id: view.id,
-                        reason: reason.to_string(),
-                    },
-                )
-                .await
-        };
-
-        assert_eq!(rule_code(&reverse("engano").await), "reason");
-        assert!(!kit.store.state().intercompany_payments[0].is_reversed());
-        reverse("Digitei na compra errada.").await.unwrap();
-
-        let state = kit.store.state();
-        assert!(state.intercompany_payments[0].is_reversed());
-        assert!(state.settlements[0].is_removed() && state.settlements[0].no_money_moved());
-        let told =
-            "Digitado por engano, nenhum dinheiro saiu nem entrou: Digitei na compra errada.";
-        assert!(
-            state
-                .transactions
-                .iter()
-                .any(|entry| entry.is_removed() && entry.reversal_reason() == Some(told))
-        );
-        let copies: Vec<_> = state
-            .actions
-            .iter()
-            .filter(|action| action.action == "finance.intercompany_payment.remove")
-            .map(|action| action.after.as_ref().unwrap()["no_money_moved"].clone())
-            .collect();
-        assert_eq!(copies, [true, true]);
-    }
 }

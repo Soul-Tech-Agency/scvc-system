@@ -264,33 +264,6 @@ pub async fn ticket_commercial_links(
     Ok(links)
 }
 
-/// The harvests with a closing in force whose closings count the ticket's load: the one in force
-/// lists it, or a reopened one does and its surplus of the ticket's product stands in the stock,
-/// since reopening undoes no surplus.
-pub async fn find_harvests_counting_ticket(
-    pool: &PgPool,
-    company_id: Uuid,
-    ticket_id: Uuid,
-) -> Result<Vec<Uuid>, RepositoryError> {
-    Ok(sqlx::query_scalar(
-        "SELECT DISTINCT h.harvest_id
-         FROM finance.harvest_closing_tickets ct
-         JOIN finance.harvest_closings h ON h.id = ct.closing_id
-         WHERE ct.ticket_id = $2 AND h.company_id = $1
-           AND (h.reopened_at IS NULL
-                OR (EXISTS (SELECT 1 FROM finance.harvest_closing_products p
-                            WHERE p.closing_id = h.id AND p.product_id = ct.product_id
-                              AND p.surplus_status IN ('requested', 'recorded'))
-                    AND EXISTS (SELECT 1 FROM finance.harvest_closings f
-                                WHERE f.company_id = h.company_id
-                                  AND f.harvest_id = h.harvest_id AND f.reopened_at IS NULL)))",
-    )
-    .bind(company_id)
-    .bind(ticket_id)
-    .fetch_all(pool)
-    .await?)
-}
-
 #[cfg(test)]
 mod tests {
     use chrono::Utc;
@@ -577,72 +550,10 @@ mod tests {
             .unwrap();
         }
 
-        /// The surplus of `closing_ticket`'s product.
-        async fn closing_surplus(&self, closing_id: Uuid, product_id: Uuid, status: Option<&str>) {
-            sqlx::query(
-                "INSERT INTO finance.harvest_closing_products
-                   (closing_id, product_id, bought, bought_unpriced, sold, sold_unpriced,
-                    to_deliver, to_receive, company_stock, uncovered, carried_surplus_quantity,
-                    carried_surplus_value, surplus_quantity, surplus_price_per_sack,
-                    surplus_value, surplus_status)
-                 VALUES ($1, $2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                         CASE WHEN $3::text IS NULL THEN 0 ELSE 60000 END,
-                         CASE WHEN $3::text IS NULL THEN NULL ELSE 10000 END, 0, $3)",
-            )
-            .bind(closing_id)
-            .bind(product_id)
-            .bind(status)
-            .execute(self.pool)
-            .await
-            .unwrap();
-        }
-
         async fn links(&self, ticket_id: Uuid) -> Vec<TicketCommercialLink> {
             ticket_commercial_links(self.pool, self.company_id, ticket_id)
                 .await
                 .unwrap()
-        }
-    }
-
-    #[sqlx::test(migrations = false)]
-    async fn a_reopened_closing_counts_a_ticket_only_while_its_surplus_stands(pool: PgPool) {
-        migrate(&pool).await;
-        let seed = Seed {
-            pool: &pool,
-            company_id: Uuid::now_v7(),
-            category_id: Uuid::now_v7(),
-        };
-        let counting = |company_id: Uuid, ticket_id: Uuid| {
-            let pool = pool.clone();
-            async move {
-                find_harvests_counting_ticket(&pool, company_id, ticket_id)
-                    .await
-                    .unwrap()
-            }
-        };
-        for (status, stands) in [
-            (None, false),
-            (Some("rejected"), false),
-            (Some("requested"), true),
-            (Some("recorded"), true),
-        ] {
-            let (harvest_id, ticket_id) = (Uuid::now_v7(), Uuid::now_v7());
-            let reopened = seed.closing(harvest_id, true).await;
-            seed.closing_ticket(reopened, ticket_id).await;
-            seed.closing_surplus(reopened, ticket_id, status).await;
-            assert!(counting(seed.company_id, ticket_id).await.is_empty());
-
-            let in_force = seed.closing(harvest_id, false).await;
-            let expected = if stands { vec![harvest_id] } else { Vec::new() };
-            assert_eq!(
-                counting(seed.company_id, ticket_id).await,
-                expected,
-                "{status:?}"
-            );
-
-            seed.closing_ticket(in_force, ticket_id).await;
-            assert_eq!(counting(seed.company_id, ticket_id).await, [harvest_id]);
-            assert!(counting(Uuid::now_v7(), ticket_id).await.is_empty());
         }
     }
 

@@ -3,7 +3,6 @@ import { PARTNER_TYPE_LABELS, type PartnerType } from "@/lib/records/partners";
 import { PARTICIPANT_CODES_PATH, PRODUCT_CODES_PATH, TICKETS_PATH } from "@/lib/routes";
 
 import type { ManualReason, TicketOrigin } from "./manual-ticket";
-import type { ReceivedTickets } from "../api/aliases";
 import type { Direction, StockStatus, Ticket, TicketListParams } from "../api/tickets";
 
 export { PARTNER_TYPE_LABELS };
@@ -35,28 +34,15 @@ export const STOCK_STATUS_LABELS: Readonly<Record<StockStatus, string>> = {
   reverted: "Lançamento desfeito",
 };
 
-export type Situation =
-  | StockStatus
-  | "conferir_duplicado"
-  | "nao_lancado"
-  | "esperando_aprovacao"
-  | "aprovacao_recusada";
+export type Situation = StockStatus | "conferir_duplicado" | "nao_lancado";
 export type SituationTicket = Pick<Ticket, "stock_status" | "stock_rejection" | "do_not_post">;
 
-export const SITUATIONS: readonly Situation[] = [
-  ...STOCK_STATUSES,
-  "conferir_duplicado",
-  "nao_lancado",
-  "esperando_aprovacao",
-  "aprovacao_recusada",
-];
+export const SITUATIONS: readonly Situation[] = [...STOCK_STATUSES, "conferir_duplicado", "nao_lancado"];
 
 export const SITUATION_LABELS: Readonly<Record<Situation, string>> = {
   ...STOCK_STATUS_LABELS,
   conferir_duplicado: "Conferir duplicado",
   nao_lancado: "Não lançado",
-  esperando_aprovacao: "Esperando aprovação",
-  aprovacao_recusada: "Recusado na aprovação",
 };
 
 export const SITUATION_PARAMS: Readonly<Record<Situation, TicketListParams>> = {
@@ -64,29 +50,19 @@ export const SITUATION_PARAMS: Readonly<Record<Situation, TicketListParams>> = {
   awaiting_links: { stock_status: "awaiting_links" },
   requested: { stock_status: "requested" },
   posted: { stock_status: "posted" },
-  rejected: { stock_status: "rejected", possible_duplicate: false, awaiting_month: false, manual_approval: "none" },
+  rejected: { stock_status: "rejected", possible_duplicate: false, awaiting_month: false },
   reversal_requested: { stock_status: "reversal_requested" },
   reverted: { stock_status: "reverted" },
   conferir_duplicado: { possible_duplicate: true },
   nao_lancado: { do_not_post: true },
-  esperando_aprovacao: { manual_approval: "waiting" },
-  aprovacao_recusada: { manual_approval: "refused" },
 };
 
 export const POSSIBLE_DUPLICATE = "possible_duplicate";
-export const AWAITING_APPROVAL = "awaiting_approval";
-export const APPROVAL_REFUSED = "approval_refused";
-
-const REJECTED_SITUATIONS: ReadonlyMap<string | null, Situation> = new Map<string | null, Situation>([
-  [POSSIBLE_DUPLICATE, "conferir_duplicado"],
-  [AWAITING_APPROVAL, "esperando_aprovacao"],
-  [APPROVAL_REFUSED, "aprovacao_recusada"],
-]);
 
 export function situationOf(ticket: SituationTicket): Situation {
   if (ticket.do_not_post) return "nao_lancado";
-  if (ticket.stock_status !== "rejected") return ticket.stock_status;
-  return REJECTED_SITUATIONS.get(ticket.stock_rejection) ?? "rejected";
+  if (ticket.stock_status === "rejected" && ticket.stock_rejection === POSSIBLE_DUPLICATE) return "conferir_duplicado";
+  return ticket.stock_status;
 }
 
 export const DIRECTIONS: readonly Direction[] = ["inbound", "outbound"];
@@ -126,16 +102,13 @@ export const MANUAL_REASON_LABELS: Readonly<Record<ManualReason, string>> = {
   other: "Outro",
 };
 
-export const REASON_NOT_GIVEN = "Não informado";
-
 export const MANUAL_PERMISSION = "manual_ticket:create";
 export const NEW_MANUAL_TICKET_LABEL = "Novo ticket manual";
 export const MANUAL_MARK = "Manual";
 export const MANUAL_MARK_TITLE = "Ticket lançado manualmente, sem balança.";
 
 export function manualReasonText(reason: ManualReason, text: string | null): string {
-  if (reason !== "other" || !text) return MANUAL_REASON_LABELS[reason];
-  return text === REASON_NOT_GIVEN ? REASON_NOT_GIVEN : `Outro: ${text}`;
+  return reason === "other" && text ? `Outro: ${text}` : MANUAL_REASON_LABELS[reason];
 }
 
 export const IN_STOCK_STATUSES: readonly StockStatus[] = ["requested", "posted", "reversal_requested"];
@@ -151,11 +124,6 @@ export const REMOVED_PRODUCT = "Produto removido";
 export const NOT_LINKED = "Sem vínculo";
 export const NETWORK_TEXT = "Sem conexão com o servidor. Confira a internet e tente de novo.";
 export const REFRESH_LABEL = "Atualizar";
-export const ASK_FOR_ENTRY = "Peça a quem lança no estoque a entrada que faltou";
-
-export function missingStockText(canRegister: boolean): string {
-  return canRegister ? "Registre o que falta no estoque e tente de novo." : `${ASK_FOR_ENTRY}; depois tente de novo.`;
-}
 
 export function isInStock(status: StockStatus): boolean {
   return IN_STOCK_STATUSES.includes(status);
@@ -165,8 +133,11 @@ export function isWaiting(status: StockStatus): boolean {
   return WAITING_STATUSES.includes(status);
 }
 
+/** Written by the next version, where someone approves the ticket before it enters the stock. */
+const HELD_BY_APPROVAL: readonly string[] = ["awaiting_approval", "approval_refused"];
+
 export function isRepostable(ticket: SituationTicket): boolean {
-  return REPOSTABLE_SITUATIONS.includes(situationOf(ticket));
+  return REPOSTABLE_SITUATIONS.includes(situationOf(ticket)) && !HELD_BY_APPROVAL.includes(ticket.stock_rejection ?? "");
 }
 
 function plural(count: number, one: string, many: string): string {
@@ -201,19 +172,6 @@ export function discountCountText(total: number): string {
 
 export function discountsFoundText(total: number): string {
   return plural(total, "desconto encontrado", "descontos encontrados");
-}
-
-function twoMoisturesText(tickets: number, twice: number): string {
-  if (twice === 0) return "";
-  if (tickets === 1) return " Ele fica com duas umidades e deixa de ser cobrado.";
-  if (twice === 1) return " 1 deles fica com duas umidades e deixa de ser cobrado.";
-  return ` ${formatCount(twice)} deles ficam com duas umidades e deixam de ser cobrados.`;
-}
-
-export function receivedTicketsText({ tickets, with_two_moistures }: ReceivedTickets): string {
-  if (tickets === 0) return "Não há mais ticket já lançado para mudar.";
-  const changed = plural(tickets, "ticket já lançado", "tickets já lançados");
-  return `Isto muda a secagem e a taxa de ${changed}.${twoMoisturesText(tickets, with_two_moistures)} Medição já emitida não muda.`;
 }
 
 export function codeOptionCountText(count: number): string {

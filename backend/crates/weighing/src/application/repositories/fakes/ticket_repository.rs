@@ -13,19 +13,18 @@ use super::paginate;
 use super::store::{FakeAlert, FakeStore};
 use crate::application::repositories::traits::scale_repository::ScaleRepository;
 use crate::application::repositories::traits::ticket_repository::{
-    Admission, Admit, AdmitManual, AlertBatch, AlertRequest, AlertSettlement, ApprovalFilter,
-    AutoReversalDigest, AwaitingScale, CapNotice, CoveredTicket, CoveringExit, Decide, DecideMark,
-    DueAlert, DueRemoval, DueScale, DuplicateMatch, Duplicates, ExitChoice, HeldTicket,
-    ManualChoices, ManualSlot, NearestExits, OriginFilter, PossibleDuplicate, PresenceVerdict,
-    REVIEW_TICKET_IDS, Recorded, RedoView, RedoWrite, ReversalCap, ScaleEvent, ScaleReviewSummary,
-    ScaleReviewTicketIds, StockAnswer, TicketAliases, TicketFilter, TicketKey, TicketRepository,
+    Admission, Admit, AdmitManual, AlertBatch, AlertRequest, AlertSettlement, AutoReversalDigest,
+    AwaitingScale, CapNotice, CoveredTicket, CoveringExit, Decide, DecideMark, DueAlert,
+    DueRemoval, DueScale, DuplicateMatch, Duplicates, ExitChoice, ManualChoices, ManualSlot,
+    NearestExits, OriginFilter, PossibleDuplicate, PresenceVerdict, Recorded, RedoView, RedoWrite,
+    ReversalCap, ScaleEvent, ScaleReviewSummary, StockAnswer, TicketAliases, TicketFilter,
+    TicketKey, TicketRepository,
 };
 use crate::application::usecases::ticket::month_of;
-use crate::enterprise::entities::discount_alias::DiscountAlias;
 use crate::enterprise::entities::participant_alias::{ParticipantAlias, ParticipantAliasRecord};
 use crate::enterprise::entities::product_alias::{ProductAlias, ProductAliasRecord};
 use crate::enterprise::entities::scale::Scale;
-use crate::enterprise::entities::scale_redo::ScaleRedo;
+use crate::enterprise::entities::scale_redo::{RedoCandidate, ScaleRedo};
 use crate::enterprise::entities::scale_removal::ScaleRemoval;
 use crate::enterprise::entities::ticket::{PresenceStep, Ticket};
 use crate::enterprise::value_objects::awaiting_alert::{
@@ -34,10 +33,9 @@ use crate::enterprise::value_objects::awaiting_alert::{
 };
 use crate::enterprise::value_objects::deletion_reason::DeletionReasonCode;
 use crate::enterprise::value_objects::direction::Direction;
-use crate::enterprise::value_objects::manual_discount::ManualDiscountKind;
 use crate::enterprise::value_objects::plate::Plate;
 use crate::enterprise::value_objects::scale_review::{
-    RedoStatus, ScaleChangeStatus, ScaleRemovalStatus, ScaleReview,
+    RedoMatch, RedoStatus, ScaleChangeStatus, ScaleRemovalStatus, ScaleReview,
 };
 use crate::enterprise::value_objects::stock_status::StockStatus;
 use shared_kernel::events::{MissingProducer, MissingProduct};
@@ -327,29 +325,15 @@ impl FakeStore {
             && filter
                 .do_not_post
                 .is_none_or(|wanted| ticket.stock().do_not_post() == wanted)
-            && filter.single_discount_waiting.is_none_or(|wanted| {
-                let expects_discounts = product_alias
-                    .as_ref()
-                    .and_then(ProductAlias::product_id)
-                    .is_some_and(|id| filter.discounted_product_ids.contains(&id));
-                ticket.discount_check_waits(expects_discounts) == wanted
-            })
+            && filter
+                .single_discount_waiting
+                .is_none_or(|wanted| ticket.single_discount_waits() == wanted)
             && filter
                 .weight_check_waiting
                 .is_none_or(|wanted| ticket.weight_check_waits() == wanted)
             && filter
                 .possible_duplicate
                 .is_none_or(|wanted| ticket.waits_as_possible_duplicate() == wanted)
-            && filter.manual_approval.is_none_or(|wanted| {
-                let found = if ticket.waits_for_approval() {
-                    ApprovalFilter::Waiting
-                } else if ticket.is_refused_in_approval() {
-                    ApprovalFilter::Refused
-                } else {
-                    ApprovalFilter::Clear
-                };
-                found == wanted
-            })
             && filter
                 .awaiting_month
                 .is_none_or(|wanted| ticket.awaits_open_month() == wanted)
@@ -357,12 +341,6 @@ impl FakeStore {
                 ticket
                     .pending_scale_removal()
                     .is_some_and(|removal| removal.status() == ScaleRemovalStatus::Kept)
-                    == wanted
-            })
-            && filter.scale_excluded.is_none_or(|wanted| {
-                ticket
-                    .pending_scale_removal()
-                    .is_some_and(|removal| removal.status() == ScaleRemovalStatus::Excluded)
                     == wanted
             })
             && filter
@@ -491,40 +469,6 @@ impl FakeStore {
         alias
     }
 
-    fn manual_discount_aliases(
-        &self,
-        scale: &Scale,
-        choices: &ManualChoices,
-    ) -> Vec<DiscountAlias> {
-        let mut stored = self.discount_aliases.lock().unwrap();
-        choices
-            .discounts
-            .iter()
-            .map(|kind| {
-                if let Some(alias) = stored.iter().find(|alias| {
-                    alias.scale_id() == scale.id() && alias.external_id() == kind.code()
-                }) {
-                    return alias.clone();
-                }
-                let mut alias = DiscountAlias::new(
-                    choices.company_id,
-                    scale.id(),
-                    kind.code(),
-                    Some(kind.label()),
-                )
-                .unwrap();
-                alias
-                    .mark(
-                        *kind == ManualDiscountKind::Moisture,
-                        *kind == ManualDiscountKind::Impurity,
-                    )
-                    .unwrap();
-                stored.push(alias.clone());
-                alias
-            })
-            .collect()
-    }
-
     fn resolve_manual(&self, scale: &Scale, choices: &ManualChoices) -> TicketAliases {
         let product = choices
             .product_id
@@ -569,7 +513,7 @@ impl FakeStore {
         TicketAliases {
             product,
             participants,
-            discounts: self.manual_discount_aliases(scale, choices),
+            discounts: Vec::new(),
         }
     }
 
@@ -1348,92 +1292,57 @@ impl TicketRepository for FakeStore {
     async fn scale_review_summary(
         &self,
         company_id: Uuid,
-        discounted_product_ids: &[Uuid],
     ) -> Result<ScaleReviewSummary, RepositoryError> {
-        let tickets: Vec<Ticket> = self
+        let pending: Vec<ScaleRemoval> = self
             .tickets()
-            .into_iter()
+            .iter()
             .filter(|ticket| ticket.company_id() == company_id && !ticket.is_removed())
+            .filter_map(|ticket| ticket.pending_scale_removal().cloned())
             .collect();
-        let entered = |entered_at: &dyn Fn(&Ticket) -> Option<DateTime<Utc>>| {
-            let mut found: Vec<(DateTime<Utc>, Uuid)> = tickets
-                .iter()
-                .filter_map(|ticket| Some((entered_at(ticket)?, ticket.id())))
-                .collect();
-            found.sort_unstable();
-            let newest: Vec<Uuid> = found
-                .iter()
-                .rev()
-                .take(REVIEW_TICKET_IDS)
-                .map(|(_, id)| *id)
-                .collect();
-            (found.len() as i64, newest)
-        };
-        let removed = |waits: &dyn Fn(&ScaleRemoval) -> bool| {
-            entered(&|ticket| {
+        let changes = self
+            .tickets()
+            .iter()
+            .filter(|ticket| ticket.company_id() == company_id && !ticket.is_removed())
+            .filter(|ticket| {
                 ticket
-                    .pending_scale_removal()
-                    .filter(|removal| waits(removal))
-                    .map(ScaleRemoval::detected_at)
+                    .pending_scale_change()
+                    .is_some_and(|change| change.shows_in_review(Utc::now()))
             })
-        };
-        let arrived = |waits: &dyn Fn(&Ticket) -> bool| {
-            entered(&|ticket| waits(ticket).then(|| ticket.created_at()))
-        };
+            .count() as i64;
         let in_stock_situation = |status: StockStatus| {
-            arrived(&|ticket| {
-                let excluded = ticket
-                    .pending_scale_removal()
-                    .is_some_and(|removal| removal.status() == ScaleRemovalStatus::Excluded);
-                ticket.stock().status() == status
-                    && !(status == StockStatus::Rejected && excluded)
-                    && !ticket.waits_as_possible_duplicate()
-                    && !ticket.awaits_open_month()
-                    && !ticket.waits_for_approval()
-                    && !ticket.is_refused_in_approval()
-            })
+            self.tickets()
+                .iter()
+                .filter(|ticket| ticket.company_id() == company_id && !ticket.is_removed())
+                .filter(|ticket| {
+                    ticket.stock().status() == status
+                        && !ticket.waits_as_possible_duplicate()
+                        && !ticket.awaits_open_month()
+                })
+                .count() as i64
         };
-        let unchecked = TicketFilter {
-            single_discount_waiting: Some(true),
-            discounted_product_ids: discounted_product_ids.to_vec(),
-            ..TicketFilter::default()
-        };
-        let removals = removed(&|removal| removal.status() == ScaleRemovalStatus::InReview);
-        let reasons_pending = removed(&|removal| removal.reason().is_none());
-        let changes = entered(&|ticket| {
-            ticket
-                .pending_scale_change()
-                .filter(|change| change.shows_in_review(Utc::now()))
-                .map(|change| change.detected_at())
-        });
-        let months_closed =
-            arrived(&|ticket| ticket.awaits_open_month() && !ticket.held_by_scale_removal());
-        let awaiting_links = in_stock_situation(StockStatus::AwaitingLinks);
-        let rejected = in_stock_situation(StockStatus::Rejected);
-        let possible_duplicates = arrived(&Ticket::waits_as_possible_duplicate);
-        let awaiting_approval = arrived(&Ticket::waits_for_approval);
-        let single_discounts = arrived(&|ticket| self.matches(ticket, &unchecked));
         Ok(ScaleReviewSummary {
-            removals: removals.0,
-            changes: changes.0,
-            reasons_pending: reasons_pending.0,
-            months_closed: months_closed.0,
-            awaiting_links: awaiting_links.0,
-            rejected: rejected.0,
-            possible_duplicates: possible_duplicates.0,
-            awaiting_approval: awaiting_approval.0,
-            single_discounts: single_discounts.0,
-            ticket_ids: ScaleReviewTicketIds {
-                removals: removals.1,
-                changes: changes.1,
-                reasons_pending: reasons_pending.1,
-                months_closed: months_closed.1,
-                awaiting_links: awaiting_links.1,
-                rejected: rejected.1,
-                possible_duplicates: possible_duplicates.1,
-                awaiting_approval: awaiting_approval.1,
-                single_discounts: single_discounts.1,
-            },
+            removals: pending
+                .iter()
+                .filter(|removal| removal.status() == ScaleRemovalStatus::InReview)
+                .count() as i64,
+            changes,
+            reasons_pending: pending
+                .iter()
+                .filter(|removal| removal.reason().is_none())
+                .count() as i64,
+            months_closed: self
+                .awaiting_open_month()
+                .iter()
+                .filter(|key| key.company_id == company_id)
+                .count() as i64,
+            awaiting_links: in_stock_situation(StockStatus::AwaitingLinks),
+            rejected: in_stock_situation(StockStatus::Rejected),
+            possible_duplicates: self
+                .tickets()
+                .iter()
+                .filter(|ticket| ticket.company_id() == company_id && !ticket.is_removed())
+                .filter(|ticket| ticket.waits_as_possible_duplicate())
+                .count() as i64,
         })
     }
 
@@ -1586,6 +1495,94 @@ impl TicketRepository for FakeStore {
                     .ticket(redo.old_ticket_id())
                     .is_some_and(|ticket| ticket.company_id() == company_id)
         }))
+    }
+
+    async fn redo_candidates(
+        &self,
+        old: &Ticket,
+        around: DateTime<Utc>,
+    ) -> Result<Vec<RedoCandidate>, RepositoryError> {
+        let mut candidates: Vec<(DateTime<Utc>, RedoCandidate)> = self
+            .tickets()
+            .into_iter()
+            .filter(|new| {
+                !new.is_removed() && !new.held_by_scale_removal() && self.may_redo(old, new, around)
+            })
+            .map(|new| {
+                let matched_on = [
+                    (new.scale_code() == old.scale_code(), RedoMatch::ScaleCode),
+                    (
+                        new.tractor_plate().is_some() && new.tractor_plate() == old.tractor_plate(),
+                        RedoMatch::TractorPlate,
+                    ),
+                    (
+                        (new.first_weighing_at() - old.first_weighing_at())
+                            .num_seconds()
+                            .abs()
+                            <= 24 * 3600,
+                        RedoMatch::FirstWeighingAt,
+                    ),
+                ]
+                .into_iter()
+                .filter_map(|(matched, reason)| matched.then_some(reason))
+                .collect();
+                (
+                    new.created_at(),
+                    RedoCandidate {
+                        ticket_id: new.id(),
+                        scale_code: new.scale_code().to_string(),
+                        final_weight_grams: new.final_weight_grams(),
+                        matched_on,
+                    },
+                )
+            })
+            .collect();
+        candidates.sort_by_key(|(at, candidate)| (*at, candidate.ticket_id));
+        Ok(candidates
+            .into_iter()
+            .map(|(_, candidate)| candidate)
+            .collect())
+    }
+
+    async fn redos_due(
+        &self,
+        since: DateTime<Utc>,
+        after: Option<DueRemoval>,
+        limit: i64,
+    ) -> Result<Vec<DueRemoval>, RepositoryError> {
+        let redos = self.redos();
+        let mut due: Vec<DueRemoval> = self
+            .tickets()
+            .into_iter()
+            .filter(|ticket| !ticket.is_removed())
+            .filter(|ticket| {
+                !redos
+                    .iter()
+                    .any(|redo| redo.old_ticket_id() == ticket.id() && redo.is_open())
+            })
+            .filter_map(|ticket| {
+                let removal = ticket.pending_scale_removal()?;
+                (removal.detected_at() >= since).then(|| DueRemoval {
+                    key: TicketKey {
+                        company_id: ticket.company_id(),
+                        id: ticket.id(),
+                        second_weighing_at: ticket.second_weighing_at(),
+                    },
+                    detected_at: removal.detected_at(),
+                    episode_id: removal.id(),
+                })
+            })
+            .filter(|due| {
+                after.is_none_or(|after| {
+                    (due.detected_at, due.episode_id) > (after.detected_at, after.episode_id)
+                })
+            })
+            .collect();
+        due.sort_by_key(|due| (due.detected_at, due.episode_id));
+        Ok(due
+            .into_iter()
+            .take(usize::try_from(limit).unwrap_or_default())
+            .collect())
     }
 
     async fn save_redos(
@@ -1776,7 +1773,7 @@ impl TicketRepository for FakeStore {
         &self,
         company_id: Uuid,
         ids: &[Uuid],
-    ) -> Result<Vec<HeldTicket>, RepositoryError> {
+    ) -> Result<Vec<(Uuid, String)>, RepositoryError> {
         Ok(self
             .tickets()
             .iter()
@@ -1788,11 +1785,7 @@ impl TicketRepository for FakeStore {
             })
             .filter_map(|ticket| {
                 let old = self.old_one_in_review(ticket.id())?;
-                Some(HeldTicket {
-                    ticket_id: ticket.id(),
-                    old_id: old.id(),
-                    old_code: old.scale_code().to_string(),
-                })
+                Some((ticket.id(), old.scale_code().to_string()))
             })
             .collect())
     }

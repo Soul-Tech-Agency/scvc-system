@@ -14,8 +14,8 @@ What someone must do, for whom, by when: the company's Tarefas sheet. A task is 
 | title | `String` | required ("Informe a tarefa."); a free text of up to 200 characters |
 | description | `Option<String>` | free text |
 | notes | `Option<String>` | free text (the sheet's "Observações") |
-| area_id | `Option<Uuid>` | none is "Sem área"; an area of the company not removed when set (`invalid`, "Escolha uma área ativa."); `register` still requires it, and `update` never clears it (`null` is `invalid`): ADR 0054 D7; changing it needs a sector of the new area, or `sector_id: null`, in the same update |
-| sector_id | `Option<Uuid>` | a sector of that area (so none without an area), not removed when set (`invalid`, "Escolha um setor ativo desta área.") |
+| area_id | `Uuid` | an area of the company not removed when set (`invalid`, "Escolha uma área ativa."); changing it needs a sector of the new area, or `sector_id: null`, in the same update |
+| sector_id | `Option<Uuid>` | a sector of that area, not removed when set (`invalid`, "Escolha um setor ativo desta área.") |
 | requester_id | `Uuid` | who asked: a member; by default the calling user; a caller that isn't a user must send it |
 | responsibles | `Vec<{ kind: member\|employee, id }>` | 1 to 10 current members or current employees (an employee is checked through `EmployeeDirectory.current`, never trusted from the request; `invalid` on `responsibles`, "Escolha um membro ou um funcionário atual da companhia."); a member linked to the current record of an employee is stored as that employee. `responsible_ids` (user ids) is still accepted as member references; sending both is `invalid` on `responsibles`. |
 | responsible_ids | `Vec<Uuid>` | legacy form of the above: 1 to 10 members; repeated ids collapse silently, keeping the order sent; a list over 100 entries is refused before any comparison (`invalid`, "Escolha pelo menos um responsável."; above 10, "Escolha no máximo 10 responsáveis.") |
@@ -74,7 +74,7 @@ The current deadline counts: changing it is `task:update`'s, and the audit keeps
 
 ## The month's summary
 
-`GET /tasks/summary?month=2026-10` (the current month by default; `month` is exactly four digits, a hyphen, and two digits, with no sign or spaces, else `invalid` on `month`), for the whole company, per responsible, and per area (removed areas and members who left included, while they have tasks in the figures; the tasks without an area on a last line, with `id` and `name` `null`):
+`GET /tasks/summary?month=2026-10` (the current month by default; `month` is exactly four digits, a hyphen, and two digits, with no sign or spaces, else `invalid` on `month`), for the whole company, per responsible, and per area (removed areas and members who left included, while they have tasks in the figures):
 
 | Figure | Counts |
 |---|---|
@@ -90,17 +90,6 @@ The first three are always as of now, whatever the month. A task with several re
 ## Minhas tarefas
 
 `GET /tasks/mine`: the caller's open tasks (he is among the responsibles: as a member, or as the employee whose current record is linked to his account), by `deadline` ascending with no deadline last (so Atrasada, then Vence hoje, then Em dia), then Alta before Média before Baixa, then `number`.
-
-## The notice
-
-What is new or due for the caller, computed on every read and never sent (ADR 0054 D8).
-
-- A task is **new** ("Nova") to a responsible when someone else, or an integration key, gave it to him, it is open, and he hasn't opened it. One he gave himself, and every one from before migration `20261228120200`, never is.
-- `GET /tasks/mine/notice` → `{ new, due_today, overdue, total }` over his open tasks; `total` counts each task once. A task leaves `due_today` and `overdue` when it is concluded, canceled, or gets another deadline.
-- `POST /tasks/{id}/seen` marks his own row, only the first time: repeating it writes and audits nothing (`tasks.task.seen`), and the task's `version` doesn't change. Reading a task never marks it. Who can open the task without being responsible gets 204 and nothing changes. Through the assistant it needs `task:update` in the connection's scope.
-- Both are only for a logged-in person: an integration key gets 403. For an employee without login nobody is told, and his row gets no `assigned_at`: a login he gets later doesn't show the older tasks as new (proposed default, 2026-12-27).
-- **Saving a task** never rewrites the responsibles who stay: who left is deleted, who came is inserted as assigned now, and a member who is now an employee keeps his row, changed in place. Who is removed and added again is told again (proposed default, 2026-12-27).
-- `seen_at` is never answered to others nor exported: a task answers only `is_new`, for the caller.
 
 ## The responsible's own tasks
 
@@ -164,9 +153,8 @@ A task has comments (`TaskComment`) and one timeline, which joins them with its 
 |---|---|---|
 | register | owner or `task:create` | see Task |
 | get | owner, `task:read`, or a responsible | |
-| list | owner or `task:read` | filters: `status` (repeatable), `situation`, `area_id`, `without_area=true`, `sector_id`, `responsible_id`, `requester_id`, `priority`, `former_responsible=true` (a responsible no longer a member), `from` and `to` on the created date, `search` (the number or the title); ordered by `number` descending |
+| list | owner or `task:read` | filters: `status` (repeatable), `situation`, `area_id`, `sector_id`, `responsible_id`, `requester_id`, `priority`, `former_responsible=true` (a responsible no longer a member), `from` and `to` on the created date, `search` (the number or the title); ordered by `number` descending |
 | list_mine | any member of the company | see Minhas tarefas |
-| notice, seen | any member of the company; `seen` on a task he can open | see The notice |
 | update | owner or `task:update` | every field but `number`, `status`, `concluded_on`, `cancel_reason`, and `origin` |
 | change_status | see Status changes | |
 | summary | owner or `task:read` | see The month's summary |
@@ -176,7 +164,7 @@ A task has comments (`TaskComment`) and one timeline, which joins them with its 
 
 ## Routes
 
-`POST /tasks` (201; 200 for a retry, see Retries of a register), `GET /tasks`, `GET /tasks/mine`, `GET /tasks/mine/notice`, `GET /tasks/summary`, `GET /tasks/{id}`, `PATCH /tasks/{id}`, `POST /tasks/{id}/status`, `POST /tasks/{id}/seen` (204), `GET` and `POST /tasks/{id}/steps` (201; 200 for a retry), `PATCH` and `DELETE /tasks/{id}/steps/{step_id}`, `GET /tasks/{id}/timeline`, `POST /tasks/{id}/comments` (201), `GET` and `PATCH /tasks/{id}/comments/{comment_id}`, `GET` and `POST /tasks/{id}/files` (201), `GET` and `DELETE /tasks/{id}/files/{file_id}` (204), `GET /tasks/{id}/files/{file_id}/preview`. An entry of the timeline is `{ kind: comment|observation|status|created|concluded|file_added|file_removed, id, at, author (as a responsible) | null, integration, comment: { text, edited_at, editable } | null, observation: { date, sector, point, text, situation, attachments: [{ id, kind }], opened_task: { id, number } | null } | null, status: { from, to } | null, concluded_on }`. Every step route answers the task's whole list, `[{ id, text, position, done, done_by (as a responsible) | null, done_at, created_at }]`. A task answers `{ id, number, title, description, notes, area: { id, name } | null, sector: { id, name } | null, requester: { user_id, name, member }, responsibles: [{ kind, id, user_id (null for an employee), name, member, access, status: active|terminated|removed }], caller_is_responsible, is_new, priority, deadline, status, concluded_on, cancel_reason, situation, days_late, origin: { kind, observation_id }, created_at }`. The observations recorded on it come from `GET /observations?task_id=`.
+`POST /tasks` (201; 200 for a retry, see Retries of a register), `GET /tasks`, `GET /tasks/mine`, `GET /tasks/summary`, `GET /tasks/{id}`, `PATCH /tasks/{id}`, `POST /tasks/{id}/status`, `GET` and `POST /tasks/{id}/steps` (201; 200 for a retry), `PATCH` and `DELETE /tasks/{id}/steps/{step_id}`, `GET /tasks/{id}/timeline`, `POST /tasks/{id}/comments` (201), `GET` and `PATCH /tasks/{id}/comments/{comment_id}`, `GET` and `POST /tasks/{id}/files` (201), `GET` and `DELETE /tasks/{id}/files/{file_id}` (204), `GET /tasks/{id}/files/{file_id}/preview`. An entry of the timeline is `{ kind: comment|observation|status|created|concluded|file_added|file_removed, id, at, author (as a responsible) | null, integration, comment: { text, edited_at, editable } | null, observation: { date, sector, point, text, situation, attachments: [{ id, kind }], opened_task: { id, number } | null } | null, status: { from, to } | null, concluded_on }`. Every step route answers the task's whole list, `[{ id, text, position, done, done_by (as a responsible) | null, done_at, created_at }]`. A task answers `{ id, number, title, description, notes, area: { id, name }, sector: { id, name } | null, requester: { user_id, name, member }, responsibles: [{ kind, id, user_id (null for an employee), name, member, access, status: active|terminated|removed }], caller_is_responsible, priority, deadline, status, concluded_on, cancel_reason, situation, days_late, origin: { kind, observation_id }, created_at }`. The observations recorded on it come from `GET /observations?task_id=`.
 
 ## Errors
 
@@ -191,8 +179,8 @@ A task, a step or a comment changed at the same time (its `version`) answers the
 
 | Table | Description |
 |---|---|
-| `tasks.tasks` | tasks; unique `(company_id, number)`; index `(company_id, status)` and on `deadline`; `origin` and `origin_id` with a `CHECK`, and a unique `origin_id` among `observation` ones; `CHECK`s tying `concluded_on` and `cancel_reason` to the status; `area_id` `NULL` without an area (migration `20261228120200`; its down refuses while a task has none: fix forward) |
-| `tasks.task_responsibles` | `user_id` or `partner_id` (exactly one, `CHECK num_nonnulls = 1`), `position`; unique `(task_id, user_id)` (not partial: it serves every lookup by `task_id`), partial unique `(task_id, partner_id)`, index on `user_id`, partial index on `partner_id` (migration `20261108200000`; its down refuses while an employee row exists: fix forward); `assigned_at`, `assigned_by` (`NULL` for an integration key) and `seen_at`, see The notice |
+| `tasks.tasks` | tasks; unique `(company_id, number)`; index `(company_id, status)` and on `deadline`; `origin` and `origin_id` with a `CHECK`, and a unique `origin_id` among `observation` ones; `CHECK`s tying `concluded_on` and `cancel_reason` to the status |
+| `tasks.task_responsibles` | `user_id` or `partner_id` (exactly one, `CHECK num_nonnulls = 1`), `position`; unique `(task_id, user_id)` (not partial: it serves every lookup by `task_id`), partial unique `(task_id, partner_id)`, index on `user_id`, partial index on `partner_id` (migration `20261108200000`; its down refuses while an employee row exists: fix forward) |
 | `tasks.task_files` | the files of a task, the removed ones without their name; indexes `(task_id, uploaded_at, id)`, `(task_id, removed_at, id)` of the removed, and on `company_id` |
 | `tasks.write_idempotency` | the `Idempotency-Key` of each task, observation, comment and step that sent one, kept 7 days |
 | `tasks.task_comments` | the comments of a task; indexes `(task_id, created_at, id)` and on `company_id` |

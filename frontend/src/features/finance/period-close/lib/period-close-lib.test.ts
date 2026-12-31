@@ -198,10 +198,10 @@ describe("texts", () => {
 
   it("lists only what the month locks today", () => {
     expect(DIALOG_TEXTS.lastAccount("2026-11", false)).toBe(
-      "Esta é a última conta aberta: o mês 11/2026 também fecha e trava notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias e folha. Lance antes as contas e os salários que faltam.",
+      "Esta é a última conta aberta: o mês 11/2026 também fecha e trava notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias e folha.",
     );
     expect(DIALOG_TEXTS.lastAccount("2026-11", true)).toBe(
-      "Esta é a última conta aberta: o mês 11/2026 também fecha e trava notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias, folha e estoque. Lance antes as contas e os salários que faltam.",
+      "Esta é a última conta aberta: o mês 11/2026 também fecha e trava notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias, folha e estoque.",
     );
     expect(DIALOG_TEXTS.closeMonthBody(false)).toBe("O mês volta a travar notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias e folha. As contas continuam fechadas.");
     expect(DIALOG_TEXTS.closeMonthBody(true)).toBe("O mês volta a travar notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias, folha e estoque. As contas continuam fechadas.");

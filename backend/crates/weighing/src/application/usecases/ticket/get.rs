@@ -5,8 +5,9 @@ use uuid::Uuid;
 
 use super::{TicketLabels, TicketSources};
 use crate::application::repositories::traits::ticket_repository::{
-    HeldTicket, PossibleDuplicate, RedoView, TicketRepository,
+    PossibleDuplicate, RedoView, TicketRepository,
 };
+use crate::enterprise::entities::scale_redo::RedoCandidate;
 use crate::enterprise::entities::ticket::Ticket;
 
 pub struct GetTicketRequest {
@@ -17,8 +18,8 @@ pub struct GetTicketResponse {
     pub data: Ticket,
     pub labels: TicketLabels,
     pub redos: Vec<RedoView>,
+    pub redo_candidates: Vec<RedoCandidate>,
     pub possible_duplicates: Vec<PossibleDuplicate>,
-    pub held: Vec<HeldTicket>,
 }
 
 pub struct GetTicketUseCase {
@@ -62,21 +63,31 @@ impl GetTicketUseCase {
                 &[&ticket],
             )
             .await?;
+        let paired = redos
+            .iter()
+            .any(|view| view.redo.is_open() && view.redo.old_ticket_id() == ticket.id());
+        let redo_candidates = match ticket.pending_scale_removal() {
+            Some(removal) if !paired => {
+                let around = removal
+                    .removed_at_scale_at()
+                    .unwrap_or(removal.detected_at());
+                self.ticket_repository
+                    .redo_candidates(&ticket, around)
+                    .await?
+            }
+            _ => Vec::new(),
+        };
         let possible_duplicates = self
             .ticket_repository
             .possible_duplicates(actor.company_id(), &[ticket.id()])
-            .await?;
-        let held = self
-            .ticket_repository
-            .old_ones_in_review(actor.company_id(), &[ticket.id()])
             .await?;
 
         Ok(GetTicketResponse {
             data: ticket,
             labels,
             redos,
+            redo_candidates,
             possible_duplicates,
-            held,
         })
     }
 }

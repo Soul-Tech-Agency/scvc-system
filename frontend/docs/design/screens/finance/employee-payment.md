@@ -102,7 +102,7 @@ Shown while the payment is Registered. The situation badge (6.9: Em aberto, Parc
 
 | The payment | Text | Action |
 |---|---|---|
-| Registered, the conta without baixa | "Se o valor, o tipo ou o mês estiverem errados, cancele o pagamento e registre de novo. Só o vencimento pode ser mudado direto na conta a pagar." Who can't cancel and register again sees "…peça a quem pode cancelar e registrar de novo." | "Cancelar pagamento" |
+| Registered, the conta without baixa | "Se o valor, o tipo ou o mês estiverem errados, cancele o pagamento e registre de novo. Só o vencimento pode ser mudado direto na conta a pagar." | "Cancelar pagamento" |
 | Registered, the conta with a baixa | the text above and an `Alert` (`warning`): "A conta a pagar tem baixa. Estorne a baixa antes de cancelar o pagamento." | the button stays available; the API refuses with `title_has_settlements` and the dialog says it |
 | Canceled | "Nada a corrigir: este pagamento não vale." | none |
 

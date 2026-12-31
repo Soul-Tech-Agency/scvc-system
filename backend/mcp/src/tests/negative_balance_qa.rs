@@ -1,12 +1,12 @@
-//! QA (H4b, now AC-10 of #157): the cases the developer's suite leaves open,
-//! on a fake of `GET /stock-balances` that keeps a balance per (product,
-//! producer, harvest), a 403 product, and a `POST /purchases` that refuses to
-//! pass what the producer has.
+//! QA (H4b, AC-3b): the cases the developer's suite leaves open, on a fake
+//! of `GET /stock-balances` that keeps a balance per (company, harvest), a
+//! 403 product, a nameless row, and a `POST /purchases` that refuses a
+//! negative result without `confirm_negative_balance`.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use axum::extract::Query;
+use axum::extract::{Path, Query};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Json};
 use axum::routing::{get, post};
@@ -20,9 +20,11 @@ const PRODUCT: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000c1";
 const HARVEST: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000c2";
 const OTHER_HARVEST: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000c3";
 const DENIED_PRODUCT: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000c4";
+const NAMELESS_PRODUCT: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000c5";
 const OTHER_PRODUCER: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000c6";
+const HINT: &str = "A compra deixaria o saldo do produtor negativo, e a prévia não mostrou isso. Gere uma nova prévia; se o saldo não puder ser conferido, lance a compra pela tela.";
 const MESSAGE: &str =
-    "O produtor tem 10,00 sc (600 kg) nesta safra. A compra não pode passar disso.";
+    "O produtor não tem essa quantidade nesta safra. Se lançar assim, o saldo dele fica negativo.";
 
 const fn sc(sacks: i64) -> i64 {
     sacks * 60_000
@@ -34,6 +36,8 @@ struct Ledger {
     balances: HashMap<(String, String, Option<String>), i64>,
     posted: Vec<Value>,
     reads: usize,
+    /// GETs of `/products/{id}` and `/harvests/{id}` (the name lookups).
+    name_reads: usize,
 }
 
 type State = Arc<Mutex<Ledger>>;
@@ -57,6 +61,8 @@ async fn server(rows: &[(&str, &str, Option<&str>, i64)]) -> (super::Server, Sta
     }
     let reads = state.clone();
     let writes = state.clone();
+    let products = state.clone();
+    let harvests = state.clone();
     let server = server_with(move |resource| {
         write_api(resource, Shared::default())
             .route(
@@ -79,13 +85,36 @@ async fn server(rows: &[(&str, &str, Option<&str>, i64)]) -> (super::Server, Sta
                         let Some(grams) = ledger.balances.get(&key(&product, &producer, harvest.as_deref())).copied() else {
                             return Json(json!({ "data": [], "meta": { "page": 1, "per_page": 20, "total": 0 } })).into_response();
                         };
+                        let nameless = product == NAMELESS_PRODUCT;
                         Json(json!({ "data": [{
-                            "company_id": COMPANY, "product_id": product, "product_name": "Soja",
-                            "owner_id": producer, "owner_name": "João Silva",
+                            "company_id": COMPANY, "product_id": product,
+                            "product_name": if nameless { Value::Null } else { json!("Soja") },
+                            "owner_id": producer,
+                            "owner_name": if nameless { Value::Null } else { json!("João Silva") },
                             "harvest_id": harvest, "harvest_name": harvest.as_ref().map(|_| "2025/26"),
                             "quantity": grams, "negative": grams < 0,
                         }], "meta": { "page": 1, "per_page": 20, "total": 1 } }))
                         .into_response()
+                    }
+                }),
+            )
+            .route(
+                "/products/{id}",
+                get(move |Path(id): Path<String>| {
+                    let state = products.clone();
+                    async move {
+                        state.lock().unwrap().name_reads += 1;
+                        Json(json!({ "data": { "id": id, "name": "Milho" } }))
+                    }
+                }),
+            )
+            .route(
+                "/harvests/{id}",
+                get(move |Path(id): Path<String>| {
+                    let state = harvests.clone();
+                    async move {
+                        state.lock().unwrap().name_reads += 1;
+                        Json(json!({ "data": { "id": id, "name": "2024/25" } }))
                     }
                 }),
             )
@@ -102,10 +131,10 @@ async fn server(rows: &[(&str, &str, Option<&str>, i64)]) -> (super::Server, Sta
                         );
                         let after = ledger.balances.get(&k).copied().unwrap_or_default()
                             - body["quantity"].as_i64().unwrap_or_default();
-                        if after < 0 {
+                        if after < 0 && body["confirm_negative_balance"] != true {
                             return (
                                 StatusCode::UNPROCESSABLE_ENTITY,
-                                Json(json!({ "error": { "code": "purchase_above_balance", "message": MESSAGE, "field": "quantity" } })),
+                                Json(json!({ "error": { "code": "negative_balance_unconfirmed", "message": MESSAGE } })),
                             )
                                 .into_response();
                         }
@@ -169,26 +198,31 @@ fn balance_line(shown: &Value, index: usize) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// What the refused item says the producer has; `None` for an item that may go.
-fn refused(shown: &Value, index: usize) -> Option<String> {
-    let check = shown["items"][index].get("check")?;
-    assert_eq!(check["code"], "purchase_above_balance", "{shown}");
-    let message = check["message"].as_str().unwrap();
-    let has = message
-        .strip_prefix("O produtor tem ")
-        .and_then(|rest| rest.strip_suffix(". A compra não pode passar disso."));
-    Some(has.unwrap().to_owned())
+/// The flag of the item's apply body: `None` when absent; a non-boolean panics.
+fn flag(shown: &Value, index: usize) -> Option<bool> {
+    match shown["apply"]["items"][index]["body"].get("confirm_negative_balance") {
+        None => None,
+        Some(Value::Bool(flag)) => Some(*flag),
+        other => panic!("flag is not a boolean: {other:?}"),
+    }
 }
 
-// With a real 403 the member cannot read stock: the line names the partner, the preview stays
-// ready, and the API answers; a covered write of the same batch still goes through.
+// AC-3b 5 with a real 403: the member cannot read stock. Fallback line naming the
+// partner, no flag, preview stays ready; a negative write then fails with the API's message
+// and the new-preview hint, nothing recorded; a covered write still goes through unflagged.
 #[tokio::test]
-async fn a_forbidden_stock_read_leaves_the_answer_to_the_api() {
+async fn a_forbidden_stock_read_falls_back_and_never_confirms() {
     let (server, state) = server(&[(DENIED_PRODUCT, PRODUCER, Some(HARVEST), sc(10))]).await;
     let shown = preview(
         &server,
         json!([
-            purchase(DENIED_PRODUCT, PRODUCER, Some(HARVEST), sc(50), json!({})),
+            purchase(
+                DENIED_PRODUCT,
+                PRODUCER,
+                Some(HARVEST),
+                sc(50),
+                json!({ "confirm_negative_balance": true })
+            ),
             purchase(DENIED_PRODUCT, PRODUCER, Some(HARVEST), sc(5), json!({})),
         ]),
     )
@@ -201,44 +235,94 @@ async fn a_forbidden_stock_read_leaves_the_answer_to_the_api() {
             "{shown}"
         );
         assert_ne!(shown["items"][index]["ready"], false, "{shown}");
+        assert_eq!(flag(&shown, index), None);
     }
     let answer = apply(&server, &shown).await;
     assert_eq!(answer["items"][0]["status"], "failed", "{answer}");
-    assert_eq!(answer["items"][0]["code"], "purchase_above_balance");
+    assert_eq!(answer["items"][0]["code"], "negative_balance_unconfirmed");
+    assert_eq!(answer["items"][0]["hint"], HINT);
     assert_eq!(answer["items"][0]["message"], MESSAGE);
-    // The refused write left the balance alone; the covered one (5 sc of 10) went through.
+    let ledger = state.lock().unwrap();
+    // The negative write left the balance alone; the covered one (5 sc of 10) went through.
     assert_eq!(
-        state.lock().unwrap().balances[&key(DENIED_PRODUCT, PRODUCER, Some(HARVEST))],
+        ledger.balances[&key(DENIED_PRODUCT, PRODUCER, Some(HARVEST))],
         sc(5)
+    );
+    assert!(
+        ledger
+            .posted
+            .iter()
+            .all(|body| body.get("confirm_negative_balance").is_none())
     );
 }
 
-// The refusal follows the grams, not the rounded sacas: the balance to the gram is accepted.
+// Rounding near zero: the shortfall is shown half up to two decimals, the line and the flag
+// follow the grams (a shortfall that rounds to 0,00 sc is still a negative balance).
 #[tokio::test]
-async fn rounding_near_the_balance_follows_the_grams() {
+async fn rounding_near_zero_follows_the_grams() {
     let (server, _) = server(&[
         (PRODUCT, PRODUCER, Some(HARVEST), 0),
         (PRODUCT, PRODUCER, Some(OTHER_HARVEST), sc(2) - 1),
     ])
     .await;
-    for (harvest, grams, has) in [
-        (HARVEST, 1, Some("0,00 sc (0 kg) nesta safra")),
-        (OTHER_HARVEST, sc(2) - 1, None),
-        (
-            OTHER_HARVEST,
+    let shown = preview(
+        &server,
+        json!([
+            purchase(PRODUCT, PRODUCER, Some(HARVEST), 1, json!({})),
+            purchase(PRODUCT, PRODUCER, Some(HARVEST), 299, json!({})),
+        ]),
+    )
+    .await;
+    // 1 g: 0,00 sc; the batch tally then makes the second item 300 g short: 0,01 sc.
+    let first = balance_line(&shown, 0).unwrap();
+    assert!(
+        first.contains("negativo em 0,00 sc (hoje: 0,00 sc)"),
+        "{first}"
+    );
+    assert_eq!(flag(&shown, 0), Some(true));
+    let second = balance_line(&shown, 1).unwrap();
+    assert!(
+        second.contains("negativo em 0,01 sc (hoje: -0,00 sc)"),
+        "{second}"
+    );
+    assert_eq!(flag(&shown, 1), Some(true));
+
+    // Exactly the balance: no line. One gram more: the line.
+    let shown = preview(
+        &server,
+        json!([purchase(
+            PRODUCT,
+            PRODUCER,
+            Some(OTHER_HARVEST),
+            sc(2) - 1,
+            json!({})
+        )]),
+    )
+    .await;
+    assert_eq!(balance_line(&shown, 0), None);
+    assert_eq!(flag(&shown, 0), None);
+    let shown = preview(
+        &server,
+        json!([purchase(
+            PRODUCT,
+            PRODUCER,
+            Some(OTHER_HARVEST),
             sc(2),
-            Some("2,00 sc (119,999 kg) nesta safra"),
-        ),
-    ] {
-        let item = purchase(PRODUCT, PRODUCER, Some(harvest), grams, json!({}));
-        let shown = preview(&server, json!([item])).await;
-        assert_eq!(refused(&shown, 0).as_deref(), has, "{shown}");
-        assert_eq!(shown["apply"].is_null(), has.is_some(), "{shown}");
-    }
+            json!({})
+        )]),
+    )
+    .await;
+    assert!(
+        balance_line(&shown, 0)
+            .unwrap()
+            .contains("negativo em 0,00 sc (hoje: 2,00 sc)")
+    );
+    assert_eq!(flag(&shown, 0), Some(true));
 }
 
 // Batch: the tally is per (product, producer, harvest); a purchase with and a purchase
-// without harvest, another harvest and another producer never share a balance.
+// without harvest, another harvest and another producer never share a balance; a balance
+// already negative keeps going down item by item.
 #[tokio::test]
 async fn the_batch_tally_is_per_balance_key() {
     let (server, state) = server(&[
@@ -249,87 +333,127 @@ async fn the_batch_tally_is_per_balance_key() {
         (PRODUCT, OTHER_PRODUCER, None, -sc(5)),
     ])
     .await;
-    let covered = [
-        purchase(PRODUCT, PRODUCER, Some(HARVEST), sc(60), json!({})),
-        purchase(PRODUCT, PRODUCER, None, sc(60), json!({})),
-        purchase(PRODUCT, PRODUCER, Some(OTHER_HARVEST), sc(60), json!({})),
-        purchase(PRODUCT, OTHER_PRODUCER, Some(HARVEST), sc(60), json!({})),
-    ];
-    let mut items = covered.to_vec();
-    items.push(purchase(
-        PRODUCT,
-        PRODUCER,
-        Some(HARVEST),
-        sc(60),
-        json!({}),
-    ));
-    items.push(purchase(PRODUCT, OTHER_PRODUCER, None, sc(10), json!({})));
-
-    let shown = preview(&server, json!(items)).await;
-
-    let answers: Vec<Option<String>> = (0..6).map(|index| refused(&shown, index)).collect();
+    let shown = preview(
+        &server,
+        json!([
+            purchase(PRODUCT, PRODUCER, Some(HARVEST), sc(60), json!({})),
+            purchase(PRODUCT, PRODUCER, None, sc(60), json!({})),
+            purchase(PRODUCT, PRODUCER, Some(OTHER_HARVEST), sc(60), json!({})),
+            purchase(PRODUCT, OTHER_PRODUCER, Some(HARVEST), sc(60), json!({})),
+            purchase(PRODUCT, PRODUCER, Some(HARVEST), sc(60), json!({})),
+            purchase(PRODUCT, OTHER_PRODUCER, None, sc(10), json!({})),
+            purchase(PRODUCT, OTHER_PRODUCER, None, sc(10), json!({})),
+        ]),
+    )
+    .await;
+    let flags: Vec<Option<bool>> = (0..7).map(|index| flag(&shown, index)).collect();
     assert_eq!(
-        answers,
-        [
-            None,
-            None,
-            None,
-            None,
-            Some("40,00 sc (2.400 kg) nesta safra".to_owned()),
-            Some("0,00 sc (0 kg) sem safra".to_owned()),
-        ],
+        flags,
+        [None, None, None, None, Some(true), Some(true), Some(true)],
         "{shown}"
     );
-    assert_eq!(shown["apply"], Value::Null, "{shown}");
+    assert!(
+        balance_line(&shown, 4)
+            .unwrap()
+            .contains("negativo em 20,00 sc (hoje: 40,00 sc)")
+    );
+    assert!(
+        balance_line(&shown, 5)
+            .unwrap()
+            .contains("sem safra, negativo em 15,00 sc (hoje: -5,00 sc)")
+    );
+    assert!(
+        balance_line(&shown, 6)
+            .unwrap()
+            .contains("sem safra, negativo em 25,00 sc (hoje: -15,00 sc)")
+    );
 
-    let shown = preview(&server, json!(covered)).await;
     let answer = apply(&server, &shown).await;
     assert!(
-        (0..4).all(|index| answer["items"][index]["status"] == "done"),
+        (0..7).all(|index| answer["items"][index]["status"] == "done"),
         "{answer}"
     );
+    let ledger = state.lock().unwrap();
     assert_eq!(
-        state.lock().unwrap().balances[&key(PRODUCT, PRODUCER, Some(HARVEST))],
-        sc(40)
+        ledger.balances[&key(PRODUCT, PRODUCER, Some(HARVEST))],
+        -sc(20)
+    );
+    assert_eq!(
+        ledger.balances[&key(PRODUCT, OTHER_PRODUCER, None)],
+        -sc(25)
     );
 }
 
-// What the API no longer reads, or the preview fills itself, is refused as an unknown field
-// before any read.
+// A flag sent by the model is never kept as sent: dropped when the line is not shown,
+// replaced by the enricher's `true` when it is; also on a body the enricher cannot read.
 #[tokio::test]
-async fn a_confirmation_or_an_excess_sent_by_the_model_is_refused_at_preview() {
-    let (server, state) = server(&[(PRODUCT, PRODUCER, Some(HARVEST), sc(100))]).await;
-    for (field, sent) in [
-        ("confirm_negative_balance", json!(true)),
-        ("confirm_negative_balance", json!(false)),
-        ("over_contract_quantity", json!(sc(1))),
-    ] {
-        let items = json!([purchase(
+async fn a_model_sent_flag_never_survives() {
+    let (server, _) = server(&[(PRODUCT, PRODUCER, Some(HARVEST), sc(100))]).await;
+    for sent in [json!(true), json!(false)] {
+        let covered = purchase(
             PRODUCT,
             PRODUCER,
             Some(HARVEST),
             sc(10),
-            json!({ field: sent })
-        )]);
-        let (is_error, text) = server
-            .call_as(
-                FULL,
-                "preview_write",
-                json!({ "company_id": COMPANY, "items": items }),
-            )
-            .await;
-        assert!(is_error, "{field}: {text}");
-        assert!(text.contains(field), "{field}: {text}");
+            json!({ "confirm_negative_balance": sent }),
+        );
+        let negative = purchase(
+            PRODUCT,
+            PRODUCER,
+            Some(HARVEST),
+            sc(200),
+            json!({ "confirm_negative_balance": sent }),
+        );
+        let zero = purchase(
+            PRODUCT,
+            PRODUCER,
+            Some(HARVEST),
+            0,
+            json!({ "confirm_negative_balance": sent }),
+        );
+        let shown = preview(&server, json!([covered, negative, zero])).await;
+        assert_eq!(flag(&shown, 0), None, "{sent} {shown}");
+        assert_eq!(flag(&shown, 1), Some(true), "{sent} {shown}");
+        assert!(balance_line(&shown, 1).is_some());
+        assert_eq!(flag(&shown, 2), None, "{sent} {shown}");
+        assert_eq!(balance_line(&shown, 2), None);
     }
-    let ledger = state.lock().unwrap();
-    assert_eq!(ledger.reads, 0);
-    assert!(ledger.posted.is_empty());
 }
 
-// The balances changed after the preview: the item that no longer fits writes nothing and
-// brings the API's message, and the rest of the batch goes on.
+// The flag is part of what the batch hash covers: the hash the preview announced is the one
+// of the apply items with the flag, and the same items without it, or with it added to an
+// item that had none, hash differently.
 #[tokio::test]
-async fn an_apply_after_a_changed_balance_writes_only_what_still_fits() {
+async fn the_flag_is_bound_by_the_batch_hash() {
+    let (server, _) = server(&[(PRODUCT, PRODUCER, Some(HARVEST), sc(100))]).await;
+    let shown = preview(
+        &server,
+        json!([
+            purchase(PRODUCT, PRODUCER, Some(HARVEST), sc(10), json!({})),
+            purchase(PRODUCT, PRODUCER, Some(HARVEST), sc(200), json!({})),
+        ]),
+    )
+    .await;
+    let items = shown["apply"]["items"].as_array().unwrap().clone();
+    let announced = crate::writes::batch_sha256(&items);
+    let mut added = items.clone();
+    added[0]["body"]["confirm_negative_balance"] = json!(true);
+    let mut removed = items.clone();
+    removed[1]["body"]
+        .as_object_mut()
+        .unwrap()
+        .remove("confirm_negative_balance");
+    assert_ne!(announced, crate::writes::batch_sha256(&added));
+    assert_ne!(announced, crate::writes::batch_sha256(&removed));
+    assert_eq!(flag(&shown, 0), None);
+    assert_eq!(flag(&shown, 1), Some(true));
+}
+
+// AC-3b 4 with a batch: the balances fell after the preview; nothing is written for the
+// items that would go negative, the API's message and the hint come back, no flag is added
+// to any body, and a balance that rose does not make the write fail.
+#[tokio::test]
+async fn an_apply_after_a_changed_balance_writes_nothing_negative() {
     let (server, state) = server(&[
         (PRODUCT, PRODUCER, Some(HARVEST), sc(100)),
         (PRODUCT, PRODUCER, None, sc(100)),
@@ -339,25 +463,119 @@ async fn an_apply_after_a_changed_balance_writes_only_what_still_fits() {
         &server,
         json!([
             purchase(PRODUCT, PRODUCER, Some(HARVEST), sc(80), json!({})),
-            purchase(PRODUCT, PRODUCER, None, sc(50), json!({})),
+            purchase(PRODUCT, PRODUCER, None, sc(150), json!({})),
         ]),
     )
     .await;
-    state
-        .lock()
-        .unwrap()
-        .balances
-        .insert(key(PRODUCT, PRODUCER, Some(HARVEST)), sc(10));
-
+    assert_eq!(balance_line(&shown, 0), None);
+    assert_eq!(flag(&shown, 1), Some(true));
+    {
+        let mut ledger = state.lock().unwrap();
+        ledger
+            .balances
+            .insert(key(PRODUCT, PRODUCER, Some(HARVEST)), sc(10));
+        ledger
+            .balances
+            .insert(key(PRODUCT, PRODUCER, None), sc(1_000));
+    }
     let answer = apply(&server, &shown).await;
-
     assert_eq!(answer["items"][0]["status"], "failed", "{answer}");
-    assert_eq!(answer["items"][0]["code"], "purchase_above_balance");
+    assert_eq!(answer["items"][0]["code"], "negative_balance_unconfirmed");
+    assert_eq!(answer["items"][0]["hint"], HINT);
+    // `negative_balance_unconfirmed` does not stop the batch; the second item was flagged in
+    // the preview, its balance rose, so it is written with the flag the preview showed.
     assert_eq!(answer["items"][1]["status"], "done", "{answer}");
     let ledger = state.lock().unwrap();
     assert_eq!(
         ledger.balances[&key(PRODUCT, PRODUCER, Some(HARVEST))],
         sc(10)
     );
-    assert_eq!(ledger.balances[&key(PRODUCT, PRODUCER, None)], sc(50));
+    assert_eq!(ledger.balances[&key(PRODUCT, PRODUCER, None)], sc(850));
+    assert!(ledger.posted[0].get("confirm_negative_balance").is_none());
+    assert_eq!(ledger.posted.len(), 2);
+    assert_eq!(ledger.posted[1]["confirm_negative_balance"], true);
+}
+
+// F1 (H4b, fixed in 4e58a16e): null row names never print "?".
+// The row names come from the API; a row without names (null) must not put "?" in the line.
+#[tokio::test]
+async fn a_row_without_names_does_not_print_placeholders() {
+    let (server, _) = server(&[(NAMELESS_PRODUCT, PRODUCER, Some(HARVEST), sc(1))]).await;
+    let shown = preview(
+        &server,
+        json!([purchase(
+            NAMELESS_PRODUCT,
+            PRODUCER,
+            Some(HARVEST),
+            sc(5),
+            json!({})
+        )]),
+    )
+    .await;
+    let line = balance_line(&shown, 0).unwrap();
+    assert!(!line.contains('?'), "{line}");
+}
+
+// A non-boolean flag is refused by the body schema before any read: fail closed.
+#[tokio::test]
+async fn a_non_boolean_model_flag_is_refused_at_preview() {
+    let (server, state) = server(&[(PRODUCT, PRODUCER, Some(HARVEST), sc(100))]).await;
+    for sent in [json!("true"), json!(1), json!(null)] {
+        let items = json!([purchase(
+            PRODUCT,
+            PRODUCER,
+            Some(HARVEST),
+            sc(10),
+            json!({ "confirm_negative_balance": sent })
+        )]);
+        let (is_error, _) = server
+            .call_as(
+                FULL,
+                "preview_write",
+                json!({ "company_id": COMPANY, "items": items }),
+            )
+            .await;
+        assert!(is_error, "{sent}");
+    }
+    assert!(state.lock().unwrap().posted.is_empty());
+}
+
+// L-3 (bf9c80b6): names are read only for a line that shows them. A purchase the nameless
+// row covers has no line, no flag and reads no product or harvest record; the same row
+// with a purchase that goes negative does read them (F1 still holds).
+#[tokio::test]
+async fn a_covered_purchase_on_a_nameless_row_reads_no_name() {
+    let (server, state) = server(&[(NAMELESS_PRODUCT, PRODUCER, Some(HARVEST), sc(10))]).await;
+    let shown = preview(
+        &server,
+        json!([purchase(
+            NAMELESS_PRODUCT,
+            PRODUCER,
+            Some(HARVEST),
+            sc(4),
+            json!({ "confirm_negative_balance": true })
+        )]),
+    )
+    .await;
+    assert_eq!(balance_line(&shown, 0), None, "{shown}");
+    assert_eq!(flag(&shown, 0), None);
+    assert_ne!(shown["items"][0]["ready"], false, "{shown}");
+    assert_eq!(state.lock().unwrap().name_reads, 0);
+
+    let shown = preview(
+        &server,
+        json!([purchase(
+            NAMELESS_PRODUCT,
+            PRODUCER,
+            Some(HARVEST),
+            sc(40),
+            json!({})
+        )]),
+    )
+    .await;
+    let line = balance_line(&shown, 0).unwrap();
+    assert!(!line.contains('?'), "{line}");
+    assert!(line.contains("negativo em 30,00 sc"), "{line}");
+    assert_eq!(flag(&shown, 0), Some(true));
+    assert!(state.lock().unwrap().name_reads >= 1);
 }

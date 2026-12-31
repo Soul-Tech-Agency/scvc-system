@@ -1,6 +1,6 @@
 # The expenses of a talhão (plantio)
 
-A farm ties a service or an expense to a talhão in a safra, a plantio of `farming` (`crates/farming/CLAUDE.md`): aerial spraying, a hired harvest, a soil analysis. `farming` then counts it in that plantio's cost, paid or not, at what it costs (What each expense costs, below; `crates/farming/docs/costs-and-yield.md`).
+A farm ties a service or an expense to a talhão in a safra, a plantio of `farming` (`crates/farming/CLAUDE.md`): aerial spraying, a hired harvest, a soil analysis. `farming` then counts it in that plantio's cost, at its total, paid or not (see `crates/farming/docs/costs-and-yield.md`).
 
 ## Linking
 
@@ -9,19 +9,6 @@ A farm ties a service or an expense to a talhão in a safra, a plantio of `farmi
 - A title's `register` and `update` set it, change it, or clear it (`null`) at any time, settled or not, like its category; a lançamento's is set by its `register` and set, changed, or cleared (`null`) by its correction (`PATCH /transactions/{id}`, ADR 0022 AC-2); a manual `In` never takes one (`invalid` on `planting_id`).
 - One plantio per expense: an expense of several talhões isn't split.
 - Nothing else changes: the title's and the lançamento's rules are the same as without a plantio.
-
-## What each expense costs (user, 2026-12-30)
-
-A bill costs its total less the discounts and what will never be paid: R$ 10.000 paid with R$ 500 of discount costs R$ 9.500. The interest and fines come from paying late, so they are answered apart and enter no cost. A lançamento costs its amount. Nothing is stored: reversing the settlement, or the "Não cobrar", gives the value back.
-
-| The bill's live settlement | In the cost |
-|---|---|
-| a payment, by an account or card of the company or by another company | its `discount` comes off; its `interest` is apart |
-| "Não cobrar" (`creditor_forgave` on a payable; also `not_charged` and `intercompany_not_charged`) | its amount comes off |
-| a `reversal` ("Estornada") | its amount comes off, so the bill counts zero |
-| an encontro, a barter, someone else's card, a refund between companies, a customer's credit, a contract advance | nothing changes: it is how the bill was paid |
-
-A manual payable only gets the first two, an encontro and someone else's card; the others are here so a new use never counts wrong. The rule is `title_adjustments!` (`infra/database/figure_rules.rs`), used by `find_planting_expenses` and by the dashboard's `find_totals_of_plantings`, so the talhão's page and the dashboard show the same cost. The general expenses (below) keep the full value: the decision speaks of the talhão's cost only.
 
 ## The same expense twice (2026-12-29)
 
@@ -40,7 +27,7 @@ A product bought as an input purchase enters a plantio's cost when it is applied
 
 ## Public query
 
-`find_planting_expenses(company_id, planting_ids)` (see Public queries in `docs/integration.md`): for each plantio, its titles not removed (`kind` `title`, `id`, `description`, `category_name`, `date` = the first installment's due date, `amount` = what the title costs, above, `interest` = the interest and fines paid on it, `category_name` = its category's name, removed or not) and its manual lançamentos not removed (`kind` `transaction`, `id`, `description`, `category_name`, `date` = `occurred_on`, `amount`, `interest` 0). Each live refund on a card is a line of its own, `kind` `transaction`, with `amount` below zero and `interest` 0; one of a payment with another company's card has no transaction here, so its `id` is the refund's and its `description` is "Reembolso no cartão". `payroll` is true for a title or a refund of an employee's payment and for any expense in a payroll category; who shows them checks `payroll:read`.
+`find_planting_expenses(company_id, planting_ids)` (see Public queries in `docs/integration.md`): for each plantio, its titles not removed (`kind` `title`, `id`, `description`, `category_name`, `date` = the first installment's due date, `amount` = the title's total, `category_name` = its category's name, removed or not) and its manual lançamentos not removed (`kind` `transaction`, `id`, `description`, `category_name`, `date` = `occurred_on`, `amount`). Each live refund on a card is a line of its own, `kind` `transaction`, with `amount` below zero; one of a payment with another company's card has no transaction here, so its `id` is the refund's and its `description` is "Reembolso no cartão". `payroll` is true for a title or a refund of an employee's payment and for any expense in a payroll category; who shows them checks `payroll:read`.
 
 ## General expenses (user, 2026-12-29)
 

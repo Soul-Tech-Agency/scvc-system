@@ -225,15 +225,6 @@ describe("FreightEditPage", () => {
     expect(screen.getByRole("radio", { name: /^FOB/ })).toBeInTheDocument();
   });
 
-  it("sends who can't reverse the baixa of its conta to who can", async () => {
-    setup();
-    serveFreight(() => aFreight({ ticket_id: null, ticket_scale_code: null, title_has_settlements: true }));
-    renderPage(<FreightEditPage id={FREIGHT_ID} />, {
-      membership: restrictedTo("freight:read", "freight:update", "partner:read"),
-    });
-    expect(await screen.findByText(/Para mudá-los, peça a quem pode estornar a baixa na conta\.$/)).toBeInTheDocument();
-  });
-
   it("shows the API's refusal of a change of who pays", async () => {
     setup();
     serveFreight(() => aFreight({ ticket_id: null, ticket_scale_code: null }));
@@ -253,17 +244,6 @@ describe("FreightEditPage", () => {
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Quem paga o frete não muda depois de registrado.");
     expect(within(alert).getByRole("link", { name: "Ver a conta a pagar" })).toBeInTheDocument();
-  });
-
-  it("sends who can't register the freight again to who can", async () => {
-    setup();
-    serveFreight(() => aFreight());
-    renderPage(<FreightEditPage id={FREIGHT_ID} />, {
-      membership: restrictedTo("freight:read", "freight:update", "freight:delete", "partner:read"),
-    });
-    expect(
-      await screen.findByText("Para mudar quem paga, peça a quem pode remover e registrar o frete de novo."),
-    ).toBeInTheDocument();
   });
 
   it("shows the freight read-only without freight:update", async () => {

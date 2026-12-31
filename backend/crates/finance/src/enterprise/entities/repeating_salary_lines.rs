@@ -6,7 +6,6 @@ use uuid::Uuid;
 
 use crate::enterprise::value_objects::calendar::first_of_month;
 use crate::enterprise::value_objects::salary_line::{MAX_SALARY_LINES, SalaryLine, SalaryLineKind};
-use crate::enterprise::value_objects::text::NOTES;
 use crate::enterprise::value_objects::withholding_rate::WithholdingRate;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,7 +29,7 @@ impl RepeatingLine {
         let notes = self.notes.as_deref();
         match self.value {
             RepeatingValue::Amount(amount) => {
-                SalaryLine::restore(&self.name, self.kind, amount, notes).map(SalaryLine::repeated)
+                SalaryLine::new(&self.name, self.kind, amount, notes).map(SalaryLine::repeated)
             }
             RepeatingValue::Rate(rate) => {
                 SalaryLine::of_rate(&self.name, self.kind, rate, gross, notes)
@@ -112,7 +111,6 @@ impl RepeatingSalaryLines {
         let first_month = first_of_month(first_month);
         for line in &lines {
             line.of_gross(1)?;
-            NOTES.optional(line.notes.as_deref())?;
             if line.last_month.is_some_and(|last| last < first_month) {
                 return Err(DomainError::Invalid {
                     field: "last_month",
@@ -216,32 +214,6 @@ mod tests {
         assert_eq!(amounts(&set, "2026-10", 300_000), [22_500]);
         assert_eq!(amounts(&set, "2026-10", 20), [2]);
         assert_eq!(amounts(&set, "2026-10", 19), [1]);
-    }
-
-    #[test]
-    fn a_long_remark_already_saved_makes_the_month_but_is_not_typed_yet() {
-        let long = "é".repeat(10_000);
-        let saved = [RepeatingValue::Amount(5_000), rate("7.5")].map(|value| RepeatingLine {
-            notes: Some(long.clone()),
-            ..line("Plano", value, None)
-        });
-        let mut set = RepeatingSalaryLines::restore(
-            Uuid::now_v7(),
-            Uuid::now_v7(),
-            1,
-            vec![RepeatingPeriod {
-                first_month: month("2026-10"),
-                lines: saved.to_vec(),
-            }],
-        );
-
-        let read = set.lines_of(month("2026-10"), 300_000).unwrap();
-
-        assert_eq!(read.len(), 2);
-        assert!(read.iter().all(|line| line.notes() == Some(long.as_str())));
-        for typed in saved {
-            assert!(set.change_from(month("2026-11"), vec![typed]).is_err());
-        }
     }
 
     #[test]

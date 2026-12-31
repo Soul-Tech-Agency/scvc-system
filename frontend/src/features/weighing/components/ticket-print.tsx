@@ -69,7 +69,6 @@ export function TicketPrint({ ticket }: { ticket: Ticket }) {
     if (role === "driver" && !isManualTicket(ticket)) return participant.name ?? participant.external_id;
     return participant.own_stock ? OWN_STOCK_LABEL : (participant.partner_name ?? participant.name);
   };
-  const carrier = participantOf(ticket, "carrier");
   return (
     <section data-ticket-print="" className="hidden bg-background text-sm text-foreground print:block">
       <style>{"@page { size: A4 portrait; margin: 12mm; }"}</style>
@@ -88,9 +87,6 @@ export function TicketPrint({ ticket }: { ticket: Ticket }) {
         {PRINTED_ROLES.map((role) => (
           <Line key={role} label={PARTNER_TYPE_LABELS[role]} value={person(role)} />
         ))}
-        {carrier ? (
-          <Line label={PARTNER_TYPE_LABELS.carrier} value={carrier.partner_name ?? carrier.name ?? carrier.external_id} />
-        ) : null}
         <Line label="Produto" value={ticket.product ? (ticket.product.product_name ?? ticket.product.name) : null} />
       </dl>
       <dl className="mt-4">

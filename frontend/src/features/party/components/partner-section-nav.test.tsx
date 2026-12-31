@@ -1,7 +1,6 @@
 import { screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { aCompany } from "@/test/factories";
 import { resetNavigation, setLocation } from "@/test/navigation";
 import { renderInCompany, restrictedTo } from "@/test/render";
 
@@ -37,16 +36,6 @@ describe("PartnerSectionNav", () => {
     expect(within(nav).getAllByRole("link").map((link) => link.textContent)).toEqual([
       "Dados",
       "Impostos retidos",
-    ]);
-  });
-
-  it("leaves the withheld taxes out in a farm, which has none", () => {
-    renderInCompany(<PartnerSectionNav partnerId="p1" />, { company: aCompany({ kind: "farm" }) });
-
-    const nav = screen.getByRole("navigation", { name: "Páginas do parceiro" });
-    expect(within(nav).getAllByRole("link").map((link) => link.textContent)).toEqual([
-      "Dados",
-      "Contas para pagamento",
     ]);
   });
 

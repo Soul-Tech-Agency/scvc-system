@@ -11,15 +11,6 @@ use uuid::Uuid;
 const OWN_CONNECTIONS: u32 = 4;
 const OWN_ACQUIRE_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// For who asks inside a transaction (ADR 0045 R2.3): the answer comes from connections of
-/// its own, so the writes that hold every connection of `pool` never wait for each other.
-pub(super) fn connections_apart(pool: &PgPool) -> PgPool {
-    PgPoolOptions::new()
-        .max_connections(OWN_CONNECTIONS)
-        .acquire_timeout(OWN_ACQUIRE_TIMEOUT)
-        .connect_lazy_with(pool.connect_options().as_ref().clone())
-}
-
 pub struct FinanceClosedMonths {
     pool: PgPool,
 }
@@ -29,8 +20,16 @@ impl FinanceClosedMonths {
         Self { pool }
     }
 
+    /// For who asks inside a transaction (ADR 0045 R2.3): the answer comes from connections of
+    /// its own, so the writes that hold every connection of `pool` never wait for each other.
     pub fn apart(pool: &PgPool) -> Self {
-        Self::new(connections_apart(pool))
+        let options = pool.connect_options().as_ref().clone();
+        Self::new(
+            PgPoolOptions::new()
+                .max_connections(OWN_CONNECTIONS)
+                .acquire_timeout(OWN_ACQUIRE_TIMEOUT)
+                .connect_lazy_with(options),
+        )
     }
 }
 

@@ -35,7 +35,7 @@ import { ScaleProgramDownload } from "./scale-program-download";
 import { TextLink } from "@/components/shared/text-link";
 
 export const NO_TICKET_YET = "Nenhum ticket ainda";
-export const EX_MEMBER_NOTE = "Escolha outro responsável.";
+export const EX_MEMBER_NOTE = "Os avisos vão para os donos.";
 export const LAST_TICKET_TITLE = "Quando o sistema recebeu o último ticket desta balança";
 const PAGE_SIZES = [SCALES_PAGE_SIZE] as const;
 
@@ -166,7 +166,7 @@ function ScalesList() {
       <PageHeader
         title="Balanças"
         count={total === undefined ? undefined : scaleCountText(total)}
-        description="Cada balança tem a sua automação, que envia os tickets dela. Os tickets parados esperando vínculo aparecem no sininho do sistema."
+        description="Cada balança tem a sua automação, que envia os tickets dela. O responsável recebe o aviso quando tickets ficam parados esperando vínculo."
         actions={<ScaleProgramDownload className="max-sm:order-last" />}
         primaryAction={canCreate ? <CreateLink href={NEW_SCALE_PATH}>Nova balança</CreateLink> : null}
       />

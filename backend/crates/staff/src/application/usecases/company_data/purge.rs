@@ -56,9 +56,6 @@ impl PurgeCompanyDataUseCase {
                     "employee_salaries": counts.employee_salaries,
                     "salary_launches": counts.salary_launches,
                     "write_idempotency": counts.write_idempotency,
-                    "time_clock_invitations": counts.time_clock_invitations,
-                    "work_schedules": counts.work_schedules,
-                    "absences": counts.absences,
                 }));
         let purged = self
             .company_data_repository
@@ -74,9 +71,7 @@ impl PurgeCompanyDataUseCase {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::application::usecases::fixtures::{
-        FULL_WEEK, World, at, days_ago, inbox, owner, system,
-    };
+    use crate::application::usecases::fixtures::{World, at, days_ago, inbox, owner, system};
 
     #[tokio::test]
     async fn deletes_every_record_of_the_company_once_with_counts() {
@@ -85,10 +80,6 @@ mod tests {
         world.store.add_employee(other.jose.clone());
         world.punch(&world.jose, at(days_ago(1), "07:58"));
         world.punch(&other.jose, at(days_ago(1), "07:58"));
-        for jose in [&world.jose, &other.jose] {
-            world.schedule(jose, "2026-10-01", FULL_WEEK);
-            world.absence(jose, "vacation", "2026-10-19", "2026-10-30");
-        }
         let usecase = PurgeCompanyDataUseCase::new(world.store.clone());
         let entry = inbox("staff.CompanyPurged");
 
@@ -117,16 +108,11 @@ mod tests {
                 employee_salaries: 0,
                 salary_launches: 0,
                 write_idempotency: 0,
-                time_clock_invitations: 0,
-                work_schedules: 1,
-                absences: 1,
             })
         );
         assert_eq!(again.data, None);
         assert_eq!(world.store.employees(), std::slice::from_ref(&other.jose));
         assert_eq!(world.store.punches().len(), 1);
-        assert_eq!(world.store.schedules()[0].employee_id(), other.jose.id());
-        assert_eq!(world.store.absences()[0].employee_id(), other.jose.id());
         assert_eq!(world.store.actions().len(), 1);
         assert_eq!(world.store.actions()[0].action, "staff.company_purged");
     }

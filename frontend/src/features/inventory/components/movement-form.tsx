@@ -82,7 +82,7 @@ import { useWithdrawalMarkup } from "../api/finance";
 import { useBoardPriceAt } from "../api/grain-debts";
 import { REGISTER_MOVEMENT_PATH, useRegisterMovement } from "../api/movements";
 import { balanceIn, useOwnerBalances } from "../api/stock-balances";
-import { NEW_APPLICATION_PATH, usedByApplication } from "../lib/application-only";
+import { leavesByApplication } from "../lib/application-only";
 import { COMPANY_STOCK_LABEL, WITHOUT_HARVEST_LABEL } from "../lib/labels";
 import { errorBalanceOf } from "../lib/error-balance";
 import { isNotFound } from "../lib/page-errors";
@@ -220,18 +220,18 @@ const NO_OTHER_COMPANY = "Você não tem outra companhia do mesmo dono.";
 const COST_HELP =
   "O valor de toda a quantidade, não o preço de uma unidade. Pode ser R$ 0,00 no saldo inicial.";
 const FINANCE_SETTINGS_PATH = "/financeiro/configuracoes";
+const NEW_APPLICATION_PATH = "/lavoura/aplicacoes/nova";
 const APPLICATION_ONLY_TEXT =
   "Defensivo e fertilizante só saem do estoque pela aplicação no talhão. Em venda ou devolução ao fornecedor, informe o comprador em “Mais detalhes”.";
 
 const PARTNER_DEBT_OWNER_ONLY =
-  "Só o dono pode lançar entrada em saldo negativo de parceiro. Use Cobrar, Abater com o saldo ou Não cobrar.";
+  "Só o dono pode lançar entrada em saldo negativo de parceiro. Use Cobrar, Abater com o saldo ou Deixar de cobrar.";
 
 function salePriceSentence(markup: number): string {
   return `O financeiro cobra a última lousa lançada mais ${formatMoney(markup)} por saca. Se não houver nenhuma lousa, a venda fica sem preço: abra a venda e informe o preço.`;
 }
 
 const NO_BOARD_PRICE = "Não há lousa lançada para este produto. Informe o preço.";
-const FARM_SALE_PRICE = "A venda fica sem preço: peça a quem pode editar vendas que abra a venda e informe o preço.";
 
 function referencePriceSentence(reference: number, markup: number): string {
   return `Última lousa mais ${formatMoney(markup)}: ${formatMoney(reference)} por saca.`;
@@ -277,7 +277,6 @@ function apiErrors(transferType: TransferType | null): ApiErrorOptions<MovementF
       [NEGATIVE_BALANCE_UNCONFIRMED]: "none",
       companies_not_same_owner: "destinationCompany",
       application_required: "alert",
-      harvest_closing_in_force: "alert",
       not_found: "none",
       forbidden: "alert",
       ...REGISTER_KEY_ERRORS,
@@ -414,13 +413,11 @@ function SalePriceLine({ markup }: { markup: number }) {
 function BuyerPicker({
   form,
   markup,
-  priceNote,
 }: {
   form: FormApi;
   markup: ReturnType<typeof useWithdrawalMarkup> | null;
-  priceNote?: string;
 }) {
-  const priceLine = markup === null ? priceNote : markup.isPending ? (
+  const priceLine = markup === null ? undefined : markup.isPending ? (
     <span data-slot="skeleton" className="block h-4 w-48 max-w-full animate-pulse rounded-md bg-muted" />
   ) : markup.isSuccess ? (
     <SalePriceLine markup={markup.data} />
@@ -651,9 +648,8 @@ function MovementForm() {
     subcategory: product?.subcategory ?? null,
     unit: product?.unit ?? null,
   });
-  const isFarm = companyKind === "farm";
-  const markup = useWithdrawalMarkup({ enabled: sale && !isFarm });
-  const canReadBoard = useCan("board_price:read") && !isFarm;
+  const markup = useWithdrawalMarkup({ enabled: sale });
+  const canReadBoard = useCan("board_price:read");
   const pricing = asksSalePrice({
     kind,
     transferType,
@@ -663,7 +659,7 @@ function MovementForm() {
   const board = useBoardPriceAt(productId ?? "", openedAt, {
     enabled: pricing && canReadBoard && productId !== null,
   });
-  const loadingReference = pricing && !isFarm && (markup.isPending || (canReadBoard && board.isPending));
+  const loadingReference = pricing && (markup.isPending || (canReadBoard && board.isPending));
   const referencePrice =
     pricing && markup.data !== undefined && board.data ? board.data.price_per_sack + markup.data : null;
   const confirmable = changesOwner || (kind === "adjustment" && direction === "decrease");
@@ -865,8 +861,7 @@ function MovementForm() {
 
   const confirmContentFor = (refusal: unknown, valid: MovementFormValues) => {
     const balance = errorBalanceOf(refusal);
-    if (balance === null) return null;
-    if (!confirmable && (balance.owner_id ?? null) !== null) return null;
+    if (!confirmable || balance === null) return null;
     const harvestName =
       stock.harvests?.find((each) => each.id === balance.harvest_id)?.name ??
       balanceIn(stock.balances, balance.harvest_id ?? null)?.harvest_name ??
@@ -1090,8 +1085,8 @@ function MovementForm() {
     />
   );
 
-  const byApplication = usedByApplication(companyKind, kind, product?.category, ownerIdOf(owner) === null);
-  const applicationNotice = byApplication && kind === "exit" && !values.counterparty ? (
+  const byApplication = leavesByApplication(companyKind, kind, product?.category, ownerIdOf(owner) === null);
+  const applicationNotice = byApplication && !values.counterparty ? (
     <Alert variant="info" role="status">
       <Info aria-hidden="true" />
       <AlertDescription>
@@ -1206,13 +1201,7 @@ function MovementForm() {
       <FieldLegend variant="label" className="mb-0 text-base font-semibold">
         Para
       </FieldLegend>
-      {sale ? (
-        <BuyerPicker
-          form={form}
-          markup={pricing || isFarm ? null : markup}
-          priceNote={isFarm && !pricing ? FARM_SALE_PRICE : undefined}
-        />
-      ) : null}
+      {sale ? <BuyerPicker form={form} markup={pricing ? null : markup} /> : null}
       {free ? <OwnerPicker form={form} name="destinationOwner" label="Dono" partnersOnly /> : null}
       {pricing ? (
         <SalePriceField

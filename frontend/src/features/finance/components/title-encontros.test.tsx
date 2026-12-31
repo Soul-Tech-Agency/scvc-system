@@ -89,21 +89,6 @@ describe("encontro de contas on a title", () => {
     expect(screen.queryByRole("button", { name: /Estornar o encontro/ })).not.toBeInTheDocument();
   });
 
-  it.each([
-    ["the owner", undefined, "Estorne o encontro de contas antes."],
-    [
-      "who isn't one",
-      restrictedTo("title:read", "title:delete", "settlement:delete"),
-      "Peça a um dono para estornar o encontro de contas antes.",
-    ],
-  ])("disables Remover while an encontro is live, telling %s what to do", async (_, membership, hint) => {
-    open({ has_settlements: true, encontros: [anEncontro] }, membership);
-
-    await userEvent.click(await screen.findByRole("button", { name: "Mais ações" }));
-
-    expect(await screen.findByRole("menuitem", { name: /Remover/ })).toHaveAccessibleDescription(hint);
-  });
-
   it("asks the owner for a reason to reverse", async () => {
     const user = userEvent.setup();
     open({ encontros: [anEncontro] });

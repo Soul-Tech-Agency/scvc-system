@@ -26,11 +26,10 @@ use crate::application::ports::product_catalog::ProductCatalog;
 use crate::application::ports::purchase_request_directory::PurchaseRequestDirectory;
 use crate::application::ports::stock_directory::StockDirectory;
 use crate::application::ports::ticket_directory::TicketDirectory;
-use crate::application::queries::operation::OperationKind;
 use crate::application::usecases::Ports;
 use crate::application::usecases::title::from_fiscal_note::{
     CreateTitleFromFiscalNoteRequest, CreateTitleFromFiscalNoteUseCase, ExistingTitle,
-    FromNoteDeps, Registered, TitleDraftFromFiscalNoteUseCase, TitleDraftRequest,
+    FromNoteDeps, TitleDraftFromFiscalNoteUseCase, TitleDraftRequest,
 };
 use crate::enterprise::value_objects::calendar::today;
 use crate::infra::database::fiscal_note_titles::PgFiscalNoteTitles;
@@ -96,43 +95,6 @@ pub struct DraftPastDueData {
     count: usize,
 }
 
-/// A purchase, sale, input purchase, freight or account the note's partner already has
-#[derive(Debug, Serialize, ToSchema)]
-pub struct DraftRegisteredData {
-    /// `purchase`, `sale`, `input_purchase`, `freight`, or `title` for an account typed by hand
-    #[schema(example = "purchase")]
-    kind: String,
-    /// `null` without the permission to read its kind
-    #[schema(required = true)]
-    id: Option<Uuid>,
-    /// `null` without the permission to read its kind
-    #[schema(required = true, example = "Compra de 10/12/2026")]
-    label: Option<String>,
-    #[schema(example = "2026-12-10")]
-    date: NaiveDate,
-    #[schema(example = 300_000)]
-    amount: i64,
-}
-
-impl DraftRegisteredData {
-    fn of(found: &Registered) -> Self {
-        Self {
-            kind: match found.kind {
-                OperationKind::Purchase => "purchase",
-                OperationKind::Sale => "sale",
-                OperationKind::InputPurchase => "input_purchase",
-                OperationKind::Freight => "freight",
-                OperationKind::Title => "title",
-            }
-            .to_string(),
-            id: found.id,
-            label: found.label.clone(),
-            date: found.date,
-            amount: found.amount,
-        }
-    }
-}
-
 #[derive(Debug, Serialize, ToSchema)]
 pub struct DraftWarningsData {
     /// The installments' sum differs from the note's total
@@ -140,14 +102,6 @@ pub struct DraftWarningsData {
     /// `null` when no installment is past due
     #[schema(required = true)]
     past_due: Option<DraftPastDueData>,
-    /// Registered with the same partner for the note's amount, up to 30 days from its date: maybe
-    /// the same bill, so creating the account needs `confirm_duplicate`
-    registered: Vec<DraftRegisteredData>,
-    /// The bill of a producer: the account comes out without the Funrural
-    from_producer: bool,
-    /// The kept file can't be read any more, so nothing says whether this is an entry note:
-    /// creating the account needs `confirm_duplicate`
-    file_unread: bool,
 }
 
 /// The title already made from the note: `{ id, kind, description }`, or `{ hidden: true }`
@@ -237,7 +191,7 @@ pub struct TitleDraftBody {
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not the owner and missing `title:create` or `invoice:read` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such note in the company, or removed (`not_found`)", body = ErrorBody),
-        (status = 422, description = "The note has no duplicatas (`fiscal_note_without_duplicatas`), is an entry note, its issuer's purchase (`fiscal_note_is_entry`), is one of a sale for future delivery, by the CFOP of its items (`fiscal_note_future_delivery`), is linked to a purchase, sale, input purchase or freight that makes its own title (`invoice_operation_has_title`), or to a manual account (`invoice_linked_to_title`)", body = ErrorBody),
+        (status = 422, description = "The note has no duplicatas (`fiscal_note_without_duplicatas`), is linked to a purchase, sale, input purchase or freight that makes its own title (`invoice_operation_has_title`), or to a manual account (`invoice_linked_to_title`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
         (status = 502, description = "The fiscal module did not answer (`gateway_error`)", body = ErrorBody),
     )
@@ -284,13 +238,6 @@ pub async fn title_draft(
                 past_due: (response.past_due > 0).then_some(DraftPastDueData {
                     count: response.past_due,
                 }),
-                registered: response
-                    .registered
-                    .iter()
-                    .map(DraftRegisteredData::of)
-                    .collect(),
-                from_producer: response.from_producer,
-                file_unread: response.file_unread,
             },
             existing_title: response.existing_title.as_ref().map(ExistingTitleData::of),
             draft_sha256: response.draft_sha256.clone(),
@@ -309,8 +256,7 @@ pub struct CreateTitleFromFiscalNoteBody {
     description: Option<String>,
     /// The `draft_sha256` of the preview the member confirmed
     draft_sha256: String,
-    /// `true`: the person saw what `possible_duplicate_title` or `fiscal_note_unread` warns about
-    /// and saves anyway
+    /// `true`: the person saw the titles of `possible_duplicate_title` and saves anyway
     #[serde(default)]
     confirm_duplicate: bool,
 }
@@ -339,8 +285,8 @@ pub struct TitleFromFiscalNoteBody {
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not the owner and missing `title:create` or `invoice:read` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such note in the company or removed, or the category or the partner doesn't exist in the company (`not_found`)", body = ErrorBody),
-        (status = 409, description = "The draft changed since the preview (`fiscal_note_draft_changed`), `confirm_duplicate` was not sent and a live title looks the same (`possible_duplicate_title`, with `duplicates`), something is already registered with the note's amount (`possible_duplicate_title`) or the note's kept file can't be read (`fiscal_note_unread`), or the category was removed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "No partner with the note's document (`partner_missing`), no duplicatas (`fiscal_note_without_duplicatas`), an entry note, its issuer's purchase (`fiscal_note_is_entry`), one of a sale for future delivery (`fiscal_note_future_delivery`), linked to an operation that makes its own title (`invoice_operation_has_title`) or to a manual account (`invoice_linked_to_title`), an income category on a payable or an expense one on a receivable (`category_kind_mismatch`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 409, description = "The draft changed since the preview (`fiscal_note_draft_changed`), a live title looks the same and `confirm_duplicate` was not sent (`possible_duplicate_title`, with `duplicates`), or the category was removed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "No partner with the note's document (`partner_missing`), no duplicatas (`fiscal_note_without_duplicatas`), linked to an operation that makes its own title (`invoice_operation_has_title`) or to a manual account (`invoice_linked_to_title`), an income category on a payable or an expense one on a receivable (`category_kind_mismatch`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
         (status = 502, description = "The fiscal module did not answer (`gateway_error`)", body = ErrorBody),
     )
@@ -388,7 +334,6 @@ pub async fn create(
         DraftInstallmentData,
         DraftWarningsData,
         DraftPastDueData,
-        DraftRegisteredData,
         ExistingTitleData,
         CreateTitleFromFiscalNoteBody,
         TitleFromFiscalNoteBody,

@@ -5,7 +5,6 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::register_manual::MANUAL_APPROVAL_ACTIVE;
 use super::{
     TicketAliasMap, TicketLabels, TicketSources, ensure_harvest_open, ensure_old_one_reviewed,
     possible_duplicate_message, rule, stock_json, stock_requested,
@@ -30,7 +29,6 @@ pub struct RepostTicketResponse {
 pub struct RepostTicketUseCase {
     ticket_repository: Arc<dyn TicketRepository>,
     sources: TicketSources,
-    approval_active: bool,
 }
 
 impl RepostTicketUseCase {
@@ -38,7 +36,6 @@ impl RepostTicketUseCase {
         Self {
             ticket_repository,
             sources,
-            approval_active: MANUAL_APPROVAL_ACTIVE,
         }
     }
 
@@ -60,10 +57,6 @@ impl RepostTicketUseCase {
         ticket.ensure_repostable()?;
         ensure_old_one_reviewed(self.ticket_repository.as_ref(), &ticket).await?;
         let before = stock_json(&ticket);
-        let approved = (
-            ticket.stock().harvest_id(),
-            ticket.stock().without_harvest(),
-        );
         if request.harvest_id.is_some() {
             ticket.forget_without_harvest();
         }
@@ -107,10 +100,6 @@ impl RepostTicketUseCase {
             }
             ticket.post_anyway();
         }
-        ticket.end_approval(
-            (harvest_id, ticket.stock().without_harvest()) != approved,
-            self.approval_active,
-        );
         let Admission {
             ticket,
             mut action,
@@ -185,132 +174,7 @@ mod tests {
         DiscountChoice, UpdateTicketRequest, UpdateTicketUseCase,
     };
 
-    use crate::application::usecases::ticket::register_manual::{
-        RegisterManualTicketRequest, RegisterManualTicketUseCase,
-    };
-    use crate::enterprise::entities::ticket::TicketLinks;
-    use crate::enterprise::value_objects::manual_ticket::ManualApproval;
-    use crate::enterprise::value_objects::participant_link::ParticipantLink;
     use crate::enterprise::value_objects::stock_status::StockStatus;
-    use shared_kernel::value_objects::PartnerType;
-
-    /// A manual ticket whose posting was undone: one approved before, or typed before the rule.
-    async fn undone_manual(world: &World, approved: bool) -> Ticket {
-        let register = RegisterManualTicketUseCase::new(world.store.clone(), world.sources());
-        let register = if approved {
-            register
-        } else {
-            register.before_the_approval()
-        };
-        let ticket = register
-            .handle(
-                &owner(world.company_id),
-                RegisterManualTicketRequest {
-                    retry: None,
-                    direction: "inbound".to_string(),
-                    product_id: world.soybean,
-                    partners: vec![(PartnerType::Producer, world.magno)],
-                    own_stock: false,
-                    gross_weight_kg: 45_000,
-                    tare_weight_kg: 15_000,
-                    discounts: Vec::new(),
-                    first_weighing_at: None,
-                    second_weighing_at: "2026-10-13T09:20:00-03:00".parse().unwrap(),
-                    tractor_plate: Some("ABC1D23".to_string()),
-                    trailer_plates: Vec::new(),
-                    harvest_id: None,
-                    reason: Some("paper_ticket".to_string()),
-                    reason_text: None,
-                    source_document: None,
-                    weight_confirmed: false,
-                },
-            )
-            .await
-            .unwrap()
-            .data;
-        world.store.update_ticket(ticket.id(), |ticket| {
-            if approved {
-                let links = TicketLinks {
-                    product_id: Some(world.soybean),
-                    producer: ParticipantLink::Partner(world.magno),
-                    ..TicketLinks::default()
-                };
-                ticket
-                    .approve_manual(Uuid::now_v7(), chrono::Utc::now(), &links)
-                    .unwrap();
-            }
-            ticket.record_posted(Uuid::now_v7(), None);
-            ticket.revert().unwrap();
-            ticket.record_reversed();
-        });
-        world.store.forget_writes();
-        world.store.ticket(ticket.id()).unwrap()
-    }
-
-    async fn relaunched(
-        world: &World,
-        ticket: &Ticket,
-        harvest_id: Option<Option<Uuid>>,
-        approval_active: bool,
-    ) -> Ticket {
-        RepostTicketUseCase {
-            approval_active,
-            ..usecase(world)
-        }
-        .handle(
-            &clerk(world),
-            RepostTicketRequest {
-                id: ticket.id(),
-                harvest_id,
-                post_anyway: false,
-            },
-        )
-        .await
-        .unwrap()
-        .data
-    }
-
-    #[tokio::test]
-    async fn an_approved_ticket_relaunched_with_another_harvest_waits_for_a_new_approval() {
-        let world = World::new();
-        let ticket = undone_manual(&world, true).await;
-
-        let waiting = relaunched(&world, &ticket, Some(Some(world.harvest)), false).await;
-
-        assert!(waiting.waits_for_approval());
-        assert_eq!(waiting.stock().harvest_id(), Some(world.harvest));
-        assert_eq!(waiting.manual().unwrap().approval, ManualApproval::Waiting);
-        assert!(world.store.events().is_empty());
-    }
-
-    #[tokio::test]
-    async fn a_relaunch_that_changes_nothing_asks_for_no_approval() {
-        for approved in [true, false] {
-            for same in [None, Some(None)] {
-                let world = World::new();
-                let ticket = undone_manual(&world, approved).await;
-
-                let sent = relaunched(&world, &ticket, same, true).await;
-
-                assert_eq!(sent.stock().status(), StockStatus::Requested);
-                assert_eq!(world.store.published::<TicketStockRequested>().len(), 1);
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn a_ticket_from_before_the_rule_relaunched_with_another_harvest_waits_once_it_is_on() {
-        for (approval_active, waits) in [(true, true), (false, false)] {
-            let world = World::new();
-            let ticket = undone_manual(&world, false).await;
-            let harvest = Some(Some(world.harvest));
-
-            let sent = relaunched(&world, &ticket, harvest, approval_active).await;
-
-            assert_eq!(sent.waits_for_approval(), waits);
-            assert_eq!(world.store.events().is_empty(), waits);
-        }
-    }
 
     fn usecase(world: &World) -> RepostTicketUseCase {
         RepostTicketUseCase::new(world.store.clone(), world.sources())
@@ -611,6 +475,36 @@ mod tests {
                 ..
             }))
         ));
+        assert!(world.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_manual_ticket_waiting_for_approval_is_not_reposted_even_when_asked_twice() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Requested).await;
+        world.store.update_ticket(ticket.id(), |ticket| {
+            ticket.record_rejected("awaiting_approval");
+        });
+
+        for post_anyway in [false, true] {
+            assert!(matches!(
+                usecase(&world)
+                    .handle(
+                        &clerk(&world),
+                        RepostTicketRequest {
+                            id: ticket.id(),
+                            harvest_id: Some(Some(world.harvest)),
+                            post_anyway,
+                        },
+                    )
+                    .await,
+                Err(UseCaseError::Domain(DomainError::Rule {
+                    code: "manual_ticket_awaiting_approval",
+                    ..
+                }))
+            ));
+        }
+        assert!(world.store.published::<TicketStockRequested>().is_empty());
         assert!(world.store.actions().is_empty());
     }
 

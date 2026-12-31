@@ -167,7 +167,7 @@ test.describe("Tickets", () => {
 
     await page.getByRole("button", { name: "Desfazer lançamento" }).click();
     const dialog = page.getByRole("alertdialog", { name: "Desfazer o lançamento do ticket 48213?" });
-    await expect(dialog.getByRole("textbox", { name: "Motivo" })).toBeVisible();
+    await expect(dialog).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Cancelar" })).toBeFocused();
     expect(await wcagViolations(page)).toEqual([]);
   });

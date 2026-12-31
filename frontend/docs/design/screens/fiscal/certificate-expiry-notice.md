@@ -1,14 +1,12 @@
 # Aviso de certificado digital a vencer
 
-**Route:** none: a notice in the bell of the header (`design-system.md` 3.3), on every page of the App layout · **Users:** the owners of the company (the certificate is owner only, so only they are told, and only here) · **Permission:** owner only · **Company kinds:** farm and grain merchant
+**Route:** none: a notice in the bell of the header (`design-system.md` 3.3), on every page of the App layout · **Users:** the owners of the company (the certificate is owner only, so only they are told, by e-mail and WhatsApp and here) · **Permission:** owner only · **Company kinds:** farm and grain merchant
 
 Rules: `docs/product/features/certificate-expiry-warning.md` (#13), `backend/crates/fiscal/docs/profile-and-certificate.md` (Certificate, Certificate expiry warning). Patterns: `design-system.md` 3.3 (the bell), 6.9 (fiscal), 8.
 
 > **Bell, not a band (user, 2026-12-26).** This was a full-width banner at the top of every screen. It is now a notice in the bell of the header, with the same permission and destination. Since 2026-12-27 it is a card of the category "Notas fiscais", with a short title and a line (3.3).
 
 ## Purpose
-
-**Since 2026-12-29 (user) this notice is the only warning:** the e-mail and WhatsApp messages mentioned below are no longer sent.
 
 The feature is mostly a message: a daily job tells every owner by e-mail and WhatsApp at 30, 15, 7, and 1 day before the certificate expires, and on the day. The feature leaves one thing to the interface: "showing the expiry on screen". This spec does that in two places:
 

@@ -109,10 +109,7 @@ export const HARVEST_FORM_TEXTS = {
   finalHelp: "Depois dos descontos. É por ele que contamos as sacas.",
   netUnit: "Unidade do peso líquido",
   finalUnit: "Unidade do peso final",
-  fixedField: (canRedo: boolean) =>
-    `O talhão e a safra não podem ser trocados. Para isso, ${
-      canRedo ? "remova a colheita e registre outra" : "peça a quem pode remover a colheita e registrar outra"
-    }.`,
+  fixedField: "O talhão e a safra não podem ser trocados. Para isso, remova a colheita e registre outra.",
   readOnly: "Você pode ver estes dados, mas não pode alterá-los.",
   back: "Voltar",
   refresh: "Atualizar listas",
@@ -739,11 +736,6 @@ function changedBody(record: HarvestRecord, valid: HarvestRecordFormValues): Upd
 
 function EditForm({ record, onRefresh }: { record: HarvestRecord; onRefresh: () => void }) {
   const router = useFormRouter();
-  const canDelete = useCan("field_harvest:delete");
-  const canCreate = useCan("field_harvest:create");
-  const canReadHarvests = useCan("harvest:read");
-  const canReadFields = useCan("field:read");
-  const canRedo = canDelete && canCreate && canReadHarvests && canReadFields;
   const [today] = useState(() => todayInBrasilia());
   const schema = useMemo(
     () => harvestRecordFormSchema(today, { savedNetGrams: record.net_grams }),
@@ -791,7 +783,7 @@ function EditForm({ record, onRefresh }: { record: HarvestRecord; onRefresh: () 
             <LabeledValue label="Safra" value={harvestSeasonName(record)} />
             <LabeledValue label="Talhão" value={harvestFieldName(record)} />
           </LabeledValueList>
-          <p className="text-sm text-muted-foreground">{HARVEST_FORM_TEXTS.fixedField(canRedo)}</p>
+          <p className="text-sm text-muted-foreground">{HARVEST_FORM_TEXTS.fixedField}</p>
           <FormField
             control={form.control}
             name="harvestedOn"

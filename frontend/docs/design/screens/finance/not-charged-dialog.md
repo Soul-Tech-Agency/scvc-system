@@ -186,7 +186,7 @@ Ver o histórico desta conta
 
 ### "Remover" and "Editar" with a live Não cobrado
 
-"Remover" is disabled with the second line "Estorne o Não cobrado antes." (approved; for who isn't an owner, "Peça a um dono para estornar o Não cobrado antes."; the existing "Estorne as baixas antes." stays when there is a baixa). The origin's own cancel screens show the API's refusal "Estorne o Não cobrado antes." (approved) in their `Alert` (AC-7). A Não cobrado line has no "Editar": it is never edited (AC-6); `PATCH /settlements/{id}` is not called.
+"Remover" is disabled with the second line "Estorne o Não cobrado antes." (approved; the existing "Estorne as baixas antes." stays when there is a baixa). The origin's own cancel screens show the API's refusal "Estorne o Não cobrado antes." (approved) in their `Alert` (AC-7). A Não cobrado line has no "Editar": it is never edited (AC-6); `PATCH /settlements/{id}` is not called.
 
 ### History
 

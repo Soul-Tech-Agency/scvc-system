@@ -102,7 +102,6 @@ export const INPUT_PURCHASE_FORM_TEXTS = {
   expenseHint: "Escolha uma categoria de despesa.",
   freight: "Frete",
   freightHelp: "O frete entra no custo dos produtos, dividido pelo valor de cada um. Depois de registrada a compra, ele não muda.",
-  carrierAsk: "Para frete de transportadora, peça a um dono «Fretes: Criar».",
   noFreight: "Sem frete",
   noteFreight: "Na mesma nota",
   carrierFreight: "De uma transportadora",
@@ -463,11 +462,7 @@ function FreightFields({ form, total }: { form: PurchaseForm; total: number }) {
         control={form.control}
         name="freight"
         legend={INPUT_PURCHASE_FORM_TEXTS.freight}
-        description={
-          canCreateFreight
-            ? INPUT_PURCHASE_FORM_TEXTS.freightHelp
-            : `${INPUT_PURCHASE_FORM_TEXTS.freightHelp} ${INPUT_PURCHASE_FORM_TEXTS.carrierAsk}`
-        }
+        description={INPUT_PURCHASE_FORM_TEXTS.freightHelp}
         options={[
           { value: "none", label: INPUT_PURCHASE_FORM_TEXTS.noFreight },
           { value: "note", label: INPUT_PURCHASE_FORM_TEXTS.noteFreight },

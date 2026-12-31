@@ -1,4 +1,4 @@
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Utc};
 use shared_kernel::DomainError;
 use uuid::Uuid;
 
@@ -56,61 +56,6 @@ impl PartnerCredit {
             created_by,
             created_at: shared_kernel::now(),
         })
-    }
-}
-
-/// What a person did with a credit. The balance of a credit is its amount less its moves not
-/// undone; it is never stored.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PartnerCreditMove {
-    pub id: Uuid,
-    pub company_id: Uuid,
-    pub credit_id: Uuid,
-    pub target: CreditMoveTarget,
-    pub amount: i64,
-    pub moved_on: NaiveDate,
-    pub created_by: Uuid,
-    pub created_at: DateTime<Utc>,
-    pub undone: Option<CreditMoveUndone>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CreditMoveTarget {
-    /// Used on a bill of the same customer.
-    Use { offset_id: Uuid },
-    /// Given back to him, with the proofs that it was.
-    Return {
-        transaction_id: Uuid,
-        document_ids: Vec<Uuid>,
-    },
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CreditMoveUndone {
-    pub by: Uuid,
-    pub at: DateTime<Utc>,
-    /// `None` only to who doesn't see it.
-    pub reason: Option<String>,
-}
-
-impl PartnerCreditMove {
-    pub fn is_live(&self) -> bool {
-        self.undone.is_none()
-    }
-
-    pub fn document_ids(&self) -> &[Uuid] {
-        match &self.target {
-            CreditMoveTarget::Use { .. } => &[],
-            CreditMoveTarget::Return { document_ids, .. } => document_ids,
-        }
-    }
-
-    pub fn undo(&mut self, by: Uuid, reason: &str) {
-        self.undone = Some(CreditMoveUndone {
-            by,
-            at: shared_kernel::now(),
-            reason: Some(reason.to_string()),
-        });
     }
 }
 

@@ -181,8 +181,7 @@ fn undo(
         "intercompany_settlement_id": pair.id,
         "other_company_name": other_company_name,
     }))
-    .personal_fields(["/reversal_reason"])
-    .read_permission("title:read");
+    .personal_fields(["/reversal_reason"]);
     changes.titles.push(Stored::Changed(title));
     changes.settlements.push(Stored::Changed(settlement));
     if let Some(mut transaction) = transaction {

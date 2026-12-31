@@ -521,15 +521,6 @@ impl Title {
             .any(|installment| installment.reimbursement.is_some())
     }
 
-    /// What the title can't go below: its settled part, or all of it when it is owed to who paid.
-    pub fn held(&self) -> i64 {
-        if self.is_reimbursed() {
-            self.amount()
-        } else {
-            self.settled()
-        }
-    }
-
     /// Why a title that [`has_settlements`](Self::has_settlements) can't change.
     pub fn settled_refusal(&self) -> DomainError {
         if self.settled() > 0 {
@@ -1497,35 +1488,6 @@ mod tests {
         receivable.shrink(300).unwrap();
         assert_eq!(receivable.amount(), 1_200);
         assert!(!receivable.can_shrink(1_200));
-    }
-
-    #[test]
-    fn a_later_load_never_changes_a_paid_installment_or_a_date_set_by_hand() {
-        let mut receivable = title(
-            TitleOrigin::Fixation(Uuid::now_v7()),
-            vec![
-                installment("2026-04-14", 1_000),
-                installment("2026-05-02", 700),
-            ],
-        );
-        receivable.settle(1, 400).unwrap();
-
-        receivable.grow_due(date("2026-04-14"), 500).unwrap();
-        receivable.grow_due(date("2026-04-14"), 200).unwrap();
-
-        let found: Vec<_> = receivable
-            .installments()
-            .iter()
-            .map(|each| (each.number(), each.due_on(), each.amount(), each.settled()))
-            .collect();
-        assert_eq!(
-            found,
-            [
-                (1, date("2026-04-14"), 1_000, 400),
-                (2, date("2026-05-02"), 700, 0),
-                (3, date("2026-04-14"), 700, 0),
-            ]
-        );
     }
 
     #[test]

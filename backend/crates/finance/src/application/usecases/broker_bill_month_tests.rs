@@ -1,10 +1,8 @@
-//! The broker's bill due in a closed month (ADR 0045): an act on a delivery doesn't lower it, and
-//! what one adds to it is due apart, in the current month (user, 2026-12-30).
+//! The broker's bill due in a closed month (ADR 0045): an act on a delivery doesn't lower it.
 use chrono::NaiveDate;
 use shared_kernel::UseCaseError;
 use uuid::Uuid;
 
-use super::fixation::register::{RegisterFixationRequest, RegisterFixationUseCase};
 use super::fixation::remove::{RemoveFixationRequest, RemoveFixationUseCase};
 use super::fixtures::{Kit, date, sacks};
 use super::purchase::ContractInput;
@@ -18,7 +16,7 @@ use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::purchase::{Purchase, PurchaseDraft};
 use crate::enterprise::entities::sale::Sale;
-use crate::enterprise::value_objects::calendar::{add_months, first_of_month, today};
+use crate::enterprise::entities::title::InstallmentDraft;
 use crate::enterprise::value_objects::commission_rate::CommissionRate;
 use crate::enterprise::value_objects::commission_status::CommissionStatus;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
@@ -27,6 +25,8 @@ use crate::enterprise::value_objects::pricing::Pricing;
 
 /// The broker's bill is due in it; the deliveries are of March.
 const DUE_ON: &str = "2026-01-31";
+/// Where the seventh release bills what a load adds after January was closed.
+const APART: &str = "2026-12-31";
 
 fn brokered(
     kit: &Kit,
@@ -63,36 +63,6 @@ async fn deliver(kit: &Kit, contract: &Contract) -> Sale {
         .await
         .unwrap()
         .data
-}
-
-async fn buy(kit: &Kit, contract: &Contract) -> Purchase {
-    let purchase = Purchase::new(PurchaseDraft {
-        company_id: kit.company_id,
-        producer_id: kit.producer,
-        product_id: kit.soybean.id,
-        quantity: sacks(100),
-        purchased_on: date("2026-03-10"),
-        purchased_at: None,
-        harvest_id: Some(kit.harvest.id),
-    })
-    .unwrap();
-    kit.store
-        .seed(|state| state.purchases.push(purchase.clone()));
-    UpdatePurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
-        .handle(
-            &kit.owner(),
-            UpdatePurchaseRequest {
-                id: purchase.id(),
-                contract: Some(ContractInput {
-                    contract_id: contract.id(),
-                    board_price_id: None,
-                }),
-                ..UpdatePurchaseRequest::default()
-            },
-        )
-        .await
-        .unwrap();
-    purchase
 }
 
 async fn split(
@@ -149,13 +119,52 @@ fn installments(kit: &Kit, brokerage: &Brokerage) -> Vec<(NaiveDate, i64)> {
         .collect()
 }
 
-fn january(amount: i64) -> (NaiveDate, i64) {
-    (date(DUE_ON), amount)
+/// Two loads, the second one billed apart.
+async fn billed_apart(kit: &Kit) -> (Contract, Brokerage) {
+    let (contract, brokerage) = brokered(
+        kit,
+        ContractKind::Sale,
+        Pricing::ToBeFixed,
+        CommissionRate::PerSack(10),
+    );
+    deliver(kit, &contract).await;
+    deliver(kit, &contract).await;
+    let mut payable = kit.broker_payable(brokerage.id()).unwrap();
+    let drafts = [DUE_ON, APART].map(|due_on| InstallmentDraft {
+        due_on: date(due_on),
+        amount: 5_000,
+    });
+    payable.revalue(drafts.into()).unwrap();
+    kit.store_title(&payable);
+    (contract, brokerage)
 }
 
-fn apart(amount: i64) -> (NaiveDate, i64) {
-    let month_end = add_months(first_of_month(today()), 1).pred_opt().unwrap();
-    (month_end, amount)
+#[tokio::test]
+async fn a_new_load_does_not_join_what_was_billed_apart_to_the_closed_month() {
+    let kit = Kit::new();
+    let (contract, brokerage) = billed_apart(&kit).await;
+    close_january(&kit);
+
+    deliver(&kit, &contract).await;
+
+    assert_eq!(
+        installments(&kit, &brokerage),
+        [(date(DUE_ON), 5_000), (date(APART), 10_000)]
+    );
+}
+
+#[tokio::test]
+async fn a_load_taken_back_lowers_first_what_was_billed_apart() {
+    let kit = Kit::new();
+    let (_, brokerage) = billed_apart(&kit).await;
+    let sale = kit.store.state().sales[0].clone();
+
+    CancelSaleUseCase::new(kit.repositories.clone())
+        .handle(&kit.owner(), CancelSaleRequest { id: sale.id() })
+        .await
+        .unwrap();
+
+    assert_eq!(installments(&kit, &brokerage), [(date(DUE_ON), 5_000)]);
 }
 
 #[tokio::test]
@@ -204,95 +213,7 @@ async fn a_load_split_again_does_not_lower_a_broker_s_bill_of_a_closed_month() {
 }
 
 #[tokio::test]
-async fn what_a_sale_adds_to_a_bill_of_a_closed_month_is_due_apart_in_the_current_one() {
-    for paid in [0, 10_000] {
-        let kit = Kit::new();
-        let (contract, brokerage) = brokered(
-            &kit,
-            ContractKind::Sale,
-            Pricing::Fixed(12_000),
-            CommissionRate::PerSack(10),
-        );
-        deliver(&kit, &contract).await;
-        deliver(&kit, &contract).await;
-        assert_eq!(installments(&kit, &brokerage), [january(10_000)]);
-        if paid > 0 {
-            kit.pay(&kit.broker_payable(brokerage.id()).unwrap(), paid);
-        }
-        close_january(&kit);
-
-        deliver(&kit, &contract).await;
-        assert_eq!(
-            installments(&kit, &brokerage),
-            [january(10_000), apart(5_000)]
-        );
-        deliver(&kit, &contract).await;
-
-        assert_eq!(
-            installments(&kit, &brokerage),
-            [january(10_000), apart(10_000)]
-        );
-        assert_eq!(kit.broker_payable(brokerage.id()).unwrap().settled(), paid);
-    }
-}
-
-#[tokio::test]
-async fn what_a_purchase_adds_to_a_bill_of_a_closed_month_is_due_apart_in_the_current_one() {
-    let kit = Kit::new();
-    let (contract, brokerage) = brokered(
-        &kit,
-        ContractKind::Purchase,
-        Pricing::Fixed(6_000),
-        CommissionRate::PerSack(10),
-    );
-    buy(&kit, &contract).await;
-    close_january(&kit);
-
-    buy(&kit, &contract).await;
-
-    assert_eq!(
-        installments(&kit, &brokerage),
-        [january(1_000), apart(1_000)]
-    );
-}
-
-#[tokio::test]
-async fn what_a_fixation_adds_to_a_bill_of_a_closed_month_is_due_apart_in_the_current_one() {
-    let kit = Kit::new();
-    let (contract, brokerage) = brokered(
-        &kit,
-        ContractKind::Sale,
-        Pricing::ToBeFixed,
-        CommissionRate::Percentage(50),
-    );
-    kit.fixation(&contract, 500, 6_500, "2026-03-12");
-    deliver(&kit, &contract).await;
-    deliver(&kit, &contract).await;
-    close_january(&kit);
-    assert_eq!(installments(&kit, &brokerage), [january(16_250)]);
-
-    RegisterFixationUseCase::new(kit.repositories.clone(), kit.ports.clone())
-        .handle(
-            &kit.owner(),
-            RegisterFixationRequest {
-                contract_id: contract.id(),
-                quantity: sacks(500),
-                price_per_sack: 6_500,
-                fixed_on: date("2026-03-12"),
-                retry: None,
-            },
-        )
-        .await
-        .unwrap();
-
-    assert_eq!(
-        installments(&kit, &brokerage),
-        [january(16_250), apart(16_250)]
-    );
-}
-
-#[tokio::test]
-async fn the_first_bill_of_a_broker_whose_month_is_closed_is_due_in_the_current_one() {
+async fn a_delivery_that_only_raises_the_bill_of_a_closed_month_still_enters() {
     let kit = Kit::new();
     let (contract, brokerage) = brokered(
         &kit,
@@ -300,40 +221,12 @@ async fn the_first_bill_of_a_broker_whose_month_is_closed_is_due_in_the_current_
         Pricing::Fixed(12_000),
         CommissionRate::PerSack(10),
     );
+    deliver(&kit, &contract).await;
     close_january(&kit);
 
     deliver(&kit, &contract).await;
 
-    assert_eq!(installments(&kit, &brokerage), [apart(5_000)]);
-}
-
-#[tokio::test]
-async fn a_load_made_smaller_lowers_what_is_due_apart_and_never_the_closed_month() {
-    let kit = Kit::new();
-    let (contract, brokerage) = brokered(
-        &kit,
-        ContractKind::Sale,
-        Pricing::Fixed(12_000),
-        CommissionRate::PerSack(10),
-    );
-    kit.sale(kit.buyer, 500, "2026-03-10T15:00:00Z");
-    let load = || kit.store.state().sales[0].clone();
-    split(&kit, &load(), &contract, sacks(300)).await.unwrap();
-    close_january(&kit);
-
-    for (quantity, difference) in [(500, Some(2_000)), (400, Some(1_000)), (300, None)] {
-        split(&kit, &load(), &contract, sacks(quantity))
-            .await
-            .unwrap();
-
-        let wanted: Vec<(NaiveDate, i64)> = std::iter::once(january(3_000))
-            .chain(difference.map(apart))
-            .collect();
-        assert_eq!(installments(&kit, &brokerage), wanted);
-    }
-    assert_january(split(&kit, &load(), &contract, sacks(200)).await);
-
-    assert_eq!(installments(&kit, &brokerage), [january(3_000)]);
+    assert_eq!(bill(&kit, &brokerage), 10_000);
 }
 
 #[tokio::test]
@@ -375,7 +268,32 @@ async fn the_stock_does_not_undo_a_delivery_whose_broker_s_bill_is_of_a_closed_m
         Pricing::Fixed(6_000),
         CommissionRate::PerSack(10),
     );
-    let purchase = buy(&kit, &contract).await;
+    let purchase = Purchase::new(PurchaseDraft {
+        company_id: kit.company_id,
+        producer_id: kit.producer,
+        product_id: kit.soybean.id,
+        quantity: sacks(100),
+        purchased_on: date("2026-03-10"),
+        purchased_at: None,
+        harvest_id: Some(kit.harvest.id),
+    })
+    .unwrap();
+    kit.store
+        .seed(|state| state.purchases.push(purchase.clone()));
+    UpdatePurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
+        .handle(
+            &kit.owner(),
+            UpdatePurchaseRequest {
+                id: purchase.id(),
+                contract: Some(ContractInput {
+                    contract_id: contract.id(),
+                    board_price_id: None,
+                }),
+                ..UpdatePurchaseRequest::default()
+            },
+        )
+        .await
+        .unwrap();
     let (contract, _) = brokered(
         &kit,
         ContractKind::Sale,

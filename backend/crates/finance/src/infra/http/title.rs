@@ -22,7 +22,6 @@ use crate::application::usecases::encontro::TitleEncontro;
 use crate::application::usecases::intercompany::both_sides::can_settle_both_sides;
 use crate::application::usecases::intercompany::not_charged::can_not_charge_pair;
 use crate::application::usecases::partner_credit::NamedPartnerCredit;
-use crate::application::usecases::payment_load::PaymentLoad;
 use crate::application::usecases::title::get::{GetTitleRequest, GetTitleUseCase, NamedAuthor};
 use crate::application::usecases::title::list::{
     ListTitlesRequest, ListTitlesUseCase, TitleTotals,
@@ -34,8 +33,6 @@ use crate::application::usecases::title::update::{
     TitleUpdateWarning, UpdateTitleRequest, UpdateTitleUseCase,
 };
 use crate::application::usecases::title::{InstallmentInput, TitleView};
-use crate::enterprise::entities::partner_credit::CreditMoveTarget;
-use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::entities::title::{Title, installment_status, title_status};
 use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
@@ -173,31 +170,6 @@ impl TitleDocumentsData {
     }
 }
 
-/// What took back the title, or a part of it: "Estorno da conta", no payment
-#[derive(Debug, Serialize, ToSchema)]
-pub struct TitleReversalData {
-    #[schema(example = "Venda cancelada")]
-    reason: String,
-    /// `null` when the system did it, or when the member is no longer found
-    #[schema(required = true, example = "Maria")]
-    by_name: Option<String>,
-}
-
-impl TitleReversalData {
-    fn of(settlement: &Settlement, labels: &Labels) -> Option<Self> {
-        let offset = labels
-            .offset(settlement.offset_id()?)
-            .filter(|offset| offset.is_reversal())?;
-        Some(Self {
-            reason: offset.reason()?.to_string(),
-            by_name: offset
-                .created_by()
-                .and_then(|id| labels.member(id))
-                .map(str::to_string),
-        })
-    }
-}
-
 #[derive(Debug, Serialize, ToSchema)]
 pub struct TitleSettlementData {
     #[serde(flatten)]
@@ -217,9 +189,6 @@ pub struct TitleSettlementData {
     /// Only in `GET /titles/{id}`, and only `true`: the caller may reverse this payment with `keep_as_credit`
     #[serde(skip_serializing_if = "Option::is_none")]
     can_keep_as_credit: Option<bool>,
-    /// Only with `offset_purpose` `reversal`: why the title was reversed, and by whom
-    #[serde(skip_serializing_if = "Option::is_none")]
-    reversal: Option<TitleReversalData>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -521,7 +490,6 @@ impl TitleDetailData {
                     receipt_missing: None,
                     refund_proof_required: None,
                     can_keep_as_credit: None,
-                    reversal: TitleReversalData::of(settlement, labels),
                 })
                 .collect(),
         }
@@ -762,61 +730,6 @@ pub struct TitleWithPaymentAccountData {
     /// On a receivable, the customer's credits, from any bill; absent without one
     #[serde(skip_serializing_if = "Vec::is_empty")]
     customer_credits: Vec<TitleCustomerCreditData>,
-    /// On a fixation's receivable more than one load shares, one of them undone: whose payment is
-    /// reversed is chosen among them (`load_sale_id`); absent otherwise
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    payment_loads: Vec<TitlePaymentLoadData>,
-    /// The payments that were reversed, the first reversed first; absent without one
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    reversed_payments: Vec<TitleReversedPaymentData>,
-}
-
-/// A payment that was reversed: the installment owes it again
-#[derive(Debug, Serialize, ToSchema)]
-pub struct TitleReversedPaymentData {
-    id: Uuid,
-    #[schema(example = 1)]
-    installment_number: i16,
-    /// `null` when it was paid with another company's account
-    #[schema(required = true, example = "Caixa")]
-    account_name: Option<String>,
-    /// Cents that had left or entered the account
-    #[schema(example = 1000000)]
-    net: i64,
-    settled_on: NaiveDate,
-    reversed_at: DateTime<Utc>,
-    /// `null` without `change_record:read`, and when nobody said
-    #[schema(required = true)]
-    reason: Option<String>,
-    /// Who reversed it stated that it was typed by mistake: no money had left or entered
-    no_money_moved: bool,
-}
-
-/// A load a fixation's receivable charges
-#[derive(Debug, Serialize, ToSchema)]
-pub struct TitlePaymentLoadData {
-    sale_id: Uuid,
-    sold_on: NaiveDate,
-    /// Grams of it priced by the fixation
-    #[schema(example = 30000000)]
-    quantity: i64,
-    /// Cents of it in the receivable
-    #[schema(example = 6000000)]
-    value: i64,
-    /// Its exit was reversed: it leaves the contract once its payments are reversed
-    undone: bool,
-}
-
-impl From<PaymentLoad> for TitlePaymentLoadData {
-    fn from(load: PaymentLoad) -> Self {
-        Self {
-            sale_id: load.sale_id,
-            sold_on: load.sold_on,
-            quantity: load.quantity,
-            value: load.value,
-            undone: load.undone,
-        }
-    }
 }
 
 /// Money of a reversed payment the customer left as a credit
@@ -824,11 +737,6 @@ impl From<PaymentLoad> for TitlePaymentLoadData {
 pub struct TitleCustomerCreditData {
     id: Uuid,
     amount: i64,
-    /// What is left of it, after what was used and returned
-    balance: i64,
-    /// The reversed payment it came from: the proof of a return is attached to it
-    #[schema(required = true)]
-    settlement_id: Option<Uuid>,
     /// The bill it had paid
     title_id: Uuid,
     title_description: String,
@@ -840,95 +748,20 @@ pub struct TitleCustomerCreditData {
     #[schema(required = true)]
     created_by_name: Option<String>,
     created_at: DateTime<Utc>,
-    /// Whether the caller may use it on this bill now; the server still checks
-    can_use: bool,
-    /// Whether the caller may give it back now; the server still checks
-    can_return: bool,
-    /// What was used and returned of it, oldest first, undone ones included; the returns only with
-    /// `transaction:read`
-    moves: Vec<TitleCustomerCreditMoveData>,
-}
-
-#[derive(Debug, Serialize, ToSchema)]
-pub struct TitleCustomerCreditMoveData {
-    id: Uuid,
-    /// `use`, on a bill, or `return`, of the money
-    #[schema(example = "use")]
-    kind: &'static str,
-    amount: i64,
-    moved_on: NaiveDate,
-    /// The bill it paid; `null` of a return
-    #[schema(required = true)]
-    title_id: Option<Uuid>,
-    #[schema(required = true)]
-    title_description: Option<String>,
-    /// The proof of a return
-    document_ids: Vec<Uuid>,
-    #[schema(required = true)]
-    created_by_name: Option<String>,
-    #[schema(required = true)]
-    undone: Option<TitleCustomerCreditUndoneData>,
-}
-
-#[derive(Debug, Serialize, ToSchema)]
-pub struct TitleCustomerCreditUndoneData {
-    at: DateTime<Utc>,
-    #[schema(required = true)]
-    by_name: Option<String>,
-    #[schema(required = true)]
-    reason: Option<String>,
 }
 
 impl From<NamedPartnerCredit> for TitleCustomerCreditData {
     fn from(named: NamedPartnerCredit) -> Self {
         let line = named.line;
-        let name = |id: &Uuid| named.names.get(id).cloned();
         Self {
             id: line.credit.id,
             amount: line.credit.amount,
-            balance: line.balance(),
-            settlement_id: line.credit.settlement_id,
             title_id: line.title_id,
             title_description: line.title_description,
             settled_on: line.settled_on,
             reason: line.reason,
-            created_by_name: name(&line.credit.created_by),
+            created_by_name: named.created_by_name,
             created_at: line.credit.created_at,
-            can_use: named.can_use,
-            can_return: named.can_return,
-            moves: line
-                .moves
-                .into_iter()
-                .filter(|used| {
-                    named.sees_returns
-                        || !matches!(used.entry.target, CreditMoveTarget::Return { .. })
-                })
-                .map(|used| {
-                    let document_ids = used.entry.document_ids().to_vec();
-                    let (title_id, title_description) = used.title.unzip();
-                    TitleCustomerCreditMoveData {
-                        id: used.entry.id,
-                        kind: match used.entry.target {
-                            CreditMoveTarget::Use { .. } => "use",
-                            CreditMoveTarget::Return { .. } => "return",
-                        },
-                        amount: used.entry.amount,
-                        moved_on: used.entry.moved_on,
-                        title_id,
-                        title_description,
-                        document_ids,
-                        created_by_name: name(&used.entry.created_by),
-                        undone: used
-                            .entry
-                            .undone
-                            .map(|undone| TitleCustomerCreditUndoneData {
-                                at: undone.at,
-                                by_name: name(&undone.by),
-                                reason: undone.reason,
-                            }),
-                    }
-                })
-                .collect(),
         }
     }
 }
@@ -1119,7 +952,7 @@ pub async fn register(
     security(("session" = []), ("integration_key" = [])),
     params(TitleListQuery),
     responses(
-        (status = 200, description = "The company's titles not removed, by the next open due date (settled ones last), then latest first. `status`: `open` (anything left to settle, partial and overdue included), `overdue`, `settled`, `not_charged` (closed only by \"Não cobrar\", never in `settled`), or `reversed` (\"Estornado\": closed only by a reversal); `not_charged=true` keeps the titles with a live \"Não cobrar\"; `from` and `to` keep the titles with an installment due in the period; `origin` is `manual`, `purchase`, `sale` (with the receivables of its allocations), `sale_allocation`, `fixation`, `withdrawal`, `freight`, `input_purchase`, `brokerage`, `monthly_withholding`, or another origin a title answers. `origin_id` matches the title's own: a sale's id finds its `sale` receivable, not those of its allocations (read them on the sale's `allocations`). `origin_sale_id` is the sale of a `sale_allocation` title. `meta.totals` sums what is left to settle in the whole filtered set, and the overdue part of it", body = TitleListBody),
+        (status = 200, description = "The company's titles not removed, by the next open due date (settled ones last), then latest first. `status`: `open` (anything left to settle, partial and overdue included), `overdue` (an open installment past its due date), `settled`, `not_charged` (closed only by \"Não cobrar\", never in `settled`), or `reversed` (\"Estornado\": closed only by a reversal, in neither of the two); `not_charged=true` keeps the titles with a live \"Não cobrar\"; `from` and `to` keep the titles with an installment due in the period; `origin` is `manual`, `purchase`, `sale`, `fixation`, `withdrawal`, `freight`, `input_purchase`, `brokerage`, `monthly_withholding`, or another origin a title answers; `origin=sale` also keeps the receivables of a sale's allocations (`sale_allocation`), one \"Venda\" filter. `origin_id` matches the title's own `origin_id` exactly: a sale's id finds its `sale` receivable (the priced remainder) but not the receivables of its allocations, whose `origin_id` is the allocation's id (filter those by `origin=sale_allocation`, or read them on the sale's `allocations`). Each title carries `origin_sale_id`, the sale of a `sale_allocation` title (`null` for every other origin). `meta.totals` sums what is left to settle in the whole filtered set, and the overdue part of it", body = TitleListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `title:read` (`forbidden`)", body = ErrorBody),
@@ -1220,33 +1053,6 @@ pub async fn get(
                 .customer_credits
                 .into_iter()
                 .map(TitleCustomerCreditData::from)
-                .collect(),
-            payment_loads: response
-                .payment_loads
-                .into_iter()
-                .map(TitlePaymentLoadData::from)
-                .collect(),
-            reversed_payments: response
-                .reversed_payments
-                .iter()
-                .filter_map(|settlement| {
-                    Some(TitleReversedPaymentData {
-                        id: settlement.id(),
-                        installment_number: settlement.installment_number(),
-                        account_name: settlement
-                            .account_id()
-                            .and_then(|id| response.labels.account(id))
-                            .map(str::to_string),
-                        net: settlement.net(),
-                        settled_on: settlement.settled_on(),
-                        reversed_at: settlement.deleted_at()?,
-                        reason: settlement
-                            .reversal_reason()
-                            .filter(|_| response.reads_reasons)
-                            .map(str::to_string),
-                        no_money_moved: settlement.no_money_moved(),
-                    })
-                })
                 .collect(),
             partner_payment_account: response
                 .partner_payment_account
@@ -1380,75 +1186,4 @@ pub async fn purge(
     Ok(Json(RemovedTitleBody {
         data: TitleData::new(&response.data, &Labels::default()),
     }))
-}
-
-#[cfg(test)]
-mod customer_credit_tests {
-    use std::collections::HashMap;
-
-    use super::*;
-    use crate::application::repositories::traits::settlement_repository::{
-        CreditMoveLine, PartnerCreditLine,
-    };
-    use crate::enterprise::entities::partner_credit::{PartnerCredit, PartnerCreditMove};
-
-    fn shown(sees_returns: bool) -> TitleCustomerCreditData {
-        let (company_id, credit_id, by) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
-        let day = NaiveDate::from_ymd_opt(2026, 4, 20).unwrap();
-        let entry = |target, amount| CreditMoveLine {
-            entry: PartnerCreditMove {
-                id: Uuid::now_v7(),
-                company_id,
-                credit_id,
-                target,
-                amount,
-                moved_on: day,
-                created_by: by,
-                created_at: shared_kernel::now(),
-                undone: None,
-            },
-            title: None,
-        };
-        let used = CreditMoveTarget::Use {
-            offset_id: Uuid::now_v7(),
-        };
-        let returned = CreditMoveTarget::Return {
-            transaction_id: Uuid::now_v7(),
-            document_ids: vec![Uuid::now_v7()],
-        };
-        TitleCustomerCreditData::from(NamedPartnerCredit {
-            line: PartnerCreditLine {
-                credit: PartnerCredit {
-                    id: credit_id,
-                    company_id,
-                    partner_id: Uuid::now_v7(),
-                    settlement_id: Some(Uuid::now_v7()),
-                    amount: 1_000,
-                    created_by: by,
-                    created_at: shared_kernel::now(),
-                },
-                title_id: Uuid::now_v7(),
-                title_description: "Venda de milho".to_string(),
-                settled_on: day,
-                reason: None,
-                moves: vec![entry(used, 300), entry(returned, 200)],
-            },
-            names: HashMap::new(),
-            can_use: false,
-            can_return: false,
-            sees_returns,
-        })
-    }
-
-    #[test]
-    fn a_return_is_shown_only_to_who_reads_transactions_and_the_balance_counts_it() {
-        let (all, without) = (shown(true), shown(false));
-
-        let kinds: Vec<&str> = all.moves.iter().map(|used| used.kind).collect();
-        assert_eq!(kinds, ["use", "return"]);
-        assert_eq!(all.moves[1].document_ids.len(), 1);
-        let kinds: Vec<&str> = without.moves.iter().map(|used| used.kind).collect();
-        assert_eq!(kinds, ["use"]);
-        assert_eq!((all.balance, without.balance), (500, 500));
-    }
 }

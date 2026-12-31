@@ -3,15 +3,12 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { setViewportWidth } from "@/test/match-media";
 import { API_URL } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
-import { resetNavigation, router, setLocation } from "@/test/navigation";
-import { createTestQueryClient, renderInCompany } from "@/test/render";
+import { resetNavigation, router } from "@/test/navigation";
 
 import { renderPage } from "../test/helpers";
 import { ImportBatchPage } from "./import-batch-page";
-import { importKeys } from "./import-queries";
 import { ImportStartPage } from "./import-start-page";
 import { BATCH_ID, aBatch, aCounts, aRow } from "./test-fixtures";
 
@@ -215,75 +212,5 @@ describe("ImportBatchPage", () => {
     await pressImport("Importar 2 notas");
     await screen.findByRole("heading", { name: /Importação concluída/ });
     expect(body.analysis_sha256).toBe("b".repeat(64));
-  });
-
-  describe("the partner form and back", () => {
-    const REGISTER = "Cadastrar parceiro da nota 4821";
-    const unregistered = aRow({
-      partner_draft: {
-        name: "Agro Insumos Ltda",
-        document: "11222333000181",
-        types: ["supplier"],
-        state_registration: null,
-        address: null,
-        phone: null,
-      },
-    });
-    const registered = aRow({ partner: { id: "p1", name: "Agro Insumos Ltda", removed: false } });
-    const formPath = `/parceiros/novo?lote=${BATCH_ID}&arquivo=${unregistered.id}&retorno=${encodeURIComponent(`/fiscal/importar/${BATCH_ID}`)}`;
-
-    it("says that he was registered, reads the batch again and clears the address", async () => {
-      server.use(http.get(`${base}/${BATCH_ID}`, () => page(aBatch({ files: [registered] }))));
-      const queryClient = createTestQueryClient();
-      queryClient.setDefaultOptions({ queries: { retry: false, staleTime: Infinity } });
-      queryClient.setQueryData(importKeys.batch(BATCH_ID), aBatch({ files: [unregistered] }));
-      setLocation(`/fiscal/importar/${BATCH_ID}`, "parceiro=p1");
-      renderPage(<ImportBatchPage batchId={BATCH_ID} />, { queryClient });
-
-      expect(await screen.findByText("Parceiro cadastrado.")).toBeInTheDocument();
-      expect(router.replace).toHaveBeenCalledWith(`/fiscal/importar/${BATCH_ID}`);
-      expect(await screen.findByRole("link", { name: "Agro Insumos Ltda" })).toHaveAttribute("href", "/parceiros/p1");
-      expect(screen.queryByRole("button", { name: REGISTER })).not.toBeInTheDocument();
-    });
-
-    it("keeps what was decided and says nothing when it comes back from Cancelar", async () => {
-      server.use(http.get(`${base}/${BATCH_ID}`, () => page(aBatch({ files: [unregistered] }))));
-      const first = renderInCompany(<ImportBatchPage batchId={BATCH_ID} />, { userId: "u1" });
-      await userEvent.click(await screen.findByRole("button", { name: "Não importar nf-4821.xml" }));
-      await userEvent.click(screen.getByRole("button", { name: REGISTER }));
-      expect(router.push).toHaveBeenCalledWith(formPath);
-      first.unmount();
-
-      renderInCompany(<ImportBatchPage batchId={BATCH_ID} />, { userId: "u1" });
-
-      expect(await screen.findByRole("button", { name: "Desfazer nf-4821.xml" })).toBeInTheDocument();
-      expect(screen.queryByText("Parceiro cadastrado.")).not.toBeInTheDocument();
-      expect(router.replace).not.toHaveBeenCalled();
-    });
-
-    it("opens the same form from a card on a phone, and from the result", async () => {
-      setViewportWidth(360);
-      server.use(http.get(`${base}/${BATCH_ID}`, () => page(aBatch({ files: [unregistered] }))));
-      const first = renderPage(<ImportBatchPage batchId={BATCH_ID} />);
-      await userEvent.click(await screen.findByRole("button", { name: REGISTER }));
-      expect(router.push).toHaveBeenCalledWith(formPath);
-      first.unmount();
-
-      router.push.mockClear();
-      server.use(
-        http.get(`${base}/${BATCH_ID}`, () =>
-          page(
-            aBatch({
-              status: "confirmed",
-              files: [{ ...unregistered, status: "imported", result_code: "imported", invoice_id: "inv-1" }],
-            }),
-          ),
-        ),
-      );
-      renderPage(<ImportBatchPage batchId={BATCH_ID} />);
-      await screen.findByRole("heading", { name: /Importação concluída/ });
-      await userEvent.click(screen.getByRole("button", { name: REGISTER }));
-      expect(router.push).toHaveBeenCalledWith(formPath);
-    });
   });
 });

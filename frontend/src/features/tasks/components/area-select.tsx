@@ -7,7 +7,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
 import { useAreas, useSectors, type Area, type Sector } from "../api/areas";
-import { NO_AREA_FILTER, NO_AREA_LABEL } from "../lib/labels";
 
 export const AREA_PLACEHOLDER = "Escolha a área";
 export const NO_SECTOR_LABEL = "Sem setor";
@@ -152,16 +151,13 @@ function toOption(record: Area | Sector): Option {
   return { id: record.id, name: record.name, removed: record.deleted_at !== null };
 }
 
-export function AreaSelect({ offersNoArea = false, ...props }: CommonProps & { offersNoArea?: boolean }) {
+export function AreaSelect(props: CommonProps) {
   const filter = props.variant === "filter";
   const areas = useAreas({ includeRemoved: filter });
   return (
     <RecordSelect
       {...props}
-      options={[
-        ...(areas.data?.data ?? []).map(toOption),
-        ...(offersNoArea ? [{ id: NO_AREA_FILTER, name: NO_AREA_LABEL, removed: false }] : []),
-      ]}
+      options={(areas.data?.data ?? []).map(toOption)}
       pending={areas.isPending}
       failed={areas.isError}
       onRetry={() => void areas.refetch()}

@@ -5,7 +5,7 @@ import { formatCalendarDate } from "@/lib/formatters";
 
 import { fieldDisplay, fieldLabelParts, type FieldPath, type RecordName } from "../lib/audit-fields";
 import { AnonymizedData } from "./anonymized";
-import { OTHER_COMPANY_DATA_TITLE, RestrictedData } from "./restricted";
+import { RestrictedData } from "./restricted";
 
 export function FieldName({ path }: { path: FieldPath }) {
   return (
@@ -29,8 +29,6 @@ export function FieldValue({ path, value }: { path: FieldPath; value: unknown })
       return <AnonymizedData />;
     case "restricted":
       return <RestrictedData />;
-    case "other_company":
-      return <RestrictedData title={OTHER_COMPANY_DATA_TITLE} />;
     case "phone":
       return <Phone value={display.value} />;
     case "document":

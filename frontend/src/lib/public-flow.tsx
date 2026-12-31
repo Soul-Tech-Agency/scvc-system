@@ -4,19 +4,10 @@ import { createContext, useContext, useMemo, useState, type ReactNode } from "re
 
 export type FlowPurpose = "sign_up" | "login";
 
-export type SignUpData = {
-  name: string;
-  document: string;
-  email: string;
-  phone: string;
-  confirmation_channel: "whatsapp" | "email";
-};
-
 export type PublicFlow = {
   contact: string;
   purpose: FlowPurpose;
   codeRequestedAt: number;
-  typed?: SignUpData;
 };
 
 type PublicFlowState = {

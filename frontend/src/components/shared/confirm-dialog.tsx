@@ -15,7 +15,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -41,13 +41,12 @@ export type ConfirmDialogProps = {
   confirmText?: string;
   confirmTextLabel?: string;
   ignoreAccents?: boolean;
-  reason?: { label: string; required: string; field?: string; help?: string };
+  reason?: { label: string; required: string; field?: string };
   onConfirm: (reason: string) => unknown;
   codes?: readonly string[];
   codeHints?: Partial<Record<string, ReactNode | ((error: unknown) => ReactNode)>>;
   blockingCodes?: Partial<Record<string, ReactNode>>;
   notice?: ReactNode;
-  noticeDescribes?: boolean;
   confirmDisabled?: boolean;
   onError?: (error: unknown) => void;
   onCloseAutoFocus?: (event: Event) => void;
@@ -76,7 +75,6 @@ export function ConfirmDialog({
   codeHints,
   blockingCodes,
   notice,
-  noticeDescribes = false,
   confirmDisabled = false,
   onError,
   onCloseAutoFocus,
@@ -84,7 +82,6 @@ export function ConfirmDialog({
   const confirmButton = useRef<HTMLButtonElement>(null);
   const [failures, setFailures] = useState(0);
   const inputId = useId();
-  const noticeId = noticeDescribes && notice ? `${inputId}-notice` : undefined;
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hint, setHint] = useState<ReactNode>(null);
@@ -176,7 +173,6 @@ export function ConfirmDialog({
   return (
     <AlertDialog open={open} onOpenChange={changeOpen}>
       <AlertDialogContent
-        aria-describedby={noticeId}
         onEscapeKeyDown={(event) => {
           if (pending) event.preventDefault();
         }}
@@ -210,7 +206,7 @@ export function ConfirmDialog({
             />
           </Field>
         ) : null}
-        {noticeId ? <div id={noticeId}>{notice}</div> : notice}
+        {notice}
         {reason && !blocked ? (
           <Field data-invalid={reasonError !== null || undefined}>
             <FieldLabel htmlFor={`${inputId}-reason`}>{reason.label}</FieldLabel>
@@ -223,20 +219,14 @@ export function ConfirmDialog({
               readOnly={pending}
               aria-required
               aria-invalid={reasonError !== null || undefined}
-              aria-describedby={
-                reasonError !== null ? `${inputId}-reason-error` : reason.help ? `${inputId}-reason-help` : undefined
-              }
+              aria-describedby={reasonError !== null ? `${inputId}-reason-error` : undefined}
               className="max-h-40"
               onChange={(event) => {
                 setReasonText(event.target.value);
                 setReasonError(null);
               }}
             />
-            {reasonError !== null ? (
-              <FieldErrorMessage id={`${inputId}-reason-error`} message={reasonError} />
-            ) : reason.help ? (
-              <FieldDescription id={`${inputId}-reason-help`}>{reason.help}</FieldDescription>
-            ) : null}
+            {reasonError !== null ? <FieldErrorMessage id={`${inputId}-reason-error`} message={reasonError} /> : null}
           </Field>
         ) : null}
         {error ? (

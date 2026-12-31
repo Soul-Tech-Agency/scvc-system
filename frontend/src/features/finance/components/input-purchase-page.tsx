@@ -59,9 +59,7 @@ import {
   titleEditPath,
   titleHref,
 } from "../lib/paths";
-import { useSettlementAdvice } from "../lib/settlement-advice";
 import { unitCost } from "../lib/unit-cost";
-import { useCanAll } from "../lib/use-can-all";
 import { BlocksSkeleton, TitleSkeleton } from "./detail-parts";
 import { InputPurchaseStatusBadge } from "./finance-badges";
 import { InputPurchaseReverse, reversibleEntry } from "./input-purchase-reverse";
@@ -91,10 +89,8 @@ export const INPUT_PURCHASE_TEXTS = {
   items: "Itens",
   itemsCaption: "Itens da compra",
   fix: "Como corrigir",
-  fixRegistered: (canRedo: boolean) =>
-    `Se digitou errado, ${
-      canRedo ? "estorne a compra" : "peça a quem pode estornar a compra e registrar de novo"
-    }: as entradas dela saem do estoque juntas, o financeiro cancela a compra e a conta a pagar fica como Estornada. O estoque só estorna se ainda tiver tudo o que entrou. Para mudar as parcelas ou a categoria da conta, edite a conta.`,
+  fixRegistered:
+    "Se digitou errado, estorne a compra: as entradas dela saem do estoque juntas, e o financeiro cancela a compra e remove a conta a pagar. O estoque só estorna se ainda tiver tudo o que entrou. Para mudar as parcelas ou a categoria da conta, edite a conta.",
   fixSettled:
     "A conta a pagar desta compra tem baixa. Estorne a baixa antes: com baixa, a compra não é desfeita.",
   fixCanceled: "Nada a corrigir: esta compra não vale.",
@@ -289,7 +285,6 @@ function PurchaseStatus({
   onRefresh: () => void;
   headingRef: RefObject<HTMLHeadingElement | null>;
 }) {
-  const advice = useSettlementAdvice();
   if (purchase.status === "canceled") {
     return (
       <StatusBlock variant="default" icon={Ban} title={INPUT_PURCHASE_TEXTS.canceled} headingRef={headingRef}>
@@ -300,7 +295,7 @@ function PurchaseStatus({
   if (purchase.status === "reverted") {
     return (
       <StatusBlock variant="warning" icon={Undo2} title={INPUT_PURCHASE_TEXTS.reverted} headingRef={headingRef}>
-        <p>{advice(INPUT_PURCHASE_TEXTS.revertedText)}</p>
+        <p>{INPUT_PURCHASE_TEXTS.revertedText}</p>
         <StatusLinks purchase={purchase} withMovements={false} />
       </StatusBlock>
     );
@@ -370,16 +365,7 @@ function InputPurchaseView({
   const canSeeTitles = useCan("title:read");
   const canSeeMovements = useCan("movement:read");
   const canReverse = useCan("movement:create");
-  const canRedo = useCanAll(
-    "movement:create",
-    "input_purchase:create",
-    "partner:read",
-    "product:read",
-    "category:read",
-    ...(purchase.freight_id === null ? [] : ["freight:create"]),
-  );
   const canEditTitle = useCan("title:update");
-  const advice = useSettlementAdvice();
   const canSeeHistory = useCan("change_record:read");
   const statusHeading = useRef<HTMLHeadingElement>(null);
   const reversed = useRef(false);
@@ -469,11 +455,11 @@ function InputPurchaseView({
         </h2>
         {purchase.status === "registered" ? (
           <>
-            <p className="max-w-prose text-sm">{INPUT_PURCHASE_TEXTS.fixRegistered(canRedo)}</p>
+            <p className="max-w-prose text-sm">{INPUT_PURCHASE_TEXTS.fixRegistered}</p>
             {purchase.title_has_settlements ? (
               <Alert variant="warning" role="status">
                 <TriangleAlert aria-hidden="true" />
-                <AlertDescription>{advice(INPUT_PURCHASE_TEXTS.fixSettled)}</AlertDescription>
+                <AlertDescription>{INPUT_PURCHASE_TEXTS.fixSettled}</AlertDescription>
               </Alert>
             ) : null}
             <div className="flex flex-wrap items-center gap-3">
@@ -494,7 +480,7 @@ function InputPurchaseView({
           </>
         ) : purchase.status === "reverted" ? (
           <div className="flex flex-col items-start gap-1 text-sm">
-            <p>{advice(INPUT_PURCHASE_TEXTS.fixReverted)}</p>
+            <p>{INPUT_PURCHASE_TEXTS.fixReverted}</p>
             {canSeeTitles && purchase.title_id ? (
               <TextLink href={titleHref(purchase.title_id, "payable")}>{INPUT_PURCHASE_TEXTS.seeTitle}</TextLink>
             ) : null}

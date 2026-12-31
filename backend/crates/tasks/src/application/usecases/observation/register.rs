@@ -186,13 +186,6 @@ impl RegisterObservationUseCase {
                 },
             )
             .await?;
-            changes.without_login = responsibles::without_login(
-                &self.lookups,
-                company_id,
-                opened.task.responsibles(),
-                today(),
-            )
-            .await?;
             changes.new_tasks.push(opened);
         }
         self.unit_of_work.commit(changes).await?;

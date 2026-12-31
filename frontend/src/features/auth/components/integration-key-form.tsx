@@ -64,7 +64,7 @@ export const RETRY_LABEL = "Tentar de novo";
 export const UNTICKED_NOTICE = "Algumas permissões foram desmarcadas porque você não as tem mais.";
 
 const TRAIL = [{ label: INTEGRATION_KEYS_TITLE, href: INTEGRATION_KEYS_PATH }] as const;
-const EXCLUDED_RESOURCES = [KEY_RESOURCE, "camera", "manual_ticket", "linked_ticket", "printable_form", "printable_form_template"];
+const EXCLUDED_RESOURCES = [KEY_RESOURCE, "camera", "manual_ticket", "printable_form", "printable_form_template"];
 const CREATE_PROBLEMS = ["conflict", "forbidden"];
 const EDIT_PROBLEMS = ["conflict", "forbidden", "not_found"];
 const REFRESH_LABEL = "Atualizar";

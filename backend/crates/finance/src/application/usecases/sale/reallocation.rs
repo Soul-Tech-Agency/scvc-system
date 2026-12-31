@@ -161,7 +161,7 @@ fn settled(part: &Part, title_id: Option<Uuid>) -> UseCaseError {
     .into()
 }
 
-pub fn grams_text(grams: i64) -> String {
+fn grams_text(grams: i64) -> String {
     let whole = grams / 1_000;
     let fraction = grams % 1_000;
     let mut digits = whole.to_string();
@@ -179,7 +179,7 @@ pub fn grams_text(grams: i64) -> String {
     text
 }
 
-pub fn sacks_text(grams: i64) -> String {
+fn sacks_text(grams: i64) -> String {
     let hundredths = (i128::from(grams) * 100 + 30_000) / 60_000;
     let whole = hundredths / 100;
     let mut digits = whole.to_string();

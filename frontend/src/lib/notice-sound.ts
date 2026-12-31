@@ -8,7 +8,6 @@ export const TOGETHER_MS = 3_000;
 const LATE_MS = 5_000;
 const TURN_LIMIT_MS = 3_000;
 const CHANNEL = "som-dos-avisos";
-export const HEARD_LIMIT = 500;
 
 export type Rise = { key: string; count: number; tone: NoticeTone; lowerAt: number; at: number };
 export type Heard = { key: string; count: number; at: number };
@@ -20,20 +19,9 @@ let heard = new Map<string, Heard>();
 let last: Sound | null = null;
 let channel: BroadcastChannel | null = null;
 
-export function keepHeard(kept: Map<string, Heard>, entries: Heard[]): void {
-  for (const entry of entries) {
-    kept.delete(entry.key);
-    kept.set(entry.key, entry);
-  }
-  for (const key of kept.keys()) {
-    if (kept.size <= HEARD_LIMIT) return;
-    kept.delete(key);
-  }
-}
-
 function remember(sound: Sound): void {
   if (sound.tone !== null) last = sound;
-  keepHeard(heard, sound.heard);
+  for (const entry of sound.heard) heard.set(entry.key, entry);
 }
 
 export function joinNoticeSounds(): () => void {

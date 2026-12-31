@@ -10,8 +10,8 @@ use crate::application::usecases::brokerage::{
     bill_months, books_json, brokers, earn, purchase_delivery, restate, settle_books, write_books,
 };
 use crate::application::usecases::commercial::{
-    check_negotiation, check_net_total, price_over_contract, price_purchase, purchase_title,
-    title_of,
+    check_negotiation, check_net_total, check_over_purchase_contract, price_purchase,
+    purchase_title, title_of,
 };
 use crate::application::usecases::period_lock;
 use crate::application::usecases::title::{InstallmentInput, capped_installments, drafts};
@@ -88,7 +88,6 @@ pub struct UpdatePurchaseUseCase {
     repositories: Repositories,
     ports: Ports,
     confirm_over_contract: bool,
-    over_contract_quantity: Option<i64>,
     typed_price: Option<i64>,
 }
 
@@ -98,13 +97,11 @@ impl UpdatePurchaseUseCase {
             repositories,
             ports,
             confirm_over_contract: false,
-            over_contract_quantity: None,
             typed_price: None,
         }
     }
 
-    /// The price a person typed in place of the lousa plus the premium or, with a fixed-price
-    /// contract, for the sacks above it.
+    /// The price a person typed in place of the lousa plus the premium.
     pub fn typing_price(mut self, price_per_sack: Option<i64>) -> Self {
         self.typed_price = price_per_sack;
         self
@@ -113,12 +110,6 @@ impl UpdatePurchaseUseCase {
     /// The person confirmed the quantity above the purchase contract.
     pub fn confirming_over_contract(mut self, confirmed: bool) -> Self {
         self.confirm_over_contract = confirmed;
-        self
-    }
-
-    /// The grams above the contract the person saw, required for them to take another price.
-    pub fn seeing_over_contract(mut self, quantity: Option<i64>) -> Self {
-        self.over_contract_quantity = quantity;
         self
     }
 
@@ -230,17 +221,20 @@ impl UpdatePurchaseUseCase {
             self.typed_price,
         )
         .await?;
-        check_negotiation(actor, &purchase, contract.as_ref(), self.typed_price)?;
-        let excess = price_over_contract(
-            &self.repositories,
-            actor,
-            &mut purchase,
-            contract.as_ref(),
-            self.typed_price,
-            self.confirm_over_contract,
-            self.over_contract_quantity,
-        )
-        .await?;
+        check_negotiation(actor, &purchase, self.typed_price)?;
+        let excess = match &contract {
+            Some(contract) => {
+                check_over_purchase_contract(
+                    &self.repositories,
+                    actor,
+                    contract,
+                    purchase.quantity(),
+                    self.confirm_over_contract,
+                )
+                .await?
+            }
+            None => None,
+        };
         if request.installments.is_some() && purchase.value().is_none() {
             return Err(invalid(
                 "installments",
@@ -579,65 +573,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_price_of_the_sacks_above_the_contract_stays_when_the_taxes_change() {
-        let kit = Kit::new();
-        let purchase = pending(&kit, Some(kit.harvest.id));
-        let contract = kit.contract(
-            ContractKind::Purchase,
-            60,
-            Pricing::Fixed(6_000),
-            PaymentModality::Term,
-            Some(30),
-            None,
-        );
-        let usecase = || UpdatePurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone());
-
-        let price = async |seen: i64| {
-            usecase()
-                .typing_price(Some(7_000))
-                .confirming_over_contract(true)
-                .seeing_over_contract(Some(sacks(seen)))
-                .handle(
-                    &kit.owner(),
-                    UpdatePurchaseRequest {
-                        id: purchase.id(),
-                        contract: Some(ContractInput {
-                            contract_id: contract.id(),
-                            board_price_id: None,
-                        }),
-                        ..UpdatePurchaseRequest::default()
-                    },
-                )
-                .await
-        };
-        assert!(matches!(
-            price(30).await,
-            Err(UseCaseError::Detailed(refused)) if refused.code == "over_contract_changed"
-        ));
-        assert_eq!(kit.store.state().purchases[0], purchase);
-        let priced = price(40).await.unwrap().data;
-        assert_eq!(priced.value(), Some(360_000 + 280_000));
-        assert_eq!(kit.payable_of(purchase.id()).amount(), 640_000);
-
-        let funrural = kit.withholding_tax("Funrural", 163, true);
-        let taxed = usecase()
-            .handle(
-                &kit.owner(),
-                UpdatePurchaseRequest {
-                    id: purchase.id(),
-                    withholding_tax_ids: Some(vec![funrural.id()]),
-                    ..UpdatePurchaseRequest::default()
-                },
-            )
-            .await
-            .unwrap()
-            .data;
-        assert_eq!(taxed.over_contract(), priced.over_contract());
-        assert_eq!(taxed.value(), Some(640_000));
-        assert_eq!(kit.payable_of(purchase.id()).amount(), 640_000 - 10_432);
-    }
-
-    #[tokio::test]
     async fn allocating_a_pending_purchase_to_a_contract_prices_it_and_generates_the_payable() {
         let kit = Kit::new();
         let purchase = pending(&kit, Some(kit.harvest.id));
@@ -927,6 +862,7 @@ mod tests {
                 RegisterPurchaseRequest {
                     farm: false,
                     retry: None,
+                    confirm_negative_balance: false,
                     producer_id: kit.producer,
                     product_id: kit.soybean.id,
                     harvest_id: Some(kit.harvest.id),

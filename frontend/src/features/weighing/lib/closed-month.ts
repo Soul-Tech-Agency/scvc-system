@@ -24,11 +24,6 @@ export function waitingText(month: string): string {
   return `Este ticket é de ${formatYearMonth(month)}, que está fechado. Nada foi lançado no estoque nem na venda. Quando o mês for reaberto, ele entra sozinho.`;
 }
 
-export function heldByOldTicketText(oldCode: string, month: string | null): string {
-  const held = `Este ticket pode ser o refeito do ticket ${oldCode}, excluído na balança. Enquanto ninguém decidir o ${oldCode} em «Exclusões», este não entra no estoque.`;
-  return month ? `${held} O mês ${formatYearMonth(month)} também está fechado.` : held;
-}
-
 export function revertWarning(month: string): string {
   return `O mês ${formatYearMonth(month)} está fechado. O estorno leva a data do lançamento, então um dono precisa reabrir o mês antes.`;
 }

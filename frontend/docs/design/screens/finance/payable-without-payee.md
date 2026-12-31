@@ -14,7 +14,7 @@ Changes only on `/contas-a-pagar/nova` and its edit. The receivable form is unto
 
 | Label | Required | Placeholder | Helper | API |
 |---|---|---|---|---|
-| Pagar a (opcional) | no | "Sem favorecido" | "Deixe vazio para contas como energia, taxas e impostos. Se quiser, escolha quem recebe. Na guia da folha, escolha quem recebe: sem ele, o contador não a encontra." | `partner_id` (omitted when empty) |
+| Pagar a (opcional) | no | "Sem favorecido" | "Deixe vazio para contas como energia, taxas e impostos. Se quiser, escolha quem recebe." | `partner_id` (omitted when empty) |
 
 - The `PartnerCombobox` shows the placeholder when empty, and, once a partner is chosen, a clear option at the end of the list and a clear button in the field (`aria-label` "Limpar favorecido"). Clearing returns the placeholder; the focus stays on the field.
 - The label reads "Pagar a (opcional)", written in the label, not only in the helper; the helper is tied by `aria-describedby`.

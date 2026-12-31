@@ -14,7 +14,6 @@ import type { VersionedTransaction } from "../api/correction-contract";
 import {
   ACCOUNT_ID,
   CASH_ID,
-  CONTRACT_ID,
   EXPENSE_ID,
   INCOME_ID,
   PLANTING_ID,
@@ -133,7 +132,7 @@ describe("Editar lançamento (finance-entry-correction S1)", () => {
     expect(description).toHaveFocus();
     expect(screen.getByText("Saída")).toBeInTheDocument();
     expect(
-      screen.getByText("Conta, valor, data e tipo não mudam. Para corrigir, estorne o lançamento e lance de novo."),
+      screen.getByText("Conta, valor, data e tipo não mudam. Para corrigir, remova o lançamento e lance de novo."),
     ).toBeInTheDocument();
     expect(screen.getByText("10/10/2026")).toBeInTheDocument();
     expect(screen.getByText(/850,00/)).toBeInTheDocument();
@@ -202,44 +201,6 @@ describe("Editar lançamento (finance-entry-correction S1)", () => {
     );
   });
 
-  it("shows the category of an advance's lançamento as text, and still corrects the description", async () => {
-    const entry = {
-      ...tx({ category_name: "Compra de grão" }),
-      contract_advance: { contract_id: CONTRACT_ID, linked: false },
-    };
-    setup(() => entry);
-    const served = serveTransactionUpdate((id, body) => ({ ...tx(), ...body, id, version: 1 }) as VersionedTransaction);
-    renderPage(<TransactionEditPage id={TX_ID} />, {
-      membership: restrictedTo("transaction:read", "transaction:update", "account:read", "contract:read"),
-    });
-    await ready();
-    expect(screen.getByText("Compra de grão")).toBeInTheDocument();
-    expect(screen.queryByRole("combobox", { name: "Categoria" })).not.toBeInTheDocument();
-    expect(
-      screen.getByText("Este lançamento é de um adiantamento. Estorne o adiantamento no contrato."),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Ver o contrato" })).toHaveAttribute(
-      "href",
-      `/comercial/contratos/${CONTRACT_ID}`,
-    );
-    await retype("Descrição", "Sinal da safra");
-    await save();
-    await waitFor(() => expect(served.bodies).toEqual([{ version: 0, description: "Sinal da safra" }]));
-  });
-
-  it("puts the API's refusal of an advance's category under Categoria", async () => {
-    const message = "Este lançamento é de um adiantamento. Estorne o adiantamento no contrato.";
-    setup();
-    serveTransactionUpdate(() => ({ status: 422, code: "transaction_of_contract_advance", message }));
-    renderPage(<TransactionEditPage id={TX_ID} />);
-    await ready();
-    await choose("Categoria", "Manutenção");
-    await save();
-    await waitFor(() =>
-      expect(screen.getByRole("combobox", { name: "Categoria" })).toHaveAccessibleDescription(message),
-    );
-  });
-
   it("AC-2: clears the plantio of a saída, sending null", async () => {
     setup(() => tx({ planting_id: PLANTING_ID, planting_name: "Talhão A · Soja 2025/26" }));
     serveHarvests([aHarvest()]);
@@ -277,7 +238,7 @@ describe("Editar lançamento (finance-entry-correction S1)", () => {
     expect(screen.getByText("Transferência entre contas")).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Contas, valor e data não mudam. Para corrigir, estorne a transferência e lance de novo. A descrição muda nos dois lados.",
+        "Contas, valor e data não mudam. Para corrigir, remova a transferência e lance de novo. A descrição muda nos dois lados.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByText("Caixa")).toBeInTheDocument();
@@ -318,17 +279,6 @@ describe("Editar lançamento (finance-entry-correction S1)", () => {
     expect(screen.queryByRole("textbox", { name: "Descrição" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Voltar" }));
     expect(router.push).toHaveBeenCalledWith("/financeiro/lancamentos");
-  });
-
-  it("AC-6: sends who can't reverse the baixa and register another to who can", async () => {
-    setup(() => tx({ origin: "settlement", title_id: "01960000-0000-7000-8000-0000000001a1" }));
-    renderPage(<TransactionEditPage id={TX_ID} />, {
-      membership: restrictedTo("transaction:read", "transaction:update", "title:read", "settlement:delete"),
-    });
-    expect(
-      await screen.findByText("Este lançamento é de uma baixa: peça a quem pode estornar a baixa e registrar outra."),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Ver a conta" })).toBeInTheDocument();
   });
 
   it("AC-6: the API's transaction_from_settlement on save swaps the form for the same notice", async () => {
@@ -446,14 +396,9 @@ describe("Editar lançamento (finance-entry-correction S1)", () => {
     setup();
     const served = serveTransactionUpdate(() => tx());
     renderPage(<TransactionEditPage id={TX_ID} />, {
-      membership: restrictedTo("transaction:update", "transaction:delete", "transaction:create", "category:read"),
+      membership: restrictedTo("transaction:update", "category:read"),
     });
     await ready();
-    expect(
-      screen.getByText(
-        "Conta, valor, data e tipo não mudam. Para corrigir, peça a quem pode estornar e lançar de novo.",
-      ),
-    ).toBeInTheDocument();
     await retype("Descrição", "Energia de outubro");
     await save();
     await waitFor(() => expect(served.bodies).toEqual([{ version: 0, description: "Energia de outubro" }]));

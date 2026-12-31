@@ -7,7 +7,6 @@ use uuid::Uuid;
 use super::{EmployeeLabels, PERSONAL_FIELDS, SalaryPorts, employee_json};
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
-use crate::application::ports::time_clock_limits::TimeClockLimits;
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
 use crate::application::repositories::traits::time_punch_repository::TimePunchRepository;
 use crate::application::usecases::{rule, subjects};
@@ -35,7 +34,6 @@ pub struct RemoveEmployeeUseCase {
     partner_directory: Arc<dyn PartnerDirectory>,
     membership_directory: Arc<dyn MembershipDirectory>,
     salary: SalaryPorts,
-    time_clock_limits: Option<Arc<dyn TimeClockLimits>>,
 }
 
 impl RemoveEmployeeUseCase {
@@ -52,15 +50,6 @@ impl RemoveEmployeeUseCase {
             partner_directory,
             membership_directory,
             salary,
-            time_clock_limits: None,
-        }
-    }
-
-    /// Tells the limits of the time clock's invitation when the account of a release changes.
-    pub fn with_time_clock_limits(self, limits: Arc<dyn TimeClockLimits>) -> Self {
-        Self {
-            time_clock_limits: Some(limits),
-            ..self
         }
     }
 
@@ -100,9 +89,6 @@ impl RemoveEmployeeUseCase {
             .save(&employee, &[action], &LedgerCommand::Remove, actor, now)
             .await?;
         employee.mark_saved();
-        if let Some(limits) = &self.time_clock_limits {
-            limits.linked(actor.company_id(), employee.id(), None);
-        }
 
         let labels = EmployeeLabels::load(
             self.employee_repository.as_ref(),
@@ -179,27 +165,6 @@ mod tests {
             ),
             "employee_has_records"
         );
-    }
-
-    #[tokio::test]
-    async fn an_employee_with_a_closed_month_is_terminated_not_removed() {
-        let world = World::new();
-        world.close_month(&world.maria, "2026-10");
-        let request = || RemoveEmployeeRequest {
-            id: world.maria.id(),
-        };
-        let actor = owner(world.company_id);
-
-        let refused = usecase(&world).handle(&actor, request()).await;
-
-        assert_eq!(rule_code(refused), "employee_has_records");
-        assert!(!world.store.employee(world.maria.id()).unwrap().is_removed());
-        world.store.update_closing(0, |closing| {
-            closing
-                .reopen(world.manager_user, Some("Fechado por engano"))
-                .unwrap();
-        });
-        assert!(usecase(&world).handle(&actor, request()).await.is_ok());
     }
 
     #[tokio::test]
@@ -303,7 +268,6 @@ mod tests {
                 salary_category_id: Some(world.salary_category),
                 previous_month_paid: Some(true),
                 expected_to_punch: None,
-                cost_center_id: None,
             },
         )
         .await;

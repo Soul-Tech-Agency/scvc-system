@@ -5,14 +5,13 @@ use async_trait::async_trait;
 use shared_kernel::UseCaseError;
 use uuid::Uuid;
 
-use crate::application::ports::owner_directory::{FarmByCpf, OwnerDirectory};
+use crate::application::ports::owner_directory::OwnerDirectory;
 
 #[derive(Default)]
 pub struct FakeOwnerDirectory {
     owners: Mutex<HashSet<(Uuid, Uuid)>>,
     granted: Mutex<HashSet<(Uuid, Uuid, String)>>,
     names: Mutex<HashMap<Uuid, String>>,
-    farms: Mutex<HashMap<Uuid, Vec<Uuid>>>,
 }
 
 impl FakeOwnerDirectory {
@@ -21,15 +20,6 @@ impl FakeOwnerDirectory {
             .lock()
             .unwrap()
             .insert(company_id, name.to_string());
-    }
-
-    /// A farm, with the partners that have its CPF.
-    pub fn farm(&self, company_id: Uuid, name: &str, same_cpf: &[Uuid]) {
-        self.company(company_id, name);
-        self.farms
-            .lock()
-            .unwrap()
-            .insert(company_id, same_cpf.to_vec());
     }
 
     pub fn own(&self, company_id: Uuid, user_id: Uuid) {
@@ -95,35 +85,6 @@ impl OwnerDirectory for FakeOwnerDirectory {
             .iter()
             .filter(|(id, _)| ids.contains(id))
             .map(|(id, name)| (*id, name.clone()))
-            .collect())
-    }
-
-    async fn farms_by_cpf(
-        &self,
-        _company_id: Uuid,
-        partner_ids: &[Uuid],
-        farm_ids: &[Uuid],
-    ) -> Result<Vec<FarmByCpf>, UseCaseError> {
-        let names = self.company_names(farm_ids).await?;
-        let farms = self.farms.lock().unwrap();
-        Ok(names
-            .into_iter()
-            .filter_map(|(company_id, name)| {
-                let same: Vec<Uuid> = farms
-                    .get(&company_id)?
-                    .iter()
-                    .copied()
-                    .filter(|id| partner_ids.contains(id))
-                    .collect();
-                Some(FarmByCpf {
-                    company_id,
-                    name,
-                    partner_id: match same[..] {
-                        [only] => Some(only),
-                        _ => None,
-                    },
-                })
-            })
             .collect())
     }
 }

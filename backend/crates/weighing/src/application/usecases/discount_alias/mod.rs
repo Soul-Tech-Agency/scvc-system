@@ -1,6 +1,5 @@
 pub mod get;
 pub mod list;
-pub mod received_tickets;
 pub mod update;
 
 use std::collections::HashMap;

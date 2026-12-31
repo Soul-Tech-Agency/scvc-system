@@ -27,5 +27,5 @@ Who has no `payroll:read` gets no payroll amount in any figure (`sees_payroll`, 
 
 ## Left out
 
-- Customer credits (`finance.partner_credits`): not foreseen, since no one knows if a credit will be returned or used. `pending.customer_credits` counts those with something left.
+- Customer credits (`finance.partner_credits`): not foreseen, since no one knows if a credit will be returned or used. They join `pending` when `CUSTOMER_CREDIT_ACTIVE` is turned on (FIN-S3).
 - To foresee an expense, the person registers a normal title with a future due date; there is no other record of a forecast.

@@ -214,16 +214,6 @@ describe("PurchaseWithholdingPage", () => {
     expect(await screen.findByRole("checkbox", { name: "Funrural · 1,63%" })).toBeChecked();
   });
 
-  it("sends who can't reverse a baixa to who can", async () => {
-    setup({ ...priced, title_has_settlements: true });
-    renderPage(<PurchaseWithholdingPage id={PURCHASE_ID} />, {
-      membership: restrictedTo("purchase:read", "purchase:update", "withholding_tax:read"),
-    });
-    expect(
-      await screen.findByText(/não podem mudar\. Peça a quem pode estornar as baixas da conta para mudá-los\.$/),
-    ).toBeInTheDocument();
-  });
-
   it("locks the page when the conta already has a baixa", async () => {
     setup({ ...priced, title_has_settlements: true });
     renderPage(<PurchaseWithholdingPage id={PURCHASE_ID} />);

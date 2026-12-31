@@ -48,35 +48,28 @@ mod tests {
 
     async fn sign_up(pool: &PgPool, name: &str) -> Uuid {
         let guard = crate::adapters::partner_purge_guard(pool);
-        let response = party::router(
-            pool.clone(),
-            party::PERMISSIONS.into(),
-            guard,
-            std::sync::Arc::new(crate::adapters::AuditPaymentAccountChanges::new(
-                pool.clone(),
-            )),
-        )
-        .oneshot(
-            axum::http::Request::post("/users")
-                .header("content-type", "application/json")
-                .extension(shared_kernel::Caller::new(
-                    None,
-                    shared_kernel::CallerKind::Anonymous,
-                ))
-                .body(axum::body::Body::from(
-                    json!({
-                        "name": name,
-                        "email": "ana@example.com",
-                        "phone": "+5514999999999",
-                        "document": "52998224725",
-                        "confirmation_channel": "email"
-                    })
-                    .to_string(),
-                ))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
+        let response = party::router(pool.clone(), party::PERMISSIONS.into(), guard)
+            .oneshot(
+                axum::http::Request::post("/users")
+                    .header("content-type", "application/json")
+                    .extension(shared_kernel::Caller::new(
+                        None,
+                        shared_kernel::CallerKind::Anonymous,
+                    ))
+                    .body(axum::body::Body::from(
+                        json!({
+                            "name": name,
+                            "email": "ana@example.com",
+                            "phone": "+5514999999999",
+                            "document": "52998224725",
+                            "confirmation_channel": "email"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
         assert_eq!(response.status(), axum::http::StatusCode::CREATED);
         let body = axum::body::to_bytes(response.into_body(), usize::MAX)
             .await

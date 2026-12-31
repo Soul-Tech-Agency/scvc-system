@@ -546,24 +546,6 @@ describe("MonthPage", () => {
     expect(router.push).not.toHaveBeenCalled();
   });
 
-  it.each(["open", "reconciled"])("lets who only uploads replace a wrong file of an account %s", async (state) => {
-    serveMonth(() => aMonthDetail({ accounts: [aMonthAccount({ state })] }));
-    serveUpload(() => ({
-      status: 201,
-      body: { data: aReconciliation(), replaced: true, lines_read: 1, auto_matched: 0, duplicates: 0, dropped_matches: [] },
-    }));
-    const success = vi.spyOn(notify, "success");
-    const user = userEvent.setup();
-    renderPage(<MonthPage month={MONTH} />, { membership: restrictedTo("account:read", "bank_statement:create") });
-    await user.click(await screen.findByRole("button", { name: "Substituir extrato Sicredi Principal em 07/2026" }));
-    const dialog = await screen.findByRole("dialog", { name: "Enviar extrato" });
-    await user.upload(within(dialog).getByLabelText("Arquivo do extrato"), sampleOfxFile());
-    await user.click(within(dialog).getByRole("button", { name: "Substituir extrato" }));
-    await waitFor(() =>
-      expect(success).toHaveBeenCalledWith("Extrato substituído. 1 lançamento lido, 0 conciliados sozinhos.", expect.anything()),
-    );
-  });
-
   it("goes to the reconciliation after the owner's upload", async () => {
     router.push.mockReset();
     serveMonth(() => aMonthDetail({ accounts: [aMonthAccount({ statement: null, can_close: null })] }));

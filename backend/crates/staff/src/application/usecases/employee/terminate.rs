@@ -143,7 +143,7 @@ impl TerminateEmployeeUseCase {
 mod tests {
     use super::*;
     use crate::application::usecases::fixtures::{
-        FULL_WEEK, World, at, date, days_ago, invalid_field, member, owner, rule_code,
+        World, at, date, days_ago, invalid_field, member, owner,
     };
     use crate::enterprise::value_objects::employment_kind::EmploymentStatus;
 
@@ -230,25 +230,6 @@ mod tests {
             );
         }
         assert!(world.store.actions().is_empty());
-    }
-
-    #[tokio::test]
-    async fn a_last_day_that_changes_a_closed_month_is_refused() {
-        let world = World::new();
-        world.schedule(&world.jose, "2025-01-01", FULL_WEEK);
-        world.close_month(&world.jose, "2025-01");
-        let usecase = usecase(&world);
-        let actor = owner(world.company_id);
-        let on = |day: &str| TerminateEmployeeRequest {
-            id: world.jose.id(),
-            terminated_on: Some(date(day)),
-        };
-
-        let refused = usecase.handle(&actor, on("2025-01-30")).await;
-
-        assert_eq!(rule_code(refused), "month_closed");
-        assert!(world.store.actions().is_empty());
-        assert!(usecase.handle(&actor, on("2025-01-31")).await.is_ok());
     }
 
     #[tokio::test]

@@ -12,6 +12,7 @@ import { serveTickets } from "../test/helpers";
 import { NEW_ID, REDO_ID, aB3Ticket, aScaleChange, aScaleRedo, b3Http } from "../test/scale-b3";
 import { scaleReviewKeys, ticketKeys } from "./keys";
 import {
+  candidatesOf,
   changeOf,
   correctionsOf,
   isChangeInReview,
@@ -37,10 +38,12 @@ describe("scale changes api", () => {
     const ticket = aB3Ticket({
       scale_change: aScaleChange(),
       scale_redos: [aScaleRedo(), aScaleRedo({ id: "x", status: "rejected" })],
+      scale_redo_candidates: [{ ticket_id: NEW_ID, scale_code: "48214", difference_kg: "10" }],
     });
     expect(isChangeInReview(ticket)).toBe(true);
     expect(changeOf(ticket)?.reasons).toEqual(["producer_change"]);
     expect(redosOf(ticket).map((redo) => redo.id)).toEqual([REDO_ID]);
+    expect(candidatesOf(ticket)).toHaveLength(1);
     expect(changeOf(aTicket())).toBeNull();
     expect(redosOf(aTicket())).toEqual([]);
     const old = correctionsOf(

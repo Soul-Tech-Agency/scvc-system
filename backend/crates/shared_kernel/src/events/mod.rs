@@ -62,7 +62,7 @@ pub use staff::{
     EmployeeSalaryLaunchWithdrawn, EmployeeTerminated, ScheduledSalaryAmountChangeRefused,
     ScheduledSalaryAmountChanged, ScheduledSalaryCancelRefused, ScheduledSalaryCanceled,
     ScheduledSalaryRegistered, ScheduledSalaryRejected, ScheduledSalaryReplacedByManual,
-    ScheduledSalarySettled, TimeClockReleased,
+    ScheduledSalarySettled,
 };
 pub use weighing::{
     AwaitingSummaryReason, MissingProducer, MissingProduct, ScaleAutoReversalCapReached,
@@ -740,7 +740,6 @@ mod tests {
                 residue_of_ticket_id: None,
                 reverses_transfer_purpose: None,
                 actor_user_id: None,
-                covered_quantity: None,
                 movement_id: id(),
                 company_id: id(),
                 product_id: id(),
@@ -778,7 +777,6 @@ mod tests {
                 "residue_of_ticket_id",
                 "reverses_transfer_purpose",
                 "actor_user_id",
-                "covered_quantity",
             ],
         );
         assert_event(
@@ -1010,7 +1008,6 @@ mod tests {
                 residue_of_ticket_id: None,
                 reverses_transfer_purpose: None,
                 actor_user_id: None,
-                covered_quantity: None,
                 movement_id: Uuid::now_v7(),
                 company_id,
                 product_id: Uuid::now_v7(),
@@ -1091,7 +1088,6 @@ mod tests {
         assert_eq!(ticket.harvest_id, None);
         assert_eq!(movement.transfer_purpose, None);
         assert_eq!(movement.reverses_id, None);
-        assert_eq!(movement.covered_quantity, None);
         assert_eq!(movement.changes[0].owner_id, None);
         assert_eq!(movement.changes[0].harvest_id, None);
         assert_eq!(purchase.harvest_id, None);

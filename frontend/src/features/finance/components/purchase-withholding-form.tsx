@@ -35,7 +35,6 @@ import { REMOVED_PRODUCER_LABEL, operationTitle } from "../lib/commercial";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { COMMERCIAL_PATHS, purchasePath, titleHref } from "../lib/paths";
 import { PRODUCER_NOTE_TEXTS, type ProducerNote } from "../lib/producer-note";
-import { useSettlementAdvice } from "../lib/settlement-advice";
 import { usePoliteText } from "../lib/use-polite-text";
 import {
   WITHHOLDING_REASON_TEXTS,
@@ -395,7 +394,6 @@ function PurchaseWithholdingLoader({ id }: { id: string }) {
   const queryClient = useQueryClient();
   const canReadTaxes = useCan("withholding_tax:read");
   const canReadTitles = useCan("title:read");
-  const advice = useSettlementAdvice();
   const [settledNow, setSettledNow] = useState(false);
   const [version, setVersion] = useState(0);
   const purchase = useQuery(purchaseQueryOptions(id));
@@ -452,7 +450,7 @@ function PurchaseWithholdingLoader({ id }: { id: string }) {
     if (data.status !== "pending" && data.status !== "priced") return { kind: "closed", text: texts.closed };
     if (!canReadTaxes) return { kind: "info", text: WITHHOLDING_TEXTS.noPermission };
     if (data.status === "priced" && (data.title_has_settlements === true || settledNow)) {
-      return { kind: "settled", text: advice(texts.settled) };
+      return { kind: "settled", text: texts.settled };
     }
     if (needsTitle && !canReadTitles) return { kind: "info", text: hiddenInstallmentsText(titleCount) };
     return null;

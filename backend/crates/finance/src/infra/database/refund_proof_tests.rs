@@ -11,7 +11,6 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::document_tests::{Docs, body, fields, form, pdf, saved};
-use super::export::export_company;
 use super::testing::{migrate, reapply_after, revert_after};
 use crate::application::ports::fakes::owner_directory::FakeOwnerDirectory;
 use crate::application::repositories::traits::document_repository::RefundProof;
@@ -149,71 +148,6 @@ async fn a_payment_is_reversed_with_its_proof_which_stays_on_it(pool: PgPool) {
             .open_amount(),
         100_000
     );
-}
-
-#[sqlx::test(migrations = false)]
-async fn a_payment_typed_by_mistake_keeps_what_was_stated_on_the_bill_and_in_the_export(
-    pool: PgPool,
-) {
-    let docs = Docs::new(&pool).await;
-    let (title, settlement) = paid(&docs).await;
-    let other = docs.settle(&title, 10_000, 0, 0).await;
-
-    RemoveSettlementUseCase::new(docs.repositories.clone(), docs.kit.ports.clone())
-        .asking_refund_proof()
-        .stating_no_money_moved(true)
-        .handle(
-            &docs.owner(),
-            RemoveSettlementRequest {
-                id: settlement.id(),
-                reason: "Digitei na compra errada.".to_string(),
-            },
-        )
-        .await
-        .unwrap();
-    docs.reverse(&other).await;
-
-    let reversed = async |company_id: Uuid| -> Vec<(Uuid, bool, Option<String>)> {
-        docs.repositories
-            .settlements
-            .reversed_payments(company_id, title.id())
-            .await
-            .unwrap()
-            .iter()
-            .map(|settlement| {
-                (
-                    settlement.id(),
-                    settlement.no_money_moved(),
-                    settlement.reversal_reason().map(str::to_string),
-                )
-            })
-            .collect()
-    };
-    assert_eq!(
-        reversed(docs.company_id()).await,
-        [
-            (
-                settlement.id(),
-                true,
-                Some("Digitei na compra errada.".to_string())
-            ),
-            (
-                other.id(),
-                false,
-                Some("Lançada em duplicidade.".to_string())
-            ),
-        ]
-    );
-    assert!(reversed(Uuid::now_v7()).await.is_empty());
-    let files = export_company(&pool, docs.company_id()).await.unwrap();
-    let file = files
-        .iter()
-        .find(|entry| entry.path() == "financeiro/baixas.csv")
-        .unwrap();
-    let text = String::from_utf8(file.bytes().to_vec()).unwrap();
-    let stated = "Digitado por engano, nenhum dinheiro saiu nem entrou: Digitei na compra errada.";
-    assert_eq!(text.matches(stated).count(), 1, "{text}");
-    assert_eq!(text.matches("Digitado por engano").count(), 1, "{text}");
 }
 
 #[sqlx::test(migrations = false)]
@@ -645,13 +579,6 @@ async fn a_payment_between_two_companies_is_reversed_with_the_proof(pool: PgPool
     docs.attach(refund(&settlement), pdf("devolucao")).await;
     reverse(farm).await.unwrap();
     assert!(!is_live(&docs, &settlement).await);
-    let files = export_company(&pool, farm).await.unwrap();
-    let entries = files
-        .iter()
-        .find(|entry| entry.path() == "financeiro/lancamentos.csv")
-        .unwrap();
-    let text = String::from_utf8(entries.bytes().to_vec()).unwrap();
-    assert!(text.contains(REASON), "{text}");
 }
 
 #[sqlx::test(migrations = false)]

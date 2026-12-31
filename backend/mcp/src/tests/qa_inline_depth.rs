@@ -223,7 +223,7 @@ fn realistic_bodies() -> Vec<(&'static str, Value)> {
         (
             "finance_purchase_register",
             json!({ "producer_id": ID, "product_id": ID2, "quantity": 100,
-            "purchased_on": "2026-11-01", "harvest_id": null,
+            "purchased_on": "2026-11-01", "harvest_id": null, "confirm_negative_balance": false,
             "contract": { "contract_id": ID, "board_price_id": null }, "spot_price": null,
             "installments": [{ "amount": 1000, "due_on": "2026-12-01" }], "withholding_tax_ids": [ID] }),
         ),

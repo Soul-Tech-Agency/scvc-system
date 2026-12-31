@@ -264,8 +264,7 @@ impl CommissionRepository for PgCommissionRepository {
                         COALESCE(SUM(s.value) FILTER (WHERE b.due_on IS NULL), 0)::bigint,
                         COALESCE(SUM(s.value - s.share) FILTER (WHERE b.due_on IS NOT NULL), 0)::bigint,
                         COALESCE(SUM(s.share) FILTER (WHERE b.due_on IS NOT NULL), 0)::bigint,
-                        COALESCE(SUM(LEAST(s.encontro, s.share))
-                          FILTER (WHERE b.due_on IS NOT NULL), 0)::bigint
+                        COALESCE(SUM(s.encontro) FILTER (WHERE b.due_on IS NOT NULL), 0)::bigint
                  FROM finance.commissions c
                  LEFT JOIN shares s ON s.id = c.id",
                 filter_commissions!()
@@ -290,25 +289,6 @@ impl CommissionRepository for PgCommissionRepository {
                 settled_by_encontro,
             },
         })
-    }
-
-    async fn last_undone_at(
-        &self,
-        company_id: Uuid,
-        brokerage_id: Uuid,
-    ) -> Result<Option<DateTime<Utc>>, RepositoryError> {
-        Ok(sqlx::query_scalar(
-            "SELECT COALESCE(
-               (SELECT max(p.created_at) FROM finance.broker_debit_proposals p
-                WHERE p.company_id = $1 AND p.brokerage_id = $2),
-               (SELECT max(r.created_at) FROM finance.commission_reversals r
-                JOIN finance.commissions c ON c.id = r.commission_id AND c.company_id = r.company_id
-                WHERE r.company_id = $1 AND c.brokerage_id = $2))",
-        )
-        .bind(company_id)
-        .bind(brokerage_id)
-        .fetch_one(&self.pool)
-        .await?)
     }
 
     async fn paid_marks(

@@ -59,7 +59,7 @@ export function useTitleEncontros(
   };
 
   return {
-    removeHint: live ? (isOwner ? TEXTS.removeHint : TEXTS.removeHintAsk) : null,
+    removeHint: live ? TEXTS.removeHint : null,
     button: title.can_encontro ? (
       <Button type="button" variant="outline" className="max-sm:w-full" onClick={() => setOpening(true)}>
         <ArrowLeftRight aria-hidden="true" />
@@ -109,7 +109,6 @@ export function useTitleEncontros(
                         settledOn: encontro.settled_on,
                         amount: encontro.amount,
                         partnerPurged: encontro.partner_purged,
-                        loads: title.payment_loads,
                       })
                     }
                   >

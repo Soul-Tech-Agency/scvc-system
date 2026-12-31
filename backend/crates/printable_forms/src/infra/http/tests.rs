@@ -1380,7 +1380,7 @@ async fn a_published_template_cannot_be_deleted_and_the_only_draft_cannot_be_dis
     assert_eq!(discard.code(), "invalid");
     assert_eq!(
         discard.body["error"]["message"],
-        "Este modelo ainda não foi publicado. Para descartá-lo, use Remover modelo."
+        "Este modelo ainda não foi publicado. Para descartá-lo, use Excluir modelo."
     );
 }
 

@@ -1,6 +1,6 @@
+use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
-use axum::{Extension, Json};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiJson, ApiPath, ErrorBody, IdempotentJson};
@@ -9,8 +9,6 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use super::common::FinanceState;
-use super::intercompany_not_charged::OwnerDirectoryHandle;
-use crate::application::usecases::shareholder::farm_debts::{FarmDebt, FarmNotLinked};
 use crate::application::usecases::shareholder::get_position::{
     GetShareholderPositionRequest, GetShareholderPositionUseCase, ShareholderPosition,
 };
@@ -301,44 +299,6 @@ pub struct PositionNetData {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
-#[schema(as = FarmDebtLine)]
-pub struct FarmDebtLineData {
-    #[schema(example = "Fazenda Exemplo")]
-    farm_name: String,
-    #[schema(example = 1_250_000)]
-    open_amount: i64,
-}
-
-impl From<FarmDebt> for FarmDebtLineData {
-    fn from(debt: FarmDebt) -> Self {
-        Self {
-            farm_name: debt.farm_name,
-            open_amount: debt.open_amount,
-        }
-    }
-}
-
-#[derive(Debug, Serialize, ToSchema)]
-#[schema(as = FarmNotLinked)]
-pub struct FarmNotLinkedData {
-    #[schema(example = "Fazenda Exemplo")]
-    farm_name: String,
-    /// `other_cpf`: no sócio has its CPF; `several_partners` or `other_partner`: a sócio has it, and
-    /// the farm's own Settings name more than one sócio, or one with another CPF
-    #[schema(example = "other_cpf")]
-    reason: String,
-}
-
-impl From<FarmNotLinked> for FarmNotLinkedData {
-    fn from(farm: FarmNotLinked) -> Self {
-        Self {
-            farm_name: farm.farm_name,
-            reason: farm.reason.as_str().to_string(),
-        }
-    }
-}
-
-#[derive(Debug, Serialize, ToSchema)]
 #[schema(as = ShareholderPosition)]
 pub struct PositionData {
     partner_id: Uuid,
@@ -352,12 +312,6 @@ pub struct PositionData {
     #[schema(max_items = 500)]
     not_charged: Vec<NotChargedLineData>,
     not_charged_truncated: bool,
-    /// What each farm with the sócio's CPF owes this company in bills; in no total
-    #[schema(required = false)]
-    farm_debts: Vec<FarmDebtLineData>,
-    /// Farms that owe this company and are linked to no sócio; for the screen, not for his paper
-    #[schema(required = false)]
-    farms_not_linked: Vec<FarmNotLinkedData>,
 }
 
 impl From<ShareholderPosition> for PositionData {
@@ -417,18 +371,6 @@ impl From<ShareholderPosition> for PositionData {
             },
             not_charged: Vec::new(),
             not_charged_truncated: false,
-            farm_debts: position
-                .farms
-                .of_partner
-                .into_iter()
-                .map(Into::into)
-                .collect(),
-            farms_not_linked: position
-                .farms
-                .not_linked
-                .into_iter()
-                .map(Into::into)
-                .collect(),
         }
     }
 }
@@ -574,17 +516,13 @@ pub async fn list(
 )]
 pub async fn get(
     State(finance): FinanceState,
-    Extension(OwnerDirectoryHandle(owners)): Extension<OwnerDirectoryHandle>,
     actor: Actor,
     ApiPath(partner_id): ApiPath<Uuid>,
 ) -> Result<Json<ShareholderPositionBody>, UseCaseError> {
-    let response = GetShareholderPositionUseCase::new(
-        finance.repositories.clone(),
-        finance.ports.clone(),
-        owners,
-    )
-    .handle(&actor, GetShareholderPositionRequest { partner_id })
-    .await?;
+    let response =
+        GetShareholderPositionUseCase::new(finance.repositories.clone(), finance.ports.clone())
+            .handle(&actor, GetShareholderPositionRequest { partner_id })
+            .await?;
     Ok(Json(ShareholderPositionBody {
         data: response.data.into(),
     }))

@@ -445,7 +445,6 @@ async fn undoing_opens_both_titles_and_takes_back_both_transactions_from_either_
             world.payable
         };
         assert_absent(copy, &[others], "audit");
-        assert_eq!(copy["read_permission"], "title:read");
     }
 }
 

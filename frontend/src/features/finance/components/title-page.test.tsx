@@ -71,7 +71,6 @@ describe("TitlePage", () => {
       "/financeiro/lancamentos?conta=01960000-0000-7000-8000-0000000000f1",
     );
     expect(screen.getByText("O que sai da conta é o valor, mais juros e multa, menos o desconto.")).toBeInTheDocument();
-    expect(screen.queryByRole("list", { name: "Baixas estornadas" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ver o histórico desta conta" })).toHaveAttribute(
       "href",
       `/auditoria/alteracoes?entidade=title&registro=${TITLE_ID}`,
@@ -168,22 +167,6 @@ describe("TitlePage", () => {
     await waitFor(() => expect(info).toHaveBeenCalledWith("Essa baixa não existe mais."));
   });
 
-  it("sends who can't reverse a baixa to who can", async () => {
-    serveTitle(() => ({ ...purchase, origin_status: "reverted" }));
-    const kept = renderPage(<TitlePage id={TITLE_ID} kind="payable" />, { membership: restrictedTo("title:read") });
-    expect(
-      await screen.findByText(/foi mantida\. Peça a quem pode estornar as baixas dela para fechar a conta\.$/),
-    ).toBeInTheDocument();
-    kept.unmount();
-
-    serveTitle(() => aTitle({ has_settlements: true, status: "partial", settlements: [aSettlement({ amount: 1_000 })] }));
-    renderPage(<TitlePage id={TITLE_ID} kind="payable" />, { membership: restrictedTo("title:read", "title:delete") });
-    await userEvent.click(await screen.findByRole("button", { name: "Mais ações" }));
-    expect(await screen.findByRole("menuitem", { name: /Remover/ })).toHaveAccessibleDescription(
-      "Peça a quem pode estornar as baixas antes.",
-    );
-  });
-
   it("explains a conta kept by an operation undone in the stock", async () => {
     serveTitle(() => ({ ...purchase, origin_status: "reverted" }));
     renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
@@ -198,21 +181,6 @@ describe("TitlePage", () => {
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent("A operação desta conta foi desfeita: quando não houver mais baixa, a conta fica estornada, sem nada em aberto.");
     expect(dialog).not.toHaveTextContent("volta a ficar em aberto");
-  });
-
-  it.each([
-    ["cancele o pagamento e registre de novo", ["employee_payment:create", "partner:read", "category:read"]],
-    ["peça a quem pode cancelar o pagamento e registrar de novo", []],
-  ])("explains how to correct a payment to an employee: %s", async (how, permissions) => {
-    serveTitle(() => aTitle({ origin: "employee_payment", origin_id: "01960000-0000-7000-8000-0000000005a1" }));
-    renderPage(<TitlePage id={TITLE_ID} kind="payable" />, {
-      membership: restrictedTo("title:read", "employee_payment:delete", ...permissions),
-    });
-    expect(
-      await screen.findByText(
-        `Esta conta é de um pagamento a funcionário. O valor não muda: para corrigir, ${how}. O vencimento pode ser mudado enquanto não houver baixa.`,
-      ),
-    ).toBeInTheDocument();
   });
 
   it("redirects a conta opened with the other route", async () => {

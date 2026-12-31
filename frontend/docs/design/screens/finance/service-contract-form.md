@@ -197,7 +197,7 @@ Short form for the lists and the contract's page: "A prazo · {N} dias", "A praz
 - **A typed number already in use** is the 409 `service_contract_number_in_use` under the field, focus on it; nothing is renumbered by itself. Any text up to 30 characters is accepted: `NNN/AAAA` is the suggestion, not a rule.
 - **On edit** the field starts with the contract's number, is required, and says "Não pode ficar em branco depois de definido." A service contract always has a number, so there is no "sem número" case.
 
-**The withdrawal fee (W1, text only).** In step 4, under the estimate, an `Alert` `info` without a field: "Taxa de secagem e limpeza: as retiradas de {produto} deste cliente não pagam a taxa de secagem e limpeza até as sacas medidas nos tickets vinculados ao contrato, até 30 dias depois do fim do período ({até + 30 dias}). O que passar paga a taxa." (`{produto}` is the chosen product, "do produto" while none; the date is computed from "Período, até", or "30 dias depois do fim do período" while it is empty). The review repeats the sentence. The contract's page shows the balance (`service-contract-waiver.md`).
+**The withdrawal fee (W1, text only).** In step 4, under the estimate, an `Alert` `info` without a field: "Taxa de retirada: as retiradas de {produto} deste cliente não pagam a taxa de secagem e limpeza até as sacas medidas nos tickets vinculados ao contrato, até 30 dias depois do fim do período ({até + 30 dias}). O que passar paga a taxa." (`{produto}` is the chosen product, "do produto" while none; the date is computed from "Período, até", or "30 dias depois do fim do período" while it is empty). The review repeats the sentence. The contract's page shows the balance (`service-contract-waiver.md`).
 
 ## Editing
 

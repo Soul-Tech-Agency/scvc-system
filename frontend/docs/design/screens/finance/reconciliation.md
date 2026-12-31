@@ -151,7 +151,6 @@ After "Conciliar", the selection clears, the rows move to Conciliados, the figur
 | 422 `reconciliation_too_large` | `Alert` destructive "Este mês tem lançamentos demais para conciliar de uma vez." (approved by the Maestro under the user's delegation of 2026-12-19) |
 | No statement yet (open, with extrato) | the figures are replaced by `Empty`, icon `FileUp`, title "Envie o extrato de {mês por extenso}", text "Use o arquivo OFX do banco. O sistema compara com os lançamentos da conta e mostra o que falta.", button "Enviar extrato" (`bank_statement:create`); otherwise the text "Peça a quem pode enviar extratos para enviar o arquivo.". The system's lançamentos of the month are not listed until the statement arrives |
 | Both lists empty and balances equal | `Alert` success in place of the panes: "Tudo conciliado. Saldos iguais.", and the owner's close button enabled; the Conciliados block open |
-| Both lists empty and balances different, for who can match | `Alert` info above the panes: "Confira o saldo do extrato, o saldo inicial da conta e os lançamentos de meses anteriores." |
 | One pane empty | `Empty` inside the pane: "Nada falta no sistema." / "Nada falta no extrato." |
 | Match bar, selection not valid | "Conciliar" disabled with the reason of the table in "The match bar" |
 | Sem extrato, no movements | `Empty` "Sem movimentos em {mês por extenso}", see "Layout: sem extrato" |

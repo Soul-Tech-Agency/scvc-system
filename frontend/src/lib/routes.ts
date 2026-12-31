@@ -7,7 +7,6 @@ export const COMPANY_SETTINGS_PATH = "/companhia";
 export const PROFILE_PATH = "/perfil";
 export const SESSIONS_PATH = "/perfil/sessoes";
 export const TICKETS_PATH = "/balanca/tickets";
-export const REFUSED_LOADS_PATH = "/balanca/tickets/recusados";
 export const STOCK_BALANCES_PATH = "/estoque/saldos";
 export const PARTICIPANT_CODES_PATH = "/balanca/codigos/participantes";
 export const PRODUCT_CODES_PATH = "/balanca/codigos/produtos";

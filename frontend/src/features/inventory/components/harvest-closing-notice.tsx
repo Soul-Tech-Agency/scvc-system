@@ -6,7 +6,7 @@ import { TextLink } from "@/components/shared/text-link";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { formatDate } from "@/lib/formatters";
-import { OUTDATED_CLOSING, harvestClosingPath } from "@/lib/records/harvest-closings";
+import { harvestClosingPath } from "@/lib/records/harvest-closings";
 
 import type { HarvestClosingEntry } from "../api/harvest-closings";
 
@@ -33,14 +33,6 @@ export function HarvestClosingNotice({ closing, reopened }: Pick<HarvestClosingE
               icon={TriangleAlert}
               label={HARVEST_CLOSING_ENTRY_TEXTS.partial}
               title={HARVEST_CLOSING_ENTRY_TEXTS.partialTitle}
-            />
-          ) : null}
-          {closing.outdated ? (
-            <StatusBadge
-              variant="warning"
-              icon={TriangleAlert}
-              label={OUTDATED_CLOSING.label}
-              title={OUTDATED_CLOSING.title}
             />
           ) : null}
         </AlertTitle>

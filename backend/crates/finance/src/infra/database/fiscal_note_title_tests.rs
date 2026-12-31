@@ -85,7 +85,6 @@ impl Case {
             ],
             operation: None,
             mark: NoteMark::SignatureNotVerified,
-            xml_sha256: Some("a".repeat(64)),
             active: true,
         };
         self.notes.insert(self.company_id(), note.clone());
