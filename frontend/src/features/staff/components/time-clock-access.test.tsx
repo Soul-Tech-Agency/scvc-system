@@ -200,6 +200,30 @@ describe("the time clock invitation on the employee's page", () => {
     expect(screen.queryByText(/^Este celular é diferente/)).toBeNull();
   });
 
+  it("opens WhatsApp with the number the server kept, when it was typed without the ninth digit", async () => {
+    serveEmployee(anEmployee());
+    servePartner(OTHER_PHONE);
+    serveAccess(NOT_INVITED);
+    server.use(
+      http.post("/employees/{id}/time-clock/invitation", ({ response }) =>
+        response(200).json({ data: { ...INVITED, phone: OTHER_PHONE } }),
+      ),
+    );
+    const tab = aTab();
+    openTabs(tab);
+    const user = userEvent.setup();
+    renderPage(<EmployeePage id={anEmployee().id} />);
+    await user.click(await screen.findByRole("button", { name: "Convidar para bater o ponto" }));
+    const field = await screen.findByLabelText("Celular do funcionário");
+    await waitFor(() => expect(field).toHaveValue("(14) 98888-7777"));
+    await user.clear(field);
+    await user.type(field, "1488887777");
+    await user.click(screen.getByRole("button", { name: "Abrir o WhatsApp" }));
+
+    await waitFor(() => expect(tab.location.replace).toHaveBeenCalledTimes(1));
+    expect(String(tab.location.replace.mock.calls[0]?.[0])).toMatch(/^https:\/\/wa\.me\/5514988887777\?/);
+  });
+
   it.each([
     ["has none", null, undefined],
     ["can't be read", PHONE, restrictedTo(...INVITER)],

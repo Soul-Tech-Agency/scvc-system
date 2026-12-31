@@ -5,13 +5,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { setActiveCompanyId } from "@/lib/active-company";
 import { notify } from "@/lib/notify";
+import { DEFAULT_STALE_TIME } from "@/lib/query-client";
 import { seriousAxeViolations } from "@/test/axe";
 import { aCompany, aPartner, aPartnerListItem, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
-import { renderInCompany, restrictedTo } from "@/test/render";
+import { createTestQueryClient, renderInCompany, restrictedTo } from "@/test/render";
 
+import { salaryKeys } from "../api/keys";
 import { anEmployee } from "../test/factories";
 import { launchNoteText } from "../lib/salary";
 import { jsonOf, renderPage, serveEmployee } from "../test/helpers";
@@ -642,6 +644,22 @@ describe("EmployeePage, Salário lançado", () => {
     expect(left[0]).toHaveTextContent("Falta R$ 2.000,00");
     expect(left[0].closest("tr")).toHaveTextContent(/R\$ 3\.000,00.*Paga parcialmente/);
     expect(within(screen.getByRole("list", { name: /^Salário lançado/ })).getAllByText(/^Falta/)).toHaveLength(1);
+  });
+
+  it("reads what is left again when the page is opened again", async () => {
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryDefaults(salaryKeys.all, { staleTime: DEFAULT_STALE_TIME });
+    const open = (left: number) => {
+      serveSalaryLaunches([aLaunch({ amount: 300000, title_status: "partial", open_amount: left })]);
+      return renderPage(<EmployeePage id={anEmployee().id} />, { queryClient });
+    };
+    serveEmployee(anEmployee({ salary: 300000 }));
+    const { unmount } = open(200000);
+    expect((await screen.findAllByText(/^Falta/))[0]).toHaveTextContent("Falta R$ 2.000,00");
+    unmount();
+    open(100000);
+
+    await waitFor(() => expect(screen.getAllByText(/^Falta/)[0]).toHaveTextContent("Falta R$ 1.000,00"));
   });
 
   it("stops launching from a month on, listing what leaves Contas a pagar", async () => {
