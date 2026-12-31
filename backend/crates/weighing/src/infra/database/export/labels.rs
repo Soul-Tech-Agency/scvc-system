@@ -1,5 +1,6 @@
 use shared_kernel::value_objects::PartnerType;
 
+use crate::enterprise::entities::ticket::{APPROVAL_REFUSED, AWAITING_APPROVAL};
 use crate::enterprise::value_objects::deletion_reason::DeletionReasonCode;
 use crate::enterprise::value_objects::direction::Direction;
 use crate::enterprise::value_objects::scale_review::{
@@ -14,8 +15,11 @@ pub fn direction(direction: Direction) -> &'static str {
     }
 }
 
-pub fn stock_status(status: StockStatus) -> &'static str {
+/// The stock never refused a manual ticket held by its approval.
+pub fn stock_status(status: StockStatus, rejection: Option<&str>) -> &'static str {
     match status {
+        StockStatus::Rejected if rejection == Some(AWAITING_APPROVAL) => "Esperando aprovação",
+        StockStatus::Rejected if rejection == Some(APPROVAL_REFUSED) => "Recusado na aprovação",
         StockStatus::Skipped => "Fora do estoque",
         StockStatus::AwaitingLinks => "Aguardando vínculo",
         StockStatus::Requested => "Aguardando o estoque",
@@ -170,7 +174,7 @@ mod tests {
             StockStatus::ALL
                 .iter()
                 .copied()
-                .map(stock_status)
+                .map(|status| stock_status(status, None))
                 .collect::<Vec<_>>(),
             [
                 "Fora do estoque",

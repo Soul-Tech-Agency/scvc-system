@@ -31,6 +31,7 @@ const ANOTHER_LOAD: &str =
     "Só confirme se for outra carga: o ticket vai para o estoque mesmo assim.";
 const ASK_LOAD: &str =
     "Pergunte ao membro se é outra carga. Só envie post_anyway depois que ele disser que é.";
+const COMPANY_EXIT: &str = "Esta carga sai do estoque da companhia e pode deixá-lo negativo. Relance pela página do ticket.";
 
 fn blocked(code: &str, message: &str, hint: Option<&str>, lines: Vec<String>) -> Enriched {
     Enriched {
@@ -215,10 +216,27 @@ fn undone(ticket: &Value) -> Enriched {
     }
 }
 
+/// An exit of the company's own grain, which may take its stock below zero.
+fn takes_company_grain(ticket: &Value) -> bool {
+    ticket["direction"] == "outbound"
+        && ticket["product"]["product_category"] == "grain"
+        && ticket["participants"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|participant| {
+                participant["partner_type"] == "producer" && participant["own_stock"] == true
+            })
+}
+
 /// The repost of a ticket held beside a marked one, or beside a typed or weighed twin already in
 /// the stock, waits for the person's answer. `post_anyway`
-/// is dropped when there was no warning to show.
+/// is dropped when there was no warning to show. An exit of the company's own grain is only for a
+/// person, on the ticket's page.
 pub fn reposted(ticket: Option<&Value>, body: &Value) -> Enriched {
+    if ticket.is_some_and(takes_company_grain) {
+        return blocked("company_stock_exit", COMPANY_EXIT, None, Vec::new());
+    }
     let warnings: Vec<String> = ticket
         .and_then(|ticket| ticket["possible_duplicates"].as_array())
         .into_iter()

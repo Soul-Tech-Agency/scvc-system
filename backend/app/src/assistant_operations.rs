@@ -565,6 +565,19 @@ mod tests {
         );
     }
 
+    /// A ticket typed here would enter as if the scale had weighed it, with no approval.
+    #[test]
+    fn a_new_ticket_stays_closed_to_the_assistant() {
+        let lines = lines();
+
+        for id in [
+            "weighing_ticket_register",
+            "weighing_manual_ticket_register",
+        ] {
+            assert_eq!(lines[id].class, Class::Closed, "{id}");
+        }
+    }
+
     fn screen_of(folder: &std::path::Path, code: &mut String) {
         for entry in std::fs::read_dir(folder).unwrap() {
             let path = entry.unwrap().path();

@@ -18,6 +18,7 @@ const MARKED: &str = "0190a8a8-7b1c-7c3e-8f00-000000000152";
 const POSTED: &str = "0190a8a8-7b1c-7c3e-8f00-000000000153";
 const LONELY: &str = "0190a8a8-7b1c-7c3e-8f00-000000000154";
 const WEIGHED: &str = "0190a8a8-7b1c-7c3e-8f00-000000000155";
+const OWN: &str = "0190a8a8-7b1c-7c3e-8f00-000000000156";
 const EXIT: &str = "0190a8a8-7b1c-7c3e-8f00-000000000161";
 const MANUAL: &str = "0190a8a8-7b1c-7c3e-8f00-000000000162";
 const HIDDEN: &str = "0190a8a8-7b1c-7c3e-8f00-000000000163";
@@ -28,15 +29,16 @@ type Sent = Arc<Mutex<Vec<(String, Value)>>>;
 
 fn ticket(id: &str) -> Value {
     let status = match id {
-        HELD => "rejected",
+        HELD | OWN => "rejected",
         MARKED => "skipped",
         POSTED => "posted",
         _ => "awaiting_links",
     };
     json!({ "data": {
         "id": id, "scale_code": "1234", "second_weighing_at": "2026-10-14T02:30:00Z",
-        "final_weight_kg": "30000", "stock_status": status,
-        "product": { "name": "SOJA", "product_name": "Soja" },
+        "final_weight_kg": "30000", "stock_status": status, "direction": "outbound",
+        "product": { "name": "SOJA", "product_name": "Soja", "product_category": "grain" },
+        "participants": [{ "partner_type": "producer", "own_stock": id == OWN }],
         "possible_duplicates": match id {
             HELD => json!([{ "ticket_id": MARKED, "scale_code": "1200", "do_not_post": true, "removed_at_scale": true }]),
             WEIGHED => json!([{ "ticket_id": MANUAL, "scale_code": "M-12", "do_not_post": false, "removed_at_scale": false }]),
@@ -343,6 +345,47 @@ async fn a_weighed_ticket_beside_a_typed_one_asks_before_it_is_posted() {
         *sent.lock().unwrap(),
         [("repost".to_owned(), json!({ "post_anyway": true }))]
     );
+}
+
+#[tokio::test]
+async fn an_exit_of_the_company_s_own_grain_is_not_reposted_by_the_assistant() {
+    let (server, sent) = server().await;
+    let repost = crate::do_not_post::REPOST;
+
+    let plain = preview(&server, repost, OWN, json!({})).await;
+    let anyway = preview(&server, repost, OWN, json!({ "post_anyway": true })).await;
+
+    for shown in [&plain, &anyway] {
+        assert_waits(shown, "company_stock_exit");
+        assert_eq!(
+            shown["items"][0]["check"]["message"],
+            "Esta carga sai do estoque da companhia e pode deixá-lo negativo. Relance pela página do ticket."
+        );
+    }
+    assert!(sent.lock().unwrap().is_empty());
+}
+
+#[test]
+fn every_other_load_is_still_reposted_by_the_assistant() {
+    let blocked = |ticket: Value| {
+        crate::do_not_post::reposted(Some(&ticket["data"]), &json!({}))
+            .blocked
+            .is_some()
+    };
+    let changed = |change: fn(&mut Value)| {
+        let mut ticket = ticket(OWN);
+        change(&mut ticket["data"]);
+        ticket
+    };
+
+    assert!(blocked(ticket(OWN)));
+    assert!(!blocked(ticket(TICKET)));
+    assert!(!blocked(changed(
+        |ticket| ticket["direction"] = json!("inbound")
+    )));
+    assert!(!blocked(changed(
+        |ticket| ticket["product"]["product_category"] = json!("fuel")
+    )));
 }
 
 #[tokio::test]

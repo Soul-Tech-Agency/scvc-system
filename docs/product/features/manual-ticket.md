@@ -20,7 +20,7 @@ Who has it: the office clerk who types the paper ticket; the owner, who wants th
 |---|---|
 | Structure | the same as a scale ticket: direction, product, participants (producer, customer, carrier, driver, grain merchant), gross and tare weights and their times, discounts, plates, harvest choice |
 | Scale | no scale: not imported, not linked to any scale's codes |
-| Stock | the same check and posting as a scale ticket: `TicketStockRequested` with the final weight, the same `inventory` answers, negative producer balance, own-stock refusal (sobra técnica) |
+| Stock | once someone responsible approves it (AC-28), the same check and posting as a scale ticket: `TicketStockRequested` with the final weight, the same `inventory` answers, and the same balances below zero, the producer's and the company's own grain (EST-10) |
 | Afterwards | the same corrections (reason, "Corrigido"), `revert`, `repost`, remove and purge rules |
 | User's answers, 2026-12-15 | Q-1 (c), Q-2 (c), Q-3 (b), Q-4 (b) with the attachment in a later slice, Q-5 (a), Q-6 (a), Q-7 changed (the warning in S1, the "Possível duplicado" mark in S4, no "Substituir" for now), Q-8 (b), Q-9 changed (confirmation from 60 t, cap 100 t, as P-085 of 2026-12-14; on creation and on correction), Q-10 (a), Q-11 changed (only with the "Criar ticket manual" permission), Q-12 (a), Q-13 (a) |
 

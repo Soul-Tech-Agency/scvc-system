@@ -715,7 +715,7 @@ weighing_ticket_link_list                  full_read  -        Listar lançament
 weighing_ticket_list                       read       -        Listar tickets de pesagem
 weighing_ticket_purge                      purge      physical Excluir ticket de pesagem de vez
 weighing_ticket_refused_list               closed     -        -
-weighing_ticket_register                   write      -        Cadastrar ticket de pesagem
+weighing_ticket_register                   closed     -        -
 weighing_ticket_remove                     write      soft     Remover ticket de pesagem
 weighing_ticket_report_presence            closed     -        -
 weighing_ticket_repost                     write      -        Relançar ticket de pesagem

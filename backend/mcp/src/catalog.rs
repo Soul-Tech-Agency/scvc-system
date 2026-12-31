@@ -542,8 +542,8 @@ mod tests {
         let doc: Value = serde_json::from_str(OPENAPI).unwrap();
 
         assert_eq!(
-            json!(catalog().get("weighing_ticket_register").unwrap().summary),
-            doc["paths"]["/tickets"]["post"]["responses"]["200"]["description"]
+            json!(catalog().get("weighing_ticket_revert").unwrap().summary),
+            doc["paths"]["/tickets/{id}/revert"]["post"]["responses"]["200"]["description"]
         );
     }
 
