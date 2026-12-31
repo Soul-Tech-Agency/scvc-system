@@ -13,7 +13,7 @@ use crate::application::usecases::brokerage::{
     self, Book, books_json, brokers, settle_books, write_books,
 };
 use crate::application::usecases::commercial::{
-    UndoneSale, sale_title, sale_title_due_on, title_of, undo_sale, undo_title, withdrawal_title,
+    UndoneSale, sale_title_due_on, title_of, undo_sale, undo_title, withdrawal_title,
 };
 use crate::application::usecases::company_withdrawal;
 use crate::application::usecases::freight::freight_json;
@@ -456,7 +456,13 @@ impl ApplyMovementUseCase {
                     system_category(&self.repositories, actor, SystemCategory::GrainSale).await?;
                 let name =
                     product_name(&self.ports, actor.company_id(), movement.product_id).await?;
-                title = sale_title(&sale, None, name.as_deref(), category.id())?;
+                title = sale_title_due_on(
+                    &sale,
+                    None,
+                    settings.sale_due(sale.sold_on()),
+                    name.as_deref(),
+                    category.id(),
+                )?;
             }
         }
         let mut after = json!({
@@ -2434,6 +2440,19 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_sale_to_a_producer_is_due_by_the_companys_term_for_buyers() {
+        let kit = Kit::new();
+        kit.payment_terms(Some(2), Some(30));
+
+        apply(&kit, typed_sale(&kit, 6_500)).await.unwrap();
+
+        assert_eq!(
+            kit.store.live_titles()[0].installments()[0].due_on(),
+            date("2026-03-12")
+        );
+    }
+
+    #[tokio::test]
     async fn a_typed_sale_transfer_needs_no_lousa() {
         let kit = Kit::new();
 
@@ -2524,6 +2543,19 @@ mod tests {
         apply(&kit, charge(&kit, Some(9_000), None)).await.unwrap();
 
         assert_eq!(kit.store.live_titles().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_grain_debt_charge_without_a_date_stays_due_on_its_day_whatever_the_term() {
+        let kit = Kit::new();
+        kit.payment_terms(Some(2), None);
+
+        apply(&kit, charge(&kit, Some(9_000), None)).await.unwrap();
+
+        assert_eq!(
+            kit.store.live_titles()[0].installments()[0].due_on(),
+            date("2026-03-10")
+        );
     }
 
     #[tokio::test]

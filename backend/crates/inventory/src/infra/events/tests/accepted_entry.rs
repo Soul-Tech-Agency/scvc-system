@@ -9,6 +9,7 @@ use uuid::Uuid;
 
 use super::delivered::{World, world};
 use super::*;
+use crate::application::ports::fakes::ticket_undo_check::FakeTicketUndoCheck;
 use crate::application::usecases::fixtures::owner;
 use crate::application::usecases::movement::accept_entry_reversal::{
     AcceptEntryReversalRequest, AcceptEntryReversalUseCase, EntryReversalPreview,
@@ -50,6 +51,7 @@ impl Used {
                 harvest_id: None,
                 quantity: sacks * SACK,
                 occurred_at: Utc::now(),
+                fiscal_invoice_id: None,
             })
             .await;
     }
@@ -71,6 +73,7 @@ impl Used {
             )),
             Arc::new(FakeHarvestClosingDirectory::default()),
             self.world.closed_months.clone(),
+            Arc::new(FakeTicketUndoCheck::default()),
         )
     }
 

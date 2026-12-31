@@ -183,6 +183,28 @@ test.describe("Tickets", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
+  test("only says whom to ask when this person can't undo a linked ticket", { tag: "@visual" }, async ({ page }) => {
+    const refused =
+      "Este ticket está ligado a nota, contrato ou conta. Só o dono, ou quem tem a permissão «Desfazer ticket ligado a nota, contrato ou conta», pode desfazer.";
+    const links = [{ kind: "service_contract", reference: "45", record_id: "c1", detail: null }];
+    await openAs(
+      page,
+      "/balanca/tickets/t1",
+      weighing({
+        "GET /tickets/*/links": () => ({ status: 200, body: { data: links, undo_refused: refused } }),
+      }),
+    );
+
+    await page.getByRole("button", { name: "Desfazer lançamento" }).click();
+    const dialog = page.getByRole("alertdialog", { name: "Desfazer o lançamento do ticket 48213?" });
+    await expect(dialog.getByText(refused)).toBeVisible();
+    await expect(dialog.getByText("Contrato de serviço 45")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Fechar" })).toBeFocused();
+    await expect(dialog.getByRole("textbox")).toHaveCount(0);
+    expect(await dialogOverflow(dialog)).toBeLessThanOrEqual(0);
+    expect(await wcagViolations(page)).toEqual([]);
+  });
+
   test("ties a received note to an entry ticket and leaves the focus on it", { tag: "@visual" }, async ({ page }) => {
     let tied = false;
     await openAs(

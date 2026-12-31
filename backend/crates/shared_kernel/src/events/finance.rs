@@ -13,6 +13,9 @@ pub struct PurchaseRegistered {
     pub harvest_id: Option<Uuid>,
     pub quantity: i64,
     pub occurred_at: DateTime<Utc>,
+    /// The received note the purchase was started from; without one, the message doesn't have it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fiscal_invoice_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -186,9 +189,8 @@ mod tests {
         assert_eq!(event.input_receipt_id, None);
     }
 
-    #[test]
-    fn every_finance_event_round_trips_through_an_envelope() {
-        assert_round_trip(PurchaseRegistered {
+    fn purchase_registered(fiscal_invoice_id: Option<Uuid>) -> PurchaseRegistered {
+        PurchaseRegistered {
             purchase_id: Uuid::now_v7(),
             company_id: Uuid::now_v7(),
             producer_id: Uuid::now_v7(),
@@ -196,7 +198,27 @@ mod tests {
             harvest_id: Some(Uuid::now_v7()),
             quantity: i64::MAX,
             occurred_at: Utc::now(),
-        });
+            fiscal_invoice_id,
+        }
+    }
+
+    #[test]
+    fn a_purchase_message_without_the_note_still_decodes() {
+        let purchase = purchase_registered(None);
+        let stored = serde_json::to_value(&purchase).unwrap();
+
+        assert!(stored.get("fiscal_invoice_id").is_none());
+        assert_eq!(
+            serde_json::from_value::<PurchaseRegistered>(stored).unwrap(),
+            purchase
+        );
+    }
+
+    #[test]
+    fn every_finance_event_round_trips_through_an_envelope() {
+        for fiscal_invoice_id in [None, Some(Uuid::now_v7())] {
+            assert_round_trip(purchase_registered(fiscal_invoice_id));
+        }
         for input_receipt_id in [None, Some(Uuid::now_v7())] {
             assert_round_trip(InputPurchaseRegistered {
                 input_purchase_id: Uuid::now_v7(),

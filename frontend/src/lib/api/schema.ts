@@ -2640,6 +2640,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/finance/default-due": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_default_due_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/finance/reports/categories": {
         parameters: {
             query?: never;
@@ -11020,6 +11036,11 @@ export interface components {
             contract_kind: string | null;
             /** @example 004/2026 */
             contract_number: string | null;
+            /**
+             * Format: uuid
+             * @description The partner `contract_partner_name` names.
+             */
+            contract_partner_id?: string | null;
             /** @example Cerealista Boa Safra */
             contract_partner_name: string | null;
             /**
@@ -11781,6 +11802,8 @@ export interface components {
             kind: string;
             /** @example 004/2026 */
             number: string | null;
+            /** Format: uuid */
+            partner_id: string | null;
             /** @example Agro Comércio */
             partner_name: string | null;
             /**
@@ -11936,6 +11959,11 @@ export interface components {
             contract_kind: string | null;
             /** @example 004/2026 */
             contract_number: string | null;
+            /**
+             * Format: uuid
+             * @description The partner `contract_partner_name` names.
+             */
+            contract_partner_id?: string | null;
             contract_partner_name: string | null;
             /** @example on_fixation */
             contract_payment_modality: string | null;
@@ -12935,6 +12963,25 @@ export interface components {
              * @example 3
              */
             version?: number | null;
+        };
+        DefaultDueBody: {
+            data: components["schemas"]["DefaultDueData"];
+        };
+        DefaultDueData: {
+            purchase: components["schemas"]["DefaultTermData"] | null;
+            sale: components["schemas"]["DefaultTermData"] | null;
+        };
+        DefaultTermData: {
+            /**
+             * Format: int32
+             * @example 5
+             */
+            business_days: number;
+            /**
+             * Format: date
+             * @example 2026-03-17
+             */
+            due_on: string;
         };
         /** @enum {string} */
         DeletionReasonData: "duplicate" | "wrong_producer" | "wrong_product" | "wrong_weight_redone" | "truck_cancelled" | "test" | "redone" | "other";
@@ -17138,6 +17185,8 @@ export interface components {
             open_amount: number;
             /** @example manual */
             origin: string;
+            /** Format: uuid */
+            partner_id: string | null;
             partner_name: string | null;
         };
         /** @description Who reversed a "Não cobrar", when, and why */
@@ -17709,6 +17758,8 @@ export interface components {
              * @example 4000000
              */
             paid_amount: number;
+            /** Format: uuid */
+            payee_id: string | null;
             /**
              * @description `null` = Sem favorecido
              * @example Copel
@@ -20965,6 +21016,11 @@ export interface components {
             /** @description Required (`true`) to buy above what the purchase contract still has */
             confirm_over_contract?: boolean;
             contract?: components["schemas"]["ContractPriceBody"] | null;
+            /**
+             * Format: date
+             * @description Only with `spot_price` and without `installments`: the payable's due date, not before the purchase's; without it, the company's term for producers (`GET /finance/default-due`)
+             */
+            due_on?: string | null;
             /** Format: uuid */
             harvest_id?: string | null;
             installments?: components["schemas"]["InstallmentBody"][] | null;
@@ -22624,6 +22680,11 @@ export interface components {
             contract_id: string;
             /** @example 007/2026 */
             contract_number: string | null;
+            /**
+             * Format: uuid
+             * @description The partner `contract_partner_name` names.
+             */
+            contract_partner_id?: string | null;
             /** @example Cerealista Boa Safra */
             contract_partner_name: string | null;
             /**
@@ -23670,6 +23731,8 @@ export interface components {
              * @example 5000000
              */
             net: number;
+            /** Format: uuid */
+            partner_id: string | null;
             /** @example TX */
             partner_name: string | null;
             /** Format: date */
@@ -24465,6 +24528,8 @@ export interface components {
              * @example settlement
              */
             origin: string;
+            /** Format: uuid */
+            partner_id: string | null;
             partner_name: string | null;
             /** Format: uuid */
             title_id: string | null;
@@ -25064,6 +25129,11 @@ export interface components {
         TicketLinkKindData: "nfe" | "sale" | "withdrawal" | "purchase" | "freight" | "service_contract" | "harvest_closing" | "closed_harvest" | "title";
         TicketLinkListBody: {
             data: components["schemas"]["TicketLinkData"][];
+            /**
+             * @description Why the caller may not undo the posting, to show as it is; `null` when they may, or when
+             *     nothing is `posted`
+             */
+            undo_refused: string | null;
         };
         TicketListBody: {
             data: components["schemas"]["TicketData"][];
@@ -25706,6 +25776,8 @@ export interface components {
             description: string;
             /** @example receivable */
             kind: string;
+            /** Format: uuid */
+            partner_id: string | null;
             /** @example TX */
             partner_name: string | null;
         };
@@ -26825,6 +26897,11 @@ export interface components {
             /** @description Required (`true`) to price by a purchase contract with less left than the quantity */
             confirm_over_contract?: boolean;
             contract?: components["schemas"]["ContractPriceBody"] | null;
+            /**
+             * Format: date
+             * @description Only with `spot_price` and without `installments`: the payable's due date, not before the purchase's; without it, the company's term for producers (`GET /finance/default-due`)
+             */
+            due_on?: string | null;
             installments?: components["schemas"]["InstallmentBody"][] | null;
             /**
              * Format: int64
@@ -26935,7 +27012,7 @@ export interface components {
             contract_id?: string | null;
             /**
              * Format: date
-             * @description Only with `price_per_sack`: the receivable's due date, not before the sale's; without it, the sale's date
+             * @description Only with `price_per_sack`: the receivable's due date, not before the sale's; without it, the company's term for buyers (`GET /finance/default-due`)
              */
             due_on?: string | null;
             /**
@@ -31325,7 +31402,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Always the same answer, whether the contact belongs to a user or not, and whether a code was sent or the limits of 1 per minute and 5 per hour per contact, or of 20 codes or 20 wrong tries per user in 24 hours, held it back */
+            /** @description Always the same answer, whether the contact belongs to a user or not, and whether a code was sent or the limits of 1 per minute and 5 per hour per contact, or of 20 codes or 20 wrong tries per user in 24 hours, or, for an account not confirmed yet, of 100 codes per hour and 300 per day in the whole system, held it back */
             202: {
                 headers: {
                     [name: string]: unknown;
@@ -46697,6 +46774,72 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    finance_default_due_get: {
+        parameters: {
+            query: {
+                /**
+                 * @description The day of the sale or of the purchase
+                 * @example 2026-03-10
+                 */
+                on: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description When the bill of a sale or a purchase of that day without a contract is due, by the settings' `buyer_payment_business_days` and `producer_payment_business_days`; the date a write without `due_on` gets */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DefaultDueBody"];
+                };
+            };
+            /** @description No `on`, or not a date (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not a member of the company (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     finance_category_report: {
         parameters: {
             query: {
@@ -57585,7 +57728,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `ticket:update`, `movement:create` or `stock_balance:read`, an integration key or an assistant connection (`forbidden`) */
+            /** @description Missing `ticket:update`, `movement:create` or `stock_balance:read`, an integration key or an assistant connection (`forbidden`); or the ticket is linked to a nota, a contract or a bill, and the caller has no `linked_ticket:manage` (`forbidden`, its `message` says who may) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -57630,7 +57773,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            503: components["responses"]["Timeout"];
+            /** @description What is linked to the ticket could not be read and nothing was accepted: try again (`links_unavailable`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     inventory_movement_reversal_preview: {
@@ -58267,13 +58418,22 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description OAuth `invalid_request`: no token */
+            /** @description OAuth `invalid_request`: no token, or a body over 16 KB */
             400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["OAuthError"];
+                };
+            };
+            /** @description Too many requests from this IP (`too_many_requests`) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
             /** @description OAuth `server_error` */
@@ -58312,13 +58472,22 @@ export interface operations {
                     "application/json": components["schemas"]["TokenBody"];
                 };
             };
-            /** @description OAuth error: `invalid_request`, or `invalid_grant` (a wrong, expired, or used code or refresh token; reusing a spent refresh token revokes the connection) */
+            /** @description OAuth error: `invalid_request` (a body over 16 KB included), or `invalid_grant` (a wrong, expired, or used code or refresh token; reusing a spent refresh token revokes the connection) */
             400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["OAuthError"];
+                };
+            };
+            /** @description Too many requests from this IP (`too_many_requests`) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
             /** @description OAuth `server_error` */
@@ -85724,7 +85893,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description What is linked to the ticket now: its NF-e, the received note tied to it, its sale or withdrawal, contract, freight and bills, to show before its posting is undone. `title_amount_cents` and `title_settled_cents` are `null` without `title:read`, and the received note's `reference` (its number) without `invoice:read` */
+            /** @description What is linked to the ticket now: its NF-e, the received note tied to it, its sale or withdrawal, contract, freight and bills, to show before its posting is undone, and in `undo_refused` why the caller may not undo it. `title_amount_cents` and `title_settled_cents` are `null` without `title:read`, and the received note's `reference` (its number) without `invoice:read` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -85977,7 +86146,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `ticket:update` (`forbidden`) */
+            /** @description Missing `ticket:update` (`forbidden`); or the ticket to undo is linked to a nota, a contract or a bill, and the caller has no `linked_ticket:manage` or is an assistant connection (`forbidden`, its `message` says who may) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -86022,7 +86191,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            503: components["responses"]["Timeout"];
+            /** @description What is linked to the ticket could not be read and nothing was undone: try again (`links_unavailable`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     weighing_ticket_scale_change_apply: {
@@ -86072,7 +86249,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `ticket:update`, or an integration key (`forbidden`) */
+            /** @description Missing `ticket:update`, or an integration key (`forbidden`); or the ticket to undo is linked to a nota, a contract or a bill, and the caller has no `linked_ticket:manage` or is an assistant connection (`forbidden`, its `message` says who may) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -86117,7 +86294,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            503: components["responses"]["Timeout"];
+            /** @description What is linked to the ticket could not be read and nothing was undone: try again (`links_unavailable`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     weighing_ticket_scale_change_decline: {
@@ -86452,7 +86637,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `ticket:update`, or an integration key (`forbidden`) */
+            /** @description Missing `ticket:update`, or an integration key (`forbidden`); or the ticket to undo is linked to a nota, a contract or a bill, and the caller has no `linked_ticket:manage` or is an assistant connection (`forbidden`, its `message` says who may) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -86497,7 +86682,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            503: components["responses"]["Timeout"];
+            /** @description What is linked to the ticket could not be read and nothing was undone: try again (`links_unavailable`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     weighing_ticket_single_discount_approve: {

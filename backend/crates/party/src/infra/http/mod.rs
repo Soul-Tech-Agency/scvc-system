@@ -169,6 +169,7 @@ pub fn router(
             company_links.clone(),
             companies.clone(),
             partners.clone(),
+            documents.clone(),
         ),
         list_company_links: ListCompanyLinksUseCase::new(company_links.clone()),
         remove_company_link: RemoveCompanyLinkUseCase::new(company_links),

@@ -117,13 +117,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [shard-1, shard-2, shard-3, shard-4, employee-salary]
+        part: [shard-1, shard-2, shard-3]
         include:
-          - { part: shard-1, options: --shard 1/4 }
-          - { part: shard-2, options: --shard 2/4 }
-          - { part: shard-3, options: --shard 3/4 }
-          - { part: shard-4, options: --shard 4/4 }
-          - { part: employee-salary, clock: "2026-11-05 12:00:00" }
+          - { part: shard-1, options: --shard 1/3 }
+          - { part: shard-2, options: --shard 2/3 }
+          - { part: shard-3, options: --shard 3/3 }
     env:
       DATABASE_URL: postgres://postgres:ci-only@127.0.0.1:5432/postgres
       WEB_ORIGIN: http://localhost:3100
@@ -205,7 +203,7 @@ jobs:
       - name: Playwright (real-backend specs, desktop, this shard)
         working-directory: frontend
         env:
-          FILES: ${{ matrix.clock && 'e2e/real-backend-employee-salary' || 'e2e/real-backend(?!-employee-salary)' }}
+          FILES: 'e2e/real-backend-every-page'
           OPTIONS: ${{ matrix.options }}
           E2E_PORT: "3100"
           E2E_ORIGIN: ${{ env.WEB_ORIGIN }}

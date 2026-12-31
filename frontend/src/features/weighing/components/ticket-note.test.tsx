@@ -12,7 +12,7 @@ import { restrictedTo } from "@/test/render";
 
 import type { Ticket } from "../api/tickets";
 import { aTicket, aTicketParticipant } from "../test/factories";
-import { renderPage, serveTicket } from "../test/helpers";
+import { renderPage, serveLinks, serveTicket } from "../test/helpers";
 import { aManualTicket } from "../test/manual";
 import type { RenderTieNote } from "./ticket-note";
 import { TicketPage } from "./ticket-page";
@@ -112,11 +112,7 @@ describe("the note tied to an entry ticket, in the windows of the ticket", () =>
   it("stays tied when the posting is undone", async () => {
     serveTicket(aTicket());
     serveNotes(1);
-    server.use(
-      http.get("/tickets/{id}/links", ({ response }) =>
-        response(200).json({ data: [{ kind: "nfe", reference: "4821", record_id: "n1", detail: null }] }),
-      ),
-    );
+    serveLinks([{ kind: "nfe", reference: "4821", record_id: "n1", detail: null }]);
     await openTicket(aTicket());
     await userEvent.click(await screen.findByRole("button", { name: "Desfazer lançamento" }));
     const dialog = within(await screen.findByRole("alertdialog"));

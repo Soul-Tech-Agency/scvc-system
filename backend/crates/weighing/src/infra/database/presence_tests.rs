@@ -10,7 +10,7 @@ use crate::application::repositories::traits::ticket_repository::{
     ApprovalFilter, PresenceVerdict, REVIEW_TICKET_IDS, Recorded, ScaleReviewSummary,
     ScaleReviewTicketIds, TicketFilter, TicketRepository,
 };
-use crate::application::usecases::fixtures::{integration, member, owner};
+use crate::application::usecases::fixtures::{integration, member, nothing_linked, owner};
 use crate::application::usecases::ticket::keep_scale_removal::{
     KeepScaleRemovalRequest, KeepScaleRemovalUseCase,
 };
@@ -415,7 +415,7 @@ async fn a_review_decision_is_saved_with_the_ticket_and_the_stock_event(pool: Pg
     send(&pg, false, 60).await.unwrap();
     let person = member(pg.company_id(), &["ticket:update"]);
 
-    let reverted = RevertScaleRemovalUseCase::new(pg.tickets(), pg.sources())
+    let reverted = RevertScaleRemovalUseCase::new(pg.tickets(), pg.sources(), nothing_linked())
         .handle(
             &person,
             RevertScaleRemovalRequest {
@@ -825,7 +825,7 @@ async fn the_list_filters_find_each_scale_state_once_and_the_review_oldest_first
             == ScaleReviewSummary::default()
     );
 
-    RevertScaleRemovalUseCase::new(pg.tickets(), pg.sources())
+    RevertScaleRemovalUseCase::new(pg.tickets(), pg.sources(), nothing_linked())
         .handle(
             &owner(pg.company_id()),
             RevertScaleRemovalRequest {

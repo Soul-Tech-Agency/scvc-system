@@ -6,11 +6,12 @@ use shared_kernel::nfe::ContentDigest;
 use sqlx::{PgExecutor, PgPool};
 use uuid::Uuid;
 
-use super::document_repository::is_payroll_payment;
+use super::document_repository::{bill_has_payroll, is_payroll_payment};
 use super::expense_refunds::{expense_refunds, is_payroll_refund, refunded_by_category};
 use super::figure_rules::{
     is_charged, is_outside, is_own_category, is_payroll_title, reversed_shares, title_adjustments,
 };
+use super::payroll_records::{payroll_record_titles, restricted_documents};
 use super::sale_repository::{SaleRow, assemble};
 use crate::application::queries::board_price::BoardPriceInEffect;
 use crate::application::queries::category::{CategoryExpense, CategorySummary};
@@ -828,27 +829,36 @@ pub async fn find_payroll_record_ids(
 ) -> Result<Vec<Uuid>, RepositoryError> {
     Ok(sqlx::query_scalar(concat!(
         "WITH ",
+        restricted_documents!("'{}'"),
+        ", ",
         expense_refunds!(),
         "
-         SELECT p.title_id FROM finance.payroll_titles p WHERE p.company_id = $1
+         SELECT title_id FROM payroll_record_titles
          UNION ALL
          SELECT t.origin_id FROM finance.titles t
          JOIN finance.payroll_titles p ON p.title_id = t.id AND p.company_id = t.company_id
          WHERE t.company_id = $1 AND t.origin = 'input_purchase'
          UNION ALL
          SELECT s.id FROM finance.settlements s
-         JOIN finance.payroll_titles p ON p.title_id = s.title_id AND p.company_id = s.company_id
+         JOIN payroll_record_titles t ON t.title_id = s.title_id
          WHERE s.company_id = $1
          UNION ALL
          SELECT e.id FROM finance.card_entries e
          JOIN finance.transactions x ON x.id = e.transaction_id AND x.origin = 'settlement'
          JOIN finance.settlements s ON s.id = x.origin_id AND s.company_id = e.company_id
-         JOIN finance.payroll_titles p ON p.title_id = s.title_id AND p.company_id = s.company_id
+         JOIN payroll_record_titles p ON p.title_id = s.title_id
          WHERE e.company_id = $1
          UNION ALL
+         SELECT unnest(ARRAY[r.id, x.id, e.id]) FROM finance.expense_refunds r
+         JOIN finance.settlements s ON s.id = r.origin_id AND s.company_id = r.company_id
+         JOIN payroll_record_titles p ON p.title_id = s.title_id
+         JOIN finance.transactions x
+           ON x.origin = 'card_refund' AND x.origin_id = r.id AND x.company_id = $1
+         JOIN finance.card_entries e ON e.transaction_id = x.id
+         WHERE r.company_id = $1 AND r.origin = 'settlement'
+         UNION ALL
          SELECT l.id FROM finance.document_links l
-         JOIN finance.restricted_documents r
-           ON r.document_id = l.document_id AND r.company_id = l.company_id
+         JOIN restricted_documents r ON r.document_id = l.document_id
          WHERE l.company_id = $1 AND l.card_bill_payment_id IS NOT NULL
          UNION ALL
          SELECT unnest(ARRAY[r.id, x.id, e.id]) FROM refunds r
@@ -866,7 +876,7 @@ pub async fn find_payroll_record_ids(
          JOIN finance.transactions x ON x.id = e.transaction_id AND x.origin = 'manual'
          JOIN finance.categories c ON c.id = x.category_id
          WHERE e.company_id = $1 AND c.is_payroll
-         UNION ALL
+         UNION
          SELECT found.id FROM finance.intercompany_payments pay
          LEFT JOIN LATERAL (
            SELECT r.* FROM finance.intercompany_refunds r WHERE r.payment_id = pay.id
@@ -899,6 +909,18 @@ pub async fn find_payroll_record_ids(
     ))
     .bind(company_id)
     .fetch_all(pool)
+    .await?)
+}
+
+/// Whether `find_payroll_record_ids` holds a title of the company, for the assistant (#111, AC-8c).
+pub async fn has_payroll_titles(pool: &PgPool, company_id: Uuid) -> Result<bool, RepositoryError> {
+    Ok(sqlx::query_scalar(concat!(
+        "WITH ",
+        payroll_record_titles!(),
+        " SELECT EXISTS (SELECT 1 FROM payroll_record_titles)"
+    ))
+    .bind(company_id)
+    .fetch_one(pool)
     .await?)
 }
 
@@ -940,7 +962,7 @@ pub async fn find_document_by_access_key(
 
     Ok(
         super::document_repository::PgDocumentRepository::new(pool.clone())
-            .by_access_key(company_id, access_key)
+            .by_access_key(company_id, access_key, &[])
             .await?
             .map(|holder| DocumentNoteRef {
                 document_id: holder.document_id,
@@ -2040,6 +2062,8 @@ mod tests {
         ];
         expected.sort();
         assert_eq!(found, expected);
+        assert!(has_payroll_titles(&pool, company_id).await.unwrap());
+        assert!(!has_payroll_titles(&pool, Uuid::now_v7()).await.unwrap());
         assert_eq!(
             find_payroll_category_ids(&pool, company_id).await.unwrap(),
             vec![salaries]

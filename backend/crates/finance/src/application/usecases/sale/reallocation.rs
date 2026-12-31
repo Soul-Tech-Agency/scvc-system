@@ -47,7 +47,8 @@ pub struct Target<'a> {
     pub lines: &'a [LineRequest],
     pub remainder: RemainderPricing,
     pub confirm_over_contract: bool,
-    /// The remainder receivable's typed due date; without it, the sale's date.
+    /// The remainder receivable's typed due date; without it, the company's term for buyers when no
+    /// contract has a part of the sale, or the sale's date in a split.
     pub due_on: Option<NaiveDate>,
     pub paths: bool,
     pub change: AllocationChange,
@@ -580,6 +581,15 @@ pub async fn reallocate(
         if (remainder_changed || buyer_changed)
             && let Some(value) = sale.remainder_value().filter(|value| *value > 0)
         {
+            let due_on = match target.due_on {
+                Some(due_on) => due_on,
+                None if sale.allocations().active().is_empty() => repositories
+                    .settings
+                    .get(company_id)
+                    .await?
+                    .sale_due(sale.sold_on()),
+                None => sale.sold_on(),
+            };
             let mut title = generated(GeneratedTitle {
                 company_id,
                 kind: TitleKind::Receivable,
@@ -588,7 +598,7 @@ pub async fn reallocate(
                 category_id: category.id(),
                 origin: TitleOrigin::Sale(sale.id()),
                 installments: vec![InstallmentDraft {
-                    due_on: target.due_on.unwrap_or(sale.sold_on()),
+                    due_on,
                     amount: value,
                 }],
             })?;

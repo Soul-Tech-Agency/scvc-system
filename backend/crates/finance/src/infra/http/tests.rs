@@ -1502,6 +1502,10 @@ async fn a_purchase_fixation_takes_the_lousa_of_its_moment_and_keeps_it(pool: Pg
     assert_eq!(kept["data"]["items"][0]["board_price_id"], morning["id"]);
     assert_eq!(kept["data"]["value"], 2_420_000);
     assert_eq!(kept["data"]["contract_partner_name"], "João da Silva");
+    assert_eq!(
+        kept["data"]["contract_partner_id"],
+        api.producer.to_string()
+    );
     assert_eq!(kept["data"]["contract_number"], contract["number"]);
     assert_eq!(kept["data"]["title_amount"], 2_420_000);
     assert!(kept["data"]["stock_movement_id"].is_null());
@@ -2266,6 +2270,18 @@ async fn a_fixation_prices_the_delivered_sales_and_a_later_delivery_raises_its_r
         .ok(Method::GET, &format!("/fixations/{}", id(&fixation)), None)
         .await;
     assert_eq!(fixation["data"]["receivable_amount"], 7_800_000);
+
+    api.partners.remove(api.company_id, api.buyer);
+    let sold = api
+        .ok(Method::GET, &format!("/sales/{sale_id}"), None)
+        .await;
+    let allocation = &sold["data"]["allocations"][0];
+    assert_eq!(allocation["contract_id"], contract["id"]);
+    assert!(allocation["contract_partner_id"].is_null(), "{allocation}");
+    assert!(
+        allocation["contract_partner_name"].is_null(),
+        "{allocation}"
+    );
 }
 
 impl Api {
@@ -2844,6 +2860,42 @@ async fn the_category_report_sums_what_is_due_and_done(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_title_search_without_payroll_titles_needs_only_title_read(pool: PgPool) {
+    let api = api(&pool).await;
+    let energy = api.category("Energia").await;
+    let salaries = api.category("Salários").await;
+    let (status, body) = api
+        .owner(
+            Method::PATCH,
+            &format!("/categories/{salaries}"),
+            Some(json!({ "is_payroll": true })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    for (category, amount) in [(&salaries, 30_000), (&energy, 40_000)] {
+        api.created(
+            "/titles",
+            json!({
+                "kind": "payable", "partner_id": api.supplier, "description": "Acerto de março",
+                "category_id": category,
+                "installments": [{ "due_on": "2026-03-10", "amount": amount }]
+            }),
+        )
+        .await;
+    }
+    for permissions in [&["title:read"][..], &["title:read", "payroll:read"]] {
+        for (uri, total) in [
+            ("/titles?q=acerto&page=1&per_page=100", 2),
+            ("/titles?q=acerto&payroll=false&page=1&per_page=100", 1),
+        ] {
+            let (status, body) = api.call(Some(permissions), Method::GET, uri, None).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            assert_eq!(body["meta"]["total"], total, "{permissions:?} {uri}");
+        }
+    }
+}
+
+#[sqlx::test(migrations = false)]
 async fn the_expense_report_answers_amounts_by_permission(pool: PgPool) {
     let api = api(&pool).await;
     let cash = api
@@ -3151,6 +3203,7 @@ fn every_operation_documents_the_responses_it_can_give() {
             if method == "get"
                 && !by_id
                 && path != "/finance/settings"
+                && path != "/finance/default-due"
                 && path != "/finance/reports/receiving-capacity"
                 && path != "/contracts/notices"
                 && path != "/partner-contracts/next-number"
@@ -3252,7 +3305,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 230);
+    assert_eq!(total, 231);
 }
 
 impl Api {
@@ -6507,6 +6560,7 @@ async fn a_brokered_purchase_contract_earns_the_commission_and_shows_it_by_permi
     assert_eq!(commission["contract_number"], contract["number"]);
     assert_eq!(commission["contract_kind"], "purchase");
     assert_eq!(commission["contract_partner_name"], "João da Silva");
+    assert_eq!(commission["contract_partner_id"], contract["partner_id"]);
     assert_eq!(commission["product_name"], "Soja");
     assert_eq!(commission["harvest_name"], "Soja 2025/26");
     assert_eq!(commission["broker_name"], "Valdemar");
@@ -6536,6 +6590,15 @@ async fn a_brokered_purchase_contract_earns_the_commission_and_shows_it_by_permi
         )
         .await;
     assert_eq!(one["data"]["value"], 5_000);
+
+    api.partners.remove(api.company_id, api.producer);
+    let bought = api.ok(Method::GET, &purchase_uri, None).await;
+    let earned = api.ok(Method::GET, "/commissions", None).await;
+    for record in [&bought["data"], &earned["data"][0]] {
+        assert_eq!(record["contract_id"], contract["id"]);
+        assert!(record["contract_partner_id"].is_null(), "{record}");
+        assert!(record["contract_partner_name"].is_null(), "{record}");
+    }
 }
 
 #[sqlx::test(migrations = false)]
@@ -7465,6 +7528,108 @@ async fn the_owner_sets_the_shareholders_and_the_payment_terms(pool: PgPool) {
         (StatusCode::UNPROCESSABLE_ENTITY, "invalid")
     );
     assert_eq!(member, StatusCode::FORBIDDEN);
+}
+
+#[sqlx::test(migrations = false)]
+async fn any_member_reads_the_default_due_dates_and_bills_without_a_contract_take_them(
+    pool: PgPool,
+) {
+    let api = api(&pool).await;
+    let uri = "/finance/default-due?on=2026-03-10";
+    let none = json!({ "sale": null, "purchase": null });
+    assert_eq!(api.ok(Method::GET, uri, None).await["data"], none);
+    api.ok(
+        Method::PATCH,
+        "/finance/settings",
+        Some(json!({ "buyer_payment_business_days": 2, "producer_payment_business_days": 5 })),
+    )
+    .await;
+
+    let (status, due) = api.call(Some(&[]), Method::GET, uri, None).await;
+    assert_eq!(status, StatusCode::OK, "{due}");
+    assert_eq!(
+        due["data"],
+        json!({
+            "sale": { "business_days": 2, "due_on": "2026-03-12" },
+            "purchase": { "business_days": 5, "due_on": "2026-03-17" },
+        })
+    );
+    let stranger = api.another_company();
+    assert_eq!(stranger.ok(Method::GET, uri, None).await["data"], none);
+    for uri in ["/finance/default-due", "/finance/default-due?on=ontem"] {
+        let (status, code) = api.error(Method::GET, uri, None).await;
+        assert_eq!(
+            (status, code.as_str()),
+            (StatusCode::BAD_REQUEST, "bad_request")
+        );
+    }
+
+    api.stock.set(
+        api.company_id,
+        api.soybean,
+        Some(api.producer),
+        Some(api.harvest),
+        800 * SACK,
+    );
+    api.created(
+        "/board-prices",
+        json!({ "product_id": api.soybean, "effective_at": "2026-03-10T08:00:00-03:00", "price_per_sack": 6_000 }),
+    )
+    .await;
+    let purchase = |due_on: Value| {
+        json!({
+            "producer_id": api.producer, "product_id": api.soybean, "harvest_id": api.harvest,
+            "quantity": 100 * SACK, "purchased_on": "2026-03-10", "spot_price": {},
+            "due_on": due_on,
+        })
+    };
+    let due_of = async |record: &Value| {
+        let title = api
+            .ok(
+                Method::GET,
+                &format!("/titles/{}", record["title_id"].as_str().unwrap()),
+                None,
+            )
+            .await;
+        title["data"]["installments"][0]["due_on"].clone()
+    };
+    let by_the_term = api.created("/purchases", purchase(Value::Null)).await;
+    let typed = api
+        .created("/purchases", purchase(json!("2026-04-30")))
+        .await;
+    assert_eq!(due_of(&by_the_term).await, "2026-03-17");
+    assert_eq!(due_of(&typed).await, "2026-04-30");
+    let (status, refused) = api
+        .owner(
+            Method::POST,
+            "/purchases",
+            Some(purchase(json!("2026-03-09"))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(refused["error"]["field"], "due_on");
+
+    let mut unpriced = purchase(Value::Null);
+    unpriced.as_object_mut().unwrap().remove("spot_price");
+    let waiting = api.created("/purchases", unpriced).await;
+    let priced = api
+        .ok(
+            Method::PATCH,
+            &format!("/purchases/{}", id(&waiting)),
+            Some(json!({ "spot_price": {}, "due_on": "2026-05-04" })),
+        )
+        .await;
+    assert_eq!(due_of(&priced["data"]).await, "2026-05-04");
+
+    let sale = api.sale_of(&api.exit_to(Some(api.buyer), 100)).await;
+    let sold = api
+        .ok(
+            Method::PATCH,
+            &format!("/sales/{sale}"),
+            Some(json!({ "price_per_sack": 6_500 })),
+        )
+        .await;
+    assert_eq!(due_of(&sold["data"]).await, "2026-03-12");
 }
 
 #[sqlx::test(migrations = false)]
@@ -10078,6 +10243,7 @@ async fn the_position_uses_the_personnel_description_without_payroll_read(pool: 
     let bill = &mut expected["shareholder_owes"]["paid_bills"]["items"][0];
     assert_eq!(bill["description"], "Energia de março");
     bill["description"] = json!("Pagamento de pessoal");
+    bill["payee_id"] = Value::Null;
     bill["payee_name"] = Value::Null;
     assert_eq!(read(clerk).await, expected);
     assert_eq!(
@@ -10147,6 +10313,10 @@ async fn the_shareholder_routes_price_mark_read_and_unmark_end_to_end(pool: PgPo
     assert_eq!(list["data"][0]["grain_value_missing"], false);
     let owes = &detail["data"]["shareholder_owes"];
     assert_eq!(owes["paid_bills"]["total"], 30_000);
+    assert_eq!(
+        owes["paid_bills"]["items"][0]["payee_id"],
+        json!(api.supplier)
+    );
     assert_eq!(
         owes["paid_bills"]["items"][0]["payee_name"],
         "Posto Estrada"

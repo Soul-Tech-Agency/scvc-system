@@ -4290,7 +4290,7 @@
         },
         "responses": {
           "202": {
-            "description": "Always the same answer, whether the contact belongs to a user or not, and whether a code was sent or the limits of 1 per minute and 5 per hour per contact, or of 20 codes or 20 wrong tries per user in 24 hours, held it back",
+            "description": "Always the same answer, whether the contact belongs to a user or not, and whether a code was sent or the limits of 1 per minute and 5 per hour per contact, or of 20 codes or 20 wrong tries per user in 24 hours, or, for an account not confirmed yet, of 100 codes per hour and 300 per day in the whole system, held it back",
             "content": {
               "application/json": {
                 "schema": {
@@ -25277,6 +25277,93 @@
         ]
       }
     },
+    "/finance/default-due": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_default_due_get",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "on",
+            "in": "query",
+            "description": "The day of the sale or of the purchase",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-03-10"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "When the bill of a sale or a purchase of that day without a contract is due, by the settings' `buyer_payment_business_days` and `producer_payment_business_days`; the date a write without `due_on` gets",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DefaultDueBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No `on`, or not a date (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the company (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
     "/finance/reports/categories": {
       "get": {
         "tags": [
@@ -40086,7 +40173,7 @@
             }
           },
           "403": {
-            "description": "Missing `ticket:update`, `movement:create` or `stock_balance:read`, an integration key or an assistant connection (`forbidden`)",
+            "description": "Missing `ticket:update`, `movement:create` or `stock_balance:read`, an integration key or an assistant connection (`forbidden`); or the ticket is linked to a nota, a contract or a bill, and the caller has no `linked_ticket:manage` (`forbidden`, its `message` says who may)",
             "content": {
               "application/json": {
                 "schema": {
@@ -40136,7 +40223,14 @@
             }
           },
           "503": {
-            "$ref": "#/components/responses/Timeout"
+            "description": "What is linked to the ticket could not be read and nothing was accepted: try again (`links_unavailable`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -41050,11 +41144,21 @@
             "description": "Revoked (RFC 7009): the token's whole connection ends; an unknown token also answers 200"
           },
           "400": {
-            "description": "OAuth `invalid_request`: no token",
+            "description": "OAuth `invalid_request`: no token, or a body over 16 KB",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/OAuthError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests from this IP (`too_many_requests`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -41111,11 +41215,21 @@
             }
           },
           "400": {
-            "description": "OAuth error: `invalid_request`, or `invalid_grant` (a wrong, expired, or used code or refresh token; reusing a spent refresh token revokes the connection)",
+            "description": "OAuth error: `invalid_request` (a body over 16 KB included), or `invalid_grant` (a wrong, expired, or used code or refresh token; reusing a spent refresh token revokes the connection)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/OAuthError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests from this IP (`too_many_requests`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -78892,7 +79006,7 @@
         ],
         "responses": {
           "200": {
-            "description": "What is linked to the ticket now: its NF-e, the received note tied to it, its sale or withdrawal, contract, freight and bills, to show before its posting is undone. `title_amount_cents` and `title_settled_cents` are `null` without `title:read`, and the received note's `reference` (its number) without `invoice:read`",
+            "description": "What is linked to the ticket now: its NF-e, the received note tied to it, its sale or withdrawal, contract, freight and bills, to show before its posting is undone, and in `undo_refused` why the caller may not undo it. `title_amount_cents` and `title_settled_cents` are `null` without `title:read`, and the received note's `reference` (its number) without `invoice:read`",
             "content": {
               "application/json": {
                 "schema": {
@@ -79229,7 +79343,7 @@
             }
           },
           "403": {
-            "description": "Missing `ticket:update` (`forbidden`)",
+            "description": "Missing `ticket:update` (`forbidden`); or the ticket to undo is linked to a nota, a contract or a bill, and the caller has no `linked_ticket:manage` or is an assistant connection (`forbidden`, its `message` says who may)",
             "content": {
               "application/json": {
                 "schema": {
@@ -79279,7 +79393,14 @@
             }
           },
           "503": {
-            "$ref": "#/components/responses/Timeout"
+            "description": "What is linked to the ticket could not be read and nothing was undone: try again (`links_unavailable`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -79356,7 +79477,7 @@
             }
           },
           "403": {
-            "description": "Missing `ticket:update`, or an integration key (`forbidden`)",
+            "description": "Missing `ticket:update`, or an integration key (`forbidden`); or the ticket to undo is linked to a nota, a contract or a bill, and the caller has no `linked_ticket:manage` or is an assistant connection (`forbidden`, its `message` says who may)",
             "content": {
               "application/json": {
                 "schema": {
@@ -79406,7 +79527,14 @@
             }
           },
           "503": {
-            "$ref": "#/components/responses/Timeout"
+            "description": "What is linked to the ticket could not be read and nothing was undone: try again (`links_unavailable`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -79852,7 +79980,7 @@
             }
           },
           "403": {
-            "description": "Missing `ticket:update`, or an integration key (`forbidden`)",
+            "description": "Missing `ticket:update`, or an integration key (`forbidden`); or the ticket to undo is linked to a nota, a contract or a bill, and the caller has no `linked_ticket:manage` or is an assistant connection (`forbidden`, its `message` says who may)",
             "content": {
               "application/json": {
                 "schema": {
@@ -79902,7 +80030,14 @@
             }
           },
           "503": {
-            "$ref": "#/components/responses/Timeout"
+            "description": "What is linked to the ticket could not be read and nothing was undone: try again (`links_unavailable`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -92245,6 +92380,14 @@
             ],
             "example": "004/2026"
           },
+          "contract_partner_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The partner `contract_partner_name` names."
+          },
           "contract_partner_name": {
             "type": [
               "string",
@@ -94493,6 +94636,7 @@
           "kind",
           "number",
           "status",
+          "partner_id",
           "partner_name"
         ],
         "properties": {
@@ -94506,6 +94650,13 @@
               "null"
             ],
             "example": "004/2026"
+          },
+          "partner_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "partner_name": {
             "type": [
@@ -94974,6 +95125,14 @@
               "null"
             ],
             "example": "004/2026"
+          },
+          "contract_partner_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The partner `contract_partner_name` names."
           },
           "contract_partner_name": {
             "type": [
@@ -98141,6 +98300,67 @@
             ],
             "format": "int64",
             "example": 3
+          }
+        }
+      },
+      "DefaultDueBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/DefaultDueData"
+          }
+        }
+      },
+      "DefaultDueData": {
+        "type": "object",
+        "required": [
+          "sale",
+          "purchase"
+        ],
+        "properties": {
+          "purchase": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DefaultTermData",
+                "description": "`null`: no term for producers, the payable is due on the day of the purchase"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sale": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DefaultTermData",
+                "description": "`null`: no term for buyers, the receivable is due on the day of the sale"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "DefaultTermData": {
+        "type": "object",
+        "required": [
+          "business_days",
+          "due_on"
+        ],
+        "properties": {
+          "business_days": {
+            "type": "integer",
+            "format": "int32",
+            "example": 5
+          },
+          "due_on": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-03-17"
           }
         }
       },
@@ -110053,6 +110273,7 @@
           "kind",
           "origin",
           "description",
+          "partner_id",
           "partner_name",
           "issued_on",
           "amount",
@@ -110085,6 +110306,13 @@
           "origin": {
             "type": "string",
             "example": "manual"
+          },
+          "partner_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "partner_name": {
             "type": [
@@ -111693,6 +111921,7 @@
         "required": [
           "mark_id",
           "title_id",
+          "payee_id",
           "payee_name",
           "description",
           "last_settled_on",
@@ -111731,6 +111960,13 @@
             "type": "integer",
             "format": "int64",
             "example": 4000000
+          },
+          "payee_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "payee_name": {
             "type": [
@@ -120878,6 +121114,14 @@
               }
             ]
           },
+          "due_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "Only with `spot_price` and without `installments`: the payable's due date, not before the purchase's; without it, the company's term for producers (`GET /finance/default-due`)"
+          },
           "harvest_id": {
             "type": [
               "string",
@@ -125374,6 +125618,14 @@
                 ],
                 "example": "007/2026"
               },
+              "contract_partner_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "The partner `contract_partner_name` names."
+              },
               "contract_partner_name": {
                 "type": [
                   "string",
@@ -128376,6 +128628,7 @@
           "title_id",
           "title_kind",
           "title_description",
+          "partner_id",
           "partner_name"
         ],
         "properties": {
@@ -128388,6 +128641,13 @@
             "format": "int64",
             "description": "Cents: amount + interest - discount",
             "example": 5000000
+          },
+          "partner_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "partner_name": {
             "type": [
@@ -130625,6 +130885,7 @@
           "amount_cents",
           "origin",
           "description",
+          "partner_id",
           "partner_name",
           "counterpart_account_id",
           "counterpart_account_name",
@@ -130669,6 +130930,13 @@
             "type": "string",
             "description": "`manual`, `settlement`, `transfer`, `intercompany`, `card_bill` (the payment of a credit card's bill), `card_refund` (a refund on a credit card) or `credit_return` (a customer's credit given back)",
             "example": "settlement"
+          },
+          "partner_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "partner_name": {
             "type": [
@@ -132711,7 +132979,8 @@
       "TicketLinkListBody": {
         "type": "object",
         "required": [
-          "data"
+          "data",
+          "undo_refused"
         ],
         "properties": {
           "data": {
@@ -132719,6 +132988,13 @@
             "items": {
               "$ref": "#/components/schemas/TicketLinkData"
             }
+          },
+          "undo_refused": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the caller may not undo the posting, to show as it is; `null` when they may, or when\nnothing is `posted`"
           }
         }
       },
@@ -134681,6 +134957,7 @@
         "required": [
           "kind",
           "description",
+          "partner_id",
           "partner_name"
         ],
         "properties": {
@@ -134690,6 +134967,13 @@
           "kind": {
             "type": "string",
             "example": "receivable"
+          },
+          "partner_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "partner_name": {
             "type": [
@@ -137955,6 +138239,14 @@
               }
             ]
           },
+          "due_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "Only with `spot_price` and without `installments`: the payable's due date, not before the purchase's; without it, the company's term for producers (`GET /finance/default-due`)"
+          },
           "installments": {
             "type": [
               "array",
@@ -138304,7 +138596,7 @@
               "null"
             ],
             "format": "date",
-            "description": "Only with `price_per_sack`: the receivable's due date, not before the sale's; without it, the sale's date"
+            "description": "Only with `price_per_sack`: the receivable's due date, not before the sale's; without it, the company's term for buyers (`GET /finance/default-due`)"
           },
           "price_per_sack": {
             "type": [

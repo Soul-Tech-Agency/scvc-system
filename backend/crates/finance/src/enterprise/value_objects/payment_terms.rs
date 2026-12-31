@@ -53,7 +53,10 @@ pub fn add_business_days(date: NaiveDate, days: i32) -> NaiveDate {
     let mut current = date;
     let mut left = days;
     while left > 0 {
-        current += Duration::days(1);
+        let Some(next) = current.succ_opt() else {
+            break;
+        };
+        current = next;
         if !matches!(current.weekday(), Weekday::Sat | Weekday::Sun)
             && !is_national_holiday(current)
         {

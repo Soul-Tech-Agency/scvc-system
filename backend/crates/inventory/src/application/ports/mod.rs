@@ -12,5 +12,6 @@ pub mod sale_directory;
 pub mod shareholder_directory;
 pub mod stock_change_directory;
 pub mod ticket_codes;
+pub mod ticket_undo_check;
 pub mod undo_check;
 pub mod user_directory;

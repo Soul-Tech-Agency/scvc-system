@@ -1,17 +1,18 @@
+use chrono::NaiveDate;
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{ContractInput, SpotPriceInput, label_ids, purchase_json};
+use super::{ContractInput, SpotPriceInput, check_due_on, label_ids, purchase_json, single_due_on};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::brokerage::{
     bill_months, books_json, brokers, earn, purchase_delivery, restate, settle_books, write_books,
 };
 use crate::application::usecases::commercial::{
-    check_negotiation, check_net_total, price_over_contract, price_purchase, purchase_title,
-    title_of,
+    check_negotiation, check_net_total, price_over_contract, price_purchase, purchase_due,
+    purchase_title, title_of,
 };
 use crate::application::usecases::period_lock;
 use crate::application::usecases::title::{InstallmentInput, capped_installments, drafts};
@@ -90,6 +91,7 @@ pub struct UpdatePurchaseUseCase {
     confirm_over_contract: bool,
     over_contract_quantity: Option<i64>,
     typed_price: Option<i64>,
+    due_on: Option<NaiveDate>,
 }
 
 impl UpdatePurchaseUseCase {
@@ -100,6 +102,7 @@ impl UpdatePurchaseUseCase {
             confirm_over_contract: false,
             over_contract_quantity: None,
             typed_price: None,
+            due_on: None,
         }
     }
 
@@ -107,6 +110,12 @@ impl UpdatePurchaseUseCase {
     /// contract, for the sacks above it.
     pub fn typing_price(mut self, price_per_sack: Option<i64>) -> Self {
         self.typed_price = price_per_sack;
+        self
+    }
+
+    /// The due date a person chose for the bill in place of the company's term.
+    pub fn choosing_due_on(mut self, due_on: Option<NaiveDate>) -> Self {
+        self.due_on = due_on;
         self
     }
 
@@ -160,6 +169,12 @@ impl UpdatePurchaseUseCase {
                 "As parcelas só podem ser informadas junto com os impostos retidos.",
             ));
         }
+        check_due_on(
+            self.due_on,
+            stored.purchased_on(),
+            request.spot_price.is_some(),
+            request.installments.is_some(),
+        )?;
         let prices = request.spot_price.is_some() || request.contract.is_some();
         let taxed = request.withholding_tax_ids.is_some() || request.producer_note.is_some();
         if prices || !taxed {
@@ -336,6 +351,7 @@ impl UpdatePurchaseUseCase {
                     .after(json!({
                         "purchase": purchase_json(&purchase),
                         "title_id": title.as_ref().map(|title| title.entity().id()),
+                        "due_on": title.as_ref().and_then(|title| single_due_on(title.entity())),
                         "over_contract_excess": excess,
                         "withholding_months": months_json(&months),
                         "commissions": books_json(&books),
@@ -389,7 +405,8 @@ impl UpdatePurchaseUseCase {
         }
         let category =
             system_category(&self.repositories, actor, SystemCategory::GrainPurchase).await?;
-        purchase_title(purchase, contract, name, category.id(), installments)
+        let due_on = purchase_due(&self.repositories, purchase, contract, self.due_on).await?;
+        purchase_title(purchase, due_on, name, category.id(), installments)
     }
 }
 
@@ -675,6 +692,81 @@ mod tests {
             kit.store.action_names().last().map(String::as_str),
             Some("finance.purchase.update")
         );
+    }
+
+    #[tokio::test]
+    async fn pricing_days_later_counts_the_term_from_the_purchase_unless_a_date_is_typed() {
+        let kit = Kit::new();
+        kit.board_price(kit.soybean.id, "2026-03-20T08:00:00-03:00", 6_000);
+        kit.payment_terms(None, Some(5));
+        let price = async |typed: Option<&str>| {
+            let purchase = pending(&kit, None);
+            UpdatePurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .choosing_due_on(typed.map(date))
+                .handle(
+                    &kit.owner(),
+                    UpdatePurchaseRequest {
+                        id: purchase.id(),
+                        spot_price: Some(SpotPriceInput {
+                            board_price_id: None,
+                            premium: None,
+                        }),
+                        ..UpdatePurchaseRequest::default()
+                    },
+                )
+                .await
+                .map(|response| response.data)
+        };
+
+        for (typed, due) in [(None, "2026-03-17"), (Some("2026-04-30"), "2026-04-30")] {
+            let priced = price(typed).await.unwrap();
+            let payable = kit.payable_of(priced.id());
+            assert_eq!(payable.installments()[0].due_on(), date(due));
+            let after = kit.store.actions().pop().unwrap().after.unwrap();
+            assert_eq!(after["due_on"], due);
+        }
+        assert!(matches!(
+            price(Some("2026-03-09")).await,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "due_on",
+                ..
+            }))
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_priced_purchase_keeps_its_due_date_when_the_term_changes() {
+        let kit = Kit::new();
+        kit.board_price(kit.soybean.id, "2026-03-10T08:00:00-03:00", 6_000);
+        let funrural = kit.withholding_tax("Funrural", 163, false);
+        let purchase = pending(&kit, None);
+        let update = async |request: UpdatePurchaseRequest| {
+            UpdatePurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(&kit.owner(), request)
+                .await
+                .unwrap()
+        };
+        update(UpdatePurchaseRequest {
+            id: purchase.id(),
+            spot_price: Some(SpotPriceInput {
+                board_price_id: None,
+                premium: None,
+            }),
+            ..UpdatePurchaseRequest::default()
+        })
+        .await;
+
+        kit.payment_terms(None, Some(5));
+        update(UpdatePurchaseRequest {
+            id: purchase.id(),
+            withholding_tax_ids: Some(vec![funrural.id()]),
+            ..UpdatePurchaseRequest::default()
+        })
+        .await;
+
+        let payable = kit.payable_of(purchase.id());
+        assert_eq!(payable.amount(), 590_220);
+        assert_eq!(payable.installments()[0].due_on(), date("2026-03-10"));
     }
 
     #[tokio::test]

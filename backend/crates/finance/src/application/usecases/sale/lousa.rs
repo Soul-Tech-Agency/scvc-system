@@ -10,7 +10,7 @@ use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::brokerage::{
     Book, brokers, price, sale_delivery, settle_books, write_books,
 };
-use crate::application::usecases::commercial::sale_title;
+use crate::application::usecases::commercial::sale_title_due_on;
 use crate::application::usecases::period_lock::closed_months;
 use crate::application::usecases::{Ports, Repositories, invalid, product_name, system_category};
 use crate::enterprise::entities::board_price::BoardPrice;
@@ -82,7 +82,13 @@ async fn price_loads(
             .ok_or(UseCaseError::NotFound("contract"))?;
         let mut sale = stored.clone();
         price_load(&mut sale, contract, &lousa, actor.user_id())?;
-        let title = sale_title(&sale, Some(contract), name.as_deref(), category.id())?;
+        let title = sale_title_due_on(
+            &sale,
+            Some(contract),
+            contract.due_date(sale.sold_on()),
+            name.as_deref(),
+            category.id(),
+        )?;
         priced.push((stored, sale, title));
     }
     let deliveries: Vec<_> = priced

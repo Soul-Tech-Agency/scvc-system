@@ -940,6 +940,13 @@ pub(super) async fn write_title(
                 .await?;
                 if stored.is_some_and(|stored| stored != title.category_id()) {
                     require_live_category(conn, title.company_id(), title.category_id()).await?;
+                    super::document_repository::keep_documents_restricted(
+                        conn,
+                        title.company_id(),
+                        title.id(),
+                        title.category_id(),
+                    )
+                    .await?;
                 }
             }
             let updated = sqlx::query(

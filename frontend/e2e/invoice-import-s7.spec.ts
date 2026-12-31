@@ -140,6 +140,46 @@ test.describe("Invoice import S7: notes", () => {
     await expectAccessible(page);
   });
 
+  test("a free note offers its purchase, which then takes the place of the offer", { tag: "@visual" }, async ({ page }) => {
+    const read = { source: "xml", signature: "valid", duplicatas: { state: "read", count: 2, total: 2_100_000 } };
+    const registered = { id: OP, purchased_on: "2026-10-28", status: "pending", opened_from_note: true };
+    let now: object = { purchase: null };
+    await open(page, `/fiscal/notas/${ID}`, read, {
+      "GET /invoices/*": () => ({ status: 200, body: { data: { ...base, ...read, ...now } } }),
+    });
+    const offer = page.getByRole("region", { name: "O que fazer com esta nota" });
+    await expect(offer.getByRole("link", { name: "Registrar compra a partir da nota" })).toHaveAttribute(
+      "href",
+      `/comercial/compras/nova?nota=${ID}`,
+    );
+    await expect(offer.getByRole("button", { name: "Criar conta a pagar a partir das duplicatas" })).toBeVisible();
+    await expect(offer.getByRole("link", { name: "Ligar a uma compra já registrada" })).toBeVisible();
+    await expectAccessible(page);
+
+    now = { purchase: registered };
+    await page.reload();
+    await waitForHydration(page);
+    await expect(page.getByText("Ligando a nota…")).toBeVisible();
+    await expect(offer).toHaveCount(0);
+    await expectAccessible(page);
+
+    now = { purchase: registered, operation: "purchase", operation_id: OP };
+    await expect(page.getByText("Ligando a nota…")).toHaveCount(0, { timeout: 15_000 });
+    await expect(page.getByRole("link", { name: "Ver a compra" })).toHaveAttribute("href", `/comercial/compras/${OP}`);
+    await page.getByRole("button", { name: "Remover nota" }).click();
+    const question = page.getByRole("alertdialog", { name: "Remover a nota 4821?" });
+    await expect(question.getByText(/^A compra desta nota continua valendo/)).toBeVisible();
+    expect(await dialogOverflow(question)).toBeLessThanOrEqual(0);
+    await expectAccessible(page);
+    await question.getByRole("button", { name: "Cancelar" }).click();
+
+    await page.getByRole("link", { name: "Editar" }).click();
+    await expect(
+      page.getByText("Esta nota já tem uma compra. Para usar a nota de novo, estorne a compra."),
+    ).toBeVisible();
+    await expectAccessible(page);
+  });
+
   test("an own note is linked to the sale of its exit ticket", { tag: "@visual" }, async ({ page }) => {
     const own = {
       source: "xml",

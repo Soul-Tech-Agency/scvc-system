@@ -11,7 +11,7 @@ import { restrictedTo } from "@/test/render";
 
 import { CHANGE_PROCESSING } from "../lib/scale-removal";
 import { TICKET_ID, aScale, aScaleRemoval, aTicket } from "../test/factories";
-import { renderPage, serveScales, serveTickets } from "../test/helpers";
+import { renderPage, serveLinks, serveScales, serveTickets } from "../test/helpers";
 import { NEW_ID, REDO_ID, aB3Ticket, aScaleChange, aScaleRedo, b3Http } from "../test/scale-b3";
 import { ScaleReviewPage } from "./scale-review-page";
 
@@ -120,6 +120,25 @@ describe("ScaleReviewPage, Alterações", () => {
     );
     expect(bodies).toEqual([{ reason: "Conferido no papel" }]);
     expect(await screen.findByText("Nenhuma alteração da balança para revisar.")).toBeInTheDocument();
+  });
+
+  it("says before accepting a change that the received note stays tied, and reads nothing to keep the ticket", async () => {
+    serveSummary();
+    serveScales([aScale()]);
+    serveTickets(() => [aB3Ticket({ scale_change: aScaleChange() })]);
+    const links = serveLinks([{ kind: "nfe", reference: "4821", record_id: "n1", detail: null }]);
+    const { queryClient } = renderPage(<ScaleReviewPage />, { searchParams: "?aba=alteracoes" });
+
+    await userEvent.click(await screen.findByRole("button", { name: "Manter como está: ticket 48213" }));
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Cancelar" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(links.reads).toBe(0);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Aceitar: ticket 48213" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Aceitar a alteração da balança no ticket 48213?" });
+    expect(await within(dialog).findByText("A nota 4821 continua ligada ao ticket.")).toBeInTheDocument();
+    expect(within(dialog).queryByText(/continua emitida/)).not.toBeInTheDocument();
   });
 
   it("keeps the dialog open with the API's message and Atualizar on scale_change_not_in_review", async () => {

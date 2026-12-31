@@ -376,7 +376,7 @@ async fn unlink(docs: &Docs, document_id: Uuid) -> Result<(), UseCaseError> {
     let views = docs
         .repositories
         .documents
-        .views(docs.company_id(), &[document_id])
+        .views(docs.company_id(), &[document_id], &[])
         .await?;
     let link = views[0].visible_links().next().unwrap().link.id;
     UnlinkDocumentUseCase::new(docs.documents())

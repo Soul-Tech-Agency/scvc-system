@@ -110,6 +110,8 @@ pub struct RegisterPurchaseBody {
     #[schema(example = "Produtor isento por liminar")]
     withholding_reason: Option<String>,
     installments: Option<Vec<InstallmentBody>>,
+    /// Only with `spot_price` and without `installments`: the payable's due date, not before the purchase's; without it, the company's term for producers (`GET /finance/default-due`)
+    due_on: Option<NaiveDate>,
     /// No longer used: accepted, and nothing changes. Above what the producer has, the purchase is refused
     #[serde(default, rename = "confirm_negative_balance")]
     _confirm_negative_balance: bool,
@@ -135,6 +137,8 @@ pub struct UpdatePurchaseBody {
     #[schema(example = "Produtor isento por liminar")]
     withholding_reason: Option<String>,
     installments: Option<Vec<InstallmentBody>>,
+    /// Only with `spot_price` and without `installments`: the payable's due date, not before the purchase's; without it, the company's term for producers (`GET /finance/default-due`)
+    due_on: Option<NaiveDate>,
     /// Required (`true`) to price by a purchase contract with less left than the quantity
     #[serde(default)]
     confirm_over_contract: bool,
@@ -531,6 +535,7 @@ pub async fn register(
             .confirming_over_contract(body.confirm_over_contract)
             .seeing_over_contract(body.over_contract_quantity)
             .typing_price(body.price_per_sack)
+            .choosing_due_on(body.due_on)
             .handle(
                 &actor,
                 RegisterPurchaseRequest {
@@ -680,6 +685,7 @@ pub async fn update(
         .confirming_over_contract(body.confirm_over_contract)
         .seeing_over_contract(body.over_contract_quantity)
         .typing_price(body.price_per_sack)
+        .choosing_due_on(body.due_on)
         .handle(
             &actor,
             UpdatePurchaseRequest {

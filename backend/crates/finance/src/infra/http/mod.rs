@@ -268,6 +268,7 @@ pub fn router(
             "/finance/settings",
             get(settings::get).patch(settings::update),
         )
+        .route("/finance/default-due", get(settings::default_due))
         .route("/contracts", post(contract::register).get(contract::list))
         .route("/contracts/next-number", get(contract::next_number))
         .route("/contracts/notices", get(contract::notices))
@@ -1060,6 +1061,7 @@ pub struct StatementsApiDoc;
         board_price::get,
         board_price::remove,
         settings::get,
+        settings::default_due,
         settings::update,
         contract::register,
         contract::list,
@@ -1385,6 +1387,9 @@ pub struct StatementsApiDoc;
         settings::SettingsData,
         settings::ShareholderData,
         settings::SettingsBody,
+        settings::DefaultTermData,
+        settings::DefaultDueData,
+        settings::DefaultDueBody,
         settings::SettingsUpdateBody,
         settings::SettingsUpdateMeta,
         contract::BrokerageBody,

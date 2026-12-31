@@ -15,9 +15,11 @@ use crate::application::ports::fakes::harvest_catalog::FakeHarvestCatalog;
 use crate::application::ports::fakes::membership_directory::FakeMembershipDirectory;
 use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
 use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
+use crate::application::ports::fakes::ticket_link_directory::FakeTicketLinkDirectory;
 use crate::application::ports::product_catalog::CatalogProduct;
 use crate::application::repositories::fakes::store::FakeStore;
 use crate::application::repositories::traits::ticket_repository::{RedoWrite, TicketRepository};
+use crate::application::usecases::ticket::linked_undo::LinkedUndo;
 use crate::application::usecases::ticket::register::{
     ImportedCodeRequest, ImportedDiscountRequest, ImportedParticipantRequest,
     RegisterTicketRequest, RegisterTicketUseCase,
@@ -33,6 +35,7 @@ use crate::enterprise::value_objects::participant_link::ParticipantLink;
 use crate::enterprise::value_objects::presence::PresenceReport;
 use crate::enterprise::value_objects::scale_review::{RedoMatch, RedoStatus, ReviewGates};
 use crate::enterprise::value_objects::stock_status::StockStatus;
+use crate::enterprise::value_objects::ticket_link::{TicketLink, TicketLinkKind};
 
 pub fn owner(company_id: Uuid) -> Actor {
     Actor::user(
@@ -113,6 +116,27 @@ pub async fn suggested_before(
         .await
         .unwrap();
     id
+}
+
+pub fn nota(number: &str) -> TicketLink {
+    TicketLink {
+        kind: TicketLinkKind::Nfe,
+        reference: Some(number.to_string()),
+        record_id: None,
+        detail: None,
+    }
+}
+
+/// The rule of #173 on, over tickets with nothing linked.
+pub fn nothing_linked() -> LinkedUndo {
+    LinkedUndo::switched_on(Arc::new(FakeTicketLinkDirectory::default()))
+}
+
+/// The rule of #173 on, over a ticket tied to this.
+pub fn linked_to(ticket: &Ticket, link: TicketLink) -> LinkedUndo {
+    let links = FakeTicketLinkDirectory::default();
+    links.link(ticket.company_id(), ticket.id(), link);
+    LinkedUndo::switched_on(Arc::new(links))
 }
 
 pub fn scale(company_id: Uuid, name: &str) -> Scale {

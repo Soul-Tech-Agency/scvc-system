@@ -714,6 +714,8 @@ mod tests {
         assert!(has("/company/purge", "post", "429"));
         assert!(has("/companies/{id}/purge", "post", "429"));
         assert!(has("/members", "post", "429"));
+        assert!(has("/oauth/token", "post", "429"));
+        assert!(has("/oauth/revoke", "post", "429"));
         assert!(has("/fiscal-profile/certificate", "post", "429"));
         for (path, method) in [
             ("/purchase-requests", "post"),

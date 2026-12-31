@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
-import { useForm, useWatch, type Control } from "react-hook-form";
+import { useForm, useFormState, useWatch, type Control } from "react-hook-form";
 
 import { AccessKeyInput } from "@/components/shared/fiscal-inputs";
 import { DateInput } from "@/components/shared/date-input";
@@ -16,7 +16,7 @@ import { EarlierRecordActions } from "@/components/shared/earlier-record-actions
 import { ErrorAlert } from "@/components/shared/error-state";
 import { FileInput } from "@/components/shared/file-input";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
-import { FormField } from "@/components/shared/form-field";
+import { FieldErrorMessage, FormField } from "@/components/shared/form-field";
 import { Document, FileSize, Money } from "@/components/shared/formatted-values";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
 import { MoneyInput } from "@/components/shared/money-input";
@@ -50,7 +50,9 @@ import {
 import { operationKeys } from "../api/operations";
 import { findAttachedNote } from "../lib/attached-note";
 import { fileOf, hasReceivedXml, invoiceHref, isIssued } from "../lib/invoice-view";
-import { INVOICE_KINDS, INVOICE_KIND_LABELS, asInvoiceKind, asInvoiceOperation } from "../lib/labels";
+import { INVOICE_KINDS, INVOICE_KIND_LABELS, OPERATION_READ_PERMISSIONS, asInvoiceKind, asInvoiceOperation } from "../lib/labels";
+import type { NotePurchase } from "../lib/note-import-fields";
+import { purchaseOpenedFrom } from "../lib/note-purchase";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import {
   EMPTY_INVOICE_NOTE,
@@ -65,7 +67,7 @@ import {
   type InvoiceNoteValues,
   type TypedInvoiceFields,
 } from "../schemas/invoice-attach-schema";
-import { OperationText, useOperationTarget } from "./operation-link";
+import { NotePurchaseText, OperationText, useOperationTarget } from "./operation-link";
 import {
   AlertButton,
   BlocksSkeleton,
@@ -117,6 +119,7 @@ export const ATTACH_TEXTS = {
   downloadXml: "Baixar XML",
   downloadPdf: "Baixar PDF",
   operation: "A que a nota se refere",
+  hasPurchase: "Esta nota já tem uma compra. Para usar a nota de novo, estorne a compra.",
 } as const;
 
 const KIND_OPTIONS = INVOICE_KINDS.map((value) => ({ value, label: INVOICE_KIND_LABELS[value] }));
@@ -135,7 +138,7 @@ const LINKED_HERE: Readonly<Record<InvoiceOperation, string>> = {
   sale: "a esta venda",
 };
 
-type OperationLink = { operation: InvoiceOperation; operation_id: string };
+type OperationLink = { operation: InvoiceOperation; operation_id: string | null };
 type NoteLink = { href: string; label: string };
 
 function duplicateOf(
@@ -168,7 +171,7 @@ function duplicateOf(
   };
 }
 
-const HANDLED_CODES = ["conflict", "not_found", "invoice_read_from_xml", "invoice_issued", "gateway_error"];
+const HANDLED_CODES = ["conflict", "invoice_has_purchase", "not_found", "invoice_read_from_xml", "invoice_issued", "gateway_error"];
 
 const EDIT_API_ERRORS: ApiErrorOptions<InvoiceNoteInput> = {
   codes: { ...Object.fromEntries(HANDLED_CODES.map((code) => [code, "none" as const])), gateway_error: "toast" },
@@ -374,7 +377,7 @@ function useTopAlert(editing: boolean) {
   const [alert, setAlert] = useState<TopAlert | null>(null);
   const handle = (error: unknown, typed: boolean) => {
     if (!isApiError(error)) return;
-    if (error.code === "conflict") {
+    if (error.code === "conflict" || error.code === "invoice_has_purchase") {
       if (!typed || editing) setAlert({ message: error.message, link: null, refresh: editing });
     } else if (error.code === "not_found") {
       setAlert({ message: error.message, link: null, refresh: false });
@@ -602,6 +605,13 @@ function inputOf(invoice: Invoice): InvoiceNoteInput {
   };
 }
 
+function linkToMake(invoice: Invoice, asked: OperationLink | null): OperationLink | null {
+  const purchase = purchaseOpenedFrom(invoice);
+  if (!purchase) return invoice.operation_id === null ? asked : null;
+  if (!purchase.id || purchase.id === invoice.operation_id) return null;
+  return { operation: "purchase", operation_id: purchase.id };
+}
+
 function changesOf(values: InvoiceNoteValues, invoice: Invoice): UpdateInvoiceBody {
   const body: UpdateInvoiceBody = {};
   if (values.operation !== asInvoiceOperation(invoice.operation) || values.operation_id !== invoice.operation_id) {
@@ -667,6 +677,19 @@ function FilesFixed({ invoice }: { invoice: Invoice }) {
   );
 }
 
+function PurchaseFixed({ purchase }: { purchase: NotePurchase }) {
+  const errorId = useId();
+  const { errors } = useFormState<InvoiceNoteInput>({ name: "operation_id" });
+  const refusal = errors.operation_id?.message;
+  return (
+    <div className="flex flex-col gap-2">
+      {purchase.id ? <NotePurchaseText purchase={purchase} /> : null}
+      <p className="text-sm text-muted-foreground">{ATTACH_TEXTS.hasPurchase}</p>
+      {refusal ? <FieldErrorMessage id={errorId} message={refusal} /> : null}
+    </div>
+  );
+}
+
 function EditForm({
   invoice,
   link,
@@ -682,7 +705,8 @@ function EditForm({
   const [shown, setShown] = useState(invoice);
   const alertRef = useRef<HTMLDivElement>(null);
   const typedAllowed = !hasReceivedXml(invoice);
-  const linking = invoice.operation_id === null ? link : null;
+  const linking = linkToMake(invoice, link);
+  const purchase = purchaseOpenedFrom(shown);
   const form = useForm<InvoiceNoteInput, unknown, InvoiceNoteValues>({
     resolver: zodResolver(invoiceNoteSchema({ files: false, typed: typedAllowed ? "always" : "never" })),
     mode: "onTouched",
@@ -712,7 +736,7 @@ function EditForm({
     const fresh = await queryClient.fetchQuery({ ...invoiceQueryOptions(invoice.id), staleTime: 0 }).catch(sayReadError);
     if (!fresh) return;
     setShown(fresh);
-    form.reset(inputOf(fresh));
+    form.reset({ ...inputOf(fresh), ...linkToMake(fresh, null) });
     top.setAlert(null);
   };
 
@@ -727,9 +751,14 @@ function EditForm({
     {
       id: "vinculo",
       title: ATTACH_TEXTS.link,
-      optional: true,
+      optional: !purchase,
       fields: ["operation", "operation_id"],
-      render: () => <OperationPicker preset={linking !== null} linkedId={shown.operation_id} />,
+      render: () =>
+        purchase ? (
+          <PurchaseFixed purchase={purchase} />
+        ) : (
+          <OperationPicker preset={Boolean(linking?.operation_id)} linkedId={shown.operation_id} />
+        ),
     },
   ];
 
@@ -740,7 +769,7 @@ function EditForm({
           <TopAlertView alert={top.alert} onRefresh={() => void refresh()} />
         </div>
       ) : null}
-      {linking && chosen === linking.operation_id ? (
+      {linking?.operation_id && chosen === linking.operation_id ? (
         <InfoNotice>{`Salve para ligar esta nota ${LINK_TARGETS[linking.operation]}.`}</InfoNotice>
       ) : null}
       <StepForm
@@ -877,10 +906,11 @@ export function InvoiceEditPage({
   const canRead = useCan("invoice:read");
   const canUpdate = useCan("invoice:update");
   const kind = asInvoiceOperation(operation);
+  const canReadKind = useCan(OPERATION_READ_PERMISSIONS[kind ?? "sale"]);
   return canRead || canUpdate ? (
     <InvoiceEdit
       id={id}
-      link={kind && operationId ? { operation: kind, operation_id: operationId } : null}
+      link={kind && (operationId || canReadKind) ? { operation: kind, operation_id: operationId || null } : null}
       returnPath={safeReturnPath(returnPath)}
     />
   ) : (

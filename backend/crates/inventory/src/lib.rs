@@ -19,6 +19,7 @@ pub use application::ports::stock_change_directory::{
     STOCK_CHANGE_ACTIONS, StockChange, StockChangeDirectory,
 };
 pub use application::ports::ticket_codes::TicketCodes;
+pub use application::ports::ticket_undo_check::TicketUndoCheck;
 pub use application::ports::undo_check::{
     InputPurchaseHold, UnappliedCharge, UndoAccounts, UndoCheck, UndoneInputPurchase,
     UndoneOperations,

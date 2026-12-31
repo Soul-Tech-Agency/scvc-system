@@ -97,7 +97,7 @@ Slices 1 to 9 have no migration and change no record. If an older version comes 
 ## Notes for the Architect
 
 - **Slice 1:** `contract/register.rs:334`, and `contract/update.rs:252`, which already separates the added ones.
-- **Slice 2:** `party/.../database/queries.rs`: `find_partners_by_document` (`:105`) and `find_partner_documents` (`:204`, which also recognizes a linked company and gives the root in slice 1's rule); "Cadastro incompleto" in `partner.rs:145` and `partner_repository.rs:71`. The print (`:278`) is ready for several.
+- **Slice 2 (built):** `find_partners_by_document`, `find_employee_partners`, the farm's link and "Cadastro incompleto" look at every active CNPJ when the single one is empty; saving a customer whose documents changed meanwhile is a 409. `find_fiscal_documents` gives slices 3 and 7 to 9 each branch with its own address. `find_partner_documents` is still the single one: it gives the root in slice 1's rule.
 - **Slice 3:** `prepare` (`fiscal/.../invoice/issuing.rs:389`) gets the chosen document; the profile comes from it too (`partner_tax_profile/mod.rs:44` reads the single one). `retry.rs:133` and `check_processing.rs:250` take it from the note's own `recipient_document`, so the two columns of ADR 0044 (3-B) can wait. A profile set by hand is the customer's, for all its branches; the preview shows the rule used.
 - **Slices 6 and 7** need no new route: the search finds by the first 8 digits, and `GET /invoices?operation=sale&operation_id=` answers the CNPJ. **Slice 8** needs a read by sale, imported notes included: `active_issued_invoices_for_sales` has only the ones issued here.
 - In the same change: `sale-contract-several-buyers.md`, `contract-buyers.md`, `contracts.md` (Several buyers), `issuing.md`, `partners.md`. "Documentos fiscais" and the choice in the dialog have no screen design yet.
@@ -107,7 +107,7 @@ Slices 1 to 9 have no migration and change no record. If an older version comes 
 | # | What goes live | Module | Migration | Depends on |
 |---|---|---|---|---|
 | 1 | A contract takes only branches of the same company (AC-1, AC-2) | `finance`, frontend | no | nothing |
-| 2 | Any CNPJ finds the customer, and several aren't "incompleto" (AC-4) | `party`, `app` | no | nothing |
+| 2 | Any CNPJ finds the customer, and several aren't "incompleto" (AC-4): built, 2026-12-31 | `party`, `app` | no | nothing |
 | 3 | The note to the chosen branch, in the API (AC-6 to AC-10) | `fiscal`, `app` | no | 2 |
 | 4 | The choice in "Emitir nota fiscal" (AC-6 to AC-9) | frontend | no | 3 |
 | 5 | "Documentos fiscais", and the switch opens (AC-3, AC-4; AC-13 to AC-15, which are tests) | `party`, frontend | no | 2 to 4 |

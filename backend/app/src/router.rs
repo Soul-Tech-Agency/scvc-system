@@ -2,6 +2,7 @@ pub mod uploads;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -13,6 +14,7 @@ use shared_kernel::http::{ErrorBody, error_response};
 use shared_kernel::storage::{StagedUploads, UploadPurpose};
 use shared_kernel::{Actor, Caller, RepositoryError, UseCaseError};
 use sqlx::PgPool;
+use tokio::sync::Mutex;
 use utoipa::ToSchema;
 use utoipa_scalar::{Scalar, Servable};
 
@@ -29,14 +31,32 @@ use crate::adapters::{
     PartyCompanyLinkDirectory, PartyMemberDirectory, PartyMembershipDirectory, PartyOwnerCount,
     PartyOwnerDirectory, PartyPartnerDirectory, PartyUserDirectory, PayrollCostCenterDirectory,
     ProcurementPurchaseRequestDirectory, StaffEmployeeDirectory, StaffPayrollEmployeeDirectory,
-    TasksTaskDirectory, WeighingCoveredTickets, WeighingTicketDirectory, fiscal_ports,
-    partner_purge_guard, printable_forms_ports,
+    TasksTaskDirectory, WeighingCoveredTickets, WeighingTicketDirectory, WeighingTicketUndo,
+    fiscal_ports, partner_purge_guard, printable_forms_ports,
 };
 use crate::config::{Config, Environment, MediaConfig};
 use crate::gateways::Gateways;
 use crate::gateways::staged_uploads::PgStagedUploads;
 use crate::middleware;
 use crate::middleware::company_kind;
+
+const HEALTH_KEPT_FOR: Duration = Duration::from_secs(1);
+
+/// The last answer of the database, with its time, shared by every call to `GET /health`.
+#[derive(Clone)]
+pub struct HealthCheck {
+    pool: PgPool,
+    last: Arc<Mutex<Option<(Instant, bool)>>>,
+}
+
+impl HealthCheck {
+    fn new(pool: PgPool) -> Self {
+        Self {
+            pool,
+            last: Arc::default(),
+        }
+    }
+}
 
 #[derive(Serialize, ToSchema)]
 pub struct HealthBody {
@@ -59,11 +79,19 @@ pub struct HealthData {
         (status = 500, description = "The database does not answer", body = ErrorBody),
     )
 )]
-pub async fn health(State(pool): State<PgPool>) -> Result<Json<HealthBody>, UseCaseError> {
-    sqlx::query("SELECT 1")
-        .execute(&pool)
-        .await
-        .map_err(RepositoryError::from)?;
+pub async fn health(State(check): State<HealthCheck>) -> Result<Json<HealthBody>, UseCaseError> {
+    let mut last = check.last.lock().await;
+    match *last {
+        Some((at, true)) if at.elapsed() < HEALTH_KEPT_FOR => {}
+        Some((at, false)) if at.elapsed() < HEALTH_KEPT_FOR => {
+            return Err(RepositoryError::Unexpected("the database did not answer".into()).into());
+        }
+        _ => {
+            let answer = sqlx::query("SELECT 1").execute(&check.pool).await;
+            *last = Some((Instant::now(), answer.is_ok()));
+            answer.map_err(RepositoryError::from)?;
+        }
+    }
 
     Ok(Json(HealthBody {
         data: HealthData {
@@ -315,6 +343,8 @@ fn api_routes(
     let closed_months_of_writes = Arc::new(FinanceClosedMonths::apart(&pool));
     let closed_harvests = Arc::new(InventoryFinanceClosedHarvests::new(pool.clone()));
     let grain_debt_finance = Arc::new(FinanceGrainDebtDirectory::new(pool.clone()));
+    let linked_undo =
+        weighing::LinkedUndo::new(Arc::new(FinanceTicketLinkDirectory::new(pool.clone())));
 
     let staged_uploads = PgStagedUploads::new(pool.clone(), gateways.file_storage.clone());
     let staged: Arc<dyn StagedUploads> = Arc::new(staged_uploads.clone());
@@ -397,6 +427,7 @@ fn api_routes(
                     board_prices: grain_debt_finance.clone(),
                 },
                 Arc::new(AuditStockChanges::new(pool.clone())),
+                Arc::new(WeighingTicketUndo(linked_undo.clone())),
             ),
             inventory::COMPANY_KINDS,
         ))
@@ -434,6 +465,7 @@ fn api_routes(
                 closed_harvests.clone(),
                 Arc::new(InventoryManualExits::new(pool.clone())),
                 closed_months.clone(),
+                linked_undo.clone(),
             ),
             weighing::COMPANY_KINDS,
         ))
@@ -450,10 +482,7 @@ fn api_routes(
             weighing::COMPANY_KINDS,
         ))
         .merge(company_kind::serving(
-            weighing::ticket_links_router(
-                pool.clone(),
-                Arc::new(FinanceTicketLinkDirectory::new(pool.clone())),
-            ),
+            weighing::ticket_links_router(pool.clone(), linked_undo),
             weighing::COMPANY_KINDS,
         ))
         .merge(company_kind::serving(
@@ -790,7 +819,9 @@ pub fn build(
     spec: utoipa::openapi::OpenApi,
 ) -> Result<Router, crate::BoxError> {
     let api = api(api_routes(pool.clone(), config, gateways)?, config, &pool);
-    let router = Router::new().route("/health", get(health)).with_state(pool);
+    let router = Router::new()
+        .route("/health", get(health))
+        .with_state(HealthCheck::new(pool));
 
     let router = match config.environment {
         Environment::Development => {
@@ -1081,6 +1112,21 @@ mod tests {
             body_of(response).await,
             json!({ "error": { "code": "internal", "message": "Erro interno. Tente novamente." } })
         );
+    }
+
+    #[sqlx::test]
+    async fn health_repeats_its_last_answer_for_one_second(pool: PgPool) {
+        let check = HealthCheck::new(pool.clone());
+        let ask = || health(State(check.clone()));
+
+        *check.last.lock().await = Some((Instant::now(), false));
+        assert!(ask().await.is_err());
+        *check.last.lock().await = Some((Instant::now() - HEALTH_KEPT_FOR, false));
+        assert!(ask().await.is_ok());
+        pool.close().await;
+        assert!(ask().await.is_ok());
+        *check.last.lock().await = Some((Instant::now() - HEALTH_KEPT_FOR, true));
+        assert!(ask().await.is_err());
     }
 
     #[sqlx::test]

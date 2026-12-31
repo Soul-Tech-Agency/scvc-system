@@ -459,6 +459,120 @@ describe("InvoiceEditPage", () => {
     expect(screen.queryByText("Corrija os campos marcados para continuar.")).toBeNull();
   });
 
+  describe("the purchase of the note (#154, AC-6, AC-42 and AC-47)", () => {
+    const HAS_PURCHASE = "Esta nota já tem uma compra. Para usar a nota de novo, estorne a compra.";
+    const fromNote = { id: purchase.id, purchased_on: "2026-10-28", status: "pending", opened_from_note: true };
+    const pdfOnly = [{ kind: "received_pdf", content_type: "application/pdf", size: 9 }];
+    const free = { operation: null, operation_id: null, purchase: null };
+    const noteWith = (extra: Record<string, unknown>): typeof withXml => ({ ...withXml, ...extra });
+    const linkField = () => screen.queryByRole("combobox", { name: "A que a nota se refere (opcional)" });
+
+    it("starts on Compra de grão, with no purchase chosen, when the address says only that", async () => {
+      const bodies = serveNote(noteWith(free));
+      renderPage(<InvoiceEditPage id="r1" operation="purchase" />);
+
+      expect(await screen.findByRole("combobox", { name: "Compra de grão" })).toHaveTextContent("Escolha a compra");
+      expect(screen.queryByText(/^Salve para ligar/)).toBeNull();
+      await choosePurchase(/Compra de Soja · Ana/);
+      await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+
+      await waitFor(() =>
+        expect(bodies).toEqual([{ operation: "purchase", operation_id: purchase.id, expected_operation_id: null }]),
+      );
+    });
+
+    it("starts without a link for who can't read the purchases", async () => {
+      serveNote(noteWith(free));
+      renderPage(<InvoiceEditPage id="r1" operation="purchase" />, {
+        membership: restrictedTo("invoice:read", "invoice:update"),
+      });
+
+      await screen.findByRole("button", { name: "Salvar" });
+      expect(linkField()).toHaveTextContent("Sem vínculo");
+    });
+
+    it("keeps the link to the purchase opened from the note, and saves the rest", async () => {
+      const bodies = serveNote(noteWith({ purchase: fromNote, files: pdfOnly }));
+      renderPage(<InvoiceEditPage id="r1" operation="freight" operationId="f1" />);
+
+      expect(await screen.findByText(HAS_PURCHASE)).toBeInTheDocument();
+      expect(screen.getByRole("heading", { level: 2, name: "A que se refere" })).toBeInTheDocument();
+      expect(screen.getByText("Compra de 28/10/2026")).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Ver a compra" })).toHaveAttribute(
+        "href",
+        `/comercial/compras/${purchase.id}`,
+      );
+      expect(linkField()).toBeNull();
+      await userEvent.clear(screen.getByRole("textbox", { name: "Número" }));
+      await userEvent.type(screen.getByRole("textbox", { name: "Número" }), "4822");
+      await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+
+      await waitFor(() => expect(bodies).toEqual([{ number: "4822" }]));
+    });
+
+    it("links a note imported again only to its own purchase, whatever the address says", async () => {
+      const bodies = serveNote(noteWith({ ...free, purchase: fromNote }));
+      renderPage(<InvoiceEditPage id="r1" operation="purchase" operationId="p-other" />);
+
+      expect(await screen.findByText("Salve para ligar esta nota à compra.")).toBeInTheDocument();
+      expect(linkField()).toBeNull();
+      await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+
+      await waitFor(() =>
+        expect(bodies).toEqual([{ operation: "purchase", operation_id: purchase.id, expected_operation_id: null }]),
+      );
+    });
+
+    it("shows why the server refused the link to its own purchase", async () => {
+      serveNote(noteWith({ ...free, purchase: fromNote }));
+      server.use(
+        http.patch("/invoices/{id}", ({ response }) =>
+          response(422).json(errorBody("invalid", "Vínculo inválido.", "operation_id")),
+        ),
+      );
+      renderPage(<InvoiceEditPage id="r1" />);
+
+      await userEvent.click(await screen.findByRole("button", { name: "Salvar" }));
+
+      expect(await screen.findByText("Vínculo inválido.")).toBeInTheDocument();
+    });
+
+    it.each([
+      ["linked by hand", { ...fromNote, opened_from_note: false }],
+      ["canceled", { ...fromNote, status: "canceled" }],
+    ])("lets the link to a purchase %s be changed", async (_case, linked) => {
+      serveNote(noteWith({ purchase: linked }));
+      renderPage(<InvoiceEditPage id="r1" />);
+
+      await screen.findByRole("button", { name: "Salvar" });
+      expect(linkField()).toHaveTextContent("Compra de grão");
+      expect(screen.queryByText(HAS_PURCHASE)).toBeNull();
+    });
+
+    it("says that somebody registered a purchase from the note meanwhile, and Atualizar shows it", async () => {
+      serveNote(noteWith(free));
+      server.use(
+        http.patch("/invoices/{id}", ({ response }) =>
+          response(422).json(errorBody("invoice_has_purchase", HAS_PURCHASE)),
+        ),
+      );
+      renderPage(<InvoiceEditPage id="r1" operation="purchase" operationId={purchase.id} />);
+
+      await userEvent.click(await screen.findByRole("button", { name: "Salvar" }));
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent(HAS_PURCHASE);
+      serveNote(noteWith({ ...free, purchase: { ...fromNote, id: "p-new" } }));
+      await userEvent.click(within(alert).getByRole("button", { name: "Atualizar" }));
+
+      expect(await screen.findByRole("link", { name: "Ver a compra" })).toHaveAttribute(
+        "href",
+        "/comercial/compras/p-new",
+      );
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(linkField()).toBeNull();
+    });
+  });
+
   it("is read-only without invoice:update", async () => {
     serveNote(withXml);
     renderPage(<InvoiceEditPage id="r1" />, { membership: restrictedTo("invoice:read") });

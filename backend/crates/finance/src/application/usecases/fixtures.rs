@@ -844,6 +844,20 @@ impl Kit {
             state.settings.push(settings);
         });
     }
+
+    /// The business days buyers and producers have when there is no contract.
+    pub fn payment_terms(&self, buyer: Option<i32>, producer: Option<i32>) {
+        let mut settings =
+            crate::enterprise::entities::settings::Settings::defaults(self.company_id);
+        settings.set_buyer_payment_days(buyer).unwrap();
+        settings.set_producer_payment_days(producer).unwrap();
+        self.store.seed(|state| {
+            state
+                .settings
+                .retain(|stored| stored.company_id() != settings.company_id());
+            state.settings.push(settings);
+        });
+    }
 }
 
 impl Kit {

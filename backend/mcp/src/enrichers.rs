@@ -6,6 +6,7 @@ use uuid::Uuid;
 
 use crate::api::{Identity, ToolFailure};
 use crate::catalog::Operation;
+use crate::generic::with_query;
 use crate::import_confirm::clean;
 use crate::privacy::{self, Employees};
 use crate::tools::Assistant;
@@ -59,6 +60,8 @@ const MAX_REASON_BYTES: usize = 6 * 1024;
 const REASON_LINE_CHARS: usize = 900;
 const SALE_UPDATE: &str = "finance_sale_update";
 const SALE_SPLIT: &str = "finance_sale_allocations_set";
+const DUE_UNREAD: &str =
+    "Vencimento: pelo prazo padrão da empresa (não foi possível calcular a data agora).";
 pub const OVER_CONTRACT_UNREAD: &str = "Não foi possível conferir a quantidade do contrato agora. Se a carga passar do contrato, ela não será lançada.";
 const REQUEST_REGISTER: &str = "procurement_purchase_request_register";
 const TRANSACTION_REGISTER: &str = "finance_transaction_register";
@@ -1096,6 +1099,12 @@ fn register_note_line(body: &Value) -> Option<&'static str> {
     }
 }
 
+/// A purchase priced without a contract and without installments: the only one whose due date can be
+/// chosen.
+fn single_spot_bill(body: &Value) -> bool {
+    !body["spot_price"].is_null() && body["installments"].is_null()
+}
+
 /// Whether reversing the last payment closes the bill, its operation undone. A freight's never says
 /// its operation was undone: there the API alone refuses.
 pub fn closes_when_reversed(title: &Value) -> bool {
@@ -1228,7 +1237,12 @@ impl Assistant {
         } else {
             ""
         };
-        let mut body = self.state.api.get_json(identity, path).await?;
+        let mut body = self
+            .state
+            .api
+            .get_json(identity, path)
+            .await
+            .map_err(|failure| failure.masked(employees))?;
         if employees.referenced_in(&body["data"])
             || employees.names_payroll(&body["data"])
             || privacy::is_payroll_record(&body["data"])
@@ -1324,6 +1338,12 @@ impl Assistant {
                         .purchase_over_contract(identity, employees, sent, &body["quantity"], batch)
                         .await;
                     enriched.lines.extend(over);
+                    if single_spot_bill(body) {
+                        let due = self
+                            .due_line(identity, "purchase", &body["purchased_on"], sent)
+                            .await;
+                        enriched.lines.push(due);
+                    }
                 }
                 Ok(enriched)
             }
@@ -1349,15 +1369,30 @@ impl Assistant {
                 .into_iter()
                 .collect();
                 lines.extend(over);
+                if let Some(purchase) = before.filter(|_| single_spot_bill(body)) {
+                    lines.push(
+                        self.due_line(identity, "purchase", &purchase["purchased_on"], &mut sent)
+                            .await,
+                    );
+                }
                 Ok(Enriched {
                     lines,
                     body: Some(sent),
                     ..Enriched::default()
                 })
             }
-            SALE_UPDATE | SALE_SPLIT => Ok(self
-                .sale_over_contract(identity, employees, body, before, batch)
-                .await),
+            SALE_UPDATE | SALE_SPLIT => {
+                let mut enriched = self
+                    .sale_over_contract(identity, employees, body, before, batch)
+                    .await;
+                if operation.id == SALE_UPDATE
+                    && let Some((sale, sent)) = before.zip(enriched.body.as_mut())
+                    && let Some(due) = self.sale_due_line(identity, sale, body, sent).await
+                {
+                    enriched.lines.push(due);
+                }
+                Ok(enriched)
+            }
             CONTRACT_REGISTER | CONTRACT_UPDATE => Ok(Enriched {
                 lines: contract_value_lines(body, before.unwrap_or(&Value::Null)),
                 ..Enriched::default()
@@ -1667,6 +1702,60 @@ impl Assistant {
             "Acima do contrato{number}: esta compra passa a quantidade em {} sc.{prices} Ao confirmar, a compra é lançada mesmo assim.",
             sacks(excess)
         ))
+    }
+
+    /// When the bill of a purchase or a sale without a contract is due (FIN-02). The date the API
+    /// counts also goes in the body, so what is saved is what was shown.
+    async fn due_line(
+        &self,
+        identity: &Identity,
+        side: &str,
+        on: &Value,
+        sent: &mut Value,
+    ) -> String {
+        if sent["due_on"].is_null() {
+            let query = [("on".to_owned(), text(on).to_owned())];
+            let path = with_query("/finance/default-due", &query);
+            let Ok(read) = self.state.api.get_json(identity, &path).await else {
+                return DUE_UNREAD.to_owned();
+            };
+            let due_on = Some(&read["data"][side]["due_on"])
+                .filter(|due_on| !due_on.is_null())
+                .unwrap_or(on);
+            sent["due_on"] = due_on.clone();
+        }
+        format!("Vencimento: {}", date(&sent["due_on"]))
+    }
+
+    /// A sale's receivable is born once it has a price and a buyer. The API takes a date only with
+    /// a typed price: a sale that already had one only shows it.
+    async fn sale_due_line(
+        &self,
+        identity: &Identity,
+        sale: &Value,
+        body: &Value,
+        sent: &mut Value,
+    ) -> Option<String> {
+        if !body["price_per_sack"].is_null() {
+            if body["buyer_id"].is_null() && sale["buyer_id"].is_null() {
+                return None;
+            }
+            return Some(
+                self.due_line(identity, "sale", &sale["sold_on"], sent)
+                    .await,
+            );
+        }
+        let waited_for_the_buyer = !body["buyer_id"].is_null()
+            && body["contract_id"].is_null()
+            && !sale["value"].is_null()
+            && sale["allocations"].as_array().is_none_or(Vec::is_empty);
+        if !waited_for_the_buyer {
+            return None;
+        }
+        Some(
+            self.due_line(identity, "sale", &sale["sold_on"], &mut json!({}))
+                .await,
+        )
     }
 
     /// Without a time, the last lousa is promised only when it gives the price: not with an entry

@@ -19,6 +19,7 @@ use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
 use crate::application::ports::fakes::sale_directory::FakeSaleDirectory;
 use crate::application::ports::fakes::shareholder_directory::FakeShareholderDirectory;
 use crate::application::ports::fakes::stock_change_directory::FakeStockChangeDirectory;
+use crate::application::ports::fakes::ticket_undo_check::FakeTicketUndoCheck;
 use crate::application::ports::fakes::undo_check::FakeUndoCheck;
 use crate::application::ports::fakes::user_directory::FakeUserDirectory;
 use crate::application::usecases::company_stock::purge::{
@@ -77,6 +78,7 @@ pub(super) fn router_with(
             board_prices: Arc::new(FakeBoardPriceDirectory::default()),
         },
         Arc::new(FakeStockChangeDirectory::default()),
+        Arc::new(FakeTicketUndoCheck::default()),
     )
 }
 

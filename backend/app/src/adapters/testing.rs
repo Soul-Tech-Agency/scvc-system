@@ -119,6 +119,26 @@ pub async fn partner_of(
     created["data"]["id"].as_str().unwrap().parse().unwrap()
 }
 
+/// One more CNPJ for a partner who has one, as the fiscal documents' API leaves him.
+pub async fn second_cnpj_of(pool: &PgPool, company_id: Uuid, partner_id: Uuid, document: &str) {
+    sqlx::query(
+        "INSERT INTO party.partner_documents (id, company_id, partner_id, document, created_at)
+         VALUES ($1, $2, $3, $4, now())",
+    )
+    .bind(Uuid::now_v7())
+    .bind(company_id)
+    .bind(partner_id)
+    .bind(document)
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE party.partners SET document = NULL WHERE id = $1")
+        .bind(partner_id)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
 pub async fn partner_without_document_of(
     pool: &PgPool,
     owner: Uuid,

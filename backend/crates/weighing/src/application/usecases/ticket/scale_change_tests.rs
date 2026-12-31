@@ -14,6 +14,7 @@ use super::decide_scale_change::{
     DecideScaleChangeRequest, DecideScaleChangeUseCase, ScaleChangeDecision,
 };
 use super::get::{GetTicketRequest, GetTicketUseCase};
+use super::linked_undo::LinkedUndo;
 use super::list::{ListTicketsRequest, ListTicketsUseCase};
 use super::redo::{RejectScaleRedoRequest, RejectScaleRedoUseCase};
 use super::register::{
@@ -28,7 +29,8 @@ use crate::application::ports::fakes::harvest_catalog::FakeHarvestCatalog;
 use crate::application::ports::fakes::ticket_link_directory::FakeTicketLinkDirectory;
 use crate::application::repositories::traits::scale_repository::ScaleRepository;
 use crate::application::usecases::fixtures::{
-    World, inbox, integration, member, moment, owner, suggested_before, system, system_caller,
+    World, inbox, integration, member, moment, nota, nothing_linked, owner, suggested_before,
+    system, system_caller,
 };
 use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::ticket::{Participant, Ticket, TicketLinks};
@@ -157,16 +159,21 @@ impl Bench {
         ticket: &Ticket,
         decision: ScaleChangeDecision,
     ) -> Result<Ticket, UseCaseError> {
-        DecideScaleChangeUseCase::new(self.world.store.clone(), self.sources(), decision)
-            .handle(
-                actor,
-                DecideScaleChangeRequest {
-                    id: ticket.id(),
-                    reason: "Conferido no papel".to_string(),
-                },
-            )
-            .await
-            .map(|response| response.data)
+        DecideScaleChangeUseCase::new(
+            self.world.store.clone(),
+            self.sources(),
+            LinkedUndo::switched_on(self.links.clone()),
+            decision,
+        )
+        .handle(
+            actor,
+            DecideScaleChangeRequest {
+                id: ticket.id(),
+                reason: "Conferido no papel".to_string(),
+            },
+        )
+        .await
+        .map(|response| response.data)
     }
 
     fn actions(&self) -> Vec<String> {
@@ -1753,6 +1760,55 @@ async fn applying_on_a_posted_ticket_reverts_it_and_the_answer_applies_and_repos
 }
 
 #[tokio::test]
+async fn a_change_on_a_linked_ticket_is_accepted_only_by_who_may_undo_it_and_anyone_keeps_it() {
+    for decision in [ScaleChangeDecision::Apply, ScaleChangeDecision::Decline] {
+        let bench = Bench::switched_off();
+        let ticket = bench.weight_change_held().await;
+        bench.resolve().await;
+        bench
+            .links
+            .link(ticket.company_id(), ticket.id(), nota("1234"));
+        bench.world.store.forget_writes();
+        let held = bench.stored(&ticket);
+        let clerk = member(ticket.company_id(), &["ticket:update"]);
+
+        let decided = bench.decide(&clerk, &ticket, decision).await;
+
+        if decision == ScaleChangeDecision::Decline {
+            let kept = decided.unwrap();
+            assert_eq!(
+                kept.latest_scale_change().unwrap().status(),
+                ScaleChangeStatus::Declined
+            );
+            continue;
+        }
+        assert!(matches!(
+            decided,
+            Err(UseCaseError::ForbiddenBecause { .. })
+        ));
+        assert_eq!(bench.stored(&ticket), held);
+        assert!(bench.world.store.events().is_empty());
+        assert!(bench.actions().is_empty());
+
+        let who_may = member(
+            ticket.company_id(),
+            &["ticket:update", "linked_ticket:manage"],
+        );
+        let reverting = bench.decide(&who_may, &ticket, decision).await.unwrap();
+        assert_eq!(reverting.stock().status(), StockStatus::ReversalRequested);
+        let actions = bench.world.store.actions();
+        let undone = actions
+            .iter()
+            .find(|action| action.action == "weighing.ticket.revert")
+            .unwrap();
+        assert_eq!(
+            undone.after.as_ref().unwrap()["links"],
+            serde_json::json!([{ "kind": "nfe", "number": "1234" }])
+        );
+    }
+}
+
+#[tokio::test]
 async fn applying_a_change_of_the_scale_on_a_posted_ticket_takes_its_residue_back_too() {
     let bench = Bench::switched_off();
     let ticket = bench.weight_change_held().await;
@@ -1874,16 +1930,20 @@ async fn a_decision_without_a_reason_is_refused_and_changes_nothing() {
     bench.world.store.forget_writes();
 
     for decision in [ScaleChangeDecision::Apply, ScaleChangeDecision::Decline] {
-        let refused =
-            DecideScaleChangeUseCase::new(bench.world.store.clone(), bench.sources(), decision)
-                .handle(
-                    &owner(bench.world.company_id),
-                    DecideScaleChangeRequest {
-                        id: ticket.id(),
-                        reason: "  ".to_string(),
-                    },
-                )
-                .await;
+        let refused = DecideScaleChangeUseCase::new(
+            bench.world.store.clone(),
+            bench.sources(),
+            nothing_linked(),
+            decision,
+        )
+        .handle(
+            &owner(bench.world.company_id),
+            DecideScaleChangeRequest {
+                id: ticket.id(),
+                reason: "  ".to_string(),
+            },
+        )
+        .await;
         assert!(matches!(
             refused,
             Err(UseCaseError::Domain(DomainError::Invalid {

@@ -18,9 +18,10 @@ import { useRemoveTicket, useRevertTicket, useTicketLinks, type Ticket } from ".
 import { EXIT_COVERS_TICKET, coveredTicketOf, type CoveredTicket } from "../lib/do-not-post";
 import { CALCULATING_UNDO, SEE_UNDO_LABEL, partUsedText, undoEntryHref } from "../lib/entry-reversal";
 import { REFRESH_LABEL, ticketHref } from "../lib/labels";
+import { isForbidden } from "../lib/page-errors";
 import { discountsTotal, sentBeforeRule, stockWeightOf } from "../lib/ticket-view";
 import { UNDO_REASON_REQUIRED } from "../schemas/reason-schema";
-import { UndoLinks, undoLabel } from "./undo-links";
+import { UndoLinks, isUndoRefused, undoLabel } from "./undo-links";
 
 export const OUTBOUND_FINANCE =
   "O financeiro cancela a venda ou a retirada que essa saída gerou. O valor da venda é estornado na conta a receber, que continua no histórico; a conta da retirada também continua, como Estornada. Se uma baixa da conta impedir, o sistema avisa e não desfaz o lançamento: estorne a baixa antes. Ao relançar o ticket, o financeiro cria a venda ou a retirada de novo. Uma venda nova começa sem o preço que você tinha digitado.";
@@ -80,9 +81,11 @@ export function RevertTicketDialog({
   const router = useRouter();
   const revert = useRevertTicket();
   const links = useTicketLinks(ticket.id, open);
+  const refused = isUndoRefused(links);
   const preview = useEntryReversal(ticket.direction === "inbound" ? ticket.stock_movement_id : null, open);
   const entry = preview.data?.pages[0];
-  const used = entry?.used ?? false;
+  const used = !refused && (entry?.used ?? false);
+  const calculating = !refused && preview.isFetching;
   const refresh = () => {
     onOpenChange(false);
     onRefresh();
@@ -113,13 +116,14 @@ export function RevertTicketDialog({
         notice={
           <>
             {used ? null : <UndoLinks links={links} />}
-            {used || preview.isFetching ? (
+            {used || calculating ? (
               <p role="status" className="text-sm font-medium">
                 {entry && used ? partUsedText(entry) : CALCULATING_UNDO}
               </p>
             ) : null}
           </>
         }
+        refused={refused}
         reason={used || preview.isFetching ? undefined : { label: "Motivo", required: UNDO_REASON_REQUIRED }}
         variant={used ? "default" : "destructive"}
         confirmLabel={used ? SEE_UNDO_LABEL : undoLabel(links)}
@@ -138,6 +142,9 @@ export function RevertTicketDialog({
           const next = await revert.mutateAsync({ id: ticket.id, reason });
           notify.success("Desfazendo o lançamento no estoque.");
           onReverted?.(next);
+        }}
+        onError={(error) => {
+          if (isForbidden(error)) void links.refetch();
         }}
         onCloseAutoFocus={onCloseAutoFocus}
       />

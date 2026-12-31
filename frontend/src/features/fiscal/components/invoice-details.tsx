@@ -44,8 +44,9 @@ import {
 } from "../lib/labels";
 import { signatureText } from "../import/row-model";
 import { noteImportFields, type NoteImportFields } from "../lib/note-import-fields";
+import { notePurchaseOf } from "../lib/note-purchase";
 import { NoOperationBadge } from "./fiscal-badges";
-import { OperationText, useOperationTarget } from "./operation-link";
+import { NotePurchaseText, OperationText, useOperationTarget } from "./operation-link";
 import { SectionHeading } from "./page-parts";
 import { TextLink } from "@/components/shared/text-link";
 
@@ -178,10 +179,12 @@ function TicketText({ ticket }: { ticket: NonNullable<DetailedInvoice["ticket"]>
 
 export function InvoiceFacts({
   invoice,
+  linkNote,
   onLinkTicket,
   onTieTicket,
 }: {
   invoice: DetailedInvoice;
+  linkNote?: ReactNode;
   onLinkTicket?: () => void;
   onTieTicket?: () => void;
 }) {
@@ -191,6 +194,7 @@ export function InvoiceFacts({
   const issued = isIssued(invoice);
   const issue = invoice.issue;
   const ruleName = issue?.tax_rule_name ?? null;
+  const purchase = notePurchaseOf(invoice);
   return (
     <LabeledValueList>
       <LabeledValue label={DETAIL_TEXTS.accessKey} value={<AccessKey value={invoice.access_key} />} />
@@ -245,11 +249,14 @@ export function InvoiceFacts({
       ) : null}
       <LabeledValue label={DETAIL_TEXTS.operation} value={
           <span id={LINK_VALUE_ID} tabIndex={-1} className="outline-none">
-            {operationTarget(invoice) || invoice.direction !== "received" ? (
+            {purchase ? (
+              <NotePurchaseText purchase={purchase} />
+            ) : operationTarget(invoice) || invoice.direction !== "received" ? (
             <OperationText target={operationTarget(invoice)} />
             ) : (
               <NoOperationBadge />
             )}
+            {linkNote}
           </span>
         }
         action={onLinkTicket ? <LinkTicketButton onClick={onLinkTicket} /> : undefined}

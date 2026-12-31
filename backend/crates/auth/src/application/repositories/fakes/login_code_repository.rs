@@ -213,6 +213,10 @@ impl LoginCodeRepository for FakeLoginCodeRepository {
                     let same = match limit.scope {
                         LimitScope::Destination => stored.destination() == code.destination(),
                         LimitScope::User => stored.user_id() == code.user_id(),
+                        LimitScope::SignUps => {
+                            code.purpose() == LoginCodePurpose::SignUp
+                                && stored.purpose() == LoginCodePurpose::SignUp
+                        }
                     };
                     same && stored.created_at() > since
                 })

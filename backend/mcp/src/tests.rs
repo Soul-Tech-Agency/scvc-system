@@ -14,6 +14,7 @@ use crate::config::Config;
 mod attach;
 mod companies;
 mod corrections;
+mod default_due;
 mod discount_mark;
 mod do_not_post;
 mod generic;

@@ -16,7 +16,7 @@ import {
   aTicketParticipant,
   aTicketProduct,
 } from "../test/factories";
-import { confirmUndo, renderPage, serveTicket } from "../test/helpers";
+import { confirmUndo, renderPage, serveLinks, serveTicket } from "../test/helpers";
 import { TicketPage } from "./ticket-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -350,31 +350,27 @@ describe("TicketPage", () => {
   it("shows what is linked and asks to agree, with a reason, before undoing", async () => {
     const bodies: unknown[] = [];
     serveTicket(aTicket({ direction: "outbound" }));
+    serveLinks([
+      {
+        kind: "nfe",
+        reference: "1234",
+        record_id: "n1",
+        detail: {
+          contract_id: null,
+          contract_number: null,
+          fixation_ids: [],
+          number: "1234",
+          series: "1",
+          status: "authorized",
+          title_amount_cents: null,
+          title_id: null,
+          title_role: null,
+          title_settled_cents: null,
+        },
+      },
+      { kind: "freight", reference: null, record_id: "f1", detail: null },
+    ]);
     server.use(
-      http.get("/tickets/{id}/links", ({ response }) =>
-        response(200).json({
-          data: [
-            {
-              kind: "nfe",
-              reference: "1234",
-              record_id: "n1",
-              detail: {
-                contract_id: null,
-                contract_number: null,
-                fixation_ids: [],
-                number: "1234",
-                series: "1",
-                status: "authorized",
-                title_amount_cents: null,
-                title_id: null,
-                title_role: null,
-                title_settled_cents: null,
-              },
-            },
-            { kind: "freight", reference: null, record_id: "f1", detail: null },
-          ],
-        }),
-      ),
       http.post("/tickets/{id}/revert", async ({ request, response }) => {
         bodies.push(await request.json());
         return response(200).json({ data: aTicket({ stock_status: "reversal_requested" }) });
@@ -396,14 +392,9 @@ describe("TicketPage", () => {
   });
 
   it("does not undo while it can't show what is linked", async () => {
-    let fail = true;
     serveTicket(aTicket());
     server.use(
-      http.get("/tickets/{id}/links", ({ response }) =>
-        fail
-          ? response(500).json(errorBody("internal", "Erro inesperado."))
-          : response(200).json({ data: [] }),
-      ),
+      http.get("/tickets/{id}/links", ({ response }) => response(500).json(errorBody("internal", "Erro inesperado."))),
     );
     renderPage(<TicketPage id={TICKET_ID} />);
 
@@ -411,7 +402,7 @@ describe("TicketPage", () => {
     const dialog = await screen.findByRole("alertdialog");
     const retry = await within(dialog).findByRole("button", { name: "Tentar de novo" });
     expect(within(dialog).getByRole("button", { name: "Desfazer lançamento" })).toBeDisabled();
-    fail = false;
+    serveLinks([]);
     await userEvent.click(retry);
     expect(await within(dialog).findByText("Nada está ligado a este ticket.")).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Desfazer lançamento" })).toBeEnabled();

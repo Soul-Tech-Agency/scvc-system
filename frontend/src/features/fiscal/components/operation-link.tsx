@@ -2,9 +2,12 @@
 
 import { EmptyValue } from "@/components/shared/formatted-values";
 import { useCan } from "@/lib/account/active-company-context";
+import { formatDate } from "@/lib/formatters";
 import type { Invoice, InvoiceOperation } from "@/lib/records/invoices";
 
-import { OPERATION_LABELS, asInvoiceOperation, operationHref } from "../lib/labels";
+import { undoneText } from "../api/operations";
+import { OPERATION_LABELS, OPERATION_SEE_LABELS, asInvoiceOperation, operationHref } from "../lib/labels";
+import type { NotePurchase } from "../lib/note-import-fields";
 import { TextLink } from "@/components/shared/text-link";
 
 export type OperationTarget = {
@@ -37,4 +40,16 @@ export function OperationText({ target }: { target: OperationTarget | null }) {
   if (!target) return <EmptyValue />;
   if (!target.href) return <span>{target.label}</span>;
   return <TextLink href={target.href}>{target.label}</TextLink>;
+}
+
+export function NotePurchaseText({ purchase }: { purchase: NotePurchase }) {
+  if (!purchase.id) return <span>Esta nota já tem uma compra.</span>;
+  return (
+    <span className="flex flex-wrap gap-x-3 gap-y-1">
+      <span className="tabular-nums">
+        {`Compra de ${formatDate(purchase.purchasedOn)}${undoneText(purchase.status ?? "")}`}
+      </span>
+      <TextLink href={operationHref("purchase", purchase.id)}>{OPERATION_SEE_LABELS.purchase}</TextLink>
+    </span>
+  );
 }

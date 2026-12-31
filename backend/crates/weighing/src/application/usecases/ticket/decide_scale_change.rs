@@ -5,9 +5,10 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use super::linked_undo::LinkedUndo;
 use super::{
     TicketAliasMap, TicketLabels, TicketSources, apply_scale_change, ensure_old_one_reviewed,
-    month_closed, reversal_requested, scale_change_action, stock_json,
+    month_closed, reversal_requested, scale_change_action, stock_json, undone_json,
 };
 use crate::application::repositories::traits::ticket_repository::{Recorded, TicketRepository};
 use crate::enterprise::entities::ticket::Ticket;
@@ -34,6 +35,7 @@ pub enum ScaleChangeDecision {
 pub struct DecideScaleChangeUseCase {
     ticket_repository: Arc<dyn TicketRepository>,
     sources: TicketSources,
+    linked_undo: LinkedUndo,
     decision: ScaleChangeDecision,
 }
 
@@ -41,11 +43,13 @@ impl DecideScaleChangeUseCase {
     pub fn new(
         ticket_repository: Arc<dyn TicketRepository>,
         sources: TicketSources,
+        linked_undo: LinkedUndo,
         decision: ScaleChangeDecision,
     ) -> Self {
         Self {
             ticket_repository,
             sources,
+            linked_undo,
             decision,
         }
     }
@@ -87,6 +91,7 @@ impl DecideScaleChangeUseCase {
                 if let Some(movement_id) =
                     ticket.apply_scale_change_in_review(user_id, &reason, now)?
                 {
+                    let links = self.linked_undo.check(actor, ticket.id()).await?;
                     records.push(Recorded {
                         action: ActionPerformed::new(
                             actor,
@@ -95,7 +100,7 @@ impl DecideScaleChangeUseCase {
                             ticket.id(),
                         )
                         .before(stock_before)
-                        .after(stock_json(&ticket)),
+                        .after(undone_json(&ticket, &links)),
                         events: vec![reversal_requested(actor, &ticket, movement_id)],
                     });
                 }

@@ -1,6 +1,6 @@
 # A special permission to undo a ticket tied to a nota, a contract or a bill (backlog #173)
 
-**Status:** specified (2026-12-30); every slice can start; no question for the owner · **Track:** Full (permissions, money, stock) · **Modules:** `shared_kernel` and `weighing` (owner), frontend (`party`, `auth`, `weighing`) · **Company kinds:** grain merchant only: `weighing` serves no farm, so the permission isn't offered in one · **Input:** user, 2026-12-29 (first page, "regras que ninguém pergunta", item 2; BAL-30, BAL-P2, BAL-35) and 2026-12-30 (answer 6) · **Rules:** [Stock](../../../backend/crates/weighing/docs/stock.md), [Approval of manual tickets](../../../backend/crates/weighing/docs/manual-tickets.md)
+**Status:** slices 1 to 4 built (2026-12-31), the rule of slice 3 off by `LINKED_UNDO_PERMISSION_ACTIVE`; next: slice 5; no question for the owner · **Track:** Full (permissions, money, stock) · **Modules:** `shared_kernel` and `weighing` (owner), frontend (`party`, `auth`, `weighing`) · **Company kinds:** grain merchant only: `weighing` serves no farm, so the permission isn't offered in one · **Input:** user, 2026-12-29 (first page, "regras que ninguém pergunta", item 2; BAL-30, BAL-P2, BAL-35) and 2026-12-30 (answer 6) · **Rules:** [Stock](../../../backend/crates/weighing/docs/stock.md), [Approval of manual tickets](../../../backend/crates/weighing/docs/manual-tickets.md)
 
 All names and figures here are invented.
 
@@ -76,8 +76,9 @@ No migration and nothing rewritten: a ticket undone before stays undone, and a r
 
 - One function decides from a `TicketLink`: `nfe`, `service_contract`, `title`, or a `detail` with `contract_id`, `fixation_ids` or `title_id`. It runs in `RevertTicketUseCase`, `RevertScaleRemovalUseCase` and `DecideScaleChangeUseCase` (`Apply`), before anything is saved, when the ticket has a movement to undo. The jobs (`System`) don't pass through it.
 - The refusal is `UseCaseError::ForbiddenBecause`, which already answers 403 with its own text.
-- The screens don't repeat the rule: `GET /tickets/{id}/links` gains `undo_refused` beside `data`, the text or `null` (*proposed*). The two reviews show the links kept with the review, so they read this route when the decision opens.
-- One constant in the server, off (`LINKED_UNDO_PERMISSION_ACTIVE`, *proposed*); no twin in the frontend.
+- The screens don't repeat the rule: `GET /tickets/{id}/links` has `undo_refused` beside `data`, the text or `null`. The two reviews show the links kept with the review, so they read this route when the decision opens.
+- One constant in the server, off (`LINKED_UNDO_PERMISSION_ACTIVE`); no twin in the frontend.
+- The page that undoes an entry already used records an acceptance before the undo (`POST /movements/{id}/reversal-acceptance`, `inventory`), so that route refuses the same people, through a port.
 - Lists the code must reach: `OWNER_GRANTED_PERMISSIONS` and `KEY_FORBIDDEN_PERMISSION_PREFIXES` (`shared_kernel`), `PERMISSIONS` (`weighing`), `frontend/src/lib/permissions.ts`, `EXCLUDED_RESOURCES` of the key's form.
 - Docs in the same change: `authorization.md`, `weighing/CLAUDE.md`, `stock.md`, `scale-removals.md`, `integration-keys.md`, `assistant.md`, and the screens of the ticket and of the member's form.
 
