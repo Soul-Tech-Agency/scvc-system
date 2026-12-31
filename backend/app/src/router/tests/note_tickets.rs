@@ -78,6 +78,7 @@ async fn a_note_is_tied_to_its_ticket_shown_with_it_found_by_it_and_untied(pool:
         "code": "48213",
         "day": "2026-10-28",
         "weight_kg": "29700",
+        "inbound": true,
         "removed": false
     });
 
@@ -115,7 +116,10 @@ async fn a_note_is_tied_to_its_ticket_shown_with_it_found_by_it_and_untied(pool:
     assert_eq!(others["meta"]["total"], 0, "{others}");
     assert_eq!(
         removed["data"]["ticket"],
-        json!({ "id": ticket, "code": "48213", "day": null, "weight_kg": null, "removed": true }),
+        json!({
+            "id": ticket, "code": "48213", "day": null, "weight_kg": null, "inbound": null,
+            "removed": true
+        }),
         "{removed}"
     );
     assert_eq!(untied, StatusCode::NO_CONTENT);

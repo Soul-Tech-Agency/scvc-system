@@ -51,7 +51,7 @@ With slice 5, the same content, as text, is sent every day at 18:00 to the peopl
 
 `max-w-4xl`. Heading levels: `h1` the page, `h2` the three sections, `h3` an área, `h4` a sector; the groups by point are labelled lists, not headings. The groups of "Rotinas" are `h3`. The names of the sectors are plain text: a sector has no page, only its edit form.
 
-Phone (320 and 360 px): the date control full width above (the two arrows 44 px, "Hoje" full width under them); each sector is a card, its name and its score on one line when they fit, then the observations, each as a block (badge, text, author and time with "Abrir", where it was seen and the task it opened, the previews); "Falta visitar" stays a table, with the área under the sector's name.
+Phone (320 and 360 px): the date control full width above (the two arrows 44 px, "Hoje" full width under them); each sector is a card, its name and its score on one line when they fit, then the observations, each as a block (badge, text, where it was seen and the task it opened right under it, author and time with "Abrir", the previews); "Falta visitar" stays a table, with the área under the sector's name.
 
 ## Components
 
@@ -88,7 +88,7 @@ The observation's page leads here on its day ("Ver no relatório do dia", `obser
 |---|---|
 | Loading, first | the real header and date control; the skeleton of `LoadingState` |
 | Changing the day | the blocks of the day before at `opacity-60`, `aria-busy`, until the new ones come; today always starts from the skeleton, so yesterday's never stay under today's date |
-| The day turns with the page open on today | by itself, as on Hoje (`today.md`): the new date and the skeleton. A day chosen in the control stays |
+| The day turns with the page open on today | by itself, as on Hoje (`today.md`): the new date and the skeleton. A day chosen in the control stays; with a photo or a video open, the day turns when it is closed |
 | Offline, with a day that was not read yet | the shell's banner, and `Alert` (destructive) "Sem conexão com o servidor. Confira a internet e tente de novo." with "Tentar de novo" in the place of the skeleton, or over the blocks of the day before; the day is read by itself when the connection is back |
 | A day with no observation | under "Setores visitados", an `Alert` (info) "Nenhuma vistoria registrada neste dia."; "Falta visitar" and "Rotinas" still show |
 | Nothing missing | under "Falta visitar" the line "Nenhum setor ficou sem visita." |

@@ -3,8 +3,11 @@ use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-/// User, 2026-12-29: inventory's view of the accounts of what a reversal undoes. The check reads
-/// from the pool, before the reversal's transaction; the hold runs on that transaction's connection.
+use super::FiscalNoteDirectory;
+
+/// User, 2026-12-29: inventory's view of the accounts and the NF-e of what a reversal undoes. The
+/// check reads from the pool, before the reversal's transaction; the hold runs on that transaction's
+/// connection.
 pub struct FinanceUndoGuard {
     pool: PgPool,
 }
@@ -32,8 +35,9 @@ impl inventory::UndoCheck for FinanceUndoGuard {
                 .collect(),
             movement_ids: operations.movement_ids.clone(),
         };
+        let notes = FiscalNoteDirectory::new(self.pool.clone());
         Ok(inventory::UndoAccounts {
-            titles: finance::check_undo(&self.pool, actor, &targets).await?,
+            titles: finance::check_undo(&self.pool, &notes, actor, &targets).await?,
             input_purchase: None,
         })
     }

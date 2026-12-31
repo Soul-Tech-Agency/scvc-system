@@ -26,7 +26,8 @@ const NON_GRAIN =
   "O produtor não tem essa quantidade deste produto no estoque. Se lançar assim, o saldo dele fica negativo.";
 const GRAIN =
   "O produtor não tem essa quantidade nesta safra. Se lançar assim, o saldo dele fica negativo.";
-const QUESTION = "Lançar assim? Depois, faça uma transferência para ele.";
+const GRAIN_QUESTION = "Lançar assim? Depois, transfira grão para ele.";
+const PRODUCT_QUESTION = "Lançar assim? Depois, transfira o produto para ele.";
 
 type Sent = Record<string, unknown>;
 
@@ -75,7 +76,7 @@ describe("MovementFormPage — confirm before a partner's balance goes negative 
 
     const confirm = await dialog();
     expect(within(confirm).getByText(NON_GRAIN)).toBeInTheDocument();
-    expect(within(confirm).getByText(QUESTION)).toBeInTheDocument();
+    expect(within(confirm).getByText(PRODUCT_QUESTION)).toBeInTheDocument();
     await waitFor(() => expect(within(confirm).getByRole("button", { name: "Voltar" })).toHaveFocus());
     expect(sent).toHaveLength(1);
     expect(sent[0]).not.toHaveProperty("confirm_negative_balance");
@@ -247,18 +248,18 @@ describe("MovementFormPage — the balance an exit leaves, before and after it i
 
   it.each([
     [
-      "grain in sacas, with its harvest",
+      "grain in sacas and quilos, with its harvest",
       GRAIN_EXIT,
       "10000",
       soybean,
-      "O saldo de João da Silva em Soja na safra Soja 2025/26 vai ficar em −33,33 sc.",
+      "O saldo de João da Silva em Soja na safra Soja 2025/26 vai ficar em −33,33 sc (−2.000 kg).",
     ],
     [
       "grain without a harvest",
       "?tipo=exit&produto=p1&dono=pj&safra=sem-safra",
       "1000",
       { ...soybean, harvest_id: null, current: 500_000, resulting: -500_000 },
-      "O saldo de João da Silva em Soja sem safra vai ficar em −8,33 sc.",
+      "O saldo de João da Silva em Soja sem safra vai ficar em −8,33 sc (−500 kg).",
     ],
     [
       "another product in its own unit",
@@ -277,7 +278,9 @@ describe("MovementFormPage — the balance an exit leaves, before and after it i
 
     const confirm = await dialog();
     expect(within(confirm).getByText(text)).toBeInTheDocument();
-    expect(within(confirm).getByText(QUESTION)).toBeInTheDocument();
+    expect(
+      within(confirm).getByText(balance.product_id === "d1" ? PRODUCT_QUESTION : GRAIN_QUESTION),
+    ).toBeInTheDocument();
     expect(within(confirm).queryByText(GRAIN)).not.toBeInTheDocument();
     expect(await seriousAxeViolations(document, { modalOpen: true })).toEqual([]);
     expect(sent).toHaveLength(1);

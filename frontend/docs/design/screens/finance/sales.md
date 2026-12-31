@@ -55,7 +55,7 @@ Between the header and the filters (6.16), title "Vendas que precisam de você",
 
 | Line | Shown when | Text | Button |
 |---|---|---|---|
-| Pending | the count is above 0 and the list is not already filtered to Pendente | "{n} vendas estão pendentes e ainda não geraram conta a receber." ("1 venda está pendente e ainda não gerou conta a receber.") | "Ver vendas" (sets `situacao=pending` and `periodo=todos`) |
+| Pending | the count is above 0 and the list is filtered neither to Pendente nor to "Esperando você escolher o contrato" | "{n} vendas estão pendentes e ainda não geraram conta a receber." ("1 venda está pendente e ainda não gerou conta a receber.") | "Ver vendas" (sets `situacao=pending` and `periodo=todos`) |
 
 The count is `GET /sales?status=pending&per_page=1` (reads `meta.total`).
 
@@ -131,7 +131,7 @@ After a row action the list and the count are fetched again.
 | Empty (the default filters) | `Empty` with icon `BadgeDollarSign`, title "Nenhuma venda neste período", text "As vendas nascem sozinhas das saídas de grão do estoque da companhia: um ticket de saída da balança, uma saída manual ou uma venda a um produtor. Escolha um período maior para ver mais." (in a farm, which has no scale, without "um ticket de saída da balança"), buttons "Mudar o período" and (only with `movement:create`) "Registrar saída", which goes to `/estoque/movimentos/novo?tipo=exit` |
 | Empty, filtered | `Empty` with icon `SearchX`, title "Nada encontrado", text "Nenhuma venda corresponde ao período e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.", button "Limpar filtros" |
 | Empty, "Esperando você escolher o contrato" with every period and no other filter | `Empty` with icon `CircleCheck`, title "Nenhuma carga esperando", text "Todas as cargas de clientes com contrato já têm contrato ou preço.", button "Limpar filtros". With a period or another filter, the filtered one, because it knows only of the loads in it |
-| Empty, "Com saldo não alocado" | the filtered one with the text "Todas as vendas do período estão inteiras em contratos ou com preço próprio." |
+| Empty, "Com saldo não alocado" | the filtered one with the text "Nenhuma carga de cliente tem peso fora de contrato no período e nos filtros escolhidos." (a load with a typed price is outside a contract too, and a sale to a producer is never in this list) |
 | Empty, "Pendentes" | the same as the filtered one, with the text "Nenhuma venda está pendente no período e nos filtros escolhidos." |
 | Error | `Alert` destructive with the API's message and "Tentar de novo" |
 | Error in the strip's count | the strip is not drawn; the list works |

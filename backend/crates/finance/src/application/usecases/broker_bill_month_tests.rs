@@ -471,15 +471,19 @@ async fn a_removed_fixation_does_not_lower_a_broker_s_bill_of_a_closed_month() {
     close_january(&kit);
 
     assert_january(
-        RemoveFixationUseCase::new(kit.repositories.clone(), kit.ports.clone())
-            .handle(
-                &kit.owner(),
-                RemoveFixationRequest {
-                    id: fixation.id(),
-                    reason: None,
-                },
-            )
-            .await,
+        RemoveFixationUseCase::new(
+            kit.repositories.clone(),
+            kit.ports.clone(),
+            kit.fiscal_notes.clone(),
+        )
+        .handle(
+            &kit.owner(),
+            RemoveFixationRequest {
+                id: fixation.id(),
+                reason: None,
+            },
+        )
+        .await,
     );
 
     assert_eq!(bill(&kit, &brokerage), 16_250);
@@ -513,13 +517,15 @@ async fn the_stock_does_not_undo_a_delivery_whose_broker_s_bill_is_of_a_closed_m
         undo(Vec::new(), vec![sale.movement_id()]),
     ];
     for target in &targets {
-        check_undo(&kit.repositories, &kit.owner(), target)
+        check_undo(&kit.repositories, &*kit.fiscal_notes, &kit.owner(), target)
             .await
             .unwrap();
     }
     close_january(&kit);
 
     for target in &targets {
-        assert_january(check_undo(&kit.repositories, &kit.owner(), target).await);
+        assert_january(
+            check_undo(&kit.repositories, &*kit.fiscal_notes, &kit.owner(), target).await,
+        );
     }
 }

@@ -987,6 +987,7 @@ const STOCK_REFUSALS = {
   approval_refused: "Recusado na aprovação",
   application_required: "Só sai por uma aplicação",
   title_has_settlements: "A conta já tem baixa",
+  sale_invoiced: "Venda com nota fiscal",
   period_closed: "Mês fechado",
   invalid: "Dados inválidos",
 };
@@ -1727,6 +1728,7 @@ export const VALUE_LABELS: Readonly<Record<string, Readonly<Record<string, strin
     this_month: "Este mês",
     last_month: "Mês passado",
     this_year: "Este ano",
+    last_year: "Ano passado",
   },
   harvest: { current: "Safra atual" },
   owner: { company: "Da companhia", third_parties: "De terceiros" },

@@ -27,7 +27,7 @@ See the days of each routine: which runs are pending today, which were **not don
 +------------------------------------------------------------------------------------------+
 ```
 
-The `h1` is "Execuções" (the `<title>` too); the `SectionNav` ("Páginas de rotinas") shows "Rotinas" and "Execuções". Phone: rows with "17/10/2026 · Limpar a moega" as the link (44 px), the badge, the responsibles, and "Itens sem marcar: 2 (Água, Ovos)" for a done run.
+The `h1` is "Execuções" (the `<title>` too); the `SectionNav` ("Páginas de rotinas") shows "Rotinas" and "Execuções". Phone: rows with "17/10/2026 · Limpar a moega" as the link (44 px), the badge, the responsibles, and for a done run "Feita por João" and "Itens sem marcar: 2 (Água, Ovos)".
 
 ## Components
 

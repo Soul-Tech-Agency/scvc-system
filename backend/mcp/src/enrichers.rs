@@ -453,7 +453,7 @@ pub fn hint(code: &str) -> Option<&'static str> {
             "Leia os CNPJs do comprador (fiscal_invoice_issue_recipients), mostre ao membro e pergunte para qual deles é a nota. Nunca escolha por ele. Mande o escolhido em recipient_document_id e peça a prévia de novo."
         }
         "carrier_incomplete" => {
-            "Acerte o transportador do frete da venda (a mensagem acima diz o que falta) e peça a prévia de novo. O assistente pode ajudar a alterar o cadastro, com prévia."
+            "Acerte o transportador do frete da venda (a mensagem acima diz o motivo) e peça a prévia de novo. O assistente pode ajudar a completar o cadastro, com prévia."
         }
         "product_without_ncm" => {
             "Informe o NCM do produto na tributação do produto e peça a prévia de novo."

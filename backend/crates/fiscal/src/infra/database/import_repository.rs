@@ -17,7 +17,7 @@ use crate::application::repositories::traits::import_repository::{
 };
 use crate::enterprise::entities::invoice_import::{Analysis, Decision, ImportBatch, ImportRow};
 use crate::enterprise::value_objects::import::{
-    Creator, ImportMedia, ImportStatus, MAX_OPEN_PER_COMPANY, MAX_OPEN_PER_KEY,
+    Creator, EXPAND_AGAIN_AFTER, ImportMedia, ImportStatus, MAX_OPEN_PER_COMPANY, MAX_OPEN_PER_KEY,
     MAX_OPEN_PER_MEMBER, ResultCode, RowStatus,
 };
 use crate::enterprise::value_objects::invoice::InvoiceDirection;
@@ -792,9 +792,14 @@ impl ImportRepository for PgImportRepository {
     async fn expanding(&self, limit: i64) -> Result<Vec<ImportRow>, RepositoryError> {
         sqlx::query_as::<_, FileRow>(concat!(
             select_row!(),
-            " WHERE status = 'expanding' ORDER BY expand_attempts, created_at, id LIMIT $1"
+            " WHERE status = 'expanding'
+                AND COALESCE(
+                    created_at + make_interval(mins => ($2::int[])[expand_attempts]) <= now(),
+                    TRUE)
+              ORDER BY expand_attempts, created_at, id LIMIT $1"
         ))
         .bind(limit)
+        .bind(EXPAND_AGAIN_AFTER.as_slice())
         .fetch_all(&self.pool)
         .await?
         .into_iter()

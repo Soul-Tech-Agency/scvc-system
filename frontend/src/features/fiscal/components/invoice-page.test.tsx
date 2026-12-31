@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
-import { anInvoice, anIssue, errorBody } from "@/test/factories";
+import { anInvoice, anInvoicePreview, anIssue, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
@@ -70,6 +70,16 @@ const received = anInvoice({
     { kind: "received_pdf", content_type: "application/pdf", size: 310_000 },
   ],
 });
+
+function serveRecipients(count: number) {
+  const documents = [
+    { id: "s", unit_name: "Filial Sul", document: "11222333000424", missing: [] },
+    { id: "n", unit_name: "Filial Norte", document: "11222333000262", missing: [] },
+  ].slice(0, count);
+  server.use(
+    http.get("/invoices/issue/recipients", ({ response }) => response(200).json({ data: { documents } })),
+  );
+}
 
 function serveInvoice(...sequence: Invoice[]) {
   let index = 0;
@@ -195,6 +205,82 @@ describe("InvoicePage", () => {
     expect(screen.queryByRole("heading", { name: "Respostas da SEFAZ" })).not.toBeInTheDocument();
     await userEvent.click(within(status).getByRole("button", { name: "Reenviar nota" }));
     expect(await screen.findByText("A venda mudou de novo, e a nota não foi enviada.")).toBeInTheDocument();
+  });
+
+  it("says to which CNPJ a rejected note of a branch goes again, the corrected one", async () => {
+    const removed = "O CNPJ desta nota mudou no cadastro do cliente. Emita uma nota nova e escolha o CNPJ.";
+    let gone = false;
+    serveRecipients(2);
+    serveInvoice({ ...rejected, recipient_document: "11222333000343", recipient_unit_name: "Filial Sul" });
+    server.use(
+      http.post("/invoices/{id}/retry/preview", ({ response }) =>
+        gone
+          ? response(422).json(errorBody("recipient_document_removed", removed))
+          : response(200).json({
+              data: anInvoicePreview({
+                operation: "retry",
+                recipient_document: { id: "s", unit_name: "Filial Sul", document: "11222333000424" },
+              }),
+            }),
+      ),
+      http.post("/invoices/{id}/retry", ({ response }) => {
+        gone = true;
+        return response(422).json(errorBody("recipient_document_removed", removed));
+      }),
+    );
+    renderPage(<InvoicePage id={ID} />);
+
+    const status = await screen.findByRole("region", { name: "Situação: Rejeitada" });
+    expect(await within(status).findByText("Para: Filial Sul · 11.222.333/0004-24")).toBeInTheDocument();
+    expect(within(status).queryByText(/O reenvio vai para outro CNPJ/)).not.toBeInTheDocument();
+
+    await userEvent.click(within(status).getByRole("button", { name: "Reenviar nota" }));
+    expect(await within(status).findByText(removed)).toBeInTheDocument();
+    await waitFor(() => expect(within(status).queryByText(/^Para: /)).not.toBeInTheDocument());
+  });
+
+  it("says that the note goes to another CNPJ when its branch was removed and only one is left", async () => {
+    serveRecipients(1);
+    serveInvoice({ ...rejected, recipient_document: "11222333000262", recipient_unit_name: "Filial Norte" });
+    server.use(
+      http.post("/invoices/{id}/retry/preview", ({ response }) =>
+        response(200).json({
+          data: anInvoicePreview({
+            operation: "retry",
+            recipient_document: { id: "s", unit_name: "Filial Sul", document: "11222333000424" },
+          }),
+        }),
+      ),
+    );
+    renderPage(<InvoicePage id={ID} />);
+
+    const status = await screen.findByRole("region", { name: "Situação: Rejeitada" });
+    expect(await within(status).findByText("Para: Filial Sul · 11.222.333/0004-24")).toBeInTheDocument();
+    expect(
+      within(status).getByText("A nota rejeitada era para Filial Norte. O reenvio vai para outro CNPJ do cliente."),
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    ["without branches", null],
+    ["with one CNPJ, which has a unit name", "Filial Sul"],
+  ])("asks nothing about the CNPJ of a rejected note to a buyer %s", async (_case, recipient_unit_name) => {
+    let previews = 0;
+    serveRecipients(1);
+    serveInvoice({ ...rejected, recipient_document: "11222333000424", recipient_unit_name });
+    server.use(
+      http.post("/invoices/{id}/retry/preview", ({ response }) => {
+        previews += 1;
+        return response(200).json({ data: anInvoicePreview() });
+      }),
+    );
+    const { queryClient } = renderPage(<InvoicePage id={ID} />);
+
+    const status = await screen.findByRole("region", { name: "Situação: Rejeitada" });
+    await within(status).findByRole("button", { name: "Reenviar nota" });
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(within(status).queryByText(/^Para: /)).not.toBeInTheDocument();
+    expect(previews).toBe(0);
   });
 
   it("sends a rejected note again and follows it", async () => {

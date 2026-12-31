@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { metricName } from "@/features/dashboard/lib/metrics";
-import { CHART_TITLES } from "@/features/dashboard/lib/texts";
+import { CHART_FIELDS, CHART_TITLES } from "@/features/dashboard/lib/texts";
 
 import {
   FIELD_LABELS,
@@ -239,6 +239,7 @@ describe("audit fields", () => {
 
   it("uses the Dashboard's own words for its numbers and charts", () => {
     expect(VALUE_LABELS.chart).toEqual(CHART_TITLES);
+    for (const { value, label } of CHART_FIELDS.periods) expect(fieldDisplay(["period"], value)).toEqual({ type: "text", text: label });
     for (const [id, name] of Object.entries(VALUE_LABELS.metric)) expect(name).toBe(metricName(id));
   });
 

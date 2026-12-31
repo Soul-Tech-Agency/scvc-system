@@ -73,6 +73,12 @@ describe("what the question says of the files (AC-36)", () => {
     expect(await within(dialog).findByText(`${LEAVES} ${COMES_BACK}, sem vínculo.`)).toBeInTheDocument();
   });
 
+  it("says that a CT-e, which the import refuses, comes back only by attaching it", () => {
+    expect(ask({ ...carried, kind: "cte" })).toHaveAccessibleDescription(
+      `${LEAVES} Os arquivos ficam guardados até 31/12/2031. Até lá, anexar a nota de novo a traz de volta com os arquivos que já tinha, sem vínculo.`,
+    );
+  });
+
   it("never promises that a note without an access key comes back", () => {
     const dialog = ask({ ...carried, kind: "other", access_key: null });
 

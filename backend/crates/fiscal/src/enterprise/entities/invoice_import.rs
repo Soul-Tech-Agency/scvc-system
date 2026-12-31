@@ -152,6 +152,9 @@ pub struct Analysis {
     pub fields: Option<PdfFields>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub second_upgrade: bool,
+    /// The zip was refused for a failure of the system's, not of the file's.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub failed_here: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

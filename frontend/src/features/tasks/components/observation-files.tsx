@@ -15,22 +15,25 @@ import { formatDate, formatTime } from "@/lib/formatters";
 import type { MediaKind } from "@/lib/media";
 import { notify } from "@/lib/notify";
 import { UPLOAD_TEXTS } from "@/lib/upload-texts";
+import { keptUntil } from "@/lib/upload-view";
 import { useLeaveGuard } from "@/lib/use-leave-guard";
 
 import { useRemoveAttachment, type Attachment } from "../api/attachments";
 import type { Observation } from "../api/observations";
 import { useAttachmentQueue } from "../lib/attachment-queue";
 import { numberOf, viewerItems } from "../lib/attachment-viewer";
-import { mediaName, ofKind } from "../lib/chosen-media";
+import { mediaName, ofKind, type ChosenMedia } from "../lib/chosen-media";
 import { personName } from "../lib/labels";
 import { PreviewButton } from "./attachment-preview";
 import { MediaChooser } from "./media-chooser";
+import { StoppedUploads } from "./stopped-uploads";
 
 export const OBSERVATION_FILES_TEXTS = {
   title: "Fotos e vídeos",
   empty: "Nenhuma foto ou vídeo.",
   open: "Abrir",
   leaving: "As fotos e os vídeos que ainda não foram enviados serão perdidos. A observação continua registrada.",
+  leavingOthers: "Os outros arquivos que ainda não foram enviados serão perdidos. A observação continua registrada.",
   removing: "Removendo…",
   irreversible: "O arquivo é apagado de vez e não há como recuperá-lo. A observação continua.",
 };
@@ -51,6 +54,16 @@ const KIND_TEXTS = {
     removedBy: "Vídeo removido por",
   },
 } satisfies Record<MediaKind, Record<string, string>>;
+
+function leavingText(unfinished: readonly ChosenMedia[]): string {
+  for (const media of unfinished) {
+    const until = keptUntil(media.view);
+    if (until === null) continue;
+    const kept = UPLOAD_TEXTS.leaveBody(mediaName(media), until);
+    return unfinished.length > 1 ? `${kept} ${OBSERVATION_FILES_TEXTS.leavingOthers}` : kept;
+  }
+  return OBSERVATION_FILES_TEXTS.leaving;
+}
 
 function Tile({
   observationId,
@@ -117,7 +130,7 @@ export function ObservationFiles({ observation }: { observation: Observation }) 
   const saved = observation.attachments.filter(({ removed_at }) => removed_at === null);
   const removed = observation.attachments.filter(({ removed_at }) => removed_at !== null);
   const queue = useAttachmentQueue(observation, saved);
-  const guard = useLeaveGuard(queue.isUnfinished);
+  const guard = useLeaveGuard(queue.unfinished.length > 0);
   const heading = useRef<HTMLHeadingElement>(null);
   const [cameWithFiles] = useState(queue.items.length > 0);
   const [viewing, setViewing] = useState<number | null>(null);
@@ -177,8 +190,15 @@ export function ObservationFiles({ observation }: { observation: Observation }) 
           onFiles={queue.add}
           onRetry={queue.retry}
           onRemove={queue.remove}
+          onAsking={queue.onAsking}
         />
       ) : null}
+      <StoppedUploads
+        items={queue.items}
+        live={queue.live}
+        onCancel={queue.cancelStopped}
+        onCanceled={() => heading.current?.focus()}
+      />
       {queue.items.length > 0 ? (
         <UploadQueueFooter
           uploads={queue.items.map((item) => ({ key: item.key, name: mediaName(item), view: item.view }))}
@@ -194,7 +214,7 @@ export function ObservationFiles({ observation }: { observation: Observation }) 
         open={guard.asking}
         onOpenChange={(open) => (open ? undefined : guard.stay())}
         title={UPLOAD_TEXTS.leaveTitle}
-        description={OBSERVATION_FILES_TEXTS.leaving}
+        description={leavingText(queue.unfinished)}
         confirmLabel={UPLOAD_TEXTS.leave}
         cancelLabel={UPLOAD_TEXTS.back}
         onConfirm={() => {

@@ -331,6 +331,7 @@ export const CHART_FIELDS = {
     { value: "this_month", label: "Este mês" },
     { value: "last_month", label: "Mês passado" },
     { value: "this_year", label: "Este ano" },
+    { value: "last_year", label: "Ano passado" },
   ],
   category: "Categoria",
   chooseCategory: "Escolha a categoria.",
@@ -412,6 +413,7 @@ export const CHART = {
     this_month: (month: string) => `Este mês: ${month}`,
     last_month: (month: string) => `Mês passado: ${month}`,
     this_year: (year: string) => `Este ano: ${year}`,
+    last_year: (year: string) => `Ano passado: ${year}`,
   },
   today: "hoje",
   names: {

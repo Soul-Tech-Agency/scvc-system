@@ -24,6 +24,17 @@ export const handlers = [
   http.get("/fiscal-profile", ({ response }) =>
     response(404).json({ error: { code: "not_found", message: "Registro não encontrado.", field: null } }),
   ),
+  http.get("/invoices/{id}/future-delivery", ({ response }) =>
+    response(200).json({
+      data: {
+        kind: null,
+        company_role: null,
+        invoice_note: null,
+        link_suggestion: null,
+        another_input_purchase: false,
+      },
+    }),
+  ),
   http.get("/producer-withholdings/{producer_id}", ({ params, response }) =>
     response(200).json({ data: { producer_id: params.producer_id, producer_name: null, taxes: [] } }),
   ),

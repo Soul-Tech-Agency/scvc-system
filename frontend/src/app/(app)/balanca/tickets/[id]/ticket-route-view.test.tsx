@@ -44,7 +44,7 @@ describe("the ticket's page with the window of the notes", () => {
       http.put("/invoices/{id}/ticket", async ({ params, request, response }) => {
         ties.push([params.id, await request.json()]);
         return response(200).json({
-          data: { id: ticket.id, code: "48213", day: "2026-10-14", weight_kg: "17460", removed: false },
+          data: { id: ticket.id, code: "48213", day: "2026-10-14", weight_kg: "17460", inbound: true, removed: false },
         });
       }),
     );

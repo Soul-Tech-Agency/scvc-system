@@ -205,7 +205,7 @@ describe("QA: manual reversal, negative step", () => {
 
     const step = await toNegativeStep("Estornar o ajuste de Soja?");
     expect(step).toHaveAccessibleDescription(
-      nb("O saldo de Magno Filho em Soja sem safra vai ficar em −612,64 sc (−36.758,48 kg). Estornar assim? Depois, faça uma transferência para ele."),
+      nb("O saldo de Magno Filho em Soja sem safra vai ficar em −612,64 sc (−36.758,48 kg). Estornar assim? Depois, transfira grão para ele."),
     );
   });
 

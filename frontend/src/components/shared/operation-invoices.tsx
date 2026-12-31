@@ -43,9 +43,11 @@ import { errorMessage } from "@/lib/api/api-error";
 import {
   downloadInvoiceFile,
   fetchInvoices,
+  fetchIssueRecipients,
   invoiceKeys,
   isHomologation,
   isUnsentAfterSaleChange,
+  issueRecipientsKey,
   issueStatusOf,
   unsentNoteText,
   type Invoice,
@@ -60,6 +62,7 @@ export const OPERATION_INVOICES_PAGE_SIZE = 100;
 
 export const OPERATION_INVOICES_TEXTS = {
   issue: "Emitir nota fiscal",
+  issueElsewhere: "Emitir para outro CNPJ",
   attach: "Anexar nota",
   notPriced: "A nota só é emitida para uma venda precificada.",
   openNote: "Abrir a nota",
@@ -246,7 +249,7 @@ function InvoiceRows({
                 {`Nota ${invoice.number}`}
               </Link>
               {received ? <span className="text-muted-foreground">{invoice.issuer_name}</span> : null}
-              <Situation invoice={invoice} received={received} />
+              {received ? null : <Situation invoice={invoice} received={received} />}
               <span className="text-muted-foreground">
                 <DateTime value={invoice.issued_on} format="date" /> · <Money value={invoice.total} />
               </span>
@@ -358,17 +361,25 @@ export function OperationInvoices(props: OperationInvoicesProps) {
     if (!linking && expected) setAnnouncement(OPERATION_INVOICES_TEXTS.linked);
   }
 
+  const sale = props.operation === "sale" ? props.sale : null;
+  const statuses = invoices?.map(issueStatusOf) ?? [];
+  const blocking = statuses.some((status) => status === "processing" || status === "authorized");
+  const rejected = blocking ? undefined : invoices?.find((invoice) => issueStatusOf(invoice) === "rejected");
+  const recipients = useQuery({
+    queryKey: issueRecipientsKey(operationId),
+    queryFn: ({ signal }) => fetchIssueRecipients(operationId, signal),
+    enabled: canCreate && sale?.priced === true && rejected !== undefined,
+  });
+  const showElsewhere =
+    canCreate && sale?.priced === true && rejected !== undefined && (recipients.data?.length ?? 0) > 1;
+
   if (!canRead && !canCreate) return null;
 
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: invoiceKeys.list(params) });
   };
 
-  const statuses = invoices?.map(issueStatusOf) ?? [];
-  const blocking = statuses.some((status) => status === "processing" || status === "authorized");
-  const rejected = invoices?.find((invoice) => issueStatusOf(invoice) === "rejected");
   const outside = invoices?.filter((invoice) => invoice.direction === "received") ?? [];
-  const sale = props.operation === "sale" ? props.sale : null;
   const texts = LIST_TEXTS[operation];
   const empty = props.operation === "sale" || props.empty === undefined ? texts.empty : props.empty;
   const showIssue =
@@ -377,6 +388,8 @@ export function OperationInvoices(props: OperationInvoicesProps) {
   const showAttach = canCreate && (!isSale || !canRead || !list.isPending);
   const noNotes = canRead && invoices?.length === 0 && !linking;
   const hint = showIssue && issueDisabled ? OPERATION_INVOICES_TEXTS.notPriced : noNotes ? empty : null;
+
+  const startIssue = () => (outside.length > 0 ? setAsking(true) : setIssuing(true));
 
   const focusHeading = (event: Event) => {
     if (issueButton.current?.isConnected) return;
@@ -434,9 +447,23 @@ export function OperationInvoices(props: OperationInvoicesProps) {
                 ? unsentNoteText(rejected.number)
                 : `A nota ${rejected.number} foi rejeitada pela SEFAZ. Corrija o que ela apontou e reenvie a mesma nota.`}
             </p>
-            <Button asChild variant="outline" size="sm" className="text-foreground max-md:h-11">
-              <Link href={invoiceHref(rejected)}>{OPERATION_INVOICES_TEXTS.openNote}</Link>
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button asChild variant="outline" size="sm" className="text-foreground max-md:h-11">
+                <Link href={invoiceHref(rejected)}>{OPERATION_INVOICES_TEXTS.openNote}</Link>
+              </Button>
+              {showElsewhere ? (
+                <Button
+                  ref={issueButton}
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={startIssue}
+                  className="text-foreground max-md:h-11"
+                >
+                  {OPERATION_INVOICES_TEXTS.issueElsewhere}
+                </Button>
+              ) : null}
+            </div>
           </AlertDescription>
         </Alert>
       ) : null}
@@ -454,7 +481,7 @@ export function OperationInvoices(props: OperationInvoicesProps) {
               variant={sale.primary && outside.length === 0 ? "default" : "outline"}
               disabled={issueDisabled}
               aria-describedby={issueDisabled ? reasonId : undefined}
-              onClick={() => (outside.length > 0 ? setAsking(true) : setIssuing(true))}
+              onClick={startIssue}
               className="max-md:w-full"
             >
               {OPERATION_INVOICES_TEXTS.issue}
@@ -497,6 +524,8 @@ export function OperationInvoices(props: OperationInvoicesProps) {
           onOpenChange={setIssuing}
           sale={{ ...sale, id: operationId }}
           secondNoteConfirmed={outside.length > 0}
+          choosesRecipient={showElsewhere}
+          rejectedDocument={rejected?.recipient_document}
           onIssued={(invoice) => {
             queryClient.setQueryData(invoiceKeys.list(params), (page: typeof list.data) =>
               page ? { ...page, data: [invoice, ...page.data.filter((item) => item.id !== invoice.id)] } : page,

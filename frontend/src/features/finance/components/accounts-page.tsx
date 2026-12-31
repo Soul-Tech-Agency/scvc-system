@@ -19,6 +19,7 @@ import { useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { formatMoney } from "@/lib/formatters";
 import { usePaginationParams } from "@/lib/list-params";
+import { formatYearMonth } from "@/lib/month";
 import { usePageError } from "@/lib/page-hold";
 
 import { ACCOUNT_PAGE_SIZE, payableFrom, useAccounts, type Account, type AccountPage } from "../api/accounts";
@@ -47,6 +48,7 @@ export const ACCOUNTS_TEXTS = {
   emptyDescription:
     "Cadastre as contas bancárias, os caixas e os cartões da companhia. As baixas, as transferências e os lançamentos usam essas contas.",
   zeroBalanceFirst: "Zere o saldo antes.",
+  closedThrough: (month: string) => `Fechada até ${formatYearMonth(month)}`,
 };
 
 export function accountsCountText({ total, totals }: AccountPage["meta"]): string {
@@ -97,6 +99,11 @@ function BankCell({ account }: { account: Account }) {
   return text ? <span className="tabular-nums">{text}</span> : <EmptyValue />;
 }
 
+function ClosedThrough({ month }: { month: string | null }) {
+  if (!month) return null;
+  return <span className="block text-sm text-muted-foreground">{ACCOUNTS_TEXTS.closedThrough(month)}</span>;
+}
+
 function OldCardAccountsNotice() {
   const cards = useAccounts({ page: 1, per_page: ACCOUNT_PAGE_SIZE, kind: "card" });
   if (!cards.data?.data.some((account) => !account.has_bills)) return null;
@@ -143,7 +150,10 @@ function AccountsList() {
       header: "Conta",
       meta: { className: "whitespace-normal wrap-anywhere" },
       cell: (info) => (
-        <TextLink href={accountPath(info.row.original.id)}>{info.row.original.name}</TextLink>
+        <>
+          <TextLink href={accountPath(info.row.original.id)}>{info.row.original.name}</TextLink>
+          <ClosedThrough month={info.row.original.last_closed_month} />
+        </>
       ),
     }),
     helper.display({
@@ -239,6 +249,7 @@ function AccountsList() {
                     {`Banco ${bankText(account.bank) ?? ""}`}
                   </span>
                 ) : null}
+                <ClosedThrough month={account.last_closed_month} />
               </div>
               <div className="flex shrink-0 items-start gap-1">
                 <span className="pt-2.5 text-sm">

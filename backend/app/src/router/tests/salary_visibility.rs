@@ -1,6 +1,7 @@
 //! "Ver o salário de cada pessoa" (#158), slice 1, over the whole app: who already had Contas a
 //! pagar keeps the pay, and who sees the bills without the pay gives it to nobody, not even by the
-//! places that show it to who has no "Ver" in Contas a pagar.
+//! places that show it to who has no "Ver" in Contas a pagar. Until slices 2 to 4, the bills
+//! without the pay open nothing.
 
 use super::qa_78_s1a::{Person, add_member, company, member_id, person};
 use super::*;
@@ -195,8 +196,9 @@ async fn who_sees_the_bills_without_the_pay_gives_the_pay_to_nobody(pool: PgPool
     }
 }
 
-/// Carla sees the bills without the pay, and Baixas, Lançamentos and Auditoria. Answers the team,
-/// the company, and the paths of Carla's membership and of a key she made.
+/// Olavo gave Carla the bills without the pay, and Baixas, Lançamentos and Auditoria, and made a
+/// key with two of these. Answers the team, the company, and the paths of Carla's membership and
+/// of the key.
 async fn carla_edits_members_and_keys(api: &Running) -> ([Person; 3], String, String, String) {
     let team = team(api).await;
     let [olavo, carla, _] = &team;
@@ -218,7 +220,7 @@ async fn carla_edits_members_and_keys(api: &Running) -> ([Person; 3], String, St
     );
     let (status, key) = write(
         api,
-        carla,
+        olavo,
         &company,
         "POST",
         "/integration-keys",
@@ -235,25 +237,29 @@ async fn who_does_not_see_the_pay_opens_no_other_way_to_it(pool: PgPool) {
     let api = Running::start(pool).await;
     let ([_, carla, _], company, herself, key) = carla_edits_members_and_keys(&api).await;
     let bia = |code: &str| json!({ "contact": "bia@example.com", "role": "restricted", "permissions": [code] });
+    let not_hers = "Você não tem permissão para esta ação.";
 
-    for (method, path, body) in [
-        ("POST", "/members", bia("transaction:read")),
-        ("POST", "/members", bia("settlement:read")),
-        ("POST", "/members", bia("change_record:read")),
+    for (method, path, body, text) in [
+        ("POST", "/members", bia("transaction:read"), not_hers),
+        ("POST", "/members", bia("settlement:read"), not_hers),
+        ("POST", "/members", bia("change_record:read"), not_hers),
         (
             "PATCH",
             herself.as_str(),
             json!({ "permissions": BESIDE_THE_BILLS }),
+            "Estas permissões mostrariam o salário de cada pessoa",
         ),
         (
             "POST",
             "/integration-keys",
             json!({ "name": "ERP", "permissions": ["settlement:read"] }),
+            not_hers,
         ),
         (
             "PATCH",
             key.as_str(),
             json!({ "permissions": ["settlement:read"] }),
+            not_hers,
         ),
     ] {
         let context = format!("{method} {path} {body}");
@@ -261,10 +267,7 @@ async fn who_does_not_see_the_pay_opens_no_other_way_to_it(pool: PgPool) {
         assert_eq!(status, StatusCode::FORBIDDEN, "{context}: {refused}");
         assert_eq!(refused["error"]["code"], "forbidden", "{context}");
         let message = refused["error"]["message"].as_str().unwrap();
-        assert!(
-            message.starts_with("Estas permissões mostrariam o salário de cada pessoa"),
-            "{context}: {message}"
-        );
+        assert!(message.starts_with(text), "{context}: {message}");
     }
 }
 
@@ -278,7 +281,7 @@ async fn the_owner_opens_the_pay_and_who_already_saw_it_keeps_it(pool: PgPool) {
         &company,
         "bia@example.com",
         "restricted",
-        &["settlement:read"],
+        &["settlement:read", "transaction:read"],
     )
     .await;
     assert_eq!(status, StatusCode::CREATED, "{added}");
@@ -290,19 +293,76 @@ async fn the_owner_opens_the_pay_and_who_already_saw_it_keeps_it(pool: PgPool) {
 
     for (by, path, body) in [
         (&olavo, &key, alone.clone()),
+        (&carla, &bia, alone),
+        (&olavo, &herself, json!({ "permissions": BESIDE_THE_BILLS })),
         (&carla, &key, json!({ "name": "Banco do ERP" })),
         (
             &carla,
             &bia,
             json!({ "permissions": ["settlement:read", "transaction:read"] }),
         ),
-        (&carla, &bia, alone),
-        (&olavo, &herself, json!({ "permissions": BESIDE_THE_BILLS })),
     ] {
         let context = format!("{path} {body}");
         let (status, saved) = write(&api, by, &company, "PATCH", path, body).await;
         assert_eq!(status, StatusCode::OK, "{context}: {saved}");
     }
+}
+
+#[sqlx::test]
+async fn the_bills_without_the_pay_open_nothing_until_the_pay_comes_with_them(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let ([olavo, carla, _], company, herself, _) = carla_edits_members_and_keys(&api).await;
+    let key = integration_key(
+        &api,
+        &olavo.token,
+        &company,
+        &["settlement:read", WITHOUT_PAY],
+    )
+    .await;
+    let hers_answer = async |expected: StatusCode| {
+        for path in [
+            "/titles",
+            "/settlements",
+            "/transactions",
+            "/change-records",
+        ] {
+            let (status, _, body) = api
+                .call("GET", path, Some(&carla.token), Some(&company), None)
+                .await;
+            assert_eq!(status, expected, "{path}: {body}");
+        }
+    };
+
+    hers_answer(StatusCode::FORBIDDEN).await;
+    for path in ["/titles", "/settlements"] {
+        let (status, _, body) = api.call("GET", path, Some(&key), None, None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{path}: {body}");
+    }
+    let (_, _, hers) = api
+        .call("GET", "/company", Some(&carla.token), Some(&company), None)
+        .await;
+    let membership = &hers["data"]["membership"];
+    assert_eq!(membership["permissions"].as_array().unwrap().len(), 8);
+    assert_eq!(
+        membership["effective_permissions"],
+        json!([
+            "integration_key:create",
+            "integration_key:update",
+            "member:create",
+            "member:update",
+            WITHOUT_PAY,
+        ])
+    );
+
+    let with_pay = [
+        &BESIDE_THE_BILLS[..],
+        &[WITHOUT_PAY, "employee_payment:read"],
+    ]
+    .concat();
+    let body = json!({ "permissions": with_pay });
+    let (status, saved) = write(&api, &olavo, &company, "PATCH", &herself, body).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    hers_answer(StatusCode::OK).await;
 }
 
 #[sqlx::test]

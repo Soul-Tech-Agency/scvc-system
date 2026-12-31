@@ -71,6 +71,7 @@ export const SALES_TEXTS = {
   filteredText:
     "Nenhuma venda corresponde ao período e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.",
   noPending: "Nenhuma venda está pendente no período e nos filtros escolhidos.",
+  noneOutside: "Nenhuma carga de cliente tem peso fora de contrato no período e nos filtros escolhidos.",
   chooseContract: "Escolher o contrato",
   noneWaitingTitle: "Nenhuma carga esperando",
   noneWaitingText: "Todas as cargas de clientes com contrato já têm contrato ou preço.",
@@ -241,7 +242,7 @@ function SalesList() {
 
   const pendingCount = pending.data ?? 0;
   const stripLines =
-    pending.data !== undefined && pendingCount > 0 && list.status !== "pending"
+    pending.data !== undefined && pendingCount > 0 && list.status !== "pending" && !params.awaiting_contract
       ? [
           {
             id: "pending",
@@ -359,7 +360,13 @@ function SalesList() {
     />
   ) : list.isFiltered ? (
     <FilteredEmpty
-      description={list.status === "pending" ? SALES_TEXTS.noPending : SALES_TEXTS.filteredText}
+      description={
+        list.status === "pending"
+          ? SALES_TEXTS.noPending
+          : list.params.unallocated
+            ? SALES_TEXTS.noneOutside
+            : SALES_TEXTS.filteredText
+      }
       onClear={list.clearAll}
     />
   ) : (

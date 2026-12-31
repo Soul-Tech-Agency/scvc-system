@@ -103,6 +103,7 @@ import {
 import { MACHINE_TEXTS } from "./machine-field";
 import { PaidByOtherDialog, UndoPaidByOtherDialog, type UndoTarget } from "./paid-by-other-dialogs";
 import { PLANTING_TEXTS, PlantingValue } from "./planting-field";
+import { PURCHASE_REQUEST_TEXTS, PurchaseRequestValue } from "./purchase-request-value";
 import { RemoveTitleDialog } from "./remove-title-dialog";
 import { RowActions, type RowAction } from "./row-actions";
 import { ReverseSettlementDialog, SettlementDialog } from "./settlement-dialog";
@@ -1271,6 +1272,21 @@ function TitleView({
               )
             }
           />
+          {title.purchase_request_id ? (
+            <LabeledValue
+              label={PURCHASE_REQUEST_TEXTS.label}
+              value={
+                <span className="flex flex-col">
+                  <span>
+                    <PurchaseRequestValue id={title.purchase_request_id} number={title.purchase_request_number} />
+                  </span>
+                  {title.purchase_request_number ? (
+                    <span className="text-sm text-muted-foreground">{PURCHASE_REQUEST_TEXTS.expense}</span>
+                  ) : null}
+                </span>
+              }
+            />
+          ) : null}
           {title.planting_id ? (
             <LabeledValue
               label={PLANTING_TEXTS.filter}

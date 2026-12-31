@@ -165,15 +165,15 @@ describe("MediaViewer", () => {
     expect(dialog.getByRole("button", { name: "Baixar vídeo (12,4 MB)" })).toBeInTheDocument();
   });
 
-  it("names the arrows by what comes next, and leaves the video's own keys to it", async () => {
+  it("counts photos and videos together, names the arrows by what comes next, and leaves the video's own keys to it", async () => {
     renderWithProviders(<Viewer items={[aVideo(), aPhoto("a")]} />);
-    const dialog = await viewer("Vídeo 1 de 1");
+    const dialog = await viewer("1 de 2 · Vídeo");
     expect(dialog.getByRole("button", { name: "Próxima foto" })).toBeEnabled();
     await userEvent.click(dialog.getByRole("button", PLAY));
     await waitFor(() => expect(player()).not.toBeNull());
     fireEvent.keyDown(player() as HTMLVideoElement, { key: "ArrowRight" });
-    expect(screen.getByRole("dialog", { name: "Vídeo 1 de 1" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "1 de 2 · Vídeo" })).toBeInTheDocument();
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "ArrowRight" });
-    expect((await viewer("Foto 1 de 1")).getByRole("button", { name: "Vídeo anterior" })).toBeEnabled();
+    expect((await viewer("2 de 2 · Foto")).getByRole("button", { name: "Vídeo anterior" })).toBeEnabled();
   });
 });

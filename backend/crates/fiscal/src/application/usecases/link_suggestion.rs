@@ -30,7 +30,8 @@ pub fn read_permission(kind: OperationKind) -> Option<&'static str> {
 }
 
 /// What `search` finds, or nothing when it fails or takes too long, with the reason in the log: a
-/// suggestion never stops the note's page nor an import.
+/// suggestion never stops the note's page nor an import, and neither does what completes the answer
+/// of a note already saved.
 pub async fn or_nothing<T: Default>(
     company_id: Uuid,
     search: impl Future<Output = Result<T, UseCaseError>>,
@@ -43,7 +44,7 @@ pub async fn or_nothing<T: Default>(
         Ok(Err(error)) => error.to_string(),
         Err(late) => late.to_string(),
     };
-    tracing::warn!(%company_id, error = %reason, "the search of link suggestions failed");
+    tracing::warn!(%company_id, read = std::any::type_name::<T>(), error = %reason, "an optional read failed and was left out");
     T::default()
 }
 

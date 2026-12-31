@@ -4,21 +4,9 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::error::UseCaseError;
+use crate::value_objects::permission::{PAY_BESIDE_THE_BILLS, PAY_LISTS};
 use crate::value_objects::{IMPLIED_PERMISSIONS, Permission, effective_codes};
 
-/// Where each person's pay shows to who doesn't see the bills, since `Actor::hides_pay` hides it
-/// only from who does (#158): the entries, the settlements, the history, and the changes that
-/// answer the saved bill, entry or settlement. Changing a settlement only refuses.
-const PAY_BESIDE_THE_BILLS: [&str; 8] = [
-    "transaction:read",
-    "transaction:update",
-    "transaction:delete",
-    "settlement:read",
-    "settlement:delete",
-    "title:update",
-    "title:delete",
-    "change_record:read",
-];
 const NO_PAY_TO_OPEN: &str = "Estas permissões mostrariam o salário de cada pessoa, e você não tem permissão para ver os salários. Deixe marcado \"Ver\" em Contas a pagar e a receber ou peça a um dono.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -207,21 +195,21 @@ impl Actor {
     /// Who doesn't see each person's pay opens it to nobody, themself included (#158). Hiding it
     /// needs "Ver" of the bills, so taking that away opens it as much as giving Baixas does.
     /// `before` is what the member or the key had, `None` for a new one: who already saw the pay
-    /// keeps it.
+    /// keeps it, and who saw one record at a time gains no list of them.
     pub fn require_pay_to_open(
         &self,
         before: Option<&BTreeSet<Permission>>,
         after: &BTreeSet<Permission>,
     ) -> Result<(), UseCaseError> {
-        let shown_by = |granted: &BTreeSet<Permission>| {
+        let effective = |granted: &BTreeSet<Permission>| {
             let codes: Vec<&str> = granted.iter().map(Permission::as_str).collect();
-            shows_pay(&effective_codes(&codes, IMPLIED_PERMISSIONS))
+            effective_codes(&codes, IMPLIED_PERMISSIONS)
         };
-        if self.owner
-            || shows_pay(&self.permissions)
-            || before.is_some_and(shown_by)
-            || !shown_by(after)
-        {
+        let after = effective(after);
+        let already_shown = before
+            .map(effective)
+            .is_some_and(|before| shows_pay(&before) && (lists_pay(&before) || !lists_pay(&after)));
+        if self.owner || shows_pay(&self.permissions) || already_shown || !shows_pay(&after) {
             return Ok(());
         }
         Err(UseCaseError::ForbiddenBecause {
@@ -268,6 +256,10 @@ fn shows_pay(effective: &BTreeSet<String>) -> bool {
             && PAY_BESIDE_THE_BILLS
                 .iter()
                 .any(|code| effective.contains(*code)))
+}
+
+fn lists_pay(effective: &BTreeSet<String>) -> bool {
+    effective.contains("salary:read") || PAY_LISTS.iter().any(|code| effective.contains(*code))
 }
 
 pub trait Origin {
@@ -629,6 +621,14 @@ mod tests {
         ));
     }
 
+    /// As when the bills without the pay open (`effective_codes`).
+    fn opening_the_bills(mut actor: Actor) -> Actor {
+        if actor.has("title_without_salary:read") {
+            actor.permissions.insert("title:read".to_string());
+        }
+        actor
+    }
+
     #[test]
     fn the_pay_is_hidden_from_a_person_or_a_key_that_sees_the_bills_without_it() {
         let hides = |granted: &[&str]| {
@@ -637,7 +637,7 @@ mod tests {
                 Actor::user(None, id, company_id, false, permissions(granted)),
                 Actor::integration(None, id, company_id, permissions(granted)),
             ]
-            .map(|actor| actor.hides_pay())
+            .map(|actor| opening_the_bills(actor).hides_pay())
         };
 
         assert_eq!(hides(&["title_without_salary:read"]), [true, true]);
@@ -727,6 +727,31 @@ mod tests {
                 &["settlement:read"]
             ));
         }
+    }
+
+    #[test]
+    fn who_saw_one_record_at_a_time_gains_no_list_of_the_pay() {
+        let actor = who_holds(&["member:update"]);
+
+        for list in PAY_LISTS {
+            for one in ["settlement:delete", "employee_payment:delete"] {
+                assert!(
+                    !may_save(&actor, Some(&[one]), &[one, list]),
+                    "{one} {list}"
+                );
+            }
+            assert!(may_save(
+                &actor,
+                Some(&["settlement:read"]),
+                &["settlement:read", list]
+            ));
+            assert!(may_save(&actor, Some(&["title:read"]), &[list]), "{list}");
+        }
+        assert!(may_save(
+            &actor,
+            Some(&["settlement:delete"]),
+            &["settlement:delete", "title:delete"]
+        ));
     }
 
     #[test]

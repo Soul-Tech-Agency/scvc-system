@@ -41,7 +41,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { useActiveCompany, useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError, isHandledByTheShell, isTimeoutOrBusy } from "@/lib/api/api-error";
-import { formatCalendarDate, formatDateTime } from "@/lib/formatters";
+import { formatCalendarDate, formatDateTime, formatDocument } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { usePageError } from "@/lib/page-hold";
 import {
@@ -56,7 +56,7 @@ import {
 import { FISCAL_PROFILE_PATH } from "@/lib/routes";
 import { useMediaQuery } from "@/lib/use-media-query";
 
-import { useInvoice, useRetryInvoice } from "../api/invoices";
+import { useInvoice, useRetryInvoice, useRetryRecipient } from "../api/invoices";
 import { useSaleBuyer } from "../api/operations";
 import { answerText, latestAnswerWith, refusedCancellation } from "../lib/invoice-answers";
 import { correctionInForce, correctionsOf } from "../lib/invoice-corrections";
@@ -85,7 +85,6 @@ import {
   canCreateFromDuplicatas,
   useCanCreateTitle,
 } from "./duplicatas-section";
-import { LinkSuggestionAlert } from "./link-suggestion-alert";
 import { LinkTicketDialog } from "./link-ticket-dialog";
 import { useInvoiceDownloads } from "./invoice-actions";
 import { VOIDINGS_PATH } from "./fiscal-section-nav";
@@ -93,6 +92,7 @@ import { InvoiceCorrections } from "./invoice-corrections";
 import { InvoiceFacts, InvoiceFiles, LINK_VALUE_ID, SefazAnswers } from "./invoice-details";
 import { useOperationTarget } from "./operation-link";
 import { AlertButton, ErrorNotice, FilesDoNotChangeText, REFRESH_LABEL, SectionHeading } from "./page-parts";
+import { ReceivedNoteNotices } from "./received-note-notices";
 import { RemoveInvoiceDialog } from "./remove-invoice-dialog";
 import { StatusBlock } from "./status-block";
 import { TIE_TICKET_TEXTS, TieTicketDialog, UntieTicketDialog } from "./tie-ticket-dialog";
@@ -214,6 +214,7 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
   const queryError = usePageError(query);
   const invoice = query.data;
   const retry = useRetryInvoice(id);
+  const retryRecipient = useRetryRecipient(invoice);
   const operationTarget = useOperationTarget();
   const statusHeading = useRef<HTMLHeadingElement>(null);
   const [refusal, setRefusal] = useState<Refusal | null>(null);
@@ -638,6 +639,16 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
                 </ul>
               </div>
             ) : null}
+            {retryRecipient && refusal?.code !== "recipient_document_removed" ? (
+              <>
+                {retryRecipient.unit_name === invoice.recipient_unit_name ? null : (
+                  <p>{`A nota rejeitada era para ${invoice.recipient_unit_name}. O reenvio vai para outro CNPJ do cliente.`}</p>
+                )}
+                <p>
+                  {`Para: ${[retryRecipient.unit_name, formatDocument(retryRecipient.document)].filter(Boolean).join(" · ")}`}
+                </p>
+              </>
+            ) : null}
             {canCreate ? retryButton(wide) : null}
           </StatusBlock>
         );
@@ -821,14 +832,12 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
       ) : (
         <div className="flex flex-col gap-3">
           <p className="text-muted-foreground">{INVOICE_TEXTS.received}</p>
-          {suggestion && !invoice.operation_id ? (
-            <LinkSuggestionAlert
-              invoice={invoice}
-              suggestion={suggestion}
-              onLinked={() => pendingFocus.current = LINK_VALUE_ID}
-              onRefresh={refreshLink}
-            />
-          ) : null}
+          <ReceivedNoteNotices
+            invoice={invoice}
+            byValue={suggestion}
+            onLinked={() => pendingFocus.current = LINK_VALUE_ID}
+            onRefresh={refreshLink}
+          />
         </div>
       )}
       <section aria-labelledby="a-nota" className="flex flex-col gap-4">

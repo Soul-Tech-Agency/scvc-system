@@ -1,11 +1,14 @@
 use async_trait::async_trait;
 use shared_kernel::UseCaseError;
 use shared_kernel::nfe::ContentDigest;
+use shared_kernel::value_objects::Document;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-/// `finance::FiscalNoteDirectory` over fiscal's public query (ADR 0016 Decision 6, slice S3):
-/// the fiscal note of an access key, so an attached nota fiscal links to it.
+/// `finance::FiscalNoteDirectory` over fiscal's public queries: the fiscal note of an access key, so
+/// an attached nota fiscal links to it (ADR 0016 Decision 6, slice S3), and the notes issued for
+/// sales, without the test ones. It is also `party::FiscalNoteDirectory`: whether a note to a CNPJ
+/// is still being sent.
 pub struct FiscalNoteDirectory {
     pool: PgPool,
 }
@@ -37,10 +40,33 @@ impl finance::FiscalNoteDirectory for FiscalNoteDirectory {
         }))
     }
 
-    async fn sale_has_note(&self, company_id: Uuid, sale_id: Uuid) -> Result<bool, UseCaseError> {
+    async fn sale_notes(
+        &self,
+        company_id: Uuid,
+        sale_ids: &[Uuid],
+    ) -> Result<Vec<finance::SaleNote>, UseCaseError> {
         let notes =
-            fiscal::active_issued_invoices_for_sales(&self.pool, company_id, &[sale_id]).await?;
-        Ok(!notes.is_empty())
+            fiscal::active_issued_invoices_for_sales(&self.pool, company_id, sale_ids).await?;
+        Ok(notes
+            .into_iter()
+            .filter(|note| note.environment == fiscal::NfeEnvironment::Production)
+            .map(|note| finance::SaleNote {
+                invoice_id: note.invoice_id,
+                number: note.number,
+                processing: note.status == fiscal::IssueStatus::Processing,
+            })
+            .collect())
+    }
+}
+
+#[async_trait]
+impl party::FiscalNoteDirectory for FiscalNoteDirectory {
+    async fn is_being_sent_to(
+        &self,
+        company_id: Uuid,
+        document: &Document,
+    ) -> Result<bool, UseCaseError> {
+        fiscal::is_note_being_sent_to(&self.pool, company_id, document).await
     }
 }
 
@@ -141,12 +167,12 @@ mod tests {
         let note = seed_issued_note(&pool, company, sale).await;
         let directory = FiscalNoteDirectory::new(pool.clone());
 
-        for (status, expected) in [
-            ("processing", true),
-            ("rejected", false),
-            ("denied", false),
-            ("canceled", false),
-            ("authorized", true),
+        for (status, processing) in [
+            ("processing", Some(true)),
+            ("rejected", None),
+            ("denied", None),
+            ("canceled", None),
+            ("authorized", Some(false)),
         ] {
             sqlx::query("UPDATE fiscal.issued_invoices SET status = $2 WHERE invoice_id = $1")
                 .bind(note)
@@ -154,16 +180,41 @@ mod tests {
                 .execute(&pool)
                 .await
                 .unwrap();
-            let has_note = directory.sale_has_note(company, sale).await.unwrap();
-            assert_eq!(has_note, expected, "{status}");
+            let expected: Vec<finance::SaleNote> = processing
+                .map(|processing| finance::SaleNote {
+                    invoice_id: note,
+                    number: "10".to_string(),
+                    processing,
+                })
+                .into_iter()
+                .collect();
+            let found = directory.sale_notes(company, &[sale]).await.unwrap();
+            assert_eq!(found, expected, "{status}");
         }
-        assert!(!directory.sale_has_note(Uuid::now_v7(), sale).await.unwrap());
-        assert!(
-            !directory
-                .sale_has_note(company, Uuid::now_v7())
-                .await
-                .unwrap()
-        );
+        for (company_id, sale_id) in [(Uuid::now_v7(), sale), (company, Uuid::now_v7())] {
+            let found = directory.sale_notes(company_id, &[sale_id]).await.unwrap();
+            assert!(found.is_empty());
+        }
+    }
+
+    #[sqlx::test]
+    async fn a_test_note_is_no_note_of_the_sale(pool: PgPool) {
+        fiscal::migrate(&pool).await.unwrap();
+        let (company, sale) = (Uuid::now_v7(), Uuid::now_v7());
+        let note = seed_issued_note(&pool, company, sale).await;
+        for table in [
+            "UPDATE fiscal.issued_invoices SET environment = 'homologation' WHERE invoice_id = $1",
+            "UPDATE fiscal.invoices SET environment = 'homologation' WHERE id = $1",
+        ] {
+            sqlx::query(table).bind(note).execute(&pool).await.unwrap();
+        }
+
+        let found = FiscalNoteDirectory::new(pool)
+            .sale_notes(company, &[sale])
+            .await
+            .unwrap();
+
+        assert!(found.is_empty());
     }
 
     #[sqlx::test]

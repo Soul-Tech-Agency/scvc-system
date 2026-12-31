@@ -1653,7 +1653,13 @@ mod tests {
                 .await
                 .unwrap();
 
-            let refused = check_undo(&kit.repositories, &kit.owner(), &targets).await;
+            let refused = check_undo(
+                &kit.repositories,
+                &*kit.fiscal_notes,
+                &kit.owner(),
+                &targets,
+            )
+            .await;
 
             assert!(matches!(
                 refused,

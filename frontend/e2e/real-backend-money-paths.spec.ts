@@ -243,6 +243,14 @@ test("closes a month, refuses a payment dated inside it, and closes it again aft
   };
   expect(await refusedCode(world, "/transactions", backdated)).toBe("period_closed");
 
+  await open(page, "/financeiro/contas");
+  await expect(page.getByText(`Fechada até ${month.slice(5)}/${month.slice(0, 4)}`)).toBeVisible();
+  await page.getByRole("link", { name: "Caixa E2E" }).click();
+  await expect(
+    page.getByText("Esta conta tem meses fechados. Um dono precisa reabrir a conta para mudar o saldo de abertura."),
+  ).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Saldo inicial" })).toHaveCount(0);
+
   await open(page, `/financeiro/fechamento/${month}`);
   await page.getByRole("button", { name: "Reabrir mês" }).click();
   const reopen = page.getByRole("dialog");

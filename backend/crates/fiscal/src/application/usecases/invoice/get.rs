@@ -12,6 +12,7 @@ use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::ports::ticket_directory::TicketDirectory;
 use crate::application::repositories::traits::invoice_repository::InvoiceRepository;
 use crate::application::repositories::traits::tax_rule_repository::TaxRuleRepository;
+use crate::application::usecases::link_suggestion::or_nothing;
 use crate::enterprise::entities::invoice::Invoice;
 
 pub struct GetInvoiceRequest {
@@ -68,17 +69,7 @@ impl GetInvoiceUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("invoice"))?;
         ensure_visible(self.finance.as_ref(), actor, &invoice).await?;
-        let labels = load_labels(
-            LabelSources {
-                invoices: self.invoice_repository.as_ref(),
-                tax_rules: self.tax_rule_repository.as_ref(),
-                finance: self.finance.as_ref(),
-                partners: self.partners.as_ref(),
-            },
-            actor,
-            std::slice::from_ref(&invoice),
-        )
-        .await?;
+        let labels = self.load(actor, &invoice).await?;
         let detail = load_detail(
             &DetailSources {
                 invoices: self.invoice_repository.as_ref(),
@@ -99,6 +90,29 @@ impl GetInvoiceUseCase {
             labels,
             detail,
         })
+    }
+
+    /// The same labels, for the answer of a write: empty for who doesn't read notes, and when they
+    /// can't be read, because the note is already saved.
+    pub async fn labels_of_saved(&self, actor: &Actor, invoice: &Invoice) -> InvoiceLabels {
+        if !actor.has("invoice:read") {
+            return InvoiceLabels::default();
+        }
+        or_nothing(actor.company_id(), self.load(actor, invoice)).await
+    }
+
+    async fn load(&self, actor: &Actor, invoice: &Invoice) -> Result<InvoiceLabels, UseCaseError> {
+        load_labels(
+            LabelSources {
+                invoices: self.invoice_repository.as_ref(),
+                tax_rules: self.tax_rule_repository.as_ref(),
+                finance: self.finance.as_ref(),
+                partners: self.partners.as_ref(),
+            },
+            actor,
+            std::slice::from_ref(invoice),
+        )
+        .await
     }
 }
 
@@ -428,7 +442,7 @@ mod tests {
             Some(WeighedTicket {
                 id: tied.id,
                 code: "48231".to_string(),
-                inbound: true,
+                inbound: false,
                 weighed_at: Utc.with_ymd_and_hms(2026, 10, 28, 12, 0, 0).unwrap(),
                 final_weight_grams: Some(29_650_000),
             })
@@ -444,6 +458,7 @@ mod tests {
                 code: "48231".to_string(),
                 day: Some(date("2026-10-28")),
                 weight_grams: Some(29_650_000),
+                inbound: Some(false),
                 removed: false,
             })
         );
@@ -461,6 +476,7 @@ mod tests {
                 code: "48213".to_string(),
                 day: None,
                 weight_grams: None,
+                inbound: None,
                 removed: true,
             })
         );

@@ -15,6 +15,7 @@ import {
   EXPENSE_ID,
   PARTNER_ID,
   PLANTING_ID,
+  REQUEST_EXPENSE,
   TITLE_ID,
   aCategory,
   aPlanting,
@@ -322,6 +323,41 @@ describe("TitleEditPage", () => {
     ).toBeInTheDocument();
   });
 
+  it("says of which purchase request the conta is the expense, and never sends the request", async () => {
+    const bodies = setup();
+    serveTitle(() => aTitle(REQUEST_EXPENSE));
+    renderPage(<TitleEditPage id={TITLE_ID} kind="payable" />);
+    expect(
+      await screen.findByText(
+        "Esta conta é a despesa do pedido 012/2026. Se você mudar o valor total, o pedido passa a mostrar o novo valor.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ver o pedido" })).toHaveAttribute(
+      "href",
+      `/comercial/compras/pedidos/${REQUEST_EXPENSE.purchase_request_id}`,
+    );
+    await userEvent.type(screen.getByRole("textbox", { name: "Descrição" }), " paga");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(bodies).toEqual([{ description: "Energia de setembro paga", version: 3 }]));
+  });
+
+  it("doesn't speak of a new total when the conta has a baixa, nor links the request to who can't open it", async () => {
+    setup();
+    serveTitle(() =>
+      aTitle({
+        ...REQUEST_EXPENSE,
+        has_settlements: true,
+        status: "partial",
+        settlements: [aSettlement({ amount: 1_000 })],
+      }),
+    );
+    renderPage(<TitleEditPage id={TITLE_ID} kind="payable" />, {
+      membership: restrictedTo("title:read", "title:update", "category:read"),
+    });
+    expect(await screen.findByText("Esta conta é a despesa do pedido 012/2026.")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Ver o pedido" })).not.toBeInTheDocument();
+  });
+
   it("keeps the total of a generated conta and lets the parcelas be moved", async () => {
     const bodies = setup();
     serveTitle(() =>
@@ -495,6 +531,17 @@ describe("the field Talhão of a manual conta a pagar", () => {
     await choose(talhao, "Talhão A");
     await userEvent.click(screen.getByRole("button", { name: "Limpar talhão" }));
     expect(screen.getByRole("combobox", { name: talhao })).toHaveTextContent("Escolha o talhão");
+  });
+
+  it("says why the talhão is off while no safra is chosen", async () => {
+    farmSetup();
+    renderPage(<TitleCreatePage kind="payable" />, { company: farmCompany });
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2025/26"));
+    expect(screen.queryByText("Escolha a safra primeiro.")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Limpar safra" }));
+    const field = screen.getByRole("combobox", { name: talhao });
+    expect(field).toBeDisabled();
+    expect(field).toHaveAccessibleDescription("Escolha a safra primeiro.");
   });
 
   it("offers 'Adicionar plantio' when the safra has no talhão and fills the field with the new plantio", async () => {

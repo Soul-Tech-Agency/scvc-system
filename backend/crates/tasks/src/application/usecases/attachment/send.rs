@@ -428,7 +428,7 @@ mod tests {
 
         assert_eq!(
             invalid_file(one_byte),
-            "Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM)."
+            "Este arquivo não é uma foto nem um vídeo válido. Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM)."
         );
         assert_eq!(world.storage.object(&attachment.key()).unwrap(), kilobyte);
         assert_eq!(world.store.attachments().len(), 1);
@@ -553,7 +553,7 @@ mod tests {
 
         assert_eq!(
             invalid_file(pdf),
-            "Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM)."
+            "Este arquivo não é uma foto nem um vídeo válido. Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM)."
         );
         assert_eq!(invalid_file(empty), "O arquivo está vazio.");
         assert!(world.storage.keys().is_empty());

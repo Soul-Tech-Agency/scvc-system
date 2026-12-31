@@ -411,6 +411,7 @@ fn api_routes(
                 partner_purge_guard(&apart),
                 Arc::new(AuditPaymentAccountChanges::new(pool.clone())),
                 Arc::new(PartyEmployeeHistory::new(pool.clone())),
+                Arc::new(FiscalNoteDirectory::new(pool.clone())),
             ),
             party::COMPANY_KINDS,
         ))

@@ -143,7 +143,7 @@ After saving with files, the person goes to the observation's page, which sends 
 |---|---|---|
 | Continuar, Voltar, Cancelar | as 6.20 | none |
 | Registrar observação | saves the observation (and its task) | `POST /observations` (`tasks_observation_register`) with `sector_id`, `point`, `text`, `situation`, `date` (only if changed), `task_id` or `routine_run_id` (from the link), `action: { title, responsible_ids, deadline, priority }` (only when the box is checked) → 201 with the observation and `opened_task` |
-| Send the files | on the observation's page, one request per file, one at a time | `POST /observations/{id}/attachments` (`attachments.md`) |
+| Send the files | on the observation's page, in parts, one file at a time | `POST /observations/{id}/attachments` (`attachments.md`) |
 
 On 201 without files: toast "Observação registrada." (with a task: "Observação registrada. Tarefa nº 13 aberta.") and the person goes to the context's page. With files: the same toast, and the observation's page. Files that were refused do not count: with nothing else to send it is as without files. The draft is cleared on the 201, not after the files. Who left the form before the answer gets a toast that stays: "As fotos e os vídeos da observação ainda não foram enviados. Abra a observação para enviar.", with "Abrir observação" (`attachments.md`).
 

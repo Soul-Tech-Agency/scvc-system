@@ -24,7 +24,7 @@ const PRODUCER_ID = "01960000-0000-7000-8000-000000000301";
 const PRODUCER_DOCUMENT = "52998224725";
 const PURCHASE_ID = "01960000-0000-7000-8000-000000000201";
 const TICKET = { id: "01960000-0000-7000-8000-000000000801", code: "48213", producerId: PRODUCER_ID };
-const TIED = { id: TICKET.id, code: TICKET.code, day: "2026-10-28", weight_kg: "29700", removed: false };
+const TIED = { id: TICKET.id, code: TICKET.code, day: "2026-10-28", weight_kg: "29700", inbound: true, removed: false };
 const OTHER_TICKET = { ...TIED, id: "01960000-0000-7000-8000-000000000800", code: "48100" };
 
 function aReceivedNote(overrides: Partial<Note> = {}): Note {
@@ -239,7 +239,7 @@ describe("The note of an entry ticket, chosen from the ticket's page (#176 AC-6)
   });
 
   it("gives no link to the other ticket when it was removed", async () => {
-    serve([{ ...joao, ticket: { ...OTHER_TICKET, day: null, weight_kg: null, removed: true } }]);
+    serve([{ ...joao, ticket: { ...OTHER_TICKET, day: null, weight_kg: null, inbound: null, removed: true } }]);
     renderPage(<TicketPage />);
     const dialog = await openWindow();
     await choose(dialog, /4821/);

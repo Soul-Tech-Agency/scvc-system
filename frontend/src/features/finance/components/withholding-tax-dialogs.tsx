@@ -2,6 +2,7 @@
 
 import { CircleAlert } from "lucide-react";
 import { useId, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { CANCEL_LABEL, ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { FieldErrorMessage } from "@/components/shared/form-field";
@@ -18,6 +19,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError, isHandledByTheShell } from "@/lib/api/api-error";
 import { notify } from "@/lib/notify";
 import { useReturnFocus } from "@/lib/use-return-focus";
@@ -40,11 +42,16 @@ export const WITHHOLDING_TAX_DIALOG_TEXTS = {
   removeTitle: (name: string) => `Remover o imposto ${name}?`,
   removeText:
     "Ele sai do cadastro, e o padrão de cada produtor para este imposto também. Só é possível se nenhuma compra reteve o imposto. Esta ação não pode ser desfeita.",
+  removeReason: "Motivo",
+  removeReasonHelp: "Pelo menos 10 caracteres. Fica guardado no histórico.",
   remove: "Remover",
   removing: "Removendo…",
   removed: "Imposto removido.",
   deactivateInstead: "Desativar em vez de remover",
+  askToDeactivate: "Peça a quem pode editar os impostos para desativá-lo.",
 };
+
+const REASON_FIELDS: readonly (string | null)[] = ["reason", "withholding_reason"];
 
 export type TaxTarget = { id: string; name: string; active: boolean };
 
@@ -112,6 +119,7 @@ export function RemoveWithholdingTaxDialog({
 }) {
   const remove = useRemoveWithholdingTax();
   const update = useUpdateWithholdingTax();
+  const canUpdate = useCan("withholding_tax:update");
   const texts = WITHHOLDING_TAX_DIALOG_TEXTS;
   const [pending, setPending] = useState<"remove" | "deactivate" | null>(null);
   const [inUse, setInUse] = useState<string | null>(null);
@@ -132,9 +140,32 @@ export function RemoveWithholdingTaxDialog({
     }
   }
 
+  const deactivable = inUse !== null && target?.active === true;
+  const canDeactivate = deactivable && canUpdate;
+
+  const refuseReason = (message: string) => {
+    setReasonError(message);
+    reasonField.current?.focus();
+  };
+
+  const reasonIsMissing = (missing: string): boolean => {
+    const issue = withholdingReasonIssue(reason, missing);
+    if (issue === null) {
+      setReasonError(null);
+      return false;
+    }
+    refuseReason(issue);
+    return true;
+  };
+
   const fail = (error: unknown) => {
     if (isApiError(error) && error.code === "withholding_tax_in_use") {
-      setInUse(error.message);
+      flushSync(() => setInUse(error.message));
+      reasonField.current?.focus();
+      return;
+    }
+    if (isApiError(error) && error.code === "invalid" && REASON_FIELDS.includes(error.field)) {
+      refuseReason(error.message);
       return;
     }
     if (isNotFound(error)) {
@@ -146,10 +177,10 @@ export function RemoveWithholdingTaxDialog({
   };
 
   const confirmRemove = async () => {
-    if (!target || pending) return;
+    if (!target || pending || reasonIsMissing(WITHHOLDING_MESSAGES.taxRemoved)) return;
     setPending("remove");
     try {
-      await remove.mutateAsync(target.id);
+      await remove.mutateAsync({ id: target.id, reason: reason.trim() });
     } catch (error) {
       setPending(null);
       fail(error);
@@ -162,13 +193,7 @@ export function RemoveWithholdingTaxDialog({
   };
 
   const deactivate = async () => {
-    if (!target || pending) return;
-    const issue = withholdingReasonIssue(reason, WITHHOLDING_MESSAGES.taxStopped);
-    setReasonError(issue);
-    if (issue) {
-      reasonField.current?.focus();
-      return;
-    }
+    if (!target || pending || reasonIsMissing(WITHHOLDING_MESSAGES.taxStopped)) return;
     setPending("deactivate");
     try {
       await update.mutateAsync({ id: target.id, body: { active: false, withholding_reason: reason.trim() } });
@@ -204,32 +229,38 @@ export function RemoveWithholdingTaxDialog({
         {inUse ? (
           <Alert variant="destructive" role="alert">
             <CircleAlert aria-hidden="true" />
-            <AlertDescription>{inUse}</AlertDescription>
+            <AlertDescription>
+              <p>{inUse}</p>
+              {deactivable && !canUpdate ? <p>{texts.askToDeactivate}</p> : null}
+            </AlertDescription>
           </Alert>
         ) : null}
-        {inUse && target?.active ? (
-          <Field data-invalid={reasonError !== null || undefined}>
-            <FieldLabel htmlFor={reasonId}>{WITHHOLDING_REASON_TEXTS.taxStopped}</FieldLabel>
-            <Input
-              ref={reasonField}
-              id={reasonId}
-              value={reason}
-              autoComplete="off"
-              readOnly={pending !== null}
-              aria-invalid={reasonError !== null || undefined}
-              aria-describedby={reasonError === null ? `${reasonId}-help` : `${reasonId}-help ${reasonId}-error`}
-              onChange={(event) => {
-                setReason(event.target.value);
-                setReasonError(null);
-              }}
-            />
-            <FieldDescription id={`${reasonId}-help`}>{WITHHOLDING_REASON_TEXTS.help}</FieldDescription>
-            {reasonError === null ? null : <FieldErrorMessage id={`${reasonId}-error`} message={reasonError} />}
-          </Field>
-        ) : null}
+        <Field data-invalid={reasonError !== null || undefined}>
+          <FieldLabel htmlFor={reasonId}>
+            {canDeactivate ? WITHHOLDING_REASON_TEXTS.taxStopped : texts.removeReason}
+          </FieldLabel>
+          <Input
+            ref={reasonField}
+            id={reasonId}
+            value={reason}
+            autoComplete="off"
+            readOnly={pending !== null}
+            aria-required
+            aria-invalid={reasonError !== null || undefined}
+            aria-describedby={reasonError === null ? `${reasonId}-help` : `${reasonId}-help ${reasonId}-error`}
+            onChange={(event) => {
+              setReason(event.target.value);
+              setReasonError(null);
+            }}
+          />
+          <FieldDescription id={`${reasonId}-help`}>
+            {canDeactivate ? WITHHOLDING_REASON_TEXTS.help : texts.removeReasonHelp}
+          </FieldDescription>
+          {reasonError === null ? null : <FieldErrorMessage id={`${reasonId}-error`} message={reasonError} />}
+        </Field>
         <AlertDialogFooter>
           <AlertDialogCancel disabled={pending !== null}>{CANCEL_LABEL}</AlertDialogCancel>
-          {inUse && target?.active ? (
+          {canDeactivate ? (
             <PendingButton
               type="button"
               variant="outline"

@@ -36,6 +36,9 @@ pub struct InvoiceTicketData {
     day: Option<NaiveDate>,
     #[schema(required = true, example = "29700")]
     weight_kg: Option<String>,
+    /// `false` when the ticket was corrected to an exit after the tie; null when it was removed
+    #[schema(required = true)]
+    inbound: Option<bool>,
     removed: bool,
 }
 
@@ -46,6 +49,7 @@ impl From<TicketView> for InvoiceTicketData {
             code: ticket.code,
             day: ticket.day,
             weight_kg: ticket.weight_grams.map(|grams| decimal(grams, 3)),
+            inbound: ticket.inbound,
             removed: ticket.removed,
         }
     }

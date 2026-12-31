@@ -222,7 +222,7 @@ test.describe("Tickets", () => {
         }),
         "PUT /invoices/*/ticket": () => {
           tied = true;
-          const data = { id: posted.id, code: posted.scale_code, day: "2026-10-14", weight_kg: "17460", removed: false };
+          const data = { id: posted.id, code: posted.scale_code, day: "2026-10-14", weight_kg: "17460", inbound: true, removed: false };
           return { status: 200, body: { data } };
         },
       }),

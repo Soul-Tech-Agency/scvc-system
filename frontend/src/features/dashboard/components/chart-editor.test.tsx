@@ -325,6 +325,20 @@ describe("a stored chart", () => {
     expect(savedCards(fake)?.[1]).toEqual(other);
   });
 
+  it("opens, shows and saves a chart of last year", async () => {
+    const ofLastYear = aChartCard("expenses_by_category", {
+      title: "Despesas de 2026",
+      ready: { chart: "expenses_by_category", options: { period: "last_year" } },
+    });
+    const fake = withCharts([ofLastYear]);
+    const { user } = open(cardId(1));
+    expect(await screen.findByRole("combobox", { name: "Período" })).toHaveTextContent("Ano passado");
+    await user.clear(title());
+    await user.type(title(), "Despesas do ano");
+    await user.click(button("Salvar card"));
+    await waitFor(() => expect(savedCards(fake)).toEqual([{ ...ofLastYear, title: "Despesas do ano" }]));
+  });
+
   it("offers the models that fit its place, the richest being the automatic one", async () => {
     const placed = { ...stored, grid: { x: 0, y: 0, w: 8, h: 6 }, model: "chart" };
     const fake = withCharts([placed]);

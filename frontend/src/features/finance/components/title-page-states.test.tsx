@@ -11,7 +11,7 @@ import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
 
-import { TITLE_ID, aSettlement, aTitle, anAccount, anInstallment } from "../test/factories";
+import { REQUEST_EXPENSE, TITLE_ID, aSettlement, aTitle, anAccount, anInstallment } from "../test/factories";
 import { renderPage, serveAccounts, serveTitle } from "../test/helpers";
 import { TitlePage } from "./title-page";
 
@@ -312,6 +312,43 @@ describe("TitlePage: failures", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
 
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/financeiro/contas-a-pagar"));
+  });
+});
+
+describe("TitlePage: the expense of a purchase request", () => {
+  const HELP = "Esta conta é a despesa do pedido. Se ela for removida, o pedido volta para “Falta lançar”.";
+
+  it("leads to the request, and says in the removal that it waits for an expense again", async () => {
+    serveTitle(() => aTitle(REQUEST_EXPENSE));
+    renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
+
+    expect(await screen.findByRole("link", { name: "Pedido 012/2026" })).toHaveAttribute(
+      "href",
+      `/comercial/compras/pedidos/${REQUEST_EXPENSE.purchase_request_id}`,
+    );
+    expect(screen.getByText(HELP)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Mais ações" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Remover" }));
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent(
+      "Ela sai da lista de contas. Só é possível enquanto não tem baixa. O pedido 012/2026 volta para “Falta lançar”. Esta ação não pode ser desfeita.",
+    );
+  });
+
+  it("names the request in plain text to who can't open it", async () => {
+    serveTitle(() => aTitle(REQUEST_EXPENSE));
+    renderPage(<TitlePage id={TITLE_ID} kind="payable" />, { membership: restrictedTo("title:read") });
+
+    expect(await screen.findByText("Pedido 012/2026")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Pedido 012/2026" })).not.toBeInTheDocument();
+  });
+
+  it("promises nothing about a request that is not found", async () => {
+    serveTitle(() => aTitle({ ...REQUEST_EXPENSE, purchase_request_number: null }));
+    renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
+
+    expect(await screen.findByText("Pedido não encontrado")).toBeInTheDocument();
+    expect(screen.queryByText(HELP)).not.toBeInTheDocument();
   });
 });
 

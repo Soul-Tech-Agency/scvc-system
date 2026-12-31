@@ -37,7 +37,7 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use shared_kernel::{RunFailures, UseCaseError};
+use shared_kernel::{RunFailures, UseCaseError, root_cause};
 use sqlx::PgPool;
 use tokio::sync::Semaphore;
 use tokio::task::JoinHandle;
@@ -518,7 +518,7 @@ async fn locked_run(pool: &PgPool, job: &Job, request_id: Uuid) -> Outcome {
                     let failed = run.failures().len();
                     tracing::error!(failed, error = %run, "job failed");
                 } else if job.reports_failure() {
-                    tracing::error!(error = %error, "job failed");
+                    tracing::error!(error = %error, cause = %root_cause(&error), "job failed");
                 } else {
                     tracing::debug!(error = %error, "job failed");
                 }

@@ -64,6 +64,10 @@ impl PartnerDocuments {
         &self.active
     }
 
+    pub fn has_several(&self) -> bool {
+        self.active.len() > 1
+    }
+
     pub fn seen(&self) -> Vec<(Uuid, i64)> {
         let mut seen: Vec<(Uuid, i64)> = self
             .active

@@ -4,7 +4,7 @@ use std::time::Duration;
 use chrono::NaiveDate;
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::{Actor, Caller, RepositoryError, UseCaseError};
+use shared_kernel::{Actor, Caller, RepositoryError, UseCaseError, root_cause};
 use tokio::time::timeout;
 
 use super::missing_runs;
@@ -73,7 +73,7 @@ impl CreateRoutineRunsUseCase {
                 Err(error) => {
                     tracing::error!(
                         company_id = %company_id,
-                        error = %error,
+                        error = %root_cause(&error),
                         "the runs of the company's routines could not be made; the next run tries again"
                     );
                     failures.push(error);

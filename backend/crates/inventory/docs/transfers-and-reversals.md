@@ -38,13 +38,13 @@ A `Purchase` or `Sale` transfer, an input purchase's entry, or a manual `Exit`, 
 The body's `scope` says what undoing an entry of an input purchase takes back:
 
 - `purchase`: every entry of the purchase still in the stock. Without `scope` it is the same (a screen opened before the receipts, an integration key, the assistant).
-- `receipt`: only the entries of this one's receipt (`input_receipt_id`). Anybody with `movement:create` but the assistant, which gets 403 and never sees the field (`FILLED_FIELDS` in `backend/mcp/src/catalog.rs`).
+- `receipt`: only the entries of this one's receipt (`input_receipt_id`). Anybody with `movement:create` but the assistant, which gets 403 and never sees the field (`FILLED_FIELDS` in `backend/mcp/src/catalog.rs`). Refused with `input_receipt_reversal_unavailable`, nothing written, while the finance answers `UndoCheck` without an `InputPurchaseHold`: its receipt would stay as received with the goods out of the stock.
 - Any other movement, and `receipt` on an entry without one: `invalid` on `scope`, "Este movimento não veio de um recebimento de insumo.".
 - With `scope` the `reason` is required: `invalid` on `reason`, "Informe o motivo do estorno.". Without `scope` a whole purchase still goes back without one, until the release that turns the receipts on.
 
 One receipt touches no bill: the finance isn't asked for the purchase's accounts, so it goes back even with the bill paid, and its `MovementRegistered` has no `input_purchase_id`, the field that makes the finance cancel the purchase.
 
-The reason is the finance's to keep, for the whole operation. `UndoCheck` hears the purchase, the receipts that leave the stock, whether that is all of it, and the reason as typed; an answer with an `InputPurchaseHold` means that the finance judged it and records it at the end of the same transaction, and then the reversals carry none. Until the finance answers so, it stays on each reversal under the movement reason rule, so nothing typed is lost.
+The reason is the finance's to keep, for the whole operation. `UndoCheck` hears the purchase, the receipts that leave the stock, whether that is all of it, and the reason as typed; an answer with an `InputPurchaseHold` means that the finance judged it and records it at the end of the same transaction, and then the reversals carry none. Until the finance answers so, the reason of a whole purchase stays on each reversal under the movement reason rule, so nothing typed is lost, and one receipt isn't undone.
 
 ### Route
 
@@ -68,6 +68,7 @@ A `Transfer` whose destination line is in another company moves stock from the a
 | Code | Status | Message | When |
 |---|---|---|---|
 | `grain_debt_charge_reversal_unavailable` | 422 | Estornar a cobrança ainda não está disponível. | `reverse` of a grain-debt charge (a `Sale` with origin `GrainDebtAction`), before any write, while `GRAIN_DEBT_CHARGE_REVERSAL_ACTIVE` is `false` (ADR 0046 R5.7 option (B); see Grain debts in `docs/stock-balances.md`) |
+| `input_receipt_reversal_unavailable` | 422 | Estornar só um recebimento ainda não está disponível. | `reverse` with `scope` `receipt`, before any write, while `finance` doesn't keep the undo of a receipt (see One receipt or the whole input purchase) |
 | `grain_debt_charge_pending` | 409 | O financeiro ainda está lançando a conta a receber desta cobrança. Tente de novo em alguns minutos. / O financeiro não conseguiu lançar a conta a receber desta cobrança. Fale com o suporte: depois que a conta for lançada, estorne de novo. | the reversal of a grain-debt charge whose bill `finance` hasn't opened: its message is still in the queue, or failed for good (see Reversing a charge in `docs/stock-balances.md`) |
 | `movement_not_reversible` | 422 | Este movimento não pode ser estornado. / Este movimento já foi estornado. / Um estorno não pode ser estornado. | `reverse` of a movement that isn't reversible (`error.reason` `not_reversible`), already was (`already_reversed`), or is a reversal (`is_reversal`) |
 | `harvest_closing_in_force` | 422 | A safra {safra} está fechada. Reabra o fechamento da safra antes de estornar este movimento. ("…antes de estornar esta compra." for a purchase) | the reversal of a manual movement or of a purchase, touching a harvest with a closing in force (`error.harvest_id`) |

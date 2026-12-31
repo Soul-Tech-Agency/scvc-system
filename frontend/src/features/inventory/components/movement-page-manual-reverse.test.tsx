@@ -283,7 +283,7 @@ describe("MovementPage, estorno of a manual movement", () => {
     const step = await screen.findByRole("dialog", { name: "O saldo do produtor vai ficar negativo" });
     expect(step).toHaveAccessibleDescription(
       nb(
-        "O saldo de Magno Filho em Soja na safra Soja 2025/26 vai ficar em −612,64 sc (−36.758,48 kg). Estornar assim? Depois, faça uma transferência para ele.",
+        "O saldo de Magno Filho em Soja na safra Soja 2025/26 vai ficar em −612,64 sc (−36.758,48 kg). Estornar assim? Depois, transfira grão para ele.",
       ),
     );
     await waitFor(() => expect(within(step).getByRole("button", { name: "Voltar" })).toHaveFocus());
@@ -332,7 +332,7 @@ describe("MovementPage, estorno of a manual movement", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
     const step = await screen.findByRole("dialog", { name: "O saldo do produtor vai ficar negativo" });
     expect(step).toHaveAccessibleDescription(
-      "O saldo de Magno Filho fica negativo. Estornar assim? Depois, faça uma transferência para ele.",
+      "O saldo de Magno Filho fica negativo. Estornar assim? Depois, transfira grão para ele.",
     );
     await userEvent.click(within(step).getByRole("button", { name: "Estornar assim" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Ajuste estornado. O saldo de Magno Filho ficou negativo."));
@@ -560,6 +560,29 @@ describe("MovementPage, estorno of a manual movement", () => {
       "href",
       "/financeiro/contas-a-receber/c1",
     );
+    expect(within(dialog).queryByRole("button", { name: "Estornar" })).toBeNull();
+  });
+
+  it("says that the sale of the exit has a note, links to it, and leaves only Fechar", async () => {
+    const message = "A nota fiscal 1203 desta venda está autorizada. Cancele a nota antes de desfazer a venda.";
+    serveMovement();
+    serveReverse(() =>
+      refusal(422, {
+        code: "sale_invoiced",
+        message,
+        details: [
+          { path: "invoice_id", message: "n1" },
+          { path: "invoice_number", message: "1203" },
+        ],
+      }),
+    );
+    renderPage(<MovementPage id="m1" />);
+
+    const dialog = await openDialog("Estornar a saída de Score Flexi?");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(message);
+    expect(within(dialog).getByRole("link", { name: "Ver a nota 1203" })).toHaveAttribute("href", "/fiscal/notas/n1");
     expect(within(dialog).queryByRole("button", { name: "Estornar" })).toBeNull();
   });
 

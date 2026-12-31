@@ -9,6 +9,7 @@ import { HARVEST_PAGE_SIZE, HarvestSelect } from "@/components/shared/harvest-se
 import { PlantingDialog } from "@/components/shared/planting-dialog";
 import { PLANTING_CLEARED_TEXT, PlantingCombobox, pickHarvestInProgress } from "@/components/shared/planting-picker";
 import { TextLink } from "@/components/shared/text-link";
+import { Field, FieldLabel } from "@/components/ui/field";
 import { Label } from "@/components/ui/label";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { todayInBrasilia } from "@/lib/period";
@@ -18,6 +19,7 @@ import { plantingQueryOptions } from "@/lib/records/plantings";
 export const PLANTING_TEXTS = {
   label: "Talhão",
   help: "Escolha o talhão se esta despesa é só dele (pulverização aérea, colheita terceirizada). Ela entra no custo do talhão, paga ou não, menos os descontos. Juros e multas não entram.",
+  harvestFirst: "Escolha a safra primeiro.",
   harvest: "Safra",
   clearHarvest: "Limpar safra",
   filter: "Talhão",
@@ -63,7 +65,8 @@ function usePlantingHarvest(value: string | null, onChange: (value: string | nul
     }
   };
   const harvest = harvests.data?.data.find((each) => each.id === harvestId) ?? null;
-  return { harvestId, harvest, changeHarvest, status };
+  const needsHarvest = harvestId === null && harvests.isSuccess && !initial.isLoading;
+  return { harvestId, harvest, needsHarvest, changeHarvest, status };
 }
 
 export function PlantingField<
@@ -82,27 +85,27 @@ export function PlantingField<
   onCleared: () => void;
 }) {
   const harvestFieldId = useId();
-  const { harvestId, harvest, changeHarvest, status } = usePlantingHarvest(value, onCleared);
+  const { harvestId, harvest, needsHarvest, changeHarvest, status } = usePlantingHarvest(value, onCleared);
   const queryClient = useQueryClient();
   const { field: controller } = useController({ control, name });
   const [addingTo, setAddingTo] = useState<Harvest | null>(null);
   return (
     <div className="grid grid-cols-1 gap-4 *:min-w-0 md:grid-cols-2">
-      <div className="flex flex-col gap-2">
-        <Label htmlFor={harvestFieldId}>{PLANTING_TEXTS.harvest}</Label>
+      <Field>
+        <FieldLabel htmlFor={harvestFieldId}>{PLANTING_TEXTS.harvest}</FieldLabel>
         <HarvestSelect
           id={harvestFieldId}
           value={harvestId}
           onChange={changeHarvest}
           clearLabel={PLANTING_TEXTS.clearHarvest}
         />
-      </div>
+      </Field>
       <FormField
         control={control}
         name={name}
         label={PLANTING_TEXTS.label}
         optional
-        description={PLANTING_TEXTS.help}
+        description={needsHarvest ? PLANTING_TEXTS.harvestFirst : PLANTING_TEXTS.help}
         render={({ field, controlProps }) => (
           <PlantingCombobox
             {...controlProps}

@@ -51,9 +51,9 @@ The answer shows the restored note to a caller with `invoice:read`, or when its 
 
 | Sent | Restored note has | Result |
 |---|---|---|
-| XML | an XML with the same signed digest | not stored again, `ignored: ["xml"]` |
-| XML | an XML with another signed digest | 409 `conflicting_content` on `xml`; nothing restored |
-| XML | no XML | added with its details; unverified needs `keep_unverified_signature=true`, else 422 `signature_not_verified` on `xml` with `reason` |
+| XML | an XML with the same content: the same signed digest, or the same bytes when one of them has none | not stored again, `ignored: ["xml"]`. The note comes back whatever its XML is: a CT-e, a note of the test environment, or one that names no document of the company, as at the first attach |
+| XML | an XML with another content | 409 `conflicting_content` on `xml`; nothing restored |
+| XML | no XML | an NF-e the import would take (model 55, production, naming the company): added with its details; unverified needs `keep_unverified_signature=true`, else 422 `signature_not_verified` on `xml` with `reason`. Any other: 422 `invalid` on `xml`, nothing restored; the note comes back with its PDF and its key |
 | PDF | a PDF / none | `ignored: ["pdf"]` / added |
 | typed fields | any | `ignored: ["fields"]` |
 | `operation` + `operation_id` | no purchase | applied, or refused with `invoice_has_title`; a refusal restores nothing |
@@ -73,8 +73,9 @@ The answer shows the restored note to a caller with `invoice:read`, or when its 
 One sale has the **invoice note**, of the whole value, and a **trip note** with each delivery (backlog #109, `docs/product/features/future-delivery-note.md`).
 
 - **Which one a note is** comes from the codes of its items (`crates/shared_kernel/docs/nfe.md`). A normal exit note (`finNFe` 1) with other codes is a trip note too when its XML names an invoice note of the same issuer that the company has (AC-10), and at most 20 notes of that issuer. A complementary note (`finNFe` 2) is neither, whatever its codes: it charges something more, and makes its account (AC-14). The rule is in one place, `usecases/invoice/future_delivery.rs`, for the account from the duplicatas, the purchase a note fills, and this route. Nothing is stored: the kept XML is read at each request.
-- `GET /invoices/{id}/future-delivery` (owner or `invoice:read`, any company) answers four fields, all empty for any other note and for one without an XML that can be read:
+- `GET /invoices/{id}/future-delivery` (owner or `invoice:read`, any company) answers five fields, all empty for a note without an XML that can be read and, for any other note, all but `company_role`:
   - `kind`: `invoice`, `trip`, or `null`;
+  - `company_role`: `recipient` or `issuer`, by the documents in the XML; `null` when neither is the company's. `GET /invoices/{id}` answers the one kept by the import, so a note attached by hand has it only here;
   - `invoice_note` `{ id, number }`: the note of the whole value that a trip note names. `id` is `null` when the company doesn't have it: never imported, removed, or of another company. It is `null` when the file names none of the issuer's, or only notes that are something else, and, without `payroll:read`, when the note is linked to a payroll account. Of several, the first the company has, among the first 20 of the file;
   - `link_suggestion` `{ kind, id }`: the purchase that the invoice note is in, of inputs or of grain, not canceled, even with a note already. For who has `invoice:update` and reads that kind, while the trip note has no link, no purchase, and no account of its own. The screen shows it before the one of `GET /invoices/{id}`, and links with `PATCH /invoices/{id}`, by its rules;
   - `another_input_purchase`: the two notes are in different purchases of inputs. Each load of grain has its own purchase, so grain is never told.
@@ -89,14 +90,14 @@ Importing or linking a note never creates an account. On the page of a received 
 
 ## Jobs (bodies here, scheduled by `app`)
 
-- `expand_invoice_import_zips`: opens staged zips under the Amendment 1 M4 caps, one per run, fewest failed attempts first (`expand_attempts`), so a failing zip never blocks other zips of any company. A failed expansion releases the objects it stored that have no row (see Stored objects), counts an attempt and tries the next candidate (up to 3 per run); after 5 attempts the zip is refused `zip_invalid` and its object released (SEC-M2).
+- `expand_invoice_import_zips`: opens staged zips under the Amendment 1 M4 caps, one per run, fewest failed attempts first (`expand_attempts`), so a failing zip never blocks other zips of any company. A failed expansion releases the objects it stored that have no row (see Stored objects), counts an attempt and tries the next candidate (up to 3 per run); a zip that failed is tried again 1, 3, 8 and 15 minutes after its upload (`EXPAND_AGAIN_AFTER`), and after 5 attempts it is refused `zip_invalid` and its object released (SEC-M2). A zip whose last failure was the storage's, or whose stored object is missing or changed, has `failed_here` in its analysis, and its `message` says that the problem is the system's; any other refused `zip_invalid` is called "danificado".
 - `expire_invoice_imports` (hourly): releases tombstoned objects; **stops revoked keys' batches first** (G-4): `IntegrationKeyDirectory::is_active` false → the batch is discarded and a `confirming` batch's remaining rows end `refused` / `key_revoked`; a key that cannot be checked leaves its batch untouched and unresumed. Every open/confirming key batch is checked (keyset pages of 50 by id), and a stalled key confirm is checked again right before its resume (SEC-L1). Then resumes stalled confirms and expires open batches past their day.
 - `move_invoice_files`, `publish_fiscal_note_snapshots`: the E2/B move and the `FiscalNoteChanged` snapshots. Each snapshot bumps the note's `version` and carries `replay: true` and the note's `issued_on`; every other write publishes `replay: false` (ADR 0028 D6).
 - `purge_expired_fiscal_notes`: retention purge, **off** (`RETENTION_PURGE_DEFAULT = false`) until the accountant confirms U-1 in writing; `app` does not register it while off.
 
 ## Ports wired in `app`
 
-`DocumentDirectory::by_access_key`, `MemberDirectory::names`, `PartnerDirectory::by_documents` and `IntegrationKeyDirectory::is_active` are real adapters. `FinanceDirectory::title_by_fiscal_invoice`, `payroll_titles` and `matching_operations` read finance's public queries. `FinanceDirectory::operation_ids(title)` is fail-closed until S5: it answers 500 `internal` (`NotIntegrated` inside `RepositoryError::Unexpected`), never 502, so linking a note to a title refuses instead of guessing.
+`DocumentDirectory::by_access_key`, `MemberDirectory::names`, `PartnerDirectory::by_documents` and `IntegrationKeyDirectory::is_active` are real adapters. `FinanceDirectory::title_by_fiscal_invoice`, `payroll_titles` and `matching_operations` read finance's public queries. `FinanceDirectory::operation_ids(title)` is fail-closed until S5: it answers 500 `internal` (`NotIntegrated` inside `RepositoryError::Unexpected`), never 502, so linking a note to a title refuses instead of guessing. When it opens, the change history and a ticket's links follow the payroll rule too.
 
 ## Tables
 

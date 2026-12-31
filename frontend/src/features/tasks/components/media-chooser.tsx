@@ -29,13 +29,15 @@ export function MediaChooser({
   onFiles,
   onRetry,
   onRemove,
+  onAsking,
 }: {
   items: readonly ChosenMedia[];
   saved?: readonly { kind: MediaKind }[];
   waitingText?: Record<MediaKind, string>;
   onFiles: (files: File[]) => void;
   onRetry: (key: number) => void;
-  onRemove: (key: number) => void;
+  onRemove: (key: number) => unknown;
+  onAsking?: (asking: boolean) => void;
 }) {
   const counted = [...saved, ...items.filter(({ view }) => view.status !== "refused")];
   const photos = ofKind(counted, "photo").length;
@@ -65,8 +67,10 @@ export function MediaChooser({
               kindLabel={kind ? MEDIA_LABELS[kind] : UNKNOWN_LABEL}
               view={ready ? { ...view, message: ready } : view}
               onRetry={() => onRetry(key)}
+              onRestart={() => onRetry(key)}
               onCancel={() => onRemove(key)}
               onRemove={() => onRemove(key)}
+              onAsking={onAsking}
             >
               {kind === "photo" && item.reduced ? <ChosenPhoto file={item.file} /> : null}
             </UploadFileRow>

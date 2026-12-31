@@ -261,7 +261,8 @@ pub trait ImportRepository: Send + Sync {
     ) -> Result<(), RepositoryError>;
 
     /// Zips waiting to expand, fewest failed attempts first, so a zip that keeps
-    /// failing goes behind the others (of any company).
+    /// failing goes behind the others (of any company). One that failed is left out until
+    /// its next try is due (`EXPAND_AGAIN_AFTER`).
     async fn expanding(&self, limit: i64) -> Result<Vec<ImportRow>, RepositoryError>;
 
     /// Counts a failed expansion of a zip still `expanding`; answers the attempts so far

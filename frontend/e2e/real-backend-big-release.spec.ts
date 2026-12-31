@@ -106,6 +106,16 @@ test("creates one bill together with the purchase, and none when the three field
   await expect(page.getByRole("heading", { name: "Falta lançar" })).toBeVisible();
   expect((await read(plain.id)).pending_expense).toBe(true);
   expect(await api<Title[]>(world, "get", "/titles?kind=payable&per_page=100")).toHaveLength(1);
+
+  await open(page, `/financeiro/contas-a-pagar/${bills[0].id}`);
+  await expect(page.getByRole("link", { name: /^Pedido \d+\/\d{4}$/ })).toBeVisible();
+  await page.getByRole("button", { name: "Mais ações" }).click();
+  await page.getByRole("menuitem", { name: "Remover" }).click();
+  const removal = page.getByRole("alertdialog");
+  await expect(removal).toContainText(/O pedido \d+\/\d{4} volta para “Falta lançar”\./);
+  await removal.getByRole("button", { name: "Remover" }).click();
+  await expect(removal).toHaveCount(0);
+  await expect.poll(async () => (await read(billed.id)).pending_expense, { timeout: 30_000 }).toBe(true);
 });
 
 async function salaryWorld(page: Page, label: string) {

@@ -324,6 +324,14 @@ impl ReverseMovementUseCase {
         }
         let accounts = self.undo_check.check(actor, &operations).await?;
         if operations.input_purchase.is_some() && accounts.input_purchase.is_none() {
+            if receipt_id.is_some() {
+                return Err(UseCaseError::Refused {
+                    code: "input_receipt_reversal_unavailable",
+                    message: "Estornar só um recebimento ainda não está disponível.".to_string(),
+                    reason: None,
+                    harvest_id: None,
+                });
+            }
             reversals = reversals
                 .into_iter()
                 .map(|reversal| reversal.with_reason(reason.as_deref()))
@@ -418,13 +426,13 @@ impl ReverseMovementUseCase {
 #[cfg(test)]
 mod tests {
     use chrono::Utc;
-    use shared_kernel::events::{ActionPerformed, MovementRegistered};
+    use shared_kernel::events::MovementRegistered;
 
     use super::*;
     use crate::application::ports::fakes::harvest_closing_directory::FakeHarvestClosingDirectory;
     use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
     use crate::application::ports::fakes::undo_check::FakeUndoCheck;
-    use crate::application::ports::undo_check::{InputPurchaseHold, UndoAccounts};
+    use crate::application::ports::undo_check::UndoAccounts;
     use crate::application::repositories::fakes::harvest_repository::FakeHarvestRepository;
     use crate::application::repositories::fakes::movement_repository::FakeMovementRepository;
     use crate::application::repositories::fakes::product_repository::FakeProductRepository;
@@ -909,12 +917,46 @@ mod tests {
                 reason: reason.map(str::to_string),
             }
         }
+
+        fn keeping(&self, receipts: &[Uuid], whole: bool, reason: &str) -> Arc<FakeUndoCheck> {
+            Arc::new(FakeUndoCheck::keeping(
+                &member(self.entries[0].company_id(), &["movement:create"]),
+                self.asked(receipts, whole, Some(reason)),
+            ))
+        }
+    }
+
+    #[tokio::test]
+    async fn one_receipt_does_not_go_back_while_finance_keeps_no_undo() {
+        let world = InParts::with_urea(2_000);
+        let finance = Arc::new(FakeUndoCheck::default());
+
+        let refused = world
+            .undo(
+                &world.entries[0],
+                Some(ReversalScope::Receipt),
+                Some(SWAPPED),
+                finance.clone(),
+            )
+            .await;
+
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::Refused {
+                code: "input_receipt_reversal_unavailable",
+                ..
+            })
+        ));
+        assert_eq!(finance.asked().len(), 1);
+        assert!(world.undone().is_empty());
+        assert!(world.canceled().is_empty());
+        assert_eq!(world.left(), [2_000, 500]);
     }
 
     #[tokio::test]
     async fn one_receipt_goes_back_alone_and_the_whole_purchase_only_while_all_of_it_is_there() {
         let world = InParts::with_urea(1_200);
-        let finance = Arc::new(FakeUndoCheck::default());
+        let finance = world.keeping(&world.receipts[1..], false, SWAPPED);
         let [_, _, last] = &world.entries;
 
         let whole = world
@@ -947,10 +989,7 @@ mod tests {
 
         assert!(undone.data.reversed_by_id().is_some());
         assert_eq!(world.left(), [200, 500]);
-        assert_eq!(
-            world.undone(),
-            [(Some(world.receipts[1]), Some(SWAPPED.to_string()))]
-        );
+        assert_eq!(world.undone(), [(Some(world.receipts[1]), None)]);
         assert_eq!(world.canceled(), [None]);
         let asked: Vec<_> = finance
             .asked()
@@ -975,8 +1014,9 @@ mod tests {
                 let finance = Arc::new(FakeUndoCheck::default());
                 let [first, _, last] = &world.entries;
                 if first_undone {
+                    let keeping = world.keeping(&world.receipts[..1], false, SWAPPED);
                     world
-                        .undo(first, receipt, Some(SWAPPED), finance.clone())
+                        .undo(first, receipt, Some(SWAPPED), keeping)
                         .await
                         .unwrap();
                     assert_eq!(world.left(), [1_000, 0]);
@@ -1107,22 +1147,9 @@ mod tests {
         }
         assert!(world.undone().is_empty());
 
-        let hold = InputPurchaseHold {
-            id: world.purchase_id,
-            version: 3,
-            receipt_ids: world.receipts.to_vec(),
-            whole: true,
-            reason: Some(typed.to_string()),
-            action: ActionPerformed::new(
-                &member(entry.company_id(), &["movement:create"]),
-                "finance.input_purchase.undo",
-                "input_purchase",
-                world.purchase_id,
-            ),
-        };
-        let keeping = Arc::new(FakeUndoCheck::default().with_input_purchase(hold.clone()));
+        let keeping = world.keeping(&world.receipts, true, typed);
         world
-            .undo(entry, whole, Some(typed), keeping)
+            .undo(entry, whole, Some(typed), keeping.clone())
             .await
             .unwrap();
 
@@ -1131,13 +1158,7 @@ mod tests {
             world.undone(),
             [(Some(first), None), (Some(first), None), (Some(last), None)]
         );
-        assert_eq!(
-            world.movements.held(),
-            [UndoAccounts {
-                input_purchase: Some(hold),
-                ..UndoAccounts::default()
-            }]
-        );
+        assert_eq!(world.movements.held(), [keeping.accounts().clone()]);
     }
 
     #[tokio::test]

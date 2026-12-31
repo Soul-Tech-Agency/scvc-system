@@ -513,7 +513,7 @@ async fn invoices(
         "Mês do lançamento",
         "Observação do lançamento",
         "Id do ticket",
-        "Ticket",
+        "Código do ticket ao ligar",
     ]);
     let mut after: Option<(DateTime<Utc>, Uuid)> = None;
     loop {
@@ -1546,7 +1546,7 @@ mod tests {
                 "Id;Nome;Operação;Id do perfil fiscal;Destino;NCM;Natureza da operação;CFOP;Impostos;Informações complementares;Criada em;Removida em",
                 "Id;Id da regra;Vale a partir de;Natureza da operação;CFOP;Impostos;Informações complementares;Criada em;Removida em",
                 "Id do produto;NCM;Unidade",
-                "Id;Direção;Espécie;Chave de acesso;Número;Série;Documento do emitente;Nome do emitente;Documento do destinatário;Data de emissão;Valor total;Operação;Id da operação;Situação;Ambiente;Id da regra fiscal;Informações complementares;Motivo do cancelamento;Protocolo do cancelamento;Cancelada em;Criada em;Removida em;Mês do lançamento;Observação do lançamento;Id do ticket;Ticket",
+                "Id;Direção;Espécie;Chave de acesso;Número;Série;Documento do emitente;Nome do emitente;Documento do destinatário;Data de emissão;Valor total;Operação;Id da operação;Situação;Ambiente;Id da regra fiscal;Informações complementares;Motivo do cancelamento;Protocolo do cancelamento;Cancelada em;Criada em;Removida em;Mês do lançamento;Observação do lançamento;Id do ticket;Código do ticket ao ligar",
                 "Id da nota;Respondida em;Etapa;Resultado;Código;Mensagem;Referência",
                 "Id da nota;Chave de acesso;Sequência;Situação;Texto;Protocolo;Mensagem da SEFAZ;Enviada em;Registrada em",
                 "Série;Primeiro número;Último número;Ambiente;Situação;Motivo;Protocolo;Mensagem da SEFAZ;Enviada em;Registrada em",

@@ -7,6 +7,7 @@ import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { DateInput } from "@/components/shared/date-input";
 import { FieldErrorMessage } from "@/components/shared/form-field";
 import { MoneyInput } from "@/components/shared/money-input";
+import { RefusedNoteLinks, SALE_INVOICED } from "@/components/shared/settled-title-notice";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldContent, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { useCan, useIsOwner } from "@/lib/account/active-company-context";
@@ -516,7 +517,8 @@ export function RemoveFixationDialog({
       confirmLabel="Remover"
       pendingLabel="Removendo…"
       reason={{ label: CONTRACT_DIALOG_TEXTS.fixationReason, required: CONTRACT_DIALOG_TEXTS.fixationReasonRequired }}
-      codes={["title_has_settlements", "title_has_offset_history"]}
+      codes={["title_has_settlements", "title_has_offset_history", SALE_INVOICED]}
+      codeHints={{ [SALE_INVOICED]: (error) => RefusedNoteLinks({ error }) }}
       onConfirm={async (reason) => {
         if (!target) return;
         try {

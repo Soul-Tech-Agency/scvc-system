@@ -44,6 +44,12 @@ export const NEW_CHOICE: ChartChoice = {
   harvestId: null,
 };
 
+export const LAST_YEAR_ACTIVE = false;
+
+export function periodOptions(chosen: ChartPeriod, offersLastYear: boolean = LAST_YEAR_ACTIVE) {
+  return CHART_FIELDS.periods.filter(({ value }) => value !== "last_year" || offersLastYear || chosen === value);
+}
+
 export function availableCharts(catalog: Catalog): ChartId[] {
   return catalog.charts.map(({ id }) => id).filter(isKnownChart);
 }

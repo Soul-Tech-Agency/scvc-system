@@ -151,10 +151,11 @@ impl SetSaleAllocationsUseCase {
             Some(price) => RemainderPricing::Typed(price),
             None => RemainderPricing::Keep,
         };
-        let has_note = self
+        let has_note = !self
             .fiscal_notes
-            .sale_has_note(actor.company_id(), stored.id())
-            .await?;
+            .sale_notes(actor.company_id(), &[stored.id()])
+            .await?
+            .is_empty();
         let reason = match request.correction {
             Some(_) => EndReason::Corrected,
             None => EndReason::Replaced,

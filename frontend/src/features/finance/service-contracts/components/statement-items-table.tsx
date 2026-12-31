@@ -17,7 +17,7 @@ import { TicketCode } from "./ticket-parts";
 export const ITEMS_TEXTS = {
   ticketTotal: "Total do ticket",
   total: "Total da medição",
-  note: "Os valores são calculados com o peso em gramas. Os sacas na tela são arredondados.",
+  note: "Os valores são calculados com o peso em gramas. As sacas na tela são arredondadas.",
   noPoints: "sem pontos",
   removed: "Ticket removido",
 };

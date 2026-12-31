@@ -64,6 +64,17 @@ describe("the loads that wait for a contract in Vendas", () => {
     expect(screen.queryByRole("link", { name: CHOOSE })).not.toBeInTheDocument();
   });
 
+  it("leaves out the notice about the other pending sales while it shows them", async () => {
+    serveSales(() => [aTicketToSplit()]);
+    servePartners([]);
+    renderPage(<SalesPage />, { searchParams: FROM_THE_BELL });
+    await screen.findByRole("table", { name: "Lista de vendas" });
+    expect(screen.queryByText("Vendas que precisam de você")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: WAITING_CHIP }));
+    expect(await screen.findByText("Vendas que precisam de você")).toBeInTheDocument();
+  });
+
   it("has the same way on the phone's cards", async () => {
     setViewportWidth(360);
     setup(FROM_THE_BELL);
@@ -150,6 +161,14 @@ describe("the loads that wait for a contract in Vendas", () => {
     const empty = screen.getByRole("heading", { name: "Nenhuma carga esperando" }).closest<HTMLElement>("[data-slot=empty]")!;
     await userEvent.click(within(empty).getByRole("button", { name: "Limpar filtros" }));
     await waitFor(() => expect(asked().has("awaiting_contract")).toBe(false));
+  });
+
+  it("says that no customer's load has weight outside a contract when the list shows only those", async () => {
+    setup("?nao_alocado=1", []);
+    expect(await screen.findByRole("heading", { name: "Nada encontrado" })).toBeInTheDocument();
+    expect(
+      screen.getByText("Nenhuma carga de cliente tem peso fora de contrato no período e nos filtros escolhidos."),
+    ).toBeInTheDocument();
   });
 
   it.each([

@@ -7,6 +7,7 @@ use shared_kernel::{Actor, Detailed, DetailedStatus, UseCaseError};
 use uuid::Uuid;
 
 use super::attach::{TypedFields, checked_operation, typed_data};
+use super::payroll::ensure_visible;
 use super::{PERSONAL_FIELDS, invoice_json};
 use crate::application::ports::finance_directory::FinanceDirectory;
 use crate::application::repositories::traits::import_repository::TitleGuard;
@@ -130,6 +131,7 @@ impl UpdateInvoiceUseCase {
             .find_by_id(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("invoice"))?;
+        ensure_visible(self.finance.as_ref(), actor, &invoice).await?;
         invoice.require_received()?;
         let before = invoice_json(&invoice);
 
@@ -224,6 +226,7 @@ impl UpdateInvoiceUseCase {
 #[cfg(test)]
 mod tests {
     use shared_kernel::DomainError;
+    use shared_kernel::value_objects::PAYROLL_READ;
 
     use super::*;
     use crate::application::ports::fakes::finance_directory::FakeFinanceDirectory;
@@ -286,6 +289,33 @@ mod tests {
         assert_eq!(unlinked.operation(), None);
         assert_eq!(invoices.stored(invoice.id()).unwrap().operation(), None);
         assert_eq!(invoices.actions().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_note_tied_to_a_payroll_bill_is_not_found_by_who_cannot_read_payroll() {
+        let (company_id, bill) = (Uuid::now_v7(), Uuid::now_v7());
+        let note = received(company_id, Some(InvoiceOperation::Title(bill)));
+        let invoices = Arc::new(FakeInvoiceRepository::with(vec![note.clone()]));
+        let finance = FakeFinanceDirectory::default().with_payroll_title(company_id, bill);
+        let usecase = UpdateInvoiceUseCase::new(invoices.clone(), Arc::new(finance));
+        let unlink = || UpdateInvoiceRequest {
+            id: note.id(),
+            operation: Some(None),
+            operation_id: Some(None),
+            ..UpdateInvoiceRequest::default()
+        };
+
+        let refused = usecase.handle(&actor(company_id), unlink()).await;
+
+        assert!(matches!(refused, Err(UseCaseError::NotFound("invoice"))));
+        assert_eq!(invoices.stored(note.id()), Some(note.clone()));
+        assert!(invoices.actions().is_empty());
+
+        let reads_payroll = member(company_id, &["invoice:update", PAYROLL_READ]);
+        let unlinked = usecase.handle(&reads_payroll, unlink()).await.unwrap();
+
+        assert_eq!(unlinked.data.operation(), None);
+        assert_eq!(invoices.actions().len(), 1);
     }
 
     fn link_to(note: &Invoice, purchase: Uuid) -> UpdateInvoiceRequest {

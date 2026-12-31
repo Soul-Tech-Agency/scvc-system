@@ -87,7 +87,7 @@ The table of values is always there for a screen reader, after one sentence abou
 | The rest of the people | Outros (1 nome) · Outros ({n} nomes) |
 | Account whose name cannot be shown | Conta: nome oculto |
 | Settled without money, category whose kind cannot be read | Inclui contas quitadas sem movimentar dinheiro, como na troca por grão. |
-| Period of the bars | Este mês: {mês} · Mês passado: {mês} · Este ano: {ano} |
+| Period of the bars | Este mês: {mês} · Mês passado: {mês} · Este ano: {ano} · Ano passado: {ano} |
 | Names of the charts 26, 27, 29, 30 and 31 | Compras por produtor · Vendas por comprador · Movimento da balança por mês · Quebras de grão por mês · Compras de insumos por mês |
 | Their series | Entrada · Saída · Perdas · Insumos |
 | Series of the withdrawals and the harvest | Retiradas · Colheita |

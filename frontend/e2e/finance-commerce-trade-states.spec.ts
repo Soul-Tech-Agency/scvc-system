@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import { CONTRACT_ID, SALE_ID, TICKET_ID, WITHDRAWAL_ID } from "@/features/finance/test/factories";
-import { anInvoice, anInvoicePreview, errorBody, pageOf } from "@/test/factories";
+import { anInvoice, anInvoicePreview, anIssue, errorBody, pageOf } from "@/test/factories";
 
 import {
   DATASETS,
@@ -408,6 +408,81 @@ for (const dataset of DATASETS) {
       await expect(dialog.getByRole("combobox", { name: "UF da placa ABC1D23" })).toContainText("SP");
       await expect(dialog.getByRole("combobox", { name: "UF da placa XYZ-9876" })).toBeVisible();
       await expectReachable(page, dialog);
+      expect(await wcagViolations(page)).toEqual([]);
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+      await expect(opener).toBeFocused();
+    });
+
+    test("asks which of the buyer's CNPJs the note goes to", { tag: "@visual" }, async ({ page }) => {
+      const sent: unknown[] = [];
+      const documents = [
+        { id: id(61), unit_name: "Filial Norte", document: "11222333000262", missing: [] },
+        { id: id(62), unit_name: "Filial Sul", document: "11222333000343", missing: ["address"] },
+        { id: id(63), unit_name: null, document: "11222333000181", missing: [] },
+      ];
+      await open(page, `/comercial/vendas/${id(22)}`, dataset, {
+        "POST /invoices/issue/preview": (request) =>
+          request.postDataJSON().recipient_document_id
+            ? { status: 200, body: { data: anInvoicePreview() } }
+            : {
+                status: 422,
+                body: errorBody(
+                  "recipient_document_required",
+                  "Escolha o CNPJ do comprador para esta nota.",
+                  "recipient_document_id",
+                ),
+              },
+        "GET /invoices/issue/recipients": () => ({ status: 200, body: { data: { documents } } }),
+        "POST /invoices/issue": (request) => {
+          sent.push(request.postDataJSON());
+          return { status: 201, body: { data: anInvoice({ id: id(50), operation_id: id(22) }) } };
+        },
+      });
+      await page.getByRole("button", { name: "Emitir nota fiscal" }).click();
+      const dialog = page.getByRole("dialog", { name: "Emitir nota fiscal" });
+      const north = dialog.getByRole("radio", { name: "Filial Norte" });
+      await expect(north).not.toBeChecked();
+      await expect(dialog.getByText("11.222.333/0003-43 · Falta endereço")).toBeVisible();
+      await expectReachable(page, dialog);
+      expect(await wcagViolations(page)).toEqual([]);
+
+      await dialog.getByRole("button", { name: "Emitir nota", exact: true }).click();
+      await expect(north).toBeFocused();
+      await expect(dialog.getByRole("alert")).toHaveText("Escolha o CNPJ do comprador para esta nota.");
+      expect(await wcagViolations(page)).toEqual([]);
+
+      await page.keyboard.press("Space");
+      await expect(north).toBeChecked();
+      await dialog.getByRole("button", { name: "Emitir nota", exact: true }).click();
+      await expect(dialog).toBeHidden();
+      expect(sent).toEqual([{ sale_id: id(22), recipient_document_id: id(61), additional_info: null }]);
+    });
+
+    test("issues to another CNPJ after a rejection", { tag: "@visual" }, async ({ page }) => {
+      const documents = [
+        { id: id(61), unit_name: "Filial Norte", document: "11222333000262", missing: [] },
+        { id: id(62), unit_name: "Filial Sul", document: "11222333000343", missing: [] },
+      ];
+      const rejected = anInvoice({
+        id: id(50),
+        operation_id: id(22),
+        recipient_document: "11222333000343",
+        issue: anIssue({ status: "rejected" }),
+      });
+      await open(page, `/comercial/vendas/${id(22)}`, dataset, {
+        "GET /invoices": () => ({ status: 200, body: pageOf([rejected]) }),
+        "GET /invoices/issue/recipients": () => ({ status: 200, body: { data: { documents } } }),
+      });
+      const opener = page.getByRole("button", { name: "Emitir para outro CNPJ" });
+      await expect(opener).toBeVisible();
+      await expectAccessible(page);
+      await opener.click();
+      const dialog = page.getByRole("dialog", { name: "Emitir nota fiscal" });
+      const north = dialog.getByRole("radio", { name: "Filial Norte" });
+      await expect(north).toBeFocused();
+      await expect(north).not.toBeChecked();
+      await expect(dialog.getByText("11.222.333/0003-43 · CNPJ da nota rejeitada")).toBeVisible();
       expect(await wcagViolations(page)).toEqual([]);
       await page.keyboard.press("Escape");
       await expect(dialog).toBeHidden();

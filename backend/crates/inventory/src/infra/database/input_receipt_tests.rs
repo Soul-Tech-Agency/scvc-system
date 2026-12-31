@@ -14,7 +14,7 @@ use crate::application::ports::fakes::closed_months::FakeClosedMonths;
 use crate::application::ports::fakes::harvest_closing_directory::FakeHarvestClosingDirectory;
 use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
 use crate::application::ports::fakes::undo_check::FakeUndoCheck;
-use crate::application::ports::undo_check::UndoAccounts;
+use crate::application::ports::undo_check::{UndoAccounts, UndoneInputPurchase};
 use crate::application::repositories::traits::movement_repository::{
     MovementRecords, MovementRepository, NegativeBalance, Registration,
 };
@@ -115,21 +115,36 @@ impl World {
             .unwrap()
     }
 
+    /// With the finance keeping the undo.
     async fn undo(&self, receipt: Uuid, scope: ReversalScope) -> Result<(), UseCaseError> {
+        let actor = member(self.urea.company_id(), &["movement:create"]);
+        let reason = Some("Nota trocada".to_string());
+        let finance = Arc::new(FakeUndoCheck::keeping(
+            &actor,
+            UndoneInputPurchase {
+                id: self.purchase_id,
+                receipt_ids: vec![receipt],
+                whole: scope == ReversalScope::Purchase,
+                reason: reason.clone(),
+            },
+        ));
         ReverseMovementUseCase::new(
-            self.repository(),
+            Arc::new(
+                PgMovementRepository::new(self.pool.clone(), self.months.clone())
+                    .with_undo_guard(finance.clone()),
+            ),
             Arc::new(PgProductRepository::new(self.pool.clone())),
             Arc::new(PgHarvestRepository::new(self.pool.clone())),
             Arc::new(FakePartnerDirectory::default()),
             Arc::new(FakeHarvestClosingDirectory::default()),
-            Arc::new(FakeUndoCheck::default()),
+            finance,
         )
         .handle(
-            &member(self.urea.company_id(), &["movement:create"]),
+            &actor,
             ReverseMovementRequest {
                 id: self.entry_of(receipt).await.id(),
                 scope: Some(scope),
-                reason: Some("Nota trocada".to_string()),
+                reason,
                 confirm_negative_balance: false,
             },
         )

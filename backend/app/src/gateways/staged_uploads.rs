@@ -566,7 +566,8 @@ impl PgStagedUploads {
         let ended: Option<i32> = sqlx::query_scalar(
             "SELECT parts_total FROM upload.sessions
              WHERE id = $1 AND company_id = $2 AND user_id = $3
-               AND ended_at IS NOT NULL AND cleaned_at IS NULL",
+               AND ended_at IS NOT NULL AND cleaned_at IS NULL
+               AND EXISTS (SELECT 1 FROM upload.parts WHERE session_id = sessions.id)",
         )
         .bind(id)
         .bind(owner.company_id)

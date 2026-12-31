@@ -32,6 +32,16 @@ describe("PageHeader", () => {
     expect(screen.getByRole("navigation", { name: "Trilha" })).toBeInTheDocument();
   });
 
+  it("puts the actions under the title on a phone, or beside it when asked", () => {
+    const menu = <button type="button">Mais ações</button>;
+    const { rerender } = render(<PageHeader title="Observação" actions={menu} />);
+    const row = () => screen.getByRole("button", { name: "Mais ações" }).parentElement?.parentElement;
+    expect(row()).toHaveClass("flex-col");
+
+    rerender(<PageHeader title="Observação" actions={menu} actionsBesideTitle />);
+    expect(row()).not.toHaveClass("flex-col");
+  });
+
   it("makes only the primary action full width below 640 px", () => {
     render(
       <PageHeader

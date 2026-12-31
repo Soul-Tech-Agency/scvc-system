@@ -2,18 +2,16 @@
 
 import { Link2 } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { PendingButton } from "@/components/shared/pending-button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
-import { formatCalendarDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import type { Invoice } from "@/lib/records/invoices";
 
 import { useLinkInvoice } from "../api/invoices";
-import type { ImportLinkSuggestion } from "../import/api-types";
 import { invoiceHref } from "../lib/invoice-view";
 import { ErrorNotice, REFRESH_LABEL } from "./page-parts";
 
@@ -40,12 +38,14 @@ function failureOf(error: unknown): Failure {
 
 export function LinkSuggestionAlert({
   invoice,
-  suggestion,
+  link,
+  children,
   onLinked,
   onRefresh,
 }: {
   invoice: Invoice;
-  suggestion: ImportLinkSuggestion;
+  link: { kind: string; id: string };
+  children: ReactNode;
   onLinked: () => void;
   onRefresh: () => void;
 }) {
@@ -55,7 +55,7 @@ export function LinkSuggestionAlert({
   function handleLink() {
     setFailure(null);
     update.mutate(
-      { operation: suggestion.kind, operation_id: suggestion.id },
+      { operation: link.kind, operation_id: link.id },
       {
         onSuccess: () => {
           notify.success(LINK_SUGGESTION_TEXTS.done);
@@ -76,10 +76,7 @@ export function LinkSuggestionAlert({
         <Link2 aria-hidden="true" />
         <AlertTitle>{LINK_SUGGESTION_TEXTS.title}</AlertTitle>
         <AlertDescription className="flex flex-col gap-3">
-          <p>
-            {suggestion.label} · <span className="tabular-nums">{formatCalendarDate(suggestion.date)}</span>
-            {`: ${LINK_SUGGESTION_TEXTS.reason}`}
-          </p>
+          <p>{children}</p>
           <div className="flex flex-col gap-2 sm:flex-row">
             <PendingButton
               type="button"

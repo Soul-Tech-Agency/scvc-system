@@ -1,16 +1,18 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Mutex;
 
 use async_trait::async_trait;
 use shared_kernel::UseCaseError;
 use uuid::Uuid;
 
-use crate::application::ports::fiscal_note_directory::{FiscalNoteDirectory, FiscalNoteRef};
+use crate::application::ports::fiscal_note_directory::{
+    FiscalNoteDirectory, FiscalNoteRef, SaleNote,
+};
 
 #[derive(Default)]
 pub struct FakeFiscalNoteDirectory {
     notes: Mutex<HashMap<(Uuid, String), FiscalNoteRef>>,
-    sales: Mutex<HashSet<(Uuid, Uuid)>>,
+    sales: Mutex<Vec<(Uuid, Uuid, SaleNote)>>,
 }
 
 impl FakeFiscalNoteDirectory {
@@ -21,8 +23,25 @@ impl FakeFiscalNoteDirectory {
             .insert((company_id, access_key.to_string()), note);
     }
 
-    pub fn issue_for_sale(&self, company_id: Uuid, sale_id: Uuid) {
-        self.sales.lock().unwrap().insert((company_id, sale_id));
+    /// An authorized note; the first one is number 1203, the next one 1204.
+    pub fn issue_for_sale(&self, company_id: Uuid, sale_id: Uuid) -> SaleNote {
+        self.add(company_id, sale_id, false)
+    }
+
+    /// A note the tax office hasn't answered yet.
+    pub fn send_for_sale(&self, company_id: Uuid, sale_id: Uuid) -> SaleNote {
+        self.add(company_id, sale_id, true)
+    }
+
+    fn add(&self, company_id: Uuid, sale_id: Uuid, processing: bool) -> SaleNote {
+        let mut sales = self.sales.lock().unwrap();
+        let note = SaleNote {
+            invoice_id: Uuid::now_v7(),
+            number: (1_203 + sales.len()).to_string(),
+            processing,
+        };
+        sales.push((company_id, sale_id, note.clone()));
+        note
     }
 }
 
@@ -41,7 +60,18 @@ impl FiscalNoteDirectory for FakeFiscalNoteDirectory {
             .cloned())
     }
 
-    async fn sale_has_note(&self, company_id: Uuid, sale_id: Uuid) -> Result<bool, UseCaseError> {
-        Ok(self.sales.lock().unwrap().contains(&(company_id, sale_id)))
+    async fn sale_notes(
+        &self,
+        company_id: Uuid,
+        sale_ids: &[Uuid],
+    ) -> Result<Vec<SaleNote>, UseCaseError> {
+        Ok(self
+            .sales
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(company, sale, _)| *company == company_id && sale_ids.contains(sale))
+            .map(|(_, _, note)| note.clone())
+            .collect())
     }
 }

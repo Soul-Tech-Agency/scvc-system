@@ -8,6 +8,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use super::FiscalState;
+use crate::application::usecases::import::analysis::role_text;
 use crate::application::usecases::invoice::future_delivery::{
     FutureDeliveryRequest, FutureDeliveryView,
 };
@@ -34,6 +35,9 @@ pub struct FutureDeliveryData {
     /// `invoice` (sold now, delivered later), `trip` (one of its deliveries), or `null` (neither)
     #[schema(required = true)]
     kind: Option<&'static str>,
+    /// By the XML: `recipient`, `issuer`, or `null` when neither is this company
+    #[schema(required = true, example = "recipient")]
+    company_role: Option<&'static str>,
     /// The invoice note that a trip note names
     #[schema(required = true)]
     invoice_note: Option<FutureDeliveryInvoiceNoteData>,
@@ -48,6 +52,7 @@ impl From<FutureDeliveryView> for FutureDeliveryData {
     fn from(view: FutureDeliveryView) -> Self {
         Self {
             kind: view.notes.kind.map(FutureDelivery::code),
+            company_role: view.company_role.map(role_text),
             invoice_note: view
                 .notes
                 .invoice_note
@@ -77,7 +82,7 @@ pub struct FutureDeliveryBody {
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The note's id")),
     responses(
-        (status = 200, description = "The sale for future delivery a received note belongs to, read from its XML; all empty for any other note, or without a readable XML", body = FutureDeliveryBody),
+        (status = 200, description = "The sale for future delivery a received note belongs to, and the company's side, read from its XML; any other note has only the side, and one without a readable XML has nothing", body = FutureDeliveryBody),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `invoice:read` (`forbidden`)", body = ErrorBody),

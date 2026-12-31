@@ -510,7 +510,7 @@ The entries below were taken on 2026-11-23/24 in the archived lineage (`archive-
 - **User decisions (2026-11-27), module Pending items, platform admin, archived questions; resume order.**
   - **Production schemas:** the user runs `\dn` on production and pastes the output; agents get no production access.
   - **auth SEC-04:** yes, the login confirmation answers in constant time for unknown, capped and wrong-code cases.
-  - **auth R-01:** no 24 h per-account lock. Progressive delay per account and per IP; the lock applies per IP/device; the account owner gets an e-mail on repeated failures. Rejected: the current per-user caps that lock the user out.
+  - **auth R-01:** no 24 h per-account lock. Progressive delay per account and per IP; the lock applies per IP/device; the account owner gets an e-mail on repeated failures. Rejected: per-user caps that lock the user out.
   - **Platform admin:** approved as a minimal role held only by the user; every action audited; scoped to account recovery, CNPJ/CPF disputes and records without a company; no general data access. Canonical: `docs/product/features/platform-admin.md`.
   - **Anonymization (finance, procurement, weighing):** records under legal retention (fiscal, financial, payroll) are kept (LGPD art. 16, legal obligation). Typed names not linked by id: on a partner's deletion, exact-name matches are listed for admin review instead of being anonymized automatically.
   - **inventory:** the API hides the other company's internal ids in transfers between companies and shows only the counterparty company's name.
@@ -1853,3 +1853,11 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 - **G-6 (2026-12-29):** the purchases with a tax withheld and no note linked are shown by guide before it is due. It never stops the payment.
 - **G-7 (2026-12-29):** a note that arrives after the producer was paid only warns: nothing is charged, credited or written by itself until the accountant answers.
 - Canonical docs: `docs/product/features/withholding-guides-history.md` (G-1 to G-9) and `backend/crates/finance/docs/withholdings.md`.
+
+## 2026-12-31: a sale with an NF-e is not undone (FIS-P6, user, 2026-12-29)
+
+- **User (2026-12-29):** undoing a sale that has an NF-e, or changing its price, buyer or quantity, needs the note canceled first.
+- A correction letter doesn't stand in for the cancel: by law it changes no value, quantity, price or buyer.
+- Only an NF-e this company issued through the system in production counts: not a test note, nor one typed or imported.
+- Open with the user: what to do with the sale when SEFAZ no longer cancels the note.
+- Canonical doc: `backend/crates/finance/docs/purchases-sales-withdrawals.md` (A sale with an NF-e).

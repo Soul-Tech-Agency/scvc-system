@@ -30,7 +30,7 @@ An account is a place for money, not a person: a bank account has its bank, agê
 
 The negative balance has the minus sign and `text-destructive` (7.1). The list is small: the screen requests `per_page=100` and shows the pager only past 100 accounts (6.1). The total in the description is `meta.totals.balance`: every account of the company, without the credit cards that have bills, whose debt is in Contas a pagar (a card account without bills still lowers it). When something is owed on those cards, " · Total devido nos cartões {valor}" (`meta.totals.cards_owed`) comes after it.
 
-Phone (360 px): list rows: the name as a link with the type badge, "Banco 748 · Ag. 0101 · 12345-6" below in `text-muted-foreground`, the balance at the right, the actions button at the top right.
+Phone (360 px): list rows: the name as a link with the type badge, "Banco 748 · Ag. 0101 · 12345-6" below in `text-muted-foreground`, then "Fechada até {mm/aaaa}" for an account with a closed month, the balance at the right, the actions button at the top right.
 
 The company's debit cards come in a section of their own under this table, and "Novo cartão" (`outline`, `CreditCard`, with `account:create`) is beside "Contas entre companhias": `cards.md`.
 
@@ -42,7 +42,7 @@ The company's debit cards come in a section of their own under this table, and "
 
 | Column | Content | Alignment | API field |
 |---|---|---|---|
-| Conta | the `name` as a link to `/financeiro/contas/{id}` | left | `name` |
+| Conta | the `name` as a link to `/financeiro/contas/{id}`; under it, for an account with a closed month, "Fechada até {mm/aaaa}" in `text-muted-foreground` (`period-lock.md`) | left | `name`, `last_closed_month` |
 | Tipo | the badge Banco, Caixa, or Cartão (6.9) | left | `kind` |
 | Banco | "{código} · Ag. {agência} · {número}" for a bank account; "—" for a caixa and a cartão (the screen never reads `bank` for a kind other than `bank`; ADR 0025) | left, `tabular-nums` | `bank.bank_code`, `bank.branch`, `bank.number` |
 | Saldo | `Money`, negative in `text-destructive` with the minus sign | right, `tabular-nums` | `balance` |
@@ -99,7 +99,7 @@ The menu button is named "Ações da conta {nome}".
 
 ## Acceptance criteria covered
 
-#78 S2: AC-15 (a cartão is listed and chosen like any account), AC-16 (its negative balance while the fatura is open, in the row and in the total). Otherwise none (no feature spec). Derived from Account: the balance is computed, not stored; `list` is ordered by `name, id`; a name is unique among the accounts not removed; an account is removed only with a zero balance.
+#78 S2: AC-15 (a cartão is listed and chosen like any account), AC-16 (its negative balance while the fatura is open, in the row and in the total). #129: AC-15 (until when the account is closed, under its name). Otherwise none (no feature spec). Derived from Account: the balance is computed, not stored; `list` is ordered by `name, id`; a name is unique among the accounts not removed; an account is removed only with a zero balance.
 
 ## Open points
 

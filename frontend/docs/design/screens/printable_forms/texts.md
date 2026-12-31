@@ -72,7 +72,7 @@ Every text the user reads is pt-BR, short, in the business's words (`voice-tone.
 | Where | Text |
 |---|---|
 | Empty | "Nenhuma ficha emitida"; "As fichas que você emitir aparecem aqui, da mais nova para a mais antiga."; "Ver modelos"; filtered "Nenhuma ficha com estes filtros. Confira o número, o período ou o texto." |
-| Filters | "Buscar por nome ou texto"; accessible "Buscar em nomes e textos preenchidos"; "Mostra também as fichas emitidas com o nome antigo do modelo."; "Use só números."; "Número da ficha" |
+| Filters | "Buscar por nome ou texto"; accessible "Buscar em nomes e textos preenchidos"; "Mostra também as fichas emitidas com o nome antigo do modelo."; "Use só números."; "Número do formulário" |
 | Menu | "Ver", "Reimprimir", "Baixar PDF", "Duplicar"; "Ações da ficha Nº {n}" |
 | Errors | "Esta ficha não existe mais."; "Não foi possível abrir o PDF. Baixe o arquivo e imprima por ele."; "Não foi possível mostrar os valores. Você ainda pode imprimir e baixar o PDF." |
 | After issuing | title "Ficha Nº {n} emitida."; "Imprima agora ou baixe o PDF. O número já é desta ficha."; "Emitir outra ficha", "Ver todas as fichas" |
@@ -155,7 +155,7 @@ New texts for the document screens, for the user's review. Texts that come from 
 | Where | Text |
 |---|---|
 | List | title "Formulários emitidos"; count "{n} formulários" / "1 formulário"; headers "Nº", "Tipo", "Modelo", "Dados", "Emitido em", "Emitido por", "Origem"; "Buscar por nome, contrato ou texto"; "Mostra também os formulários emitidos com o nome antigo do modelo."; menu "Ações do documento Nº {n}"; link "Documento Nº {n}" |
-| Empty | "Nenhum formulário emitido"; "Os documentos e as fichas que você emitir aparecem aqui, do mais novo para o mais antigo."; filtered "Nenhum formulário com estes filtros. Confira o número, o período ou o texto." |
+| Empty | "Nenhum formulário emitido"; "Os documentos que você emitir aparecem aqui, do mais novo para o mais antigo."; filtered "Nenhum formulário com estes filtros. Confira o número, o período ou o texto." |
 | Detail | sections "Emissão", "Dados do documento", "Valores impressos", "Campos livres"; rows "Modelo", "Versão", "Emitido em", "Emitido por", "Arquivo", "Origem", "Registro"; "Um parceiro ({papel})"; "PDF, {n} páginas, {tamanho}"; "em branco no cadastro"; "O cadastro pode ter mudado depois da emissão."; "Abrir o contrato", "Abrir o parceiro" (with "(abre em outra aba)" in the name); "Documentos emitidos não mudam. Se o contrato ou o cadastro mudar, emita de novo para imprimir os dados novos." |
 | After issuing | "Documento Nº {n} emitido."; "Imprima agora ou baixe o PDF. O número já é deste documento."; "Emitir outro documento", "Ver todos os documentos", "Voltar ao contrato" |
 | Errors | "Não foi possível mostrar os valores. Você ainda pode imprimir e baixar o PDF." (v5's); "Este documento não existe mais." (ruling of 2026-12-21) |

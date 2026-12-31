@@ -63,6 +63,13 @@ impl MonthWindow {
                     until: later(from, 12),
                 }
             }
+            ChartPeriod::LastYear => {
+                let until = month.with_month(1).unwrap_or(month);
+                Self {
+                    from: earlier(until, 12),
+                    until,
+                }
+            }
         }
     }
 
@@ -123,12 +130,31 @@ mod tests {
             (ChartPeriod::ThisMonth, day(2027, 1, 1), day(2027, 1, 31)),
             (ChartPeriod::LastMonth, day(2026, 12, 1), day(2026, 12, 31)),
             (ChartPeriod::ThisYear, day(2027, 1, 1), day(2027, 12, 31)),
+            (ChartPeriod::LastYear, day(2026, 1, 1), day(2026, 12, 31)),
         ] {
             let window = MonthWindow::of(today, period);
             assert_eq!((window.from, window.last_day()), (from, to), "{period:?}");
         }
         let leap = MonthWindow::of(day(2028, 3, 1), ChartPeriod::LastMonth);
         assert_eq!(leap.last_day(), day(2028, 2, 29));
+    }
+
+    #[test]
+    fn last_year_is_the_whole_one_before_from_its_first_day_to_its_last() {
+        for (today, year) in [
+            (day(2026, 12, 31), 2025),
+            (day(2027, 1, 1), 2026),
+            (day(2027, 12, 31), 2026),
+            (day(2028, 2, 29), 2027),
+        ] {
+            let window = MonthWindow::of(today, ChartPeriod::LastYear);
+            assert_eq!(
+                (window.from, window.last_day()),
+                (day(year, 1, 1), day(year, 12, 31)),
+                "{today}"
+            );
+            assert_eq!(window.months().count(), 12);
+        }
     }
 
     #[test]

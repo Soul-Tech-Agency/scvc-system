@@ -1,6 +1,7 @@
 use std::sync::Mutex;
 
 use async_trait::async_trait;
+use chrono::NaiveDate;
 use shared_kernel::{RepositoryError, UseCaseError};
 use uuid::Uuid;
 
@@ -58,6 +59,17 @@ impl FakeFinanceDirectory {
         self.candidates
             .push((company_id, partner_id, total, operation, payroll));
         self
+    }
+
+    /// `id` is a payroll bill.
+    pub fn with_payroll_title(self, company_id: Uuid, id: Uuid) -> Self {
+        let bill = OperationRef {
+            kind: OperationKind::Title,
+            id,
+            date: NaiveDate::from_ymd_opt(2026, 10, 1).unwrap(),
+            label: "Folha outubro".to_string(),
+        };
+        self.with_candidate(company_id, Uuid::now_v7(), 1, bill, true)
     }
 
     pub fn with_title_from_note(

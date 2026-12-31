@@ -177,7 +177,7 @@ async fn small_files_never_crash_the_upload(pool: PgPool) {
         error_of(&one),
         (
             "file",
-            "Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM)."
+            "Este arquivo não é uma foto nem um vídeo válido. Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM)."
         )
     );
     assert_eq!(tiny_status, StatusCode::CREATED, "{tiny_sent}");
@@ -228,7 +228,7 @@ async fn refuses_other_files_unknown_parts_and_bodies_that_are_not_multipart(poo
         error_of(&pdf),
         (
             "file",
-            "Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM)."
+            "Este arquivo não é uma foto nem um vídeo válido. Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM)."
         )
     );
     assert_eq!(part_status, StatusCode::BAD_REQUEST);

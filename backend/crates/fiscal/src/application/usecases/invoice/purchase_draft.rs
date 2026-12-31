@@ -185,7 +185,7 @@ impl PurchaseDraftUseCase {
                 quantity_grams: item.and_then(grams),
                 price_per_sack: item.and_then(price_per_sack),
                 ticket_id: ticket
-                    .filter(|ticket| !ticket.removed)
+                    .filter(|ticket| ticket.inbound == Some(true))
                     .map(|ticket| ticket.id),
                 invoice,
                 labels,
@@ -215,7 +215,7 @@ impl PurchaseDraftUseCase {
             )),
             Some(_) => Err(rule(
                 "invoice_operation_has_title",
-                "Esta nota está ligada a uma compra/venda/frete que já gera a conta.",
+                "Esta nota já tem uma compra, uma venda ou um frete, que já gerou a conta.",
             )),
         }
     }
@@ -675,7 +675,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_ticket_needs_its_permission_and_a_removed_one_is_left_out() {
+    async fn the_ticket_needs_its_permission_and_one_removed_or_corrected_to_an_exit_is_left_out() {
         let ticket = WeighedTicket {
             id: Uuid::now_v7(),
             code: "48213".to_string(),
@@ -683,16 +683,25 @@ mod tests {
             weighed_at: "2026-10-28T13:40:00Z".parse().unwrap(),
             final_weight_grams: Some(29_700_000),
         };
+        let exit = WeighedTicket {
+            inbound: false,
+            ..ticket.clone()
+        };
         for (granted, at_the_scale, shown) in [
-            (vec!["purchase:create", "invoice:read"], true, None),
+            (vec!["purchase:create", "invoice:read"], Some(&ticket), None),
             (
                 vec!["purchase:create", "invoice:read", "ticket:read"],
-                true,
+                Some(&ticket),
                 Some(ticket.id),
             ),
             (
                 vec!["purchase:create", "invoice:read", "ticket:read"],
-                false,
+                Some(&exit),
+                None,
+            ),
+            (
+                vec!["purchase:create", "invoice:read", "ticket:read"],
+                None,
                 None,
             ),
         ] {
@@ -707,15 +716,15 @@ mod tests {
                     },
                 ),
             );
-            if at_the_scale {
+            if let Some(weighed) = at_the_scale {
                 world.deps.tickets = Arc::new(
-                    FakeTicketDirectory::default().with_weighed(company_id, ticket.clone()),
+                    FakeTicketDirectory::default().with_weighed(company_id, weighed.clone()),
                 );
             }
 
             let draft = world.open_as(&member(company_id, &granted)).await.unwrap();
 
-            assert_eq!(draft.ticket_id, shown, "{granted:?} {at_the_scale}");
+            assert_eq!(draft.ticket_id, shown, "{granted:?} {at_the_scale:?}");
         }
     }
 

@@ -84,7 +84,7 @@ import {
   type TitleKind,
 } from "../lib/labels";
 import { isForbidden, isNotFound } from "../lib/page-errors";
-import { titleHref, titleListPath } from "../lib/paths";
+import { purchaseRequestPath, titleHref, titleListPath } from "../lib/paths";
 import { useSettlementAdvice } from "../lib/settlement-advice";
 import { sameInstallments } from "../schemas/installments-schema";
 import { titleFormSchema, type TitleFormInput, type TitleFormValues } from "../schemas/title-schema";
@@ -96,6 +96,7 @@ import { ExpenseChangeAlert, installmentsAfter } from "./expense-change-alert";
 import { InstallmentsField, InstallmentsTable } from "./installments-field";
 import { MachineField } from "./machine-field";
 import { PlantingField, useShowsPlanting } from "./planting-field";
+import { requestExpenseNotice } from "./purchase-request-value";
 import { BrokerageContractLink, OriginLink } from "./title-origin";
 
 export const TITLE_FORM_TEXTS = {
@@ -259,6 +260,7 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
   const canReadPartners = useCan("partner:read");
   const canReadCategories = useCan("category:read");
   const canReadTitles = useCan("title:read");
+  const canReadRequests = useCan("purchase_request:read");
   const advice = useSettlementAdvice();
   const leavePath = canReadTitles ? titleListPath(kind) : "/";
   const withPlanting = useShowsPlanting() && kind === "payable" && !generated;
@@ -513,6 +515,19 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
           }}
         />
         <InfoNotice messages={blockers} />
+        {current?.purchase_request_id && current.purchase_request_number ? (
+          <Alert variant="info" role="status">
+            <Info aria-hidden="true" />
+            <AlertDescription className="flex flex-col items-start gap-1">
+              <p>{requestExpenseNotice(current.purchase_request_number, locked)}</p>
+              {canReadRequests ? (
+                <Link href={purchaseRequestPath(current.purchase_request_id)} className="font-medium">
+                  {SEE_REQUEST}
+                </Link>
+              ) : null}
+            </AlertDescription>
+          </Alert>
+        ) : null}
         {generated && !locked && current ? (
           <Alert variant="info" role="status">
             <Info aria-hidden="true" />

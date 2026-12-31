@@ -12,7 +12,7 @@ export const PHOTO_QUALITY = 0.85;
 export const REDUCED_PHOTO_NAME = "foto.jpg";
 
 export const MEDIA_MESSAGES = {
-  type: "Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM).",
+  type: "Este arquivo não é uma foto nem um vídeo válido. Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM).",
   empty: "O arquivo está vazio.",
   photoTooLarge: "A foto passa de 10 MB.",
   videoTooLarge: "O vídeo passa de 60 MB. Grave um vídeo mais curto.",

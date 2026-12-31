@@ -109,7 +109,7 @@ describe("RoutineRunsPage", () => {
 
   it("shows the same on a phone, with 44 px to touch", async () => {
     setViewportWidth(320);
-    serveRuns([DONE]);
+    serveRuns([DONE, PENDING]);
     const { container } = open("?situacao=done");
 
     const link = await screen.findByRole("link", { name: "17/10/2026 · Limpar a moega" });
@@ -117,6 +117,7 @@ describe("RoutineRunsPage", () => {
     expect(link).toHaveAttribute("href", "/tarefas/execucoes/r2");
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
     expect(screen.getByText("Itens sem marcar: 2 (Água, Ovos)")).toBeInTheDocument();
+    expect(screen.getAllByText(/^Feita por/).map((line) => line.textContent)).toEqual(["Feita por Maria"]);
     expect(screen.getByRole("button", { name: "Situação: Feita (remover filtro)" })).toBeInTheDocument();
     expect(await seriousAxeViolations(container)).toEqual([]);
   });
