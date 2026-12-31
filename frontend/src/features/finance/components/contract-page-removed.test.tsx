@@ -197,6 +197,21 @@ describe("The page of a removed contract", () => {
     await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveFocus());
   });
 
+  it("says at once that it can't come back when another buyer is gone", async () => {
+    serve(() => ({
+      ...removed,
+      buyers: [
+        { partner_id: "b1", name: "Empresa B", document: null, principal: true },
+        { partner_id: "b2", name: null, document: null, principal: false },
+      ],
+    }));
+    show();
+    await userEvent.click(await screen.findByRole("button", { name: "Trazer de volta" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveAccessibleDescription(/^O cadastro de um parceiro deste contrato foi removido/);
+    expect(within(dialog).getAllByRole("button").map((button) => button.textContent)).toEqual(["Fechar"]);
+  });
+
   it("has no serious axe violation, on a computer and on a phone", async () => {
     serve(() => removed);
     for (const width of [1280, 320]) {

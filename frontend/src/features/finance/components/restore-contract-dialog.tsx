@@ -15,7 +15,7 @@ import { COMMERCIAL_PATHS } from "../lib/paths";
 export const RESTORE_CONTRACT_TEXTS = {
   text: "Ele volta como estava, sem as ligações com outros contratos, sem a troca e sem o corretor. Cadastre de novo o que precisar. As vias assinadas voltam junto.",
   partnerRemoved:
-    "O parceiro deste contrato foi removido. O contrato volta mostrando «Parceiro removido». Confira o cadastro em Parceiros.",
+    "O cadastro de um parceiro deste contrato foi removido, por isso o contrato não pode voltar. Cadastre o parceiro de novo, se precisar, e digite o contrato outra vez.",
   pending: "Trazendo…",
   done: "Contrato de volta.",
   seeOther: "Ver o outro contrato",
@@ -35,24 +35,20 @@ export function RestoreContractDialog({
   onCloseAutoFocus?: (event: Event) => void;
 }) {
   const restore = useRestoreContract();
+  const partnerRemoved =
+    target?.partner_name === null || (target?.buyers ?? []).some((buyer) => buyer.name === null);
   return (
     <ConfirmDialog
       open={open && target !== null}
       onOpenChange={onOpenChange}
       title={target ? `Trazer de volta ${contractInSentence(target)}?` : ""}
-      description={
-        <>
-          {RESTORE_CONTRACT_TEXTS.text}{" "}
-          {target?.partner_name === null ? (
-            <span className="mt-3 block">
-              <WarningNote>{RESTORE_CONTRACT_TEXTS.partnerRemoved}</WarningNote>
-            </span>
-          ) : null}
-        </>
-      }
+      description={RESTORE_CONTRACT_TEXTS.text}
+      refused={partnerRemoved}
+      notice={partnerRemoved ? <WarningNote>{RESTORE_CONTRACT_TEXTS.partnerRemoved}</WarningNote> : null}
       confirmLabel={REMOVED_CONTRACT_TEXTS.restore}
       pendingLabel={RESTORE_CONTRACT_TEXTS.pending}
       variant="default"
+      blockingCodes={{ contract_partner_removed: null }}
       codes={["contract_number_in_use"]}
       codeHints={{
         contract_number_in_use: target?.number ? (
