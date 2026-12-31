@@ -348,7 +348,7 @@ async fn undoing_a_purchase_of_the_first_guide_never_changes_the_second(pool: Pg
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_guide_keeps_its_amounts_when_payments_and_taxes_come_back(pool: PgPool) {
+async fn a_guide_that_grew_keeps_its_amount_when_the_next_one_opens(pool: PgPool) {
     let mut case = Case::new(&pool).await;
     case.purchase("2026-08-05").await;
     case.settle_month("2026-08-01", FUNRURAL).await;
@@ -362,7 +362,11 @@ async fn a_guide_keeps_its_amounts_when_payments_and_taxes_come_back(pool: PgPoo
     let next = case.guide_kept(&after_grown).await.unwrap();
     assert_eq!(case.title(next).await.amount(), C);
     assert_eq!(case.title(grown.id()).await, grown);
+}
 
+#[sqlx::test(migrations = false)]
+async fn a_guide_keeps_its_amounts_when_a_tax_comes_back(pool: PgPool) {
+    let case = Case::opening(&pool).await;
     let changed = case.purchase("2026-10-05").await;
     case.purchase("2026-10-06").await;
     case.settle_month("2026-10-01", 20_000).await;
@@ -375,7 +379,11 @@ async fn a_guide_keeps_its_amounts_when_payments_and_taxes_come_back(pool: PgPoo
     assert_eq!(case.tax_status(&changed).await, WithholdingStatus::Withheld);
     assert_eq!(case.guide_kept(&changed).await, None);
     assert_eq!(case.month("2026-10-01").await.unwrap(), october);
+}
 
+#[sqlx::test(migrations = false)]
+async fn a_guide_keeps_its_amounts_when_a_payment_comes_back(pool: PgPool) {
+    let case = Case::opening(&pool).await;
     case.purchase("2026-09-05").await;
     let first = case.month("2026-09-01").await.unwrap();
     let payment = case.docs.settle(&first, FUNRURAL, 0, 0).await;
