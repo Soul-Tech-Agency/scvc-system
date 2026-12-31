@@ -3,8 +3,10 @@
 import { useQueryClient } from "@tanstack/react-query";
 
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { SubmitButton } from "@/components/shared/submit-button";
 import { WarningNote } from "@/components/shared/warning-note";
 import { Button } from "@/components/ui/button";
+import { DialogFooter } from "@/components/ui/dialog";
 import { useCan } from "@/lib/account/active-company-context";
 import { notify } from "@/lib/notify";
 
@@ -16,6 +18,8 @@ import { isNotFound } from "../lib/page-errors";
 import { movementPath, ticketPath, titleHref } from "../lib/paths";
 import { useSettlementAdvice } from "../lib/settlement-advice";
 import { TextLink } from "@/components/shared/text-link";
+import { FormDialog } from "./card-entry-dialogs";
+import { CompanyWithdrawalAnswerForm } from "./company-withdrawal-answer";
 
 export const GRAIN_STAYS_OUT_TEXT =
   "O grão não volta sozinho para o estoque. Para voltar, é preciso desfazer a saída ou registrar um ajuste.";
@@ -60,9 +64,12 @@ function StockExitLink({ exit }: { exit: StockExit | null }) {
   return <TextLink href={movementPath(exit.movement_id)}>Ir para o movimento da saída</TextLink>;
 }
 
-export function cancelSaleDescription(sale: Pick<Sale, "quantity" | "product_name">): string {
+export function cancelSaleDescription(sale: Pick<Sale, "quantity" | "product_name" | "movement_kind">): string {
   const product = sale.product_name ? ` de ${sale.product_name}` : "";
-  return `A saída de ${sacksText(sale.quantity)}${product} não foi uma venda. A venda é cancelada e não gera conta a receber. O estoque não muda.`;
+  const exit = `A saída de ${sacksText(sale.quantity)}${product} não foi uma venda.`;
+  return sale.movement_kind === "exit"
+    ? `${exit} Ela não gera conta a receber. O estoque não muda. Diga para que o grão saiu.`
+    : `${exit} A venda é cancelada e não gera conta a receber. O estoque não muda.`;
 }
 
 export function CancelSaleDialog({
@@ -72,7 +79,7 @@ export function CancelSaleDialog({
   onDone,
   onCloseAutoFocus,
 }: {
-  sale: (Pick<Sale, "id" | "quantity" | "product_name"> & StockExit) | null;
+  sale: (Pick<Sale, "id" | "quantity" | "product_name" | "movement_kind"> & StockExit) | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onDone?: () => void;
@@ -80,6 +87,7 @@ export function CancelSaleDialog({
 }) {
   const queryClient = useQueryClient();
   const cancel = useCancelSale();
+  const exit = sale?.movement_kind === "exit" ? sale : null;
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: saleKeys.all });
     onOpenChange(false);
@@ -89,37 +97,70 @@ export function CancelSaleDialog({
       {CANCEL_SALE_TEXTS.refresh}
     </Button>
   );
+  const description = (
+    <span className="flex flex-col gap-2">
+      <span className="wrap-anywhere">{sale ? cancelSaleDescription(sale) : ""}</span>
+      <WarningNote>{GRAIN_STAYS_OUT_TEXT}</WarningNote>
+      <StockExitLink exit={sale} />
+    </span>
+  );
   return (
-    <ConfirmDialog
-      open={open && sale !== null}
-      onOpenChange={onOpenChange}
-      title={CANCEL_SALE_TEXTS.title}
-      description={
-        <span className="flex flex-col gap-2">
-          <span className="wrap-anywhere">{sale ? cancelSaleDescription(sale) : ""}</span>
-          <WarningNote>{GRAIN_STAYS_OUT_TEXT}</WarningNote>
-          <StockExitLink exit={sale} />
-        </span>
-      }
-      confirmLabel={CANCEL_SALE_TEXTS.confirm}
-      pendingLabel={CANCEL_SALE_TEXTS.pending}
-      cancelLabel={CANCEL_SALE_TEXTS.back}
-      codes={["sale_not_pending", "title_has_settlements"]}
-      codeHints={{ sale_not_pending: refreshButton, title_has_settlements: refreshButton }}
-      onConfirm={async () => {
-        if (!sale) return;
-        try {
-          await cancel.mutateAsync(sale.id);
-        } catch (error) {
-          if (!isNotFound(error)) throw error;
-          void queryClient.invalidateQueries({ queryKey: saleKeys.all });
-          return;
-        }
-        notify.success(CANCEL_SALE_TEXTS.done);
-        onDone?.();
-      }}
-      onCloseAutoFocus={onCloseAutoFocus}
-    />
+    <>
+      <FormDialog
+        title={CANCEL_SALE_TEXTS.title}
+        description={description}
+        pending={cancel.isPending}
+        open={open && exit !== null}
+        onOpenChange={onOpenChange}
+        onCloseAutoFocus={onCloseAutoFocus}
+      >
+        {exit ? (
+          <CompanyWithdrawalAnswerForm
+            send={(answer) => cancel.mutateAsync({ id: exit.id, answer })}
+            onDone={() => {
+              notify.success(CANCEL_SALE_TEXTS.done);
+              onDone?.();
+              onOpenChange(false);
+            }}
+            onRefresh={refresh}
+            footer={
+              <DialogFooter>
+                <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+                  {CANCEL_SALE_TEXTS.back}
+                </Button>
+                <SubmitButton variant="destructive" pendingLabel={CANCEL_SALE_TEXTS.pending}>
+                  {CANCEL_SALE_TEXTS.confirm}
+                </SubmitButton>
+              </DialogFooter>
+            }
+          />
+        ) : null}
+      </FormDialog>
+      <ConfirmDialog
+        open={open && sale !== null && exit === null}
+        onOpenChange={onOpenChange}
+        title={CANCEL_SALE_TEXTS.title}
+        description={description}
+        confirmLabel={CANCEL_SALE_TEXTS.confirm}
+        pendingLabel={CANCEL_SALE_TEXTS.pending}
+        cancelLabel={CANCEL_SALE_TEXTS.back}
+        codes={["sale_not_pending", "title_has_settlements"]}
+        codeHints={{ sale_not_pending: refreshButton, title_has_settlements: refreshButton }}
+        onConfirm={async () => {
+          if (!sale) return;
+          try {
+            await cancel.mutateAsync({ id: sale.id });
+          } catch (error) {
+            if (!isNotFound(error)) throw error;
+            void queryClient.invalidateQueries({ queryKey: saleKeys.all });
+            return;
+          }
+          notify.success(CANCEL_SALE_TEXTS.done);
+          onDone?.();
+        }}
+        onCloseAutoFocus={onCloseAutoFocus}
+      />
+    </>
   );
 }
 

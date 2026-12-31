@@ -50,6 +50,7 @@ import { OperationReverse, reverseTargetOf, type ReverseTarget } from "./operati
 import { RowActions, type RowAction } from "./row-actions";
 import { SALE_CONTRACTS_TEXTS, SaleContractsCell, useCanSplit } from "./sale-contracts-section";
 import { SalePriceDialog } from "./sale-price-dialog";
+import { SalesTabs } from "./sales-tabs";
 import { TextLink } from "@/components/shared/text-link";
 
 export const SALES_TEXTS = {
@@ -351,6 +352,7 @@ function SalesList() {
         count={<ListCount text={total === undefined ? null : saleCountText(total)} />}
         description={SALES_TEXTS.description}
       />
+      <SalesTabs />
       <AttentionStrip title={SALES_TEXTS.stripTitle} lines={stripLines} className="mb-4" />
       <div className="mb-4 flex min-w-0 flex-col gap-3">
         {list.filterArea(labels)}

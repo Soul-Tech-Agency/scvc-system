@@ -23,11 +23,20 @@ import { withdrawalKeys, type WithdrawalListParams } from "../api/keys";
 import { useFinanceSettings, usePendingWithdrawalCount } from "../api/settings";
 import { useWithdrawals, type Withdrawal } from "../api/withdrawals";
 import { producerName, productAndHarvest, sacksText } from "../lib/commercial";
+import { COMPANY_WITHDRAWAL_TEXTS } from "../lib/company-withdrawals";
 import { WITHDRAWAL_WAIVER_TEXTS, canCharge, grainToBuy, isFullyWaived, isWaived } from "../lib/withdrawal-waiver";
 import { withdrawalCountText } from "../lib/labels";
 import { SHAREHOLDER_TEXTS } from "../lib/shareholder-exemption";
 import { isForbidden } from "../lib/page-errors";
-import { FINANCE_PATHS, historyPath, movementPath, ticketPath, titleHref, withdrawalPath } from "../lib/paths";
+import {
+  COMMERCIAL_PATHS,
+  FINANCE_PATHS,
+  historyPath,
+  movementPath,
+  ticketPath,
+  titleHref,
+  withdrawalPath,
+} from "../lib/paths";
 import { NotChargeDialog } from "./commercial-dialogs";
 import { useChipLabels, useCommercialFilters, useTicketLinks } from "./commercial-filters";
 import { GrainToBuyBadge, ShareholderBadge, TitleBadges, WithdrawalStatusBadge } from "./finance-badges";
@@ -158,11 +167,14 @@ function useWithdrawalActions() {
   };
 }
 
+const COMPANY_LINKS = [{ label: COMPANY_WITHDRAWAL_TEXTS.link, href: COMMERCIAL_PATHS.companyWithdrawals }];
+
 type WithdrawalDialog = { kind: "fee" | "not-charge"; withdrawal: Withdrawal };
 
 function WithdrawalsList() {
   const isOwner = useIsOwner();
   const isFarm = useActiveCompany()?.company.kind === "farm";
+  const canSeeSales = useCan("sale:read");
   const queryClient = useQueryClient();
   const list = useCommercialFilters(isFarm ? "farm_withdrawal" : "withdrawal");
   const { partner, ...rest } = list.params;
@@ -351,6 +363,7 @@ function WithdrawalsList() {
         title={WITHDRAWALS_TEXTS.title}
         count={<ListCount text={total === undefined ? null : withdrawalCountText(total)} />}
         description={isFarm ? WITHDRAWALS_TEXTS.farmDescription : WITHDRAWALS_TEXTS.description}
+        links={canSeeSales ? COMPANY_LINKS : []}
       />
       {worklist ? (
         <WorklistAlert />

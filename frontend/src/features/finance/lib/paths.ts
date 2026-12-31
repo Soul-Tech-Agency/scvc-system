@@ -118,6 +118,7 @@ export const COMMERCIAL_PATHS = {
   purchases: "/comercial/compras",
   newPurchase: "/comercial/compras/nova",
   sales: "/comercial/vendas",
+  companyWithdrawals: "/comercial/vendas/retiradas",
   withdrawals: "/comercial/retiradas",
 } as const;
 
@@ -177,6 +178,10 @@ export function salePath(id: string): string {
 export function saleSplitPath(id: string, fromContract?: string): string {
   const path = `${salePath(id)}/dividir`;
   return fromContract ? `${path}?${new URLSearchParams({ contrato: fromContract, voltar: "contrato" })}` : path;
+}
+
+export function movementCompanyWithdrawalPath(movementId: string): string {
+  return `${COMMERCIAL_PATHS.companyWithdrawals}?movimento=${movementId}`;
 }
 
 export function withdrawalPath(id: string): string {

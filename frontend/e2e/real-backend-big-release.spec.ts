@@ -236,19 +236,27 @@ test("cancels a sale that waits for its exit and keeps the company's withdrawal"
   await open(page, `/comercial/vendas/${saleId}`);
   await page.getByRole("button", { name: "Mais ações" }).click();
   await page.getByRole("menuitem", { name: "Cancelar venda" }).click();
-  const dialog = page.getByRole("alertdialog", { name: "Cancelar esta venda?" });
+  const dialog = page.getByRole("dialog", { name: "Cancelar esta venda?" });
+  await dialog.getByRole("radio", { name: "Doação" }).check();
+  await dialog.getByRole("textbox", { name: "Motivo" }).fill("Festa da comunidade");
   await checkAccessible(page);
   await dialog.getByRole("button", { name: "Cancelar venda", exact: true }).click();
   await expect(page.getByText("Venda cancelada.").first()).toBeVisible();
 
   const withdrawals = () => api<Withdrawal[]>(world, "get", "/company-withdrawals?per_page=100");
   await expect.poll(async () => (await withdrawals()).map((row) => row.status), { timeout: 30_000 }).toEqual([
-    "waiting",
+    "answered",
   ]);
   const [withdrawal] = await withdrawals();
   const movement = await api<{ lines: { quantity: number }[] }>(world, "get", `/movements/${withdrawal.movement_id}`);
   expect(movement.lines.map((line) => Math.abs(line.quantity))).toEqual([withdrawal.quantity]);
   expect(withdrawal.quantity).toBe(20_000_000);
+
+  await open(page, `/comercial/vendas/${saleId}`);
+  await page.getByRole("link", { name: "Ver retirada da companhia" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Retiradas da companhia" })).toBeVisible();
+  await expect(page.getByRole("main").getByText("Festa da comunidade").first()).toBeVisible();
+  await checkAccessible(page);
 
   await api(world, "post", `/tickets/${ticketId}/revert`, { reason: "Teste de navegador" }, 200);
   // The revert reaches finance through the stock event.

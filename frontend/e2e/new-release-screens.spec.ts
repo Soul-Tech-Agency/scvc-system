@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { aCompanyWithdrawal, sacks } from "@/features/finance/test/factories";
 import { aCompany, aProduct, errorBody, pageOf } from "@/test/factories";
 
 import { wcagViolations } from "./support/axe";
@@ -84,6 +85,24 @@ const salary = {
 };
 const salaries = (rows: unknown[]): Handler =>
   ok({ data: rows, meta: { page: 1, per_page: 100, total: rows.length, totals: { amount: rows.length * 250_000 } } });
+
+const waitingWithdrawal = aCompanyWithdrawal({
+  status: "waiting",
+  purpose: null,
+  reason: null,
+  recipient_id: null,
+  recipient_name: null,
+  answered_by_name: null,
+  answered_at: null,
+});
+const companyWithdrawals = (data: unknown[]): Handler =>
+  ok({
+    data,
+    meta: {
+      ...pageOf(data, 20).meta,
+      totals: { quantity: data.length * sacks(40), cost: data.length > 0 ? 472_000 : null, quantity_without_cost: 0 },
+    },
+  });
 
 const nothing = { receivable: 0, payable: 0 };
 const forecast = (lines: unknown[]): Handler =>
@@ -233,6 +252,15 @@ const screens: Screen[] = [
     loaded: "Só cabem 400,00 sc das 500,00 sc desta carga.",
     empty: { "GET /movements/old-exits": ok({ data: { change_count: 0, changes: [], balances: [], kept_count: 0, kept: [] } }) },
     emptyText: "Nenhuma saída antiga mudaria de safra.",
+  },
+  {
+    path: "/comercial/vendas/retiradas",
+    heading: "Retiradas da companhia",
+    data: { "GET /company-withdrawals": companyWithdrawals([waitingWithdrawal]) },
+    loaded: "Sem motivo",
+    empty: { "GET /company-withdrawals": companyWithdrawals([]) },
+    emptyText: "Nenhuma retirada da companhia",
+    action: { role: "button", name: "Responder: 40,00 sc de Milho, saída de 05/10/2026" },
   },
   {
     path: "/financeiro/encontros-de-contas",

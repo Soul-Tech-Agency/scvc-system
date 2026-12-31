@@ -67,7 +67,7 @@ Phone (360 px): the status block comes first and is the largest thing on the pag
 
 ## Components
 
-`PageHeader` with `Breadcrumb`, `Alert` (the status block, with `AlertTitle` as an `h2`), `Badge` (6.9), `LabeledValue` (`dl`), `Table`, `Quantity`, `Money`, `DateTime`, `Button`, `DropdownMenu`, `Dialog` (define buyer and price), `ConfirmDialog` (`simple`: cancelar venda), `ReverseMovementDialog` (`components/shared`), `OperationInvoices` (`components/shared`, the block "Notas fiscais"), `PartnerCombobox`, `ContractSelect`, `MoneyInput`, `Skeleton`, `RequirePermission`.
+`PageHeader` with `Breadcrumb`, `Alert` (the status block, with `AlertTitle` as an `h2`), `Badge` (6.9), `LabeledValue` (`dl`), `Table`, `Quantity`, `Money`, `DateTime`, `Button`, `DropdownMenu`, `Dialog` (define buyer and price; cancelar venda of an exit), `ConfirmDialog` (`simple`: cancelar venda of a transfer), `ReverseMovementDialog` (`components/shared`), `OperationInvoices` (`components/shared`, the block "Notas fiscais"), `PartnerCombobox`, `ContractSelect`, `MoneyInput`, `Skeleton`, `RequirePermission`.
 
 ## Header
 
@@ -88,7 +88,7 @@ One block, always first. Its title is the situation's word, with the hidden pref
 |---|---|---|
 | Pendente | "A venda ainda não gerou conta a receber." (or, when part is priced, "A venda ainda não tem preço em {x} sc, então essa parte não gerou conta a receber.") then "O que falta:" and a list with one item per missing thing (below) | "Definir comprador e preço" (`default`), and, for a missing price of a contract a fixar, "Registrar fixação no contrato" (`outline`, a link to the contract, with `contract:read`) |
 | Precificada | "A venda está registrada: {valor} a receber de {comprador}." and the link(s) to the conta(s): "Ver a conta a receber" for one; when several fixations made the contas, one link per conta, each worded "Fixação de {produto} em {data}"; when several allocations made them (#121), one link per conta, each worded "Contrato {número}" (below) | none |
-| Cancelada | "Esta venda foi cancelada e não gera cobrança." | none |
+| Cancelada | "Esta venda foi cancelada e não gera cobrança." | "Ver retirada da companhia", when the exit is in "Retiradas da companhia" (`/comercial/vendas/retiradas?movimento={id}`); none for a sale to a producer |
 | Desfeita | `warning`: "O estoque desfez o movimento desta venda, mas a conta a receber já tinha baixa e foi mantida. Estorne as baixas da conta para fechá-la." and the link "Ver a conta a receber" | none |
 
 **What is missing** (worked out from the sale: no buyer; an item with no price):
@@ -173,7 +173,7 @@ The block `OperationInvoices` (`components/shared`, specified in `screens/fiscal
 
 | The sale | Text | Action |
 |---|---|---|
-| Pendente | "Defina o comprador e o preço para gerar a conta a receber. Se esta saída não foi uma venda (uma doação, um consumo), cancele a venda: ela não gera cobrança e o estoque não muda." Without `sale:update`: "Peça a quem pode definir o comprador e o preço, para gerar a conta a receber. Se esta saída não foi uma venda (uma doação, um consumo), peça para cancelar a venda: ela não gera cobrança e o estoque não muda." | "Definir comprador e preço", "Cancelar venda" |
+| Pendente | "Defina o comprador e o preço para gerar a conta a receber. Se esta saída não foi uma venda (uso próprio, doação, amostra), cancele a venda e diga o motivo." Without `sale:update`: "Peça a quem pode definir o comprador e o preço, para gerar a conta a receber. Se esta saída não foi uma venda (uso próprio, doação, amostra), peça para cancelar a venda, com o motivo." A sale to a producer (a transfer) keeps the old end: "(uma doação, um consumo), cancele a venda: ela não gera cobrança e o estoque não muda." | "Definir comprador e preço", "Cancelar venda" |
 | Precificada, an allocation's conta has a baixa (#121 AC-31) | first line: "Esta venda já tem recebimento. Estorne as baixas para mudar a divisão." While part of the ticket has no contract and no price, that part can still be divided: "Uma parte desta venda já tem recebimento. Estorne as baixas para mudar essa parte." | the link "Ver a conta a receber" |
 | Precificada, with or without allocations, no note and no baixa (#121 AC-29) | first line: "A divisão entre contratos ainda pode mudar: as contas e as comissões são refeitas." | "Dividir entre contratos" |
 | Precificada, with a note Processando or Autorizada (#121 AC-30 to AC-32) | first line: "Esta venda já tem nota fiscal: a divisão só muda como correção, com o motivo, sem mudar o valor total nem as parcelas." (Q-10 (a), decided) | "Dividir entre contratos" |
@@ -233,21 +233,29 @@ The block `OperationInvoices` (`components/shared`, specified in `screens/fiscal
 
 Errors: `sale_not_pending` ("Esta venda já tem preço ou foi cancelada.") as an `Alert` destructive inside the dialog with "Atualizar"; `contract_harvest_mismatch`, `contract_mismatch` ("O contrato não é deste parceiro e deste produto, ou não é do tipo desta operação."), and `contract_closed` under "Contrato"; `title_has_settlements` ("A conta já tem baixas. Estorne as baixas antes.", a fixation's receivable already settled) as an `Alert` inside the dialog; 404 `not_found` (buyer or contract removed) as an `Alert` with the API's message, since it names no field; 409 `conflict` as an `Alert` with "Atualizar"; the rest as in section 9.
 
-## Cancelar venda (`ConfirmDialog`, `simple`)
+## Cancelar venda
+
+A sale made by an exit (`movement_kind` `exit`): a `Dialog` that asks what the grain left for, and the exit becomes a "retirada da companhia" (#156).
 
 ```
 +--------------------------------------------------------------+
 | Cancelar esta venda?                                         |
-| A saída de 450,00 sc de Milho não foi uma venda. A venda é   |
-| cancelada e não gera conta a receber. O estoque não muda.    |
-|                                                              |
+| A saída de 450,00 sc de Milho não foi uma venda. Ela não     |
+| gera conta a receber. O estoque não muda. Diga para que o    |
+| grão saiu.                                                   |
+| Para quê   ( ) Uso próprio  ( ) Doação                       |
+|            ( ) Amostra      ( ) Outro                        |
+| Motivo     [                                        ]  0/200 |
+| Quem recebeu (opcional) [ Escolha o parceiro               v]|
 |                     [ Voltar ] [ Cancelar venda ]            |
 +--------------------------------------------------------------+
 ```
 
+- The fields and their messages are in `company-withdrawals.md`, "The answer".
+- A sale to a producer (`transfer`) keeps the `ConfirmDialog` (`simple`) with no question: "A saída de 100,00 sc de Soja não foi uma venda. A venda é cancelada e não gera conta a receber. O estoque não muda."
 - Because the action is named "Cancelar venda", the dismiss button is "Voltar" (6.5).
 - The confirm is `destructive`; pending "Cancelando…", both buttons disabled. **Success:** toast "Venda cancelada."; the badge becomes Cancelada. The answer of a cancel carries every name as `null` (the API returns the sale without them), so the page reads the sale again instead of using it. **Error:** `sale_not_pending` and `title_has_settlements` as an `Alert` inside the dialog with "Atualizar"; the rest as in section 9.
-- Call: `POST /sales/{id}/cancel` (`finance_sale_cancel`; needs `sale:update`).
+- Call: `POST /sales/{id}/cancel` (`finance_sale_cancel`; needs `sale:update`), with `purpose`, `reason`, and `recipient_id` for an exit, and no body for a transfer.
 
 ## Estornar venda
 
