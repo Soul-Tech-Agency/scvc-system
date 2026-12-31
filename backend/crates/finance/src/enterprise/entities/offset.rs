@@ -207,6 +207,24 @@ fn take_released(
     Ok(settlements)
 }
 
+/// Why a purchase's amount leaves its month's guide.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GuideLeft {
+    PurchaseUndone,
+    TaxChanged,
+    MonthMoved,
+}
+
+impl GuideLeft {
+    fn text(self) -> &'static str {
+        match self {
+            Self::PurchaseUndone => "compra desfeita",
+            Self::TaxChanged => "imposto da compra alterado",
+            Self::MonthMoved => "compra mudou de competência",
+        }
+    }
+}
+
 impl Offset {
     pub fn plan(
         draft: OffsetDraft,
@@ -400,19 +418,16 @@ impl Offset {
         })
     }
 
-    /// The reversal of what a purchase leaves of a month's guide. [`Title::leave_guide`] takes it
+    /// The reversal of what a purchase leaves of a month's guide, for `why`. [`Title::leave_guide`] takes it
     /// from the parcelas.
     pub fn off_guide(
         company_id: Uuid,
         purchase_id: Uuid,
         amount: i64,
+        why: GuideLeft,
         cause: ReversalCause,
     ) -> Self {
         let code = ReversalReason::WithholdingLeftMonth;
-        let why = match cause.reason {
-            ReversalReason::PurchaseUndone | ReversalReason::PurchaseRejected => "compra desfeita",
-            _ => "imposto da compra alterado",
-        };
         Self {
             id: Uuid::now_v7(),
             company_id,
@@ -423,7 +438,7 @@ impl Offset {
             settled_on: cause.settled_on,
             created_at: Utc::now(),
             deleted_at: None,
-            reason: Some(code.because(why, cause.month_closed.then_some(cause.settled_on))),
+            reason: Some(code.because(why.text(), cause.month_closed.then_some(cause.settled_on))),
             created_by: cause.created_by,
             reversed_by: None,
             reversal_reason: None,
@@ -1062,13 +1077,14 @@ mod tests {
     #[test]
     fn each_cause_of_a_decrease_has_its_own_reason() {
         let purchase_id = Uuid::now_v7();
-        let left = |reason, month_closed| {
+        let left = |why, month_closed| {
             Offset::off_guide(
                 Uuid::now_v7(),
                 purchase_id,
                 16_300,
+                why,
                 ReversalCause {
-                    reason,
+                    reason: ReversalReason::WithholdingLeftMonth,
                     settled_on: "2027-01-01".parse().unwrap(),
                     month_closed,
                     created_by: None,
@@ -1078,19 +1094,24 @@ mod tests {
         };
         for (cause, closed, reason) in [
             (
-                ReversalReason::PurchaseUndone,
+                GuideLeft::PurchaseUndone,
                 false,
                 "Retenção saiu do mês: compra desfeita",
             ),
             (
-                ReversalReason::PurchaseRejected,
+                GuideLeft::PurchaseUndone,
                 true,
                 "Retenção saiu do mês: compra desfeita (mês fechado: lançado em 01/01/2027)",
             ),
             (
-                ReversalReason::WithholdingLeftMonth,
+                GuideLeft::TaxChanged,
                 false,
                 "Retenção saiu do mês: imposto da compra alterado",
+            ),
+            (
+                GuideLeft::MonthMoved,
+                false,
+                "Retenção saiu do mês: compra mudou de competência",
             ),
         ] {
             let offset = left(cause, closed);

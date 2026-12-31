@@ -16,6 +16,7 @@ use crate::application::usecases::period_lock;
 use crate::application::usecases::purchase_request_expense::{
     named_by, refuse_payroll, title_changed,
 };
+use crate::application::usecases::withholding::reversed_of;
 use crate::application::usecases::{
     Labels, Ports, Repositories, invalid, load_labels, require_machine, require_partner,
     require_planting,
@@ -191,7 +192,15 @@ impl UpdateTitleUseCase {
                     "A data desta conta vem do contrato. Mude a data de pagamento do corretor no contrato.",
                 ));
             }
-            let replaced = title.replace_installments(drafts);
+            let reversed: i64 = if matches!(title.origin(), TitleOrigin::MonthlyWithholding(_)) {
+                reversed_of(&self.repositories, actor.company_id(), &[title.id()])
+                    .await?
+                    .into_values()
+                    .sum()
+            } else {
+                0
+            };
+            let replaced = title.redate(reversed, drafts);
             crate::application::usecases::not_charged::origin_guard::checked(
                 &self.repositories,
                 actor.company_id(),

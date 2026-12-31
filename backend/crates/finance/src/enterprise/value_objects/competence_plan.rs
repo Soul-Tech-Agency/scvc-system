@@ -108,6 +108,8 @@ pub struct PlanMonth {
     pub referenced: Vec<i16>,
     /// The purchases whose amount is on another guide of the month.
     pub elsewhere: Vec<Uuid>,
+    /// What leaves a guide with nothing paid is a reversal (#155).
+    pub guide_reversal: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -377,7 +379,8 @@ pub fn plan(purchases: &[PlanPurchase], months: &[PlanMonth], mode: PlanMode) ->
         let month = figures.get(key).copied()?;
         let payable = month.payable.as_ref()?;
         let shrink = -payable.delta_to(month.withheld + delta);
-        (delta < 0 && shrink > 0 && !payable.title.can_adjust(-shrink)).then_some((month, shrink))
+        (delta < 0 && shrink > 0 && !payable.can_lose(shrink, month.guide_reversal))
+            .then_some((month, shrink))
     };
     loop {
         loop {
@@ -515,6 +518,13 @@ pub fn plan(purchases: &[PlanPurchase], months: &[PlanMonth], mode: PlanMode) ->
             let withheld_after = withheld_before + delta;
             let target = withheld_after.max(settled);
             let payable_after = match payable {
+                Some(guide)
+                    if delta != 0
+                        && month
+                            .is_some_and(|month| guide.loses_by_reversal(month.guide_reversal)) =>
+                {
+                    target
+                }
                 Some(guide) if delta != 0 => {
                     let referenced = month
                         .map(|month| month.referenced.as_slice())
@@ -638,6 +648,7 @@ mod tests {
             payable: (withheld > 0).then(|| guide(payable(withheld, settled), 0)),
             referenced: if settled > 0 { vec![1] } else { vec![] },
             elsewhere: vec![],
+            guide_reversal: false,
         }
     }
 
@@ -839,6 +850,7 @@ mod tests {
             payable: Some(guide(title, 0)),
             referenced: vec![],
             elsewhere: vec![],
+            guide_reversal: false,
         }
     }
 
@@ -869,6 +881,26 @@ mod tests {
                 PendingReason::HeldInstallments
             );
             assert_eq!(figures(&plan, tax, sep()).withheld_after, 1_000);
+        }
+    }
+
+    #[test]
+    fn the_installments_of_a_guide_that_loses_by_reversal_hold_nothing() {
+        let tax = Uuid::now_v7();
+        let purchases = [
+            purchase(tax, "2026-09-10", 300, to(oct())),
+            purchase(tax, "2026-09-11", 300, to(oct())),
+        ];
+        for mode in [PlanMode::Live, PlanMode::Recompute { force: true }] {
+            let september = PlanMonth {
+                guide_reversal: true,
+                ..two_installments_unpaid(tax)
+            };
+
+            let plan = plan(&purchases, &[september], mode);
+
+            assert_eq!(outcomes(&plan), [Some(Outcome::Move); 2], "{mode:?}");
+            assert_eq!(figures(&plan, tax, sep()).payable_after, 400);
         }
     }
 

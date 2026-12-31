@@ -759,6 +759,39 @@ impl Title {
         Ok(())
     }
 
+    /// Whether what was settled fixes its dates: anything but what reversals (`reversed`) took from a
+    /// month's guide that still owes, which is no payment.
+    pub fn counts_settled(&self, reversed: i64) -> bool {
+        let reduced = self.origin.kind() == TitleOriginKind::MonthlyWithholding
+            && self.settled() == reversed
+            && self.open_amount() > 0;
+        self.settled() > 0 && !reduced
+    }
+
+    /// [`replace_installments`](Self::replace_installments), but a month's guide that only
+    /// reversals reduced changes its dates, never its amounts.
+    pub fn redate(
+        &mut self,
+        reversed: i64,
+        drafts: Vec<InstallmentDraft>,
+    ) -> Result<(), DomainError> {
+        if self.settled() == 0 || self.counts_settled(reversed) {
+            return self.replace_installments(drafts);
+        }
+        let dated = number(drafts)?;
+        if !dated
+            .iter()
+            .map(Installment::amount)
+            .eq(self.installments.iter().map(Installment::amount))
+        {
+            return Err(title_has_settlements());
+        }
+        for (installment, new) in self.installments.iter_mut().zip(dated) {
+            installment.due_on = new.due_on;
+        }
+        Ok(())
+    }
+
     pub fn revalue(&mut self, drafts: Vec<InstallmentDraft>) -> Result<(), DomainError> {
         if self.has_settlements() {
             return Err(self.settled_refusal());
@@ -1503,7 +1536,37 @@ mod tests {
     }
 
     #[test]
+    fn a_guide_only_reversals_reduced_changes_its_date_and_not_its_amounts() {
+        let mut guide = title(
+            TitleOrigin::MonthlyWithholding(Uuid::now_v7()),
+            vec![installment("2026-12-18", 48_900)],
+        );
+        guide.settle(1, 16_300).unwrap();
+        let on = |due_on: &str| vec![installment(due_on, 48_900)];
+
+        guide.redate(16_300, on("2026-12-21")).unwrap();
+        assert_eq!(guide.installments()[0].due_on(), date("2026-12-21"));
+        assert_eq!(guide.open_amount(), 32_600);
+        let split = vec![
+            installment("2026-12-21", 16_300),
+            installment("2026-12-28", 32_600),
+        ];
+        assert!(guide.redate(16_300, split).is_err());
+        assert!(guide.redate(16_299, on("2026-12-22")).is_err());
+        guide.settle(1, 32_600).unwrap();
+        assert!(guide.redate(48_900, on("2026-12-22")).is_err());
+
+        let mut fixation = title(
+            TitleOrigin::Fixation(Uuid::now_v7()),
+            vec![installment("2026-12-18", 48_900)],
+        );
+        fixation.settle(1, 16_300).unwrap();
+        assert!(fixation.redate(16_300, on("2026-12-21")).is_err());
+    }
+
+    #[test]
     fn what_leaves_a_guide_comes_off_its_last_open_parcela_first_and_the_amounts_stay() {
+        use crate::enterprise::entities::offset::GuideLeft;
         use crate::enterprise::value_objects::reversal_cause::ReversalCause;
         use crate::enterprise::value_objects::reversal_reason::ReversalReason;
 
@@ -1522,6 +1585,7 @@ mod tests {
                 Uuid::now_v7(),
                 Uuid::now_v7(),
                 amount,
+                GuideLeft::PurchaseUndone,
                 ReversalCause {
                     reason: ReversalReason::PurchaseUndone,
                     settled_on: date("2026-12-01"),

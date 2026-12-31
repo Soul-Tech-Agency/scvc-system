@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, Origin, UseCaseError};
 use uuid::Uuid;
 
 use super::period_lock::closed_months;
@@ -11,7 +11,7 @@ use crate::application::repositories::traits::unit_of_work::{
     Changes, GuideExit, MonthPayable, MonthlyWithholdingChange,
 };
 use crate::enterprise::entities::monthly_withholding::{MonthGuide, MonthlyWithholding, describe};
-use crate::enterprise::entities::offset::Offset;
+use crate::enterprise::entities::offset::{GuideLeft, Offset};
 use crate::enterprise::entities::purchase::{Purchase, PurchaseWithholding};
 use crate::enterprise::entities::withholding_notice::{WithholdingChange, WithholdingNotice};
 use crate::enterprise::entities::withholding_tax::WithholdingTax;
@@ -19,6 +19,7 @@ use crate::enterprise::value_objects::calendar::{first_of_month, format_month};
 use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::producer_note::ProducerNote;
 use crate::enterprise::value_objects::reversal_cause::ReversalCause;
+use crate::enterprise::value_objects::reversal_reason::ReversalReason;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 use crate::enterprise::value_objects::withholding_reason::WithholdingReason;
@@ -180,14 +181,50 @@ async fn own_guide(
     else {
         return Ok(None);
     };
-    let reversed = repositories
-        .settlements
-        .not_charged_shares(company_id, &[title.id()])
+    let reversed = reversed_of(repositories, company_id, &[title.id()])
         .await?
-        .iter()
-        .map(|share| share.reversed)
+        .into_values()
         .sum();
     Ok(Some(MonthGuide { title, reversed }))
+}
+
+/// What reversals took from each of these titles.
+pub async fn reversed_of(
+    repositories: &Repositories,
+    company_id: Uuid,
+    title_ids: &[Uuid],
+) -> Result<BTreeMap<Uuid, i64>, UseCaseError> {
+    let mut reversed = BTreeMap::new();
+    for share in repositories
+        .settlements
+        .not_charged_shares(company_id, title_ids)
+        .await?
+    {
+        *reversed.entry(share.title_id).or_default() += share.reversed;
+    }
+    Ok(reversed)
+}
+
+/// The audit of a reversal on a month's guide.
+pub fn guide_reversal_action(
+    origin: &impl Origin,
+    guide_id: Uuid,
+    payee_id: Uuid,
+    offset: &Offset,
+) -> ActionPerformed {
+    ActionPerformed::new(origin, "finance.title.reverse", "title", guide_id)
+        .after(json!({
+            "reversals": [{
+                "id": offset.id(),
+                "purchase_id": offset.purchase_id(),
+                "amount": offset.amount(),
+                "settled_on": offset.settled_on(),
+                "reason_code": offset.reason_code().map(|code| code.as_str()),
+                "reason": offset.reason(),
+                "created_by": offset.created_by(),
+            }],
+        }))
+        .subject_ids([payee_id])
 }
 
 /// What the purchase has on its months' guides: a `Reverted` amount is still on its guide.
@@ -263,30 +300,27 @@ pub fn leave_by_reversal(
     months: &mut [MonthlyWithholdingChange],
     changes: &mut Changes,
 ) {
+    let why = match cause.reason {
+        ReversalReason::PurchaseUndone | ReversalReason::PurchaseRejected => {
+            GuideLeft::PurchaseUndone
+        }
+        _ => GuideLeft::TaxChanged,
+    };
     for change in months {
         let Some(guide_id) = left.get(&change.month.tax_id()).copied() else {
             continue;
         };
         let company_id = change.month.company_id();
-        let offset = Offset::off_guide(company_id, change.purchase_id, -change.delta, cause);
+        let offset = Offset::off_guide(company_id, change.purchase_id, -change.delta, why, cause);
         changes
             .periods
             .push(PeriodTouch::month(company_id, cause.settled_on));
-        changes.actions.push(
-            ActionPerformed::new(actor, "finance.title.reverse", "title", guide_id)
-                .after(json!({
-                    "reversals": [{
-                        "id": offset.id(),
-                        "purchase_id": offset.purchase_id(),
-                        "amount": offset.amount(),
-                        "settled_on": offset.settled_on(),
-                        "reason_code": offset.reason_code().map(|code| code.as_str()),
-                        "reason": offset.reason(),
-                        "created_by": offset.created_by(),
-                    }],
-                }))
-                .subject_ids([change.month.payee_id()]),
-        );
+        changes.actions.push(guide_reversal_action(
+            actor,
+            guide_id,
+            change.month.payee_id(),
+            &offset,
+        ));
         change.exit = Some(GuideExit { guide_id, offset });
     }
 }

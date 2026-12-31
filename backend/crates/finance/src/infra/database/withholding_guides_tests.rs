@@ -618,7 +618,7 @@ async fn a_note_moves_an_amount_between_the_unpaid_guides_only(pool: PgPool) {
         "held_leaving_settled"
     );
     let october = case.month("2026-10-01").await.unwrap();
-    let emptied = [FUNRURAL, FUNRURAL, FUNRURAL, 0];
+    let emptied = [2 * FUNRURAL, 2 * FUNRURAL, 2 * FUNRURAL, 0];
     assert_eq!(
         case.figures().await,
         [
@@ -632,7 +632,7 @@ async fn a_note_moves_an_amount_between_the_unpaid_guides_only(pool: PgPool) {
     let back = case.purchase("2026-10-06").await;
     case.note(&back, Some("2026-09-20"), 1, false).await;
 
-    let entered = [2 * FUNRURAL, FUNRURAL, FUNRURAL, 0];
+    let entered = [3 * FUNRURAL, 2 * FUNRURAL, 2 * FUNRURAL, 0];
     assert_eq!(
         case.figures().await,
         [
