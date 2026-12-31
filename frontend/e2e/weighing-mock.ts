@@ -156,6 +156,7 @@ export function weighing(extra: Handlers = {}): Handlers {
       return ticket ? { status: 200, body: { data: ticket } } : notFound();
     },
     "GET /tickets/*/links": () => ({ status: 200, body: { data: [] } }),
+    "GET /invoices": () => ({ status: 200, body: pageOf([], 1) }),
     "GET /participant-aliases": () => ({ status: 200, body: pageOf([magno, joao], 20) }),
     "GET /participant-aliases/*": () => ({ status: 200, body: { data: magno } }),
     "GET /product-aliases": () => ({ status: 200, body: pageOf([milho, soja], 20) }),

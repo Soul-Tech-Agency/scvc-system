@@ -36,6 +36,7 @@ import { SENT_BEFORE_RULE, decimalWithComma, discountsTotal, isGrainTicket, part
 import { CodeName } from "./code-text";
 import type { LinkCode } from "./link-alias-dialog";
 import { NotLinkedBadge } from "./ticket-badges";
+import { TicketNote } from "./ticket-note";
 import { participantCode, productCode } from "./ticket-status-block";
 import { TextLink } from "@/components/shared/text-link";
 
@@ -65,6 +66,7 @@ export function TicketFacts({ ticket }: { ticket: Ticket }) {
           <LabeledValue label="Sentido" value={DIRECTION_LABELS[ticket.direction]} />
           <LabeledValue label="1ª pesagem" value={<DateTime value={ticket.first_weighing_at} />} />
           <LabeledValue label="2ª pesagem" value={<DateTime value={ticket.second_weighing_at} />} />
+          <TicketNote ticket={ticket} />
         </LabeledValueList>
       </Section>
     );
@@ -79,6 +81,7 @@ export function TicketFacts({ ticket }: { ticket: Ticket }) {
         <LabeledValue label="1ª pesagem" value={<DateTime value={ticket.first_weighing_at} />} />
         <LabeledValue label="2ª pesagem" value={<DateTime value={ticket.second_weighing_at} />} />
         <LabeledValue label="Pesagem avulsa" value={ticket.third_party ? "Sim" : "Não"} />
+        <TicketNote ticket={ticket} />
       </LabeledValueList>
     </Section>
   );
