@@ -756,6 +756,7 @@ function TitleStep({
               {...controlProps}
               ref={field.ref}
               kind="expense"
+              forEmployeePayment
               value={field.value}
               onChange={(next) => field.onChange(next)}
               onBlur={field.onBlur}

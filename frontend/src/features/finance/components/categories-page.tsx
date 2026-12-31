@@ -27,6 +27,7 @@ import {
   categoryCountText,
   type CategoryKind,
 } from "../lib/labels";
+import { useHidesPay } from "../lib/hidden-pay";
 import { isForbidden } from "../lib/page-errors";
 import { categoryTitlesPath, historyPath } from "../lib/paths";
 import { CategoryDialog } from "./category-dialog";
@@ -95,6 +96,8 @@ function CategoriesList() {
     per_page: CATEGORY_PAGE_SIZE,
     ...(filters.tipo ? { kind: filters.tipo } : {}),
   });
+  const hidesPay = useHidesPay();
+  const rows = categories.data?.data.filter((category) => !hidesPay || !category.is_payroll);
   const categoriesError = usePageError(categories);
   const actionsFor = useCategoryActions();
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -157,7 +160,8 @@ function CategoriesList() {
     }),
   ]);
 
-  const total = categories.data?.meta.total;
+  const total =
+    categories.data && rows ? categories.data.meta.total - (categories.data.data.length - rows.length) : undefined;
   const empty = isFiltered ? (
     <FilteredEmpty description={CATEGORIES_TEXTS.filteredDescription} onClear={clearFilters} />
   ) : (
@@ -207,7 +211,7 @@ function CategoriesList() {
         <DataTable<Category>
           caption={CATEGORIES_TEXTS.caption}
           columns={columns}
-          data={categories.data?.data}
+          data={rows}
           total={total}
           getRowId={(category) => category.id}
           isPending={categories.isPending}
