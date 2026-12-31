@@ -1276,6 +1276,62 @@ mod tests {
         assert_eq!(cleared.contract_id(), None);
     }
 
+    fn to_be_fixed(kit: &Kit) -> Contract {
+        kit.contract(
+            ContractKind::Sale,
+            2_000,
+            Pricing::ToBeFixed,
+            PaymentModality::Term,
+            Some(30),
+            None,
+        )
+    }
+
+    #[tokio::test]
+    async fn a_load_put_on_a_fixation_due_in_a_closed_month_is_refused() {
+        let kit = Kit::new();
+        let contract = to_be_fixed(&kit);
+        kit.fixation(&contract, 600, 13_000, "2026-03-10");
+        let sale = kit.sale(kit.buyer, 600, "2026-03-05T15:00:00Z");
+        kit.store.close_month(kit.company_id, date("2026-04-01"));
+        let commits = kit.store.commits();
+
+        let refused = set(&kit, request(&sale, vec![line(&contract, sacks(600))])).await;
+
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-04-01")
+        ));
+        assert_eq!(kit.store.commits(), commits);
+    }
+
+    #[tokio::test]
+    async fn an_older_installment_of_a_closed_month_does_not_stop_a_new_load() {
+        let kit = Kit::new();
+        let contract = to_be_fixed(&kit);
+        let fixation = kit.fixation(&contract, 600, 13_000, "2026-02-10");
+        for (sold_at, closed) in [
+            ("2026-02-05T15:00:00Z", Some("2026-03-01")),
+            ("2026-04-05T15:00:00Z", None),
+        ] {
+            let sale = kit.sale(kit.buyer, 300, sold_at);
+            set(&kit, request(&sale, vec![line(&contract, sacks(300))]))
+                .await
+                .unwrap();
+            if let Some(month) = closed {
+                kit.store.close_month(kit.company_id, date(month));
+            }
+        }
+
+        let receivable = receivable_of(&kit, TitleOrigin::Fixation(fixation.id())).unwrap();
+        let dues: Vec<NaiveDate> = receivable
+            .installments()
+            .iter()
+            .map(|installment| installment.due_on())
+            .collect();
+        assert_eq!(dues, [date("2026-03-12"), date("2026-05-05")]);
+    }
+
     #[tokio::test]
     async fn a_share_a_fixar_takes_its_contracts_fixations_and_waits_for_the_rest() {
         let kit = Kit::new();
