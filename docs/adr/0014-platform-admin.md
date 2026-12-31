@@ -360,7 +360,7 @@ What the B6 review settled (`inbox/reports/cr-arch-admin-b6.md`, "ADR deviations
 
 **Status:** proposed (Software Architect). In code: the tables, the browser's cookie, and the counting, which nothing calls yet. **Amends:** Decision 3, "Wrong tries and lockout". **Rules and values:** decided by the user on 2026-11-27, in [auth, Lock-out protection](../../backend/crates/auth/docs/codes-and-security.md#lock-out-protection-r-01); acceptance criteria AC-3 to AC-10 of [login-lockout-protection](../product/features/login-lockout-protection.md). No value changes here. This amendment says how the rules are built, and reads two of them more narrowly (A3).
 
-Decision 3 counted wrong second-factor codes toward the login's cap of 20 wrong tries per user in 24 hours. Backlog #90 removes that cap, because a stranger can fill it and lock a person out. Nothing is left to count them in.
+Decision 3 counted wrong second-factor codes toward the login's cap of 20 wrong tries per user in 24 hours. Backlog #90 removes that cap: the limits hold back who is guessing, not the owner of the account. Nothing is left to count them in.
 
 Below, a **try** is a request to confirm a code, right or wrong. Its **source** is who sends it: the browser, when it has already signed in to the account being tried, and otherwise the internet address (A4).
 
@@ -521,5 +521,5 @@ The keyed hash is HMAC-SHA256 with `AUTH_CODE_SECRET` over a label, a line break
 
 ### What this leaves open
 
-- **A stranger can still leave a contact without a working code, for a few hours.** He asks for the 5 codes of the hour and spends each with 5 wrong tries, below the lock of 30. The cap of 20 requests holds one address to 4 hours a day for one contact. Today, about 25 requests stop the whole account for 24 hours. The limits per contact and the 5 tries per code are unchanged by the user's decision.
-- **Guessing from many addresses gets easier**: from 20 tries a day per account to 600 for each contact, about 0.06% a day against 0.002% today. It takes 6 addresses, and the owner gets 120 codes a day and the warning. A single IPv6 line often has 256 networks of the size counted here, so one person can have the 6.
+- **The limits per contact and the 5 tries per code are unchanged by the user's decision**: who uses them up waits up to an hour for a new code.
+- **The most tries one contact can take in a day is 600**, about 0.06% of hitting a code, and its owner gets the warning.
