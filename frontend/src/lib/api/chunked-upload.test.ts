@@ -20,6 +20,7 @@ import { gate } from "@/test/uploads";
 import {
   PART_TIMEOUT_MS,
   cancelUpload,
+  fetchLiveUploads,
   isUploadError,
   percentOf,
   uploadInParts,
@@ -362,6 +363,19 @@ describe("uploadInParts", () => {
     );
     await cancelUpload("u1");
     expect(calls).toBe(2);
+  });
+
+  it("reads the member's own uploads of the company it is asked for", async () => {
+    const companies: (string | null)[] = [];
+    const mine = { data: [], meta: { held_bytes: 0, held_elsewhere_bytes: 5, limit_bytes: 100 } };
+    server.use(
+      rawHttp.get(`${API_URL}/uploads`, ({ request }) => {
+        companies.push(request.headers.get("X-Company-Id"));
+        return HttpResponse.json(mine);
+      }),
+    );
+    expect(await fetchLiveUploads("other")).toEqual(mine);
+    expect(companies).toEqual(["other"]);
   });
 });
 

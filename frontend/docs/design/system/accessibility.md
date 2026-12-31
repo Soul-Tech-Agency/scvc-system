@@ -87,7 +87,7 @@ Texts the shared components carry that are not on any screen's layout: accessibl
 | The sector row's button of the round | visible "Registrar observação"; name "Registrar observação em Galinheiro" | |
 | The checklist of a run | `fieldset` "Marque o que você fez"; "2 de 3 marcados" polite | |
 | The three buttons of the photos (`attachments.md`) | "Tirar foto", "Gravar vídeo", "Escolher da galeria" (phones); "Escolher arquivos" (desktop); the `fieldset` "Adicionar fotos e vídeos" | each is the visible label of its input |
-| A file row | "Remover da lista: Foto 2", "Tentar de novo o envio de Foto 2", "Cancelar envio de Foto 2"; the toast "Foto enviada." when it arrives | an interrupted, unsent or refused file is announced; never one announcement per percent |
+| A file row | "Remover da lista: Foto 2", "Tentar de novo o envio de Foto 2", "Cancelar envio de Foto 2"; one toast at the end, "Foto enviada." or "3 arquivos enviados." | an interrupted, unsent or refused file is announced; never one announcement per percent |
 | A thumbnail | "Abrir foto 2 de 3" · "Abrir vídeo 1 de 1"; its menu "Ações da foto 2" | the observation's text is the text alternative of its media |
 | The viewer | `dialog` titled "Foto 2 de 3"; buttons "Foto anterior", "Próxima foto", "Fechar", "Tocar vídeo (12,4 MB)", "Baixar vídeo (12,4 MB)" | arrows move between files, except inside the video's own controls |
 | **Staff** (`screens/staff/`): the punch button | "Registrar ponto"; described by the line "O próximo ponto será uma Saída." | the success `Alert` is `role="status"` and the failure `role="alert"`; focus stays on the button |

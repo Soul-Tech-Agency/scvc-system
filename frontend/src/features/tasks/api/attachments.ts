@@ -2,8 +2,9 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { networkError } from "@/lib/api/api-error";
 import { api, dataOf } from "@/lib/api/client";
+import type { InPartsOptions } from "@/lib/api/chunked-upload";
 import type { components } from "@/lib/api/schema";
-import { uploadWithProgress, type UploadProgress } from "@/lib/api/upload";
+import { uploadWithProgress } from "@/lib/api/upload";
 import { fileNameFromDisposition } from "@/lib/files";
 
 import { tasksKeys } from "./keys";
@@ -13,10 +14,14 @@ export type Attachment = components["schemas"]["AttachmentData"];
 export async function sendAttachment(
   observationId: string,
   file: File,
-  options: { companyId?: string; signal: AbortSignal; onProgress: (progress: UploadProgress) => void },
+  options: InPartsOptions,
 ): Promise<Attachment> {
   const path = `/observations/${observationId}/attachments`;
-  return (await uploadWithProgress<components["schemas"]["AttachmentBody"]>(path, file, options)).data;
+  const { data } = await uploadWithProgress<components["schemas"]["AttachmentBody"]>(path, file, {
+    ...options,
+    staged: { purpose: "tasks_observation_attachment", target: { observation_id: observationId } },
+  });
+  return data;
 }
 
 export async function fetchPhoto(

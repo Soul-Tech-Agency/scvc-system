@@ -294,7 +294,7 @@ describe("SignedCopiesSheet sending in parts", () => {
     const sheet = await start([fileOf(600, "a.pdf")]);
     expect(
       await within(sheet).findByText(
-        "Envios de outras companhias e de outros aparelhos também contam. Depois de cancelar, o espaço volta em alguns minutos.",
+        "Envios de outras companhias e de outros aparelhos também contam.",
       ),
     ).toBeInTheDocument();
     await userEvent.click(within(sheet).getByRole("button", { name: "Tentar de novo o envio de PDF 1" }));
