@@ -134,6 +134,8 @@ export function harvestPositionPath(harvestId: string): string {
 
 export const COMMISSIONS_PATH = "/financeiro/comissoes";
 
+export const BROKER_DEBITS_PATH = `${COMMISSIONS_PATH}/devolucoes`;
+
 export function contractCommissionsPath(contractId: string): string {
   return `${COMMISSIONS_PATH}?contrato=${contractId}&periodo=todos`;
 }
@@ -292,12 +294,14 @@ export const ORIGIN_READ_PERMISSIONS: Readonly<Record<string, string>> = {
   input_purchase: "input_purchase:read",
   fixation: "fixation:read",
   brokerage: "commission:read",
+  broker_debit: "commission:read",
   employee_payment: "employee_payment:read",
   contract_shortfall: "contract:read",
 };
 
 export function originPath(origin: string, originId: string | null): string | null {
   if (origin === "brokerage") return originId ? brokerageCommissionsPath(originId) : null;
+  if (origin === "broker_debit") return originId ? `${BROKER_DEBITS_PATH}?situacao=confirmed&proposta=${originId}` : null;
   const route = ORIGIN_ROUTES[origin];
   return route && originId ? `${route}/${originId}` : null;
 }

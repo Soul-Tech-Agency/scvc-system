@@ -8,7 +8,8 @@ import { server } from "@/test/msw/server";
 import { createTestQueryClient } from "@/test/render";
 
 import { CONTRACT_ID, SOY_ID, aCommission, aContract } from "../test/factories";
-import { lastQuery, serveCommissions, serveNextNumbers } from "../test/helpers";
+import { lastQuery, serveBrokerDebits, serveCommissions, serveNextNumbers } from "../test/helpers";
+import { useBrokerDebits } from "./broker-debits";
 import { useBrokerageCommissions, useCommissions } from "./commissions";
 import { useNextContractNumber, useRegisterContract, useUpdateContract } from "./contracts";
 import { commissionKeys, contractNumberKeys, titleKeys } from "./keys";
@@ -67,6 +68,15 @@ describe("contract numbers", () => {
 });
 
 describe("commissions", () => {
+  it("are read again together with the returns of the brokers", async () => {
+    const served = serveBrokerDebits(() => []);
+    const client = createTestQueryClient();
+    const { result } = renderHook(() => useBrokerDebits({ status: "waiting" }), { wrapper: wrapperWith(client) });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    await act(() => client.invalidateQueries({ queryKey: commissionKeys.all }));
+    expect(served.queries).toHaveLength(2);
+  });
+
   it("lists the commissions with their filters and totals", async () => {
     const served = serveCommissions(() => [aCommission()], { earned: 9_575, without_due_date: 0, open: 9_575, settled: 0 });
     const { result } = renderHook(
