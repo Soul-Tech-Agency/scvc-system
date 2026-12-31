@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use finance::{NoteForTitle, NoteMark, NoteOperationKind};
-use shared_kernel::nfe::{CompanyRole, Duplicata, NoteDirection};
+use shared_kernel::nfe::{CompanyRole, Duplicata, NoteReading};
 use shared_kernel::storage::FileStorage;
 use shared_kernel::value_objects::Document;
 use shared_kernel::{RepositoryError, UseCaseError};
@@ -113,12 +113,12 @@ impl finance::FiscalNoteReader for FiscalNoteReader {
         }))
     }
 
-    async fn direction(
+    async fn reading(
         &self,
         company_id: Uuid,
         invoice_id: Uuid,
-    ) -> Result<Option<NoteDirection>, UseCaseError> {
-        fiscal::find_note_direction(
+    ) -> Result<Option<NoteReading>, UseCaseError> {
+        fiscal::find_note_reading(
             &self.pool,
             self.file_storage.as_ref(),
             company_id,

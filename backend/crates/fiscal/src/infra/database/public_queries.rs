@@ -1,5 +1,5 @@
 use chrono::NaiveDate;
-use shared_kernel::nfe::{self, NoteDirection};
+use shared_kernel::nfe::{self, NoteReading};
 use shared_kernel::storage::FileStorage;
 use shared_kernel::value_objects::{Address, AddressFields};
 use shared_kernel::{RepositoryError, UseCaseError};
@@ -135,14 +135,15 @@ pub async fn find_note_for_title(
     }))
 }
 
-/// Whether a received note is an entry (`tpNF` 0) or an exit, from its kept XML; `None` when the
-/// file is gone, altered or unreadable. A storage outage is an error.
-pub async fn find_note_direction(
+/// Whether a received note is an entry (`tpNF` 0) or an exit, and one of a sale for future delivery
+/// or not, from its kept XML; `None` when the file is gone, altered or unreadable. A storage outage
+/// is an error.
+pub async fn find_note_reading(
     pool: &PgPool,
     storage: &dyn FileStorage,
     company_id: Uuid,
     invoice_id: Uuid,
-) -> Result<Option<NoteDirection>, UseCaseError> {
+) -> Result<Option<NoteReading>, UseCaseError> {
     let Some(file) = PgInvoiceRepository::new(pool.clone())
         .file(company_id, invoice_id, FileKind::ReceivedXml)
         .await?
@@ -154,9 +155,14 @@ pub async fn find_note_direction(
         Err(UseCaseError::Repository(_)) => return Ok(None),
         Err(error) => return Err(error),
     };
-    tokio::task::spawn_blocking(move || nfe::read(&bytes).ok().map(|note| note.direction))
-        .await
-        .map_err(|error| UseCaseError::Repository(RepositoryError::Unexpected(Box::new(error))))
+    tokio::task::spawn_blocking(move || {
+        nfe::read(&bytes).ok().map(|note| NoteReading {
+            direction: note.direction,
+            future_delivery: note.future_delivery,
+        })
+    })
+    .await
+    .map_err(|error| UseCaseError::Repository(RepositoryError::Unexpected(Box::new(error))))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -278,6 +284,7 @@ pub async fn find_profile_for_print(
 #[cfg(test)]
 mod tests {
     use chrono::Utc;
+    use shared_kernel::nfe::{FutureDelivery, NoteDirection};
     use shared_kernel::storage::InMemoryFileStorage;
 
     use super::*;
@@ -324,31 +331,47 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn the_direction_of_a_note_comes_from_its_kept_xml(pool: PgPool) {
+    async fn what_a_note_says_comes_from_its_kept_xml(pool: PgPool) {
         migrate(&pool).await;
         let company_id = Uuid::now_v7();
         let (_, exit) = received_xml(1234);
         let entry = String::from_utf8(exit.clone())
             .unwrap()
             .replace("<tpNF>1</tpNF>", "<tpNF>0</tpNF>");
+        let trip = String::from_utf8(exit.clone()).unwrap().replace(
+            "<total>",
+            "<det><prod><CFOP>5117</CFOP></prod></det><total>",
+        );
         let key = format!("fiscal/{company_id}/{}", Uuid::now_v7());
         let storage = InMemoryFileStorage::with(&key, entry.as_bytes());
         let sold = received(&pool, company_id, 1, &exit, None).await;
         let bought = received(&pool, company_id, 2, entry.as_bytes(), Some(&key)).await;
+        let delivered = received(&pool, company_id, 3, trip.as_bytes(), None).await;
+        let says = |direction, future_delivery| {
+            Some(NoteReading {
+                direction,
+                future_delivery,
+            })
+        };
 
         for (company_id, id, expected) in [
-            (company_id, sold, Some(NoteDirection::Outbound)),
-            (company_id, bought, Some(NoteDirection::Inbound)),
+            (company_id, sold, says(NoteDirection::Outbound, None)),
+            (company_id, bought, says(NoteDirection::Inbound, None)),
+            (
+                company_id,
+                delivered,
+                says(NoteDirection::Outbound, Some(FutureDelivery::Trip)),
+            ),
             (Uuid::now_v7(), bought, None),
             (company_id, Uuid::now_v7(), None),
         ] {
-            let found = find_note_direction(&pool, &storage, company_id, id).await;
+            let found = find_note_reading(&pool, &storage, company_id, id).await;
             assert_eq!(found.unwrap(), expected);
         }
     }
 
     #[sqlx::test(migrations = false)]
-    async fn a_kept_xml_gone_altered_or_unreadable_has_no_direction_and_an_outage_is_an_error(
+    async fn a_kept_xml_gone_altered_or_unreadable_says_nothing_and_an_outage_is_an_error(
         pool: PgPool,
     ) {
         migrate(&pool).await;
@@ -358,20 +381,20 @@ mod tests {
         let storage = InMemoryFileStorage::default();
         let kept = received(&pool, company_id, 1, &xml, Some(&key)).await;
         let unreadable = received(&pool, company_id, 2, b"another file", None).await;
-        let direction = |id| find_note_direction(&pool, &storage, company_id, id);
+        let reading = |id| find_note_reading(&pool, &storage, company_id, id);
 
-        assert_eq!(direction(unreadable).await.unwrap(), None);
-        assert_eq!(direction(kept).await.unwrap(), None);
+        assert_eq!(reading(unreadable).await.unwrap(), None);
+        assert_eq!(reading(kept).await.unwrap(), None);
         storage.insert(&key, &xml.to_ascii_uppercase());
-        assert_eq!(direction(kept).await.unwrap(), None);
+        assert_eq!(reading(kept).await.unwrap(), None);
         storage.insert(&key, &xml);
         assert_eq!(
-            direction(kept).await.unwrap(),
+            reading(kept).await.unwrap().map(|note| note.direction),
             Some(NoteDirection::Outbound)
         );
         storage.fail_gets(true);
         assert!(matches!(
-            direction(kept).await,
+            reading(kept).await,
             Err(UseCaseError::Gateway { .. })
         ));
     }

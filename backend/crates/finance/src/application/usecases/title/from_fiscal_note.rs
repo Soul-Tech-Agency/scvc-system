@@ -6,7 +6,7 @@ use std::sync::Arc;
 use chrono::NaiveDate;
 use sha2::{Digest, Sha256};
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::nfe::{CompanyRole, NoteDirection};
+use shared_kernel::nfe::{CompanyRole, FutureDelivery, NoteDirection, NoteReading};
 use shared_kernel::value_objects::{PAYROLL_READ, PartnerType};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
@@ -197,8 +197,8 @@ fn inputs(installments: &[DraftInstallment]) -> Vec<InstallmentInput> {
 
 /// An entry note (`tpNF` 0) brings goods in for its issuer, a purchase or a return, so it never
 /// makes a title here, whoever issued it.
-fn refuse_entry(note: &NoteForTitle, direction: Option<NoteDirection>) -> Result<(), UseCaseError> {
-    if direction != Some(NoteDirection::Inbound) {
+fn refuse_entry(note: &NoteForTitle, reading: Option<NoteReading>) -> Result<(), UseCaseError> {
+    if reading.map(|reading| reading.direction) != Some(NoteDirection::Inbound) {
         return Ok(());
     }
     Err(rule(
@@ -209,6 +209,34 @@ fn refuse_entry(note: &NoteForTitle, direction: Option<NoteDirection>) -> Result
             }
             CompanyRole::Recipient => {
                 "Esta é uma nota de entrada de outra empresa e não vira conta. Se ela comprou de você, registre a venda."
+            }
+        },
+    ))
+}
+
+/// One sale for future delivery is one debt, whatever its notes (user, FIS-50): neither the note of
+/// the whole value nor the one of each trip makes a title, because the purchase or the sale does.
+fn refuse_future_delivery(
+    note: &NoteForTitle,
+    reading: Option<NoteReading>,
+) -> Result<(), UseCaseError> {
+    let Some(kind) = reading.and_then(|reading| reading.future_delivery) else {
+        return Ok(());
+    };
+    Err(rule(
+        "fiscal_note_future_delivery",
+        match (note.company_role, kind) {
+            (CompanyRole::Recipient, FutureDelivery::Invoice) => {
+                "Esta é uma nota de venda para entrega futura: a mercadoria vem depois, em outras notas. Para a dívida não entrar duas vezes, ela não vira conta aqui. Registre a compra de insumos (a conta nasce dela) ou, se for grão, o contrato. O que não é do estoque, lance em Contas a pagar."
+            }
+            (CompanyRole::Recipient, FutureDelivery::Trip) => {
+                "Esta nota é uma entrega de uma venda para entrega futura: o valor já faz parte dessa venda. Para a dívida não entrar duas vezes, ela não vira conta. Se a compra ainda não está no sistema, registre a compra."
+            }
+            (CompanyRole::Issuer, FutureDelivery::Invoice) => {
+                "Esta é uma nota de venda para entrega futura: a mercadoria sai depois, em outras notas. Para o valor não entrar duas vezes, ela não vira conta aqui. Registre a venda (a conta nasce dela) ou, se for grão, o contrato."
+            }
+            (CompanyRole::Issuer, FutureDelivery::Trip) => {
+                "Esta nota é uma entrega de uma venda para entrega futura: o valor já faz parte dessa venda. Para o valor não entrar duas vezes, ela não vira conta. Se a venda ainda não está no sistema, registre a venda."
             }
         },
     ))
@@ -377,10 +405,10 @@ impl TitleDraftFromFiscalNoteUseCase {
         authorize(actor)?;
         let note = note(&self.deps, actor, request.invoice_id).await?;
         let draft = NoteTitleDraft::of(&note)?;
-        let direction = self
+        let reading = self
             .deps
             .notes
-            .direction(actor.company_id(), request.invoice_id)
+            .reading(actor.company_id(), request.invoice_id)
             .await?;
         let registered = registered(&self.deps, actor, &note, &draft).await?;
         let from_producer = self.is_from_producer(actor.company_id(), &draft).await?;
@@ -402,7 +430,8 @@ impl TitleDraftFromFiscalNoteUseCase {
             Some(_) => Some(ExistingTitle::Hidden),
         };
         if existing_title.is_none() {
-            refuse_entry(&note, direction)?;
+            refuse_entry(&note, reading)?;
+            refuse_future_delivery(&note, reading)?;
         }
         Ok(TitleDraftResponse {
             description: draft.description(partner_name.as_deref()),
@@ -411,7 +440,7 @@ impl TitleDraftFromFiscalNoteUseCase {
             partner_name,
             registered,
             from_producer,
-            file_unread: direction.is_none(),
+            file_unread: reading.is_none(),
             existing_title,
             draft,
         })
@@ -461,7 +490,7 @@ struct Prepared {
     category: Option<Category>,
     /// The note all of this was read for: under the lock, it must still be the same.
     note: Option<NoteForTitle>,
-    direction: Result<Option<NoteDirection>, UseCaseError>,
+    reading: Result<Option<NoteReading>, UseCaseError>,
     partner_exists: bool,
     partner_name: Option<String>,
     unconfirmed: Option<UseCaseError>,
@@ -502,7 +531,9 @@ impl CreateTitleFromFiscalNoteUseCase {
             return self.existing(actor, existing).await;
         }
         let draft = NoteTitleDraft::of(&note)?;
-        refuse_entry(&note, prepared.direction?)?;
+        let reading = prepared.reading?;
+        refuse_entry(&note, reading)?;
+        refuse_future_delivery(&note, reading)?;
         let Some(partner_id) = draft.partner_id else {
             return Err(rule(
                 "partner_missing",
@@ -575,7 +606,7 @@ impl CreateTitleFromFiscalNoteUseCase {
         })
     }
 
-    /// The category, the note with its direction and the partner it names now, and what the
+    /// The category, the note with what its file says and the partner it names now, and what the
     /// person has to confirm, read before the lock.
     async fn prepare(
         &self,
@@ -594,18 +625,18 @@ impl CreateTitleFromFiscalNoteUseCase {
             .notes
             .note_for_title(company_id, request.invoice_id)
             .await?;
-        let mut direction = Ok(None);
+        let mut reading = Ok(None);
         let mut unconfirmed = None;
         if let Some(note) = &note
             && let Ok(draft) = NoteTitleDraft::of(note)
         {
-            direction = self
+            reading = self
                 .deps
                 .notes
-                .direction(company_id, request.invoice_id)
+                .reading(company_id, request.invoice_id)
                 .await;
             if !request.confirm_duplicate {
-                let unread = matches!(direction, Ok(None));
+                let unread = matches!(reading, Ok(None));
                 unconfirmed = self.unconfirmed(actor, note, &draft, unread).await?;
             }
         }
@@ -628,7 +659,7 @@ impl CreateTitleFromFiscalNoteUseCase {
         Ok(Prepared {
             category,
             note,
-            direction,
+            reading,
             partner_exists,
             partner_name,
             unconfirmed,
@@ -760,17 +791,17 @@ mod tests {
             self.inner.note_for_title(company_id, invoice_id).await
         }
 
-        async fn direction(
+        async fn reading(
             &self,
             company_id: Uuid,
             invoice_id: Uuid,
-        ) -> Result<Option<NoteDirection>, UseCaseError> {
+        ) -> Result<Option<NoteReading>, UseCaseError> {
             if self.held.load(Ordering::SeqCst) {
                 self.reads_while_held.fetch_add(1, Ordering::SeqCst);
             }
-            let direction = self.inner.direction(company_id, invoice_id).await;
+            let reading = self.inner.reading(company_id, invoice_id).await;
             self.inner.change(company_id, invoice_id, self.change);
-            direction
+            reading
         }
     }
 
@@ -1618,19 +1649,91 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_entry_note_that_already_has_a_title_shows_it() {
+    async fn neither_note_of_a_future_delivery_makes_a_title_and_it_says_what_does() {
+        let case = Case::new();
+        let key = Actor::integration(
+            None,
+            Uuid::now_v7(),
+            case.kit.company_id,
+            CREATOR.map(str::to_string).into(),
+        );
+        for (role, kind, message) in [
+            (
+                CompanyRole::Recipient,
+                FutureDelivery::Invoice,
+                "Esta é uma nota de venda para entrega futura: a mercadoria vem depois, em outras notas. Para a dívida não entrar duas vezes, ela não vira conta aqui. Registre a compra de insumos (a conta nasce dela) ou, se for grão, o contrato. O que não é do estoque, lance em Contas a pagar.",
+            ),
+            (
+                CompanyRole::Recipient,
+                FutureDelivery::Trip,
+                "Esta nota é uma entrega de uma venda para entrega futura: o valor já faz parte dessa venda. Para a dívida não entrar duas vezes, ela não vira conta. Se a compra ainda não está no sistema, registre a compra.",
+            ),
+            (
+                CompanyRole::Issuer,
+                FutureDelivery::Invoice,
+                "Esta é uma nota de venda para entrega futura: a mercadoria sai depois, em outras notas. Para o valor não entrar duas vezes, ela não vira conta aqui. Registre a venda (a conta nasce dela) ou, se for grão, o contrato.",
+            ),
+            (
+                CompanyRole::Issuer,
+                FutureDelivery::Trip,
+                "Esta nota é uma entrega de uma venda para entrega futura: o valor já faz parte dessa venda. Para o valor não entrar duas vezes, ela não vira conta. Se a venda ainda não está no sistema, registre a venda.",
+            ),
+        ] {
+            let mut note = case.note();
+            note.company_role = role;
+            case.notes.insert(case.kit.company_id, note.clone());
+            case.notes.set_future_delivery(note.invoice_id, kind);
+            let hash = NoteTitleDraft::of(&note).unwrap().sha256();
+            let expense = case.kit.expense().id();
+
+            for error in [
+                case.draft(&case.kit.owner(), note.invoice_id)
+                    .await
+                    .unwrap_err(),
+                case.insist(note.invoice_id, hash.clone())
+                    .await
+                    .unwrap_err(),
+                case.create(&key, note.invoice_id, expense, hash)
+                    .await
+                    .unwrap_err(),
+            ] {
+                let UseCaseError::Domain(DomainError::Rule {
+                    code,
+                    message: said,
+                }) = error
+                else {
+                    panic!("unexpected {error:?}");
+                };
+                assert_eq!(
+                    (code, said.as_str()),
+                    ("fiscal_note_future_delivery", message)
+                );
+            }
+        }
+        assert!(case.kit.store.live_titles().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_entry_or_future_delivery_note_that_already_has_a_title_shows_it() {
         let case = Case::new();
         let note = case.note();
         let owner = case.kit.owner();
         let made = case.confirm(&owner, note.invoice_id).await.data.unwrap();
+        let shows_it = async || {
+            let draft = case.draft(&owner, note.invoice_id).await.unwrap();
+            matches!(
+                draft.existing_title,
+                Some(ExistingTitle::Visible { id, .. }) if id == made.title.id()
+            )
+        };
+
         case.notes
             .set_direction(note.invoice_id, Some(NoteDirection::Inbound));
-
-        let draft = case.draft(&owner, note.invoice_id).await.unwrap();
-        assert!(matches!(
-            draft.existing_title,
-            Some(ExistingTitle::Visible { id, .. }) if id == made.title.id()
-        ));
+        assert!(shows_it().await);
+        case.notes
+            .set_future_delivery(note.invoice_id, FutureDelivery::Invoice);
+        assert!(shows_it().await);
+        assert_eq!(case.kit.store.live_titles().len(), 1);
     }
 
     #[tokio::test]

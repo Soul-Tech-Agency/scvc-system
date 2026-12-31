@@ -147,6 +147,7 @@ impl FakeNfe {
                 recipient: None,
                 total: 10_000,
                 duplicatas: Duplicatas::None,
+                future_delivery: None,
                 protocol: None,
                 content_digest: digest,
             },

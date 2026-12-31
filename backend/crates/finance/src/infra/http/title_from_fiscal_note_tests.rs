@@ -6,7 +6,7 @@ use std::sync::Arc;
 use axum::body::{Body, to_bytes};
 use axum::http::{Method, Request, StatusCode};
 use serde_json::{Value, json};
-use shared_kernel::nfe::{CompanyRole, Duplicata, NoteDirection};
+use shared_kernel::nfe::{CompanyRole, Duplicata, FutureDelivery, NoteDirection};
 use shared_kernel::value_objects::PartnerType;
 use shared_kernel::{Actor, Caller, CallerKind};
 use sqlx::PgPool;
@@ -384,6 +384,12 @@ async fn the_refusals_carry_their_codes(pool: PgPool) {
     let (status, error) = api.draft(OWNER, entry).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(error["error"]["code"], "fiscal_note_is_entry");
+
+    let trip = api.note(Some(api.docs.kit.supplier));
+    api.notes.set_future_delivery(trip, FutureDelivery::Trip);
+    let (status, error) = api.draft(OWNER, trip).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(error["error"]["code"], "fiscal_note_future_delivery");
 }
 
 #[sqlx::test(migrations = false)]
