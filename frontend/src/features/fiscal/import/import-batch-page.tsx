@@ -216,14 +216,37 @@ export function ImportBatchPage({ batchId }: { batchId: string }) {
 
   const refusedLocal = snapshot.items.filter((item) => item.status === "refused" || item.status === "failed").length;
   const counts = filterCounts(rows, refusedLocal);
-  const total = batch?.progress.total ?? rows.length;
-  const analysed = batch?.progress.analysed ?? 0;
+  const counted = rows.filter((row) => row.status !== "expanded");
+  const total = counted.length;
+  const analysed = counted.filter((row) => !isReading(row)).length;
+  const sending = snapshot.items.filter((item) => item.status === "queued" || item.status === "sending").length;
+  const expected = total + sending;
+  const progressText = `${analysed} de ${plural(expected, "arquivo analisado", "arquivos analisados")}`;
+  const doneText = `Análise concluída: ${[
+    plural(counts.new, "nova", "novas"),
+    plural(counts.needs, "precisa de você", "precisam de você"),
+    plural(counts.refused, "recusado", "recusados"),
+  ].join(", ")}.`;
   const reading = rows.some(isReading) || search.waiting;
   const busy = confirm.isPending || notice === "in-progress" || batch?.status === "confirming";
   const count = importCount(rows, decisions);
   const pending = pendingRows(rows, decisions);
   const visible = rows.filter((row) => matchesFilter(row, filter));
   const expired = batch?.status === "expired" || (batch ? new Date(batch.expires_at).getTime() < openedAt : false);
+
+  const quarter = useRef<number | null>(null);
+  useEffect(() => {
+    if (sending > 0 || reading) {
+      const now = Math.floor((4 * analysed) / expected);
+      if (quarter.current !== null && now > quarter.current && now < 4) announce(`${progressText}.`);
+      quarter.current = now;
+      return;
+    }
+    if (quarter.current === null || batchQuery.isFetching) return;
+    if (queryClient.isFetching({ queryKey: importKeys.batch(batchId) }) > 0) return;
+    quarter.current = null;
+    announce(doneText);
+  }, [sending, reading, analysed, expected, progressText, doneText, batchQuery.isFetching, queryClient, batchId, announce]);
 
   const handleFiles = (files: File[]) => {
     const room = MAX_BATCH_FILES - total - snapshot.items.filter((item) => item.status !== "refused").length;
@@ -239,6 +262,7 @@ export function ImportBatchPage({ batchId }: { batchId: string }) {
 
   const doRemove = (row: ImportRowData) => {
     discardFile.mutate(row.id, {
+      onSuccess: () => announce(`${row.original_name} saiu do lote.`),
       onError: (error) => {
         if (isApiError(error) && error.code === "invoice_import_in_progress") setNotice("in-progress");
         else if (!isHandledByTheShell(error)) notify.error(errorMessage(error));
@@ -261,6 +285,7 @@ export function ImportBatchPage({ batchId }: { batchId: string }) {
 
   const handleConfirm = () => {
     if (!batch) return;
+    announce("Importando as notas…");
     confirm.mutate(
       { sha: batch.analysis_sha256, items: buildItems(rows, decisions) },
       {
@@ -558,12 +583,16 @@ export function ImportBatchPage({ batchId }: { batchId: string }) {
           />
           <p className="text-sm tabular-nums">{`${total} de ${MAX_BATCH_FILES} arquivos`}</p>
         </div>
-        {total > 0 && (analysed < total || snapshot.running) ? (
+        {analysed < expected ? (
           <div className="flex flex-col gap-1">
-            <Progress value={total === 0 ? 0 : Math.round((analysed / total) * 100)} aria-label="Progresso da análise" />
+            <Progress
+              value={Math.round((analysed / expected) * 100)}
+              aria-label="Arquivos analisados"
+              aria-valuetext={`${analysed} de ${expected}`}
+            />
             <p className="text-sm">
-              {`${analysed} de ${plural(total, "arquivo analisado", "arquivos analisados")}`}
-              {snapshot.running ? ` · Enviando ${plural(snapshot.items.length, "arquivo", "arquivos")}…` : ""}
+              {progressText}
+              {sending > 0 ? ` · Enviando ${plural(sending, "arquivo", "arquivos")}…` : ""}
             </p>
           </div>
         ) : null}
@@ -676,6 +705,7 @@ export function ImportBatchPage({ batchId }: { batchId: string }) {
           onSaved={(row) => {
             onPatched(row);
             setPdfRowId(null);
+            if (row.result_code === "pdf_ready") announce("Dados do PDF salvos.");
           }}
           onEnded={(error) => {
             setPdfRowId(null);
