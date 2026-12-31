@@ -73,6 +73,7 @@ import { DeliverySection, type UndoReceipt } from "./input-purchase-delivery";
 import { InputPurchaseGuard } from "./input-purchase-guard";
 import { InputPurchaseReverse, reversibleEntry } from "./input-purchase-reverse";
 import { PURCHASE_REQUEST_TEXTS, PurchaseRequestValue } from "./purchase-request-value";
+import { ReceiveInput } from "./receive-input-dialog";
 import { RowActions, type RowAction } from "./row-actions";
 import { StatusBlock } from "./status-block";
 import { TextLink } from "@/components/shared/text-link";
@@ -183,7 +184,7 @@ function ItemUnitCost({ item }: { item: InputPurchaseItem }) {
 function ProductName({ item }: { item: InputPurchaseItem }) {
   const canRead = useCan("product:read");
   if (item.product_name === null) return <>{REMOVED_PRODUCT_LABEL}</>;
-  if (!canRead) return <>{item.product_name}</>;
+  if (!canRead || item.product_removed) return <>{item.product_name}</>;
   return <TextLink href={productPath(item.product_id)}>{item.product_name}</TextLink>;
 }
 
@@ -585,6 +586,16 @@ function InputPurchaseView({
       ) : (
         <Skeleton className="h-24" />
       )}
+      {showsDelivery ? (
+        <ReceiveInput
+          purchase={purchase}
+          onReceived={() => {
+            reversed.current = true;
+            onRefresh();
+          }}
+          onCloseAutoFocus={focusStatus}
+        />
+      ) : null}
       <section aria-labelledby="a-compra" className="flex flex-col gap-3">
         <h2 id="a-compra" className="text-lg font-semibold">
           {INPUT_PURCHASE_TEXTS.about}

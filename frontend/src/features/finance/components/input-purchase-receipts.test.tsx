@@ -370,7 +370,7 @@ describe("The purchases of who only receives", () => {
       return [waiting()];
     });
     renderPage(page, { membership: RECEIVER });
-    expect(await screen.findByRole("heading", { name: /permissão|acesso/i })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Sem permissão para ver esta página" })).toBeInTheDocument();
     expect(reads).toBe(0);
   });
 });
