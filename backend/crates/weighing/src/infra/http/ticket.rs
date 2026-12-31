@@ -2836,7 +2836,7 @@ pub struct TicketLinkListBody {
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The ticket's id")),
     responses(
-        (status = 200, description = "What is linked to the ticket now: its NF-e, sale or withdrawal, contract, freight and bills, to show before its posting is undone. `title_amount_cents` and `title_settled_cents` are `null` without `title:read`", body = TicketLinkListBody),
+        (status = 200, description = "What is linked to the ticket now: its NF-e, the received note tied to it, its sale or withdrawal, contract, freight and bills, to show before its posting is undone. `title_amount_cents` and `title_settled_cents` are `null` without `title:read`, and the received note's `reference` (its number) without `invoice:read`", body = TicketLinkListBody),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `ticket:read` (`forbidden`)", body = ErrorBody),

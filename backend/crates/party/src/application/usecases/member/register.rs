@@ -51,6 +51,7 @@ impl RegisterMemberUseCase {
 
         let permissions = parse_permissions(&request.permissions, &self.permission_catalog)?;
         ensure_can_grant(actor, permissions.iter())?;
+        actor.require_pay_to_open(None, &permissions)?;
         let contact = Contact::parse(&request.contact)?;
 
         let user = self
