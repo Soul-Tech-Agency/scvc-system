@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 
 import {
@@ -27,9 +28,10 @@ export function needsWholeSalaryConfirm(
   told: MonthSalary | null | undefined,
   now: MonthSalary | null,
   amount: number,
+  later: boolean,
 ): boolean {
   if (!now) return told !== null;
-  if (!told) return now.has_advances || coversWhatIsLeft(now, amount);
+  if (!told) return now.has_advances || (later && coversWhatIsLeft(now, amount));
   return now.has_advances !== told.has_advances || now.advances_amount !== told.advances_amount;
 }
 
@@ -107,9 +109,16 @@ function PartOfSalaryDialog({
   );
 }
 
-type WholeQuestion = { month: string; amount: number; salary: MonthSalary | null; changed: boolean };
+type OpenBill = { open_amount: number; href: string | null };
+type WholeQuestion = {
+  month: string;
+  amount: number;
+  salary: MonthSalary | null;
+  bill: OpenBill | null;
+  changed: boolean;
+};
 
-function wholeTexts({ month, amount, salary, changed }: WholeQuestion) {
+function wholeTexts({ month, amount, salary, bill, changed }: WholeQuestion) {
   const monthText = formatYearMonth(month);
   if (!salary) {
     return {
@@ -122,10 +131,25 @@ function wholeTexts({ month, amount, salary, changed }: WholeQuestion) {
       confirm: "Registrar",
     };
   }
+  const title = `Registrar o salário inteiro de ${monthText}?`;
+  const changedText = changed ? `O vale de ${monthText} mudou desde a sua resposta.` : null;
+  if (bill && salary.has_advances) {
+    return {
+      title,
+      texts: [
+        changedText,
+        advancesText(month, salary),
+        `O vale já foi descontado do salário lançado automaticamente, que tem ${formatMoney(bill.open_amount)} em aberto. O valor digitado é maior: se for o salário cheio, o vale será pago outra vez.`,
+        bill.href ? "Para pagar o salário, abra a conta e dê baixa." : "Para pagar o salário, peça a quem dá baixa em Contas a pagar.",
+        "Se você registrar assim mesmo, o salário lançado automaticamente será cancelado.",
+      ],
+      confirm: "Registrar assim mesmo",
+    };
+  }
   return {
-    title: `Registrar o salário inteiro de ${monthText}?`,
+    title,
     texts: [
-      changed ? `O vale de ${monthText} mudou desde a sua resposta.` : null,
+      changedText,
       advancesText(month, salary) ?? (changed ? `Não há mais vale de ${monthText} registrado.` : null),
       leftText(salary),
       coversWhatIsLeft(salary, amount) ? "O valor digitado paga ou passa do que falta." : null,
@@ -145,6 +169,7 @@ function WholeSalaryDialog({
 }) {
   const returnFocus = useReturnFocus();
   const { title, texts, confirm } = wholeTexts(question);
+  const billHref = question.salary?.has_advances ? question.bill?.href : null;
   return (
     <AlertDialog
       open
@@ -157,9 +182,16 @@ function WholeSalaryDialog({
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <Paragraphs texts={texts} />
         </AlertDialogHeader>
+        {billHref ? (
+          <Button asChild className="self-start max-sm:w-full">
+            <Link href={billHref} onClick={() => onAnswer(false)}>
+              {SALARY_PART_TEXTS.openBill}
+            </Link>
+          </Button>
+        ) : null}
         <AlertDialogFooter>
           <AlertDialogCancel>{SALARY_PART_TEXTS.back}</AlertDialogCancel>
-          <Button type="button" onClick={() => onAnswer(true)}>
+          <Button type="button" variant={question.bill ? "outline" : "default"} onClick={() => onAnswer(true)}>
             {confirm}
           </Button>
         </AlertDialogFooter>

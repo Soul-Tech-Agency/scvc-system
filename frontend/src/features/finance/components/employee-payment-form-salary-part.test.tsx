@@ -15,7 +15,7 @@ import { resetNavigation, router } from "@/test/navigation";
 import { ALREADY_SAVED, LOST, REUSED, formAlert } from "@/test/register-retries";
 import { restrictedTo } from "@/test/render";
 
-import { scheduledSalaryQueryOptions } from "../api/employee-payments";
+import { scheduledSalaryQueryOptions, type MonthSalary } from "../api/employee-payments";
 import { employeePaymentKeys } from "../api/keys";
 import {
   EMPLOYEE_ID,
@@ -140,6 +140,18 @@ async function fillPaid(amount: string) {
   await userEvent.click(screen.getByRole("radio", { name: "Já foi pago" }));
   await waitFor(() =>
     expect(screen.getByRole("combobox", { name: "Pago com a conta" })).toHaveTextContent("Sicredi Principal"),
+  );
+}
+
+const NO_VALE: MonthSalary = { will_launch: false, has_advances: false, left_amount: null, advances_amount: 0 };
+const WHOLE_CONFIRM = "Registrar o salário inteiro de 12/2026?";
+const LEFT = "O pagamento não foi registrado: você saiu da tela antes de o mês ser conferido.";
+
+function serveMonthSalary(month: Partial<MonthSalary>) {
+  server.use(
+    http.get("/employee-payments/month-salary", ({ response }) =>
+      response(200).json({ data: { ...NO_VALE, ...month } }),
+    ),
   );
 }
 
@@ -615,6 +627,100 @@ describe("a part of the automatic salary (#174, slice 3)", () => {
 
     expect(await screen.findByRole("alertdialog", { name: OLD_WINDOW })).toHaveTextContent(SMALLER);
     expect(world.payments).toHaveLength(1);
+  });
+
+  it.each<[string, string[] | null, number | null, string]>([
+    ["who sees the pay", null, 50_000, "Digite o valor já sem ele."],
+    ["who can't see it", CLERK, null, "Peça o valor já sem ele a quem vê os pagamentos."],
+  ])("confirms the whole salary of a past month with a vale, for %s", async (_, can, advances_amount, text) => {
+    const world = setup();
+    serveEmployeePayments(() => []);
+    serveMonthSalary({ has_advances: true, advances_amount });
+    renderPage(<EmployeePaymentFormPage />, can ? { membership: restrictedTo(...can) } : undefined);
+    await fillPaid("300000");
+    await register();
+    if (can) await answer("É o salário inteiro");
+    const dialog = await screen.findByRole("alertdialog", { name: WHOLE_CONFIRM });
+    expect(dialog).toHaveTextContent(text);
+    expect(world.payments).toEqual([]);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Registrar o salário inteiro" }));
+    await waitFor(() => expect(world.payments).toHaveLength(1));
+  });
+
+  it.each<[string, string[] | null, string, boolean]>([
+    ["with the way to the bill first", null, "Para pagar o salário, abra a conta e dê baixa.", true],
+    [
+      "without it to who can't open the bill",
+      [...CLERK, "employee_payment:read"],
+      "Para pagar o salário, peça a quem dá baixa em Contas a pagar.",
+      false,
+    ],
+  ])("says that the full salary pays again a vale already taken off the open bill, %s", async (_, can, text, linked) => {
+    const world = setup({ amount: 250_000 });
+    serveEmployeePayments((query) =>
+      query.get("origin") === "scheduled_salary"
+        ? [
+            anEmployeePayment({
+              origin: "scheduled_salary",
+              reference_month: "2026-12",
+              gross_amount: 300_000,
+              amount: 250_000,
+              open_amount: 250_000,
+            }),
+          ]
+        : [],
+    );
+    serveMonthSalary({ has_advances: true, advances_amount: 50_000 });
+    renderPage(<EmployeePaymentFormPage />, can ? { membership: restrictedTo(...can) } : undefined);
+    await fillPaid("300000");
+    await register();
+
+    const dialog = await screen.findByRole("alertdialog", { name: WHOLE_CONFIRM });
+    expect(dialog).toHaveTextContent(
+      "O vale já foi descontado do salário lançado automaticamente, que tem R$ 2.500,00 em aberto. O valor digitado é maior: se for o salário cheio, o vale será pago outra vez.",
+    );
+    expect(dialog).toHaveTextContent("o salário lançado automaticamente será cancelado.");
+    expect(dialog).toHaveTextContent(text);
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Voltar" })).toHaveFocus());
+    expect(await seriousAxeViolations(document.body, { modalOpen: true })).toEqual([]);
+    const confirm = within(dialog).getByRole("button", { name: "Registrar assim mesmo" });
+    const links = within(dialog).queryAllByRole("link", { name: "Abrir a conta do salário" });
+    expect(links.map((link) => link.getAttribute("href"))).toEqual(linked ? [BILL] : []);
+    for (const link of links) {
+      expect(link.compareDocumentPosition(confirm) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+    expect(world.payments).toEqual([]);
+    await userEvent.click(confirm);
+    await waitFor(() => expect(world.payments).toHaveLength(1));
+  });
+
+  it.each([
+    ["the first read", 1],
+    ["the read after the answer", 2],
+  ])("saves nothing, and says so, when the person leaves during %s", async (_, held) => {
+    const world = setup();
+    const error = vi.spyOn(notify, "error");
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let reads = 0;
+    server.use(
+      http.get("/employee-payments/month-salary", async ({ response }) => {
+        reads += 1;
+        if (reads === held) await gate;
+        return response(200).json({ data: NO_VALE });
+      }),
+    );
+    const { unmount } = renderPage(<EmployeePaymentFormPage />);
+    await fillPaid("100000");
+    await register();
+    if (held === 2) await answer("É o salário inteiro");
+    await waitFor(() => expect(reads).toBe(held));
+    unmount();
+    release();
+    await waitFor(() => expect(error).toHaveBeenCalledWith(LEFT));
+    expect(world.payments).toEqual([]);
   });
 
   it("doesn't hold the save for a connection", async () => {

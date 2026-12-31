@@ -44,11 +44,16 @@ const ACCOUNTS_THERE: &str =
     "Para baixar o acerto nas duas companhias, você precisa poder ver as contas da outra.";
 const PER_PAGE: u32 = 100;
 const CREDIT_CARD: &str = "Escolha uma conta que não seja de cartão de crédito.";
+const PAY_BOTH: &str = "Esta conta também existe na outra companhia. Use \"Baixar nas duas companhias\" para as duas ficarem iguais.";
+const ONE_SIDE_ON_SCREEN: &str = "Esta conta é entre duas companhias. A baixa dela só pode ser feita por uma pessoa na tela do sistema.";
 const REVERSE_BOTH: &str =
     "Esta baixa vale nas duas companhias. O estorno precisa ser feito nas duas ao mesmo tempo.";
 
 /// On only while the version before it refuses to undo one side of the pair alone.
 pub const BOTH_SIDES_PAYMENT_ACTIVE: bool = true;
+
+/// On, the ordinary payment refuses to leave one side alone when the person can pay both.
+pub const ONE_SIDE_REFUSED_ACTIVE: bool = false;
 
 pub fn both_sides_payment_off() -> UseCaseError {
     rule(
@@ -174,30 +179,107 @@ pub async fn can_settle_both_sides(
     actor: &Actor,
     title: &Title,
 ) -> Result<bool, UseCaseError> {
+    Ok(payable_in_both(repositories, owners, actor, title)
+        .await?
+        .is_some())
+}
+
+/// The two sides of this inter-company title, when the actor may pay it in both.
+async fn payable_in_both(
+    repositories: &Repositories,
+    owners: &dyn OwnerDirectory,
+    actor: &Actor,
+    title: &Title,
+) -> Result<Option<(PaidSide, PaidSide)>, UseCaseError> {
     let (Ok(user_id), Some(payment_id)) = (
         actor.caller().require_user(),
         title.origin().intercompany_payment_id(),
     ) else {
-        return Ok(false);
+        return Ok(None);
     };
     if title.open_amount() <= 0 || !actor.has("settlement:create") || !actor.has(ACCOUNT_READ) {
-        return Ok(false);
+        return Ok(None);
     }
-    let Some((_, other)) = repositories
+    let Some((own, other)) = repositories
         .sharing
         .intercompany_payment(actor.company_id(), payment_id)
         .await?
         .filter(|payment| !payment.is_reversed())
         .and_then(|payment| sides_of(&payment, actor.company_id()))
     else {
-        return Ok(false);
+        return Ok(None);
     };
     for permission in ["settlement:create", ACCOUNT_READ] {
         if !owners.allows(other.company_id, user_id, permission).await? {
-            return Ok(false);
+            return Ok(None);
         }
     }
-    Ok(true)
+    Ok(Some((own, other)))
+}
+
+/// What the ordinary payment of an open inter-company title does with [`ONE_SIDE_REFUSED_ACTIVE`].
+pub enum OneSidePayment {
+    /// It goes through, and the other company's side doesn't change. The same answer for who may not
+    /// pay in both, for different amounts and for a purged company: which one it is isn't told.
+    Alone,
+    /// The person pays both sides at once.
+    Both(BothCompanies),
+    /// Only a person on the screen pays it.
+    OnScreen,
+}
+
+pub struct BothCompanies {
+    own: PaidSide,
+    other: PaidSide,
+}
+
+/// `None` for any other title, a refund's balance included, and with nothing open.
+pub async fn one_side_payment(
+    repositories: &Repositories,
+    owners: &dyn OwnerDirectory,
+    actor: &Actor,
+    title: &Title,
+) -> Result<Option<OneSidePayment>, UseCaseError> {
+    if title.origin().intercompany_payment_id().is_none()
+        || title.open_amount() <= 0
+        || !actor.has("settlement:create")
+    {
+        return Ok(None);
+    }
+    let caller = actor.caller();
+    if caller.require_user().is_err() || caller.assistant_connection_id().is_some() {
+        return Ok(Some(OneSidePayment::OnScreen));
+    }
+    let Some((own, other)) = payable_in_both(repositories, owners, actor, title).await? else {
+        return Ok(Some(OneSidePayment::Alone));
+    };
+    let mirror = repositories
+        .titles
+        .find(other.company_id, other.title_id)
+        .await?;
+    let same = mirror.is_some_and(|mirror| mirror.open_amount() == title.open_amount());
+    Ok(Some(if same {
+        OneSidePayment::Both(BothCompanies { own, other })
+    } else {
+        OneSidePayment::Alone
+    }))
+}
+
+pub fn one_side_off_screen() -> UseCaseError {
+    rule("settlement_one_side_only", ONE_SIDE_ON_SCREEN)
+}
+
+/// Why one side isn't paid alone: a month to reopen first, or the payment of both.
+pub async fn one_side_refused(
+    repositories: &Repositories,
+    BothCompanies { own, other }: &BothCompanies,
+    settled_on: NaiveDate,
+) -> UseCaseError {
+    let companies = [own, other].map(|side| (side.company_id, side.company_name.as_str()));
+    match check_months(repositories, companies, settled_on).await {
+        Ok(()) => rule("settlement_one_side_only", PAY_BOTH),
+        Err(closed) => closed,
+    }
 }
 
 pub struct SettleBothSidesRequest {
@@ -558,5 +640,46 @@ impl ListDifferingBalancesUseCase {
             }
         }
         Ok(shown)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::application::ports::fakes::owner_directory::FakeOwnerDirectory;
+    use crate::application::usecases::fixtures::{Kit, date};
+    use crate::enterprise::entities::title::{InstallmentDraft, TitleDraft};
+    use crate::enterprise::value_objects::title_kind::TitleKind;
+    use crate::enterprise::value_objects::title_origin::TitleOrigin;
+
+    #[tokio::test]
+    async fn the_balance_of_a_refund_is_paid_alone_and_without_a_warning() {
+        let kit = Kit::new();
+        let owners = FakeOwnerDirectory::default();
+        let mut found = Vec::new();
+        for origin in [
+            TitleOrigin::IntercompanyRefundPayable(Uuid::now_v7()),
+            TitleOrigin::IntercompanyPayable(Uuid::now_v7()),
+        ] {
+            let title = Title::new(TitleDraft {
+                company_id: kit.company_id,
+                kind: TitleKind::Payable,
+                partner_id: None,
+                description: "Acerto",
+                category_id: kit.expense().id(),
+                origin,
+                installments: vec![InstallmentDraft {
+                    due_on: date("2026-04-10"),
+                    amount: 1_000,
+                }],
+            })
+            .unwrap();
+            let answer = one_side_payment(&kit.repositories, &owners, &kit.owner(), &title)
+                .await
+                .unwrap();
+            found.push(answer.is_some());
+        }
+
+        assert_eq!(found, [false, true]);
     }
 }

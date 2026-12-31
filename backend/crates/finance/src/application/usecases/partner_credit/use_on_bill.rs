@@ -4,10 +4,11 @@ use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{CUSTOMER_CREDIT_ACTIVE, check_left, credit_of, require_person, unavailable};
+use super::{
+    CUSTOMER_CREDIT_ACTIVE, check_left, credit_of, is_bill_undone, require_person, unavailable,
+};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::not_charged::{offset_summary, title_summary};
-use crate::application::usecases::reversal::waits_only_for_its_payments;
 use crate::application::usecases::title::check_version;
 use crate::application::usecases::{Repositories, invalid, period_lock, refuse_hidden_pay, rule};
 use crate::enterprise::entities::offset::Offset;
@@ -70,7 +71,7 @@ impl UseCreditUseCase {
             ));
         }
         check_version(&title, Some(request.version))?;
-        if waits_only_for_its_payments(&self.repositories, &title).await? {
+        if is_bill_undone(&self.repositories, &title).await? {
             return Err(rule(
                 "customer_credit_bill_undone",
                 "A operação desta conta foi desfeita, então ela não recebe mais pagamentos.",
