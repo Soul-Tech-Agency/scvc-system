@@ -228,7 +228,9 @@ function CoverageStatus({ product, isClosed }: { product: FiguresProduct; isClos
   return (
     <div className="flex flex-col gap-1 border-t px-3 py-3 md:flex-row md:items-center md:justify-between">
       <span>{badge}</span>
-      <span className="text-sm text-muted-foreground tabular-nums">{coverageSum(product)}</span>
+      {uncovered > 0 ? (
+        <span className="text-sm text-muted-foreground tabular-nums">{coverageSum(product)}</span>
+      ) : null}
     </div>
   );
 }

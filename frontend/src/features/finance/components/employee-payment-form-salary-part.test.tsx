@@ -173,7 +173,9 @@ describe("a part of the automatic salary (#174, slice 3)", () => {
     );
     expect(await choice("É uma parte")).toHaveAccessibleDescription(hard("Faltarão R$ 2.000,00."));
     expect(await choice("É o salário inteiro")).toHaveAccessibleDescription(
-      hard("O automático de R$ 3.000,00 será cancelado e R$ 2.000,00 deixam de aparecer em Contas a pagar."),
+      hard(
+        "O salário lançado automaticamente, de R$ 3.000,00, será cancelado e R$ 2.000,00 deixam de aparecer em Contas a pagar.",
+      ),
     );
     await waitFor(async () => expect(await choice("Voltar")).toHaveFocus());
     expect(await seriousAxeViolations(document.body, { modalOpen: true })).toEqual([]);

@@ -148,13 +148,13 @@ A `Table` with a hidden caption "Cobertura das vendas de {produto}", then the st
 
 The two lines of contracts by value are in `contract-by-value.md`, 6.1.
 
-The status line is the only place where `uncovered` is read, and it shows a badge, the sentence, and the sum in `text-muted-foreground`:
+The status line is the only place where `uncovered` is read, and it shows a badge, the sentence, and, when grain is missing, the sum in `text-muted-foreground`:
 
 | `uncovered` | Badge | Sentence | The sum |
 |---|---|---|---|
 | above 0 | `warning`, `TriangleAlert` | "Faltam {x} sc para cobrir as vendas" | "{a entregar} − ({estoque} + {a receber}) = {x} sc" |
-| below 0 | `info`, `Info` | "{x} sc sem destino" ({x} without the sign) | the same sum, which gives "−{x} sc" with the minus sign |
-| 0 | `success`, `CheckCircle2` | "Coberto" | the same sum |
+| below 0 | `info`, `Info` | "{x} sc sem destino" ({x} without the sign) | none: beside grain left over, a sum that ends in "= −{x} sc" reads as a shortage |
+| 0 | `success`, `CheckCircle2` | "Coberto" | none |
 
 With a closing in force the harvest raises no warning (user, 2026-12-27): "Faltam {x} sc para cobrir as vendas" keeps its words and number, with the badge `secondary` and the icon `Info`.
 

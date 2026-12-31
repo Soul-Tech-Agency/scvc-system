@@ -240,13 +240,13 @@ The **due line** says when the conta falls due, from the table of "Titles". It s
 |---|---|
 | Loading a prefilled contract or partner | the field shows a `Skeleton` for the name |
 | Loading the balance | "Disponível:" with a short `Skeleton`; the form is usable meanwhile |
-| A closed harvest chosen (also one filled in by the address) | at the top, as soon as it is chosen, a `warning` `Alert` (`role="status"`): "A safra {nome} está fechada. Esta compra só será aceita depois que a safra for reaberta.", with the link "Ver a safra" (`harvest:read` and `finance_report:read`) and, for who isn't the owner, "Só o dono da companhia pode reabrir o fechamento.". From `GET /harvest-closings?harvest_id=&per_page=1`, only with `finance_report:read`; nothing while it loads or fails. It does not stop the form: the API is the one that refuses |
+| A closed harvest chosen (also one filled in by the address) | at the top, as soon as it is chosen, a `warning` `Alert` (`role="status"`): "A safra {nome} está fechada. Esta compra só será aceita depois que a safra for reaberta.", with the link "Ver a safra" (`harvest:read` and `finance_report:read`) and, for who isn't the owner, "Só o dono da companhia pode reabrir o fechamento.". From `GET /harvest-closings?harvest_id=&per_page=1`, only with `finance_report:read`; nothing while it loads or fails. It does not stop the form: the API is the one that refuses. After that refusal the warning leaves, because the refusal says the same (row below) |
 | Submitting | "Registrando…" with `Spinner` on the button; the form disabled |
 | 422 `purchase_above_balance` | under "Quantidade", which takes the focus: the API's message and what to do ("More than the producer has", at the end); what was typed stays, and nothing is asked |
 | 422 `board_price_missing` | under "Lousa usada": the API's message and the button "Lançar lousa" |
 | 422 `board_price_not_in_effect` | under "Lousa usada": the API's message and "Confira o preço e envie de novo."; the list is fetched again and the line and the price updated; nothing is sent by itself |
 | 422 `contract_harvest_mismatch`, `contract_mismatch`, `contract_closed` | under "Contrato": the API's message; the contracts are fetched again |
-| 422 `harvest_closing_in_force` | the form's `Alert`: the API's message, which names the closed harvest and says to reopen it, followed by "Só o dono da companhia pode reabrir o fechamento." for who cannot read the closings; the closings are read again, so the warning above shows; what was typed stays |
+| 422 `harvest_closing_in_force` | said once, under "Safra", which takes the focus: the API's message, which names the closed harvest and says to reopen it, with "Só o dono da companhia pode reabrir o fechamento." for who isn't the owner and the link "Ver a safra" (`harvest:read` and `finance_report:read`); choosing another harvest takes it away. When the harvest is the contract's, with no field, the message is the form's `Alert` and the same hint is right below it. The closings are read again, so the warning above is right for the next harvest chosen; what was typed stays |
 | 422 `installments_total_mismatch` ("O total das parcelas deve ser igual ao valor a pagar ao produtor (o valor da compra menos os impostos retidos).") | under the sum line: the API's message |
 | 422 `withholding_tax_inactive` ("O imposto {nome} está inativo e não é retido em novas compras.") | under "Impostos retidos": the API's message; the taxes are fetched again (an owner turned one off while the form was open) |
 | 422 `invalid` on `withholding_tax_ids` ("Os impostos retidos somam 100% ou mais do valor da compra.") | under "Impostos retidos": the API's message |
@@ -377,7 +377,7 @@ Wins over the text above, on the form and on "Definir preço". Rule: `backend/cr
 
 ## More than the producer has (user, 2026-12-29 and 2026-12-30)
 
-`docs/product/features/purchase-above-balance.md`, AC-5 and AC-7. Example: João has 100,00 sc in Milho 2026 and 50,00 sc without harvest, and 150 sc were typed.
+`docs/product/features/purchase-above-balance.md`, AC-5 and AC-7. Example: João has 100,00 sc in Milho 2026 and 50,00 sc without harvest, and 150 sc were typed. The conversion to the other unit, "(9.000 kg)", is not shown together with this message, which already has the weights.
 
 ```
 | Quantidade                                                       |
@@ -389,7 +389,6 @@ Wins over the text above, on the form and on "Definir preço". Rule: `backend/cr
 | saldo.                                                           |
 | Falta entrar algum ticket dele? Ver tickets                      |
 | O grão ainda vai chegar? Registre um contrato de compra.         |
-| (9.000 kg)                                                       |
 ```
 
 | Line | When | What it does |

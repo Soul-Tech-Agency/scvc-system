@@ -167,10 +167,14 @@ describe("HarvestProductFigures", () => {
     expect(screen.getByRole("table", { name: "Cobertura das vendas de Soja" })).toHaveClass("max-sm:block");
   });
 
-  it("writes the coverage sum with the minus sign when grain has no destination", () => {
-    expect(
-      coverageSum({ to_deliver: 60_000_000, company_stock: 60_000_000, to_receive: 30_000_000, uncovered: -30_000_000 }),
-    ).toBe("1.000,00 − (1.000,00 + 500,00) = −500,00 sc");
+  it.each([
+    ["grain without a destination", { company_stock: 120_000_000, uncovered: -30_000_000 }, "500,00 sc sem destino"],
+    ["exactly enough grain", { company_stock: 90_000_000, uncovered: 0 }, "Coberto"],
+  ])("writes the coverage sum only when grain is missing, not with %s", async (_case, figures, label) => {
+    renderFigures(aProductPosition(figures));
+
+    expect(await screen.findByText(label)).toBeInTheDocument();
+    expect(screen.queryByText(/ = /)).not.toBeInTheDocument();
   });
 
   it("keeps the minus sign of the company's own negative stock in the coverage sum", () => {

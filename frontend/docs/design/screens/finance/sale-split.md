@@ -166,7 +166,7 @@ An `Alert` under the table, `role="status"` `aria-live="polite"` (announced at m
 | Sum of lines (A) vs ticket (Q) | Variant | Text | Salvar divisão |
 |---|---|---|---|
 | A = Q | `success` (`CheckCircle2`) | "Alocado {kg} kg ({sc} sc) de {kg} kg · Alocada" | enabled |
-| A < Q | `warning` (`TriangleAlert`) | "Alocado {kg} kg ({sc} sc) de {kg} kg · Parcialmente alocada · Não alocado {kg} kg ({sc} sc)" ("Não alocada" when A = 0) | enabled (a remainder is allowed, AC-6) |
+| A < Q | `warning` (`TriangleAlert`) | "Alocado {kg} kg ({sc} sc) de {kg} kg · Parcialmente alocada · Não alocado {kg} kg ({sc} sc)" (when A = 0, "Alocado 0,0 kg (0,00 sc) de {kg} kg · Não alocado {kg} kg ({sc} sc)", without the word of the situation, which would say the same twice) | enabled (a remainder is allowed, AC-6) |
 | A > Q | `destructive` (`XCircle`) | "A soma passa do peso do ticket em {kg} kg." then "Alocado {kg} kg ({sc} sc) de {kg} kg" (AC-27, case 732-b, 776-c) | **disabled**, with `aria-describedby` on the summary |
 
 The comparison is on integer grams; the sacas are display only. 776-c: 33.600,5 kg on line 3 makes "A soma passa do peso do ticket em 0,1 kg."
@@ -291,7 +291,7 @@ On the page of an **open sale contract** (`contract.md`), section "Entregas (ven
 
 - `h1` "Dividir a venda entre contratos"; "A parte sem contrato", "O que muda ao salvar", "Motivo da correção" are `h2`.
 - The table is a real `table` with the hidden caption "Contratos desta venda"; each input is labelled "Contrato da linha {n}" and "Quantidade da linha {n}, em kg"; the sacas under the quantity are tied by `aria-describedby`.
-- The summary is `role="status"`; its state is in words (Alocada / Parcialmente alocada / Não alocada / A soma passa), never color alone; the disabled **Salvar divisão** keeps focusable via `aria-disabled` and its description points to the summary.
+- The summary is `role="status"`; its state is in words (Alocada / Parcialmente alocada / Não alocado / A soma passa), never color alone; the disabled **Salvar divisão** keeps focusable via `aria-disabled` and its description points to the summary.
 - The lock of a locked line is an icon with hidden text plus the sentence in the line.
 - The over-contract warning is text with an icon in the line and is repeated in the confirmation.
 

@@ -395,16 +395,14 @@ function WithdrawalsList() {
               <TextLink href={withdrawalPath(withdrawal.id)} className="min-h-11 min-w-0 pt-2.5 wrap-anywhere">
                 {producerName(withdrawal)}
               </TextLink>
-              <div className="flex shrink-0 items-start gap-1">
-                <span className="flex flex-wrap justify-end gap-1 pt-2">
-                  <WithdrawalStatusBadge status={withdrawal.status} />
-                  <ShareholderBadge withdrawal={withdrawal} />
-                  <WithdrawalWaiverBadge withdrawal={withdrawal} />
-                  <GrainToBuyBadge withdrawal={withdrawal} />
-                </span>
-                <RowActions label={menuLabel(withdrawal)} actions={actions(withdrawal)} />
-              </div>
+              <RowActions label={menuLabel(withdrawal)} actions={actions(withdrawal)} />
             </div>
+            <span className="flex flex-wrap gap-1">
+              <WithdrawalStatusBadge status={withdrawal.status} />
+              <ShareholderBadge withdrawal={withdrawal} />
+              <WithdrawalWaiverBadge withdrawal={withdrawal} />
+              <GrainToBuyBadge withdrawal={withdrawal} />
+            </span>
             <span className="text-sm text-muted-foreground">
               <DateTime value={withdrawal.withdrawn_on} format="date" />
             </span>

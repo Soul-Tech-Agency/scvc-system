@@ -100,6 +100,18 @@ describe("WithdrawalsPage", () => {
     expect(await screen.findByText("Nenhuma retirada está sem taxa no período e nos filtros escolhidos.")).toBeInTheDocument();
   });
 
+  it("keeps only the menu beside the name on a phone, with the badges on a line of their own", async () => {
+    setViewportWidth(360);
+    serveSettingsOf(300);
+    serveWithdrawals(() => [aWithdrawal({ charged_quantity: 0, uncovered_quantity: sacks(300) })]);
+    renderPage(<WithdrawalsPage />);
+    const titleRow = (await screen.findByRole("link", { name: "João da Silva" })).parentElement;
+    expect(titleRow).toContainElement(screen.getByRole("button", { name: "Ações da retirada de João da Silva" }));
+    for (const badge of ["Taxa definida", "Grão a comprar"]) {
+      expect(titleRow).not.toContainElement(screen.getByText(badge));
+    }
+  });
+
   it("looks for the ones without a fee in every period", async () => {
     serveSettingsOf(300);
     serveWithdrawals(() => []);

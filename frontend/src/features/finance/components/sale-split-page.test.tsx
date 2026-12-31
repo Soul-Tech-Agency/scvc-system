@@ -123,6 +123,8 @@ describe("SaleSplitPage", () => {
     expect(screen.getByRole("button", { name: "Adicionar contrato" })).toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: /^Contrato da linha/ })).not.toBeInTheDocument();
     expect(screen.queryByText(/^Esta divisão é uma sugestão/)).not.toBeInTheDocument();
+    expect(screen.getByText(/^Alocado 0,0\skg \(0,00\ssc\) de 76\.500,0\skg$/)).toBeInTheDocument();
+    expect(screen.getByText(/^Não alocado 76\.500,0\skg \(1\.275,00\ssc\)$/)).toBeInTheDocument();
     await userEvent.click(await save());
     await waitFor(() => expect(success).toHaveBeenCalledWith("Alterações salvas."));
     expect(bodies).toEqual([]);

@@ -128,8 +128,8 @@ export const ENCONTRO_PAGE_TEXTS = {
   partner: "Parceiro",
   allPartners: "Todos os parceiros",
   recorder: "Quem registrou",
-  payableCreator: "Quem lançou a conta a pagar",
-  authorKind: "Autor da conta a pagar",
+  payableCreator: "Quem lançou a conta",
+  authorKind: "A conta a pagar veio de",
   authorKinds: {
     same: "A mesma pessoa que registrou",
     different: "Outra pessoa",

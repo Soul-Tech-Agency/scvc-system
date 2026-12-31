@@ -91,6 +91,7 @@ describe("WithholdingsPage", () => {
       "Competência e vencimento",
       "Ações",
     ]);
+    expect(within(rows[0]).getByRole("columnheader", { name: "Produto" })).not.toHaveClass("wrap-anywhere");
     expect(within(rows[1]).getByRole("link", { name: "Pedro" })).toHaveAttribute("href", `/comercial/compras/${pedro.purchase_id}`);
     expect(within(rows[1]).getByText("Funrural · 1,63%")).toBeInTheDocument();
     expect(

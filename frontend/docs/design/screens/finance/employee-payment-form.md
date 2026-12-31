@@ -172,8 +172,8 @@ A salary launched automatically can be paid in parts (#174). A part is a baixa o
 O salário de 12/2026 tem R$ 3.000,00 em aberto. Este pagamento é uma parte dele?
 Depois de pago em parte, o salário não muda mais: vale e aumento são acertados à mão.
 [ É uma parte ]          Faltarão R$ 2.000,00.
-[ É o salário inteiro ]  O automático de R$ 3.000,00 será cancelado e R$ 2.000,00
-                         deixam de aparecer em Contas a pagar.
+[ É o salário inteiro ]  O salário lançado automaticamente, de R$ 3.000,00, será
+                         cancelado e R$ 2.000,00 deixam de aparecer em Contas a pagar.
                                                                           [ Voltar ]
 ```
 
