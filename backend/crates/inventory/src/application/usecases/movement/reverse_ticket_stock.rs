@@ -1,15 +1,16 @@
 use std::sync::Arc;
 
+use chrono::{DateTime, Utc};
 use shared_kernel::events::{
     EventEnvelope, InboxEntry, TicketStockReversalRejected, TicketStockReversed,
 };
 use shared_kernel::value_objects::MovementKind;
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use super::{
     INSUFFICIENT_STOCK, INVALID, MOVEMENT_NOT_FOUND, Outcome, PERIOD_CLOSED, PRODUCT_NOT_FOUND,
-    movement_action, movement_registered, undone_operations,
+    movement_action, movement_registered, place_of, undone_operations,
 };
 use crate::application::ports::undo_check::UndoCheck;
 use crate::application::repositories::traits::movement_repository::{
@@ -24,6 +25,9 @@ pub struct ReverseTicketStockRequest {
     pub ticket_id: Uuid,
     pub movement_id: Uuid,
     pub residue_movement_id: Option<Uuid>,
+    /// The person who asked for it and when, whose acceptance it may use; `None` for an automatic
+    /// process.
+    pub asked: Option<(Uuid, DateTime<Utc>)>,
     pub inbox: InboxEntry,
 }
 
@@ -130,6 +134,14 @@ impl ReverseTicketStockUseCase {
             .movement_repository
             .find_moves_of(company_id, movement.id())
             .await?;
+        let undone_from = match movement.kind() {
+            MovementKind::Entry => {
+                let place = place_of(&movement, &moves);
+                let accepted = self.accepted(&movement, place.3, request.asked).await?;
+                Some((place, accepted))
+            }
+            _ => None,
+        };
         let posting: Vec<Movement> = moves
             .into_iter()
             .chain(std::iter::once(movement.clone()))
@@ -138,8 +150,14 @@ impl ReverseTicketStockUseCase {
             .collect();
         let Ok(reversals) = posting
             .iter()
-            .map(|posted| Movement::reversal(posted, posted.occurred_at()))
-            .collect::<Result<Vec<_>, _>>()
+            .map(|posted| {
+                let reversal = Movement::reversal(posted, posted.occurred_at())?;
+                Ok(match undone_from {
+                    Some((place, accepted)) => reversal.undoing_from(place, accepted),
+                    None => reversal,
+                })
+            })
+            .collect::<Result<Vec<_>, DomainError>>()
         else {
             return self.reject(actor, &request, INVALID, None).await;
         };
@@ -224,6 +242,27 @@ impl ReverseTicketStockUseCase {
         }
     }
 
+    /// EST-12: the balance below zero the person who asked accepted to leave, while the grain is
+    /// still where that person saw it.
+    async fn accepted(
+        &self,
+        entry: &Movement,
+        harvest_id: Option<Uuid>,
+        asked: Option<(Uuid, DateTime<Utc>)>,
+    ) -> Result<Option<i64>, UseCaseError> {
+        let Some((user_id, asked_at)) = asked else {
+            return Ok(None);
+        };
+        Ok(self
+            .movement_repository
+            .find_entry_reversal_acceptance(entry.company_id(), entry.id(), user_id)
+            .await?
+            .filter(|acceptance| {
+                acceptance.harvest_id == harvest_id && acceptance.holds_at(asked_at)
+            })
+            .map(|acceptance| acceptance.balance_after))
+    }
+
     fn reversed(
         &self,
         actor: &Actor,
@@ -286,8 +325,10 @@ mod tests {
     use crate::application::usecases::fixtures::{
         decode, entry, inbox, member, soybean, soybean_residue, system,
     };
-    use crate::enterprise::entities::movement::{MovementDraft, MovementLine};
+    use crate::enterprise::entities::movement::{BalanceKey, MovementDraft, MovementLine};
     use crate::enterprise::entities::product::Product;
+    use crate::enterprise::stock_policy::company_negative;
+    use crate::enterprise::value_objects::movement::entry_reversal_acceptance::EntryReversalAcceptance;
     use crate::enterprise::value_objects::movement::line_cost::LineCost;
 
     fn ticket_entry(product: &Product, ticket_id: Uuid, quantity: i64) -> Movement {
@@ -326,6 +367,7 @@ mod tests {
             ticket_id,
             movement_id,
             residue_movement_id: None,
+            asked: None,
             inbox: inbox("inventory.TicketStockReversalRequested"),
         }
     }
@@ -414,6 +456,343 @@ mod tests {
         assert_eq!(of_the_correction.source_ticket_id, None);
         let reversed: TicketStockReversed = decode(&events[2]);
         assert_eq!(reversed.movement_id, reversals[1].id());
+    }
+
+    /// Ana's ticket of 500, of which 50 are left without a harvest.
+    struct Used {
+        product: Product,
+        ana: Uuid,
+        person: Uuid,
+        ticket_id: Uuid,
+        posted: Movement,
+    }
+
+    impl Used {
+        fn new() -> Self {
+            let product = soybean(Uuid::now_v7());
+            let (ana, ticket_id) = (Uuid::now_v7(), Uuid::now_v7());
+            let posted = Movement::new(MovementDraft {
+                lines: entry(&product, Some(ana), None, 500, 0).lines().to_vec(),
+                ..draft_of_ticket(&product, ticket_id)
+            })
+            .unwrap();
+            Self {
+                product,
+                ana,
+                person: Uuid::now_v7(),
+                ticket_id,
+                posted,
+            }
+        }
+
+        fn key(&self, harvest_id: Option<Uuid>) -> BalanceKey {
+            (
+                self.product.company_id(),
+                self.product.id(),
+                Some(self.ana),
+                harvest_id,
+            )
+        }
+
+        fn stock(&self, left: i64) -> FakeMovementRepository {
+            FakeMovementRepository::default()
+                .with_movement(self.posted.clone())
+                .with_balance(self.key(None), left, 0)
+        }
+
+        fn acceptance(&self) -> EntryReversalAcceptance {
+            EntryReversalAcceptance {
+                company_id: self.product.company_id(),
+                movement_id: self.posted.id(),
+                accepted_by: self.person,
+                harvest_id: None,
+                balance_after: -450,
+                accepted_at: Utc::now(),
+            }
+        }
+
+        fn correction(&self, from: Option<Uuid>, to: Option<Uuid>) -> Movement {
+            let (company_id, product_id, owner_id, _) = self.key(None);
+            let line = |harvest_id, quantity| {
+                MovementLine::new(
+                    company_id,
+                    product_id,
+                    owner_id,
+                    harvest_id,
+                    quantity,
+                    LineCost::Known(0),
+                )
+            };
+            Movement::new(MovementDraft {
+                kind: MovementKind::Transfer,
+                origin: MovementOrigin::Manual,
+                transfer_purpose: Some(TransferPurpose::Correction),
+                lines: vec![line(from, -500), line(to, 500)],
+                ..draft_of_ticket(&self.product, self.ticket_id)
+            })
+            .unwrap()
+        }
+
+        /// Asked by the person now, or by an automatic process.
+        async fn undo(
+            &self,
+            movements: &Arc<FakeMovementRepository>,
+            asked_by: Option<Uuid>,
+        ) -> Outcome {
+            self.undo_with(movements, asked_by, FakeUndoCheck::default())
+                .await
+        }
+
+        async fn undo_with(
+            &self,
+            movements: &Arc<FakeMovementRepository>,
+            asked_by: Option<Uuid>,
+            undo_check: FakeUndoCheck,
+        ) -> Outcome {
+            ReverseTicketStockUseCase::new(
+                movements.clone(),
+                Arc::new(FakeProductRepository::with(vec![self.product.clone()])),
+                Arc::new(undo_check),
+            )
+            .handle(
+                &system(self.product.company_id()),
+                ReverseTicketStockRequest {
+                    asked: asked_by.map(|user_id| (user_id, Utc::now())),
+                    ..request(self.ticket_id, self.posted.id())
+                },
+            )
+            .await
+            .unwrap()
+            .data
+        }
+    }
+
+    #[tokio::test]
+    async fn an_accepted_undo_leaves_the_balance_below_zero_as_the_person_read() {
+        let used = Used::new();
+        let movements = Arc::new(used.stock(50).with_acceptance(used.acceptance()));
+
+        let outcome = used.undo(&movements, Some(used.person)).await;
+
+        let Outcome::Registered(reversals) = outcome else {
+            panic!("expected the reversal, got {outcome:?}")
+        };
+        assert_eq!(
+            reversals[0].origin(),
+            MovementOrigin::Reversal(used.posted.id())
+        );
+        assert_eq!(movements.balance(used.key(None)), (-450, 0));
+        let action = &movements.actions()[0];
+        assert_eq!(action.action, "inventory.movement.reverse_ticket_stock");
+        assert_eq!(
+            action.after.as_ref().unwrap()["negative_balances"][0]["quantity"],
+            -450
+        );
+        let reversed: TicketStockReversed = decode(&movements.events()[1]);
+        assert_eq!(reversed.movement_id, reversals[0].id());
+    }
+
+    #[tokio::test]
+    async fn an_acceptance_covers_only_its_person_its_entry_its_company_and_ten_minutes() {
+        let used = Used::new();
+        let accepted = used.acceptance();
+        let elsewhere = Uuid::now_v7();
+
+        for (acceptance, asked_by) in [
+            (None, Some(used.person)),
+            (Some(accepted.clone()), None),
+            (Some(accepted.clone()), Some(elsewhere)),
+            (
+                Some(EntryReversalAcceptance {
+                    movement_id: elsewhere,
+                    ..accepted.clone()
+                }),
+                Some(used.person),
+            ),
+            (
+                Some(EntryReversalAcceptance {
+                    company_id: elsewhere,
+                    ..accepted.clone()
+                }),
+                Some(used.person),
+            ),
+            (
+                Some(EntryReversalAcceptance {
+                    accepted_at: accepted.accepted_at - chrono::Duration::minutes(11),
+                    ..accepted.clone()
+                }),
+                Some(used.person),
+            ),
+        ] {
+            let stock = used.stock(50);
+            let movements = Arc::new(match acceptance.clone() {
+                Some(acceptance) => stock.with_acceptance(acceptance),
+                None => stock,
+            });
+
+            let outcome = used.undo(&movements, asked_by).await;
+
+            assert_eq!(
+                outcome,
+                Outcome::Rejected("insufficient_stock"),
+                "{acceptance:?} {asked_by:?}"
+            );
+            assert_eq!(movements.balance(used.key(None)).0, 50);
+            assert_eq!(movements.stored().len(), 1);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_balance_that_moved_after_the_acceptance_refuses_the_undo_up_or_down() {
+        let used = Used::new();
+
+        for left in [40, 60] {
+            let movements = Arc::new(used.stock(left).with_acceptance(used.acceptance()));
+
+            let outcome = used.undo(&movements, Some(used.person)).await;
+
+            assert_eq!(outcome, Outcome::Rejected("insufficient_stock"), "{left}");
+            assert_eq!(movements.balance(used.key(None)).0, left);
+        }
+        let covered = Arc::new(used.stock(700).with_acceptance(used.acceptance()));
+        let outcome = used.undo(&covered, Some(used.person)).await;
+        assert!(matches!(outcome, Outcome::Registered(_)), "{outcome:?}");
+        assert_eq!(covered.balance(used.key(None)).0, 200);
+    }
+
+    #[tokio::test]
+    async fn an_acceptance_is_used_once_since_posting_again_makes_another_entry() {
+        let used = Used::new();
+        let movements = Arc::new(used.stock(50).with_acceptance(used.acceptance()));
+        used.undo(&movements, Some(used.person)).await;
+        let again = Used {
+            posted: Movement::new(MovementDraft {
+                lines: used.posted.lines().to_vec(),
+                ..draft_of_ticket(&used.product, used.ticket_id)
+            })
+            .unwrap(),
+            ..used
+        };
+        movements
+            .register(std::slice::from_ref(&again.posted), None, &|_, _| {
+                MovementRecords {
+                    actions: Vec::new(),
+                    events: Vec::new(),
+                }
+            })
+            .await
+            .unwrap();
+        assert_eq!(movements.balance(again.key(None)).0, 50);
+
+        let outcome = again.undo(&movements, Some(again.person)).await;
+
+        assert_eq!(outcome, Outcome::Rejected("insufficient_stock"));
+        assert_eq!(movements.balance(again.key(None)).0, 50);
+    }
+
+    #[tokio::test]
+    async fn accepting_never_opens_what_the_finance_refuses() {
+        let used = Used::new();
+        let title_id = Uuid::now_v7();
+
+        for (undo_check, code) in [
+            (FakeUndoCheck::paid(title_id), "title_has_settlements"),
+            (FakeUndoCheck::closed(used.posted.month()), "period_closed"),
+        ] {
+            let movements = Arc::new(used.stock(50).with_acceptance(used.acceptance()));
+
+            let outcome = used
+                .undo_with(&movements, Some(used.person), undo_check)
+                .await;
+
+            assert_eq!(outcome, Outcome::Rejected(code));
+            assert_eq!(movements.balance(used.key(None)).0, 50);
+        }
+    }
+
+    #[tokio::test]
+    async fn accepting_never_takes_the_company_stock_below_zero() {
+        let company_id = Uuid::now_v7();
+        let product = soybean(company_id);
+        let (ticket_id, person) = (Uuid::now_v7(), Uuid::now_v7());
+        let posted = ticket_entry(&product, ticket_id, 500);
+        let own = (company_id, product.id(), None, None);
+        let movements = Arc::new(
+            FakeMovementRepository::default()
+                .with_products(std::slice::from_ref(&product))
+                .with_movement(posted.clone())
+                .with_balance(own, 50, 0)
+                .with_acceptance(EntryReversalAcceptance {
+                    company_id,
+                    movement_id: posted.id(),
+                    accepted_by: person,
+                    harvest_id: None,
+                    balance_after: -450,
+                    accepted_at: Utc::now(),
+                }),
+        );
+        let usecase = ReverseTicketStockUseCase::new(
+            movements.clone(),
+            Arc::new(FakeProductRepository::with(vec![product.clone()])),
+            Arc::new(FakeUndoCheck::default()),
+        );
+        let undo = || ReverseTicketStockRequest {
+            asked: Some((person, Utc::now())),
+            ..request(ticket_id, posted.id())
+        };
+
+        let outcome = usecase.handle(&system(company_id), undo()).await.unwrap();
+        assert_eq!(outcome.data, Outcome::Rejected("insufficient_stock"));
+        assert_eq!(movements.balance(own).0, 50);
+
+        let _next_release = company_negative::switch_on();
+        let outcome = usecase.handle(&system(company_id), undo()).await.unwrap();
+        assert!(matches!(outcome.data, Outcome::Registered(_)));
+        assert_eq!(movements.balance(own).0, -450);
+    }
+
+    #[tokio::test]
+    async fn an_entry_moved_after_the_acceptance_is_refused() {
+        let used = Used::new();
+        let other = Some(Uuid::now_v7());
+        let movements = Arc::new(
+            used.stock(50)
+                .with_acceptance(used.acceptance())
+                .with_move_of(used.posted.id(), used.correction(None, other))
+                .with_balance(used.key(other), 50, 0),
+        );
+
+        let outcome = used.undo(&movements, Some(used.person)).await;
+
+        assert_eq!(outcome, Outcome::Rejected("insufficient_stock"));
+        assert_eq!(movements.balance(used.key(other)).0, 50);
+    }
+
+    #[tokio::test]
+    async fn the_balance_a_moved_entry_left_stays_as_it_was_even_below_zero() {
+        let used = Used::new();
+        let other = Some(Uuid::now_v7());
+
+        for (in_place, accepted, left) in [(500, None, 0), (50, Some(-450), -450)] {
+            let mut stock = used
+                .stock(-300)
+                .with_move_of(used.posted.id(), used.correction(None, other))
+                .with_balance(used.key(other), in_place, 0);
+            if let Some(balance_after) = accepted {
+                stock = stock.with_acceptance(EntryReversalAcceptance {
+                    harvest_id: other,
+                    balance_after,
+                    ..used.acceptance()
+                });
+            }
+            let movements = Arc::new(stock);
+
+            let outcome = used.undo(&movements, Some(used.person)).await;
+
+            assert!(matches!(outcome, Outcome::Registered(_)), "{outcome:?}");
+            assert_eq!(movements.balance(used.key(None)).0, -300);
+            assert_eq!(movements.balance(used.key(other)).0, left);
+        }
     }
 
     #[tokio::test]

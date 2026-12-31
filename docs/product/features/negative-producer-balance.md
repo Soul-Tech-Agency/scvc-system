@@ -10,7 +10,20 @@ Labels: **[confirmed]** the user said it · **[proposal]** my recommendation · 
 
 **[confirmed]** (user, 2026-12-29 and 2026-12-30). The company's own stock of **grain** may go below zero, a load on the scale included; it is corrected with a transfer. Inputs never do, so a field application never does. A residue goes below zero only when the ticket it came from is undone after the residue was sold. It overrides AC-4b, "keep the company's own stock as is" and the texts of AC-19 and AC-20 (see [the screen spec](../../../frontend/docs/design/screens/inventory/negative-balance.md)).
 
-**[confirmed]** (user, 2026-12-30, "Não é pra recusar"): a loss, a sale by transfer and the undoing of a purchase may also take the company's own grain below zero, with the confirmation a manual exit has; the recommendation to refuse was not taken. Partners' balances and inputs were not asked and do not change. Undoing an inbound ticket whose grain was already used is refused only until slice E9 (EST-12, approved).
+**[confirmed]** (user, 2026-12-30, "Não é pra recusar"): a loss, a sale by transfer and the undoing of a purchase may also take the company's own grain below zero, with the confirmation a manual exit has; the recommendation to refuse was not taken. Partners' balances and inputs were not asked and do not change. Undoing an inbound ticket whose grain was already used is refused only until someone accepts it (next amendment).
+
+## Amendment 2026-12-30: undoing an entry whose grain was already used (EST-12)
+
+**[confirmed]** (user, 2026-12-29): it can be undone, with steps: someone who has the permission, and a screen that explains what will happen, with a button to accept. It overrides the refusal of an undo above the balance for partners' balances; for the company's own grain it follows the switch of the amendment above. Server built; the screen is being built. Rules: [tickets and purchases](../../../backend/crates/inventory/docs/tickets-and-purchases.md), Undoing an entry already used.
+
+**[proposal]** Who may accept: the owner, or a member with `ticket:update` (who undoes a ticket today), `movement:create` and `stock_balance:read`. Whoever undoes tickets today keeps doing it where the grain is still there.
+
+- **AC-D1.** Given an entry of 500 sc with 450 sc bought, when a member opens the undo, then it says the balance will be −450 sc and names the purchase.
+- **AC-D2.** Without the acceptance, or without the reason of the undo, nothing is written.
+- **AC-D3.** Given a balance that changed since the page was opened, when the member accepts or undoes, then nothing is written and it asks again.
+- **AC-D4.** The purchase and its payment are not touched.
+- **AC-D5.** An automatic process never undoes such an entry: a ticket changed or deleted at the scale, a job, an integration key and the assistant are refused as before.
+- **AC-D6.** A closed month and a harvest that is closed refuse it, and the page says which one to reopen.
 
 ## Amendment 2026-12-30: a purchase never passes the balance (CVR-13 and question 3)
 

@@ -377,7 +377,8 @@ async fn a_shortfall_is_never_both_paid_and_reopened(pool: PgPool) {
     assert!([paid, reopened].contains(&StatusCode::CONFLICT), "{a} {b}");
     let payments = count(
         &api.pool,
-        "SELECT count(*) FROM finance.settlements WHERE deleted_at IS NULL",
+        "SELECT count(*) FROM finance.settlements
+         WHERE deleted_at IS NULL AND account_id IS NOT NULL",
     )
     .await;
     let open = count(

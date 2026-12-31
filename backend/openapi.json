@@ -39062,6 +39062,251 @@
         ]
       }
     },
+    "/movements/{id}/reversal-acceptance": {
+      "post": {
+        "tags": [
+          "inventory"
+        ],
+        "operationId": "inventory_movement_reversal_accept",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The movement of a ticket's entry (the ticket's `stock_movement_id`)",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptEntryReversalBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Accepted. Nothing is undone yet: for 10 minutes, `POST /tickets/{id}/revert` of the same person may leave the balance exactly as the preview showed. Asked again, it accepts again"
+          },
+          "400": {
+            "description": "Malformed id or body, an unknown body field (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `ticket:update`, `movement:create` or `stock_balance:read`, an integration key or an assistant connection (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No entry of a ticket with this id in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The balance is not the one the preview showed (`balance_changed`); nothing was accepted, read the preview again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "What the preview's `blockers` say, in the same order: `movement_not_reversible` (already undone), `period_closed` with `month`, `harvest_closing_in_force` with `harvest_id`, or `insufficient_stock` (the company's own stock)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/movements/{id}/reversal-preview": {
+      "get": {
+        "tags": [
+          "inventory"
+        ],
+        "operationId": "inventory_movement_reversal_preview",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The movement of a ticket's entry (the ticket's `stock_movement_id`)",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            },
+            "example": 1
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            },
+            "example": 20
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What undoing the entry would do: the balance after it, below zero when its grain was used, what took from that balance since, and what forbids it. `page` and `per_page` go through `uses`. Nothing is written",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntryReversalPreviewBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id or query (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `ticket:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No entry of a ticket with this id in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid page (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
     "/movements/{id}/reverse": {
       "post": {
         "tags": [
@@ -84190,6 +84435,19 @@
   },
   "components": {
     "schemas": {
+      "AcceptEntryReversalBody": {
+        "type": "object",
+        "required": [
+          "preview_token"
+        ],
+        "properties": {
+          "preview_token": {
+            "type": "string",
+            "description": "The one of the preview just shown"
+          }
+        },
+        "additionalProperties": false
+      },
       "AccountBalanceData": {
         "type": "object",
         "required": [
@@ -98725,6 +98983,259 @@
             }
           }
         }
+      },
+      "EntryReversalBlockerData": {
+        "type": "object",
+        "required": [
+          "kind",
+          "month",
+          "harvest_id",
+          "harvest_name"
+        ],
+        "properties": {
+          "harvest_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Only of a `closed_harvest`"
+          },
+          "harvest_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Milho 2026"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/EntryReversalBlockerKindData"
+          },
+          "month": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Only of a `closed_month`",
+            "example": "2026-10"
+          }
+        }
+      },
+      "EntryReversalBlockerKindData": {
+        "type": "string",
+        "description": "`insufficient_stock` is the company's own stock, which can't go below zero",
+        "enum": [
+          "not_posted",
+          "closed_month",
+          "closed_harvest",
+          "insufficient_stock"
+        ]
+      },
+      "EntryReversalPreviewBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/EntryReversalPreviewData"
+          }
+        }
+      },
+      "EntryReversalPreviewData": {
+        "type": "object",
+        "description": "Every quantity is in grams",
+        "required": [
+          "used",
+          "own_stock",
+          "owner_name",
+          "product_name",
+          "category",
+          "unit",
+          "harvest_name",
+          "entry_quantity",
+          "balance_now",
+          "balance_after",
+          "uses",
+          "uses_total",
+          "purchased_quantity",
+          "blockers",
+          "can_accept",
+          "who_can",
+          "preview_token"
+        ],
+        "properties": {
+          "balance_after": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "`null` without `stock_balance:read`",
+            "example": -27000000
+          },
+          "balance_now": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "`null` without `stock_balance:read`",
+            "example": 3000000
+          },
+          "blockers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EntryReversalBlockerData"
+            },
+            "description": "The closed months first, then the closed harvests"
+          },
+          "can_accept": {
+            "type": "boolean"
+          },
+          "category": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "grain"
+          },
+          "entry_quantity": {
+            "type": "integer",
+            "format": "int64",
+            "example": 30000000
+          },
+          "harvest_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Of the balance the grain is in now, also when the entry was moved; `null` without one",
+            "example": "Milho 2026"
+          },
+          "own_stock": {
+            "type": "boolean"
+          },
+          "owner_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` for the company's own stock",
+            "example": "Ana"
+          },
+          "preview_token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` when the caller can't accept"
+          },
+          "product_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Milho"
+          },
+          "purchased_quantity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The purchases of every page together",
+            "example": 27000000
+          },
+          "unit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "kilogram"
+          },
+          "used": {
+            "type": "boolean",
+            "description": "The balance no longer has the whole entry, so undoing it needs the acceptance"
+          },
+          "uses": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/EntryReversalUseData"
+            },
+            "description": "What took from that balance since, newest first; `null` without `movement:read`"
+          },
+          "uses_total": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 1
+          },
+          "who_can": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The permissions it takes, all of them; an owner has them"
+          }
+        }
+      },
+      "EntryReversalUseData": {
+        "type": "object",
+        "required": [
+          "movement_id",
+          "kind",
+          "occurred_at",
+          "quantity",
+          "description",
+          "purchase_id"
+        ],
+        "properties": {
+          "description": {
+            "type": "string",
+            "example": "Compra de Milho, Ana"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/EntryReversalUseKindData"
+          },
+          "movement_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "purchase_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Only of a `purchase`"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "example": 27000000
+          }
+        }
+      },
+      "EntryReversalUseKindData": {
+        "type": "string",
+        "enum": [
+          "purchase",
+          "withdrawal",
+          "sale",
+          "transfer",
+          "loss",
+          "adjustment"
+        ]
       },
       "ErrorBalance": {
         "type": "object",

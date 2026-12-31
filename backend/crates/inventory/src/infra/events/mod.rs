@@ -231,6 +231,7 @@ mod tests {
         }
     }
 
+    mod accepted_entry;
     mod closed_month;
     mod residue;
     mod delivered {
@@ -314,7 +315,7 @@ mod tests {
                 self.deliver_envelope(&envelope).await;
             }
 
-            async fn deliver_envelope(&self, envelope: &EventEnvelope) {
+            pub(super) async fn deliver_envelope(&self, envelope: &EventEnvelope) {
                 let subscriber = self
                     .subscribers
                     .iter()
@@ -1310,6 +1311,16 @@ mod tests {
             .execute(&world.pool)
             .await
             .unwrap();
+            sqlx::query(
+                "INSERT INTO inventory.entry_reversal_acceptances
+                   (movement_id, accepted_by, company_id, balance_after, accepted_at)
+                 VALUES ($1, $1, $2, -1, now())",
+            )
+            .bind(Uuid::now_v7())
+            .bind(world.company_id)
+            .execute(&world.pool)
+            .await
+            .unwrap();
 
             world
                 .deliver(&shared_kernel::events::CompanyPurged {
@@ -1332,6 +1343,7 @@ mod tests {
             assert_eq!(remaining("products").await, 0);
             assert_eq!(remaining("stock_balances").await, 0);
             assert_eq!(remaining("negative_balance_dismissals").await, 0);
+            assert_eq!(remaining("entry_reversal_acceptances").await, 0);
             assert_eq!(remaining("movements").await, 0);
             let others: i64 = sqlx::query_scalar("SELECT count(*) FROM inventory.products")
                 .fetch_one(&world.pool)

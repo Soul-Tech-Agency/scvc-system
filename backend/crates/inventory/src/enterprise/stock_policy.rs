@@ -8,6 +8,8 @@ pub enum NegativePolicy {
     Never,
     OnConfirmation,
     Always,
+    /// Below zero only to exactly this balance, which a person read and accepted.
+    Accepted(i64),
 }
 
 /// EST-10 (user, 2026-12-30): the company's own stock may go below zero. This release only reads
@@ -72,6 +74,15 @@ pub fn negative_policy(movement: &Movement, number: usize, grain: bool) -> Negat
     if own && !(grain && company_negative_active()) {
         return NegativePolicy::Never;
     }
+    // EST-12: undoing a ticket's entry takes the grain out of `place`. The balances a harvest
+    // correction took it through get it back and give it again, so they end as they were.
+    if let Some((place, accepted)) = movement.undone_from() {
+        return match accepted {
+            _ if line.balance_key() != place => NegativePolicy::Always,
+            Some(left) => NegativePolicy::Accepted(left),
+            None => NegativePolicy::Never,
+        };
+    }
     let origin = movement.origin().kind();
     match movement.kind() {
         MovementKind::Exit => match origin {
@@ -99,7 +110,7 @@ pub fn negative_policy(movement: &Movement, number: usize, grain: bool) -> Negat
         // ADR 0032 D4: the reversal of a manual movement (an increase
         // adjustment's takes stock) follows the manual rule, and so does the company's
         // side of a purchase; every other reversal never goes below zero (a ticket's
-        // entry only until slice E9, EST-12).
+        // entry only when a person accepted it, above).
         MovementKind::Reversal if reversed == Some(OriginKind::GrainDebtAction) => {
             NegativePolicy::Always
         }
@@ -660,5 +671,66 @@ mod reversal_tests {
         let reversal = Movement::reversal(&ticket, Utc::now()).unwrap();
 
         assert_eq!(negative_policy(&reversal, 0, true), NegativePolicy::Never);
+    }
+
+    fn undone_ticket(owner_id: Option<Uuid>, accepted: Option<i64>) -> Movement {
+        let company_id = Uuid::now_v7();
+        let ticket = Movement::new(MovementDraft {
+            company_id,
+            kind: MovementKind::Entry,
+            origin: MovementOrigin::Ticket(Uuid::now_v7()),
+            transfer_purpose: None,
+            reason: None,
+            counterparty_id: None,
+            used_in_harvest_id: None,
+            occurred_at: Utc::now(),
+            lines: vec![MovementLine::new(
+                company_id,
+                Uuid::now_v7(),
+                owner_id,
+                None,
+                500,
+                LineCost::Known(0),
+            )],
+        })
+        .unwrap();
+        Movement::reversal(&ticket, Utc::now())
+            .unwrap()
+            .undoing_from(ticket.first_line().balance_key(), accepted)
+    }
+
+    #[test]
+    fn a_partners_ticket_entry_goes_below_zero_only_to_the_balance_a_person_accepted() {
+        let joao = Some(Uuid::now_v7());
+
+        assert_eq!(
+            negative_policy(&undone_ticket(joao, Some(-450)), 0, true),
+            NegativePolicy::Accepted(-450)
+        );
+        assert_eq!(
+            negative_policy(&undone_ticket(joao, None), 0, true),
+            NegativePolicy::Never
+        );
+    }
+
+    #[test]
+    fn accepting_takes_the_company_grain_below_zero_only_once_switched_on() {
+        let own = undone_ticket(None, Some(-450));
+
+        assert_eq!(negative_policy(&own, 0, true), NegativePolicy::Never);
+        let _next_release = company_negative::switch_on();
+        assert_eq!(
+            negative_policy(&own, 0, true),
+            NegativePolicy::Accepted(-450)
+        );
+        assert_eq!(negative_policy(&own, 0, false), NegativePolicy::Never);
+    }
+
+    #[test]
+    fn a_balance_the_grain_only_went_through_never_refuses_the_undo() {
+        let elsewhere = (Uuid::now_v7(), Uuid::now_v7(), None, Some(Uuid::now_v7()));
+        let undone = undone_ticket(Some(Uuid::now_v7()), None).undoing_from(elsewhere, None);
+
+        assert_eq!(negative_policy(&undone, 0, true), NegativePolicy::Always);
     }
 }

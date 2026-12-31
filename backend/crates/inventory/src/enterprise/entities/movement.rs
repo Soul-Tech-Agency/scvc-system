@@ -11,6 +11,9 @@ use crate::enterprise::value_objects::movement::line_cost::LineCost;
 use crate::enterprise::value_objects::movement::origin::{MovementOrigin, OriginKind};
 use crate::enterprise::value_objects::text::REASON;
 
+/// The company, the product, the owner and the harvest of a balance.
+pub type BalanceKey = (Uuid, Uuid, Option<Uuid>, Option<Uuid>);
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MovementLine {
     company_id: Uuid,
@@ -64,7 +67,7 @@ impl MovementLine {
         self.cost
     }
 
-    pub fn balance_key(&self) -> (Uuid, Uuid, Option<Uuid>, Option<Uuid>) {
+    pub fn balance_key(&self) -> BalanceKey {
         (
             self.company_id,
             self.product_id,
@@ -174,6 +177,10 @@ pub struct Movement {
     /// ADR 0055 D3: a covered portion of a ticket's exit, which may not leave
     /// its balance below zero. Never stored, so `false` on a restored movement.
     within_balance: bool,
+    /// EST-12: where undoing a ticket's entry takes the grain out of, and the balance below zero a
+    /// person accepted there. Known only while the reversal is registered; never stored, so `None`
+    /// on a restored movement.
+    undone_from: Option<(BalanceKey, Option<i64>)>,
     /// The price a person typed for a sale by transfer, in cents per saca. It
     /// travels in `MovementRegistered` and in the audit, and `finance` keeps it
     /// on the sale. Never stored here, so `None` on a restored movement.
@@ -211,6 +218,7 @@ impl Movement {
             waiver_reversal_reason: None,
             keeps_partner_debt: false,
             within_balance: false,
+            undone_from: None,
             price_per_sack: None,
             without_charge: false,
         };
@@ -242,6 +250,7 @@ impl Movement {
             waiver_reversal_reason: None,
             keeps_partner_debt: false,
             within_balance: false,
+            undone_from: None,
             price_per_sack: None,
             without_charge: false,
         };
@@ -449,6 +458,15 @@ impl Movement {
 
     pub fn within_balance(&self) -> bool {
         self.within_balance
+    }
+
+    pub fn undoing_from(mut self, balance: BalanceKey, accepted: Option<i64>) -> Self {
+        self.undone_from = Some((balance, accepted));
+        self
+    }
+
+    pub fn undone_from(&self) -> Option<(BalanceKey, Option<i64>)> {
+        self.undone_from
     }
 
     /// ADR 0055 D2: the exits of one posting of a ticket share `created_at`,

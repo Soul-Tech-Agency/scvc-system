@@ -1,4 +1,5 @@
 mod at_grain_merchants;
+mod entry_reversal;
 mod grain_debt;
 #[cfg(test)]
 mod grain_debt_retry_tests;
@@ -49,6 +50,7 @@ use crate::application::usecases::harvest::purge::PurgeHarvestUseCase;
 use crate::application::usecases::harvest::register::RegisterHarvestUseCase;
 use crate::application::usecases::harvest::remove::RemoveHarvestUseCase;
 use crate::application::usecases::harvest::update::UpdateHarvestUseCase;
+use crate::application::usecases::movement::accept_entry_reversal::AcceptEntryReversalUseCase;
 use crate::application::usecases::movement::changes::ListStockChangesUseCase;
 use crate::application::usecases::movement::get::GetMovementUseCase;
 use crate::application::usecases::movement::list::ListMovementsUseCase;
@@ -93,6 +95,7 @@ struct UseCases {
     get_movement: GetMovementUseCase,
     list_stock_changes: ListStockChangesUseCase,
     reverse_movement: ReverseMovementUseCase,
+    accept_entry_reversal: AcceptEntryReversalUseCase,
     list_stock_balances: ListStockBalancesUseCase,
     dismiss_negative_balances: DismissNegativeBalancesUseCase,
     list_grain_debts: ListGrainDebtsUseCase,
@@ -137,7 +140,7 @@ pub fn router(
     let balances: Arc<dyn StockBalanceRepository> =
         Arc::new(PgStockBalanceRepository::new(pool.clone()));
     let debts: Arc<dyn GrainDebtRepository> =
-        Arc::new(PgGrainDebtRepository::new(pool, closed_months));
+        Arc::new(PgGrainDebtRepository::new(pool, closed_months.clone()));
 
     let names = ActionNames {
         products: products.clone(),
@@ -202,6 +205,15 @@ pub fn router(
             debts.clone(),
             movements.clone(),
             names,
+        ),
+        accept_entry_reversal: AcceptEntryReversalUseCase::new(
+            movements.clone(),
+            balances.clone(),
+            products.clone(),
+            harvests.clone(),
+            partners.clone(),
+            harvest_closings.clone(),
+            closed_months,
         ),
         reverse_movement: ReverseMovementUseCase::new(
             movements,
@@ -280,6 +292,14 @@ pub fn router(
         .route("/movements/changes", get(movement::changes))
         .route("/movements/{id}", get(movement::get))
         .route("/movements/{id}/reverse", post(movement::reverse))
+        .route(
+            "/movements/{id}/reversal-preview",
+            get(entry_reversal::preview),
+        )
+        .route(
+            "/movements/{id}/reversal-acceptance",
+            post(entry_reversal::accept),
+        )
         .route("/stock-balances", get(stock_balance::list))
         .route(
             "/stock-balances/dismiss-negative",
@@ -355,6 +375,8 @@ pub fn grain_merchant_balances_router(
         movement::changes,
         movement::get,
         movement::reverse,
+        entry_reversal::preview,
+        entry_reversal::accept,
         stock_balance::list,
         stock_balance::dismiss_negative,
         at_grain_merchants::list,
@@ -404,6 +426,13 @@ pub fn grain_merchant_balances_router(
         movement::MovementListBody,
         movement::StockChangeData,
         movement::StockChangeListBody,
+        entry_reversal::EntryReversalUseKindData,
+        entry_reversal::EntryReversalUseData,
+        entry_reversal::EntryReversalBlockerKindData,
+        entry_reversal::EntryReversalBlockerData,
+        entry_reversal::EntryReversalPreviewData,
+        entry_reversal::EntryReversalPreviewBody,
+        entry_reversal::AcceptEntryReversalBody,
         stock_balance::StockBalanceData,
         stock_balance::StockBalanceListBody,
         stock_balance::SeenBalanceBody,
@@ -3487,5 +3516,179 @@ mod tests {
         assert_eq!(movements(&pool).await, 1);
         months.reopen(filial, october());
         assert_eq!(send().await.0, StatusCode::CREATED);
+    }
+
+    /// João's ticket of 500 sacas in October, in this harvest, and the address of its movement.
+    async fn ticket_entry(api: &Api, pool: &PgPool) -> (Value, Value, String) {
+        let soybean = api
+            .created("/products", json!({ "name": "Soja", "category": "grain", "subcategory": "soybean", "unit": "kilogram" }))
+            .await;
+        let harvest = api
+            .created("/harvests", json!({ "name": "Soja 2026/27", "crop": "soybean", "starts_on": "2026-09-01", "ends_on": "2027-04-30" }))
+            .await;
+        let entry = api
+            .created(
+                "/movements",
+                json!({
+                    "kind": "entry",
+                    "occurred_at": "2026-10-15T12:00:00-03:00",
+                    "lines": [{ "product_id": soybean["id"], "owner_id": api.joao, "harvest_id": harvest["id"], "quantity": 30_000_000 }]
+                }),
+            )
+            .await;
+        let id: Uuid = entry["id"].as_str().unwrap().parse().unwrap();
+        sqlx::query(
+            "UPDATE inventory.movements SET origin = 'ticket', origin_id = $1 WHERE id = $1",
+        )
+        .bind(id)
+        .execute(pool)
+        .await
+        .unwrap();
+        (
+            soybean["id"].clone(),
+            harvest["id"].clone(),
+            format!("/movements/{id}"),
+        )
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn undoing_a_used_entry_is_previewed_and_only_a_person_accepts_it(pool: PgPool) {
+        let api = api(&pool).await;
+        let (soybean, harvest, uri) = ticket_entry(&api, &pool).await;
+        let withdraw = |quantity: i64| {
+            let line = json!({ "product_id": soybean, "owner_id": api.joao, "harvest_id": harvest, "quantity": quantity });
+            json!({ "kind": "exit", "occurred_at": "2026-10-16T12:00:00-03:00", "lines": [line] })
+        };
+        let exit = api.created("/movements", withdraw(27_000_000)).await;
+        let (preview, accept) = (
+            format!("{uri}/reversal-preview"),
+            format!("{uri}/reversal-acceptance"),
+        );
+        let with = |token: &Value| Some(json!({ "preview_token": token }));
+
+        let (status, shown) = api.owner(Method::GET, &preview, None).await;
+        assert_eq!(status, StatusCode::OK, "{shown}");
+        let token = shown["data"]["preview_token"].clone();
+        assert!(token.is_string(), "{shown}");
+        assert_eq!(
+            shown,
+            json!({ "data": {
+                "used": true,
+                "own_stock": false,
+                "owner_name": "João da Silva",
+                "product_name": "Soja",
+                "category": "grain",
+                "unit": "kilogram",
+                "harvest_name": "Soja 2026/27",
+                "entry_quantity": 30_000_000,
+                "balance_now": 3_000_000,
+                "balance_after": -27_000_000,
+                "uses": [{
+                    "movement_id": exit["id"],
+                    "kind": "withdrawal",
+                    "occurred_at": exit["occurred_at"],
+                    "quantity": 27_000_000,
+                    "description": "Retirada de Soja, João da Silva",
+                    "purchase_id": null
+                }],
+                "uses_total": 1,
+                "purchased_quantity": 0,
+                "blockers": [],
+                "can_accept": true,
+                "who_can": ["ticket:update", "movement:create", "stock_balance:read"],
+                "preview_token": token
+            } })
+        );
+
+        let mut unknown = with(&token);
+        unknown.as_mut().unwrap()["reason"] = json!("Peso errado");
+        let (status, body) = api.owner(Method::POST, &accept, unknown).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        let key = || {
+            Actor::integration(
+                None,
+                Uuid::now_v7(),
+                api.company_id,
+                [
+                    "ticket:read",
+                    "ticket:update",
+                    "movement:create",
+                    "stock_balance:read",
+                ]
+                .map(String::from)
+                .into(),
+            )
+        };
+        let (status, body) = api.call_as(key(), Method::GET, &preview, None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["data"]["can_accept"], false);
+        let (status, body) = api
+            .call_as(key(), Method::POST, &accept, with(&token))
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+        let stranger = api.company(Uuid::now_v7());
+        for (method, uri, body) in [
+            (Method::GET, &preview, None),
+            (Method::POST, &accept, with(&token)),
+        ] {
+            let (status, body) = stranger.owner(method, uri, body).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{uri} {body}");
+        }
+
+        api.created("/movements", withdraw(60_000)).await;
+        let (status, body) = api.owner(Method::POST, &accept, with(&token)).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert_eq!(body["error"]["code"], "balance_changed");
+
+        let (_, shown) = api.owner(Method::GET, &preview, None).await;
+        let (status, body) = api
+            .owner(Method::POST, &accept, with(&shown["data"]["preview_token"]))
+            .await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+        let accepted: Vec<i64> =
+            sqlx::query_scalar("SELECT balance_after FROM inventory.entry_reversal_acceptances")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(accepted, [-27_060_000]);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_closed_month_or_harvest_is_shown_and_refuses_the_acceptance(pool: PgPool) {
+        let months: Arc<FakeClosedMonths> = Arc::default();
+        let api = api_with(&pool, months.clone()).await;
+        let (_, harvest, uri) = ticket_entry(&api, &pool).await;
+        let accept = async |api: &Api| {
+            api.owner(
+                Method::POST,
+                &format!("{uri}/reversal-acceptance"),
+                Some(json!({ "preview_token": "" })),
+            )
+            .await
+        };
+        let blockers = async |api: &Api| {
+            let (_, shown) = api
+                .owner(Method::GET, &format!("{uri}/reversal-preview"), None)
+                .await;
+            assert_eq!(shown["data"]["can_accept"], false, "{shown}");
+            shown["data"]["blockers"].clone()
+        };
+
+        months.close(api.company_id, october());
+        assert_eq!(
+            blockers(&api).await,
+            json!([{ "kind": "closed_month", "month": "2026-10", "harvest_id": null, "harvest_name": null }])
+        );
+        assert_closed(&accept(&api).await, None);
+
+        let api = api.closing(&pool, harvest.as_str().unwrap().parse().unwrap());
+        assert_eq!(
+            blockers(&api).await,
+            json!([{ "kind": "closed_harvest", "month": null, "harvest_id": harvest, "harvest_name": "Soja 2026/27" }])
+        );
+        let (status, body) = accept(&api).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(body["error"]["code"], "harvest_closing_in_force");
+        assert_eq!(body["error"]["harvest_id"], harvest);
     }
 }
