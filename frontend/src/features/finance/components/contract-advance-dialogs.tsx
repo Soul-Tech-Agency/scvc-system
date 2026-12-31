@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { CircleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
@@ -37,6 +37,7 @@ import {
   ADVANCE_ABOVE_TEXTS,
   ADVANCE_KIND_TEXTS,
   ADVANCE_TEXTS,
+  UNLINK_REASON,
   hasSacksWithoutPrice,
   reverseAdvanceDescription,
   reverseAdvanceTitle,
@@ -76,7 +77,7 @@ const API_ERRORS: ApiErrorOptions<ContractAdvanceInput> = {
   fields: { account_id: "account", paid_on: "date" },
 };
 
-function EffectLine({ text }: { text: string }) {
+export function EffectLine({ text }: { text: string }) {
   const polite = usePoliteText(text);
   return (
     <>
@@ -84,6 +85,29 @@ function EffectLine({ text }: { text: string }) {
       <p role="status" className="sr-only">
         {polite}
       </p>
+    </>
+  );
+}
+
+export function isContractGone(queryClient: QueryClient, contractId: string): Promise<boolean> {
+  return queryClient
+    .fetchQuery({ ...contractQueryOptions(contractId), staleTime: 0 })
+    .then(() => false)
+    .catch((reason: unknown) => isNotFound(reason));
+}
+
+export function RefusedByContract({ message, onClose }: { message: string; onClose: () => void }) {
+  return (
+    <>
+      <Alert variant="destructive" role="alert">
+        <CircleAlert aria-hidden="true" />
+        <AlertDescription>{message}</AlertDescription>
+      </Alert>
+      <DialogFooter>
+        <Button type="button" variant="outline" autoFocus onClick={onClose}>
+          {CLOSE_LABEL}
+        </Button>
+      </DialogFooter>
     </>
   );
 }
@@ -127,12 +151,6 @@ function AdvanceForm({
     if (form.getValues("account") === null) form.setValue("account", onlyAccount);
   }, [onlyAccount, form]);
 
-  const contractIsGone = () =>
-    queryClient
-      .fetchQuery({ ...contractQueryOptions(contract.id), staleTime: 0 })
-      .then(() => false)
-      .catch((reason: unknown) => isNotFound(reason));
-
   const refresh = () => {
     setConflict(null);
     void queryClient.invalidateQueries({ queryKey: contractKeys.all });
@@ -165,7 +183,7 @@ function AdvanceForm({
       if (!isLostAnswer(error)) confirmed.current = null;
       if (!isApiError(error)) throw error;
       if (error.code === "conflict") setConflict(error.message);
-      if (error.code === "contract_closed" || (isNotFound(error) && (await contractIsGone()))) {
+      if (error.code === "contract_closed" || (isNotFound(error) && (await isContractGone(queryClient, contract.id)))) {
         setRefused(error.message);
         void queryClient.invalidateQueries({ queryKey: contractKeys.all });
       } else if (isNotFound(error)) {
@@ -180,21 +198,7 @@ function AdvanceForm({
     if (!outcome.hasLeft()) onDone();
   };
 
-  if (refused !== null) {
-    return (
-      <>
-        <Alert variant="destructive" role="alert">
-          <CircleAlert aria-hidden="true" />
-          <AlertDescription>{refused}</AlertDescription>
-        </Alert>
-        <DialogFooter>
-          <Button type="button" variant="outline" autoFocus onClick={onCancel}>
-            {CLOSE_LABEL}
-          </Button>
-        </DialogFooter>
-      </>
-    );
-  }
+  if (refused !== null) return <RefusedByContract message={refused} onClose={onCancel} />;
 
   return (
     <>
@@ -308,15 +312,16 @@ export function ReverseAdvanceDialog({
   onCloseAutoFocus?: (event: Event) => void;
 }) {
   const reverse = useReverseContractAdvance();
+  const linked = target?.linked ?? false;
   return (
     <ConfirmDialog
       open={open && target !== null}
       onOpenChange={onOpenChange}
-      title={target ? reverseAdvanceTitle(target) : ""}
-      description={target ? reverseAdvanceDescription(target) : ""}
-      confirmLabel={ADVANCE_TEXTS.reverseConfirm}
-      pendingLabel={ADVANCE_TEXTS.reversing}
-      reason={EXPLAINED_REVERSAL_REASON}
+      title={linked ? ADVANCE_TEXTS.unlinkTitle : target ? reverseAdvanceTitle(target) : ""}
+      description={linked ? ADVANCE_TEXTS.unlinkDescription : target ? reverseAdvanceDescription(target) : ""}
+      confirmLabel={linked ? ADVANCE_TEXTS.unlink : ADVANCE_TEXTS.reverseConfirm}
+      pendingLabel={linked ? ADVANCE_TEXTS.unlinking : ADVANCE_TEXTS.reversing}
+      reason={linked ? UNLINK_REASON : EXPLAINED_REVERSAL_REASON}
       codes={["conflict", "contract_advance_in_use", "invalid", PERIOD_CLOSED]}
       codeHints={{
         conflict: (
@@ -337,11 +342,11 @@ export function ReverseAdvanceDialog({
         if (!target) return;
         try {
           await reverse.mutateAsync({ id: target.id, reason });
-          notify.success(ADVANCE_TEXTS.reversed);
+          notify.success(linked ? ADVANCE_TEXTS.unlinked : ADVANCE_TEXTS.reversed);
         } catch (error) {
           const gone = isNotFound(error) || (isApiError(error) && error.code === "contract_advance_reversed");
           if (!gone) throw error;
-          notify.info(ADVANCE_TEXTS.alreadyReversed);
+          notify.info(linked ? ADVANCE_TEXTS.alreadyUnlinked : ADVANCE_TEXTS.alreadyReversed);
         }
         onReversed();
       }}

@@ -13,7 +13,15 @@ import { restrictedTo } from "@/test/render";
 
 import type { ContractAdvance } from "../api/contract-advances";
 import type { Contract } from "../api/contracts";
-import { ADVANCE_ID, REVERSAL, advancesOf, anAdvance, anAdvanceMove } from "../test/contract-advances";
+import {
+  ADVANCE_ID,
+  REVERSAL,
+  aLinkable,
+  advancesOf,
+  anAdvance,
+  anAdvanceMove,
+  serveLinkable,
+} from "../test/contract-advances";
 import { CONTRACT_ID, TITLE_ID, aContract, aSaleContract, anAccount } from "../test/factories";
 import {
   farmCompany,
@@ -44,6 +52,8 @@ configure({ asyncUtilTimeout: 8_000 });
 const NAME = "Adiantamentos";
 const NONE = "Nenhum adiantamento neste contrato.";
 const REGISTER = "Registrar adiantamento";
+const LINK = "Ligar lançamento que já existe";
+const UNLINK = /^Desligar do contrato o lançamento de 05\/03\/2026 de R\$\s20\.000,00$/;
 const SHOW_REVERSED = "Mostrar estornados";
 const REVERSE = /^Estornar o adiantamento de 05\/03\/2026 de R\$\s20\.000,00$/;
 
@@ -236,11 +246,12 @@ describe("the block Adiantamentos", () => {
     expect(within(section).queryByRole("button")).not.toBeInTheDocument();
   });
 
-  it("marks an advance made from an entry that already existed, and can't undo it here yet", async () => {
+  it("marks an advance made from an entry that already existed, and unlinks it instead of reversing", async () => {
     show(aContract(withAdvances(anAdvance({ linked: true }))));
     const section = await block();
     expect(within(section).getByText("Lançamento já existente")).toBeInTheDocument();
     expect(within(section).queryByRole("button", { name: /^Estornar/ })).not.toBeInTheDocument();
+    expect(within(section).getByRole("button", { name: UNLINK })).toHaveTextContent("Desligar do contrato");
   });
 
   it("explains why an advance in use can't be undone, and does nothing", async () => {
@@ -296,20 +307,29 @@ describe("the block Adiantamentos", () => {
 });
 
 describe("who sees the advances", () => {
-  const readers = ["contract:read", "title:read", "account:read", "settlement:create", "settlement:delete"];
+  const readers = [
+    "contract:read",
+    "title:read",
+    "account:read",
+    "transaction:read",
+    "settlement:create",
+    "settlement:delete",
+  ];
   const without = (permission: string) => ({
     membership: restrictedTo(...readers.filter((each) => each !== permission)),
   });
 
   it.each([
-    ["settlement:create", REGISTER],
-    ["account:read", REGISTER],
-    ["settlement:delete", REVERSE],
-  ])("draws no button that needs %s", async (permission, name) => {
+    ["settlement:create", REGISTER, 1],
+    ["settlement:create", LINK, 1],
+    ["account:read", REGISTER, 2],
+    ["transaction:read", LINK, 2],
+    ["settlement:delete", REVERSE, 2],
+  ])("draws no button that needs %s", async (permission, name, left) => {
     show(aContract(withAdvances(anAdvance())), without(permission));
     const section = await block();
     expect(within(section).queryByRole("button", { name })).not.toBeInTheDocument();
-    expect(within(section).getAllByRole("button")).toHaveLength(1);
+    expect(within(section).getAllByRole("button")).toHaveLength(left);
   });
 
   it("draws nothing without what the API leaves out", async () => {
@@ -334,12 +354,16 @@ describe("while the advances are switched off", () => {
     expect(await screen.findByRole("heading", { level: 2, name: "Andamento" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: NAME })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: REGISTER })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: LINK })).not.toBeInTheDocument();
   });
 
   it("still shows and undoes one that exists, without offering another", async () => {
+    const asked = serveLinkable(() => [aLinkable()]);
     show(aContract(withAdvances(anAdvance())));
     const section = await block();
     expect(within(section).queryByRole("button", { name: REGISTER })).not.toBeInTheDocument();
+    expect(within(section).queryByRole("button", { name: LINK })).not.toBeInTheDocument();
+    expect(asked).toEqual([]);
     expect(within(section).getByRole("button", { name: REVERSE })).toBeInTheDocument();
   });
 });
@@ -379,6 +403,94 @@ describe("registering from the contract", () => {
     await userEvent.click(button);
     await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Cancelar" }));
     await waitFor(() => expect(button).toHaveFocus());
+  });
+});
+
+describe("an entry that already existed", () => {
+  it("is linked from the contract, and the focus goes to the block", async () => {
+    const asked = serveLinkable(() => [aLinkable()]);
+    let contract = aContract(withAdvances());
+    serve(() => contract);
+    server.use(
+      http.post("/contracts/{id}/advances/link", ({ response }) => {
+        contract = aContract(withAdvances(anAdvance({ linked: true })));
+        return response(201).json({
+          data: { id: ADVANCE_ID, contract_id: CONTRACT_ID, amount: 2_000_000, paid_on: "2026-01-10", balance: 2_000_000 },
+        });
+      }),
+    );
+    renderPage(<ContractPage id={CONTRACT_ID} />);
+    const button = within(await block()).getByRole("button", { name: LINK });
+    expect(asked).toEqual([]);
+    await userEvent.click(button);
+    const dialog = await screen.findByRole("dialog", { name: LINK });
+    await userEvent.click(await within(dialog).findByRole("radio"));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Ligar ao contrato" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(within(await block()).getByText("Lançamento já existente")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: NAME })).toHaveFocus());
+  });
+
+  it("isn't offered on a closed contract, which still unlinks", async () => {
+    show(aContract({ status: "closed", closed_at: "2026-04-02T13:00:00Z", ...withAdvances(anAdvance({ linked: true })) }));
+    const section = await block();
+    expect(within(section).queryByRole("button", { name: LINK })).not.toBeInTheDocument();
+    expect(within(section).getByRole("button", { name: UNLINK })).toBeInTheDocument();
+  });
+
+  async function startUnlinking() {
+    let contract = aContract(withAdvances(anAdvance({ linked: true })));
+    serve(() => contract);
+    renderPage(<ContractPage id={CONTRACT_ID} />);
+    await userEvent.click(within(await block()).getByRole("button", { name: UNLINK }));
+    contract = aContract(withAdvances(anAdvance({ linked: true, balance: 0, reversal: REVERSAL })));
+    return screen.findByRole("alertdialog", { name: "Desligar o lançamento deste contrato?" });
+  }
+
+  it("is unlinked with a reason, and stays in the history as Estornado", async () => {
+    const success = vi.spyOn(notify, "success");
+    const sent: unknown[] = [];
+    server.use(
+      http.post("/contract-advances/{id}/reverse", async ({ params, request, response }) => {
+        sent.push([params.id, await request.json()]);
+        return response(200).json({
+          data: { id: ADVANCE_ID, contract_id: CONTRACT_ID, amount: 2_000_000, paid_on: "2026-03-05", balance: 0 },
+        });
+      }),
+    );
+    const dialog = await startUnlinking();
+    expect(dialog).toHaveAccessibleDescription(
+      "O lançamento continua na conta e pode ser ligado de novo. O banco não muda.",
+    );
+    const confirm = within(dialog).getByRole("button", { name: "Desligar do contrato" });
+    await userEvent.click(confirm);
+    const reason = within(dialog).getByRole("textbox", { name: "Motivo" });
+    expect(reason).toHaveAccessibleDescription("Escreva o motivo (pelo menos 10 caracteres).");
+    expect(sent).toEqual([]);
+
+    await userEvent.type(reason, REVERSAL.reason);
+    await userEvent.click(confirm);
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(sent).toEqual([[ADVANCE_ID, { reason: REVERSAL.reason }]]);
+    expect(success).toHaveBeenCalledWith("Lançamento desligado do contrato.");
+    const section = await block();
+    await userEvent.click(within(section).getByRole("checkbox", { name: SHOW_REVERSED }));
+    expect(within(section).getByText("Estornado")).toBeInTheDocument();
+  });
+
+  it("says it was already unlinked, and closes", async () => {
+    const info = vi.spyOn(notify, "info");
+    server.use(
+      http.post("/contract-advances/{id}/reverse", ({ response }) =>
+        response(422).json(errorBody("contract_advance_reversed", "Esse adiantamento já foi estornado.")),
+      ),
+    );
+    const dialog = await startUnlinking();
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo" }), REVERSAL.reason);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Desligar do contrato" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(info).toHaveBeenCalledWith("Esse lançamento já foi desligado do contrato.");
   });
 });
 

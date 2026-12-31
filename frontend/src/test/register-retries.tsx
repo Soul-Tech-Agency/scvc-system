@@ -41,6 +41,7 @@ type RegisterPath =
   | "/harvest-records"
   | "/contracts"
   | "/contracts/{id}/advances"
+  | "/contracts/{id}/advances/link"
   | "/partner-contracts"
   | "/service-contracts"
   | "/shareholder-reference-prices"

@@ -1,6 +1,7 @@
+import type { components } from "@/lib/api/schema";
 import { formatDate, formatMoney } from "@/lib/formatters";
 
-import type { AdvanceReversal, ContractAdvance } from "../api/contract-advances";
+import type { AdvanceReversal, ContractAdvance, LinkableTransaction } from "../api/contract-advances";
 import type { Contract } from "../api/contracts";
 import type { Transaction } from "../api/transactions";
 import { kindOfContract, type ContractKind } from "./contracts";
@@ -36,12 +37,48 @@ export const ADVANCE_TEXTS = {
   reversed: "Adiantamento estornado.",
   alreadyReversed: "Esse adiantamento já foi estornado.",
   refresh: "Atualizar",
+  link: "Ligar lançamento que já existe",
+  linkConfirm: "Ligar ao contrato",
+  linking: "Ligando…",
+  linkDone: "Lançamento ligado ao contrato.",
+  entries: "Lançamento",
+  search: "Buscar por descrição ou valor",
+  noEntries: "Nenhum lançamento para ligar. Só aparecem os digitados à mão, que ainda não estão ligados a um contrato.",
+  noEntriesFound: "Nenhum lançamento encontrado.",
+  entriesError: "Não foi possível carregar os lançamentos.",
+  loadMore: "Carregar mais",
+  loadingMore: "Carregando…",
+  unlink: "Desligar do contrato",
+  unlinkTitle: "Desligar o lançamento deste contrato?",
+  unlinkDescription: "O lançamento continua na conta e pode ser ligado de novo. O banco não muda.",
+  unlinking: "Desligando…",
+  unlinked: "Lançamento desligado do contrato.",
+  alreadyUnlinked: "Esse lançamento já foi desligado do contrato.",
 };
+
+export const UNLINK_REASON = {
+  label: "Motivo",
+  required: "Escreva o motivo (pelo menos 10 caracteres).",
+  help: "Obrigatório, pelo menos 10 caracteres.",
+};
+
+export const LINK_ABOVE_TEXTS = { title: "Adiantamento acima do contrato", confirm: "Ligar assim" };
 
 export const ADVANCE_ABOVE_TEXTS = { title: "Adiantamento acima do contrato", confirm: "Registrar assim" };
 
 export const ADVANCE_KIND_TEXTS: Readonly<
-  Record<ContractKind, { advanced: string; account: string; effect: string; leftOver: string; whoReturns: string }>
+  Record<
+    ContractKind,
+    {
+      advanced: string;
+      account: string;
+      effect: string;
+      leftOver: string;
+      whoReturns: string;
+      moved: string;
+      check: string;
+    }
+  >
 > = {
   purchase: {
     advanced: "Pago adiantado",
@@ -49,6 +86,8 @@ export const ADVANCE_KIND_TEXTS: Readonly<
     effect: "Sai da conta",
     leftOver: "Saldo do produtor",
     whoReturns: "O produtor precisa devolver este valor.",
+    moved: "O dinheiro já saiu da conta. Ligar não mexe no banco.",
+    check: "Confira se o lançamento é deste produtor: ele não tem o nome do parceiro.",
   },
   sale: {
     advanced: "Recebido adiantado",
@@ -56,6 +95,8 @@ export const ADVANCE_KIND_TEXTS: Readonly<
     effect: "Entra na conta",
     leftOver: "Saldo do comprador",
     whoReturns: "A devolver ao comprador.",
+    moved: "O dinheiro já entrou na conta. Ligar não mexe no banco.",
+    check: "Confira se o lançamento é deste comprador: ele não tem o nome do parceiro.",
   },
 };
 
@@ -91,6 +132,22 @@ export function reverseAdvanceName({ paid_on, amount }: Pick<ContractAdvance, "p
   return `Estornar o adiantamento de ${formatDate(paid_on)} de ${formatMoney(amount)}`;
 }
 
+export function unlinkAdvanceName({ paid_on, amount }: Pick<ContractAdvance, "paid_on" | "amount">): string {
+  return `${ADVANCE_TEXTS.unlink} o lançamento de ${formatDate(paid_on)} de ${formatMoney(amount)}`;
+}
+
+export function linkableOption({ id, occurred_on, amount, description, account_name, category_name }: LinkableTransaction) {
+  return {
+    value: id,
+    label: [formatDate(occurred_on), formatMoney(amount), description].join(" · "),
+    description: [account_name, category_name].filter(Boolean).join(" · ") || undefined,
+  };
+}
+
+export function chosenEntryText({ occurred_on, amount }: Pick<LinkableTransaction, "occurred_on" | "amount">): string {
+  return `Lançamento escolhido: ${formatDate(occurred_on)}, ${formatMoney(amount)}`;
+}
+
 export function reverseAdvanceTitle({ amount }: Pick<ContractAdvance, "amount">): string {
   return `Estornar o adiantamento de ${formatMoney(amount)}?`;
 }
@@ -99,9 +156,9 @@ export function reverseAdvanceDescription({ paid_on, account_name }: Pick<Contra
   return `O lançamento de ${formatDate(paid_on)} sai da conta${account_name ? ` ${account_name}` : ""}. O adiantamento fica no histórico como Estornado.`;
 }
 
-export type EntryAdvance = { contract_id: string; linked: boolean };
+export type EntryAdvance = components["schemas"]["EntryAdvanceData"];
 
-export function advanceOfEntry(entry: Transaction & { contract_advance?: EntryAdvance | null }): EntryAdvance | null {
+export function advanceOfEntry(entry: Pick<Transaction, "contract_advance">): EntryAdvance | null {
   return entry.contract_advance ?? null;
 }
 
