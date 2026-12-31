@@ -66,6 +66,7 @@ export function aHistoryEntry(overrides: Partial<GrainDebtHistoryEntry> = {}): G
     product_name: "Milho",
     category: "grain",
     unit: "kilogram",
+    is_residue: false,
     harvest_id: HARVEST_ID,
     harvest_name: "Milho 2025/26",
     from_harvest_id: null,

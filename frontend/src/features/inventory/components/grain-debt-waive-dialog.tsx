@@ -7,10 +7,9 @@ import { QuantityInput } from "@/components/shared/quantity-input";
 import { Field, FieldLabel } from "@/components/ui/field";
 import type { NumberFieldValue } from "@/lib/form-schemas";
 import { notify } from "@/lib/notify";
-import { formatQuantity } from "@/lib/units";
 
 import { useRefreshGrainDebts, useWaiveGrainDebt, type GrainDebt } from "../api/grain-debts";
-import { debtLine, debtUnit, WAIVE_TEXTS, waivedDoneText } from "../lib/grain-debts";
+import { debtLine, debtUnit, waiveLimitText, waiveTexts, waivedDoneText } from "../lib/grain-debts";
 
 const ERROR_CODES = [
   "grain_debt_changed",
@@ -18,13 +17,14 @@ const ERROR_CODES = [
   "grain_debt_exceeded",
   "insufficient_stock",
   "period_closed",
+  "forbidden",
 ];
 
 export function GrainDebtWaiveDialog({ debt, onClose }: { debt: GrainDebt; onClose: () => void }) {
   const waive = useWaiveGrainDebt();
   const refresh = useRefreshGrainDebts();
   const id = useId();
-  const unit = debtUnit(debt) ?? "un";
+  const texts = waiveTexts(debt);
   const [quantity, setQuantity] = useState<NumberFieldValue>(debt.open_quantity);
   const valid = typeof quantity === "number" && quantity > 0 && quantity <= debt.open_quantity;
 
@@ -34,12 +34,12 @@ export function GrainDebtWaiveDialog({ debt, onClose }: { debt: GrainDebt; onClo
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      title={WAIVE_TEXTS.action}
-      description={`${debtLine(debt)}. ${WAIVE_TEXTS.explain}`}
-      confirmLabel={WAIVE_TEXTS.action}
-      pendingLabel={WAIVE_TEXTS.pending}
+      title={texts.action}
+      description={`${debtLine(debt)}. ${texts.explain}`}
+      confirmLabel={texts.action}
+      pendingLabel={texts.pending}
       confirmDisabled={!valid}
-      reason={{ label: WAIVE_TEXTS.reason, required: WAIVE_TEXTS.reasonRequired }}
+      reason={{ label: texts.reason, required: texts.reasonRequired }}
       codes={ERROR_CODES}
       onError={() => void refresh()}
       onConfirm={async (reason) => {
@@ -56,17 +56,17 @@ export function GrainDebtWaiveDialog({ debt, onClose }: { debt: GrainDebt; onClo
       }}
       notice={
         <Field data-invalid={!valid || undefined}>
-          <FieldLabel htmlFor={`${id}-quantity`}>{WAIVE_TEXTS.quantity}</FieldLabel>
+          <FieldLabel htmlFor={`${id}-quantity`}>{texts.quantity}</FieldLabel>
           <QuantityInput
             id={`${id}-quantity`}
             value={quantity}
             onChange={setQuantity}
-            unit={unit}
+            unit={debtUnit(debt) ?? "un"}
             aria-invalid={!valid || undefined}
             aria-describedby={`${id}-limit`}
           />
           <p id={`${id}-limit`} className="text-sm text-muted-foreground">
-            {`No máximo ${formatQuantity(debt.open_quantity, unit)}.`}
+            {waiveLimitText(debt)}
           </p>
         </Field>
       }
