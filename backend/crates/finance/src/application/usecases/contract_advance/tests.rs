@@ -2454,7 +2454,7 @@ async fn an_advance_and_the_entry_of_its_live_return_stay_until_it_is_undone() {
     let account = kit.account("Banco Exemplo", 0);
     let contract = purchase(&kit);
     let entry = kit.manual_transaction(&account, CashDirection::Out, 1_000, "2026-01-10");
-    let line = link(&kit, &kit.owner(), link_request(&contract, entry.id()))
+    let line = link(&kit, &kit.owner(), &contract, entry.id())
         .await
         .unwrap();
     let saved = returned(

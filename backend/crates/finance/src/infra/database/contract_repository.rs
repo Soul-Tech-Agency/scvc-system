@@ -9,8 +9,8 @@ use uuid::Uuid;
 use super::corrupt;
 use super::figure_rules::left_value;
 use crate::application::repositories::traits::contract_repository::{
-    AggregateFigure, ContractAdvanceLine, ContractFilter, ContractGroupTotals, ContractRepository,
-    ContractTotals, LoadWatch, Removal, RemovalNote,
+    AdvanceEntry, AggregateFigure, ContractAdvanceLine, ContractFilter, ContractGroupTotals,
+    ContractRepository, ContractTotals, LoadWatch, Removal, RemovalNote,
 };
 use crate::enterprise::entities::contract::{Contract, ContractRecord};
 use crate::enterprise::entities::partner_contract::Stamp;
