@@ -70,7 +70,7 @@ describe("confirming a return", () => {
       });
     });
     expect(dialog).toHaveTextContent(
-      "João passa a dever R$ 40,00. Cria uma conta a receber na categoria “Devolução de comissão”.",
+      "João passa a dever R$ 40,00. Cria uma conta a receber na categoria de devolução de comissão.",
     );
     expect(dialog).toHaveTextContent("Depois de confirmar, só um dono pode desistir, com “Não cobrar” na conta.");
     const field = within(dialog).getByRole("textbox", { name: "Vencimento" });

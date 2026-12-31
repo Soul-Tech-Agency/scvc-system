@@ -276,6 +276,23 @@ describe("Não cobrar: API errors", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
+  it("keeps the names of the categories in sight when both are taken by expenses", async () => {
+    const error = vi.spyOn(notify, "error").mockImplementation(() => 1);
+    const message =
+      "Já existem categorias de despesa com os nomes “Devolução de comissão” e “Devolução de comissão (a receber)”. Mude o nome de uma delas e tente de novo.";
+    serveTitle(() => receivable());
+    serveNotCharged({ title: () => receivable(), register: { status: 409, code: "category_name_in_use", message } });
+    renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);
+    const dialog = await openDialog();
+    await toReview(dialog);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Confirmar" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(message);
+    expect(error).not.toHaveBeenCalled();
+    expect(within(dialog).queryByRole("button", { name: "Confirmar" })).not.toBeInTheDocument();
+    await userEvent.click(within(dialog).getByText("Fechar", { selector: "button" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
   it("offers Atualizar on a 409 conflict", async () => {
     serveTitle(() => receivable());
     serveNotCharged({ title: () => receivable(), previews: [{ status: 409, code: "conflict", message: "x" }] });

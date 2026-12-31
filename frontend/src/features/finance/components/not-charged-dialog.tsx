@@ -82,6 +82,7 @@ const CLOSING_CODES = [
   "not_charged_receivable_only",
   "not_charged_commission_pending",
   "title_reversed",
+  "category_name_in_use",
   "intercompany_payment_side_purged",
   "intercompany_settlement_side_purged",
 ];
