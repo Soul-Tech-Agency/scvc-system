@@ -15,7 +15,7 @@ use crate::application::usecases::period_lock;
 use crate::application::usecases::settlement::card_race;
 use crate::application::usecases::{
     Labels, Ports, Repositories, attempt_of, load_labels, named_category, record_removed,
-    require_planting,
+    refuse_hidden_pay, require_planting,
 };
 use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
 use crate::enterprise::value_objects::cash_direction::CashDirection;
@@ -152,6 +152,7 @@ impl RegisterTransactionUseCase {
         match outcome {
             Outcome::Saved(response) => Ok(response),
             Outcome::Replayed(id) => {
+                refuse_hidden_pay(&self.repositories, actor, id, "transaction").await?;
                 let mut entry = self
                     .repositories
                     .transactions

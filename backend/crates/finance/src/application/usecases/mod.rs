@@ -84,7 +84,7 @@ pub mod withholding;
 pub mod withholding_competence;
 pub mod withholding_tax;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use serde_json::json;
@@ -266,16 +266,26 @@ pub async fn refuse_hidden_pay(
     id: Uuid,
     entity: &'static str,
 ) -> Result<(), UseCaseError> {
-    if hides_pay(actor)
-        && !repositories
-            .titles
-            .payroll_among(actor.company_id(), &[id])
-            .await?
-            .is_empty()
+    if hidden_pay(repositories.titles.as_ref(), actor, &[id])
+        .await?
+        .is_empty()
     {
-        return Err(UseCaseError::NotFound(entity));
+        return Ok(());
     }
-    Ok(())
+    Err(UseCaseError::NotFound(entity))
+}
+
+/// Of these records, the ones that show a person's pay, when this caller may not see it (#158).
+/// None to everyone else.
+pub async fn hidden_pay(
+    titles: &dyn TitleRepository,
+    actor: &Actor,
+    ids: &[Uuid],
+) -> Result<HashSet<Uuid>, UseCaseError> {
+    if ids.is_empty() || !hides_pay(actor) {
+        return Ok(HashSet::new());
+    }
+    Ok(titles.payroll_among(actor.company_id(), ids).await?)
 }
 
 /// The category a request names. A payroll one doesn't exist for who doesn't see each person's pay

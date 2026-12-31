@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use super::label_ids;
 use crate::application::repositories::traits::settlement_repository::SettlementFilter;
-use crate::application::usecases::{Labels, Ports, Repositories, load_labels, page};
+use crate::application::usecases::{Labels, Ports, Repositories, hides_pay, load_labels, page};
 use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::value_objects::period::DatePeriod;
 
@@ -47,6 +47,7 @@ impl ListSettlementsUseCase {
             title_id: request.title_id,
             account_id: request.account_id,
             period: DatePeriod::new(request.from, request.to)?,
+            hide_pay: hides_pay(actor),
         };
 
         let settlements = self

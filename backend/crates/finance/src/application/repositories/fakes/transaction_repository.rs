@@ -1,8 +1,11 @@
+use std::collections::HashSet;
+
 use async_trait::async_trait;
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use super::{FakeFinance, State, paginate};
+use crate::application::repositories::traits::title_repository::TitleRepository;
 use crate::application::repositories::traits::transaction_repository::{
     PeriodBalance, TransactionEntry, TransactionFilter, TransactionRepository,
 };
@@ -68,6 +71,7 @@ fn entry(state: &State, transaction: &Transaction) -> TransactionEntry {
         title_id,
         counterpart_account_id,
         customer_credit,
+        payroll_hidden: false,
     }
 }
 
@@ -113,6 +117,17 @@ impl TransactionRepository for FakeFinance {
         filter: &TransactionFilter,
         page: &PageRequest,
     ) -> Result<Page<TransactionEntry>, RepositoryError> {
+        let hidden = if filter.hide_pay {
+            let ids: Vec<Uuid> = self
+                .state()
+                .transactions
+                .iter()
+                .map(Transaction::id)
+                .collect();
+            self.payroll_among(company_id, &ids).await?
+        } else {
+            HashSet::new()
+        };
         let state = self.state();
         let mut entries: Vec<TransactionEntry> = state
             .transactions
@@ -138,11 +153,16 @@ impl TransactionRepository for FakeFinance {
                         .planting_id
                         .is_none_or(|id| transaction.planting_id() == Some(id))
             })
-            .map(|transaction| entry(&state, transaction))
+            .map(|transaction| TransactionEntry {
+                payroll_hidden: hidden.contains(&transaction.id()),
+                ..entry(&state, transaction)
+            })
             .filter(|entry| {
                 filter
                     .category_id
                     .is_none_or(|id| entry.category_id == Some(id))
+                    && (!entry.payroll_hidden
+                        || filter.category_id.is_none() && filter.planting_id.is_none())
             })
             .collect();
         entries.sort_by_key(|entry| {

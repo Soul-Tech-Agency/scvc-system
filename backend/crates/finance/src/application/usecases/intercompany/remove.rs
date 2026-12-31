@@ -16,6 +16,7 @@ use crate::application::usecases::payment_load::PaidLoad;
 use crate::application::usecases::refund_proof::{
     REFUND_PROOF_ACTIVE, asks_proof, reason_of_reversal, refuse_two_statements, require,
 };
+use crate::application::usecases::refuse_hidden_pay;
 use crate::application::usecases::reversal::retire_undone;
 use crate::application::usecases::sharing::{SHARED_ACCOUNT_USE, Sharing, both_companies};
 use crate::enterprise::entities::intercompany_payment::PaymentSide;
@@ -89,6 +90,7 @@ impl RemoveIntercompanyPaymentUseCase {
         let reason = reason_of_reversal(&request.reason, stated)?;
         let company_id = actor.company_id();
         let repositories = &self.sharing.repositories;
+        refuse_hidden_pay(repositories, actor, request.id, "intercompany_payment").await?;
         let mut payment = repositories
             .sharing
             .intercompany_payment(company_id, request.id)

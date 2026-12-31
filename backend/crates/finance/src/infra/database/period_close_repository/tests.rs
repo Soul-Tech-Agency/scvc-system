@@ -841,6 +841,7 @@ async fn the_usecase_closes_a_reconciled_bank_month_with_the_statement(pool: PgP
         Arc::new(FakeMemberDirectory::default()),
         Arc::new(FakeOwnerCount::default()),
         Arc::new(FakeFinance::default()),
+        Arc::new(FakeFinance::default()),
     ));
     let usecase = CloseAccountPeriodUseCase::new(
         reader,

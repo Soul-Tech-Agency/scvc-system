@@ -25,7 +25,7 @@ use crate::application::usecases::refund_proof::{
     self, REFUND_PROOF_ACTIVE, asks_proof, reason_of_reversal, refuse_two_statements,
 };
 use crate::application::usecases::reversal::{retire_undone, waits_only_for_its_payments};
-use crate::application::usecases::{Labels, Ports, Repositories, invalid, rule};
+use crate::application::usecases::{Labels, Ports, Repositories, invalid, refuse_hidden_pay, rule};
 use crate::enterprise::entities::offset::reversal_is_final;
 use crate::enterprise::entities::partner_credit::{PartnerCredit, not_allowed};
 use crate::enterprise::entities::settlement::{Settlement, settlement_intercompany};
@@ -166,6 +166,7 @@ impl RemoveSettlementUseCase {
         if self.wrong_data && creditor.is_some() {
             return Err(invalid("wrong_data", WRONG_DATA_NO_CREDIT));
         }
+        refuse_hidden_pay(&self.repositories, actor, request.id, "settlement").await?;
 
         let stored = self
             .repositories

@@ -15,7 +15,9 @@ use crate::application::usecases::card::{
     bill_touches, bills_of, card_of_entry, credit_not_offered, over_purchase,
 };
 use crate::application::usecases::sharing::{Sharing, both_companies};
-use crate::application::usecases::{attempt_of, invalid, record_removed, rule, system_category_of};
+use crate::application::usecases::{
+    attempt_of, invalid, record_removed, refuse_hidden_pay, rule, system_category_of,
+};
 use crate::enterprise::entities::credit_card::{CardEntry, ExpenseRefund, RefundOrigin};
 use crate::enterprise::entities::intercompany_payment::PaymentSide;
 use crate::enterprise::entities::intercompany_refund::{
@@ -84,6 +86,13 @@ impl RegisterIntercompanyRefundUseCase {
         }
         let attempt = attempt_of(actor, Some(&request.retry))?;
         let repositories = &self.sharing.repositories;
+        refuse_hidden_pay(
+            repositories,
+            actor,
+            request.payment_id,
+            "intercompany_payment",
+        )
+        .await?;
 
         let outcome = once(
             attempt.as_ref(),

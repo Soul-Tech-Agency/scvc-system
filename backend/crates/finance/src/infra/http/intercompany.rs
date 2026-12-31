@@ -140,6 +140,9 @@ pub struct IntercompanyPaymentData {
     credit_card: bool,
     /// The live refunds, by date; only a payment with a credit card has them
     refunds: Vec<IntercompanyRefundData>,
+    /// Only `true`: a payroll line, for who may not see it; the description is "Pagamento de pessoal" and both sides are `null`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    payroll_hidden: Option<bool>,
 }
 
 /// A refund of what was paid with the other company's credit card, the same for both companies
@@ -218,6 +221,7 @@ impl From<PaymentView> for IntercompanyPaymentData {
             created_at: view.created_at,
             credit_card: view.credit_card,
             refunds: view.refunds.into_iter().map(Into::into).collect(),
+            payroll_hidden: view.payroll_hidden.then_some(true),
         }
     }
 }

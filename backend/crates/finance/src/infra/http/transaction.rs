@@ -143,6 +143,9 @@ pub struct TransactionData {
     /// Only `true`: money of a reversed payment, kept as the customer's credit
     #[serde(skip_serializing_if = "Option::is_none")]
     customer_credit: Option<bool>,
+    /// Only `true`: a payroll line, for who may not see it; the description is "Pagamento de pessoal" and what it pays is `null`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    payroll_hidden: Option<bool>,
     /// Only in the list: why a reversed one was reversed; absent without `change_record:read`, and when nobody said
     #[serde(skip_serializing_if = "Option::is_none")]
     reversal_reason: Option<String>,
@@ -174,12 +177,13 @@ impl TransactionData {
             created_at: transaction.created_at(),
             deleted_at: transaction.deleted_at(),
             customer_credit: None,
+            payroll_hidden: None,
             reversal_reason: None,
         }
     }
 
     pub fn new(entry: &TransactionEntry, labels: &Labels) -> Self {
-        Self {
+        let data = Self {
             account_name: labels
                 .account(entry.transaction.account_id())
                 .map(str::to_string),
@@ -216,6 +220,28 @@ impl TransactionData {
                 .planting_id()
                 .and_then(|id| labels.planting(id)),
             ..Self::base(&entry.transaction)
+        };
+        if entry.payroll_hidden {
+            data.hidden()
+        } else {
+            data
+        }
+    }
+
+    /// Only what the balance needs: the date, the amount and the account.
+    fn hidden(self) -> Self {
+        Self {
+            card: None,
+            origin_id: None,
+            category_id: None,
+            category_name: None,
+            title_id: None,
+            intercompany: None,
+            planting_id: None,
+            planting_name: None,
+            customer_credit: None,
+            payroll_hidden: Some(true),
+            ..self
         }
     }
 
@@ -398,7 +424,7 @@ pub async fn list(
                 reversal_reason: entry
                     .transaction
                     .reversal_reason()
-                    .filter(|_| response.reads_reasons)
+                    .filter(|_| response.reads_reasons && !entry.payroll_hidden)
                     .map(str::to_string),
                 ..TransactionData::new(entry, &response.labels)
             })

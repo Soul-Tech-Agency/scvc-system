@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use async_trait::async_trait;
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
@@ -9,7 +11,7 @@ use crate::application::repositories::traits::settlement_repository::{
     ForgivenPayables, NotChargedOfTitles, NotChargedShare, PartnerCreditLine, PayableAuthor,
     SettlementFilter, SettlementRepository,
 };
-use crate::application::repositories::traits::title_repository::TitleAuthor;
+use crate::application::repositories::traits::title_repository::{TitleAuthor, TitleRepository};
 use crate::enterprise::entities::offset::Offset;
 use crate::enterprise::entities::partner_credit::{CreditMoveTarget, PartnerCredit};
 use crate::enterprise::entities::settlement::{Settlement, SettlementKind};
@@ -248,6 +250,17 @@ impl SettlementRepository for FakeFinance {
         filter: &SettlementFilter,
         page: &PageRequest,
     ) -> Result<Page<Settlement>, RepositoryError> {
+        let hidden = if filter.hide_pay {
+            let ids: Vec<Uuid> = self
+                .state()
+                .settlements
+                .iter()
+                .map(Settlement::id)
+                .collect();
+            self.payroll_among(company_id, &ids).await?
+        } else {
+            HashSet::new()
+        };
         let mut settlements: Vec<Settlement> = self
             .state()
             .settlements
@@ -259,6 +272,7 @@ impl SettlementRepository for FakeFinance {
                         .account_id
                         .is_none_or(|id| settlement.account_id() == Some(id))
                     && filter.period.contains(settlement.settled_on())
+                    && !hidden.contains(&settlement.id())
             })
             .cloned()
             .collect();

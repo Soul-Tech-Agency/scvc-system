@@ -16,6 +16,8 @@ pub struct TransactionEntry {
     /// The money of a reversed payment kept as the customer's credit: no longer of its bill's
     /// category.
     pub customer_credit: bool,
+    /// It shows a person's pay to who may not see it: only with `TransactionFilter::hide_pay`.
+    pub payroll_hidden: bool,
 }
 
 /// An account's balance at the start and at the end of a listed period (#111 AC-8c, F-5).
@@ -36,6 +38,9 @@ pub struct TransactionFilter {
     pub planting_id: Option<Uuid>,
     /// Also the manual entries and the transfers that were reversed, each counting as zero.
     pub reversed: bool,
+    /// Marks each entry that shows a person's pay (#158). `category_id` and `planting_id` don't find
+    /// one: that would tell which it is.
+    pub hide_pay: bool,
 }
 
 #[async_trait]

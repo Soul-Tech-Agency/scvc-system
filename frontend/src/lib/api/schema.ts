@@ -16017,6 +16017,8 @@ export interface components {
              */
             other_company_name: string;
             other_company_purged: boolean;
+            /** @description Only `true`: a payroll line, for who may not see it; the description is "Pagamento de pessoal" and both sides are `null` */
+            payroll_hidden?: boolean | null;
             /** @description The live refunds, by date; only a payment with a credit card has them */
             refunds: components["schemas"]["IntercompanyRefundData"][];
             reversed: boolean;
@@ -25259,6 +25261,8 @@ export interface components {
             /** Format: uuid */
             partner_id: string | null;
             partner_name: string | null;
+            /** @description Only `true`: a payroll line, for who may not see it; the description is "Pagamento de pessoal", without the partner, the category and the title */
+            payroll_hidden?: boolean | null;
             /** Format: uuid */
             title_id: string | null;
             /** Format: uuid */
@@ -26989,6 +26993,8 @@ export interface components {
             origin: string;
             /** Format: uuid */
             origin_id: string | null;
+            /** @description Only `true`: a payroll line, for who may not see it; the description is "Pagamento de pessoal" and what it pays is `null` */
+            payroll_hidden?: boolean | null;
             /** Format: uuid */
             planting_id: string | null;
             /** @example Talhão A · Soja 2025/26 */

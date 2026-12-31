@@ -7,7 +7,7 @@ use crate::application::repositories::traits::transaction_repository::{
     PeriodBalance, TransactionEntry, TransactionFilter,
 };
 use crate::application::usecases::{
-    Labels, Ports, Repositories, load_labels, page, parse, reads_reasons,
+    Labels, Ports, Repositories, hides_pay, load_labels, page, parse, reads_reasons,
 };
 use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::period::DatePeriod;
@@ -67,6 +67,7 @@ impl ListTransactionsUseCase {
             category_id: request.category_id,
             planting_id: request.planting_id,
             reversed: self.reversed,
+            hide_pay: hides_pay(actor),
         };
 
         let mut entries = self

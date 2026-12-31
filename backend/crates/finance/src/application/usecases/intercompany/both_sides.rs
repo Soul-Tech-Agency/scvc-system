@@ -23,7 +23,7 @@ use crate::application::usecases::settlement::settlement_json;
 use crate::application::usecases::sharing::both_companies;
 use crate::application::usecases::title::check_version;
 use crate::application::usecases::{
-    Repositories, attempt_of, invalid, record_removed, refuse_hidden_pay, rule,
+    Repositories, attempt_of, hidden_pay, invalid, record_removed, refuse_hidden_pay, rule,
 };
 use crate::enterprise::entities::intercompany_settlement::{
     IntercompanySettlement, PairKind, PairSide,
@@ -524,13 +524,18 @@ impl ListDifferingBalancesUseCase {
     pub async fn handle(&self, actor: &Actor) -> Result<Vec<DifferingBalance>, UseCaseError> {
         let user_id = actor.caller().require_user()?;
         actor.require("title:read")?;
-        let mut allowed: HashMap<Uuid, bool> = HashMap::new();
-        let mut shown = Vec::new();
-        for balance in self
+        let balances = self
             .repositories
             .sharing
             .differing_balances(actor.company_id())
-            .await?
+            .await?;
+        let ids: Vec<Uuid> = balances.iter().map(|balance| balance.title_id).collect();
+        let hidden = hidden_pay(self.repositories.titles.as_ref(), actor, &ids).await?;
+        let mut allowed: HashMap<Uuid, bool> = HashMap::new();
+        let mut shown = Vec::new();
+        for balance in balances
+            .into_iter()
+            .filter(|balance| !hidden.contains(&balance.title_id))
         {
             let other = balance.other_company_id;
             let may_read = match allowed.get(&other) {

@@ -4,8 +4,8 @@ use uuid::Uuid;
 
 use super::shown;
 use crate::application::repositories::traits::sharing_repository::{PaymentFilter, PaymentView};
-use crate::application::usecases::page;
 use crate::application::usecases::sharing::Sharing;
+use crate::application::usecases::{page, refuse_hidden_pay};
 use crate::enterprise::entities::intercompany_payment::PaymentSide;
 use crate::enterprise::value_objects::period::DatePeriod;
 
@@ -69,6 +69,13 @@ impl GetIntercompanyPaymentUseCase {
 
     pub async fn handle(&self, actor: &Actor, id: Uuid) -> Result<PaymentView, UseCaseError> {
         actor.require("settlement:read")?;
+        refuse_hidden_pay(
+            &self.sharing.repositories,
+            actor,
+            id,
+            "intercompany_payment",
+        )
+        .await?;
         let found = self
             .sharing
             .repositories

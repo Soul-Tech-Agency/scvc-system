@@ -265,6 +265,7 @@ fn view_of(company_id: Uuid, row: ViewRow) -> PaymentView {
         created_at: row.created_at,
         credit_card: row.credit_card,
         refunds: Vec::new(),
+        payroll_hidden: false,
     }
 }
 

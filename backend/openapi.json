@@ -108161,6 +108161,13 @@
           "other_company_purged": {
             "type": "boolean"
           },
+          "payroll_hidden": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Only `true`: a payroll line, for who may not see it; the description is \"Pagamento de pessoal\" and both sides are `null`"
+          },
           "refunds": {
             "type": "array",
             "items": {
@@ -134319,6 +134326,13 @@
               "null"
             ]
           },
+          "payroll_hidden": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Only `true`: a payroll line, for who may not see it; the description is \"Pagamento de pessoal\", without the partner, the category and the title"
+          },
           "title_id": {
             "type": [
               "string",
@@ -139685,6 +139699,13 @@
               "null"
             ],
             "format": "uuid"
+          },
+          "payroll_hidden": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Only `true`: a payroll line, for who may not see it; the description is \"Pagamento de pessoal\" and what it pays is `null`"
           },
           "planting_id": {
             "type": [

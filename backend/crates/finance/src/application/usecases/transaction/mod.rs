@@ -34,7 +34,8 @@ pub fn transaction_json(transaction: &Transaction) -> serde_json::Value {
 }
 
 /// The movements of a payroll payment between companies, and of the settlements of its bills, as
-/// who can't see the payroll reads them.
+/// who can't see the payroll reads them, and every one that shows a person's pay, as who can't see
+/// it does.
 async fn hide_payroll(
     repositories: &Repositories,
     actor: &Actor,
@@ -52,7 +53,7 @@ async fn hide_payroll(
         .collect();
     let hidden = hidden_payroll(repositories.sharing.as_ref(), actor, &ids).await?;
     for entry in entries {
-        if hidden.contains(&entry.transaction.id()) {
+        if entry.payroll_hidden || hidden.contains(&entry.transaction.id()) {
             entry.transaction.describe(PAYROLL_LINE)?;
         }
     }

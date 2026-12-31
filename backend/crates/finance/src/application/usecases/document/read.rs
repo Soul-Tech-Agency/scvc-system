@@ -359,6 +359,13 @@ impl SettlementDocumentsUseCase {
         settlement_id: Uuid,
     ) -> Result<(SettlementBrief, Vec<DocumentAnswer>), UseCaseError> {
         actor.require("settlement:read")?;
+        refuse_hidden_pay(
+            &self.documents.repositories,
+            actor,
+            settlement_id,
+            "settlement",
+        )
+        .await?;
         let company_id = actor.company_id();
         let brief = self
             .documents
