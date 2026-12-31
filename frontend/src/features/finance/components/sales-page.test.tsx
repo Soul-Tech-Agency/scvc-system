@@ -114,6 +114,18 @@ describe("SalesPage", () => {
     expect(card).not.toHaveTextContent("—");
   });
 
+  it("draws the dash of a sale that takes no contract only in the table's own column", async () => {
+    serveSales((query) => (query.get("per_page") === "1" ? [] : [transfer]));
+    renderPage(<SalesPage />);
+
+    const table = await screen.findByRole("table", { name: "Lista de vendas" });
+    expect(within(table).getAllByRole("columnheader")[5]).toHaveTextContent("Contrato");
+    const cells = within(within(table).getAllByRole("row")[1]!).getAllByRole("cell");
+    expect(cells[0]).toHaveTextContent("João da Silva");
+    expect(cells[0]).not.toHaveTextContent("—");
+    expect(cells[5]).toHaveTextContent("—");
+  });
+
   it("opens with only the sales of a ticket and no period, and shows pendings as good news", async () => {
     serveTickets([aTicket()]);
     const sales = serveSales(() => []);

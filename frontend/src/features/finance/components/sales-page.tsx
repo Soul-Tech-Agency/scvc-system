@@ -281,9 +281,11 @@ function SalesList() {
           <span className="text-sm lg:hidden">
             <OriginCell sale={info.row.original} />
           </span>
-          <span className="pt-1 xl:hidden">
-            <ContractCell sale={info.row.original} choosing={list.awaitsContract} />
-          </span>
+          {takesNoContract(info.row.original) ? null : (
+            <span className="pt-1 xl:hidden">
+              <ContractCell sale={info.row.original} choosing={list.awaitsContract} />
+            </span>
+          )}
         </span>
       ),
     }),

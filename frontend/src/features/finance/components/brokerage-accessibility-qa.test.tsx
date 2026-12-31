@@ -256,7 +256,7 @@ describe("Contract page: accessibility and focus of its dialogs", () => {
   });
 
   it("has no serious or critical axe violation when the date dialog says the conta already has a payment", async () => {
-    serveContractPage({ ...brokered, brokerage: aBrokerage({ title_has_settlements: false }) });
+    serveContractPage({ ...brokered, brokerage: aBrokerage({ rate: { kind: "fixed", value: 9_575 } }) });
     server.use(
       http.patch("/contracts/{id}", ({ response }) =>
         response(422).json(errorBody("title_has_settlements", "A conta já tem baixas. Estorne as baixas antes.")),
@@ -269,11 +269,7 @@ describe("Contract page: accessibility and focus of its dialogs", () => {
     await userEvent.clear(date);
     await userEvent.type(date, "31072026");
     await userEvent.click(within(dialog).getByRole("button", { name: "Salvar data" }));
-    expect(await within(dialog).findByText("A comissão já tem pagamento. Para mudar a data, edite o contrato.")).toBeInTheDocument();
-    expect(within(dialog).getByRole("link", { name: "Editar o contrato" })).toHaveAttribute(
-      "href",
-      `/comercial/contratos/${SALE_CONTRACT_ID}/editar`,
-    );
+    expect(await within(dialog).findByText("A data só muda enquanto a conta do corretor não tem pagamento.")).toBeInTheDocument();
     expect(await seriousAxeViolations(document.body, { modalOpen: true })).toEqual([]);
   });
 

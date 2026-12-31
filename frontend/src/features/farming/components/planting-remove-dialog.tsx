@@ -13,9 +13,11 @@ import { plantingPath } from "../lib/paths";
 export const PLANTING_REMOVE_TEXTS = {
   removed: "Plantio removido.",
   removeText:
-    "Ele sai das listas e dos relatórios. Só é possível se ele não tem aplicação, colheita nem despesa. Esta ação não pode ser desfeita.",
-  inUseHint: "Cancele as aplicações e remova as colheitas, ou desligue as despesas, e tente de novo.",
-  canceledCount: "Aplicações canceladas também contam: elas continuam no histórico.",
+    "Ele sai das listas e dos relatórios. Só é possível se ele nunca teve aplicação nem colheita e não tem despesa. Esta ação não pode ser desfeita.",
+  historyHint:
+    "Se ele já teve aplicação ou colheita, não pode mais ser removido: as canceladas e as removidas também contam, porque continuam no histórico.",
+  expensesHint:
+    "Se ele só tem despesas, pode ser removido depois que o talhão for tirado de cada uma, na edição da conta ou do lançamento.",
   seePlanting: "Ver o plantio",
 };
 
@@ -46,8 +48,8 @@ export function PlantingRemoveDialog({
       codeHints={{
         planting_in_use: (
           <>
-            <span className="block">{PLANTING_REMOVE_TEXTS.inUseHint}</span>
-            <span className="block">{PLANTING_REMOVE_TEXTS.canceledCount}</span>
+            <span className="block">{PLANTING_REMOVE_TEXTS.historyHint}</span>
+            <span className="block">{PLANTING_REMOVE_TEXTS.expensesHint}</span>
             {planting && !fromPlantingPage ? (
               <TextLink href={plantingPath(planting.id)}>{PLANTING_REMOVE_TEXTS.seePlanting}</TextLink>
             ) : null}

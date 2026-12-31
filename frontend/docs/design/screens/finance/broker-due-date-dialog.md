@@ -41,9 +41,9 @@ The `Alert` (info, `role="status"`, updated politely) says what the date does, f
 | A date and its conta exist | "A conta a pagar de {valor} passa a vencer em {data}." |
 | The date field empty or invalid | the sentence waits until the date is valid |
 | The contract has a fixed commission | the same sentences with "O valor fixo de {valor}" in place of "As comissões ganhas" |
-| The member cannot read commissions (without `commission:read`: `commissions_total` and the `title_*` fields are `null`, Q121) | no amount and no "nothing earned": "Quando houver comissão ganha, ela vira uma conta a pagar a {corretor}, com vencimento em {data}." (with a date already set: "A conta a pagar do corretor, se houver, passa a vencer em {data}.") |
+| The member cannot read commissions (without `commission:read`: `commissions_total` and the `title_*` fields are `null`, Q121) | no amount and no "nothing earned": "Quando houver comissão ganha, ela vira uma conta a pagar a {corretor}, com vencimento em {data}." (with a date already set: "A conta a pagar do corretor, se houver e ainda não tiver pagamento, passa a vencer em {data}. Se já tiver, a data nova vale só para as cargas com data a partir de hoje."; with a fixed commission the last sentence is "Se já tiver, a data não muda.") |
 
-A member without `commission:read` is also offered the dialog when the brokerage has a date, because `title_has_settlements` is `null` for them: the screen cannot tell whether a payment was made. If it was, the API refuses with `title_has_settlements` (the first row of the states table), and the dialog leads to the contract's form.
+A member without `commission:read` is also offered the dialog when the brokerage has a date, because `title_has_settlements` is `null` for them: the screen cannot tell whether a payment was made, so the sentence says both cases. If it was, the date starts a new brokerage for the loads from then on, or, with a fixed commission, the API refuses with `title_has_settlements` (the states table).
 
 Phone (360 px): full width at the bottom, with rounded top corners, stacked footer with the confirm on top (6.4), fields at 44 px.
 
@@ -73,7 +73,7 @@ A past date is allowed: a payment is sometimes agreed or registered late, and th
 |---|---|
 | Loading | the title and a skeleton for the contract line and the sentence |
 | Submitting | "Salvando…" with `Spinner`; the form disabled |
-| 422 `title_has_settlements` (a payment appeared meanwhile) | `Alert` destructive inside the dialog with the API's message and the line "A comissão já tem pagamento. Para mudar a data, edite o contrato." with the link "Editar o contrato" |
+| 422 `title_has_settlements` (a fixed commission whose conta has a payment: its date never changes, in the form either) | `Alert` destructive inside the dialog with the API's message and the line "A data só muda enquanto a conta do corretor não tem pagamento." |
 | 422 `invalid` on `due_on` | the API's message under the field |
 | 404 `not_found` | the dialog closes and the page shows its not-found state; from the list, a toast with the API's message and the list is read again |
 | 409 `conflict` | `Alert` destructive with the API's message and "Atualizar", which reads the contract again |
