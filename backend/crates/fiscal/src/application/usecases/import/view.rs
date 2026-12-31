@@ -11,7 +11,7 @@ use super::analysis::counterpart_from;
 use crate::application::ports::document_directory::AttachedTitle;
 use crate::application::ports::finance_directory::{MatchQuery, OperationRef, Visibility};
 use crate::application::ports::partner_directory::PartnerRef;
-use crate::application::usecases::link_suggestion::link_suggestions;
+use crate::application::usecases::link_suggestion::{link_suggestions, or_nothing};
 use crate::enterprise::entities::invoice_import::{
     CounterpartFacts, ImportBatch, ImportRow, analysis_sha256,
 };
@@ -133,7 +133,8 @@ fn note_of(row: &ImportRow) -> Option<Uuid> {
 }
 
 /// The suggestion of each row of `asked`, by the row's id. When the row already has a note, only
-/// while that note can be linked: kept, linked to nothing, and without a bill made from it.
+/// while that note can be linked: kept, linked to nothing, and without a bill made from it. Rows
+/// that would get the same operation get none: it can be of only one of them.
 async fn suggestions(
     deps: &ImportDeps,
     actor: &Actor,
@@ -153,7 +154,7 @@ async fn suggestions(
         .filter_map(|index| note_of(asked.get(*index)?))
         .collect();
     let unlinked = deps.invoices.unlinked(company_id, &notes).await?;
-    let mut suggestions = HashMap::new();
+    let mut suggestions: HashMap<Uuid, OperationRef> = HashMap::new();
     for (index, operation) in found {
         let Some(row) = asked.get(index) else {
             continue;
@@ -173,6 +174,8 @@ async fn suggestions(
             suggestions.insert(row.id, operation);
         }
     }
+    let given: Vec<Uuid> = suggestions.values().map(|operation| operation.id).collect();
+    suggestions.retain(|_, operation| given.iter().filter(|id| **id == operation.id).count() == 1);
     Ok(suggestions)
 }
 
@@ -237,7 +240,7 @@ pub async fn enrich(
         });
         asked.push(row);
     }
-    let suggestions = suggestions(deps, actor, &asked, &queries).await?;
+    let suggestions = or_nothing(company_id, suggestions(deps, actor, &asked, &queries)).await;
 
     let new_keys: Vec<AccessKey> = rows
         .iter()

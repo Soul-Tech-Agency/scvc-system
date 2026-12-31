@@ -15,7 +15,7 @@ use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::invoice_repository::{
     InvoiceRepository, ReceivedDetails,
 };
-use crate::application::usecases::link_suggestion::link_suggestions;
+use crate::application::usecases::link_suggestion::{link_suggestions, or_nothing};
 use crate::application::usecases::unique;
 use crate::enterprise::entities::correction::{InvoiceCorrection, in_force};
 use crate::enterprise::entities::invoice::Invoice;
@@ -200,7 +200,11 @@ pub async fn load_detail(
         None
     };
     let suggestion = if title.is_none() {
-        link_suggestion(sources, actor, invoice, details).await?
+        or_nothing(
+            company_id,
+            link_suggestion(sources, actor, invoice, details),
+        )
+        .await
     } else {
         None
     };

@@ -25,9 +25,10 @@ He asked "O que você recomenda?", and the recommendation was "Sugerir pelo prod
 
 - **AC-1** Given N and C, then N's page shows "Sugestão de vínculo": "Compra de insumos · 12/10/2026: mesmo parceiro e mesmo valor.", with "Vincular" and "Escolher outro". The date shows once. Nothing is saved before "Vincular", which links by today's rules.
 - **AC-2** Given the import, then the line reads "Sugestão: Compra de insumos, 12/10/2026 (mesmo parceiro e mesmo valor)." before, and has "Vincular" after. Each note is linked with its own press, never all at once.
-- **AC-3** Then there is no suggestion when two match; when the value differs by one centavo; when there are more than 30 days between them; when C already has a note or was undone; when N is linked, or already made a bill (the link would be refused).
+- **AC-3** Then there is no suggestion when two match; when two notes of the same import match C, on either line; when the value differs by one centavo; when there are more than 30 days between them; when C already has a note or was undone; when N is linked, or already made a bill (the link would be refused).
 - **AC-4** Given C is found and the person may not read the purchases of inputs, then nothing is suggested. The same for grain purchases, sales and freights. Two that match are two, also when the person may read only one of them.
 - **AC-5** A bill is never suggested: a note can't be linked to one. A purchase of another company is never found. The answer to an integration key follows the same rules.
+- **AC-6** Given the search fails or takes more than 3 seconds, then N's page and the import answer as usual, without a suggestion.
 
 Linking N to a grain purchase may move the month of its Funrural, exactly as linking it by hand does today.
 
@@ -42,7 +43,7 @@ Linking N to a grain purchase may move the month of its Funrural, exactly as lin
 
 | # | What goes live | Module | Migration | Depends on |
 |---|---|---|---|---|
-| 1 | The suggestion on the note's page and in the import (AC-1 to AC-5) | `app`, `fiscal` | no | nothing |
+| 1 | The suggestion on the note's page and in the import (AC-1 to AC-6) | `app`, `fiscal` | no | nothing |
 
 No data changes, and an older screen already shows the suggestion. It fits any publication, after what the owner put first.
 

@@ -612,6 +612,32 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_failed_search_shows_the_note_without_a_suggestion() {
+        let company_id = Uuid::now_v7();
+        let note = received(company_id, None);
+        let mut setup = Setup::new(FakeInvoiceRepository::with(vec![note.clone()]));
+        setup.finance = FakeFinanceDirectory::failing_to_match();
+        setup.partners = Partners::default().with_ref(
+            company_id,
+            PartnerRef {
+                id: Uuid::now_v7(),
+                name: "João da Silva".to_string(),
+                document: document(FARMER_CPF),
+                removed: false,
+            },
+        );
+
+        let shown = setup
+            .usecase()
+            .handle(&owner(company_id), GetInvoiceRequest { id: note.id() })
+            .await
+            .unwrap();
+
+        assert_eq!(shown.data.id(), note.id());
+        assert_eq!(shown.detail.link_suggestion, None);
+    }
+
+    #[tokio::test]
     async fn a_note_linked_to_a_payroll_title_is_not_found_without_payroll_read() {
         let company_id = Uuid::now_v7();
         let payroll = operation(OperationKind::Title);
