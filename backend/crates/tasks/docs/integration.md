@@ -34,7 +34,7 @@
 | `passos.csv` | id, task id, task number, position, step, done by, done at, created by, created at |
 | `comentarios.csv` | id, task id, task number, comment, author, written at, corrected at |
 | `mudancas_de_situacao.csv` | id, task id, task number, status before (empty on the creation), new status, changed by (empty for an integration key), changed at, approximate time (Sim or Não); only since the history exists. A conclusion older than it, kept when the task was reopened, has no status before, nobody in changed by, and Sim: only its day is known, so its time is 23:59:59 of that day (Brasília), or just before the reopening when that came first |
-| `observacoes.csv` | id, date, record of (Vistoria, Tarefa, or Rotina), record id, sector id, area, sector, point, situation, text, author id, created at |
+| `observacoes.csv` | id, date, record of (Vistoria, Tarefa, or Rotina), record id (of the run, for Rotina), sector id, area, sector, point, situation, text, author id, created at |
 | `fotos_e_videos.csv` | id, observation id, kind (Foto or Vídeo), format, size in bytes, sent by, sent at, removed by, removed at, the file's path in the .zip (empty when removed) |
 | `arquivos.csv` | id, task id, task number, kind (Foto, PDF, Word or Excel), name (empty when removed), format, size in bytes, sent by, sent at, removed by, removed at, the file's path in the .zip (empty when removed): `tarefas/arquivos/tarefa-<number>/<n>.<ext>` |
 | `rotinas.csv` | id, title, area id, area, sector id, sector, recurrence ("Todo dia", "A cada 3 dias", "Semanal: seg, qui"), start date, items (separated by ` \| `), created at, removed at |

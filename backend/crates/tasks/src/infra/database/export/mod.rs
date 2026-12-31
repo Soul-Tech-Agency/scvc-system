@@ -1,4 +1,5 @@
 mod attachments;
+mod routines;
 mod task_files;
 
 use chrono::{DateTime, NaiveDate, Utc};
@@ -66,6 +67,8 @@ async fn everything(pool: &PgPool, company_id: Uuid) -> Result<Vec<ExportEntry>,
         comments(&mut tx, company_id).await?,
         status_changes(&mut tx, company_id).await?,
         observations(&mut tx, company_id).await?,
+        routines::routines(&mut tx, company_id).await?,
+        routines::runs(&mut tx, company_id).await?,
     ];
     let rows = attachments::rows(&mut tx, company_id).await?;
     let paths = attachments::paths(&rows);
@@ -121,6 +124,8 @@ fn record_of_label(record_of: &str) -> &'static str {
     match record_of {
         "task" => "Tarefa",
         "sector" => "Setor",
+        "routine" => "Rotina",
+        "routine_run" => "Execução da rotina",
         _ => "Vistoria",
     }
 }
@@ -224,6 +229,17 @@ async fn responsibles(
            FROM tasks.task_responsibles r
            JOIN tasks.tasks t ON t.id = r.task_id
            WHERE t.company_id = $1
+           UNION ALL
+           SELECT 'routine', 2, r.routine_id, r.user_id, r.partner_id, routine.created_at,
+                  r.position
+           FROM tasks.routine_responsibles r
+           JOIN tasks.routines routine ON routine.id = r.routine_id
+           WHERE routine.company_id = $1
+           UNION ALL
+           SELECT 'routine_run', 3, r.run_id, r.user_id, r.partner_id, run.created_at, r.position
+           FROM tasks.routine_run_responsibles r
+           JOIN tasks.routine_runs run ON run.id = r.run_id
+           WHERE run.company_id = $1
          ) people
          ORDER BY kind, created_at, record_id, position",
     )
@@ -375,10 +391,13 @@ async fn observations(
     company_id: Uuid,
 ) -> Result<ExportEntry, RepositoryError> {
     let rows: Vec<ObservationRow> = sqlx::query_as(
-        "SELECT o.id, o.date, o.record_of, o.record_of_id, o.sector_id,
+        "SELECT o.id, o.date,
+                CASE WHEN ro.run_id IS NULL THEN o.record_of ELSE 'routine' END AS record_of,
+                COALESCE(ro.run_id, o.record_of_id) AS record_of_id, o.sector_id,
                 COALESCE(sector_area.name, task_area.name) AS area_name,
                 s.name AS sector_name, o.point, o.situation, o.text, o.author_id, o.created_at
          FROM tasks.observations o
+         LEFT JOIN tasks.routine_run_observations ro ON ro.observation_id = o.id
          LEFT JOIN tasks.sectors s ON s.id = o.sector_id
          LEFT JOIN tasks.areas sector_area ON sector_area.id = s.area_id
          LEFT JOIN tasks.tasks t ON o.record_of = 'task' AND t.id = o.record_of_id

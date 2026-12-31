@@ -56,6 +56,7 @@ pub struct Labels {
     areas: HashMap<Uuid, Area>,
     sectors: HashMap<Uuid, Sector>,
     tasks: HashMap<Uuid, Task>,
+    runs: HashMap<Uuid, RoutineRun>,
     opened: HashMap<Uuid, Task>,
     attachments: HashMap<Uuid, Vec<Attachment>>,
     people: HashMap<Uuid, Person>,
@@ -80,6 +81,10 @@ impl Labels {
 
     pub fn task(&self, id: Uuid) -> Option<&Task> {
         self.tasks.get(&id)
+    }
+
+    pub fn run(&self, id: Uuid) -> Option<&RoutineRun> {
+        self.runs.get(&id)
     }
 
     pub fn opened_by(&self, observation_id: Uuid) -> Option<&Task> {
@@ -196,6 +201,7 @@ pub struct Needs {
     areas: BTreeSet<Uuid>,
     sectors: BTreeSet<Uuid>,
     tasks: BTreeSet<Uuid>,
+    runs: BTreeSet<Uuid>,
     opened_by: BTreeSet<Uuid>,
     people: BTreeSet<Uuid>,
     responsible_users: BTreeSet<Uuid>,
@@ -282,6 +288,7 @@ impl Needs {
     pub fn observation(&mut self, observation: &Observation) -> &mut Self {
         self.sectors.extend(observation.sector_id());
         self.tasks.extend(observation.record_of().task_id());
+        self.runs.extend(observation.record_of().run_id());
         self.opened_by.insert(observation.id());
         self.people.insert(observation.author_id());
         self
@@ -350,6 +357,16 @@ impl Lookups {
                 tasks.insert(task.id(), task);
             }
         }
+        let runs = if needs.runs.is_empty() {
+            HashMap::new()
+        } else {
+            self.runs
+                .find_many(company_id, &ids(&needs.runs))
+                .await?
+                .into_iter()
+                .map(|run| (run.id, run))
+                .collect()
+        };
         let mut sectors = HashMap::new();
         if !needs.sectors.is_empty() {
             for sector in self
@@ -401,6 +418,7 @@ impl Lookups {
             areas,
             sectors,
             tasks,
+            runs,
             opened,
             attachments,
             people,
