@@ -45,7 +45,7 @@ import {
 import { inputPurchaseKeys } from "../api/keys";
 import { areInputReceiptsActive, useFinanceSettings } from "../api/settings";
 import { operationMovementParams, operationMovementsQueryOptions, type MovementPage } from "../api/stock";
-import { UNKNOWN_UNIT_TEXT, awaitsAnyReceipt, undoneSentence } from "../lib/input-delivery";
+import { UNKNOWN_UNIT_TEXT, awaitsAnyReceipt, deliveryLabel, undoneSentence } from "../lib/input-delivery";
 import {
   INPUT_DELIVERY_LABELS,
   REMOVED_CATEGORY_LABEL,
@@ -130,12 +130,12 @@ function hasEntries(page: MovementPage | undefined): boolean {
   return (page?.data ?? []).some((movement) => movement.kind === "entry" && movement.origin === "input_purchase");
 }
 
-function awaitsGoods(purchase: InputPurchase): boolean {
-  return purchase.delivery === "awaiting";
+function broughtNothing(purchase: InputPurchase): boolean {
+  return purchase.delivery === "awaiting" || purchase.delivery === "not_received";
 }
 
 function expectsEntries(purchase: InputPurchase | undefined): boolean {
-  return purchase?.status === "registered" && !purchase.undone && !awaitsGoods(purchase);
+  return purchase?.status === "registered" && !purchase.undone && !broughtNothing(purchase);
 }
 
 function nothingEntered(purchase: InputPurchase): boolean {
@@ -391,7 +391,8 @@ function PurchaseStatus({
   return (
     <StatusBlock variant="success" icon={CircleCheck} title={INPUT_PURCHASE_TEXTS.registered} headingRef={headingRef}>
       <p>{`${registeredSentence(purchase)}${entries ? ` ${INPUT_PURCHASE_TEXTS.entriesDone}` : ""}`}</p>
-      {awaitsGoods(purchase) ? <MissingGoods items={purchase.items} /> : null}
+      {broughtNothing(purchase) ? <MissingGoods items={purchase.items} /> : null}
+      {purchase.delivery === "not_received" ? <p>{`${INPUT_DELIVERY_LABELS.not_received}.`}</p> : null}
       {entries !== false ? (
         <StatusLinks purchase={purchase} withMovements={entries === true} />
       ) : (
@@ -402,10 +403,6 @@ function PurchaseStatus({
       )}
     </StatusBlock>
   );
-}
-
-function deliveryLabel(delivery: string | null | undefined): string | null {
-  return Object.entries(INPUT_DELIVERY_LABELS).find(([key]) => key === delivery)?.[1] ?? null;
 }
 
 function StatusWithoutValues({
@@ -514,10 +511,14 @@ function InputPurchaseView({
   const [undoOpen, setUndoOpen] = useState(false);
   const settings = useFinanceSettings({ enabled: purchase.awaits_delivery === true });
   const showsDelivery = purchase.awaits_delivery === true && areInputReceiptsActive(settings.data);
-  const entries = canSeeMovements && !awaitsGoods(purchase) ? hasEntries(movements) : null;
+  const entries = canSeeMovements && !broughtNothing(purchase) ? hasEntries(movements) : null;
   const standing = purchase.status === "registered" && !purchase.undone;
   const undoableWithoutEntry =
-    INPUT_PURCHASE_UNDO_ASKS_REASON && canSeeMovements && movements !== undefined && purchase.version !== undefined;
+    INPUT_PURCHASE_UNDO_ASKS_REASON &&
+    purchase.awaits_delivery === true &&
+    canSeeMovements &&
+    movements !== undefined &&
+    purchase.version !== undefined;
   const reversible = standing && (undoableWithoutEntry || reversibleEntry(movements?.data) !== null);
   const undoReceipt: UndoReceipt = (receipt, entry) => {
     setUndoing({ entryId: entry.id, receivedOn: receipt.received_on });

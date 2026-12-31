@@ -4,9 +4,10 @@ import { formatQuantity, productUnitSymbol } from "@/lib/units";
 
 import type { InputPurchase, InputPurchaseItem } from "../api/input-purchases";
 import type { MovementPage } from "../api/stock";
-import { REMOVED_PRODUCT_LABEL } from "./labels";
+import { INPUT_DELIVERY_LABELS, REMOVED_PRODUCT_LABEL } from "./labels";
 
 export type InputReceipt = NonNullable<InputPurchase["receipts"]>[number];
+export type InputClosing = NonNullable<InputPurchase["closings"]>[number];
 
 export const UNKNOWN_UNIT_TEXT = "(unidade desconhecida)";
 
@@ -28,10 +29,18 @@ export function quantityText(quantity: number, productUnit: string | null | unde
 }
 
 export function undoneSentence(
-  verb: "Estornada" | "Estornado",
+  verb: "Estornada" | "Estornado" | "Encerrado",
   { at, by_name: name, reason }: NonNullable<InputPurchase["undone"]>,
 ): string {
   return `${verb}${name ? ` por ${name}` : ""} em ${formatDate(at)}${reason ? `: ${reason}` : "."}`;
+}
+
+export function closedSentence({ closed_at: at, closed_by_name, reason }: InputClosing): string {
+  return undoneSentence("Encerrado", { at, by_name: closed_by_name, reason });
+}
+
+export function deliveryLabel(delivery: string | null | undefined): string | null {
+  return Object.entries(INPUT_DELIVERY_LABELS).find(([key]) => key === delivery)?.[1] ?? null;
 }
 
 export function undoneOf(receipt: InputReceipt, purchase: Pick<InputPurchase, "undone">): InputPurchase["undone"] {

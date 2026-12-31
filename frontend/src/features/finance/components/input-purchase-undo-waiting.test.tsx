@@ -115,6 +115,25 @@ describe("a purchase of supplies with nothing in the stock", () => {
     expect(screen.queryByRole("button", { name: "Estornar compra" })).not.toBeInTheDocument();
   });
 
+  it("isn't offered while the stock still owes the entries of one that already came", async () => {
+    const info = vi.spyOn(notify, "info");
+    const arrived = anInputPurchase({ awaits_delivery: false, delivery: "received", version: 3 });
+    serveInputPurchase(() => arrived);
+    serveInputPurchases(() => [arrived]);
+    const page = renderPage(<InputPurchasePage id={INPUT_PURCHASE_ID} />);
+    expect(await screen.findByText(/^Aguardando o estoque/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Estornar compra" })).not.toBeInTheDocument();
+    page.unmount();
+
+    renderPage(<InputPurchasesPage />);
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Ações da compra de insumos de Posto Boa Estrada" }),
+    );
+    await userEvent.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "Estornar compra" }));
+    await waitFor(() => expect(info).toHaveBeenCalledWith(expect.stringMatching(/^Aguardando o estoque/)));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
   it("is undone from the list with the version of its page", async () => {
     const bodies: unknown[] = [];
     serveInputPurchases(() => [{ ...waiting, version: 2 }]);

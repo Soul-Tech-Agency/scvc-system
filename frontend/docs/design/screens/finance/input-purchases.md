@@ -118,3 +118,12 @@ None (no feature spec). Derived from `InputPurchase`: `list` filters by `supplie
 
 - Names (the supplier, the category, each item's product with its category, sub-item, and unit) and the `total` come with each purchase (Q34 answered). The list gives no total of the filter (Q35).
 - The row action "Ver movimentos" lists the purchase's entries through the stock's `origin` filter, whose value is the API's (`input_purchase`), as `GET /movements` takes it.
+
+## Delivery (hidden until the server's `input_receipts_active`)
+
+Only while `input_receipts_active` of `GET /finance/settings` is `true`; otherwise the list is the one above, and `entrega` in the address is ignored.
+
+- **Situação:** under the badge of a purchase Registrada and not undone, its `delivery` as text: "Falta receber", "Recebida em parte", "Recebida", "Recebida com diferença" (with `TriangleAlert`, `aria-hidden`), "Não recebida"; `null` shows none. On the phone, below the items.
+- **Filter "Entrega":** "Todas" · "Falta receber" (also brings "Recebida em parte"). URL `entrega=falta`; API `pending_delivery=true`.
+- **"Falta receber em {n} compras"** ("em 1 compra"), a link under the count of the list, over every purchase of the company (`meta.total` of `pending_delivery=true&per_page=1`). It opens the list with that filter, "Todo o período" and no other filter, and the focus goes to the title. Hidden with none, with the filter on, while it loads, and when its read fails.
+- **Texts:** "Diesel, adubo, sementes e peças que a companhia compra. Cada compra gera a conta a pagar ao fornecedor e entra no estoque na compra ou na chegada."; empty: "Registre aqui o diesel, o adubo, as sementes e as peças que a companhia compra. Cada compra gera a conta a pagar e entra no estoque na compra ou quando chegar."
