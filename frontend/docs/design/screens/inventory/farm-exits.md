@@ -79,5 +79,5 @@ A cerealista whose link was undone isn't in the answer.
 
 1. 30.000 kg and 6.000 kg of soy, 12.000 kg of soy undone and 600 kg of corn show "Milho 600 kg (10,00 sc) · Soja 36.000 kg (600,00 sc)", also with more than 100 lines.
 2. Each state above shows its text; a cerealista without access shows no figure, on the page or in the bell.
-3. A new load there moves the bell, with the sound and the toast "Saídas de grão na cerealista.", also when another leaves the 7 days in the same reading; with none in the 7 days there is no card.
+3. A new load there moves the bell, with the sound and the toast "Saídas de grão na cerealista.", also when another leaves the 7 days in the same reading; with none in the 7 days there is no card. Linking one more cerealista that has only old loads, or an old load corrected there, moves nothing.
 4. In a cerealista, or without `movement:read`, no call is made.

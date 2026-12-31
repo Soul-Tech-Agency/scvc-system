@@ -327,7 +327,7 @@ function PostedContent({ ticket, actions }: { ticket: Ticket; actions: StatusAct
         <p>{`Peso lançado: ${kilos(stockWeightOf(ticket))} (peso final)`}</p>
       )}
       <ResidueText ticket={ticket} productText={productText} />
-      {isGrainTicket(ticket) ? <p>{harvest}</p> : null}
+      {ticket.posted_harvest_id || isGrainTicket(ticket) ? <p>{harvest}</p> : null}
       <HeldChangeNotice ticket={ticket} />
       {canSeeMovements ? (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">

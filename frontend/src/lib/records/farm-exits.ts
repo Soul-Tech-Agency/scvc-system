@@ -26,15 +26,23 @@ export async function fetchFarmExits(
   return dataOf(await api.GET("/movements/at-grain-merchants", { params: { query: params }, signal })).data;
 }
 
+function countsOf(merchants: GrainMerchantExits[]) {
+  let recent = 0;
+  const standing = new Map<string, number>();
+  for (const { name, status, recent_count, standing_count } of merchants) {
+    if (status !== "ok") continue;
+    recent += recent_count ?? 0;
+    standing.set(name, (standing.get(name) ?? 0) + (standing_count ?? 0));
+  }
+  return { recent, standing: [...standing] };
+}
+
 export function useFarmExitCounts(enabled: boolean, inHiddenTab: boolean) {
   return useQuery({
     queryKey: farmExitKeys.recent(),
     queryFn: ({ signal }) =>
       fetchFarmExits(periodApiParams({ preset: "hoje", from: null, to: null }, todayInBrasilia()), signal),
-    select: (merchants) => ({
-      recent: merchants.reduce((sum, { recent_count }) => sum + (recent_count ?? 0), 0),
-      standing: merchants.reduce((sum, { standing_count }) => sum + (standing_count ?? 0), 0),
-    }),
+    select: countsOf,
     refetchInterval: (query) => (isUnauthenticated(query.state.error) ? false : REFRESH_MS),
     refetchIntervalInBackground: inHiddenTab,
     refetchOnWindowFocus: true,
