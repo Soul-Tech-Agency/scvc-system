@@ -17,6 +17,7 @@ use crate::corrections::{self, Batch, SETTLEMENT_REGISTER};
 const SETTLEMENT_REMOVE: &str = "finance_settlement_remove";
 pub const REVERSAL_MUST_SAY: &str = "A operação desta conta foi desfeita: ao estornar a última baixa, a conta fecha e não aceita outra. Informe to_correct: false para só estornar; true (lançar outra em seguida) é recusado.";
 pub const NO_MONEY_MOVED: &str = "Quem confirma declara que esta baixa foi digitada por engano e que nenhum dinheiro saiu nem entrou. Por isso nenhum comprovante é pedido, e a declaração fica no histórico com o motivo.";
+pub const WRONG_DATA: &str = "Quem confirma declara que o pagamento existe e foi lançado com dado errado. Por isso nenhum comprovante é pedido, a declaração fica no histórico com o motivo e os donos são avisados.";
 const TRANSACTION_REMOVE: &str = "finance_transaction_remove";
 pub const ENTRY_REVERSED: &str = "Estorna o lançamento (numa transferência, os dois lados): ele deixa de contar no saldo e fica registrado com o motivo.";
 const ACCOUNT_TRANSFER: &str = "finance_account_transfer";
@@ -2216,7 +2217,8 @@ impl Assistant {
         let settlement = before.ok_or_else(|| ToolFailure::new("Baixa não encontrada."))?;
         let reason = body["reason"].as_str().unwrap_or_default();
         let no_money_moved = body["no_money_moved"] == true;
-        let reason = if no_money_moved {
+        let wrong_data = body["wrong_data"] == true;
+        let reason = if no_money_moved || wrong_data {
             explained_lines(reason)?
         } else {
             reason_lines(reason)?
@@ -2249,6 +2251,9 @@ impl Assistant {
         lines.extend(reason);
         if no_money_moved {
             lines.push(NO_MONEY_MOVED.to_owned());
+        }
+        if wrong_data {
+            lines.push(WRONG_DATA.to_owned());
         }
         if title["origin"] == "employee_payment" {
             lines.push(corrections::SALARY_REOPENED.to_owned());

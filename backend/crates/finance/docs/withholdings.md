@@ -50,7 +50,7 @@ A tax withheld on one purchase. Exists only inside a `Purchase` (see Purchase in
 | rate | `i32` | the tax's rate, copied when chosen: a later change of the tax's rate never changes it |
 | amount | `Option<i64>` | cents; `None` while the purchase is unpriced |
 | status | `WithholdingStatus` | `Withheld` (it counts in its month's payable once priced), `Canceled` (it left its month's payable), or `Reverted` (its purchase was canceled after its month was paid with it: the amount stays in that payable; see Undoing) |
-| guide_title_id | `Option<Uuid>` | the guide the amount is on, for a month with more than one (#155). `None`: the month's first one not removed. Only read today: every stored one is `None`, and nothing writes it before the second guide of a month is written |
+| guide_title_id | `Option<Uuid>` | the guide the amount is on, for a month with more than one (#155). `None`: the month's first one not removed. Written only for a guide that isn't the month's first; no month has one before the second guide is written |
 
 ### MonthlyWithholding
 
@@ -248,7 +248,7 @@ The answer has the last 7 days, newest first, at most 100. A notice never change
 
 ## The guides of a month (#155, read only)
 
-The month's payables are its guides, numbered in the order they were created, the removed ones left out. Today a month has one, and it is still written in place (see The payable to the government); the reads already tell several apart, so that the releases that write a reversal on a guide or a second one can follow.
+The month's payables are its guides, numbered in the order they were created, the removed ones left out. Today a month has one, still written in place (see The payable to the government); the reads and the writes already tell several apart, so that the releases that write a reversal on a guide or a second one can follow, and be turned off again (AC-48).
 
 | Figure | What it is |
 |---|---|
@@ -261,6 +261,7 @@ The month's payables are its guides, numbered in the order they were created, th
 
 - **An amount belongs to one guide**: the one it names (`guide_title_id`), or the month's first. The withheld list, the purchases waiting for a note, and the bill all ask the same rule (`own_guide!` in `infra/database/purchase_withholding_repository.rs`), so no row repeats and no count changes in a month with two.
 - **Its situation** is the bill's, everywhere (`Guide::status`): `open`, also after a reversal with nothing paid; `partial`; `settled`; `reversed` when reversals emptied it.
+- **Which guide is written** (`receiving_guide`, `MonthGuide::delta_to`): a new amount goes to the newest guide in force (not reversed in full: `reversed_by_offset_id` empty) with nothing paid, else the newest in force grows; with none in force the next one opens, "(guia n)". What a reversal took is no payment and isn't put back. An amount leaves only its own guide. A move between months, by a note or a recompute, takes an amount only out of the guide that receives: one on another guide is held, `held_leaving_settled`, forced or not.
 - The migration `20270309100000` only adds two empty columns: this one and `finance.offsets.purchase_id` (the purchase a guide's reversal is about, in `reversals` of `GET /titles/{id}`). Undoing it is refused once either has a value. Neither foreign key ties the company, so whoever writes them takes the id from what it read in the company, never from a request.
 - **Two switches**, both off (`usecases/withholding.rs`): with `GUIDE_REVERSAL_ACTIVE` what leaves a guide is a reversal and its amount stays, instead of shrinking; with `SECOND_GUIDE_ACTIVE` a new purchase of a month whose guide has a payment opens another guide, instead of growing it. `GET /titles/{id}` of a guide says both (`guide_reversal_active`, `second_guide_active`), for the screen's text.
 - What reversals took from a guide is in no total to pay: the list of bills, the dashboard, the cash forecast and the category report count what is open, and the report shows it as `reversed` on the day of the reversal.

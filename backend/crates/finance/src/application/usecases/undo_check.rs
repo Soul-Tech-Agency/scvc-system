@@ -11,7 +11,7 @@ use super::brokerage::{refuse_closed_bills, sale_commission_origins};
 use super::commercial::{fixation_titles, release_fixation_items, sale_title_origins, title_of};
 use super::not_charged::origin_guard::settled_refusal;
 use super::period_lock::{closed_months, refusal_of};
-use super::reversal::asked_by;
+use super::reversal::{ReversalCause, asked_by};
 use super::sale::invoiced::refuse_undo;
 use crate::application::ports::fiscal_note_directory::FiscalNoteDirectory;
 use crate::application::repositories::traits::unit_of_work::Changes;
@@ -42,7 +42,7 @@ pub type UndoAccounts = BTreeMap<Uuid, i64>;
 /// the system, which reverses a ticket's stock and answers with the id only. Before it, 422
 /// `period_closed` when the Funrural of a purchase is in a closed month: its competence, which may
 /// not be the month of the movement (Q-11); or when a broker's bill the undo would lower is due in
-/// one. Then, also before the money, 422 `sale_invoiced` while a sale has a live NF-e.
+/// one. Then 422 `sale_invoiced` while a sale has a live NF-e, which names the account with money too.
 pub async fn check_undo(
     repositories: &Repositories,
     notes: &dyn FiscalNoteDirectory,
@@ -171,7 +171,6 @@ async fn of_movement(
     })
 }
 
-/// The barter goes back with the sale, so it is undone on a copy before looking for money.
 async fn of_sale(
     repositories: &Repositories,
     notes: &dyn FiscalNoteDirectory,
@@ -187,7 +186,23 @@ async fn of_sale(
         Some(cause),
     )
     .await?;
-    refuse_undo(notes, actor, sale.id()).await?;
+    let accounts = free_accounts(repositories, actor, sale, cause).await?;
+    let paid = match &accounts {
+        Err(title) => Some(refusal(repositories, actor, title).await),
+        Ok(_) => None,
+    };
+    refuse_undo(notes, actor, sale.id(), paid.as_ref()).await?;
+    Ok(accounts)
+}
+
+/// The barter goes back with the sale, so it is undone on a copy before looking for money.
+async fn free_accounts(
+    repositories: &Repositories,
+    actor: &Actor,
+    sale: &Sale,
+    cause: ReversalCause,
+) -> Result<Accounts, UseCaseError> {
+    let company_id = actor.company_id();
     let fixations = fixation_titles(repositories, company_id, sale).await?;
     if let Err(blocking) = release_fixation_items(
         sale.fixation_items(),
@@ -525,7 +540,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_sale_with_an_nfe_is_not_undone_and_the_note_comes_before_the_money() {
+    async fn a_sale_with_an_nfe_and_money_is_not_undone_and_the_refusal_names_both() {
         let kit = Kit::new();
         let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
         let receivable = title(&kit, TitleKind::Receivable, TitleOrigin::Sale(sale.id()));
@@ -562,15 +577,20 @@ mod tests {
             kit.company_id,
             ["movement:create".to_string()].into(),
         );
-        let text = "A nota fiscal 1204 desta venda está autorizada. Cancele a nota antes de desfazer a venda.";
-        let unnamed = "A nota fiscal desta venda está autorizada. Peça a quem cuida das notas para cancelar a nota antes de desfazer a venda.";
+        let account = vec![
+            PathMessage::new("title_id", receivable.id().to_string()),
+            PathMessage::new("title_kind", "receivable"),
+        ];
+        let text = "A nota fiscal 1204 desta venda está autorizada. Cancele a nota antes de desfazer a venda. A conta já tem baixas. Estorne as baixas antes.";
+        let whole = "A nota fiscal 1204 desta venda está autorizada. Cancele a nota antes de desfazer a venda. Conta \"Conta da operação\": A conta já tem baixas. Estorne as baixas antes.";
+        let unnamed = "A nota fiscal desta venda está autorizada. Peça a quem cuida das notas para cancelar a nota antes de desfazer a venda. A conta já tem baixas. Estorne as baixas antes.";
         for (actor, message, details) in [
             (
                 kit.member(&["movement:create", "invoice:read"]),
                 text,
                 named.clone(),
             ),
-            (kit.system(), text, named),
+            (kit.system(), whole, [named, account].concat()),
             (kit.member(&["movement:create"]), unnamed, Vec::new()),
             (key, unnamed, Vec::new()),
         ] {

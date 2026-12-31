@@ -86,8 +86,8 @@ A producer taking his own grain out of the warehouse. He pays only the drying an
 
 **A sale with an NF-e (FIS-P6, user, 2026-12-29).** The note is canceled first. While the NF-e this company issued through the system for a sale, in production, is authorized or not answered yet by SEFAZ, 422 `sale_invoiced` (`usecases/sale/invoiced.rs`) refuses, for a person, a key and the assistant alike:
 
-- undoing the sale, by its movement or by its ticket. It comes after the closed months and before the money, so nobody reverses a receipt for nothing. A ticket stays posted with `stock_rejection` = `sale_invoiced`, and the queue goes on;
-- removing the fixation that gave the sale its price, which would send it back to waiting for one.
+- undoing the sale, by its movement or by its ticket. It comes after the closed months, and when the sale also has money the same refusal says so (the account's text after the note's, and its `title_id` and `title_kind` in `error.details` for who may read it), so nobody cancels a note or reverses a receipt and only then hears of the other. A ticket stays posted with `stock_rejection` = `sale_invoiced`, and the queue goes on;
+- removing the fixation that gave the sale its price, which would send it back to waiting for one; the money on the fixation's bill is said there too.
 
 Who has `invoice:read` reads which note it is, in the message and in `error.details` (`invoice_id` and `invoice_number`, a pair per note). The other changes of price, buyer or quantity already have an answer: `PATCH` and `cancel` take only a sale without its whole price, which never has a note, and the split has its own codes (Allocations). A correction letter (CC-e) never replaces the cancel here: by law it changes no value, quantity, price or buyer. A test note (homologação) doesn't count, here nor in the split, nor does a note typed or imported: it isn't this company's to cancel here.
 
@@ -193,7 +193,7 @@ The company's own grain that left with no buyer: own use, a donation, a sample (
 | withdrawal cancel | owner or `withdrawal:update` | `CancelWithdrawalUseCase`: a withdrawal that shouldn't be charged becomes `Canceled`, and its receivable is reversed ("Estornada"), if it has no settlement |
 | apply_movement | `System` only | `ApplyMovementUseCase`, called by the `MovementRegistered` subscriber (see `docs/stock-and-pricing.md`) |
 
-Sales and withdrawals are never created through the API: they follow the stock. Purchases, sales, and withdrawals are never removed or purged: a mistake is undone by reversing their movement in `inventory`.
+Sales and withdrawals are never created through the API: they follow the stock. Purchases, sales, and withdrawals are never removed or purged: a mistake is undone by reversing their movement in `inventory`, which asks for the reason when it is a purchase of grain.
 
 ## Routes
 

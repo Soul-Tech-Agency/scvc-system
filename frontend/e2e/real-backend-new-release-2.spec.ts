@@ -110,6 +110,7 @@ async function undoPurchase(page: Page, world: World, purchaseId: string): Promi
   await page.getByRole("menuitem", { name: "Estornar compra" }).click();
   const dialog = page.getByRole("alertdialog", { name: "Estornar a compra de Soja E2E?" });
   await checkAccessible(page);
+  await dialog.getByRole("textbox", { name: "Motivo do estorno" }).fill("Lançada por engano");
   await dialog.getByRole("button", { name: "Estornar", exact: true }).click();
   await expect(page.getByText("Compra estornada.")).toBeVisible();
   await expect

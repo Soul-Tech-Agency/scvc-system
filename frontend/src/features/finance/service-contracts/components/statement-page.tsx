@@ -24,7 +24,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { useCan } from "@/lib/account/active-company-context";
+import { useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { formatCalendarDate, formatCount, formatDateTime, formatMoney } from "@/lib/formatters";
@@ -66,7 +66,7 @@ export const STATEMENT_TEXTS = {
   tickets: "Tickets cobrados",
   newStatement: "Gerar nova medição",
   reopen: "Reabrir contrato",
-  closedLine: "O contrato está encerrado: para cobrar de novo, reabra o contrato.",
+  closedLine: "O contrato está encerrado: para cobrar de novo, o dono precisa reabrir o contrato.",
   settled: "A conta a receber desta medição já tem baixa. Para estornar a medição, estorne antes as baixas.",
   zero: "Não há conta a receber: o total é R$ 0,00.",
   undone: "Desfeita com o estorno.",
@@ -140,7 +140,7 @@ function StatementView({ statement, contract }: { statement: ServiceStatement; c
   const queryClient = useQueryClient();
   const canReverse = useCan("service_statement:delete");
   const canCreate = useCan("service_statement:create");
-  const canUpdate = useCan("service_contract:update");
+  const isOwner = useIsOwner();
   const canTitles = useCan("title:read");
   const canTickets = useCan("ticket:read");
   const canHistory = useCan("change_record:read");
@@ -248,7 +248,7 @@ function StatementView({ statement, contract }: { statement: ServiceStatement; c
                     <Link href={newStatementPath(contract.id)}>{STATEMENT_TEXTS.newStatement}</Link>
                   </Button>
                 ) : null}
-                {contractClosed && canUpdate ? (
+                {contractClosed && isOwner ? (
                   <Button ref={reopenButton} type="button" variant="outline" onClick={() => setDialog("reopen")}>
                     {STATEMENT_TEXTS.reopen}
                   </Button>

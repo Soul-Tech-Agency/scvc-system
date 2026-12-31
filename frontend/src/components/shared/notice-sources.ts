@@ -14,6 +14,7 @@ import { useTimeClockNotices } from "@/components/shared/time-clock-notices";
 import { useWaitingLoadNotices } from "@/components/shared/waiting-load-notices";
 import { useWeighingNotices } from "@/components/shared/weighing-notices";
 import { useWithholdingNotices } from "@/components/shared/withholding-notices";
+import { useWrongDataNotices } from "@/components/shared/wrong-data-notices";
 import type { CompanyKind } from "@/lib/navigation";
 import type { Membership } from "@/lib/permissions";
 
@@ -33,6 +34,7 @@ export function useNoticeSources(kind: CompanyKind, membership: Membership): Not
     useStockChangeNotices(membership),
     useFarmExitNotices(kind, membership),
     usePaymentAccountNotices(membership),
+    useWrongDataNotices(membership),
     useTaskNotices(),
   ];
 }

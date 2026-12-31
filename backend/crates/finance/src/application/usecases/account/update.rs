@@ -139,9 +139,14 @@ impl UpdateAccountUseCase {
                 PeriodTouch::account(actor.company_id(), account.id(), view.account.opening_on()),
                 PeriodTouch::account(actor.company_id(), account.id(), account.opening_on()),
             ]);
-            let from = view.account.opening_on().min(account.opening_on());
-            match period_lock::commit_opening(&self.repositories, actor.company_id(), from, changes)
-                .await
+            match period_lock::commit_opening(
+                &self.repositories,
+                actor.company_id(),
+                Some(view.account.opening_on()),
+                account.opening_on(),
+                changes,
+            )
+            .await
             {
                 Err(UseCaseError::PeriodClosed {
                     scope: PeriodScope::Account,

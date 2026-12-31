@@ -126,6 +126,18 @@ describe("ServiceContractPage", () => {
     expect(screen.queryByRole("link", { name: "Gerar medição" })).not.toBeInTheDocument();
   });
 
+  it("leaves to the owner the reopening, and says so", async () => {
+    setup({ status: "closed", closed_at: "2026-11-20T15:00:00Z" });
+    renderPage(<ServiceContractPage id={CONTRACT_ID} />, {
+      membership: restrictedTo("service_contract:read", "service_contract:update", "change_record:read"),
+    });
+    expect(await screen.findByText(/Para cobrar de novo, o dono precisa reabrir o contrato\.$/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reabrir contrato" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Mais ações" }));
+    expect(await screen.findByRole("menuitem", { name: "Ver histórico" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Reabrir contrato" })).not.toBeInTheDocument();
+  });
+
   it("leaves to the owner the removal of a closed contract's signed copy", async () => {
     setup({ status: "closed", closed_at: "2026-12-01T12:00:00Z", signed: true, attachments: [anAttachment()] });
     renderPage(<ServiceContractPage id={CONTRACT_ID} />, {

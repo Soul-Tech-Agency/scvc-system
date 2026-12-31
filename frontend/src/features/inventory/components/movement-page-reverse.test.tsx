@@ -76,7 +76,7 @@ describe("MovementPage estorno", () => {
     expect(dialog).toHaveTextContent(
       "O financeiro cancela a compra e estorna a conta a pagar dela. Se a conta já tem baixa, o estorno é recusado: estorne antes as baixas da conta.",
     );
-    expect(within(dialog).queryByRole("textbox")).toBeNull();
+    expect(within(dialog).getByRole("textbox", { name: "Motivo do estorno" })).toBeRequired();
     expect(within(dialog).getByRole("button", { name: "Cancelar" })).toHaveFocus();
   });
 
@@ -139,7 +139,7 @@ describe("MovementPage estorno", () => {
     await waitFor(() => expect(success).toHaveBeenCalledWith("Compra de insumos estornada."));
   });
 
-  it("sends the estorno with no body", async () => {
+  it("sends the reason of the estorno", async () => {
     serveMovement(purchase);
     let body: string | null = null;
     server.use(
@@ -151,9 +151,10 @@ describe("MovementPage estorno", () => {
     renderPage(<MovementPage id="m1" />);
 
     const dialog = await openDialog("Estornar a compra de Soja?");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo do estorno" }), "Lançada por engano");
     await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
 
-    await waitFor(() => expect(body).toBe(""));
+    await waitFor(() => expect(body).toBe(JSON.stringify({ reason: "Lançada por engano" })));
   });
 
   it("keeps insufficient stock inside the dialog with the explanation, and the page as it was", async () => {
@@ -167,6 +168,7 @@ describe("MovementPage estorno", () => {
     renderPage(<MovementPage id="m1" />);
 
     const dialog = await openDialog("Estornar a compra de Soja?");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo do estorno" }), "Lançada por engano");
     await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
 
     expect(await within(dialog).findByText("Saldo insuficiente.")).toBeInTheDocument();
@@ -190,6 +192,7 @@ describe("MovementPage estorno", () => {
     renderPage(<MovementPage id="m1" />);
 
     const dialog = await openDialog("Estornar a compra de Soja?");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo do estorno" }), "Lançada por engano");
     await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
 
     expect(await within(dialog).findByText("Este movimento não pode ser estornado.")).toBeInTheDocument();
@@ -216,6 +219,7 @@ describe("MovementPage estorno", () => {
     renderPage(<MovementPage id="m1" />);
 
     const dialog = await openDialog("Estornar a compra de Soja?");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo do estorno" }), "Lançada por engano");
     await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
 
     await waitFor(() => expect(error).toHaveBeenCalledWith("Estornado ao mesmo tempo. Tente de novo."));
@@ -234,6 +238,7 @@ describe("MovementPage estorno", () => {
     renderPage(<MovementPage id="m1" />);
 
     const dialog = await openDialog("Estornar a compra de Soja?");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo do estorno" }), "Lançada por engano");
     await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
     await waitFor(() => expect(error).toHaveBeenCalledWith("Você não tem permissão para esta ação."));
 
@@ -261,6 +266,7 @@ describe("MovementPage estorno", () => {
     renderPage(<MovementPage id="m1" />);
 
     const dialog = await openDialog("Estornar a compra de Soja?");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo do estorno" }), "Lançada por engano");
     await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
 
     const pending = await within(dialog).findByRole("button", { name: "Estornando…" });

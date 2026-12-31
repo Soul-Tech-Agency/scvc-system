@@ -73,6 +73,7 @@ impl RegisterAccountUseCase {
         period_lock::commit_opening(
             &self.repositories,
             actor.company_id(),
+            None,
             account.opening_on(),
             changes,
         )

@@ -1,6 +1,6 @@
 # Withheld-tax guides: history, second guide and late notes (backlog #155, number proposed)
 
-**Status:** in progress (parts 1 to 7 built; of part 4, widening the two guards of an "Estornada" bill, AC-45, waits for part 8 and the user's yes; rules decided by the user on 2026-12-28 and 2026-12-29, who approved the database change of part 10 on 2026-12-30; four questions open, each with a default, none blocks) · **Track:** Full (money, migrations) · **Modules:** `finance` (writes), `mcp` (two new reads), frontend · **Company kinds:** `GrainMerchant` (a farm withholds nothing and gets 404, as today) · **Parent:** [purchase-tax-withholding](purchase-tax-withholding.md) (#26), [withholding-competence-by-nf](withholding-competence-by-nf.md), [funrural-due-date](funrural-due-date.md)
+**Status:** in progress (parts 1 to 7 built, and of AC-48 the guide a new amount goes to; of part 4, widening the two guards of an "Estornada" bill, AC-45, waits for part 8 and the user's yes; rules decided by the user on 2026-12-28 and 2026-12-29, who approved the database change of part 10 on 2026-12-30; four questions open, each with a default, none blocks) · **Track:** Full (money, migrations) · **Modules:** `finance` (writes), `mcp` (two new reads), frontend · **Company kinds:** `GrainMerchant` (a farm withholds nothing and gets 404, as today) · **Parent:** [purchase-tax-withholding](purchase-tax-withholding.md) (#26), [withholding-competence-by-nf](withholding-competence-by-nf.md), [funrural-due-date](funrural-due-date.md)
 
 Three linked slices: **F3**, the purchases whose note is missing (the list "pendente de NF" that backlog #106 asks for) or arrived late; **F5**, a guide that decreases keeps its history; **F6**, a second guide for a month already paid. A **guide** is the bill to the government for one withheld tax in one competence month (the payable of a `MonthlyWithholding`). The screen where the owner corrects months (F7) is another feature: see [What F7 will need](#what-f7-will-need).
 
@@ -382,8 +382,8 @@ Route and field names are *proposed*: `GET /purchase-withholdings/guides`, `GET 
 
 What today's code does that these rules change:
 
-- `apply_months` (`infra/database/unit_of_work.rs`) reads one title per month, an "Estornada" one included, sets it to the month's whole withheld total, grows a paid one, and removes it at zero. It must compare per guide, with the reversals taken out.
-- `month_payable` (`usecases/withholding.rs`) and `month_inputs` (`infra/database/competence.rs`) also take one title per month. The join of the withheld list would repeat each row with two guides, and its `title_status` counts a reversal as a payment.
+- `apply_months` (`infra/database/unit_of_work.rs`) already compares per guide, with the reversals taken out; it still shrinks a guide in place and removes it at zero, also one with a reversal, until part 8.
+- `own_guide` (`usecases/withholding.rs`) and `month_inputs` (`infra/database/competence.rs`) already read the guide of the amount. The join of the withheld list would repeat each row with two guides, and its `title_status` counts a reversal as a payment.
 - `Title::settled()` includes reversals. `can_adjust`, `empties`, `replace_installments`, `has_settlements` in the API and `titles_ever_settled` (the change of the tax's day, which counts any settlement row, a reversal's included) must look at payments only.
 - `Title::reverse` refuses a month's guide; `ReversalReason` reads `withholding_left_month`, and nothing writes it.
 - On an unpaid guide whose last parcela can't take a decrease, a tax change is refused and an undone purchase is left "Revertido" (AC-19).

@@ -22154,6 +22154,8 @@ export interface components {
              * @example Lançada em duplicidade.
              */
             reason: string;
+            /** @description `true`: the payment exists, typed with wrong data: no proof is asked, `reason` takes 10 characters */
+            wrong_data?: boolean;
         };
         RemoveSettlementBody: {
             /** @description `true`: reverses despite `refund_proof_amount_differs` */
@@ -22174,6 +22176,8 @@ export interface components {
             reason: string;
             /** @description `true`: another payment comes next; `false`: none. Required once the operation was undone */
             to_correct?: boolean | null;
+            /** @description `true`: the payment exists, typed with wrong data: no proof is asked, `reason` takes 10 characters */
+            wrong_data?: boolean;
         };
         RemoveTicketBody: {
             /** @example Pesagem repetida */
@@ -22831,7 +22835,7 @@ export interface components {
         };
         /**
          * @description ADR 0032 D5: the optional body of `POST /movements/{id}/reverse`; no body,
-         *     an empty body and `{}` reverse as before.
+         *     an empty body and `{}` reverse as before, except a grain purchase, which needs `reason`.
          */
         ReverseMovementBody: {
             /**
@@ -22844,7 +22848,7 @@ export interface components {
             /**
              * @description Optional. Trimmed; empty or blank is `null`. At most 200 characters, no control
              *     characters (line breaks included): otherwise 422 `invalid` on `reason`. Stored on the
-             *     reversal and in the audit (personal field). Accepted on every reversal.
+             *     reversal and in the audit (personal field). Accepted on every reversal; required to undo a grain purchase.
              * @example Saída lançada por engano; o uso vai pelas aplicações no talhão.
              */
             reason?: string | null;
@@ -24003,7 +24007,9 @@ export interface components {
             /** @example 005/2026 */
             number: string;
         };
-        ServiceContractVersionBody: {
+        ServiceContractReopenBody: {
+            /** @description Why it is opened again, 10 to 200 characters. Required (422 `invalid` without it) */
+            reason?: string | null;
             /** Format: int64 */
             version: number;
         };
@@ -52903,7 +52909,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `invalid` on `reason`: no reason, or only spaces; with `no_money_moved`, fewer than 10 characters; the other company was purged (`intercompany_payment_side_purged`); side expense only: the two companies no longer share an owner (`account_not_offered`); an inter-company title has a settlement (`intercompany_title_has_settlements`); a refund stands (`card_purchase_has_refund`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); the month of the payment closed in the paying company or, unless it was paid with a credit card, in the account's company (`period_closed`); side expense: what the card refuses, whatever the reason (`card_unavailable_in_other_company`); side account: a bill with a payment (`card_bill_has_payment`) or the card removed (`card_removed`); `invalid` on `account_id` (the account was removed: restore it before undoing); `refund_proof_required`: no proof that the money came back nor `no_money_moved`, or `refund_proof_is_payment_proof` */
+            /** @description `invalid` on `reason`: no reason, or only spaces; with `no_money_moved` or `wrong_data`, fewer than 10 characters; `invalid` on `wrong_data`: together with `no_money_moved`; the other company was purged (`intercompany_payment_side_purged`); side expense only: the two companies no longer share an owner (`account_not_offered`); an inter-company title has a settlement (`intercompany_title_has_settlements`); a refund stands (`card_purchase_has_refund`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); the month of the payment closed in the paying company or, unless it was paid with a credit card, in the account's company (`period_closed`); side expense: what the card refuses, whatever the reason (`card_unavailable_in_other_company`); side account: a bill with a payment (`card_bill_has_payment`) or the card removed (`card_removed`); `invalid` on `account_id` (the account was removed: restore it before undoing); `refund_proof_required`: no proof that the money came back nor `no_money_moved` or `wrong_data`, or `refund_proof_is_payment_proof` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -59166,7 +59172,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `grain_debt_charge_reversal_unavailable` for a grain-debt charge (not reversible yet, nothing written); `input_receipt_reversal_unavailable` for `scope` `receipt` while the financeiro keeps no receipts (nothing written); `period_closed`, with the month, when the original's month is closed in the financeiro (nothing written; an owner reopens it first); `movement_not_reversible` with `error.reason` (`already_reversed`, `is_reversal` or `not_reversible`); `harvest_closing_in_force` with `error.harvest_id` (manual reversals and purchases: a closing in force, partial included, on the original's `used_in_harvest_id` or a line's `harvest_id`); `exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details` (a manual exit that covers a ticket marked "Não lançar"; undo the mark first); `title_has_settlements` when the purchase, input purchase, sale or withdrawal it undoes still has a payment, receipt or other baixa (reverse it first), with the account's name in the message and `title_id` and `title_kind` (`payable` or `receivable`) in `error.details` for who has `title:read`; `sale_invoiced` while the sale it undoes has an NF-e of the system authorized or in processing (cancel it first), with `invoice_id` and `invoice_number` in `error.details` for who has `invoice:read`; `negative_balance_unconfirmed` with `error.balance` (a manual reversal taking a partner's balance or the company's own grain below zero, or a purchase's taking the company's grain, without `confirm_negative_balance`); `insufficient_stock` (with `error.balance` on a manual reversal of the company's other products, flag or not; as today on the other reversals); `invalid` on `reason` (`scope` without one included), on `scope` (another kind of movement, or `receipt` on an entry without one), or with `field` `lines.<index>.quantity` when a balance would pass the largest quantity or value it holds */
+            /** @description `grain_debt_charge_reversal_unavailable` for a grain-debt charge (not reversible yet, nothing written); `input_receipt_reversal_unavailable` for `scope` `receipt` while the financeiro keeps no receipts (nothing written); `period_closed`, with the month, when the original's month is closed in the financeiro (nothing written; an owner reopens it first); `movement_not_reversible` with `error.reason` (`already_reversed`, `is_reversal` or `not_reversible`); `harvest_closing_in_force` with `error.harvest_id` (manual reversals and purchases: a closing in force, partial included, on the original's `used_in_harvest_id` or a line's `harvest_id`); `exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details` (a manual exit that covers a ticket marked "Não lançar"; undo the mark first); `title_has_settlements` when the purchase, input purchase, sale or withdrawal it undoes still has a payment, receipt or other baixa (reverse it first), with the account's name in the message and `title_id` and `title_kind` (`payable` or `receivable`) in `error.details` for who has `title:read`; `sale_invoiced` while the sale it undoes has an NF-e of the system authorized or in processing (cancel it first), with `invoice_id` and `invoice_number` in `error.details` for who has `invoice:read`; `negative_balance_unconfirmed` with `error.balance` (a manual reversal taking a partner's balance or the company's own grain below zero, or a purchase's taking the company's grain, without `confirm_negative_balance`); `insufficient_stock` (with `error.balance` on a manual reversal of the company's other products, flag or not; as today on the other reversals); `invalid` on `reason` (`scope` without one included, and a grain purchase without one), on `scope` (another kind of movement, or `receipt` on an entry without one), or with `field` `lines.<index>.quantity` when a balance would pass the largest quantity or value it holds */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -80838,14 +80844,14 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description The contract's current `version` */
+        /** @description The contract's current `version` and the reason */
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ServiceContractVersionBody"];
+                "application/json": components["schemas"]["ServiceContractReopenBody"];
             };
         };
         responses: {
-            /** @description The contract, open again ("Reabrir contrato"), with a new `version`; audited with who reopened. Nothing already written changes */
+            /** @description The contract, open again ("Reabrir contrato"), with a new `version`; audited with who reopened and why. Nothing already written changes */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -80872,7 +80878,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `service_contract:update` (`forbidden`) */
+            /** @description Not the owner, an integration key, or the assistant (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -80899,7 +80905,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The contract is not closed (`service_contract_open`, "Este contrato de serviço já está aberto.") */
+            /** @description A reason out of 10 to 200 characters (`invalid`, `reason`), or the contract is not closed (`service_contract_open`, "Este contrato de serviço já está aberto.") */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -82006,7 +82012,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `settlement:delete`, `keep_as_credit` without `transaction:read` or without a person on screen, or `no_money_moved` from an integration key (`forbidden`) */
+            /** @description Missing `settlement:delete`, `keep_as_credit` without `transaction:read` or without a person on screen, or `no_money_moved` or `wrong_data` from an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -82033,7 +82039,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `invalid` on `reason`: no reason, or only spaces; with `no_money_moved`, fewer than 10 characters; `invalid` on `no_money_moved`: with `keep_as_credit`, or on an offset; paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`); paid with a customer's credit (`settlement_of_customer_credit`): undo the use in the credit; settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); in a closed month (`period_closed`); `refund_proof_required`: no proof that the money came back (`POST /documents`, `refund=true`) nor `no_money_moved`, or `refund_proof_is_payment_proof`; `keep_as_credit`: `customer_credit_not_allowed` or `customer_credit_unavailable`; on the bill of an undone operation, `to_correct` absent (`invalid`) or `true` (`correction_of_undone_operation`, also on a broker's bill that falls with the payment); `load_sale_id` absent with `payment_loads` on the title, or not one of its loads (`invalid`); `invalid` on `account_id` (the account was removed: restore it before undoing) */
+            /** @description `invalid` on `reason`: no reason, or only spaces; with `no_money_moved` or `wrong_data`, fewer than 10 characters; `invalid` on `no_money_moved` or `wrong_data`: with `keep_as_credit`, on an offset, or both together (on `wrong_data`); paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`); paid with a customer's credit (`settlement_of_customer_credit`): undo the use in the credit; settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); in a closed month (`period_closed`); `refund_proof_required`: no proof that the money came back (`POST /documents`, `refund=true`) nor `no_money_moved` or `wrong_data`, or `refund_proof_is_payment_proof`; `keep_as_credit`: `customer_credit_not_allowed` or `customer_credit_unavailable`; on the bill of an undone operation, `to_correct` absent (`invalid`) or `true` (`correction_of_undone_operation`, also on a broker's bill that falls with the payment); `load_sale_id` absent with `payment_loads` on the title, or not one of its loads (`invalid`); `invalid` on `account_id` (the account was removed: restore it before undoing) */
             422: {
                 headers: {
                     [name: string]: unknown;

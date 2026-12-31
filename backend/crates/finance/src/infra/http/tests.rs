@@ -2888,10 +2888,23 @@ async fn an_input_purchase_already_paid_is_settled_and_its_reversal_reverts_it(p
         )
         .await;
 
+    let purchase_id = Uuid::parse_str(&id(&purchase)).unwrap();
+    let to_link = async || {
+        find_operation_ids(
+            &api.pool,
+            api.company_id,
+            OperationKind::InputPurchase,
+            &[purchase_id, Uuid::now_v7()],
+        )
+        .await
+        .unwrap()
+    };
+    assert_eq!(to_link().await, [purchase_id]);
+
     api.deliver(&MovementRegistered {
         category: "fuel".to_string(),
         product_id: api.diesel,
-        input_purchase_id: Some(Uuid::parse_str(&id(&purchase)).unwrap()),
+        input_purchase_id: Some(purchase_id),
         ..api.movement(MovementKind::Reversal, None, vec![])
     })
     .await;
@@ -2902,20 +2915,12 @@ async fn an_input_purchase_already_paid_is_settled_and_its_reversal_reverts_it(p
             None,
         )
         .await;
-    let ids = find_operation_ids(
-        &api.pool,
-        api.company_id,
-        OperationKind::InputPurchase,
-        &[Uuid::parse_str(&id(&purchase)).unwrap(), Uuid::now_v7()],
-    )
-    .await
-    .unwrap();
 
     assert_eq!(purchase["title_status"], "settled");
     assert_eq!(purchase["items"][0]["product_unit"], "liter");
     assert_eq!(purchase["category_name"], "Combustível");
     assert_eq!(reverted["data"]["status"], "reverted");
-    assert_eq!(ids.len(), 1);
+    assert!(to_link().await.is_empty());
     assert!(
         outbox_types(&pool)
             .await

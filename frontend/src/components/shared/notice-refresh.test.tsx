@@ -14,6 +14,7 @@ vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextN
 const OWNER: Membership = { role: "owner", permissions: [] };
 const EVERY_MINUTE = ["/payment-account-changes", "/scale-reviews/summary", "/tasks/mine/notice"];
 const EVERY_FIVE_MINUTES = [
+  "/change-records",
   "/contracts/notices",
   "/movements/changes",
   "/period-closes/changed",

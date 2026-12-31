@@ -1,7 +1,8 @@
 //! User (FIS-P6, 2026-12-29): a sale whose NF-e the tax office authorized, or hasn't answered yet, is
 //! neither undone nor loses its price while the note stands: the note is canceled first. A correction
-//! letter doesn't free it, because by law it changes no value, quantity, price or buyer.
-use shared_kernel::{Actor, Detailed, DetailedStatus, PathMessage, UseCaseError};
+//! letter doesn't free it, because by law it changes no value, quantity, price or buyer. The refusal
+//! says the money there is to reverse (`paid`) too, so nobody cancels a note and only then hears of it.
+use shared_kernel::{Actor, Detailed, DetailedStatus, DomainError, PathMessage, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::ports::fiscal_note_directory::{FiscalNoteDirectory, SaleNote};
@@ -12,6 +13,7 @@ pub async fn refuse_undo(
     notes: &dyn FiscalNoteDirectory,
     actor: &Actor,
     sale_id: Uuid,
+    paid: Option<&UseCaseError>,
 ) -> Result<(), UseCaseError> {
     let found = notes.sale_notes(actor.company_id(), &[sale_id]).await?;
     let Some(note) = found.first() else {
@@ -34,6 +36,7 @@ pub async fn refuse_undo(
         actor,
         &found,
         format!("{name} desta venda está {state}. {what} antes de desfazer a venda."),
+        paid,
     ))
 }
 
@@ -42,6 +45,7 @@ pub async fn refuse_release(
     notes: &dyn FiscalNoteDirectory,
     actor: &Actor,
     sale_ids: &[Uuid],
+    paid: Option<&UseCaseError>,
 ) -> Result<(), UseCaseError> {
     if sale_ids.is_empty() {
         return Ok(());
@@ -66,6 +70,7 @@ pub async fn refuse_release(
         format!(
             "Esta fixação deu o preço de vendas com nota fiscal autorizada ou em processamento na SEFAZ{numbers}. {what} antes de remover a fixação."
         ),
+        paid,
     ))
 }
 
@@ -73,26 +78,38 @@ fn reads_notes(actor: &Actor) -> bool {
     actor.has("invoice:read")
 }
 
-fn refusal(actor: &Actor, notes: &[SaleNote], message: String) -> UseCaseError {
-    let refusal = Detailed::new(
+fn refusal(
+    actor: &Actor,
+    notes: &[SaleNote],
+    mut message: String,
+    paid: Option<&UseCaseError>,
+) -> UseCaseError {
+    let mut details = Vec::new();
+    if reads_notes(actor) {
+        details.extend(notes.iter().flat_map(|note| {
+            [
+                PathMessage::new("invoice_id", note.invoice_id.to_string()),
+                PathMessage::new("invoice_number", note.number.as_str()),
+            ]
+        }));
+    }
+    let also = match paid {
+        Some(UseCaseError::Detailed(paid)) => {
+            details.extend(paid.details.iter().cloned());
+            Some(&paid.message)
+        }
+        Some(UseCaseError::Domain(DomainError::Rule { message, .. })) => Some(message),
+        _ => None,
+    };
+    if let Some(also) = also {
+        message.push(' ');
+        message.push_str(also);
+    }
+    Detailed::new(
         DetailedStatus::UnprocessableEntity,
         "sale_invoiced",
         message,
-    );
-    if !reads_notes(actor) {
-        return refusal.into();
-    }
-    refusal
-        .with_details(
-            notes
-                .iter()
-                .flat_map(|note| {
-                    [
-                        PathMessage::new("invoice_id", note.invoice_id.to_string()),
-                        PathMessage::new("invoice_number", note.number.as_str()),
-                    ]
-                })
-                .collect(),
-        )
-        .into()
+    )
+    .with_details(details)
+    .into()
 }

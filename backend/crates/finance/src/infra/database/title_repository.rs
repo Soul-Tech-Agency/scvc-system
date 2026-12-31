@@ -8,12 +8,13 @@ use uuid::Uuid;
 
 use super::corrupt;
 use super::document_repository::is_payroll_payment;
-use super::figure_rules::{is_open, is_past_due, open_amount};
+use super::figure_rules::{is_open, is_past_due, open_amount, reversed_shares};
 use super::payroll_records::is_intercompany_payroll_title;
 use crate::application::repositories::traits::title_repository::{
     Presence, TitleAuthor, TitleFilter, TitlePage, TitleRepository, TitleStatusFilter,
 };
 use crate::application::usecases::document::PAYROLL_LINE;
+use crate::enterprise::entities::monthly_withholding::MonthGuide;
 use crate::enterprise::entities::title::{Installment, Reimbursement, Title, TitleRecord};
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::{TitleOrigin, TitleOriginKind};
@@ -376,6 +377,45 @@ pub(super) fn status_text(status: TitleStatusFilter) -> &'static str {
         TitleStatusFilter::NotCharged => "not_charged",
         TitleStatusFilter::Reversed => "reversed",
     }
+}
+
+/// The month's payables to the government (guias), the reversed ones too, from the first to the
+/// newest.
+pub(super) async fn month_guides(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    month_id: Uuid,
+) -> Result<Vec<MonthGuide>, RepositoryError> {
+    let rows = sqlx::query_as::<_, TitleRow>(concat!(
+        select_titles!(),
+        " WHERE t.company_id = $1 AND t.origin = 'monthly_withholding' AND t.origin_id = $2
+            AND t.deleted_at IS NULL
+          ORDER BY t.origin_seq"
+    ))
+    .bind(company_id)
+    .bind(month_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let titles = assemble(conn, rows).await?;
+    let ids: Vec<Uuid> = titles.iter().map(Title::id).collect();
+    let reversed: HashMap<Uuid, i64> = sqlx::query_as::<_, (Uuid, i64)>(concat!(
+        "SELECT r.title_id, SUM(r.amount)::bigint FROM ",
+        reversed_shares!(),
+        " r WHERE r.title_id = ANY($2) GROUP BY r.title_id"
+    ))
+    .bind(company_id)
+    .bind(&ids)
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .collect();
+    Ok(titles
+        .into_iter()
+        .map(|title| MonthGuide {
+            reversed: reversed.get(&title.id()).copied().unwrap_or(0),
+            title,
+        })
+        .collect())
 }
 
 pub(super) async fn titles_by_id(

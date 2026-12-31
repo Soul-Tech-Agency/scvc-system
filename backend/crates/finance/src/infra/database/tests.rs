@@ -2317,6 +2317,7 @@ mod purge_and_defaults {
             false,
         ));
         changes.monthly_withholdings.push(MonthlyWithholdingChange {
+            purchase_id: withheld.id(),
             month: MonthlyWithholding::new(&funrural, withheld.purchased_on()),
             delta: 48_900,
             payable: Some(MonthPayable {

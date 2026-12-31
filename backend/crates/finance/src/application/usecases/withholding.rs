@@ -1,19 +1,16 @@
 use std::collections::BTreeMap;
 
-use chrono::NaiveDate;
 use serde_json::json;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::commercial::title_of;
 use super::period_lock::closed_months;
 use super::{Repositories, invalid, rule, system_category};
 use crate::application::repositories::traits::unit_of_work::{
     Changes, MonthPayable, MonthlyWithholdingChange,
 };
-use crate::enterprise::entities::monthly_withholding::{MonthlyWithholding, describe};
-use crate::enterprise::entities::purchase::Purchase;
-use crate::enterprise::entities::title::Title;
+use crate::enterprise::entities::monthly_withholding::{MonthGuide, MonthlyWithholding, describe};
+use crate::enterprise::entities::purchase::{Purchase, PurchaseWithholding};
 use crate::enterprise::entities::withholding_notice::{WithholdingChange, WithholdingNotice};
 use crate::enterprise::entities::withholding_tax::WithholdingTax;
 use crate::enterprise::value_objects::calendar::{first_of_month, format_month};
@@ -148,25 +145,46 @@ pub fn added(purchase: &Purchase) -> Vec<(Uuid, i64)> {
     counted(purchase).into_iter().collect()
 }
 
-async fn month_payable(
+/// The guide the purchase's amount of this tax is on: the one it names, or its month's first.
+async fn own_guide(
     repositories: &Repositories,
-    company_id: Uuid,
+    purchase: &Purchase,
     tax_id: Uuid,
-    month: NaiveDate,
-) -> Result<Option<Title>, UseCaseError> {
+) -> Result<Option<MonthGuide>, UseCaseError> {
+    let company_id = purchase.company_id();
     let Some(month) = repositories
         .monthly_withholdings
-        .find(company_id, tax_id, first_of_month(month))
+        .find(
+            company_id,
+            tax_id,
+            first_of_month(purchase.competence().month()),
+        )
         .await?
     else {
         return Ok(None);
     };
-    title_of(
-        repositories,
-        company_id,
-        TitleOrigin::MonthlyWithholding(month.id()),
-    )
-    .await
+    let named = purchase
+        .withholdings()
+        .iter()
+        .find(|withholding| withholding.tax_id() == tax_id)
+        .and_then(PurchaseWithholding::guide_title_id);
+    let Some(title) = repositories
+        .titles
+        .by_origins_with_history(company_id, &[TitleOrigin::MonthlyWithholding(month.id())])
+        .await?
+        .into_iter()
+        .find(|title| named.is_none_or(|id| id == title.id()))
+    else {
+        return Ok(None);
+    };
+    let reversed = repositories
+        .settlements
+        .not_charged_shares(company_id, &[title.id()])
+        .await?
+        .iter()
+        .map(|share| share.reversed)
+        .sum();
+    Ok(Some(MonthGuide { title, reversed }))
 }
 
 /// What the purchase has on its months' guides: a `Reverted` amount is still on its guide.
@@ -202,9 +220,9 @@ pub async fn changed(
                 .withholdings()
                 .iter()
                 .find(|withholding| withholding.tax_id() == tax_id);
-            let guide = month_payable(repositories, after.company_id(), tax_id, month)
+            let guide = own_guide(repositories, before, tax_id)
                 .await?
-                .filter(|title| title.can_adjust(delta));
+                .filter(|guide| guide.title.can_adjust(delta));
             let (Some(withholding), Some(guide)) = (withholding, guide) else {
                 let name = withholding.map_or("imposto", |withholding| withholding.name());
                 return Err(rule(
@@ -215,7 +233,7 @@ pub async fn changed(
                     ),
                 ));
             };
-            if guide.settled() > 0 {
+            if guide.paid() > 0 {
                 after.keep_reverted(withholding);
                 continue;
             }
@@ -254,27 +272,21 @@ pub async fn cancel(
         if amount <= 0 {
             continue;
         }
-        let guide = month_payable(
-            repositories,
-            purchase.company_id(),
-            tax_id,
-            purchase.competence().month(),
-        )
-        .await?;
-        if guide.is_some_and(|title| title.settled() == 0 && title.can_adjust(-amount)) {
+        let guide = own_guide(repositories, purchase, tax_id).await?;
+        if guide.is_some_and(|guide| guide.paid() == 0 && guide.title.can_adjust(-amount)) {
             deltas.push((tax_id, -amount));
         } else {
             reverted.push(tax_id);
         }
     }
     purchase.cancel_withholdings(&reverted);
-    month_changes(repositories, actor, purchase.competence().month(), &deltas).await
+    month_changes(repositories, actor, purchase, &deltas).await
 }
 
 pub async fn month_changes(
     repositories: &Repositories,
     actor: &Actor,
-    month: NaiveDate,
+    purchase: &Purchase,
     deltas: &[(Uuid, i64)],
 ) -> Result<Vec<MonthlyWithholdingChange>, UseCaseError> {
     let deltas: Vec<(Uuid, i64)> = deltas
@@ -296,7 +308,7 @@ pub async fn month_changes(
     } else {
         None
     };
-    let month_date = first_of_month(month);
+    let month_date = first_of_month(purchase.competence().month());
     let mut changes = Vec::new();
     for (tax_id, delta) in deltas {
         let tax = taxes
@@ -309,6 +321,7 @@ pub async fn month_changes(
             .await?
             .unwrap_or_else(|| MonthlyWithholding::new(tax, month_date));
         changes.push(MonthlyWithholdingChange {
+            purchase_id: purchase.id(),
             month,
             delta,
             payable: category

@@ -181,6 +181,7 @@ test.describe("Movimentos", () => {
     await expect(dialog.getByRole("button", { name: "Cancelar" })).toBeFocused();
     expect(await wcagViolations(page)).toEqual([]);
 
+    await dialog.getByRole("textbox", { name: "Motivo do estorno" }).fill("Lançada por engano");
     await dialog.getByRole("button", { name: "Estornar" }).click();
     await expect(page.getByText("Compra estornada.")).toBeVisible();
     await expect(page.getByRole("link", { name: "Ver o estorno" })).toBeVisible();

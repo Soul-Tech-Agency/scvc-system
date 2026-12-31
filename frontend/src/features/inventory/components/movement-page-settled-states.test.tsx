@@ -483,6 +483,7 @@ describe("MovementPage estorno, the warning about a baixa, when a read fails", (
       expect(within(dialog).queryByRole("note")).toBeNull();
       expect(within(dialog).queryByRole("alert")).toBeNull();
       expect(failureToast).not.toHaveBeenCalled();
+      await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo do estorno" }), "Lançada por engano");
       await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
       await waitFor(() => expect(success).toHaveBeenCalledWith("Compra estornada."));
       failureToast.mockRestore();
@@ -528,6 +529,7 @@ describe("MovementPage estorno, the warning about a baixa, while it loads", () =
     renderPage(<MovementPage id="m1" />);
 
     const dialog = await openDialog("Estornar a compra de Soja?");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo do estorno" }), "Lançada por engano");
     await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
 
     await waitFor(() => expect(success).toHaveBeenCalledWith("Compra estornada."));
@@ -546,6 +548,7 @@ describe("MovementPage estorno, the warning about a baixa, while it loads", () =
 
     const dialog = await openDialog("Estornar a compra de Soja?");
     await findNoteWithAmount(dialog, queryClient);
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo do estorno" }), "Lançada por engano");
     await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
 
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("Saldo insuficiente.");

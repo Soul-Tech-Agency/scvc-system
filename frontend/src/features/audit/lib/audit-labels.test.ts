@@ -83,7 +83,11 @@ describe("audit labels", () => {
       "finance.settlement.register",
       "finance.settlement.update",
       "finance.settlement.remove",
+      "finance.settlement.remove_wrong_data",
     ]);
+    expect(actionOptions("intercompany_payment").map((option) => option.value)).toContain(
+      "finance.intercompany_payment.remove_wrong_data",
+    );
     expect(actionOptions("transaction").map((option) => option.value)).toEqual([
       "finance.transaction.register",
       "finance.transaction.update",

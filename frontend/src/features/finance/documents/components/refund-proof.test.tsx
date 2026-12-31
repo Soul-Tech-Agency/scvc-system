@@ -237,6 +237,51 @@ describe("the proof that the money came back", () => {
   });
 });
 
+describe("a payment that exists, typed with wrong data", () => {
+  const wrongData = (dialog: HTMLElement) =>
+    within(dialog).getByRole("radio", { name: "O pagamento existe, lancei com dado errado" });
+
+  it("asks for no proof and sends the statement with the reason", async () => {
+    const sent: unknown[] = [];
+    server.use(
+      http.delete("/settlements/{id}", async ({ request, response }) => {
+        sent.push(await request.json());
+        return response(200).json({ data: aSettlement() });
+      }),
+    );
+    const onReversed = vi.fn();
+    const dialog = await show({ onReversed });
+    await userEvent.click(wrongData(dialog));
+    expect(wrongData(dialog)).toBeChecked();
+    expect(within(dialog).queryByLabelText("Comprovante da devolução")).not.toBeInTheDocument();
+
+    await confirm(dialog);
+    expect(within(dialog).getByRole("textbox", { name: "Motivo do estorno" })).toHaveAccessibleDescription(
+      "Escreva o motivo do estorno (pelo menos 10 caracteres).",
+    );
+    expect(sent).toEqual([]);
+
+    await giveReason("Valor com um zero a mais.");
+    await confirm(dialog);
+    await waitFor(() => expect(onReversed).toHaveBeenCalledOnce());
+    expect(calls).toEqual([]);
+    expect(sent).toEqual([{ reason: "Valor com um zero a mais.", to_correct: false, wrong_data: true }]);
+  });
+
+  it("shows the server's refusal in the dialog", async () => {
+    const refusal = "Escolha uma opção ou a outra. Nada foi estornado.";
+    server.use(
+      http.delete("/settlements/{id}", ({ response }) => response(422).json(errorBody("invalid", refusal, "wrong_data"))),
+    );
+    const dialog = await show();
+    await userEvent.click(wrongData(dialog));
+    await giveReason();
+    await confirm(dialog);
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(refusal);
+    expect(wrongData(dialog)).toBeChecked();
+  });
+});
+
 describe("a payment typed by mistake", () => {
   it("is chosen by keyboard, asks for no proof and sends what the person stated with the reason", async () => {
     const sent: unknown[] = [];

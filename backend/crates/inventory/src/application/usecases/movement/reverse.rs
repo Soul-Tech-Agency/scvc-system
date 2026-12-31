@@ -215,6 +215,17 @@ impl ReverseMovementUseCase {
             _ => None,
         };
         let receipt_id = receipt_to_undo(&movement, &request)?;
+        if movement.kind() == MovementKind::Transfer
+            && movement.transfer_purpose() == Some(TransferPurpose::Purchase)
+            && request
+                .reason
+                .as_deref()
+                .unwrap_or_default()
+                .trim()
+                .is_empty()
+        {
+            return Err(invalid("reason", "Informe o motivo do estorno."));
+        }
         let reason = if charge {
             let typed = request.reason.as_deref().unwrap_or_default();
             Some(grain_debt_reason(typed, WAIVE_REVERSAL)?)
@@ -489,6 +500,13 @@ mod tests {
         }
     }
 
+    fn with_a_reason(id: Uuid) -> ReverseMovementRequest {
+        ReverseMovementRequest {
+            reason: Some("Compra em dobro".to_string()),
+            ..request(id)
+        }
+    }
+
     fn sale(product: &Product, buyer: Uuid, quantity: i64) -> Movement {
         let company_id = product.company_id();
         Movement::new(MovementDraft {
@@ -588,7 +606,7 @@ mod tests {
         usecase(movements.clone(), vec![product.clone()])
             .handle(
                 &member(company_id, &["movement:create"]),
-                request(purchase.id()),
+                with_a_reason(purchase.id()),
             )
             .await
             .unwrap();
@@ -1948,7 +1966,7 @@ mod tests {
         let request = |confirm_negative_balance| ReverseMovementRequest {
             id: purchase.id(),
             scope: None,
-            reason: None,
+            reason: Some("Compra em dobro".to_string()),
             confirm_negative_balance,
         };
         let person = member(company_id, &["movement:create"]);
@@ -2310,6 +2328,58 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn undoing_a_grain_purchase_needs_a_reason() {
+        let company_id = Uuid::now_v7();
+        let product = soybean(company_id);
+        let registered = purchased(&product, Uuid::now_v7(), None);
+        let typed = Movement::new(MovementDraft {
+            origin: MovementOrigin::Manual,
+            ..draft_of(&registered)
+        })
+        .unwrap();
+
+        for purchase in [registered, typed] {
+            let movements = Arc::new(
+                FakeMovementRepository::default()
+                    .with_movement(purchase.clone())
+                    .with_balance((company_id, product.id(), None, None), 600, 0),
+            );
+            let usecase = usecase(movements.clone(), vec![product.clone()]);
+            let actor = member(company_id, &["movement:create"]);
+
+            for reason in [None, Some("   ".to_string())] {
+                let refused = usecase
+                    .handle(
+                        &actor,
+                        ReverseMovementRequest {
+                            reason,
+                            ..request(purchase.id())
+                        },
+                    )
+                    .await;
+                match refused {
+                    Err(UseCaseError::Domain(DomainError::Invalid { field, message })) => {
+                        assert_eq!(field, "reason");
+                        assert_eq!(message, "Informe o motivo do estorno.");
+                    }
+                    other => panic!("expected the reason asked, got {:?}", other.err()),
+                }
+            }
+            assert_eq!(movements.stored().len(), 1);
+            assert!(movements.actions().is_empty());
+
+            usecase
+                .handle(&actor, with_a_reason(purchase.id()))
+                .await
+                .unwrap();
+            assert_eq!(
+                reversal_of(&movements, &purchase).reason(),
+                Some("Compra em dobro")
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn a_closed_harvest_refuses_the_undo_of_its_purchase_whoever_asks() {
         let company_id = Uuid::now_v7();
         let product = soybean(company_id);
@@ -2340,7 +2410,7 @@ mod tests {
             member(company_id, &grants).with_assistant_connection(Uuid::now_v7()),
         ] {
             match closing(harvest.id())
-                .handle(&actor, request(movement.id()))
+                .handle(&actor, with_a_reason(movement.id()))
                 .await
             {
                 Err(UseCaseError::Refused {
@@ -2363,7 +2433,7 @@ mod tests {
         assert!(movements.actions().is_empty());
 
         closing(Uuid::now_v7())
-            .handle(&member(company_id, &grants), request(movement.id()))
+            .handle(&member(company_id, &grants), with_a_reason(movement.id()))
             .await
             .unwrap();
         assert_eq!(movements.balance(own).0, 0);
@@ -2384,7 +2454,7 @@ mod tests {
         )
         .handle(
             &member(company_id, &["movement:create"]),
-            request(movement.id()),
+            with_a_reason(movement.id()),
         )
         .await;
 
@@ -2434,7 +2504,7 @@ mod tests {
                         id: input_purchase_id,
                         receipt_ids: Vec::new(),
                         whole: true,
-                        reason: None,
+                        reason: Some("Compra em dobro".to_string()),
                     }),
                     movement_ids: entries.iter().map(Movement::id).collect(),
                     ..UndoneOperations::default()
@@ -2455,7 +2525,7 @@ mod tests {
             checking(movements.clone(), product, undo_check.clone())
                 .handle(
                     &member(company_id, &["movement:create"]),
-                    request(originals[0].id()),
+                    with_a_reason(originals[0].id()),
                 )
                 .await
                 .unwrap();

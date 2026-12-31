@@ -250,8 +250,8 @@ pub async fn find_operation_ids(
             "SELECT id FROM finance.sales WHERE company_id = $1 AND id = ANY($2) ORDER BY id"
         }
         OperationKind::InputPurchase => {
-            "SELECT id FROM finance.input_purchases WHERE company_id = $1 AND id = ANY($2)
-             ORDER BY id"
+            "SELECT id FROM finance.input_purchases
+             WHERE company_id = $1 AND id = ANY($2) AND status = 'registered' ORDER BY id"
         }
         OperationKind::Freight => {
             "SELECT id FROM finance.freights
