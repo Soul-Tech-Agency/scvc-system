@@ -9,8 +9,8 @@ use uuid::Uuid;
 use super::cancel::{authorized_note, cancellation_status, clear_mark, save_registered};
 use super::invoice_json;
 use super::issuing::{
-    IssuingDeps, PrepareInput, PrepareMode, ReadSale, VehicleSource, certificate, changed_action,
-    prepare, priced_sale, record_reply, sign_and_send, transmit,
+    IssuingDeps, PrepareInput, PrepareMode, ReadSale, RecipientSource, VehicleSource, certificate,
+    changed_action, prepare, priced_sale, record_reply, sign_and_send, transmit,
 };
 use crate::application::gateways::nfe_gateway::{CancellationStatus, QueryReply};
 use crate::application::repositories::traits::invoice_repository::FileContent;
@@ -254,6 +254,7 @@ impl CheckProcessingInvoicesUseCase {
                         mode: PrepareMode::Issue,
                         profile,
                         sale,
+                        recipient: RecipientSource::Stored(invoice.recipient_document().cloned()),
                         series,
                         number,
                         environment: issue.environment,
@@ -268,7 +269,9 @@ impl CheckProcessingInvoicesUseCase {
                     deps,
                     actor,
                     ACTION,
-                    invoice.with_total(total),
+                    invoice
+                        .with_total(total)
+                        .with_recipient(prepared.recipient.document),
                     sale_read,
                     &prepared.profile,
                     &prepared.document,
@@ -311,6 +314,7 @@ mod tests {
                 &member(world.company_id, &["invoice:create"]),
                 IssueInvoiceRequest {
                     sale_id: world.sale_id,
+                    recipient_document_id: None,
                     additional_info: None,
                     document_sha256: None,
                     vehicles: Vec::new(),
@@ -513,6 +517,7 @@ mod tests {
                 &member(world.company_id, &["invoice:create"]),
                 IssueInvoiceRequest {
                     sale_id: world.sale_id,
+                    recipient_document_id: None,
                     additional_info: None,
                     document_sha256: None,
                     vehicles: Vec::new(),
@@ -689,6 +694,7 @@ mod tests {
                     &member(world.company_id, &["invoice:create"]),
                     IssueInvoiceRequest {
                         sale_id: world.sale_id,
+                        recipient_document_id: None,
                         additional_info: None,
                         document_sha256: None,
                         vehicles: Vec::new(),
@@ -727,6 +733,7 @@ mod tests {
                     &member(world.company_id, &["invoice:create"]),
                     IssueInvoiceRequest {
                         sale_id: world.sale_id,
+                        recipient_document_id: None,
                         additional_info: None,
                         document_sha256: None,
                         vehicles: Vec::new(),
@@ -833,6 +840,7 @@ mod tests {
                     &member(world.company_id, &["invoice:create"]),
                     IssueInvoiceRequest {
                         sale_id: world.sale_id,
+                        recipient_document_id: None,
                         additional_info: None,
                         document_sha256: None,
                         vehicles: Vec::new(),
@@ -885,6 +893,7 @@ mod tests {
                     &member(world.company_id, &["invoice:create"]),
                     IssueInvoiceRequest {
                         sale_id: world.sale_id,
+                        recipient_document_id: None,
                         additional_info: Some("Pedido 123".to_string()),
                         document_sha256: None,
                         vehicles: Vec::new(),

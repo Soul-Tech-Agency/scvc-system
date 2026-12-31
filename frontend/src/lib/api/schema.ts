@@ -3636,6 +3636,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/invoices/issue/recipients": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["fiscal_invoice_issue_recipients"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/invoices/{id}": {
         parameters: {
             query?: never;
@@ -16209,6 +16225,11 @@ export interface components {
             recipient_id?: string | null;
             /** @example João da Silva */
             recipient_name: string | null;
+            /**
+             * @description The branch of the sale's buyer the note went to; `null` without `partner:read`
+             * @example Filial Sul
+             */
+            recipient_unit_name?: string | null;
             /** Format: date */
             retained_until: string | null;
             retention_ended: boolean | null;
@@ -16293,6 +16314,8 @@ export interface components {
             notes: string[];
             /** @example issue */
             operation: string;
+            /** @description Where the note goes */
+            recipient_document: components["schemas"]["InvoicePreviewRecipient"];
             /** Format: uuid */
             sale_id: string;
             /**
@@ -16302,6 +16325,17 @@ export interface components {
             series: number;
             tax_rule: components["schemas"]["InvoicePreviewTaxRule"];
             vehicles: components["schemas"]["InvoicePreviewVehicle"][];
+        };
+        InvoicePreviewRecipient: {
+            /** @example 11222333000343 */
+            document: string;
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description The branch
+             * @example Filial Sul
+             */
+            unit_name: string | null;
         };
         InvoicePreviewTaxRule: {
             /** Format: uuid */
@@ -16400,6 +16434,11 @@ export interface components {
             confirm_second_note?: boolean;
             /** @example 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 */
             document_sha256?: string | null;
+            /**
+             * Format: uuid
+             * @description Which CNPJ of the buyer (`GET /invoices/issue/recipients`), only needed when he has several
+             */
+            recipient_document_id?: string | null;
             /** Format: uuid */
             sale_id: string;
             vehicles?: components["schemas"]["VehicleBody"][] | null;
@@ -16409,6 +16448,11 @@ export interface components {
             additional_info?: string | null;
             /** @description `true`: the person saw the notes of `sale_has_outside_note` and wants another one */
             confirm_second_note?: boolean;
+            /**
+             * Format: uuid
+             * @description Which CNPJ of the buyer (`GET /invoices/issue/recipients`), only needed when he has several
+             */
+            recipient_document_id?: string | null;
             /** Format: uuid */
             sale_id: string;
             vehicles?: components["schemas"]["VehicleBody"][] | null;
@@ -16425,6 +16469,30 @@ export interface components {
         };
         IssuePreviewResponseBody: {
             data: components["schemas"]["IssuePreviewData"];
+        };
+        IssueRecipientData: {
+            /** @example 11222333000343 */
+            document: string;
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description What it still needs before a note: `address`
+             * @example [
+             *       "address"
+             *     ]
+             */
+            missing: string[];
+            /**
+             * @description The branch
+             * @example Filial Sul
+             */
+            unit_name: string | null;
+        };
+        IssueRecipientsBody: {
+            data: components["schemas"]["IssueRecipientsData"];
+        };
+        IssueRecipientsData: {
+            documents: components["schemas"]["IssueRecipientData"][];
         };
         IssuedFormBody: {
             data: components["schemas"]["IssuedFormData"];
@@ -23702,8 +23770,18 @@ export interface components {
             open_to_deliver: number;
         };
         SendAttachmentForm: {
-            /** Format: binary */
-            file: string;
+            /**
+             * Format: binary
+             * @description Required without `upload_id`; never both
+             */
+            file?: string | null;
+            /** @description The name of the file sent in parts; never kept */
+            file_name?: string | null;
+            /**
+             * Format: uuid
+             * @description The file sent in parts with the purpose `tasks_observation_attachment`, in place of `file`
+             */
+            upload_id?: string | null;
         };
         SendContractAttachmentForm: {
             /**
@@ -27895,7 +27973,8 @@ export interface components {
              *     "card_bill_payment", id }], type }` for `finance_document`, `{ document_id }` for `finance_document_replace`,
              *     `{ contract_id }`, `{ partner_contract_id }`, `{ service_contract_id }` for the contracts'
              *     attachments, `{ run_id }` for `payroll_run_document`, `{ task_id }` for `tasks_task_file`,
-             *     and `{ request_id, quote_id }` for `procurement_quote_file`
+             *     `{ request_id, quote_id }` for `procurement_quote_file`, and `{ observation_id }` for
+             *     `tasks_observation_attachment`
              */
             target: Record<string, never>;
         };
@@ -27917,7 +27996,7 @@ export interface components {
          *     types and the largest size that route takes.
          * @enum {string}
          */
-        UploadPurpose: "finance_document" | "finance_document_replace" | "finance_contract_attachment" | "finance_partner_contract_attachment" | "finance_service_contract_attachment" | "payroll_run_document" | "tasks_task_file" | "procurement_quote_file";
+        UploadPurpose: "finance_document" | "finance_document_replace" | "finance_contract_attachment" | "finance_partner_contract_attachment" | "finance_service_contract_attachment" | "payroll_run_document" | "tasks_task_file" | "procurement_quote_file" | "tasks_observation_attachment";
         UploadSessionBody: {
             data: components["schemas"]["UploadSessionData"];
         };
@@ -54652,7 +54731,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such sale, product, or profile in the company (`not_found`) */
+            /** @description No such sale, product, or profile in the company (`not_found`), or `recipient_document_id` isn't in use by the sale's buyer (`not_found`, with this `field`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -54670,7 +54749,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `sale_has_outside_note` (a note issued outside the system is linked to the sale, and `confirm_second_note` isn't `true`), `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending` (one sentence per missing item: the profile's series, the counter of the note's environment, checked right after `fiscal_profile_incomplete`, or the taxes of the rule and the profile's payment means), `production_issuing_closed` (the note is of the production environment, not open yet), `nfe_not_buildable` (a text over its NF-e limit, a plate that is not 7 letters and digits, more than 5 trailers, or data the engine can't build), `vehicle_uf_missing` (field `vehicles`: a plate of the ticket without its UF), `series_exhausted`, or invalid data (`invalid`, with `field`, also a `document_sha256` that is not 64 lowercase hex characters, or a UF that is not one of the 27 states, field `vehicles`); no number is taken */
+            /** @description `fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `sale_has_outside_note` (a note issued outside the system is linked to the sale, and `confirm_second_note` isn't `true`), `recipient_document_required` (field `recipient_document_id`: the buyer has several CNPJs, and none was chosen), `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ, or with several), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending` (one sentence per missing item: the profile's series, the counter of the note's environment, checked right after `fiscal_profile_incomplete`, or the taxes of the rule and the profile's payment means), `production_issuing_closed` (the note is of the production environment, not open yet), `nfe_not_buildable` (a text over its NF-e limit, a plate that is not 7 letters and digits, more than 5 trailers, or data the engine can't build), `vehicle_uf_missing` (field `vehicles`: a plate of the ticket without its UF), `series_exhausted`, or invalid data (`invalid`, with `field`, also a `document_sha256` that is not 64 lowercase hex characters, or a UF that is not one of the 27 states, field `vehicles`); no number is taken */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -54753,7 +54832,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such sale, product, or profile in the company (`not_found`) */
+            /** @description No such sale, product, or profile in the company (`not_found`), or `recipient_document_id` isn't in use by the sale's buyer (`not_found`, with this `field`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -54762,7 +54841,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The check that fails first, in the issue's order, with the issue's code and message: `fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `sale_has_outside_note` (without `confirm_second_note`), `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending` (for an issue preview also the profile's empty series or counter of the note's environment, checked right after `fiscal_profile_incomplete`), `production_issuing_closed`, `nfe_not_buildable`, `series_exhausted`, or invalid data (`invalid`, with `field`) */
+            /** @description The check that fails first, in the issue's order, with the issue's code and message: `fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `sale_has_outside_note` (without `confirm_second_note`), `recipient_document_required` (field `recipient_document_id`: the buyer has several CNPJs, and none was chosen), `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ, or with several), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending` (for an issue preview also the profile's empty series or counter of the note's environment, checked right after `fiscal_profile_incomplete`), `production_issuing_closed`, `nfe_not_buildable`, `series_exhausted`, or invalid data (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -54781,6 +54860,86 @@ export interface operations {
                 };
             };
             /** @description finance, party, inventory, or weighing could not be read (`gateway_error`) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    fiscal_invoice_issue_recipients: {
+        parameters: {
+            query: {
+                sale_id: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The CNPJs (or the CPF) in use of the sale's buyer, by the branch's name. The note goes to one of them: with several, its `id` is the issue's `recipient_document_id`. Empty without a buyer or without a CPF/CNPJ */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssueRecipientsBody"];
+                };
+            };
+            /** @description Missing or malformed `sale_id` (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `invoice:create` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such sale in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description finance or party could not be read (`gateway_error`) */
             502: {
                 headers: {
                     [name: string]: unknown;
@@ -55877,7 +56036,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not a rejected note (`invoice_not_rejected`), the codes of the issue (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `sale_has_outside_note` (a note issued outside the system is linked to the sale, and `confirm_second_note` isn't `true`), `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `production_issuing_closed`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`) */
+            /** @description Not a rejected note (`invoice_not_rejected`), the codes of the issue (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `sale_has_outside_note` (a note issued outside the system is linked to the sale, and `confirm_second_note` isn't `true`), `recipient_document_removed` (the note's CNPJ is no longer the buyer's, who has several others), `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ, or with several), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `production_issuing_closed`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -55972,7 +56131,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not a rejected note (`invoice_not_rejected`), the codes of the retry (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `sale_has_outside_note` (without `confirm_second_note`), `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `production_issuing_closed`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`) */
+            /** @description Not a rejected note (`invoice_not_rejected`), the codes of the retry (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `sale_has_outside_note` (without `confirm_second_note`), `recipient_document_removed` (the note's CNPJ is no longer the buyer's, who has several others), `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ, or with several), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `production_issuing_closed`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -59771,13 +59930,22 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description One part `file`: a photo (JPEG, PNG, or WebP, up to 10 MB) or a video (MP4, MOV, or WebM, up to 60 MB), told apart by its bytes; its name and type are ignored. One file per request */
+        /** @description One part `file`: a photo (JPEG, PNG, or WebP, up to 10 MB) or a video (MP4, MOV, or WebM, up to 60 MB), told apart by its bytes; its name and type are ignored. One file per request. A file sent in parts goes as the text parts `upload_id` and `file_name` in place of `file` */
         requestBody: {
             content: {
                 "multipart/form-data": components["schemas"]["SendAttachmentForm"];
             };
         };
         responses: {
+            /** @description A file sent in parts whose bytes the observation already has, not removed: that attachment, and nothing new is stored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttachmentBody"];
+                };
+            };
             /** @description The attachment, stored with its preview when it is a photo */
             201: {
                 headers: {
@@ -59814,7 +59982,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description With `observation:update`, no such observation in the company (`not_found`) */
+            /** @description With `observation:update`, no such observation in the company (`not_found`), or no such upload of the caller (`not_found` on `upload_id`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -59823,7 +59991,25 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not a photo or video, empty, above its kind's limit, or a photo that can't be read (`invalid` on `file`), or the observation's photos or videos are full (`attachment_limit`) */
+            /** @description The file named by `upload_id` is not whole yet (`upload_incomplete`) or is already being attached (`upload_in_use`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The upload named by `upload_id` ended (`upload_expired`) */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not a photo or video, empty, above its kind's limit, or a photo that can't be read (`invalid` on `file`), or the observation's photos or videos are full (`attachment_limit`), both or neither of `file` and `upload_id` (`invalid` on `file`), an upload of another file or record (`invalid` on `upload_id`), or one whose bytes don't match (`upload_corrupt`) */
             422: {
                 headers: {
                     [name: string]: unknown;

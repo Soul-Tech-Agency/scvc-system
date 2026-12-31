@@ -5,6 +5,8 @@ use shared_kernel::events::{CompanyPurged, EventEnvelope};
 use super::*;
 use crate::application::usecases::attachment::test_photo::photo;
 
+mod in_parts;
+
 const BOUNDARY: &str = "x-tasks-boundary";
 
 fn form(part: &str, bytes: &[u8]) -> Body {

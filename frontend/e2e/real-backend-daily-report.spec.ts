@@ -36,8 +36,9 @@ async function loadedDay(page: Page, day: string): Promise<void> {
 
 async function photosLoaded(page: Page): Promise<void> {
   for (const number of [1, 2]) {
-    const image = page.getByRole("button", { name: `Abrir foto ${number} de 2` }).locator("img");
-    await image.scrollIntoViewIfNeeded();
+    const photo = page.getByRole("button", { name: `Abrir foto ${number} de 2` });
+    await photo.scrollIntoViewIfNeeded();
+    const image = photo.locator("img");
     await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
   }
 }
@@ -280,4 +281,151 @@ test("shows the day's report as the server answers it, by day, with its photos, 
   await expect(phone.getByRole("heading", { name: "Sem permissão para ver esta página" })).toHaveCount(0);
   await expect(phone.getByRole("link", { name: /^(Na tarefa|Na rotina|Abriu a tarefa)/ })).toHaveCount(0);
   await phone.context().close();
+});
+
+test("walks the round as the server has it, returns from the form and lands who only records on it", async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(180_000);
+  const world = await newWorld(page, "vistoria");
+  const today = dayInBrasilia();
+  const ids: Record<string, string> = {};
+  for (const [areaName, sectors] of [
+    ["Animais", [["Curral", 7], ["Galinheiro", 1]]],
+    ["Armazém E2E", [["Galpão 1", 1], ["Moega", 7]]],
+  ] as const) {
+    const area = await api<{ id: string }>(world, "post", "/areas", { name: areaName });
+    for (const [name, days] of sectors) {
+      const sector = await api<{ id: string }>(world, "post", "/sectors", {
+        area_id: area.id,
+        name,
+        frequency_days: days,
+        ...(name === "Galinheiro" ? { what_to_look_at: "Água e ração" } : {}),
+      });
+      ids[name] = sector.id;
+    }
+  }
+  await api(world, "post", "/observations", {
+    sector_id: ids["Moega"],
+    situation: "ok",
+    text: "Grelha limpa",
+    date: dayInBrasilia(-1),
+  });
+
+  const sectors = await api<{ name: string }[]>(world, "get", "/sectors?per_page=100");
+  const report = () => api<Report>(world, "get", `/daily-reports/${today}`);
+  const recorded = async () => (await api<unknown[]>(world, "get", "/observations?per_page=100")).length;
+  const missing = (await report()).not_visited.map((item) => item.sector.name).sort();
+  expect(sectors.map((sector) => sector.name)).toEqual(["Curral", "Galinheiro", "Galpão 1", "Moega"]);
+  expect(missing).toEqual(["Curral", "Galinheiro", "Galpão 1"]);
+
+  const shown = (text: string) => page.getByText(text, { exact: true }).filter({ visible: true });
+  const names = page.getByRole("heading", { level: 3 });
+  const title = (name: string) => page.getByRole("heading", { level: 3, name, exact: true });
+  const card = (name: string) => page.getByRole("listitem").filter({ has: title(name) });
+  const tab = (name: string) => page.getByRole("tab", { name, exact: true });
+  const onRound = (query: string) => expect(page).toHaveURL(new RegExp(`/tarefas/vistoria\\?${query}$`));
+
+  async function fill(text: string): Promise<void> {
+    await shown("OK").click();
+    await page.getByRole("textbox", { name: "O que você viu ou fez" }).fill(text);
+    await page.getByRole("button", { name: "Continuar", exact: true }).click();
+  }
+  const save = () => page.getByRole("button", { name: "Registrar observação", exact: true }).click();
+  const start = (action: string, name: string) => page.getByRole("link", { name: `${action} em ${name}` }).click();
+  const cancel = () => page.getByRole("button", { name: "Cancelar", exact: true }).click();
+
+  await open(page, "/tarefas/vistoria");
+  await expect(shown("Faltam 3 setores · nenhum visitado")).toBeVisible();
+  await expect(tab("Faltam, 3")).toHaveAttribute("aria-selected", "true");
+  await expect(names).toHaveText(missing);
+  await expect(card("Curral")).toContainText("Sem responsável · a cada 7 dias");
+  await expect(card("Curral")).toContainText("Nunca visitado");
+  await page.getByRole("button", { name: "O que olhar em Galinheiro" }).click();
+  await expect(card("Galinheiro")).toContainText("Água e ração");
+  await tab("Todos, 4").click();
+  await expect(names).toHaveText(sectors.map((sector) => sector.name));
+  await expect(card("Moega")).toContainText("Não precisa hoje");
+  await tab("Faltam, 3").click();
+  await expect(names).toHaveText(missing);
+  await atEveryWidthAndTheme(page, "vistoria-01-faltam", async () => {
+    await expect(title("Curral")).toBeVisible();
+  });
+
+  await start("Registrar observação", "Curral");
+  await fill("Cocho cheio");
+  await save();
+  await onRound(`setor=${ids["Curral"]}`);
+  await expect(shown("Faltam 2 setores · 1 visitado")).toBeVisible();
+  await expect(tab("Faltam, 2")).toHaveAttribute("aria-selected", "true");
+  await expect(names).toHaveText(["Galinheiro", "Galpão 1"]);
+  await expect(title("Galinheiro")).toBeFocused();
+  await expect(page.getByRole("status").filter({ hasText: "Curral visitado. Faltam 2 setores." })).toHaveCount(1);
+  expect((await report()).not_visited.map((item) => item.sector.name).sort()).toEqual(["Galinheiro", "Galpão 1"]);
+
+  await tab("Todos, 4").click();
+  await expect(card("Curral")).toContainText("Visitado hoje");
+  await expect(card("Curral")).toContainText("1 observação · Nota 5,0 de 5");
+  await atEveryWidthAndTheme(page, "vistoria-02-todos", async () => {
+    await expect(title("Curral")).toBeVisible();
+  });
+  const before = await recorded();
+  await start("Registrar outra observação", "Curral");
+  await cancel();
+  await onRound(`setor=${ids["Curral"]}&ver=todos`);
+  await expect(tab("Todos, 4")).toHaveAttribute("aria-selected", "true");
+  await expect(title("Curral")).toBeFocused();
+  await start("Registrar outra observação", "Curral");
+  await cancel();
+  await onRound(`setor=${ids["Curral"]}&ver=todos`);
+  await expect(shown("Faltam 2 setores · 1 visitado")).toBeVisible();
+  await expect.soft(title("Curral"), "focus on a second return to the same address").toBeFocused();
+  expect(await recorded()).toBe(before);
+
+  await tab("Faltam, 2").click();
+  await start("Registrar observação", "Galinheiro");
+  await fill("Tela rasgada");
+  const buffer = await page.screenshot({ clip: { x: 0, y: 0, width: 320, height: 200 } });
+  await page.getByLabel("Escolher arquivos").setInputFiles([{ name: "tela.png", mimeType: "image/png", buffer }]);
+  await expect(shown("Pronta")).toBeVisible();
+  await save();
+  await expect(page).toHaveURL(/\/tarefas\/observacoes\/[0-9a-f-]{36}$/, { timeout: 30_000 });
+  await expect(page.getByRole("heading", { level: 2, name: "Fotos e vídeos (1)" })).toBeVisible({ timeout: 30_000 });
+
+  const member = await newMember(browser, world, ["observation:create"]);
+  const phone = member.page;
+  await open(phone, "/");
+  await expect(phone).toHaveURL(/\/tarefas\/vistoria$/);
+  await expect(phone.getByRole("heading", { level: 3 })).toHaveText(sectors.map((sector) => sector.name));
+  await expect(phone.getByRole("note")).toHaveText(
+    "Você não vê o que já foi registrado hoje. Registre em cada setor por onde passar.",
+  );
+  await expect(phone.getByText("Setores: 4", { exact: true })).toBeVisible();
+  await expect(phone.getByRole("tab")).toHaveCount(0);
+  await expect(phone.getByText(/Nota \d|Visitado hoje|Falta visitar|Nunca visitado/)).toHaveCount(0);
+  await expect(phone.getByRole("link", { name: "Ver o relatório do dia" })).toHaveCount(0);
+  await expect(phone.getByRole("link", { name: "Registrar observação em Curral" })).toBeVisible();
+  await atEveryWidthAndTheme(phone, "vistoria-03-so-registra", async () => {
+    await expect(phone.getByRole("heading", { level: 3, name: "Curral", exact: true })).toBeVisible();
+  });
+  await phone.context().close();
+
+  await open(page, "/tarefas/vistoria");
+  await expect(names).toHaveText(["Galpão 1"]);
+  await start("Registrar observação", "Galpão 1");
+  await fill("Piso varrido");
+  await save();
+  await onRound(`setor=${ids["Galpão 1"]}`);
+  await expect(shown("Nenhum setor falta · 3 visitados")).toBeVisible();
+  await expect(tab("Todos, 4")).toHaveAttribute("aria-selected", "true");
+  await expect(title("Galpão 1")).toBeFocused();
+  await expect(page.getByRole("status").filter({ hasText: "Galpão 1 visitado. Nenhum setor falta." })).toHaveCount(1);
+  await expect(page.getByRole("note")).toHaveText("Todos os setores que pedem visita hoje já foram visitados.");
+  expect((await report()).not_visited).toEqual([]);
+  await atEveryWidthAndTheme(page, "vistoria-04-nada-falta", async () => {
+    await expect(title("Galpão 1")).toBeVisible();
+  });
+  await tab("Faltam, 0").click();
+  await expect(names).toHaveCount(0);
 });

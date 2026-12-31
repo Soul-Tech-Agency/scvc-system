@@ -18,7 +18,7 @@ export const ATTACH_TEXTS = {
   attach: (count: number) => (count <= 1 ? "Anexar 1 arquivo" : `Anexar ${count} arquivos`),
   attachEmpty: "Anexar",
   attaching: "Anexando…",
-  retryAll: (count: number) => `Tentar de novo os ${count}`,
+  retryAll: (count: number) => (count === 1 ? "Tentar de novo" : `Tentar de novo os ${count}`),
   retry: "Tentar de novo",
   remove: "Remover",
   attachAnyway: "Anexar mesmo assim",
@@ -28,7 +28,8 @@ export const ATTACH_TEXTS = {
     count === 1
       ? "1 arquivo não foi anexado. Toque em Tentar de novo ou remova da lista."
       : `${count} arquivos não foram anexados. Toque em Tentar de novo ou remova da lista.`,
-  progress: (done: number, total: number) => `${done} de ${total} arquivos anexados.`,
+  progress: (done: number, total: number) =>
+    `${done} de ${total} ${total === 1 ? "arquivo anexado" : "arquivos anexados"}.`,
   successTitle: "Pronto. Volte à conversa e diga que terminou.",
   another: "Anexar outro arquivo",
   incompleteTitle: "Link incompleto",

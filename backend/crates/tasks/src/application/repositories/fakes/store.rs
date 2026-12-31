@@ -9,7 +9,9 @@ use shared_kernel::{CallerKind, Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use crate::application::repositories::traits::area_repository::AreaRepository;
-use crate::application::repositories::traits::attachment_repository::AttachmentRepository;
+use crate::application::repositories::traits::attachment_repository::{
+    Added, AttachmentRepository,
+};
 use crate::application::repositories::traits::company_data_repository::{
     CompanyDataCounts, CompanyDataRepository,
 };
@@ -982,6 +984,23 @@ impl AttachmentRepository for FakeStore {
         attachments.push(attachment.clone());
         self.actions.lock().unwrap().push(action);
         Ok(true)
+    }
+
+    async fn add_once(
+        &self,
+        attachment: &Attachment,
+        action: ActionPerformed,
+    ) -> Result<Added, RepositoryError> {
+        let same = self.attachments().into_iter().find(|other| {
+            other.observation_id() == attachment.observation_id()
+                && other.sha256() == attachment.sha256()
+                && !other.is_removed()
+        });
+        if let Some(same) = same {
+            return Ok(Added::Same(same));
+        }
+        let saved = AttachmentRepository::add(self, attachment, action).await?;
+        Ok(if saved { Added::Saved } else { Added::Full })
     }
 
     async fn mark_removed(

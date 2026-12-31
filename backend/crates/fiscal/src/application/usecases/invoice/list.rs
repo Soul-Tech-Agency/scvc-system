@@ -122,7 +122,7 @@ impl ListInvoicesUseCase {
                 finance: self.finance.as_ref(),
                 partners: self.partners.as_ref(),
             },
-            actor.company_id(),
+            actor,
             &invoices.items,
         )
         .await?;

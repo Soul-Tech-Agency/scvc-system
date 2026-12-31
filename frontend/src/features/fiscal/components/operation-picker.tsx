@@ -29,6 +29,7 @@ import {
   OPERATION_READ_PERMISSIONS,
   asInvoiceOperation,
 } from "../lib/labels";
+import { isNotFound } from "../lib/page-errors";
 import type { InvoiceNoteInput } from "../schemas/invoice-attach-schema";
 
 export const PICKER_TEXTS = {
@@ -54,6 +55,13 @@ const ATTACH_THERE: Readonly<Record<InvoiceOperation, string>> = {
   input_purchase: " Abra a compra e anexe a nota por lá.",
   freight: " Abra o frete e anexe a nota por lá.",
   sale: " Abra a venda e anexe a nota por lá.",
+};
+
+const NOT_FOUND: Readonly<Record<InvoiceOperation, string>> = {
+  purchase: "Não encontramos esta compra nesta companhia.",
+  input_purchase: "Não encontramos esta compra nesta companhia.",
+  freight: "Não encontramos este frete nesta companhia.",
+  sale: "Não encontramos esta venda nesta companhia.",
 };
 
 const NONE_VALUE = "__sem_vinculo__";
@@ -110,6 +118,7 @@ export function OperationPicker({ preset, linkedId }: { preset?: boolean; linked
   const otherNotes = kind === "purchase" ? <PurchaseNotes purchaseId={id === linkedId ? null : id} /> : null;
 
   if (!showPicker && kind && id) {
+    const missing = isNotFound(chosen.error);
     return (
       <FieldSet className="gap-2">
         <FieldLegend variant="label">
@@ -122,9 +131,17 @@ export function OperationPicker({ preset, linkedId }: { preset?: boolean; linked
               <Skeleton className="h-5 w-64 max-w-full" />
             </>
           ) : (
-            <span>{chosen.data?.summary ?? OPERATION_LABELS[kind]}</span>
+            <span>{missing ? NOT_FOUND[kind] : (chosen.data?.summary ?? OPERATION_LABELS[kind])}</span>
           )}
-          <Button type="button" variant="link" className="h-auto px-0 max-md:min-h-11" onClick={() => setShowPicker(true)}>
+          <Button
+            type="button"
+            variant="link"
+            className="h-auto px-0 max-md:min-h-11"
+            onClick={() => {
+              if (missing) setValue("operation_id", null, { shouldDirty: true });
+              setShowPicker(true);
+            }}
+          >
             {PICKER_TEXTS.change}
           </Button>
         </div>

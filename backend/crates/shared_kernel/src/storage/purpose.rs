@@ -3,7 +3,7 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 
-use super::media::{MediaKind, MediaPolicy, MediaType, OFFICE_LIMIT};
+use super::media::{MediaKind, MediaPolicy, MediaType, OFFICE_LIMIT, PHOTO_OR_VIDEO_REFUSED};
 use crate::error::DomainError;
 
 const EVERY_KIND: &[MediaKind] = &[
@@ -35,6 +35,14 @@ const RECORD_FILE_TYPES: &[MediaType] = &[
     MediaType::Pdf,
     MediaType::Zip,
 ];
+const PHOTO_OR_VIDEO_TYPES: &[MediaType] = &[
+    MediaType::Jpeg,
+    MediaType::Png,
+    MediaType::Webp,
+    MediaType::Mp4,
+    MediaType::QuickTime,
+    MediaType::Webm,
+];
 
 /// What a staged file may become (ADR 0029 D3): each value is one target route, with the media
 /// types and the largest size that route takes.
@@ -50,6 +58,7 @@ pub enum UploadPurpose {
     PayrollRunDocument,
     TasksTaskFile,
     ProcurementQuoteFile,
+    TasksObservationAttachment,
 }
 
 impl UploadPurpose {
@@ -62,6 +71,7 @@ impl UploadPurpose {
         Self::PayrollRunDocument,
         Self::TasksTaskFile,
         Self::ProcurementQuoteFile,
+        Self::TasksObservationAttachment,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -74,6 +84,7 @@ impl UploadPurpose {
             Self::PayrollRunDocument => "payroll_run_document",
             Self::TasksTaskFile => "tasks_task_file",
             Self::ProcurementQuoteFile => "procurement_quote_file",
+            Self::TasksObservationAttachment => "tasks_observation_attachment",
         }
     }
 
@@ -85,6 +96,7 @@ impl UploadPurpose {
             | Self::FinanceServiceContractAttachment => SIGNED_COPY_TYPES,
             Self::PayrollRunDocument => ACCOUNTANT_REPORT_TYPES,
             Self::TasksTaskFile | Self::ProcurementQuoteFile => RECORD_FILE_TYPES,
+            Self::TasksObservationAttachment => PHOTO_OR_VIDEO_TYPES,
         }
     }
 
@@ -103,6 +115,7 @@ impl UploadPurpose {
             Self::TasksTaskFile | Self::ProcurementQuoteFile => {
                 "Envie PDF, foto (JPG, PNG ou WEBP), Word (DOCX) ou Excel (XLSX)."
             }
+            Self::TasksObservationAttachment => PHOTO_OR_VIDEO_REFUSED,
         }
     }
 
@@ -235,6 +248,7 @@ mod tests {
             "payroll_run_document",
             "tasks_task_file",
             "procurement_quote_file",
+            "tasks_observation_attachment",
         ];
 
         assert_eq!(UploadPurpose::ALL.len(), names.len());
@@ -269,6 +283,7 @@ mod tests {
                 UploadPurpose::TasksTaskFile | UploadPurpose::ProcurementQuoteFile => {
                     (&[PDF, JPEG, WEBP, ZIP], &[XML, MP4])
                 }
+                UploadPurpose::TasksObservationAttachment => (&[JPEG, WEBP, MP4], &[PDF, XML, ZIP]),
             };
             for bytes in taken {
                 assert!(purpose.check_first_bytes(bytes, 100).is_ok(), "{purpose}");
@@ -286,12 +301,21 @@ mod tests {
     #[test]
     fn the_declared_size_goes_up_to_the_largest_limit() {
         for purpose in UploadPurpose::ALL.iter().copied() {
-            assert_eq!(purpose.max_bytes(), 20 * MEGABYTE);
+            let (limit, message) = if purpose == UploadPurpose::TasksObservationAttachment {
+                (60, "O vídeo passa de 60 MB. Grave um vídeo mais curto.")
+            } else {
+                (20, "O arquivo passa de 20 MB.")
+            };
+            assert_eq!(purpose.max_bytes(), limit * MEGABYTE);
             assert!(purpose.check_declared_size(1).is_ok());
-            assert!(purpose.check_declared_size(20 * MEGABYTE).is_ok());
+            assert!(purpose.check_declared_size(limit * MEGABYTE).is_ok());
             assert_eq!(
-                refusal(purpose.check_declared_size(20 * MEGABYTE + 1).unwrap_err()),
-                ("size_bytes", "O arquivo passa de 20 MB.".to_string())
+                refusal(
+                    purpose
+                        .check_declared_size(limit * MEGABYTE + 1)
+                        .unwrap_err()
+                ),
+                ("size_bytes", message.to_string())
             );
             assert_eq!(
                 refusal(purpose.check_declared_size(0).unwrap_err()),
@@ -327,6 +351,25 @@ mod tests {
         assert_eq!(
             refusal(purpose.check_first_bytes(&[], 1).unwrap_err()).1,
             "O arquivo está vazio."
+        );
+    }
+
+    #[test]
+    fn an_observations_photo_goes_up_to_10_mb_and_its_video_up_to_60() {
+        let purpose = UploadPurpose::TasksObservationAttachment;
+
+        assert!(purpose.check_first_bytes(JPEG, 10 * MEGABYTE).is_ok());
+        assert_eq!(
+            refusal(
+                purpose
+                    .check_first_bytes(JPEG, 10 * MEGABYTE + 1)
+                    .unwrap_err()
+            ),
+            ("file", "A foto passa de 10 MB.".to_string())
+        );
+        assert_eq!(
+            purpose.check_first_bytes(MP4, 60 * MEGABYTE).unwrap(),
+            MediaType::Mp4
         );
     }
 }

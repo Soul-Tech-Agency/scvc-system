@@ -57,6 +57,7 @@ pub trait UploadPrecheck: Send + Sync {
 | `payroll_run_document` | `POST /payroll/runs/{id}/documents` | PDF (20 MB) |
 | `tasks_task_file` | `POST /tasks/{id}/files` | JPEG, PNG, WebP (10 MB), PDF (20 MB), ZIP (20 MB): only a DOCX or an XLSX, told when it is attached |
 | `procurement_quote_file` | `POST /purchase-requests/{id}/quotes/{quote_id}/files` | as `tasks_task_file` |
+| `tasks_observation_attachment` | `POST /observations/{id}/attachments` | JPEG, PNG, WebP (10 MB), MP4, MOV, WebM (60 MB) |
 
 - `UploadPrecheck` is read-only and answers the codes and texts of the route's own checks before the body. It returns the `UploadTargetKey`: the SHA-256 of the target's canonical form, which the route computes the same way, so a staged file is bound to one record.
 - The route claims after its own checks before the body, reads `StagedFile.body` as it reads the request's file, calls `settle` after its commit, and `release` when nothing was saved. `settle` and `release` with a lease no longer held change nothing.

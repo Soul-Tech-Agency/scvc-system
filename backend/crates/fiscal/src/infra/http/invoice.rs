@@ -106,6 +106,8 @@ fn vehicle_inputs(vehicles: Option<Vec<VehicleBody>>) -> Vec<VehicleInput> {
 #[serde(deny_unknown_fields)]
 pub struct IssueInvoiceBody {
     sale_id: Uuid,
+    /// Which CNPJ of the buyer (`GET /invoices/issue/recipients`), only needed when he has several
+    recipient_document_id: Option<Uuid>,
     #[schema(example = "Pedido 123")]
     additional_info: Option<String>,
     #[schema(
@@ -137,6 +139,8 @@ pub struct RetryInvoiceBody {
 #[serde(deny_unknown_fields)]
 pub struct IssuePreviewBody {
     sale_id: Uuid,
+    /// Which CNPJ of the buyer (`GET /invoices/issue/recipients`), only needed when he has several
+    recipient_document_id: Option<Uuid>,
     #[schema(example = "Pedido 123")]
     additional_info: Option<String>,
     vehicles: Option<Vec<VehicleBody>>,
@@ -174,6 +178,16 @@ pub struct InvoicePreviewVehicle {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+pub struct InvoicePreviewRecipient {
+    id: Uuid,
+    /// The branch
+    #[schema(required = true, example = "Filial Sul")]
+    unit_name: Option<String>,
+    #[schema(example = "11222333000343")]
+    document: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct InvoicePreviewData {
     #[schema(example = "issue")]
     operation: String,
@@ -189,6 +203,8 @@ pub struct InvoicePreviewData {
     buyer_id: Uuid,
     #[schema(example = "João da Silva")]
     buyer_name: String,
+    /// Where the note goes
+    recipient_document: InvoicePreviewRecipient,
     tax_rule: InvoicePreviewTaxRule,
     #[schema(value_type = Object)]
     document: serde_json::Value,
@@ -215,6 +231,11 @@ impl InvoicePreviewBody {
                 expected_number: preview.expected_number,
                 buyer_id: preview.buyer_id,
                 buyer_name: preview.buyer_name,
+                recipient_document: InvoicePreviewRecipient {
+                    id: preview.recipient.id,
+                    unit_name: preview.recipient.unit_name,
+                    document: preview.recipient.document.as_str().to_string(),
+                },
                 tax_rule: InvoicePreviewTaxRule {
                     id: preview.tax_rule_id,
                     name: preview.tax_rule_name,
@@ -335,6 +356,9 @@ pub struct InvoiceData {
     recipient_id: Option<Uuid>,
     #[schema(required = true, example = "João da Silva")]
     recipient_name: Option<String>,
+    /// The branch of the sale's buyer the note went to; `null` without `partner:read`
+    #[schema(example = "Filial Sul")]
+    recipient_unit_name: Option<String>,
     issued_on: NaiveDate,
     #[schema(example = 6_500_000)]
     total: i64,
@@ -379,6 +403,7 @@ impl InvoiceData {
                 .map(|document| document.as_str().to_string()),
             recipient_id: labels.recipient_id(invoice),
             recipient_name: labels.recipient(invoice).map(str::to_string),
+            recipient_unit_name: labels.recipient_unit(invoice).map(str::to_string),
             issued_on: invoice.issued_on(),
             total: invoice.total(),
             operation: invoice
@@ -908,9 +933,9 @@ pub async fn attach(
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `invoice:create` (`forbidden`); for the assistant, also an issue without `document_sha256`", body = ErrorBody),
-        (status = 404, description = "No such sale, product, or profile in the company (`not_found`)", body = ErrorBody),
+        (status = 404, description = "No such sale, product, or profile in the company (`not_found`), or `recipient_document_id` isn't in use by the sale's buyer (`not_found`, with this `field`)", body = ErrorBody),
         (status = 409, description = "Another note took the number at the same time, three times (`conflict`), the note changed after its preview (`invoice_preview_changed`; no number is taken), or the sale changed while its note was built (`sale_changed`; no number is taken; a sale that changes after the numbering answers 201 with the note `rejected`, never sent, its answer `sale_changed`, to be sent again with the same number)", body = ErrorBody),
-        (status = 422, description = "`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `sale_has_outside_note` (a note issued outside the system is linked to the sale, and `confirm_second_note` isn't `true`), `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending` (one sentence per missing item: the profile's series, the counter of the note's environment, checked right after `fiscal_profile_incomplete`, or the taxes of the rule and the profile's payment means), `production_issuing_closed` (the note is of the production environment, not open yet), `nfe_not_buildable` (a text over its NF-e limit, a plate that is not 7 letters and digits, more than 5 trailers, or data the engine can't build), `vehicle_uf_missing` (field `vehicles`: a plate of the ticket without its UF), `series_exhausted`, or invalid data (`invalid`, with `field`, also a `document_sha256` that is not 64 lowercase hex characters, or a UF that is not one of the 27 states, field `vehicles`); no number is taken", body = ErrorBody),
+        (status = 422, description = "`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `sale_has_outside_note` (a note issued outside the system is linked to the sale, and `confirm_second_note` isn't `true`), `recipient_document_required` (field `recipient_document_id`: the buyer has several CNPJs, and none was chosen), `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ, or with several), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending` (one sentence per missing item: the profile's series, the counter of the note's environment, checked right after `fiscal_profile_incomplete`, or the taxes of the rule and the profile's payment means), `production_issuing_closed` (the note is of the production environment, not open yet), `nfe_not_buildable` (a text over its NF-e limit, a plate that is not 7 letters and digits, more than 5 trailers, or data the engine can't build), `vehicle_uf_missing` (field `vehicles`: a plate of the ticket without its UF), `series_exhausted`, or invalid data (`invalid`, with `field`, also a `document_sha256` that is not 64 lowercase hex characters, or a UF that is not one of the 27 states, field `vehicles`); no number is taken", body = ErrorBody),
         (status = 502, description = "finance, party, inventory, or weighing could not be read, or the note could not be signed (`gateway_error`); a note already numbered stays `processing` and is signed again by the 5-minute check", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -926,6 +951,7 @@ pub async fn issue(
             &actor,
             IssueInvoiceRequest {
                 sale_id: body.sale_id,
+                recipient_document_id: body.recipient_document_id,
                 additional_info: body.additional_info,
                 document_sha256: body.document_sha256,
                 vehicles: vehicle_inputs(body.vehicles),
@@ -936,7 +962,7 @@ pub async fn issue(
     Ok((StatusCode::CREATED, Json(InvoiceBody::new(&response.data))))
 }
 
-const PREVIEW_422: &str = "The check that fails first, in the issue's order, with the issue's code and message: `fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `sale_has_outside_note` (without `confirm_second_note`), `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending` (for an issue preview also the profile's empty series or counter of the note's environment, checked right after `fiscal_profile_incomplete`), `production_issuing_closed`, `nfe_not_buildable`, `series_exhausted`, or invalid data (`invalid`, with `field`)";
+const PREVIEW_422: &str = "The check that fails first, in the issue's order, with the issue's code and message: `fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `sale_has_outside_note` (without `confirm_second_note`), `recipient_document_required` (field `recipient_document_id`: the buyer has several CNPJs, and none was chosen), `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ, or with several), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending` (for an issue preview also the profile's empty series or counter of the note's environment, checked right after `fiscal_profile_incomplete`), `production_issuing_closed`, `nfe_not_buildable`, `series_exhausted`, or invalid data (`invalid`, with `field`)";
 
 #[utoipa::path(
     post,
@@ -953,7 +979,7 @@ const PREVIEW_422: &str = "The check that fails first, in the issue's order, wit
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `invoice:create` (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "No such sale, product, or profile in the company (`not_found`)", body = ErrorBody),
+        (status = 404, description = "No such sale, product, or profile in the company (`not_found`), or `recipient_document_id` isn't in use by the sale's buyer (`not_found`, with this `field`)", body = ErrorBody),
         (status = 422, description = PREVIEW_422, body = ErrorBody),
         (status = 502, description = "finance, party, inventory, or weighing could not be read (`gateway_error`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
@@ -970,6 +996,7 @@ pub async fn issue_preview(
             &actor,
             PreviewInvoiceRequest::Issue {
                 sale_id: body.sale_id,
+                recipient_document_id: body.recipient_document_id,
                 additional_info: body.additional_info,
                 vehicles: vehicle_inputs(body.vehicles),
                 confirm_second_note: body.confirm_second_note,
@@ -996,7 +1023,7 @@ pub async fn issue_preview(
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `invoice:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such note, sale, product, or profile in the company (`not_found`)", body = ErrorBody),
-        (status = 422, description = "Not a rejected note (`invoice_not_rejected`), the codes of the retry (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `sale_has_outside_note` (without `confirm_second_note`), `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `production_issuing_closed`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "Not a rejected note (`invoice_not_rejected`), the codes of the retry (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `sale_has_outside_note` (without `confirm_second_note`), `recipient_document_removed` (the note's CNPJ is no longer the buyer's, who has several others), `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ, or with several), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `production_issuing_closed`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
         (status = 502, description = "Another module could not be read (`gateway_error`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -1214,7 +1241,7 @@ pub async fn remove(
         (status = 403, description = "Missing `invoice:create` (`forbidden`); for the assistant, also a retry without `document_sha256`", body = ErrorBody),
         (status = 404, description = "No such note, sale, product, or profile in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "Changed at the same time (`conflict`), the note changed after its preview (`invoice_preview_changed`; nothing is sent), or the sale changed while its note was built (`sale_changed`; nothing is sent; a change just before the sending answers 200 with the note still `rejected`, its last answer `sale_changed`)", body = ErrorBody),
-        (status = 422, description = "Not a rejected note (`invoice_not_rejected`), the codes of the issue (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `sale_has_outside_note` (a note issued outside the system is linked to the sale, and `confirm_second_note` isn't `true`), `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `production_issuing_closed`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "Not a rejected note (`invoice_not_rejected`), the codes of the issue (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `sale_has_outside_note` (a note issued outside the system is linked to the sale, and `confirm_second_note` isn't `true`), `recipient_document_removed` (the note's CNPJ is no longer the buyer's, who has several others), `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ, or with several), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `production_issuing_closed`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
         (status = 502, description = "Another module could not be read, or the note could not be signed (`gateway_error`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )

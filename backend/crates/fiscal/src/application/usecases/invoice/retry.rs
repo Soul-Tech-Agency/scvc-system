@@ -7,9 +7,9 @@ use uuid::Uuid;
 use super::invoice_json;
 use super::issuing::{
     Fingerprinted, IssuingDeps, PrepareInput, PrepareMode, PreviewOperation, ReadSale,
-    VehicleSource, already_invoiced, changed_action, check_plates, note_vehicles, prepare,
-    preview_document, priced_sale, read_fingerprint, ready_profile, sale_conflict, sale_unchanged,
-    same_as_preview, second_note_confirmed, sign_and_send_detached, today,
+    RecipientSource, VehicleSource, already_invoiced, changed_action, check_plates, note_vehicles,
+    prepare, preview_document, priced_sale, read_fingerprint, ready_profile, sale_conflict,
+    sale_unchanged, same_as_preview, second_note_confirmed, sign_and_send_detached, today,
 };
 use crate::application::usecases::number_voiding::already_voided;
 use crate::application::usecases::rule;
@@ -140,6 +140,7 @@ impl RetryInvoiceUseCase {
                 mode: PrepareMode::Issue,
                 profile,
                 sale,
+                recipient: RecipientSource::Retried(invoice.recipient_document().cloned()),
                 series,
                 number,
                 environment,
@@ -168,7 +169,9 @@ impl RetryInvoiceUseCase {
         sale_unchanged(deps, company_id, &sale_read).await?;
         let previous = invoice.status();
         let before = invoice_json(&invoice);
-        let mut invoice = invoice.with_total(sale_read.value);
+        let mut invoice = invoice
+            .with_total(sale_read.value)
+            .with_recipient(prepared.recipient.document);
         let version_id = prepared
             .rule
             .version()
@@ -265,6 +268,7 @@ mod tests {
                 &member(world.company_id, &["invoice:create"]),
                 IssueInvoiceRequest {
                     sale_id: world.sale_id,
+                    recipient_document_id: None,
                     additional_info: None,
                     document_sha256: None,
                     vehicles: Vec::new(),
@@ -499,6 +503,7 @@ mod tests {
                 &member(world.company_id, &["invoice:create"]),
                 IssueInvoiceRequest {
                     sale_id: world.sale_id,
+                    recipient_document_id: None,
                     additional_info: None,
                     document_sha256: None,
                     vehicles: Vec::new(),
@@ -675,6 +680,7 @@ mod tests {
                 &actor,
                 IssueInvoiceRequest {
                     sale_id: world.sale_id,
+                    recipient_document_id: None,
                     additional_info: Some("Pedido 123".to_string()),
                     document_sha256: None,
                     vehicles: Vec::new(),

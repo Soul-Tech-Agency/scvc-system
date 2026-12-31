@@ -75,7 +75,7 @@ impl GetInvoiceUseCase {
                 finance: self.finance.as_ref(),
                 partners: self.partners.as_ref(),
             },
-            actor.company_id(),
+            actor,
             std::slice::from_ref(&invoice),
         )
         .await?;
@@ -138,6 +138,7 @@ mod tests {
             &member(world.company_id, &["invoice:create"]),
             crate::application::usecases::invoice::issue::IssueInvoiceRequest {
                 sale_id: world.sale_id,
+                recipient_document_id: None,
                 additional_info: None,
                 document_sha256: None,
                 vehicles: Vec::new(),
@@ -198,6 +199,7 @@ mod tests {
             &member(world.company_id, &["invoice:create"]),
             crate::application::usecases::invoice::issue::IssueInvoiceRequest {
                 sale_id: world.sale_id,
+                recipient_document_id: None,
                 additional_info: None,
                 document_sha256: None,
                 vehicles: Vec::new(),

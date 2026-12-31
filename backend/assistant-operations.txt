@@ -396,6 +396,7 @@ fiscal_invoice_import_register             write      -        Criar lote de imp
 fiscal_invoice_import_summary              closed     -        -
 fiscal_invoice_issue                       write_s    -        Emitir nota fiscal
 fiscal_invoice_issue_preview               full_read  -        Prévia da emissão de nota fiscal
+fiscal_invoice_issue_recipients            full_read  -        CNPJs do comprador para a nota
 fiscal_invoice_list                        read       -        Listar notas fiscais
 fiscal_invoice_partner_draft               closed     -        -
 fiscal_invoice_purchase_draft              closed     -        -

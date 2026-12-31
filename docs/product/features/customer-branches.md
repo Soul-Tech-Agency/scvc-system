@@ -71,7 +71,7 @@ Comprador Exemplo Ltda buys 6.000 sc of Milho in one contract, and each truck ge
 ### The note
 
 - **AC-6** Given L, when "Emitir nota fiscal" is chosen, then the person chooses among the three, with nothing marked. Without a choice: "Escolha o CNPJ do comprador para esta nota." The note goes with the CNPJ, inscrição, address and tax rule of that branch. With one CNPJ nothing is asked, and it is shown.
-- **AC-7** Given Filial Sul without an address, then today's refusal names it: "O cadastro da Filial Sul está incompleto: falta o endereço. Complete-o antes de emitir a nota."
+- **AC-7** Given Filial Sul without an address, then today's refusal names it: "O cadastro da unidade Filial Sul está incompleto: falta o endereço. Complete-o antes de emitir a nota." ("unidade", because the name is typed, as in "Armazém Central"; *proposed*)
 - **AC-8** Given the assistant, then it asks which one and never chooses. The preview shows the branch. If somebody changes the branch's data, or the person changes the branch, after the preview, then another preview is needed, as today.
 - **AC-9** Given a note rejected and sent again, or one whose answer was lost, then it goes to the same branch, without asking. To change the branch, a new note is issued.
 - **AC-10** Given a person who issues but can't see customers, then the dialog shows the names and CNPJs of the three, and nothing else of the customer. A CNPJ of another customer or of another company: 404. One used by a note still being sent can't be removed: "Este CNPJ está em uma nota que ainda está sendo enviada."
@@ -98,7 +98,7 @@ Slices 1 to 9 have no migration and change no record. If an older version comes 
 
 - **Slice 1:** `contract/register.rs:334`, and `contract/update.rs:252`, which already separates the added ones.
 - **Slice 2 (built):** `find_partners_by_document`, `find_employee_partners`, the farm's link and "Cadastro incompleto" look at every active CNPJ when the single one is empty; saving a customer whose documents changed meanwhile is a 409. `find_fiscal_documents` gives slices 3 and 7 to 9 each branch with its own address. `find_partner_documents` is still the single one: it gives the root in slice 1's rule.
-- **Slice 3:** `prepare` (`fiscal/.../invoice/issuing.rs:389`) gets the chosen document; the profile comes from it too (`partner_tax_profile/mod.rs:44` reads the single one). `retry.rs:133` and `check_processing.rs:250` take it from the note's own `recipient_document`, so the two columns of ADR 0044 (3-B) can wait. A profile set by hand is the customer's, for all its branches; the preview shows the rule used.
+- **Slice 3 (built):** `prepare` (`fiscal/.../invoice/issuing.rs`) gets the chosen document, and the derived profile comes from it. The resend and the 5-minute check take it from the note's own `recipient_document`, so the two columns of ADR 0044 (3-B) can wait. A profile set by hand is the customer's, for all its branches; the preview shows the rule used. The customer's tax profile page still reads the single document (`partner_tax_profile/mod.rs:44`): with several, it suggests none. The last sentence of AC-10, the refusal to remove a CNPJ of a note being sent, is in `party`: slice 5.
 - **Slices 6 and 7** need no new route: the search finds by the first 8 digits, and `GET /invoices?operation=sale&operation_id=` answers the CNPJ. **Slice 8** needs a read by sale, imported notes included: `active_issued_invoices_for_sales` has only the ones issued here.
 - In the same change: `sale-contract-several-buyers.md`, `contract-buyers.md`, `contracts.md` (Several buyers), `issuing.md`, `partners.md`. "Documentos fiscais" and the choice in the dialog have no screen design yet.
 
@@ -108,7 +108,7 @@ Slices 1 to 9 have no migration and change no record. If an older version comes 
 |---|---|---|---|---|
 | 1 | A contract takes only branches of the same company (AC-1, AC-2) | `finance`, frontend | no | nothing |
 | 2 | Any CNPJ finds the customer, and several aren't "incompleto" (AC-4): built, 2026-12-31 | `party`, `app` | no | nothing |
-| 3 | The note to the chosen branch, in the API (AC-6 to AC-10) | `fiscal`, `app` | no | 2 |
+| 3 | The note to the chosen branch, in the API (AC-6 to AC-10): built, 2026-12-31 | `fiscal`, `app`, `mcp` | no | 2 |
 | 4 | The choice in "Emitir nota fiscal" (AC-6 to AC-9) | frontend | no | 3 |
 | 5 | "Documentos fiscais", and the switch opens (AC-3, AC-4; AC-13 to AC-15, which are tests) | `party`, frontend | no | 2 to 4 |
 | 6 | "Adicionar como filial" in "Novo parceiro" and in the import (AC-5) | frontend | no | 5 |

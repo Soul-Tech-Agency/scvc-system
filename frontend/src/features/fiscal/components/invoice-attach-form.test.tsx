@@ -214,6 +214,15 @@ describe("InvoiceAttachPage", () => {
     expect(screen.getByRole("combobox", { name: "Compra de grão" })).toHaveTextContent("Compra de Soja · Ana");
   });
 
+  it("says when it doesn't find the sale of the address", async () => {
+    server.use(http.get("/sales/{id}", ({ response }) => response(404).json(errorBody("not_found", "Registro não encontrado."))));
+    renderPage(<InvoiceAttachPage operation="sale" operationId="gone" />);
+
+    await chooseXml();
+    await continueTo(LINK_STEP);
+    expect(await screen.findByText("Não encontramos esta venda nesta companhia.")).toBeInTheDocument();
+  });
+
   it("ignores a return path that is not relative", async () => {
     serveAttach();
     renderPage(<InvoiceAttachPage returnPath="https://evil.example" />);
@@ -363,6 +372,23 @@ describe("InvoiceEditPage", () => {
     await userEvent.click(screen.getByRole("combobox", { name: "A que a nota se refere (opcional)" }));
     await userEvent.click(await screen.findByRole("option", { name: "Sem vínculo" }));
     expect(screen.queryByText("Salve para ligar esta nota à compra.")).not.toBeInTheDocument();
+  });
+
+  it("says before saving that it doesn't find the purchase of the address, and asks for another", async () => {
+    const bodies = serveNote({ ...withXml, operation: null, operation_id: null });
+    server.use(
+      http.get("/purchases/{id}", ({ response }) => response(404).json(errorBody("not_found", "Registro não encontrado."))),
+    );
+    renderPage(<InvoiceEditPage id="r1" operation="purchase" operationId="gone" />);
+
+    expect(await screen.findByText("Não encontramos esta compra nesta companhia.")).toBeInTheDocument();
+    expect(screen.queryByText(/^Salve para ligar/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Trocar" }));
+    expect(screen.getByRole("combobox", { name: "Compra de grão" })).toHaveTextContent("Escolha a compra");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+
+    expect(await screen.findByText("Escolha a que a nota se refere, ou deixe sem vínculo.")).toBeInTheDocument();
+    expect(bodies).toEqual([]);
   });
 
   it("never changes the link a note already has because of the address", async () => {

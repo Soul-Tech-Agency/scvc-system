@@ -24,6 +24,7 @@ import { useCompanyWhileOpen } from "@/lib/active-company";
 import { isReleased } from "@/lib/api/upload-release";
 import { formatFileSize } from "@/lib/files";
 import { notify } from "@/lib/notify";
+import { UPLOAD_TEXTS } from "@/lib/upload-texts";
 import { mayBeStored } from "@/lib/upload-view";
 import { useMediaQuery } from "@/lib/use-media-query";
 
@@ -310,7 +311,7 @@ export function SignedCopiesSheet({
             <UploadQueueFooter uploads={uploads} />
           ) : (
             <p role="status" className="sr-only">
-              {sent > 0 ? `${sent} de ${items.length} arquivos enviados.` : ""}
+              {sent > 0 ? `${UPLOAD_TEXTS.summary(sent, items.length)}.` : ""}
             </p>
           )}
         </div>

@@ -1,6 +1,7 @@
 mod import;
 mod invoice;
 mod invoice_purchase_draft;
+mod invoice_recipients;
 mod invoice_ticket;
 mod number_voiding;
 mod partner_tax_profile;
@@ -53,6 +54,7 @@ use crate::application::usecases::invoice::purchase_draft::{
     PurchaseDraftDeps, PurchaseDraftUseCase,
 };
 use crate::application::usecases::invoice::purge::PurgeInvoiceUseCase;
+use crate::application::usecases::invoice::recipients::ListRecipientsUseCase;
 use crate::application::usecases::invoice::remove::RemoveInvoiceUseCase;
 use crate::application::usecases::invoice::retry::RetryInvoiceUseCase;
 use crate::application::usecases::invoice::ticket::{TieTicketUseCase, UntieTicketUseCase};
@@ -133,6 +135,7 @@ struct UseCases {
     issue_invoice: IssueInvoiceUseCase,
     retry_invoice: RetryInvoiceUseCase,
     preview_invoice: PreviewInvoiceUseCase,
+    list_recipients: ListRecipientsUseCase,
     cancel_invoice: CancelInvoiceUseCase,
     correct_invoice: CorrectInvoiceUseCase,
     preview_correction: PreviewCorrectionUseCase,
@@ -398,6 +401,7 @@ fn router_with(
         issue_invoice: IssueInvoiceUseCase::new(deps.clone()),
         retry_invoice: RetryInvoiceUseCase::new(deps.clone()),
         preview_invoice: PreviewInvoiceUseCase::new(deps.clone()),
+        list_recipients: ListRecipientsUseCase::new(deps.clone()),
         cancel_invoice: CancelInvoiceUseCase::new(deps.clone()),
         correct_invoice: CorrectInvoiceUseCase::new(deps.clone()),
         preview_correction: PreviewCorrectionUseCase::new(deps.clone()),
@@ -493,6 +497,7 @@ fn router_with(
         )
         .route("/invoices/issue", post(invoice::issue))
         .route("/invoices/issue/preview", post(invoice::issue_preview))
+        .route("/invoices/issue/recipients", get(invoice_recipients::list))
         .route(
             "/invoices/{id}",
             get(invoice::get)
@@ -566,6 +571,7 @@ fn router_with(
         invoice::attach,
         invoice::issue,
         invoice::issue_preview,
+        invoice_recipients::list,
         invoice::retry_preview,
         invoice::list,
         invoice::get,
@@ -3315,6 +3321,74 @@ mod tests {
             assert_eq!(status, StatusCode::OK, "{uri}: {answer}");
         }
         reaches(&pool, &id, "authorized").await;
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn who_issues_lists_the_buyers_documents_without_reading_the_customers(pool: PgPool) {
+        let api = api(&pool).await;
+        let uri = format!("/invoices/issue/recipients?sale_id={}", api.sale_id);
+
+        let (status, listed) = api
+            .call(Some(&["invoice:create"]), Method::GET, &uri, None)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{listed}");
+        assert_eq!(
+            listed,
+            json!({ "data": { "documents": [{
+                "id": api.buyer_id,
+                "unit_name": null,
+                "document": FARMER_CPF,
+                "missing": [],
+            }] } })
+        );
+
+        let (forbidden, _) = api
+            .call(
+                Some(&["invoice:read", "partner:read"]),
+                Method::GET,
+                &uri,
+                None,
+            )
+            .await;
+        assert_eq!(forbidden, StatusCode::FORBIDDEN);
+        let (elsewhere, _) = api
+            .company(Uuid::now_v7())
+            .owner(Method::GET, &uri, None)
+            .await;
+        assert_eq!(elsewhere, StatusCode::NOT_FOUND);
+        let (without_sale, _) = api
+            .owner(Method::GET, "/invoices/issue/recipients", None)
+            .await;
+        assert_eq!(without_sale, StatusCode::BAD_REQUEST);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_note_goes_to_the_document_sent_with_the_sale(pool: PgPool) {
+        let api = api(&pool).await;
+        ready_to_issue(&api).await;
+
+        for uri in ["/invoices/issue/preview", "/invoices/issue"] {
+            let to = |id: Uuid| json!({ "sale_id": api.sale_id, "recipient_document_id": id });
+            let (status, refused) = api.owner(Method::POST, uri, Some(to(Uuid::now_v7()))).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{uri}: {refused}");
+            assert_eq!(refused["error"]["code"], "not_found");
+            assert_eq!(refused["error"]["field"], "recipient_document_id");
+            assert_eq!(
+                refused["error"]["message"],
+                "Este CNPJ não está mais no cadastro. Escolha outro."
+            );
+
+            let (status, answer) = api.owner(Method::POST, uri, Some(to(api.buyer_id))).await;
+            assert!(status.is_success(), "{uri}: {answer}");
+            assert_eq!(
+                answer["data"]["recipient_document"],
+                if uri.ends_with("preview") {
+                    json!({ "id": api.buyer_id, "unit_name": null, "document": FARMER_CPF })
+                } else {
+                    json!(FARMER_CPF)
+                }
+            );
+        }
     }
 
     #[sqlx::test(migrations = false)]

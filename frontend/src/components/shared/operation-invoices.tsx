@@ -113,12 +113,13 @@ export type OperationInvoicesProps =
 
 type ExpectedNote = { invoice_id: string; number: string };
 
-function outsideNotesText(notes: readonly Invoice[]): string {
+function outsideNotesText(notes: readonly Invoice[], canRemove: boolean): string {
+  const remove = canRemove ? "remova-a antes, na página dela" : "peça a quem pode remover notas que a remova antes";
   if (notes.length === 1) {
-    return `Esta venda já tem a nota ${notes[0].number}, emitida fora do sistema por ${notes[0].issuer_name}. Se emitir outra, a venda fica com duas notas.`;
+    return `Esta venda já tem a nota ${notes[0].number}, emitida fora do sistema por ${notes[0].issuer_name}. Se emitir outra, a venda fica com duas notas. Se a nota ${notes[0].number} foi cancelada na SEFAZ, ${remove}.`;
   }
   const numbers = new Intl.ListFormat("pt-BR", { type: "conjunction" }).format(notes.map((note) => note.number));
-  return `Esta venda já tem as notas ${numbers}, emitidas fora do sistema. Se emitir outra, a venda fica com mais uma nota.`;
+  return `Esta venda já tem as notas ${numbers}, emitidas fora do sistema. Se emitir outra, a venda fica com mais uma nota. Se alguma delas foi cancelada na SEFAZ, ${remove}.`;
 }
 
 export function settledStatusText(invoice: Invoice): string | null {
@@ -313,6 +314,7 @@ export function OperationInvoices(props: OperationInvoicesProps) {
   const pathname = usePathname();
   const canRead = useCan("invoice:read");
   const canCreate = useCan("invoice:create");
+  const canRemove = useCan("invoice:delete");
   const headingId = useId();
   const reasonId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -475,7 +477,7 @@ export function OperationInvoices(props: OperationInvoicesProps) {
           open={asking}
           onOpenChange={setAsking}
           title={OPERATION_INVOICES_TEXTS.askAnother}
-          description={outsideNotesText(outside)}
+          description={outsideNotesText(outside, canRemove)}
           confirmLabel={OPERATION_INVOICES_TEXTS.issueAnother}
           cancelLabel={OPERATION_INVOICES_TEXTS.back}
           variant="default"

@@ -271,7 +271,7 @@ describe("OperationInvoices on a sale with a note issued outside the system", ()
     await userEvent.click(issue);
     const question = await screen.findByRole("alertdialog", { name: "Emitir outra nota para esta venda?" });
     expect(question).toHaveTextContent(
-      "Esta venda já tem a nota 1203, emitida fora do sistema por Cerealista Boa Safra. Se emitir outra, a venda fica com duas notas.",
+      "Esta venda já tem a nota 1203, emitida fora do sistema por Cerealista Boa Safra. Se emitir outra, a venda fica com duas notas. Se a nota 1203 foi cancelada na SEFAZ, remova-a antes, na página dela.",
     );
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
@@ -279,6 +279,18 @@ describe("OperationInvoices on a sale with a note issued outside the system", ()
     await waitFor(() => expect(issue).toHaveFocus());
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("tells who can't remove notes to ask for it", async () => {
+    listInvoices([[outside()]]);
+    renderSale(pricedSale, { membership: restrictedTo("invoice:read", "invoice:create") });
+
+    await userEvent.click(await screen.findByRole("button", ISSUE));
+    const question = await screen.findByRole("alertdialog");
+    expect(question).toHaveTextContent(
+      "Se a nota 1203 foi cancelada na SEFAZ, peça a quem pode remover notas que a remova antes.",
+    );
+    expect(question).not.toHaveTextContent("na página dela");
   });
 
   it("sends the yes with the plates and with the note", async () => {
@@ -333,7 +345,7 @@ describe("OperationInvoices on a sale with a note issued outside the system", ()
 
     await userEvent.click(await screen.findByRole("button", ISSUE));
     expect(await screen.findByRole("alertdialog")).toHaveTextContent(
-      "Esta venda já tem as notas 1203 e 1204, emitidas fora do sistema. Se emitir outra, a venda fica com mais uma nota.",
+      "Esta venda já tem as notas 1203 e 1204, emitidas fora do sistema. Se emitir outra, a venda fica com mais uma nota. Se alguma delas foi cancelada na SEFAZ, remova-a antes, na página dela.",
     );
   });
 });

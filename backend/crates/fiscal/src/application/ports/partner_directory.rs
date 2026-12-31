@@ -21,6 +21,18 @@ pub struct PartnerRef {
     pub removed: bool,
 }
 
+/// One CPF or CNPJ of a partner, with its own state registration and address (#139).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PartnerDocument {
+    pub id: Uuid,
+    pub partner_id: Uuid,
+    pub unit_name: Option<String>,
+    pub document: Document,
+    pub state_registration: Option<String>,
+    pub address: Option<Address>,
+    pub removed: bool,
+}
+
 #[async_trait]
 pub trait PartnerDirectory: Send + Sync {
     async fn details(
@@ -28,6 +40,13 @@ pub trait PartnerDirectory: Send + Sync {
         company_id: Uuid,
         ids: &[Uuid],
     ) -> Result<Vec<PartnerInfo>, UseCaseError>;
+
+    /// Every document of the partners, the removed ones too, in the order of the screens.
+    async fn documents(
+        &self,
+        company_id: Uuid,
+        partner_ids: &[Uuid],
+    ) -> Result<Vec<PartnerDocument>, UseCaseError>;
 
     async fn by_documents(
         &self,

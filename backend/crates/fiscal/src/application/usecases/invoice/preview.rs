@@ -7,10 +7,11 @@ use uuid::Uuid;
 
 use super::issuing::{
     Fingerprinted, IssuingDeps, PrepareInput, PrepareMode, Prepared, PreviewOperation,
-    VehicleInput, VehicleSource, already_invoiced, check_plates, fingerprint, prepare,
-    preview_document, priced_sale, ready_profile, second_note_confirmed, typed_vehicles,
+    RecipientSource, VehicleInput, VehicleSource, already_invoiced, check_plates, fingerprint,
+    prepare, preview_document, priced_sale, ready_profile, second_note_confirmed, typed_vehicles,
 };
 use super::retry::{RejectedNote, rejected_note, stored_vehicles};
+use crate::application::ports::partner_directory::PartnerDocument;
 use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
 use crate::enterprise::value_objects::text::ADDITIONAL_INFO;
 use crate::enterprise::value_objects::vehicle::{VehicleRole, VehicleUf, plate_key};
@@ -21,6 +22,7 @@ pub const BASES_NOTE: &str = "As bases de cálculo do PIS, da COFINS, do IBS e d
 pub enum PreviewInvoiceRequest {
     Issue {
         sale_id: Uuid,
+        recipient_document_id: Option<Uuid>,
         additional_info: Option<String>,
         vehicles: Vec<VehicleInput>,
         confirm_second_note: bool,
@@ -50,6 +52,7 @@ pub struct InvoicePreview {
     pub expected_number: i64,
     pub buyer_id: Uuid,
     pub buyer_name: String,
+    pub recipient: PartnerDocument,
     pub tax_rule_id: Uuid,
     pub tax_rule_name: String,
     pub document: Value,
@@ -88,6 +91,7 @@ impl PreviewInvoiceUseCase {
         let previewed = match request {
             PreviewInvoiceRequest::Issue {
                 sale_id,
+                recipient_document_id,
                 additional_info,
                 vehicles,
                 confirm_second_note,
@@ -95,6 +99,7 @@ impl PreviewInvoiceUseCase {
                 self.issue(
                     actor,
                     sale_id,
+                    recipient_document_id,
                     additional_info,
                     vehicles,
                     confirm_second_note,
@@ -164,6 +169,7 @@ impl PreviewInvoiceUseCase {
                 expected_number,
                 buyer_id: prepared.buyer_id,
                 buyer_name: prepared.buyer_name,
+                recipient: prepared.recipient,
                 tax_rule_id: prepared.rule.id(),
                 tax_rule_name: prepared.rule.name().to_string(),
                 document,
@@ -178,6 +184,7 @@ impl PreviewInvoiceUseCase {
         &self,
         actor: &Actor,
         sale_id: Uuid,
+        recipient_document_id: Option<Uuid>,
         additional_info: Option<String>,
         vehicles: Vec<VehicleInput>,
         confirm_second_note: bool,
@@ -203,6 +210,7 @@ impl PreviewInvoiceUseCase {
                 environment: profile.environment(),
                 profile,
                 sale,
+                recipient: RecipientSource::Chosen(recipient_document_id),
                 additional_info: user_info,
                 stored_version: None,
                 vehicles: VehicleSource::Typed(typed),
@@ -259,6 +267,7 @@ impl PreviewInvoiceUseCase {
                 mode: PrepareMode::Preview,
                 profile,
                 sale,
+                recipient: RecipientSource::Retried(invoice.recipient_document().cloned()),
                 series,
                 number,
                 environment,
@@ -323,6 +332,7 @@ mod tests {
                 &actor(world),
                 PreviewInvoiceRequest::Issue {
                     sale_id: world.sale_id,
+                    recipient_document_id: None,
                     additional_info: Some("Pedido 123".to_string()),
                     vehicles: Vec::new(),
                     confirm_second_note: false,
@@ -352,6 +362,7 @@ mod tests {
                 &actor(world),
                 IssueInvoiceRequest {
                     sale_id: world.sale_id,
+                    recipient_document_id: None,
                     additional_info: Some("Pedido 123".to_string()),
                     document_sha256: hash,
                     vehicles: Vec::new(),
@@ -878,6 +889,7 @@ mod tests {
                 &member(world.company_id, &["invoice:read", "invoice:update"]),
                 PreviewInvoiceRequest::Issue {
                     sale_id: world.sale_id,
+                    recipient_document_id: None,
                     additional_info: None,
                     vehicles: Vec::new(),
                     confirm_second_note: false,

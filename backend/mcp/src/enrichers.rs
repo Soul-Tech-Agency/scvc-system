@@ -449,8 +449,11 @@ pub fn hint(code: &str) -> Option<&'static str> {
         "recipient_incomplete" => {
             "Complete o cadastro do cliente (a mensagem acima diz o que falta) e peça a prévia de novo. O assistente pode ajudar a alterar o cadastro, com prévia."
         }
+        "recipient_document_required" => {
+            "Leia os CNPJs do comprador (fiscal_invoice_issue_recipients), mostre ao membro e pergunte para qual deles é a nota. Nunca escolha por ele. Mande o escolhido em recipient_document_id e peça a prévia de novo."
+        }
         "carrier_incomplete" => {
-            "Complete o CPF/CNPJ do transportador do frete da venda e peça a prévia de novo. O assistente pode ajudar a alterar o cadastro, com prévia."
+            "Acerte o transportador do frete da venda (a mensagem acima diz o que falta) e peça a prévia de novo. O assistente pode ajudar a alterar o cadastro, com prévia."
         }
         "product_without_ncm" => {
             "Informe o NCM do produto na tributação do produto e peça a prévia de novo."
@@ -693,23 +696,44 @@ fn freight_line(transport: &Value) -> String {
     }
 }
 
+/// Who a note goes to: the buyer, the branch when it has a name, and its CPF/CNPJ.
+fn recipient_text(data: &Value) -> String {
+    let buyer = text(&data["buyer_name"]);
+    let document = text(&data["document"]["recipient"]["document"]);
+    match data["recipient_document"]["unit_name"].as_str() {
+        Some(unit) => format!("{buyer}, {unit} ({document})"),
+        None => format!("{buyer} ({document})"),
+    }
+}
+
+fn plates_line(vehicles: &Value) -> Option<String> {
+    let plates: Vec<String> = vehicles
+        .as_array()?
+        .iter()
+        .map(|vehicle| {
+            format!(
+                "{} ({})",
+                text(&vehicle["plate"]),
+                vehicle["uf"].as_str().unwrap_or("falta a UF")
+            )
+        })
+        .collect();
+    (!plates.is_empty()).then(|| format!("Placas: {}", plates.join(", ")))
+}
+
 /// The note's preview lines and the index of its total among them.
 pub fn note_lines(operation_id: &str, data: &Value) -> Option<(Vec<String>, usize)> {
     let document = &data["document"];
     let environment = environment_line(&data["environment"])?;
     let mut lines = vec![if operation_id == INVOICE_RETRY {
         format!(
-            "Reenviar a nota {}-{} rejeitada, para {} ({})",
+            "Reenviar a nota {}-{} rejeitada, para {}",
             data["series"],
             data["expected_number"],
-            text(&data["buyer_name"]),
-            text(&document["recipient"]["document"])
+            recipient_text(data)
         )
     } else {
-        format!(
-            "Emitir nota fiscal da venda para {}",
-            text(&data["buyer_name"])
-        )
+        format!("Emitir nota fiscal da venda para {}", recipient_text(data))
     }];
     lines.push(environment.to_owned());
     if environment == PRODUCTION {
@@ -743,6 +767,7 @@ pub fn note_lines(operation_id: &str, data: &Value) -> Option<(Vec<String>, usiz
         ));
     }
     lines.push(freight_line(&document["transport"]));
+    lines.extend(plates_line(&data["vehicles"]));
     lines.push(format!("Regra fiscal: {}", text(&data["tax_rule"]["name"])));
     if let Some(info) = document["additional_info"].as_str() {
         lines.push(format!("Informações adicionais: {info}"));
@@ -2005,6 +2030,11 @@ impl Assistant {
             )
         } else {
             asked.insert("sale_id".to_owned(), body["sale_id"].clone());
+            for field in ["recipient_document_id", "vehicles"] {
+                if let Some(value) = body.get(field).filter(|value| !value.is_null()) {
+                    asked.insert(field.to_owned(), value.clone());
+                }
+            }
             "/invoices/issue/preview".to_owned()
         };
         if let Some(info) = body.get("additional_info").filter(|info| !info.is_null()) {
@@ -2710,6 +2740,16 @@ mod tests {
         assert!(carrier.contains("transportador"), "{carrier}");
         assert!(!carrier.contains("cliente"), "{carrier}");
         assert!(hint("recipient_incomplete").unwrap().contains("cliente"));
+    }
+
+    #[test]
+    fn a_buyer_with_several_documents_is_asked_about_and_never_chosen_for() {
+        let several = hint("recipient_document_required").unwrap();
+        assert!(several.contains("Nunca escolha por ele"), "{several}");
+        assert!(
+            several.contains("(fiscal_invoice_issue_recipients)"),
+            "{several}"
+        );
     }
 
     #[test]

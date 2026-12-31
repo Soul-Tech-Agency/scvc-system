@@ -41,7 +41,7 @@ Desktop:
 
 The second line of the strip, "A taxa de secagem e limpeza ainda não foi definida.", shows whenever the company has no default fee (read from the settings, which any member can read), even with no retirada waiting, because every new retirada will wait. Its button "Definir taxa" goes to `/financeiro/configuracoes` for an owner. For anyone else the line is one text with both sentences and no button: "A taxa de secagem e limpeza ainda não foi definida. Peça a um dono da companhia para definir a taxa em Configurações."
 
-Phone (360 px): the period and the situation inline; the other three filters inside a "Filtros" sheet. Each retirada is a list item: the producer as the link with only the menu beside it, the badges on a line of their own under the name (beside it, two of them squeezed the name to one letter per line), "Milho · Milho 2025" and the quantity below, the fee and the value last.
+Phone (360 px): the period and the situation inline; the other three filters inside a "Filtros" sheet. Each retirada is a list item: the producer as the link with only the menu beside it, the badges on a line of their own under the name (beside it, two of them squeezed the name to one letter per line), "Milho · Milho 2025" and the quantity below, the fee and the value last (no line while there is no fee).
 
 **Sócios sem taxa (#123):** the badges **Sócio · sem taxa** and **Sócio · taxa manual** beside the situation, the filter "Sócio" (Sócios sem taxa, Sócios com taxa) and the read-only worklist "Sócios com taxa" with its column "Conta a receber" are in `shareholder-withdrawal-exemption.md`, section 3.
 
