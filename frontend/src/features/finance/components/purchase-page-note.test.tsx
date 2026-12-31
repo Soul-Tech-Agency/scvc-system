@@ -138,7 +138,7 @@ describe("PurchasePage: where the note is", () => {
     ["with_note", "Tem nota"],
     ["without_note", "Não tem nota"],
     [null, "Não informado"],
-  ] as const)("with a note linked, shows the answer %s as «%s»", async (answer, label) => {
+  ] as const)("with a note linked, shows the answer %s as “%s”", async (answer, label) => {
     servePurchase(() => ({ ...billed, producer_note: answer }));
     const bill = serveBill(false);
     server.use(

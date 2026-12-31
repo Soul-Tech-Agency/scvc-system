@@ -24,7 +24,7 @@ export const REMOVE_TRANSACTION_TEXTS = {
 
 export function removeTransactionTitle(transaction: Transaction): string {
   if (transaction.origin === "transfer") return REMOVE_TRANSACTION_TEXTS.transferTitle;
-  return `Estornar o lançamento «${transaction.description}»?`;
+  return `Estornar o lançamento “${transaction.description}”?`;
 }
 
 export function transferSides(transaction: Transaction): { from: string; to: string } {

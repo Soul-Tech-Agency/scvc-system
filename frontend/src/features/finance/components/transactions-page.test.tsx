@@ -210,7 +210,7 @@ describe("TransactionsPage", () => {
       membership: restrictedTo("transaction:read", "category:read"),
     });
     await screen.findByRole("table");
-    expect(screen.getByText("Você não tem permissão para ver as contas. Peça a um dono a permissão «Contas e caixa: Ver».")).toBeInTheDocument();
+    expect(screen.getByText("Você não tem permissão para ver as contas. Peça a um dono a permissão “Contas e caixa: Ver”.")).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Categoria: Todas" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Novo lançamento" })).not.toBeInTheDocument();
   });
@@ -472,7 +472,7 @@ describe("TransactionsPage", () => {
     expect(screen.queryByText("Estornado")).not.toBeInTheDocument();
     await userEvent.click(within(menu).getByRole("menuitem", { name: "Estornar" }));
     const dialog = await screen.findByRole("alertdialog", {
-      name: "Estornar o lançamento «Tarifa bancária»?",
+      name: "Estornar o lançamento “Tarifa bancária”?",
     });
     expect(
       within(dialog).getByText(

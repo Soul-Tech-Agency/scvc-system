@@ -336,7 +336,7 @@ test.describe("Registrar compra de insumos", () => {
     await page.getByRole("textbox", { name: "Data da compra" }).fill("10/10/2026");
     await page.getByRole("textbox", { name: "Nota (opcional)" }).fill("123456");
     await expect(
-      page.getByText("A conta a pagar será descrita como «Compra de insumos (NF 123456) em 10/10/2026»."),
+      page.getByText("A conta a pagar será descrita como “Compra de insumos (NF 123456) em 10/10/2026”."),
     ).toBeVisible();
 
     await page.getByText("Já foi pago", { exact: true }).click();

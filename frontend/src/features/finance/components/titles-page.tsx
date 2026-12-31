@@ -93,7 +93,7 @@ export const TITLES_TEXTS: Readonly<Record<TitleKind, KindTexts>> = {
     newLabel: "Nova conta a pagar",
     caption: "Lista de contas a pagar",
     emptyOpenText:
-      "Tudo o que a companhia tinha para pagar foi pago. As contas já pagas aparecem em «Situação: Pagas».",
+      "Tudo o que a companhia tinha para pagar foi pago. As contas já pagas aparecem em “Situação: Pagas”.",
     emptyNoneTitle: "Nenhuma conta a pagar ainda",
     emptyNoneText:
       "As contas a pagar nascem das compras de grão, dos insumos e dos fretes, ou você registra uma à mão.",
@@ -105,7 +105,7 @@ export const TITLES_TEXTS: Readonly<Record<TitleKind, KindTexts>> = {
     newLabel: "Nova conta a receber",
     caption: "Lista de contas a receber",
     emptyOpenText:
-      "Tudo o que a companhia tinha para receber foi recebido. As contas já recebidas aparecem em «Situação: Recebidas».",
+      "Tudo o que a companhia tinha para receber foi recebido. As contas já recebidas aparecem em “Situação: Recebidas”.",
     emptyNoneTitle: "Nenhuma conta a receber ainda",
     emptyNoneText:
       "As contas a receber nascem das vendas, das fixações e das retiradas, ou você registra uma à mão.",

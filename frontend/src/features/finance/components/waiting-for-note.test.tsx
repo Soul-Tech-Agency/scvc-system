@@ -38,7 +38,7 @@ const NOVEMBER_TABLE = "Compras à espera de nota da guia Funrural retido em 11/
 const DECEMBER_TABLE = "Compras à espera de nota da guia Funrural retido em 12/2026";
 const FAILURE = "Erro interno. Tente novamente.";
 const LEAD =
-  "Confira se a nota do produtor já existe e ainda não foi anexada. Uma compra respondida «Tem nota» fica aqui até a nota ser anexada.";
+  "Confira se a nota do produtor já existe e ainda não foi anexada. Uma compra respondida “Tem nota” fica aqui até a nota ser anexada.";
 
 const november = aGuideWaitingForNote();
 const december = aGuideWaitingForNote({

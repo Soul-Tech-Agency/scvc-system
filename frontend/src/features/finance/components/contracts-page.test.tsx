@@ -130,7 +130,7 @@ describe("ContractsPage", () => {
     serveContracts(() => [], (query) => (query.has("status") ? 0 : 4));
     const second = renderPage(<ContractsPage />);
     expect(await screen.findByRole("heading", { name: "Nenhum contrato aberto" })).toBeInTheDocument();
-    expect(screen.getByText("Os contratos encerrados aparecem em «Situação: Todos».")).toBeInTheDocument();
+    expect(screen.getByText("Os contratos encerrados aparecem em “Situação: Todos”.")).toBeInTheDocument();
     second.unmount();
 
     serveContracts(() => []);

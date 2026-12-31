@@ -493,8 +493,8 @@ function SalePriceForm({
       />
       {split || splitHref ? (
         <p className="text-sm text-muted-foreground">
-          {split ? SALE_PRICE_TEXTS.split : SALE_PRICE_TEXTS.whole} «
-          {splitHref ? <TextLink href={splitHref}>{SALE_PRICE_TEXTS.divide}</TextLink> : SALE_PRICE_TEXTS.divide}».
+          {split ? SALE_PRICE_TEXTS.split : SALE_PRICE_TEXTS.whole} “
+          {splitHref ? <TextLink href={splitHref}>{SALE_PRICE_TEXTS.divide}</TextLink> : SALE_PRICE_TEXTS.divide}”.
         </p>
       ) : null}
       {mode === "typed" ? (

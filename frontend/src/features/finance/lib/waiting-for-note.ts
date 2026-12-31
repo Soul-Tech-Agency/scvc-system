@@ -7,7 +7,7 @@ export const WAITING_FOR_NOTE_ID = "compras-a-espera-de-nota";
 
 export const WAITING_FOR_NOTE_TEXTS = {
   title: "Compras à espera de nota",
-  lead: "Confira se a nota do produtor já existe e ainda não foi anexada. Uma compra respondida «Tem nota» fica aqui até a nota ser anexada.",
+  lead: "Confira se a nota do produtor já existe e ainda não foi anexada. Uma compra respondida “Tem nota” fica aqui até a nota ser anexada.",
   paidLead: "Estas guias já foram pagas. Anexar a nota não muda o valor pago.",
   guides: "Guias",
   toPay: "A pagar",

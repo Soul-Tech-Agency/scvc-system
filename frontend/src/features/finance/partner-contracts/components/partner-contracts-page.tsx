@@ -73,7 +73,7 @@ export const PARTNER_CONTRACTS_TEXTS = {
   noShareholdersOthers: "Peça a um dono da empresa para informar os sócios em Configurações.",
   informShareholders: "Informar os sócios",
   noOpenTitle: "Nenhum contrato de sócio aberto",
-  noOpenText: "Os encerrados aparecem em «Situação: Todos».",
+  noOpenText: "Os encerrados aparecem em “Situação: Todos”.",
   filteredText:
     "Nenhum contrato de sócio corresponde aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.",
   searchLabel: "Buscar pelo número do contrato",

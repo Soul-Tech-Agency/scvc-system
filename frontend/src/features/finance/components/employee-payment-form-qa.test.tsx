@@ -126,7 +126,7 @@ describe("EmployeePaymentFormPage QA", () => {
     await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
     await screen.findByRole("radio", { name: "A pagar" });
     expect(plain(screen.getByText(/^A conta a pagar será descrita/, { ignore: "[role=status]" }))).toContain(
-      `«Diárias ${monthText()} (4,5 dias)»`,
+      `“Diárias ${monthText()} (4,5 dias)”`,
     );
     expect(await seriousAxeViolations(document.body)).toEqual([]);
   });

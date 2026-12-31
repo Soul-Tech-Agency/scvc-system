@@ -105,7 +105,7 @@ export const INPUT_PURCHASE_FORM_TEXTS = {
   expenseHint: "Escolha uma categoria de despesa.",
   freight: "Frete",
   freightHelp: "O frete entra no custo dos produtos, dividido pelo valor de cada um. Depois de registrada a compra, ele não muda.",
-  carrierAsk: "Para frete de transportadora, peça a um dono «Fretes: Criar».",
+  carrierAsk: "Para frete de transportadora, peça a um dono “Fretes: Criar”.",
   noFreight: "Sem frete",
   noteFreight: "Na mesma nota",
   carrierFreight: "De uma transportadora",
@@ -158,7 +158,7 @@ const API_ERRORS: ApiErrorOptions<InputPurchaseFormInput> = {
 export function titleDescriptionPreview(date: string, invoice: string): string | null {
   if (!isCalendarDate(date)) return null;
   const nota = invoice.trim() ? ` (NF ${invoice.trim()})` : "";
-  return `A conta a pagar será descrita como «Compra de insumos${nota} em ${formatCalendarDate(date)}».`;
+  return `A conta a pagar será descrita como “Compra de insumos${nota} em ${formatCalendarDate(date)}”.`;
 }
 
 export function supplierSentence(total: number): string {

@@ -49,7 +49,7 @@ Desktop:
 | +--------------------------------------------------------------------------------------------------+ |
 | 1–3 de 3                                                                                             |
 |                                                                                                      |
-| O que já foi retido de cada compra também está em Contas a pagar, na categoria «Impostos retidos».   |
+| O que já foi retido de cada compra também está em Contas a pagar, na categoria “Impostos retidos”.   |
 +------------------------------------------------------------------------------------------------------+
 ```
 
@@ -178,7 +178,7 @@ From `docs/product/features/purchase-tax-withholding.md`:
 | AC-14 (the withheld amounts of a period: date, producer, product, gross value, tax, rate, amount, status, the month's payable, with the totals per tax and the reverted ones apart; canceled ones left out) | the list, the totals table, and the line under it |
 | AC-19 (one conta `Funrural retido em 03/2026`, growing with each purchase) | the column "Competência e vencimento" and the line "O que já foi retido…" |
 | AC-22 (a purchase canceled after the month was paid: the withholding becomes Revertido and shows apart) | the badge Revertido, the totals column, and the explanatory line |
-| AC-24 (the report by category shows the month's payable under `Impostos retidos`) | the line "…na categoria «Impostos retidos»"; the report itself is `category-report.md`, which needs no change |
+| AC-24 (the report by category shows the month's payable under `Impostos retidos`) | the line "…na categoria “Impostos retidos”"; the report itself is `category-report.md`, which needs no change |
 | AC-17 (a member without `withholding_tax:*` cannot change the registry) | the tab and the filter that need `withholding_tax:read` are absent for them; this list needs only `purchase:read` |
 
 From `docs/product/features/funrural-due-date.md`:

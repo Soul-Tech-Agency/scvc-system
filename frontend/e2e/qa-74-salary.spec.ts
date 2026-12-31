@@ -451,7 +451,7 @@ test.describe("S1b: manual salary payment form", () => {
     const notes = page.getByRole("textbox", { name: /^Observações/ });
     await expect(notes).toBeFocused();
     await expect(notes).toHaveValue(lateNote);
-    await expect(page.locator('[data-slot="alert-description"]').getByText(`«Prêmio ${now.text}»`)).toBeVisible();
+    await expect(page.locator('[data-slot="alert-description"]').getByText(`“Prêmio ${now.text}”`)).toBeVisible();
     await expect(move).toHaveCount(0);
     expect(bodies).toHaveLength(1);
 

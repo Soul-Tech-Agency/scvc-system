@@ -151,7 +151,7 @@ describe("inter-company payment in the settlement dialog", () => {
         "O valor sai da conta Cartão SCVC da Fazenda São Carlos, não desta companhia. Com a baixa, esta companhia fica devendo R$ 1.840,00 à Fazenda São Carlos: uma conta a pagar é criada aqui e uma conta a receber lá.",
       ),
     ).toBeInTheDocument();
-    expect(within(dialog).getByText("A Fazenda São Carlos vê a descrição desta conta: «Energia de setembro».")).toBeInTheDocument();
+    expect(within(dialog).getByText("A Fazenda São Carlos vê a descrição desta conta: “Energia de setembro”.")).toBeInTheDocument();
     expect(within(dialog).getByText(/^Sai da conta Cartão SCVC da Fazenda São Carlos: R\$/, { ignore: "[role=status]" })).toBeInTheDocument();
 
     await userEvent.click(within(dialog).getByRole("button", { name: "Dar baixa" }));

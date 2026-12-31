@@ -8,15 +8,15 @@ Rules: `docs/product/features/contract-by-mistake.md`; `backend/crates/finance/d
 
 "Remover" (row menu and "Mais ações") is never disabled: a greyed item can't say how to get out. It opens one of two windows.
 
-**A. Nothing known to be in the way** (`ConfirmDialog`, destructive, with `reason`): "Remover o contrato de venda 902/2026 com Empresa B?", "Ele sai da lista de contratos e dos totais. Os dados e as vias assinadas ficam guardados. Dá para trazer de volta em «Situação: Removidos». As ligações com outros contratos e a troca saem e não voltam. Quem removeu e o motivo aparecem nos avisos."; with a broker, also "O corretor, as comissões e a conta a pagar dele também saem e não voltam." The field "Motivo" is required: empty (the screen) or under 10 characters (the API, `invalid` on `reason`), "Informe o motivo, com pelo menos 10 caracteres." `DELETE /contracts/{id}` with `{reason}`; toast "Contrato removido."
+**A. Nothing known to be in the way** (`ConfirmDialog`, destructive, with `reason`): "Remover o contrato de venda 902/2026 com Empresa B?", "Ele sai da lista de contratos e dos totais. Os dados e as vias assinadas ficam guardados. Dá para trazer de volta em “Situação: Removidos”. As ligações com outros contratos e a troca saem e não voltam. Quem removeu e o motivo aparecem nos avisos."; with a broker, also "O corretor, as comissões e a conta a pagar dele também saem e não voltam." The field "Motivo" is required: empty (the screen) or under 10 characters (the API, `invalid` on `reason`), "Informe o motivo, com pelo menos 10 caracteres." `DELETE /contracts/{id}` with `{reason}`; toast "Contrato removido."
 
 **B. Something is tied** ("Ainda não dá para remover", only "Fechar"): known from `delivered`, `fixed`, `shortfall`, `advance_balance` and `advances`, or because the API refused A with `contract_in_use`. "Desfaça nesta ordem e tente de novo:" and an `ol` with only the steps that apply (`contractRemovalSteps`):
 
 | Step | When | Text | Way there |
 |---|---|---|---|
 | Baixas | any other step | "Estorne as baixas (pagamentos e recebimentos) das contas deste contrato e das cargas dele." (who can't: "Peça a quem pode estornar as baixas…") | none |
-| Reabrir | closed with something tied, or with the charge of its difference | "Reabra o contrato, em «Mais ações»." (not the owner: "Peça ao dono para reabrir o contrato."); with the charge, "A cobrança da diferença fica como Estornada." | none |
-| Cargas | `delivered` above zero | sale: "Tire as cargas do contrato: em cada venda, use «Dividir entre contratos» ou cancele a venda."; purchase: "Estorne as compras do contrato." Without `sale:update`: "Peça a quem pode dividir ou cancelar as vendas para tirar as cargas do contrato."; without `movement:create`: "Peça a quem pode estornar as compras do contrato." | "Ver as vendas (compras) deste contrato", with `sale:read` (`purchase:read`) |
+| Reabrir | closed with something tied, or with the charge of its difference | "Reabra o contrato, em “Mais ações”." (not the owner: "Peça ao dono para reabrir o contrato."); with the charge, "A cobrança da diferença fica como Estornada." | none |
+| Cargas | `delivered` above zero | sale: "Tire as cargas do contrato: em cada venda, use “Dividir entre contratos” ou cancele a venda."; purchase: "Estorne as compras do contrato." Without `sale:update`: "Peça a quem pode dividir ou cancelar as vendas para tirar as cargas do contrato."; without `movement:create`: "Peça a quem pode estornar as compras do contrato." | "Ver as vendas (compras) deste contrato", with `sale:read` (`purchase:read`) |
 | Fixações | sale contract with `fixed` above zero (a purchase's fixação is a purchase) | "Remova as fixações."; without `fixation:delete`, "Peça a quem pode remover as fixações." | on the page, "Ir para Fixações", with `fixation:read` |
 | Adiantamento | one not reversed | "Estorne o adiantamento." (who can't: "Peça a quem pode…") | on the page, "Ir para Adiantamentos" |
 
@@ -26,7 +26,7 @@ From the list, one link "Abrir o contrato" takes the place of the ways inside th
 |---|---|
 | `contract_has_commission_history` | API's message, "Este contrato não pode ser removido: a comissão é histórico do corretor.", and only "Fechar" |
 | `title_has_settlements` (the broker's bill) | API's message, today's hint and "Ver a conta a pagar" (`contract.md`) |
-| `period_closed` | API's message and, for the owner, "Reabra o mês em «Fechamento» e tente de novo.", for the others "Peça ao dono para reabrir o mês e tente de novo." |
+| `period_closed` | API's message and, for the owner, "Reabra o mês em “Fechamento” e tente de novo.", for the others "Peça ao dono para reabrir o mês e tente de novo." |
 | `conflict` | API's message; the reason stays typed |
 | 404 (somebody removed it first) | the window closes; the list reads again, the page becomes the removed contract's |
 

@@ -152,8 +152,8 @@ When a line's quantity is more than its contract's remaining without this sale, 
 +------------------------------------------------------------+
 | Lançar acima do contrato?                                  |
 | O contrato 038/2026 fica 8.100,0 kg (135,00 sc) acima da   |
-| quantidade contratada. Ele passa a aparecer como «Acima do |
-| contrato».                                                 |
+| quantidade contratada. Ele passa a aparecer como “Acima do |
+| contrato”.                                                 |
 |                                                            |
 |                     [ Voltar ] [ Lançar acima do contrato ] |
 +------------------------------------------------------------+

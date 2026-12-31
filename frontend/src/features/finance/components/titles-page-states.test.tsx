@@ -294,7 +294,7 @@ describe("TitlesPage: states", () => {
     expect(await screen.findByRole("heading", { name: "Nenhuma conta em aberto" })).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Tudo o que a companhia tinha para receber foi recebido. As contas já recebidas aparecem em «Situação: Recebidas».",
+        "Tudo o que a companhia tinha para receber foi recebido. As contas já recebidas aparecem em “Situação: Recebidas”.",
       ),
     ).toBeInTheDocument();
     for (const link of screen.getAllByRole("link", { name: "Nova conta a receber" })) {

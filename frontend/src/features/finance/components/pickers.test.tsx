@@ -110,7 +110,7 @@ describe("AccountSelect", () => {
 
   it("is replaced by a sentence without account:read", () => {
     renderPage(<AccountHarness />, { membership: restrictedTo("transaction:read") });
-    expect(screen.getByText("Você não tem permissão para ver as contas. Peça a um dono a permissão «Contas e caixa: Ver».")).toBeInTheDocument();
+    expect(screen.getByText("Você não tem permissão para ver as contas. Peça a um dono a permissão “Contas e caixa: Ver”.")).toBeInTheDocument();
     expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
   });
 });
