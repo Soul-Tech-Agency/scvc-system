@@ -277,7 +277,7 @@ General notice of a guide, with F5 and F6 on, in place of today's: "Esta conta s
 - **AC-45** (G-9) Given a copy of the database with guides unpaid, partly paid, paid, grown after being paid, and removed at zero, when the migration of part 4 runs, then no guide, parcela, baixa or withholding changes, and every list and bill answers the same. It only adds (Tables, Production). Test: `the_guides_migration_changes_no_existing_row`.
   - The guide of each amount, nullable: `finance.purchase_withholdings.guide_title_id`. Empty means the month's first guide.
   - The purchase a guide's reversal came from, nullable.
-  - The reason code `withholding_left_month`.
+  - The reason code `withholding_left_month` (**built ahead of the rest**, only read: migration `20270305100000`).
   - The two database guards of an "Estornada" bill, which take one whole reversal, also take several that add up to the bill, only on a month's guide.
 - **AC-46** (G-5) Given the migration of part 10, then the protection that allows one live bill per operation (`titles_origin_active_key`) is replaced by the same one without the months' guides: the new one is created first, and the old one is dropped in a migration of its own that checks the new one is there. Every other operation keeps one live bill, and two guides of a month never have the same number (`titles_origin_seq_key`). The migration first proves that no row breaks it, and the agent's task carries the user's approval (Production). Test: `only_the_months_guides_may_have_two_live_bills`.
 - **AC-47** Given both switches off, then every write is today's. B undone takes the unpaid November guide from R$ 489,00 to R$ 326,00 in place, and at zero it is removed. A guide with a payment never decreases, and E takes the paid one to R$ 652,00, owing R$ 163,00. The current tests pass unchanged (Guide). Test: `with_the_switches_off_a_guide_is_written_as_before`.
@@ -385,7 +385,7 @@ What today's code does that these rules change:
 - `apply_months` (`infra/database/unit_of_work.rs`) reads one title per month, an "Estornada" one included, sets it to the month's whole withheld total, grows a paid one, and removes it at zero. It must compare per guide, with the reversals taken out.
 - `month_payable` (`usecases/withholding.rs`) and `month_inputs` (`infra/database/competence.rs`) also take one title per month. The join of the withheld list would repeat each row with two guides, and its `title_status` counts a reversal as a payment.
 - `Title::settled()` includes reversals. `can_adjust`, `empties`, `replace_installments`, `has_settlements` in the API and `titles_ever_settled` (the change of the tax's day, which counts any settlement row, a reversal's included) must look at payments only.
-- `Title::reverse` refuses a month's guide, and `ReversalReason` has no `withholding_left_month`.
+- `Title::reverse` refuses a month's guide; `ReversalReason` reads `withholding_left_month`, and nothing writes it.
 - On an unpaid guide whose last parcela can't take a decrease, a tax change is refused and an undone purchase is left "Revertido" (AC-19).
 - The bill's page has no "Estornado", lists a reversal in "Baixas" as "Conta removida" with a button "Estornar" the server refuses, and gets no reason from the API. It writes "Estornado" where the commissions and the filter write "Estornada".
 - `finance.withholding_notices`: a stored kind the previous version doesn't know makes its whole bell fail. That is why AC-40 stores none, and why Q-2 (b) would count from the lists, without a table.
