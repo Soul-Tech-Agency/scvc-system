@@ -1,27 +1,28 @@
-#![allow(dead_code)]
-
 use axum::Json;
+use axum::extract::State;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
-use shared_kernel::{Actor, PageMeta, PageRequest, UseCaseError};
+use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use super::{PersonData, PersonKindData, RefData, ResponsibleData};
+use super::{
+    PersonData, PersonKindData, RefData, ResponsibleData, RunSituationData, TasksState, area_ref,
+    sector_ref,
+};
+use crate::application::usecases::labels::Labels;
+use crate::application::usecases::routine_run::conclude::ConcludeRoutineRunRequest;
+use crate::application::usecases::routine_run::get::GetRoutineRunRequest;
+use crate::application::usecases::routine_run::list::ListRoutineRunsRequest;
+use crate::application::usecases::routine_run::list_mine::ListMyRoutineRunsRequest;
+use crate::enterprise::entities::routine_run::RoutineRun;
+use crate::enterprise::value_objects::run_situation::RunSituation;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum RunStatusData {
     Pending,
-    Done,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum RunSituationData {
-    Pending,
-    NotDone,
     Done,
 }
 
@@ -59,15 +60,74 @@ pub struct RoutineRunData {
     caller_is_responsible: bool,
 }
 
+impl RoutineRunData {
+    fn new(run: &RoutineRun, labels: &Labels) -> Self {
+        Self {
+            id: run.id,
+            routine_id: run.routine_id,
+            day: run.day,
+            title: run.title.clone(),
+            area: area_ref(run.area_id, labels),
+            sector: run.sector_id.map(|sector_id| sector_ref(sector_id, labels)),
+            responsibles: labels
+                .people_of(&run.responsibles)
+                .iter()
+                .map(ResponsibleData::new)
+                .collect(),
+            items: run
+                .items
+                .iter()
+                .map(|item| RunItemData {
+                    item_id: item.item_id,
+                    text: item.text.clone(),
+                    checked: item.checked,
+                })
+                .collect(),
+            status: if run.conclusion.is_some() {
+                RunStatusData::Done
+            } else {
+                RunStatusData::Pending
+            },
+            not_done: run.situation(labels.today()) == RunSituation::NotDone,
+            late: run.is_late(),
+            concluded_by: run
+                .conclusion
+                .map(|conclusion| PersonData::new(conclusion.by, labels)),
+            concluded_at: run.conclusion.map(|conclusion| conclusion.at),
+            caller_is_responsible: labels.me().is_some_and(|me| run.is_responsible(&me)),
+        }
+    }
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct RoutineRunBody {
     data: RoutineRunData,
+}
+
+impl RoutineRunBody {
+    fn new(run: &RoutineRun, labels: &Labels) -> Self {
+        Self {
+            data: RoutineRunData::new(run, labels),
+        }
+    }
 }
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct RoutineRunListBody {
     data: Vec<RoutineRunData>,
     meta: PageMeta,
+}
+
+impl RoutineRunListBody {
+    fn new(runs: &[RoutineRun], meta: PageMeta, labels: &Labels) -> Self {
+        Self {
+            data: runs
+                .iter()
+                .map(|run| RoutineRunData::new(run, labels))
+                .collect(),
+            meta,
+        }
+    }
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -101,17 +161,6 @@ pub struct MyRoutineRunsQuery {
     per_page: Option<u32>,
 }
 
-fn no_runs(
-    page: Option<u32>,
-    per_page: Option<u32>,
-) -> Result<Json<RoutineRunListBody>, UseCaseError> {
-    let page = PageRequest::new(page, per_page)?;
-    Ok(Json(RoutineRunListBody {
-        data: Vec::new(),
-        meta: PageMeta::new(&page, 0),
-    }))
-}
-
 #[utoipa::path(
     get,
     path = "/routine-runs",
@@ -129,11 +178,31 @@ fn no_runs(
     )
 )]
 pub async fn list(
+    State(usecases): TasksState,
     actor: Actor,
     ApiQuery(query): ApiQuery<RoutineRunListQuery>,
 ) -> Result<Json<RoutineRunListBody>, UseCaseError> {
-    actor.require("routine:read")?;
-    no_runs(query.page, query.per_page)
+    let response = usecases
+        .list_routine_runs
+        .handle(
+            &actor,
+            ListRoutineRunsRequest {
+                page: query.page,
+                per_page: query.per_page,
+                routine_id: query.routine_id,
+                from: query.from,
+                to: query.to,
+                situation: query.status.map(Into::into),
+                responsible_id: query.responsible_id,
+                responsible_employee: query.responsible_kind == Some(PersonKindData::Employee),
+            },
+        )
+        .await?;
+    Ok(Json(RoutineRunListBody::new(
+        &response.data,
+        response.meta,
+        &response.labels,
+    )))
 }
 
 #[utoipa::path(
@@ -153,11 +222,25 @@ pub async fn list(
     )
 )]
 pub async fn list_mine(
+    State(usecases): TasksState,
     actor: Actor,
     ApiQuery(query): ApiQuery<MyRoutineRunsQuery>,
 ) -> Result<Json<RoutineRunListBody>, UseCaseError> {
-    actor.caller().require_user()?;
-    no_runs(query.page, query.per_page)
+    let response = usecases
+        .list_my_routine_runs
+        .handle(
+            &actor,
+            ListMyRoutineRunsRequest {
+                page: query.page,
+                per_page: query.per_page,
+            },
+        )
+        .await?;
+    Ok(Json(RoutineRunListBody::new(
+        &response.data,
+        response.meta,
+        &response.labels,
+    )))
 }
 
 #[utoipa::path(
@@ -177,11 +260,15 @@ pub async fn list_mine(
     )
 )]
 pub async fn get(
+    State(usecases): TasksState,
     actor: Actor,
-    ApiPath(_): ApiPath<Uuid>,
+    ApiPath(id): ApiPath<Uuid>,
 ) -> Result<Json<RoutineRunBody>, UseCaseError> {
-    actor.require("routine:read")?;
-    Err(UseCaseError::NotFound("routine_run"))
+    let response = usecases
+        .get_routine_run
+        .handle(&actor, GetRoutineRunRequest { id })
+        .await?;
+    Ok(Json(RoutineRunBody::new(&response.data, &response.labels)))
 }
 
 #[utoipa::path(
@@ -204,11 +291,20 @@ pub async fn get(
     )
 )]
 pub async fn conclude(
+    State(usecases): TasksState,
     actor: Actor,
-    ApiPath(_): ApiPath<Uuid>,
-    ApiJson(_): ApiJson<ConcludeRoutineRunBody>,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<ConcludeRoutineRunBody>,
 ) -> Result<Json<RoutineRunBody>, UseCaseError> {
-    actor.caller().require_user()?;
-    actor.require("routine:update")?;
-    Err(UseCaseError::NotFound("routine_run"))
+    let response = usecases
+        .conclude_routine_run
+        .handle(
+            &actor,
+            ConcludeRoutineRunRequest {
+                id,
+                checked_item_ids: body.checked_item_ids,
+            },
+        )
+        .await?;
+    Ok(Json(RoutineRunBody::new(&response.data, &response.labels)))
 }

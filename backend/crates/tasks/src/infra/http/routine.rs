@@ -1,23 +1,25 @@
-#![allow(dead_code)]
-
 use axum::Json;
+use axum::extract::State;
 use axum::http::StatusCode;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, IdempotentJson};
-use shared_kernel::{Actor, PageMeta, PageRequest, UseCaseError};
+use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use super::{PersonKindData, PersonRefBody, RefData, ResponsibleData, present};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum RecurrenceKindData {
-    Daily,
-    EveryNDays,
-    Weekly,
-}
+use super::{
+    PersonKindData, PersonRefBody, RecurrenceKindData, RefData, ResponsibleData, TasksState,
+    area_ref, created_or, present, references, sector_ref,
+};
+use crate::application::usecases::labels::Labels;
+use crate::application::usecases::routine::SentRecurrence;
+use crate::application::usecases::routine::get::GetRoutineRequest;
+use crate::application::usecases::routine::list::ListRoutinesRequest;
+use crate::application::usecases::routine::register::RegisterRoutineRequest;
+use crate::application::usecases::routine::remove::RemoveRoutineRequest;
+use crate::application::usecases::routine::update::UpdateRoutineRequest;
+use crate::enterprise::entities::routine::{ItemInput, Routine};
 
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -28,6 +30,16 @@ pub struct RecurrenceBody {
     every_days: Option<i32>,
     /// Only for `weekly`: at least one, from 1 (Monday) to 7 (Sunday).
     weekdays: Option<Vec<i32>>,
+}
+
+impl From<RecurrenceBody> for SentRecurrence {
+    fn from(body: RecurrenceBody) -> Self {
+        Self {
+            kind: body.kind.into(),
+            every_days: body.every_days,
+            weekdays: body.weekdays.unwrap_or_default(),
+        }
+    }
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -47,6 +59,15 @@ pub struct RoutineItemBody {
     #[serde(default)]
     #[schema(example = "Ração")]
     text: String,
+}
+
+impl From<RoutineItemBody> for ItemInput {
+    fn from(body: RoutineItemBody) -> Self {
+        Self {
+            id: body.id,
+            text: body.text,
+        }
+    }
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -108,9 +129,52 @@ pub struct RoutineData {
     deleted_at: Option<DateTime<Utc>>,
 }
 
+impl RoutineData {
+    fn new(routine: &Routine, labels: &Labels) -> Self {
+        let recurrence = routine.recurrence();
+        Self {
+            id: routine.id(),
+            title: routine.title().to_string(),
+            area: area_ref(routine.area_id(), labels),
+            sector: routine
+                .sector_id()
+                .map(|sector_id| sector_ref(sector_id, labels)),
+            responsibles: labels
+                .people_of(routine.responsibles())
+                .iter()
+                .map(ResponsibleData::new)
+                .collect(),
+            recurrence: RecurrenceData {
+                kind: recurrence.kind().into(),
+                every_days: recurrence.every_days(),
+                weekdays: recurrence.weekdays().to_vec(),
+            },
+            start_date: routine.start_date(),
+            items: routine
+                .items()
+                .iter()
+                .map(|item| RoutineItemData {
+                    id: item.id,
+                    text: item.text.clone(),
+                })
+                .collect(),
+            created_at: routine.created_at(),
+            deleted_at: routine.deleted_at(),
+        }
+    }
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct RoutineBody {
     data: RoutineData,
+}
+
+impl RoutineBody {
+    fn new(routine: &Routine, labels: &Labels) -> Self {
+        Self {
+            data: RoutineData::new(routine, labels),
+        }
+    }
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -153,11 +217,30 @@ pub struct RoutineListQuery {
     )
 )]
 pub async fn register(
+    State(usecases): TasksState,
     actor: Actor,
-    IdempotentJson(_, _): IdempotentJson<RegisterRoutineBody>,
+    IdempotentJson(body, retry): IdempotentJson<RegisterRoutineBody>,
 ) -> Result<(StatusCode, Json<RoutineBody>), UseCaseError> {
-    actor.require("routine:create")?;
-    Err(UseCaseError::NotFound("routine"))
+    let response = usecases
+        .register_routine
+        .handle(
+            &actor,
+            RegisterRoutineRequest {
+                title: body.title,
+                area_id: body.area_id,
+                sector_id: body.sector_id,
+                responsibles: body.responsibles.into_iter().map(Into::into).collect(),
+                recurrence: body.recurrence.into(),
+                start_date: body.start_date,
+                items: body.items.into_iter().map(Into::into).collect(),
+                retry,
+            },
+        )
+        .await?;
+    Ok((
+        created_or(response.replayed),
+        Json(RoutineBody::new(&response.data, &response.labels)),
+    ))
 }
 
 #[utoipa::path(
@@ -177,14 +260,32 @@ pub async fn register(
     )
 )]
 pub async fn list(
+    State(usecases): TasksState,
     actor: Actor,
     ApiQuery(query): ApiQuery<RoutineListQuery>,
 ) -> Result<Json<RoutineListBody>, UseCaseError> {
-    actor.require("routine:read")?;
-    let page = PageRequest::new(query.page, query.per_page)?;
+    let response = usecases
+        .list_routines
+        .handle(
+            &actor,
+            ListRoutinesRequest {
+                page: query.page,
+                per_page: query.per_page,
+                area_id: query.area_id,
+                sector_id: query.sector_id,
+                responsible_id: query.responsible_id,
+                responsible_employee: query.responsible_kind == Some(PersonKindData::Employee),
+                include_removed: query.include_removed.unwrap_or(false),
+            },
+        )
+        .await?;
     Ok(Json(RoutineListBody {
-        data: Vec::new(),
-        meta: PageMeta::new(&page, 0),
+        data: response
+            .data
+            .iter()
+            .map(|routine| RoutineData::new(routine, &response.labels))
+            .collect(),
+        meta: response.meta,
     }))
 }
 
@@ -205,11 +306,15 @@ pub async fn list(
     )
 )]
 pub async fn get(
+    State(usecases): TasksState,
     actor: Actor,
-    ApiPath(_): ApiPath<Uuid>,
+    ApiPath(id): ApiPath<Uuid>,
 ) -> Result<Json<RoutineBody>, UseCaseError> {
-    actor.require("routine:read")?;
-    Err(UseCaseError::NotFound("routine"))
+    let response = usecases
+        .get_routine
+        .handle(&actor, GetRoutineRequest { id })
+        .await?;
+    Ok(Json(RoutineBody::new(&response.data, &response.labels)))
 }
 
 #[utoipa::path(
@@ -235,12 +340,30 @@ pub async fn get(
     )
 )]
 pub async fn update(
+    State(usecases): TasksState,
     actor: Actor,
-    ApiPath(_): ApiPath<Uuid>,
-    ApiJson(_): ApiJson<UpdateRoutineBody>,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<UpdateRoutineBody>,
 ) -> Result<Json<RoutineBody>, UseCaseError> {
-    actor.require("routine:update")?;
-    Err(UseCaseError::NotFound("routine"))
+    let response = usecases
+        .update_routine
+        .handle(
+            &actor,
+            UpdateRoutineRequest {
+                id,
+                title: body.title,
+                area_id: body.area_id,
+                sector_id: body.sector_id,
+                responsibles: references(body.responsibles),
+                recurrence: body.recurrence.map(Into::into),
+                start_date: body.start_date,
+                items: body
+                    .items
+                    .map(|items| items.into_iter().map(Into::into).collect()),
+            },
+        )
+        .await?;
+    Ok(Json(RoutineBody::new(&response.data, &response.labels)))
 }
 
 #[utoipa::path(
@@ -261,9 +384,13 @@ pub async fn update(
     )
 )]
 pub async fn remove(
+    State(usecases): TasksState,
     actor: Actor,
-    ApiPath(_): ApiPath<Uuid>,
+    ApiPath(id): ApiPath<Uuid>,
 ) -> Result<Json<RoutineBody>, UseCaseError> {
-    actor.require("routine:delete")?;
-    Err(UseCaseError::NotFound("routine"))
+    let response = usecases
+        .remove_routine
+        .handle(&actor, RemoveRoutineRequest { id })
+        .await?;
+    Ok(Json(RoutineBody::new(&response.data, &response.labels)))
 }

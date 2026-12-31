@@ -274,6 +274,8 @@ An action is `<module>.<entity>.<usecase>`. Its label is "{noun of the usecase} 
 | `monitoring.company_purged` | Apagamento dos dados das câmeras |
 | `tasks.task.change_status` | Mudança de status de tarefa |
 | `tasks.task.seen` | Tarefa marcada como vista |
+| `tasks.routine_run.conclude` | Conclusão da execução da rotina |
+| `tasks.routine_run.create_due` | Execuções das rotinas criadas (by the system, one record per company and pass, with how many) |
 | `tasks.daily_report.send` | Envio do relatório do dia |
 | `staff.employee.register` | Cadastro de funcionário |
 | `staff.employee.update` | Alteração de funcionário |

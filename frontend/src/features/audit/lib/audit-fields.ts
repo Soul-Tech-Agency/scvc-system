@@ -758,6 +758,7 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
   rule_id: "Regra fiscal",
   run_id: "Folha ou recálculo",
   run_type: "Tipo da folha",
+  runs: "Execuções",
   sale: "Venda",
   sale_contract_id: "Contrato de venda",
   sale_id: "Venda",

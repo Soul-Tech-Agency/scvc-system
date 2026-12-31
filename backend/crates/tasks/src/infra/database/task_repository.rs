@@ -149,7 +149,7 @@ struct Binds<'a> {
     filter: &'a TaskFilter,
 }
 
-fn split(people: &[PersonRef]) -> (Vec<Uuid>, Vec<Uuid>) {
+pub(super) fn split(people: &[PersonRef]) -> (Vec<Uuid>, Vec<Uuid>) {
     (
         people
             .iter()

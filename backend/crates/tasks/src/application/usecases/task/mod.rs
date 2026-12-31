@@ -42,7 +42,7 @@ pub fn task_state(task: &Task) -> Value {
     })
 }
 
-async fn require_sector_of_area(
+pub async fn require_sector_of_area(
     sectors: &dyn SectorRepository,
     company_id: Uuid,
     area_id: Option<Uuid>,
