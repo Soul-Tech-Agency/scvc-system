@@ -132,6 +132,8 @@ finance_board_price_get                    read       -        Consultar preço 
 finance_board_price_list                   read       -        Listar preços da lousa
 finance_board_price_register               write      -        Cadastrar preço da lousa
 finance_board_price_remove                 write      physical Remover preço da lousa
+finance_broker_debit_confirm               closed     -        Confirmar devolução de comissão
+finance_broker_debit_decline               closed     -        Recusar devolução de comissão
 finance_broker_debit_get                   closed     -        Consultar devolução de comissão
 finance_broker_debit_list                  closed     -        Listar devoluções de comissão
 finance_card_account_preview               closed     -        -

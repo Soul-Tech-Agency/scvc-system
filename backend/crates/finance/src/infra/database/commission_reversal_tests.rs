@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 use super::company_data_repository::PgCompanyDataRepository;
 use super::export::export_company;
+use super::queries::partner_open_items;
 use super::repositories as pg_repositories;
 use super::testing::{migrate, reapply_after, revert_after};
 use crate::application::repositories::traits::commission_repository::{
@@ -710,6 +711,103 @@ async fn a_debit_is_listed_with_its_load_and_found_by_its_last_answer(pool: PgPo
         };
         assert_eq!(list(company, filter).await.len(), usize::from(to_check));
     }
+}
+
+/// What the receivables of the debits add up to, with how many there are.
+async fn debit_bills(pool: &PgPool) -> (i64, i64) {
+    sqlx::query_as(
+        "SELECT count(DISTINCT t.id), COALESCE(sum(i.amount), 0)::bigint
+         FROM finance.titles t JOIN finance.installments i ON i.title_id = t.id
+         WHERE t.origin = 'broker_debit' AND t.deleted_at IS NULL",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test(migrations = false)]
+async fn two_confirmations_create_one_bill_and_the_next_debit_shares_the_category(pool: PgPool) {
+    migrate(&pool).await;
+    let repositories = Some(pg_repositories(&pool));
+    let rate = CommissionRate::PerSack(10);
+    let scene = Scene::new(repositories, ContractKind::Sale, rate, 10_000).await;
+    scene.undo(scene.loads[0]).await;
+
+    let (one, other) = tokio::join!(Box::pin(scene.confirm(0)), Box::pin(scene.confirm(0)));
+
+    assert_eq!(usize::from(one.is_ok()) + usize::from(other.is_ok()), 1);
+    assert_eq!(debit_bills(&pool).await, (1, 5_000));
+    let named: Vec<(String, i64, bool)> = sqlx::query_as(
+        "SELECT e.kind, e.amount, t.origin_id = e.proposal_id
+         FROM finance.broker_debit_events e JOIN finance.titles t ON t.id = e.title_id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(named, [("confirmed".to_string(), 5_000, true)]);
+
+    scene.undo(scene.loads[1]).await;
+    scene.confirm(1).await.unwrap();
+
+    assert_eq!(debit_bills(&pool).await, (2, 10_000));
+    let categories: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM finance.categories WHERE name = 'Devolução de comissão'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(categories, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_confirmation_and_an_undone_payment_never_leave_a_bill_too_high(pool: PgPool) {
+    migrate(&pool).await;
+    let repositories = Some(pg_repositories(&pool));
+    let rate = CommissionRate::PerSack(10);
+    let scene = Scene::new(repositories, ContractKind::Sale, rate, 9_000).await;
+    let payment = scene.pay_from_account(1_000).await;
+    scene.undo(scene.loads[0]).await;
+    assert_eq!(scene.debits().await, [5_000]);
+
+    let (confirmed, undone) = tokio::join!(
+        Box::pin(scene.confirm(0)),
+        Box::pin(scene.reverse_payment(payment))
+    );
+
+    let owed = match (confirmed.is_ok(), undone.is_ok()) {
+        (true, true) => (1, 4_000),
+        (true, false) => (1, 5_000),
+        (false, true) => (0, 0),
+        (false, false) => panic!("{confirmed:?} {undone:?}"),
+    };
+    assert_eq!(debit_bills(&pool).await, owed);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_waiting_debit_blocks_the_partners_purge_once_it_can_be_decided(pool: PgPool) {
+    migrate(&pool).await;
+    let broker = Broker::new(&pool, Uuid::now_v7()).await;
+    let (_, proposal) = broker.reverse(&pool).await;
+    let paid = "UPDATE finance.installments SET settled = amount";
+    run(&pool, paid.to_string()).await.unwrap();
+    let open = async |company: Uuid, debits: bool| {
+        partner_open_items(&pool, company, broker.broker, debits)
+            .await
+            .unwrap()
+            .title
+    };
+
+    assert!(open(broker.company, true).await);
+    assert!(!open(broker.company, false).await);
+    assert!(!open(Uuid::now_v7(), true).await);
+    run(&pool, broker.event(proposal, 1, LOWERED))
+        .await
+        .unwrap();
+    assert!(open(broker.company, true).await);
+    run(&pool, broker.event(proposal, 2, DECLINED))
+        .await
+        .unwrap();
+    assert!(!open(broker.company, true).await);
 }
 
 /// The purge of the version before knows only the proposals.

@@ -100,6 +100,7 @@ struct BrokerDebitEventRow {
     kind: String,
     cause: Option<String>,
     amount: i64,
+    title_id: Option<Uuid>,
     reason: Option<String>,
     created_by: Option<Uuid>,
     created_at: DateTime<Utc>,
@@ -119,6 +120,7 @@ impl BrokerDebitEventRow {
                 .transpose()
                 .map_err(corrupt)?,
             amount: self.amount,
+            title_id: self.title_id,
             reason: self.reason,
             created_by: self.created_by,
             created_at: self.created_at,
@@ -535,7 +537,8 @@ impl CommissionRepository for PgCommissionRepository {
                 .await?;
         let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
         let changes: Vec<BrokerDebitEventRow> = sqlx::query_as(
-            "SELECT id, proposal_id, seq, kind, cause, amount, reason, created_by, created_at
+            "SELECT id, proposal_id, seq, kind, cause, amount, title_id, reason, created_by,
+                    created_at
              FROM finance.broker_debit_events
              WHERE company_id = $1 AND proposal_id = ANY($2)
              ORDER BY proposal_id, seq",

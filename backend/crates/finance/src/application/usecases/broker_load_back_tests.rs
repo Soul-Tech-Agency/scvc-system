@@ -2,12 +2,13 @@
 //! his launched again stays as the choice left it, and one entered late pays the new broker by the
 //! old rate: the contract never owes more than it did.
 use chrono::Utc;
-use shared_kernel::Caller;
 use shared_kernel::events::{ActionPerformed, MovementRegistered};
 use shared_kernel::value_objects::MovementKind;
+use shared_kernel::{Caller, UseCaseError};
 use uuid::Uuid;
 
 use super::Repositories;
+use super::broker_debit::confirm::{ConfirmBrokerDebitRequest, ConfirmBrokerDebitUseCase};
 use super::brokerage::{
     BrokerageInput, BrokeragePatch, Leftover, RateInput, RateValueInput, purchase_delivery,
 };
@@ -20,6 +21,8 @@ use super::not_charged::origin_guard::testing::not_charge;
 use super::purchase::ContractInput;
 use super::purchase::update::{UpdatePurchaseRequest, UpdatePurchaseUseCase};
 use super::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
+use super::settlement::register::{RegisterSettlementRequest, RegisterSettlementUseCase};
+use super::settlement::remove::{RemoveSettlementRequest, RemoveSettlementUseCase};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::enterprise::entities::broker_debit::BrokerDebitEvent;
 use crate::enterprise::entities::brokerage::{Brokerage, BrokerageTerms};
@@ -29,7 +32,7 @@ use crate::enterprise::entities::purchase::{Purchase, PurchaseDraft};
 use crate::enterprise::entities::sale::{Sale, SaleDraft};
 use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
 use crate::enterprise::value_objects::broker_debit::{BrokerDebitCause, BrokerDebitEventKind};
-use crate::enterprise::value_objects::calendar::date_of;
+use crate::enterprise::value_objects::calendar::{date_of, today};
 use crate::enterprise::value_objects::commission_rate::CommissionRate::{
     self, Fixed, PerSack, Percentage,
 };
@@ -177,6 +180,63 @@ impl Scene {
             .iter()
             .map(|debit| debit.amount)
             .collect()
+    }
+
+    /// The owner confirms the debit at `index`, seen at its first version, due today.
+    pub async fn confirm(&self, index: usize) -> Result<(), UseCaseError> {
+        let commissions = &self.repositories.commissions;
+        let debits = commissions.broker_debits(self.kit.company_id, self.old.id());
+        let id = debits.await.unwrap()[index].proposal_id;
+        ConfirmBrokerDebitUseCase::new(self.repositories.clone(), self.kit.ports.clone())
+            .deciding_debits()
+            .handle(
+                &self.kit.owner(),
+                ConfirmBrokerDebitRequest {
+                    id,
+                    version: 1,
+                    due_on: Some(today()),
+                },
+            )
+            .await
+            .map(|_| ())
+    }
+
+    /// The broker receives `amount` from an account, and answers the payment.
+    pub async fn pay_from_account(&self, amount: i64) -> Uuid {
+        let account = self.kit.account("Caixa", 0);
+        let account_id = account.id();
+        self.store(|changes| changes.accounts.push(Stored::New(account)))
+            .await;
+        let title_id = self.bill(self.old.id()).await.unwrap().id();
+        RegisterSettlementUseCase::new(self.repositories.clone(), self.kit.ports.clone())
+            .handle(
+                &self.kit.owner(),
+                RegisterSettlementRequest {
+                    card_id: None,
+                    installments: None,
+                    retry: None,
+                    title_id,
+                    version: None,
+                    installment_number: 1,
+                    account_id,
+                    amount,
+                    interest: 0,
+                    discount: 0,
+                    settled_on: today(),
+                },
+            )
+            .await
+            .unwrap()
+            .data
+            .id()
+    }
+
+    pub async fn reverse_payment(&self, id: Uuid) -> Result<(), UseCaseError> {
+        let reason = "Paguei a pessoa errada.".to_string();
+        RemoveSettlementUseCase::new(self.repositories.clone(), self.kit.ports.clone())
+            .handle(&self.kit.owner(), RemoveSettlementRequest { id, reason })
+            .await
+            .map(|_| ())
     }
 
     async fn store(&self, fill: impl FnOnce(&mut Changes)) {
@@ -608,6 +668,7 @@ impl Scene {
                 kind,
                 cause: None,
                 amount: proposal.amount(),
+                title_id: None,
                 reason: None,
                 created_by: Some(Uuid::now_v7()),
                 created_at: Utc::now(),

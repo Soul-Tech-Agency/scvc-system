@@ -2,7 +2,7 @@ use axum::Json;
 use axum::extract::State;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -10,8 +10,14 @@ use uuid::Uuid;
 use super::common::FinanceState;
 use crate::application::repositories::traits::commission_repository::BrokerDebitLine;
 use crate::application::usecases::Labels;
+use crate::application::usecases::broker_debit::confirm::{
+    ConfirmBrokerDebitRequest, ConfirmBrokerDebitUseCase,
+};
+use crate::application::usecases::broker_debit::decline::{
+    DeclineBrokerDebitRequest, DeclineBrokerDebitUseCase,
+};
 use crate::application::usecases::broker_debit::get::{
-    GetBrokerDebitRequest, GetBrokerDebitUseCase,
+    GetBrokerDebitRequest, GetBrokerDebitResponse, GetBrokerDebitUseCase,
 };
 use crate::application::usecases::broker_debit::list::{
     ListBrokerDebitsRequest, ListBrokerDebitsUseCase,
@@ -231,6 +237,34 @@ pub struct BrokerDebitBody {
     data: BrokerDebitDetailData,
 }
 
+impl From<GetBrokerDebitResponse> for BrokerDebitBody {
+    fn from(response: GetBrokerDebitResponse) -> Self {
+        Self {
+            data: BrokerDebitDetailData::new(&response.data, &response.labels),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ConfirmBrokerDebitBody {
+    /// The proposal's current one
+    version: i64,
+    /// Not before today (Brasília)
+    #[schema(required = true, value_type = NaiveDate, example = "2026-04-10")]
+    due_on: Option<NaiveDate>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DeclineBrokerDebitBody {
+    /// The proposal's current one
+    version: i64,
+    /// 10 to 200 characters after trimming, no control character (personal data)
+    #[schema(example = "Combinado com o corretor")]
+    reason: String,
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct BrokerDebitListBody {
     data: Vec<BrokerDebitData>,
@@ -317,9 +351,85 @@ pub async fn get(
     let response = GetBrokerDebitUseCase::new(finance.repositories.clone(), finance.ports.clone())
         .handle(&actor, GetBrokerDebitRequest { id })
         .await?;
-    Ok(Json(BrokerDebitBody {
-        data: BrokerDebitDetailData::new(&response.data, &response.labels),
-    }))
+    Ok(Json(response.into()))
+}
+
+#[utoipa::path(
+    post,
+    path = "/broker-debits/{id}/confirm",
+    operation_id = "finance_broker_debit_confirm",
+    tag = "finance",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "The proposal's id")),
+    request_body = ConfirmBrokerDebitBody,
+    responses(
+        (status = 200, description = "The proposal, confirmed, with its receivable", body = BrokerDebitBody),
+        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `commission:read`, `title:read` or `title:create`, or not a person on the screen (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such proposal in the company, its broker was removed, or the feature is off (`not_found`)", body = ErrorBody),
+        (status = 409, description = "Another `version`, already decided, left by itself, or worth another amount now, which is saved (`broker_debit_changed`); expense categories have both names of its category (`category_name_in_use`); two people at the same instant (`conflict`)", body = ErrorBody),
+        (status = 422, description = "A due date missing or before today (`invalid` on `due_on`), or a closed month (`period_closed`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn confirm(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<ConfirmBrokerDebitBody>,
+) -> Result<Json<BrokerDebitBody>, UseCaseError> {
+    let response =
+        ConfirmBrokerDebitUseCase::new(finance.repositories.clone(), finance.ports.clone())
+            .handle(
+                &actor,
+                ConfirmBrokerDebitRequest {
+                    id,
+                    version: body.version,
+                    due_on: body.due_on,
+                },
+            )
+            .await?;
+    Ok(Json(response.into()))
+}
+
+#[utoipa::path(
+    post,
+    path = "/broker-debits/{id}/decline",
+    operation_id = "finance_broker_debit_decline",
+    tag = "finance",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "The proposal's id")),
+    request_body = DeclineBrokerDebitBody,
+    responses(
+        (status = 200, description = "The proposal, declined: nothing is charged", body = BrokerDebitBody),
+        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Not an owner, or not a person on the screen (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such proposal in the company, or the feature is off (`not_found`)", body = ErrorBody),
+        (status = 409, description = "Another `version`, already decided, or left by itself (`broker_debit_changed`); two people at the same instant (`conflict`)", body = ErrorBody),
+        (status = 422, description = "A reason too short, too long or with a control character (`invalid` on `reason`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn decline(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<DeclineBrokerDebitBody>,
+) -> Result<Json<BrokerDebitBody>, UseCaseError> {
+    let response =
+        DeclineBrokerDebitUseCase::new(finance.repositories.clone(), finance.ports.clone())
+            .handle(
+                &actor,
+                DeclineBrokerDebitRequest {
+                    id,
+                    version: body.version,
+                    reason: body.reason,
+                },
+            )
+            .await?;
+    Ok(Json(response.into()))
 }
 
 #[cfg(test)]
@@ -368,6 +478,7 @@ mod tests {
                     kind: *kind,
                     cause: *cause,
                     amount: *amount,
+                    title_id: None,
                     reason: (*kind == BrokerDebitEventKind::Declined)
                         .then(|| "Acertado por fora".to_string()),
                     created_by: None,

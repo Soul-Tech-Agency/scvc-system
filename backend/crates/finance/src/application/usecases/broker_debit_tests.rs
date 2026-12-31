@@ -44,6 +44,7 @@ pub(super) fn decided(sold: &Brokered, index: usize, kind: BrokerDebitEventKind)
             kind,
             cause: None,
             amount: proposal.amount(),
+            title_id: None,
             reason: (kind == BrokerDebitEventKind::Declined).then(|| "Acertado por fora".into()),
             created_by: Some(Uuid::now_v7()),
             created_at: Utc::now(),

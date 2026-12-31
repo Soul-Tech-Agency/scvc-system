@@ -39,7 +39,9 @@ pub struct BrokerageRecord {
     pub leftover: Option<BrokerLeftover>,
 }
 
+/// `what` of a contract, as the account of its broker says it.
 pub fn describe(
+    what: &str,
     kind: ContractKind,
     product_name: Option<&str>,
     harvest_name: Option<&str>,
@@ -51,9 +53,9 @@ pub fn describe(
     let product = product_name.unwrap_or("grão");
     match harvest_name {
         Some(harvest) => {
-            format!("Comissão de corretagem: contrato de {kind} de {product} ({harvest})")
+            format!("{what}: contrato de {kind} de {product} ({harvest})")
         }
-        None => format!("Comissão de corretagem: contrato de {kind} de {product}"),
+        None => format!("{what}: contrato de {kind} de {product}"),
     }
 }
 
@@ -188,6 +190,8 @@ impl Brokerage {
 mod tests {
     use super::*;
 
+    const WHAT: &str = "Comissão de corretagem";
+
     fn terms() -> BrokerageTerms {
         BrokerageTerms {
             broker_id: Uuid::now_v7(),
@@ -297,11 +301,11 @@ mod tests {
     #[test]
     fn the_payable_is_described_with_the_contract_kind_product_and_harvest() {
         assert_eq!(
-            describe(ContractKind::Sale, Some("Soja"), Some("Soja 2025/26")),
+            describe(WHAT, ContractKind::Sale, Some("Soja"), Some("Soja 2025/26")),
             "Comissão de corretagem: contrato de venda de Soja (Soja 2025/26)"
         );
         assert_eq!(
-            describe(ContractKind::Purchase, Some("Milho"), None),
+            describe(WHAT, ContractKind::Purchase, Some("Milho"), None),
             "Comissão de corretagem: contrato de compra de Milho"
         );
     }
@@ -309,7 +313,7 @@ mod tests {
     #[test]
     fn a_missing_product_is_called_grao_in_the_description() {
         assert_eq!(
-            describe(ContractKind::Sale, None, Some("Soja 2025/26")),
+            describe(WHAT, ContractKind::Sale, None, Some("Soja 2025/26")),
             "Comissão de corretagem: contrato de venda de grão (Soja 2025/26)"
         );
     }
