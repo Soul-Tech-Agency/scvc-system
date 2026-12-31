@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { aCompanyWithdrawal, sacks } from "@/features/finance/test/factories";
+import type { OldExits } from "@/features/inventory/api/old-exits";
 import { aCompany, aProduct, errorBody, pageOf } from "@/test/factories";
 
 import { wcagViolations } from "./support/axe";
@@ -174,6 +175,7 @@ const exitsThere = [
   { name: "Armazém Exemplo", status: "forbidden", recent_count: null, standing_count: null, more: false, lines: [], totals: [] },
 ];
 
+const corn2024 = { harvest_id: "milho-2024", harvest_name: "Milho 2024" };
 const corn2025 = { harvest_id: "milho-2025", harvest_name: "Milho 2025" };
 const corn2026 = { harvest_id: "milho-2026", harvest_name: "Milho 2026" };
 const oldExit = {
@@ -192,16 +194,52 @@ const oldExit = {
     { ...corn2026, quantity: 12_000_000 },
   ],
 };
-const oldBalance = { product_id: "milho", product_name: "Milho", owner_id: "joao", owner_name: "João" };
-const oldExits = {
-  change_count: 1,
-  changes: [oldExit],
+const corn = { product_id: "milho", product_name: "Milho" };
+const ours = { owner_id: null, owner_name: null };
+const noSales = { sold_before: null, sold_after: null, gross_result_before: null, gross_result_after: null };
+const oldBalance = { ...corn, owner_id: "joao", owner_name: "João", ...noSales };
+const oldLoad = { ...oldExit, ...ours, ticket_id: "t48115", ticket_code: "48115", movement_id: "m48115", quantity: 36_000_000 };
+const oldExits: OldExits = {
+  change_count: 2,
+  changes: [oldExit, { ...oldLoad, would_leave: [{ ...corn2025, quantity: 36_000_000 }] }],
   balances: [
+    {
+      ...corn,
+      ...ours,
+      ...corn2025,
+      before: 60_000_000,
+      after: 24_000_000,
+      sold_before: 0,
+      sold_after: 36_000_000,
+      gross_result_before: null,
+      gross_result_after: 600_000,
+    },
+    {
+      ...corn,
+      ...ours,
+      ...corn2026,
+      before: 12_000_000,
+      after: 48_000_000,
+      sold_before: 123_456_789_000,
+      sold_after: 123_420_789_000,
+      gross_result_before: 1_234_567_890,
+      gross_result_after: 1_233_967_890,
+    },
     { ...oldBalance, ...corn2025, before: 18_000_000, after: 0 },
     { ...oldBalance, ...corn2026, before: 6_000_000, after: 24_000_000 },
   ],
-  kept_count: 1,
+  closings: [{ ...corn, ...corn2024, before: 36_000_000, after: 0 }],
+  kept_count: 2,
   kept: [
+    {
+      exit: { ...oldLoad, ticket_id: "t48050", ticket_code: "48050", movement_id: "m48050", would_leave: [{ ...corn2024, quantity: 36_000_000 }] },
+      reason: "closed_harvest",
+      fits: null,
+      closed_harvest_id: corn2024.harvest_id,
+      closed_harvest_name: corn2024.harvest_name,
+      closed_month: null,
+      contracts: [],
+    },
     {
       exit: { ...oldExit, ticket_id: "t48120", ticket_code: "48120", movement_id: "m48120", owner_id: null, owner_name: null, would_leave: [] },
       reason: "partial",
@@ -257,7 +295,7 @@ const screens: Screen[] = [
     heading: "Saídas antigas e a safra",
     data: { "GET /movements/old-exits": ok({ data: oldExits }) },
     loaded: "Só cabem 400,00 sc das 500,00 sc desta carga.",
-    empty: { "GET /movements/old-exits": ok({ data: { change_count: 0, changes: [], balances: [], kept_count: 0, kept: [] } }) },
+    empty: { "GET /movements/old-exits": ok({ data: { change_count: 0, changes: [], balances: [], closings: [], kept_count: 0, kept: [] } }) },
     emptyText: "Nenhuma saída antiga mudaria de safra.",
   },
   {

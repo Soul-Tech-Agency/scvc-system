@@ -1,5 +1,7 @@
 import type { KeptOldExit, OldExit } from "../api/old-exits";
 
+export const CORN_2023 = { harvest_id: "milho-2023", harvest_name: "Milho 2023" };
+export const CORN_2024 = { harvest_id: "milho-2024", harvest_name: "Milho 2024" };
 export const CORN_2025 = { harvest_id: "milho-2025", harvest_name: "Milho 2025" };
 export const CORN_2026 = { harvest_id: "milho-2026", harvest_name: "Milho 2026" };
 

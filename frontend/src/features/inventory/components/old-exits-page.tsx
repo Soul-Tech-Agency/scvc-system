@@ -8,6 +8,7 @@ import { useId, type ReactNode } from "react";
 import { DataTable, createDataTableColumnHelper, type DataTableProps } from "@/components/shared/data-table";
 import { ErrorAlert } from "@/components/shared/error-state";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
+import { Money, Quantity } from "@/components/shared/formatted-values";
 import { LoadingState } from "@/components/shared/loading-state";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
@@ -17,11 +18,17 @@ import { useIsOwner } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
 import { formatCalendarDate, formatCount } from "@/lib/formatters";
 import { DEFAULT_PAGE_SIZE, parseAsPage } from "@/lib/list-params";
-import { formatQuantity } from "@/lib/units";
 
-import { useOldExits, type KeptOldExit, type OldExit, type OldExitBalance, type OldExits } from "../api/old-exits";
-import { ownerText } from "../lib/labels";
-import { OLD_EXITS_TITLE, changesText, keptText, placeText, wouldLeaveText } from "../lib/old-exits";
+import {
+  useOldExits,
+  type KeptOldExit,
+  type OldExit,
+  type OldExitBalance,
+  type OldExitClosing,
+  type OldExits,
+} from "../api/old-exits";
+import { COMPANY_STOCK_LABEL, ownerText } from "../lib/labels";
+import { OLD_EXITS_TITLE, changedFirst, changesText, keptText, placeText, wouldLeaveText } from "../lib/old-exits";
 import { isForbidden } from "../lib/page-errors";
 
 const TEXTS = {
@@ -32,13 +39,24 @@ const TEXTS = {
   after: "Passaria a ser",
   balances: "O que muda em cada safra",
   allChanged: "Com todas mudadas. O total de cada dono não muda. Depois de mudar, confira a lista de novo.",
+  companyOnly:
+    "“Vendido” e “Resultado bruto” são só do grão da companhia com safra. O resultado fica “—” enquanto a safra não tem compra e venda com preço.",
+  balance: "Saldo",
+  sold: "Vendido",
+  result: "Resultado bruto",
+  noResult: "sem resultado",
+  same: "sem mudança",
   kept: "Ficam como estão",
   reason: "Motivo",
+  closings: "Fechamentos de safra",
+  closingsKeep:
+    "O fechamento guarda o primeiro número e não muda. O segundo é o que ele mostraria se a safra fosse fechada de novo hoje, com as saídas mudadas.",
   ticket: "Dia · Ticket",
   owner: "Dono · Produto",
 };
 
 const WRAPS = { className: "whitespace-normal wrap-anywhere" };
+const FIGURES = { align: "right", className: "whitespace-normal" } as const;
 
 function ownerAndProduct(row: Pick<OldExit, "owner_id" | "owner_name" | "product_name">): string {
   return `${ownerText(row)} · ${row.product_name}`;
@@ -53,13 +71,31 @@ function DayAndTicket({ exit }: { exit: OldExit }) {
   );
 }
 
-function BeforeAndAfter({ balance }: { balance: OldExitBalance }) {
-  const before = formatQuantity(balance.before, "sc");
-  const after = formatQuantity(balance.after, "sc");
+const sacks = (grams: number | null) => <Quantity value={grams} unit="sc" />;
+const money = (cents: number | null) => <Money value={cents} emptyText={TEXTS.noResult} />;
+
+function BeforeAndAfter({
+  before,
+  after,
+  write = sacks,
+}: {
+  before: number | null;
+  after: number | null;
+  write?: (value: number | null) => ReactNode;
+}) {
+  if (before === after) {
+    return (
+      <span>
+        {write(after)}
+        {after === null ? null : `, ${TEXTS.same}`}
+      </span>
+    );
+  }
   return (
-    <span className="tabular-nums">
-      <span aria-hidden="true">{`${before} → ${after}`}</span>
-      <span className="sr-only">{`de ${before} para ${after}`}</span>
+    <span>
+      <span className="sr-only">de </span>
+      {write(before)} <span aria-hidden="true">→</span> <span className="sr-only">para </span>
+      {write(after)}
     </span>
   );
 }
@@ -93,9 +129,27 @@ const BALANCES = balanceHelper.columns([
   }),
   balanceHelper.display({
     id: "balance",
-    header: "Saldo",
-    meta: { align: "right" },
-    cell: ({ row }) => <BeforeAndAfter balance={row.original} />,
+    header: TEXTS.balance,
+    meta: FIGURES,
+    cell: ({ row }) => <BeforeAndAfter before={row.original.before} after={row.original.after} />,
+  }),
+  balanceHelper.display({
+    id: "sold",
+    header: TEXTS.sold,
+    meta: FIGURES,
+    cell: ({ row }) => <BeforeAndAfter before={row.original.sold_before} after={row.original.sold_after} />,
+  }),
+  balanceHelper.display({
+    id: "result",
+    header: TEXTS.result,
+    meta: FIGURES,
+    cell: ({ row }) => (
+      <BeforeAndAfter
+        before={row.original.gross_result_before}
+        after={row.original.gross_result_after}
+        write={money}
+      />
+    ),
   }),
 ]);
 
@@ -114,6 +168,23 @@ const KEPT = keptHelper.columns([
   }),
   keptHelper.display({ id: "today", header: TEXTS.today, meta: WRAPS, cell: ({ row }) => placeText(row.original.exit) }),
   keptHelper.display({ id: "reason", header: TEXTS.reason, meta: WRAPS, cell: ({ row }) => keptText(row.original) }),
+]);
+
+const closingHelper = createDataTableColumnHelper<OldExitClosing>();
+const CLOSINGS = closingHelper.columns([
+  closingHelper.display({ id: "harvest", header: "Safra", meta: WRAPS, cell: ({ row }) => placeText(row.original) }),
+  closingHelper.display({
+    id: "product",
+    header: "Produto",
+    meta: WRAPS,
+    cell: ({ row }) => row.original.product_name,
+  }),
+  closingHelper.display({
+    id: "stock",
+    header: COMPANY_STOCK_LABEL,
+    meta: FIGURES,
+    cell: ({ row }) => <BeforeAndAfter before={row.original.before} after={row.original.after} />,
+  }),
 ]);
 
 function Card({ children }: { children: ReactNode }) {
@@ -165,7 +236,7 @@ function OnlyOldest({ shown, count }: { shown: number; count: number }) {
 }
 
 function Report({ report }: { report: OldExits }) {
-  const { change_count: changeCount, changes, balances, kept_count: keptCount, kept: staying } = report;
+  const { change_count: changeCount, changes, balances, kept_count: keptCount, kept: staying, closings } = report;
   return (
     <>
       {changeCount > 0 ? (
@@ -190,6 +261,7 @@ function Report({ report }: { report: OldExits }) {
           </Section>
           <Section title={TEXTS.balances}>
             <p>{TEXTS.allChanged}</p>
+            <p>{TEXTS.companyOnly}</p>
             <PagedTable<OldExitBalance>
               param="pagina_saldos"
               caption={TEXTS.balances}
@@ -200,7 +272,26 @@ function Report({ report }: { report: OldExits }) {
                 <Card>
                   <span className="font-medium">{placeText(row)}</span>
                   <span>{ownerAndProduct(row)}</span>
-                  <BeforeAndAfter balance={row} />
+                  <span>
+                    {`${TEXTS.balance}: `}
+                    <BeforeAndAfter before={row.before} after={row.after} />
+                  </span>
+                  {row.owner_id === null && row.harvest_id !== null ? (
+                    <>
+                      <span>
+                        {`${TEXTS.sold}: `}
+                        <BeforeAndAfter before={row.sold_before} after={row.sold_after} />
+                      </span>
+                      <span>
+                        {`${TEXTS.result}: `}
+                        <BeforeAndAfter
+                          before={row.gross_result_before}
+                          after={row.gross_result_after}
+                          write={money}
+                        />
+                      </span>
+                    </>
+                  ) : null}
                 </Card>
               )}
             />
@@ -225,6 +316,28 @@ function Report({ report }: { report: OldExits }) {
             )}
           />
           <OnlyOldest shown={staying.length} count={keptCount} />
+        </Section>
+      ) : null}
+      {closings.length > 0 ? (
+        <Section title={TEXTS.closings}>
+          <p>{TEXTS.closingsKeep}</p>
+          <PagedTable<OldExitClosing>
+            param="pagina_fechamentos"
+            caption={TEXTS.closings}
+            columns={CLOSINGS}
+            rows={changedFirst(closings)}
+            getRowId={(row) => [row.product_id, row.harvest_id].join(":")}
+            mobileRow={(row) => (
+              <Card>
+                <span className="font-medium">{placeText(row)}</span>
+                <span>{row.product_name}</span>
+                <span>
+                  {`${COMPANY_STOCK_LABEL}: `}
+                  <BeforeAndAfter before={row.before} after={row.after} />
+                </span>
+              </Card>
+            )}
+          />
         </Section>
       ) : null}
     </>
