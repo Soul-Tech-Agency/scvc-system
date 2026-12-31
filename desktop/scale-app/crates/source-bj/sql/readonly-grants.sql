@@ -5,6 +5,7 @@ IF NOT EXISTS (SELECT 1 FROM sys.database_principals WHERE name = N'$(READER_LOG
     CREATE USER [$(READER_LOGIN)] FOR LOGIN [$(READER_LOGIN)];
 GO
 GRANT SELECT ON OBJECT::dbo.Tickets (Id, Codigo, TicketType, PesoBruto, PesoTara, PesoLiquido, PesoFinalTotal, PlacaCavalo, PlacaCarreta, PlacaCarreta2, ProdutorId, ClienteFornecedorId, DataPesoBruto, DataPesoTara) TO [$(READER_LOGIN)];
+GRANT SELECT ON OBJECT::dbo.Tickets (MotoristaId, TransportadoraId) TO [$(READER_LOGIN)];
 GRANT SELECT ON OBJECT::dbo.ProdutoTicket (TicketsId, ProdutosId) TO [$(READER_LOGIN)];
 GRANT SELECT ON OBJECT::dbo.Pessoas (Id, Nome) TO [$(READER_LOGIN)];
 GRANT SELECT ON OBJECT::dbo.DescontoGraoTickets (TicketId, DescontoGraoId, Porcentagem) TO [$(READER_LOGIN)];

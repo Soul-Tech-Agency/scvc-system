@@ -307,6 +307,8 @@ pub const CLOCK_FAST_REFUSED: &str = "O sistema recusou um aviso porque o relóg
 /// reveal when nothing is left to send.
 pub const PRESENCE_ROUTE_MISSING: &str = "O sistema não aceitou os avisos de exclusão na balança: ele ainda não recebe esses avisos ou não encontrou esta balança. Confira o identificador em Configurações. O aplicativo tenta de novo a cada hora.";
 
+pub const TRANSPORT_NOT_ALLOWED: &str = "O motorista e a transportadora ainda não são enviados: falta uma permissão no banco da balança. Fale com o suporte.";
+
 /// Below the error list: tickets weighed but still waiting for the scale to close them.
 pub fn closing_overdue(count: u64, hours: i64) -> String {
     if count == 1 {

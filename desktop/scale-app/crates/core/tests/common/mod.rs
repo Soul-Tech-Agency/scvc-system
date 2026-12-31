@@ -67,6 +67,22 @@ pub fn ticket(id: u32, second: DateTime<FixedOffset>) -> ScaleTicket {
     }
 }
 
+/// The ticket with a driver and a carrier.
+pub fn with_transport(mut t: ScaleTicket) -> ScaleTicket {
+    t.participants.extend(
+        [
+            (PartnerType::Driver, "13", "José"),
+            (PartnerType::Carrier, "14", "Transportadora Exemplo"),
+        ]
+        .map(|(partner_type, external_id, name)| Participant {
+            partner_type,
+            external_id: external_id.into(),
+            name: Some(name.into()),
+        }),
+    );
+    t
+}
+
 pub fn finished(t: ScaleTicket) -> SourceRead {
     SourceRead::Finished {
         ticket: t,
@@ -108,6 +124,8 @@ pub struct SourceState {
     pub change_calls: Vec<Option<String>>,
     /// Reported on every change page.
     pub future_rows: u32,
+    /// `Some`: the brand has a permission of its own for the driver and the carrier.
+    pub transport: Option<bool>,
 }
 
 #[derive(Clone, Default)]
@@ -259,6 +277,10 @@ impl ScaleSource for FakeSource {
                 .filter(|r| second_of(r).is_some_and(|t| t >= since))
                 .count() as u64,
         ))
+    }
+
+    async fn transport_allowed(&self) -> Result<Option<bool>, SourceError> {
+        Ok(self.state().transport)
     }
 
     async fn read_one(&self, external_id: &str) -> Result<Option<SourceRead>, SourceError> {

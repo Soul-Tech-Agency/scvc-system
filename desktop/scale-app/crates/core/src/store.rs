@@ -16,6 +16,12 @@ pub const FAILED_KEPT_DAYS: i64 = 30;
 pub const QUEUE_MAX_DAYS: i64 = 30;
 pub const QUEUE_WARN_DAYS: i64 = 20;
 pub const EXPIRED_CODE: &str = "queue_expired";
+/// The system's answer, for good, about a ticket removed there.
+pub const GONE_CODE: &str = "ticket_conflict";
+/// The setting that says since when the driver and the carrier are read, or `TRANSPORT_DENIED`
+/// while the scale's database doesn't allow it (#180).
+pub const TRANSPORT_SINCE: &str = "transport_since";
+pub const TRANSPORT_DENIED: &str = "no";
 /// The app never waits longer than an hour: a stored wait further ahead than this was written
 /// while the computer's clock was ahead, and it is over.
 pub const WAIT_LIMIT_HOURS: i64 = 2;
@@ -637,17 +643,26 @@ impl Store {
     }
 
     /// A ticket already sent with this content writes nothing: the scans read it again all day.
+    /// One removed in the system is not followed: only "Reenviar" sends it.
     pub fn offer(&mut self, offer: &Offer<'_>, now: DateTime<Utc>) -> StoreResult<OfferResult> {
         let tx = self.conn.transaction()?;
         let fp = offer.fingerprint.as_str();
-        let ticket: Option<(Option<String>, u32, bool)> = tx
+        let ticket: Option<(Option<String>, u32, bool, bool)> = tx
             .query_row(
-                "SELECT last_sent_fp, version, state = 'invalid' FROM tickets WHERE external_id = ?1",
-                [offer.external_id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                "SELECT last_sent_fp, version, state = 'invalid', presence_closed_code IS ?2 FROM tickets WHERE external_id = ?1",
+                [offer.external_id, GONE_CODE],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )
             .optional()?;
-        let (last_sent, version, was_invalid) = ticket.unwrap_or((None, 0, false));
+        let (last_sent, version, was_invalid, gone) = ticket.unwrap_or((None, 0, false, false));
+        if gone && !offer.manual {
+            tx.execute(
+                "UPDATE tickets SET state = 'sent', problem = NULL, held = 0, updated_at = ?2 WHERE external_id = ?1 AND state = 'invalid'",
+                params![offer.external_id, ts(now)],
+            )?;
+            tx.commit()?;
+            return Ok(OfferResult::Unchanged);
+        }
         let current = open_item(&tx, offer.external_id)?;
 
         if !offer.manual {
@@ -827,12 +842,14 @@ impl Store {
         Ok(changed)
     }
 
+    /// A ticket the system doesn't have goes before the ones sent again.
     pub fn next_due(&self, now: DateTime<Utc>) -> StoreResult<Option<OutboxItem>> {
         self.conn
             .query_row(
                 &format!(
                     "SELECT {ITEM_COLUMNS} FROM outbox WHERE state IN ('pending', 'blocked') AND {NEXT_TRY} <= ?1
-                     ORDER BY second_weighing_at, id LIMIT 1"
+                     ORDER BY EXISTS (SELECT 1 FROM tickets t WHERE t.external_id = outbox.external_id AND t.last_sent_fp IS NOT NULL),
+                       second_weighing_at, id LIMIT 1"
                 ),
                 [ts(now), ts(wait_limit(now))],
                 item_from_row,
@@ -923,6 +940,21 @@ impl Store {
                 item.event_id,
                 ts(now)
             ],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The system removed a ticket it had, and a send nobody asked for found out: the item leaves
+    /// the queue without an error, and the ticket is no longer followed.
+    pub fn mark_gone(&mut self, item: &OutboxItem, now: DateTime<Utc>) -> StoreResult<()> {
+        let tx = self.conn.transaction()?;
+        supersede(&tx, item.id, now)?;
+        tx.execute(
+            "UPDATE tickets SET state = CASE WHEN state = 'queued' THEN 'sent' ELSE state END,
+               presence_closed_at = ?2, presence_closed_code = ?3, updated_at = ?2
+             WHERE external_id = ?1",
+            params![item.external_id, ts(now), GONE_CODE],
         )?;
         tx.commit()?;
         Ok(())
@@ -1205,7 +1237,7 @@ impl Store {
         let tx = self.conn.transaction()?;
         tx.execute_batch(
             "DELETE FROM read_position; DELETE FROM open_tickets; DELETE FROM outbox; DELETE FROM tickets;
-             DELETE FROM presence_reports; DELETE FROM change_marks; DELETE FROM settings WHERE key = 'change_cursor';
+             DELETE FROM presence_reports; DELETE FROM change_marks; DELETE FROM settings WHERE key IN ('change_cursor', 'transport_since');
              UPDATE sender_state SET pause_cause = NULL, paused_until = NULL, backoff_step = 0, last_read_error = NULL WHERE id = 1;",
         )?;
         tx.commit()?;
@@ -1217,10 +1249,15 @@ impl Store {
         Ok(())
     }
 
+    /// Tickets weighed since `since` that were sent; once the driver and the carrier are read,
+    /// only what went from then on, so the pass over the old tickets counts from zero.
     pub fn sent_since(&self, since: DateTime<Utc>) -> StoreResult<u64> {
+        let from = self
+            .setting(TRANSPORT_SINCE)?
+            .filter(|v| v != TRANSPORT_DENIED);
         Ok(self.conn.query_row(
-            "SELECT COUNT(*) FROM tickets WHERE last_sent_fp IS NOT NULL AND second_weighing_at >= ?1",
-            [ts(since)],
+            "SELECT COUNT(*) FROM tickets WHERE last_sent_fp IS NOT NULL AND second_weighing_at >= ?1 AND (?2 IS NULL OR sent_at >= ?2)",
+            params![ts(since), from],
             |r| r.get::<_, i64>(0),
         )? as u64)
     }
@@ -1317,6 +1354,8 @@ pub struct ListEntry {
     pub last_message: Option<String>,
     pub blocked: bool,
     pub next_attempt_at: Option<DateTime<Utc>>,
+    /// Filling in the driver and the carrier is not a correction: what was accepted before they
+    /// were read and what was accepted after are counted apart.
     pub corrected: bool,
     pub cancelled: bool,
     pub was_sent: bool,
@@ -1367,7 +1406,8 @@ impl Store {
             ),
             ListKind::Sent => "SELECT t.external_id, t.scale_code, t.second_weighing_at, t.sent_at, NULL,
                         NULL, NULL, NULL, 0, NULL,
-                        (SELECT COUNT(*) FROM outbox d WHERE d.external_id = t.external_id AND d.state = 'done') > 1,
+                        EXISTS (SELECT 1 FROM outbox d WHERE d.external_id = t.external_id AND d.state = 'done'
+                          GROUP BY d.finished_at >= (SELECT value FROM settings WHERE key = 'transport_since') HAVING COUNT(*) > 1),
                         0, 1, 0, t.sent_at AS ord
                  FROM tickets t WHERE t.sent_at IS NOT NULL"
                 .to_string(),

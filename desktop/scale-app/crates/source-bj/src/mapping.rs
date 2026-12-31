@@ -25,6 +25,9 @@ pub struct RawTicket {
     pub trailer_2: Option<String>,
     pub producer_id: Option<i64>,
     pub customer_id: Option<i64>,
+    /// `None` too when the column isn't read or can't be: the ticket goes without it.
+    pub driver_id: Option<i64>,
+    pub carrier_id: Option<i64>,
     pub gross_at: Option<NaiveDateTime>,
     pub tare_at: Option<NaiveDateTime>,
 }
@@ -466,17 +469,15 @@ pub fn map_ticket(ticket: &RawTicket, related: &Related, options: &MapOptions) -
         return other("horário da pesagem inexistente no fuso configurado");
     };
 
-    let mut participants = Vec::new();
-    participants.extend(participant(
-        PartnerType::Producer,
-        ticket.producer_id,
-        &related.people,
-    ));
-    participants.extend(participant(
-        PartnerType::Customer,
-        ticket.customer_id,
-        &related.people,
-    ));
+    let participants = [
+        (PartnerType::Producer, ticket.producer_id),
+        (PartnerType::Customer, ticket.customer_id),
+        (PartnerType::Driver, ticket.driver_id),
+        (PartnerType::Carrier, ticket.carrier_id),
+    ]
+    .into_iter()
+    .filter_map(|(kind, id)| participant(kind, id, &related.people))
+    .collect();
 
     let mut hold = None;
     let discounts = match direction {

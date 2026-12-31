@@ -2,7 +2,7 @@
 -- PesoFinalTotal = PesoLiquido x (1 - sum of the discount percentages / 100), in kg.
 USE [$(DB_NAME)];
 GO
-INSERT dbo.Pessoas (Id, Nome) VALUES (10, N'Produtor Teste A'), (11, N'Comprador Teste B'), (12, N'');
+INSERT dbo.Pessoas (Id, Nome) VALUES (10, N'Produtor Teste A'), (11, N'Comprador Teste B'), (12, N''), (13, N'José'), (14, N'Transportadora Exemplo');
 INSERT dbo.Produtos (Id, Nome) VALUES (1, N'Soja'), (2, N'Produto Ignorado'), (3, N'Milho');
 SET IDENTITY_INSERT dbo.Tickets ON;
 INSERT dbo.Tickets (Id, Codigo, TicketType, PesoBruto, PesoTara, PesoLiquido, PesoFinalTotal, PlacaCavalo, PlacaCarreta, PlacaCarreta2, ProdutorId, ClienteFornecedorId, DataPesoBruto, DataPesoTara) VALUES
@@ -28,6 +28,8 @@ INSERT dbo.Tickets (Id, Codigo, TicketType, PesoBruto, PesoTara, PesoLiquido, Pe
  (20, 1020, 3, 44000.5, 14000, 30000.5, NULL,       N'NOP5Q67', NULL,      NULL,       10, 11, '2026-10-19 08:00:00', '2026-10-19 08:20:00'), -- type 3 with fractional weights: skipped, not unreadable
  (21, NULL, 4, 44000.5, 14000, 0,        NULL,       N'RST8U90', NULL,      NULL,       10, 11, '2026-10-19 09:00:00', '2026-10-19 09:20:00'); -- type 4 without Codigo: skipped (in the window too: ISNULL predicate, D2b)
 SET IDENTITY_INSERT dbo.Tickets OFF;
+UPDATE dbo.Tickets SET MotoristaId = 13, TransportadoraId = 14 WHERE Id = 1;
+UPDATE dbo.Tickets SET MotoristaId = 13 WHERE Id = 2; -- no carrier, as in most tickets
 INSERT dbo.ProdutoTicket (TicketsId, ProdutosId) VALUES (1,1),(2,1),(3,1),(4,2),(5,1),(7,3),(8,1),(9,1),(10,3),(11,2),(11,3),(12,1),(12,3),(13,1),(14,1),(15,1),(16,1),(17,1),(18,1),(19,1),(20,1),(21,1);
 INSERT dbo.DescontoGraoTickets (TicketId, DescontoGraoId, Porcentagem, Indice) VALUES
  (1, 1, 14.000, 14.2), (1, 1, 18.000, 18.1), (1, 2, 1.000, 1.0), (1, 2, 0.500, 0.5),   -- highest per id wins: 18 and 1 (19% in all)

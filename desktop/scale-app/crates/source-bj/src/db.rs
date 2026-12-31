@@ -52,6 +52,8 @@ pub struct Session {
 
 const LOCK_TIMEOUT_CODE: u32 = 1222;
 const LOGIN_FAILED_CODE: u32 = 18456;
+pub const COLUMN_DENIED_CODE: u32 = 230;
+pub const COLUMN_MISSING_CODE: u32 = 207;
 
 pub fn is_loopback(host: &str) -> bool {
     matches!(
@@ -294,6 +296,8 @@ fn decode_fields(row: &Row, id: i64) -> Result<RawTicket, ()> {
             trailer_2: None,
             producer_id: None,
             customer_id: None,
+            driver_id: None,
+            carrier_id: None,
             gross_at: None,
             tare_at: None,
         });
@@ -311,6 +315,8 @@ fn decode_fields(row: &Row, id: i64) -> Result<RawTicket, ()> {
         trailer_2: text(row, TICKET_TRAILER_2)?,
         producer_id: any_int(row, TICKET_PRODUCER)?,
         customer_id: any_int(row, TICKET_CUSTOMER)?,
+        driver_id: any_int(row, TICKET_DRIVER).ok().flatten(),
+        carrier_id: any_int(row, TICKET_CARRIER).ok().flatten(),
         gross_at: moment(row, TICKET_GROSS_AT)?,
         tare_at: moment(row, TICKET_TARE_AT)?,
     })

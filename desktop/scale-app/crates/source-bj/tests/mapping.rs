@@ -48,6 +48,8 @@ fn inbound() -> RawTicket {
         plate: Some(" ABC1D23 ".to_owned()),
         producer_id: Some(10),
         customer_id: Some(11),
+        driver_id: None,
+        carrier_id: None,
         gross_at: at(13, 14, 20),
         tare_at: at(13, 14, 35),
     }
@@ -456,6 +458,40 @@ fn people_without_row_or_name_keep_the_code_and_no_id_means_no_participant() {
     rel.people.insert(11, Some("  ".to_owned()));
     let (t, _) = finished(map_ticket(&inbound(), &rel, &options()));
     assert_eq!(t.participants[1].name, None);
+}
+
+#[test]
+fn the_driver_and_the_carrier_go_with_the_code_and_the_name_and_never_stop_the_ticket() {
+    let mut raw = inbound();
+    raw.driver_id = Some(13);
+    raw.carrier_id = Some(14);
+    let mut rel = related();
+    rel.people.insert(13, Some("José".to_owned()));
+    let sent = |raw: &RawTicket, rel: &Related| -> Vec<(PartnerType, String, Option<String>)> {
+        let (t, _) = finished(map_ticket(raw, rel, &options()));
+        t.participants
+            .into_iter()
+            .skip(2)
+            .map(|p| (p.partner_type, p.external_id, p.name))
+            .collect()
+    };
+    let driver = (
+        PartnerType::Driver,
+        "13".to_owned(),
+        Some("José".to_owned()),
+    );
+    assert_eq!(
+        sent(&raw, &rel),
+        [
+            driver.clone(),
+            (PartnerType::Carrier, "14".to_owned(), None)
+        ],
+        "a name that can't be read leaves the code"
+    );
+    raw.carrier_id = None;
+    assert_eq!(sent(&raw, &rel), [driver]);
+    raw.driver_id = None;
+    assert!(sent(&raw, &rel).is_empty());
 }
 
 #[test]

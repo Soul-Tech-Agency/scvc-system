@@ -428,6 +428,12 @@ FROM dbo.Tickets;
 ```
 If `PlacaTicket` or `TicketPessoa` has rows and query 4 shows tickets without `PlacaCavalo`, the Architect adds the minimal read (named columns only) in a further revision. Otherwise they stay out.
 
+**Decision 17, Revision 2 (2026-12-31): as built in the app (backlog #180).**
+- **The two columns are not in `read_columns()`** (item 1). They have their own list, and one probe per start says whether they can be read. A login from before them would have every read refused, and the update reaches the scale before the visit that gives the permission.
+- **One pass, not the daily full rescan** (item 3): the first read that can take both sets the read position back to the start date, once (`desktop/scale-app/docs/queue.md`). A ticket the system never accepted passes ahead of the ones sent again.
+- **A ticket removed in the system** answers 409 `ticket_conflict` to a send nobody asked for: the app closes it without an error.
+- **No `X-Scale-Catch-Up`:** the server recognizes the version whose only news is the driver and the carrier.
+
 ## Facts needed from the scale computer
 
 Collected by the user or a remote session (D0), before D2 is finished:

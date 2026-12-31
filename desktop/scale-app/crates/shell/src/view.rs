@@ -65,7 +65,8 @@ pub struct StatusView {
     pub counters: Counters,
     pub backlog: Option<String>,
     pub clock_wrong: Option<String>,
-    /// Why a report to the system waits or failed (clock, no route yet).
+    /// Why a report to the system waits or failed (clock, no route yet), and the permission
+    /// missing to read the driver and the carrier.
     pub removal_notices: Vec<String>,
     pub recreated: Option<String>,
     pub expiring: Option<String>,
@@ -363,7 +364,7 @@ pub fn status(
 }
 
 /// Slice 3 on the status screen (ADR 0006 Decision 16): the clock against the system
-/// in minutes, hours or days, and the notices of the presence reports.
+/// in minutes, hours or days, and the engine's notices.
 pub fn with_removal(mut view: StatusView, removal: &RemovalStatus) -> StatusView {
     if let Some(text) = &removal.clock_warning {
         view.clock_wrong = Some(text.clone());

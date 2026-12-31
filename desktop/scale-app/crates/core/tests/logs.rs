@@ -3,7 +3,7 @@ mod common;
 use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, TimeZone, Utc};
-use common::{FakeApi, FakeSource, brt, finished, open, scale_id, start, ticket};
+use common::{FakeApi, FakeSource, brt, finished, open, scale_id, start, ticket, with_transport};
 use scale_core::api::TransportError;
 use scale_core::engine::{Engine, EngineConfig, SendStep};
 use scale_core::open_list;
@@ -46,7 +46,10 @@ async fn logs_never_carry_names_plates_or_bodies() {
 
     let source = FakeSource::default();
     let api = FakeApi::default();
-    source.put(1, finished(ticket(1, brt(2026, 10, 20, 8, 0))));
+    source.put(
+        1,
+        finished(with_transport(ticket(1, brt(2026, 10, 20, 8, 0)))),
+    );
     let mut e = Engine::new(
         Store::open_in_memory().unwrap(),
         Box::new(source.clone()),
@@ -66,6 +69,8 @@ async fn logs_never_carry_names_plates_or_bodies() {
     assert!(log.contains("open list answered"), "logging works: {log}");
     for secret in [
         "Magno",
+        "José",
+        "Transportadora Exemplo",
         "ABC1D23",
         "SOJA",
         "Umidade",

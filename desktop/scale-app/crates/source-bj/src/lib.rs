@@ -13,7 +13,7 @@ use chrono::{DateTime, NaiveDateTime, Utc};
 use chrono_tz::Tz;
 use scale_core::{
     ChangePage, DEFAULT_TIME_ZONE, ScaleSource, SourceBatch, SourceCursor, SourceError, SourceRead,
-    WindowPage,
+    WindowPage, texts,
 };
 use tiberius::{Row, ToSql};
 
@@ -58,6 +58,8 @@ impl BjConfig {
 pub struct BjSource {
     config: BjConfig,
     lowest: Arc<Mutex<Option<LowestCache>>>,
+    /// Whether the driver and the carrier can be read, asked once per start.
+    transport: Arc<Mutex<Option<bool>>>,
     /// When the last "rows dated in the future" warning was logged (at most one an hour).
     future_warned: Arc<Mutex<Option<Instant>>>,
     /// When the last "delete without an id" warning was logged (at most one an hour).
@@ -105,6 +107,7 @@ impl BjSource {
         BjSource {
             config,
             lowest: Arc::new(Mutex::new(None)),
+            transport: Arc::new(Mutex::new(None)),
             future_warned: Arc::new(Mutex::new(None)),
             null_delete_warned: Arc::new(Mutex::new(None)),
         }
@@ -134,6 +137,34 @@ impl BjSource {
 
     fn local(&self, at: DateTime<Utc>) -> NaiveDateTime {
         at.with_timezone(&self.config.zone).naive_local()
+    }
+
+    /// Not allowed (230) and no such column (207) both mean "read without them"; any other error
+    /// fails the read and is asked again.
+    async fn transport(&self) -> Result<bool, SourceError> {
+        let known = *self.transport.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(allowed) = known {
+            return Ok(allowed);
+        }
+        let mut session = self.config.connection.open().await?;
+        let allowed = match session.rows(&queries::transport_probe(), &[]).await {
+            Ok(_) => true,
+            Err(SourceError::Query(message))
+                if matches!(
+                    texts::sql_code(message.raw()),
+                    Some(db::COLUMN_DENIED_CODE | db::COLUMN_MISSING_CODE)
+                ) =>
+            {
+                tracing::warn!(
+                    code = texts::sql_code(message.raw()),
+                    "motorista e transportadora não lidos: o banco da balança não permite"
+                );
+                false
+            }
+            Err(error) => return Err(error),
+        };
+        *self.transport.lock().unwrap_or_else(|e| e.into_inner()) = Some(allowed);
+        Ok(allowed)
     }
 
     async fn load_related(
@@ -190,7 +221,7 @@ impl BjSource {
 
         let mut person_ids: Vec<i64> = tickets
             .iter()
-            .flat_map(|t| [t.producer_id, t.customer_id])
+            .flat_map(|t| [t.producer_id, t.customer_id, t.driver_id, t.carrier_id])
             .flatten()
             .collect();
         person_ids.sort_unstable();
@@ -221,6 +252,14 @@ impl BjSource {
                     if unreadable_names.contains(&id) {
                         entry.undecodable = true;
                     }
+                }
+                let people = [
+                    ticket.producer_id,
+                    ticket.customer_id,
+                    ticket.driver_id,
+                    ticket.carrier_id,
+                ];
+                for id in people.into_iter().flatten() {
                     if let Some(name) = names.get(&id) {
                         entry.people.insert(id, name.clone());
                     }
@@ -343,11 +382,12 @@ impl ScaleSource for BjSource {
     ) -> Result<SourceBatch, SourceError> {
         let after = parse_cursor(cursor)?;
         let limit = i64::from(clamp_limit(limit));
+        let transport = self.transport().await?;
         let mut session = self.config.connection.open().await?;
         let mut tickets: BTreeMap<i64, Decoded> = BTreeMap::new();
         let page = decoded_rows(
             &session
-                .rows(&queries::tickets_after(), &[&limit, &after])
+                .rows(&queries::tickets_after(transport), &[&limit, &after])
                 .await?,
         );
         let tickets_after_cursor_max = page.iter().map(decoded_id).max();
@@ -364,7 +404,7 @@ impl ScaleSource for BjSource {
         for chunk in open_ids.chunks(IN_LIST_CHUNK) {
             let params: Vec<&dyn ToSql> = chunk.iter().map(|v| v as &dyn ToSql).collect();
             let rows = session
-                .rows(&queries::tickets_by_ids(chunk.len()), &params)
+                .rows(&queries::tickets_by_ids(chunk.len(), transport), &params)
                 .await?;
             for decoded in decoded_rows(&rows) {
                 tickets.insert(decoded_id(&decoded), decoded);
@@ -387,6 +427,7 @@ impl ScaleSource for BjSource {
     ) -> Result<WindowPage, SourceError> {
         let limit = clamp_limit(limit) as usize;
         let fetch = i64::try_from(limit + 1).unwrap_or(i64::MAX);
+        let transport = self.transport().await?;
         let mut session = self.config.connection.open().await?;
         let Some(low) = self
             .lowest_id_since(&mut session, since, after.is_none())
@@ -401,14 +442,17 @@ impl ScaleSource for BjSource {
         let rows = match after {
             None => {
                 session
-                    .rows(&queries::window_first_page(), &[&fetch, &low, &since_local])
+                    .rows(
+                        &queries::window_first_page(transport),
+                        &[&fetch, &low, &since_local],
+                    )
                     .await?
             }
             Some(token) => {
                 let (moment, id) = parse_after(token)?;
                 session
                     .rows(
-                        &queries::window_next_page(),
+                        &queries::window_next_page(transport),
                         &[&fetch, &low, &since_local, &moment, &id],
                     )
                     .await?
@@ -458,12 +502,19 @@ impl ScaleSource for BjSource {
         Ok(total)
     }
 
+    async fn transport_allowed(&self) -> Result<Option<bool>, SourceError> {
+        self.transport().await.map(Some)
+    }
+
     async fn read_one(&self, external_id: &str) -> Result<Option<SourceRead>, SourceError> {
         let Ok(id) = external_id.parse::<i64>() else {
             return Ok(None);
         };
+        let transport = self.transport().await?;
         let mut session = self.config.connection.open().await?;
-        let rows = session.rows(&queries::tickets_by_ids(1), &[&id]).await?;
+        let rows = session
+            .rows(&queries::tickets_by_ids(1, transport), &[&id])
+            .await?;
         let decoded = decoded_rows(&rows);
         if decoded.is_empty() {
             return Ok(None);

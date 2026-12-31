@@ -13,6 +13,11 @@ pub const TICKET_PRODUCER: &str = "ProdutorId";
 pub const TICKET_CUSTOMER: &str = "ClienteFornecedorId";
 pub const TICKET_GROSS_AT: &str = "DataPesoBruto";
 pub const TICKET_TARE_AT: &str = "DataPesoTara";
+pub const TICKET_DRIVER: &str = "MotoristaId";
+pub const TICKET_CARRIER: &str = "TransportadoraId";
+/// Columns of `TICKETS` apart from `read_columns()`: a login without the permission on them is
+/// refused every query that names them, so they are read only when `transport_probe` passes.
+pub const TRANSPORT_COLUMNS: [&str; 2] = [TICKET_DRIVER, TICKET_CARRIER];
 
 pub const TYPE_INBOUND: i32 = 0;
 pub const TYPE_OUTBOUND: i32 = 1;

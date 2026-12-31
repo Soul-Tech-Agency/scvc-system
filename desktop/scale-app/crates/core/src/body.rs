@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::source::TicketProblem;
-use crate::ticket::{Direction, ScaleTicket};
+use crate::ticket::{Direction, PartnerType, ScaleTicket};
 
 pub const MAX_EVENT_ID_LEN: usize = 200;
 
@@ -206,6 +206,15 @@ fn write_canonical(value: &Value, out: &mut String) {
 pub fn fingerprint(ticket: &ScaleTicket) -> Fingerprint {
     let digest = Sha256::digest(canonical_json(&content(ticket)).as_bytes());
     Fingerprint(hex::encode(digest))
+}
+
+/// The same ticket as a version that didn't read the driver and the carrier sent it.
+pub fn fingerprint_without_transport(ticket: &ScaleTicket) -> Fingerprint {
+    let mut ticket = ticket.clone();
+    ticket
+        .participants
+        .retain(|p| !matches!(p.partner_type, PartnerType::Driver | PartnerType::Carrier));
+    fingerprint(&ticket)
 }
 
 pub fn event_id(brand: &str, external_id: &str, version: u32, fp: &Fingerprint) -> String {

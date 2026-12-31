@@ -277,6 +277,13 @@ pub trait ScaleSource: Send + Sync {
         Ok(None)
     }
 
+    /// Whether the scale's database lets the app read the driver and the carrier (ADR 0006,
+    /// Decision 17). Asked before every read, so the adapter keeps the answer until the app
+    /// starts again. `Ok(None)`: this brand has no permission of its own for them.
+    async fn transport_allowed(&self) -> Result<Option<bool>, SourceError> {
+        Ok(None)
+    }
+
     /// One page of the scale's change log (ADR 0006, Decision 16). `Ok(None)`:
     /// this brand has no change log, and deletes are found by absence only.
     /// The cursor is opaque and owned by the adapter; `None` starts at `since`.
