@@ -75,6 +75,8 @@ const GRAMS_PER_SACA: u64 = 60_000;
 const SETTINGS_UPDATE: &str = "finance_settings_update";
 const PROFILE_UPDATE: &str = "fiscal_profile_update";
 const WITHDRAWAL_UPDATE: &str = "finance_withdrawal_update";
+const CONTRACT_REGISTER: &str = "finance_contract_register";
+const CONTRACT_UPDATE: &str = "finance_contract_update";
 const PROFILE_SERIES: &str = "Série";
 const PROFILE_NEXT_IN: &str = "Próximo número em";
 const PROFILE_EMPTY: &str = "vazio";
@@ -1049,6 +1051,43 @@ fn producer_note_line(body: &Value, stored: &Value) -> Option<&'static str> {
     }
 }
 
+/// #149 AC-18: what a contract by value will be once saved. As in `finance`, an edit keeps what the
+/// body leaves out, a `quantity` ends the value, and a new `pricing` brings its own price.
+fn contract_value_lines(body: &Value, saved: &Value) -> Vec<String> {
+    let agreed = body["agreed_value"]
+        .as_i64()
+        .or_else(|| saved["agreed_value"].as_i64())
+        .filter(|_| body["quantity"].is_null());
+    let Some(agreed) = agreed else {
+        return Vec::new();
+    };
+    let typed = body["pricing"].as_str();
+    let kind = body["kind"].as_str().or_else(|| saved["kind"].as_str());
+    let price = match body.get("price_per_sack") {
+        None if typed.is_none() => saved["price_per_sack"].as_i64(),
+        price => price.and_then(Value::as_i64),
+    };
+    let premium = body.get("premium").unwrap_or(&saved["premium"]).as_i64();
+    let loads = match (typed.or_else(|| saved["pricing"].as_str()), kind, price) {
+        (Some("fixed"), _, Some(price)) => format!("Preço fixo: {} por saca.", brl(price)),
+        (Some("board_price"), ..) | (Some("to_be_fixed"), Some("purchase"), _) => match premium {
+            None | Some(0) => "Preço de cada carga: lousa do dia.".to_owned(),
+            Some(premium) => format!(
+                "Preço de cada carga: lousa do dia mais {} por saca.",
+                brl(premium)
+            ),
+        },
+        _ => "Preço de cada carga: falta informar.".to_owned(),
+    };
+    vec![
+        format!(
+            "Contrato por valor: {}, sem quantidade de sacas.",
+            brl(agreed)
+        ),
+        loads,
+    ]
+}
+
 /// A new purchase needs the answer even when it names its taxes.
 fn register_note_line(body: &Value) -> Option<&'static str> {
     match producer_note_line(body, &Value::Null) {
@@ -1318,6 +1357,10 @@ impl Assistant {
             SALE_UPDATE | SALE_SPLIT => Ok(self
                 .sale_over_contract(identity, employees, body, before, batch)
                 .await),
+            CONTRACT_REGISTER | CONTRACT_UPDATE => Ok(Enriched {
+                lines: contract_value_lines(body, before.unwrap_or(&Value::Null)),
+                ..Enriched::default()
+            }),
             REQUEST_REGISTER => {
                 self.request_task(identity, employees, &body["task_id"], batch)
                     .await
@@ -2144,6 +2187,133 @@ mod tests {
             saved_value(record.as_object().unwrap(), "fee_per_sack"),
             350
         );
+    }
+
+    #[test]
+    fn a_contract_by_value_shows_its_value_and_the_price_of_each_load() {
+        let value = "Contrato por valor: R$ 100.000,00, sem quantidade de sacas.";
+        for (kind, terms, loads) in [
+            (
+                "purchase",
+                json!({ "pricing": "to_be_fixed" }),
+                "Preço de cada carga: lousa do dia.",
+            ),
+            (
+                "sale",
+                json!({ "pricing": "board_price", "premium": 0 }),
+                "Preço de cada carga: lousa do dia.",
+            ),
+            (
+                "sale",
+                json!({ "pricing": "board_price", "premium": 200 }),
+                "Preço de cada carga: lousa do dia mais R$ 2,00 por saca.",
+            ),
+            (
+                "purchase",
+                json!({ "pricing": "fixed", "price_per_sack": 11_800 }),
+                "Preço fixo: R$ 118,00 por saca.",
+            ),
+            (
+                "sale",
+                json!({ "pricing": "to_be_fixed" }),
+                "Preço de cada carga: falta informar.",
+            ),
+            (
+                "sale",
+                json!({ "pricing": "fixed" }),
+                "Preço de cada carga: falta informar.",
+            ),
+        ] {
+            let mut body = terms.clone();
+            body["kind"] = json!(kind);
+            body["agreed_value"] = json!(10_000_000);
+
+            assert_eq!(
+                contract_value_lines(&body, &Value::Null),
+                [value, loads],
+                "{kind} {terms}"
+            );
+        }
+        assert!(
+            contract_value_lines(
+                &json!({ "kind": "sale", "quantity": 60_000_000, "pricing": "to_be_fixed" }),
+                &Value::Null
+            )
+            .is_empty()
+        );
+    }
+
+    #[test]
+    fn an_edited_contract_by_value_keeps_what_the_body_leaves_out() {
+        let by_value = json!({
+            "kind": "purchase", "quantity": null, "agreed_value": 10_000_000,
+            "pricing": "fixed", "price_per_sack": 11_800, "premium": null,
+        });
+        let at_the_lousa = json!({
+            "kind": "sale", "quantity": null, "agreed_value": 10_000_000,
+            "pricing": "board_price", "price_per_sack": null, "premium": 200,
+        });
+        let by_quantity = json!({
+            "kind": "sale", "quantity": 60_000_000, "agreed_value": null,
+            "pricing": "fixed", "price_per_sack": 11_800, "premium": null,
+        });
+        let value = "Contrato por valor: R$ 100.000,00, sem quantidade de sacas.";
+        for (saved, body, expected) in [
+            (
+                &by_value,
+                json!({ "notes": "Entrega na sede" }),
+                [value, "Preço fixo: R$ 118,00 por saca."],
+            ),
+            (
+                &by_value,
+                json!({ "agreed_value": 12_000_000, "quantity": null }),
+                [
+                    "Contrato por valor: R$ 120.000,00, sem quantidade de sacas.",
+                    "Preço fixo: R$ 118,00 por saca.",
+                ],
+            ),
+            (
+                &by_value,
+                json!({ "price_per_sack": 12_000 }),
+                [value, "Preço fixo: R$ 120,00 por saca."],
+            ),
+            (
+                &by_value,
+                json!({ "pricing": "to_be_fixed" }),
+                [value, "Preço de cada carga: lousa do dia."],
+            ),
+            (
+                &by_value,
+                json!({ "pricing": "fixed" }),
+                [value, "Preço de cada carga: falta informar."],
+            ),
+            (
+                &at_the_lousa,
+                json!({ "notes": null }),
+                [
+                    value,
+                    "Preço de cada carga: lousa do dia mais R$ 2,00 por saca.",
+                ],
+            ),
+            (
+                &at_the_lousa,
+                json!({ "premium": null }),
+                [value, "Preço de cada carga: lousa do dia."],
+            ),
+            (
+                &by_quantity,
+                json!({ "agreed_value": 10_000_000 }),
+                [value, "Preço fixo: R$ 118,00 por saca."],
+            ),
+        ] {
+            assert_eq!(contract_value_lines(&body, saved), expected, "{body}");
+        }
+        for (saved, body) in [
+            (&by_value, json!({ "quantity": 60_000_000 })),
+            (&by_quantity, json!({ "price_per_sack": 12_000 })),
+        ] {
+            assert!(contract_value_lines(&body, saved).is_empty(), "{body}");
+        }
     }
 
     #[test]

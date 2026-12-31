@@ -682,6 +682,43 @@ async fn b5_a_partner_edit_names_what_stays_missing_and_a_complete_one_has_no_li
 }
 
 #[tokio::test]
+async fn an_edited_contract_by_value_previews_with_its_value_and_the_price_of_each_load() {
+    let server = server_with(|resource| {
+        write_api(resource, Shared::default()).route(
+            "/contracts/{id}",
+            get(|Path(id): Path<String>| async move {
+                Json(json!({ "data": {
+                    "id": id, "kind": "purchase", "number": "005/2026", "quantity": null,
+                    "agreed_value": 10_000_000, "pricing": "fixed", "price_per_sack": 11_800,
+                    "premium": null,
+                } }))
+            }),
+        )
+    })
+    .await;
+
+    let (is_error, shown) = preview(
+        &server,
+        FULL,
+        json!([{
+            "operation_id": "finance_contract_update",
+            "path_params": { "id": "0190a8a8-7b1c-7c3e-8f00-0000000000d4" },
+            "body": { "price_per_sack": 12_000 },
+        }]),
+    )
+    .await;
+
+    assert!(!is_error, "{shown}");
+    assert_eq!(
+        item_lines(&shown, "finance_contract_update"),
+        [
+            "Contrato por valor: R$ 100.000,00, sem quantidade de sacas.",
+            "Preço fixo: R$ 120,00 por saca.",
+        ]
+    );
+}
+
+#[tokio::test]
 async fn b5_preview_write_says_a_partner_may_be_incomplete_and_how_to_remind_the_member() {
     let (server, _) = full().await;
     let body: Value = server
