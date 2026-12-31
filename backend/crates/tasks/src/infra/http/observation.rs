@@ -5,7 +5,7 @@ use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, IdempotentJson};
-use shared_kernel::{Actor, PageMeta, PageRequest, UseCaseError};
+use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
@@ -93,6 +93,10 @@ impl From<RecordOf> for RecordOfData {
             },
             RecordOf::Task(id) => Self {
                 kind: RecordKindData::Task,
+                id: Some(id),
+            },
+            RecordOf::RoutineRun(id) => Self {
+                kind: RecordKindData::RoutineRun,
                 id: Some(id),
             },
         }
@@ -230,18 +234,6 @@ impl ObservationListQuery {
     }
 }
 
-fn no_observations(
-    actor: &Actor,
-    query: &ObservationListQuery,
-) -> Result<Json<ObservationListBody>, UseCaseError> {
-    actor.require("observation:read")?;
-    let page = PageRequest::new(query.page, query.per_page)?;
-    Ok(Json(ObservationListBody {
-        data: Vec::new(),
-        meta: PageMeta::new(&page, 0),
-    }))
-}
-
 #[utoipa::path(
     post,
     path = "/observations",
@@ -262,7 +254,7 @@ fn no_observations(
         (status = 404, description = "No such task, run or sector in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "Another task took the number at the same time (`conflict`)", body = ErrorBody),
         (status = 422, description = "Invalid data (`invalid`, with `field`): no text, no situation, a future date, both `task_id` and `routine_run_id`, an inspection or a run without sector, a removed sector, or an action not allowed or incomplete (`action`, `action.title`, `action.responsibles` — also when no responsible is sent and the sector has no active caretaker — or `action.responsible_ids`); the `Idempotency-Key` was already used in another request (`idempotency_key_reused`)", body = ErrorBody),
-        (status = 429, description = "More than 120 observations registered by this user in 10 minutes (`too_many_requests`)", body = ErrorBody),
+        (status = 429, description = "More than 120 observations and routines registered by this user in 10 minutes (`too_many_requests`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -271,10 +263,6 @@ pub async fn register(
     actor: Actor,
     IdempotentJson(body, retry): IdempotentJson<RegisterObservationBody>,
 ) -> Result<(StatusCode, Json<ObservationBody>), UseCaseError> {
-    if body.routine_run_id.is_some() {
-        actor.require("observation:create")?;
-        return Err(UseCaseError::NotFound("routine_run"));
-    }
     let response = usecases
         .register_observation
         .handle(
@@ -282,6 +270,7 @@ pub async fn register(
             RegisterObservationRequest {
                 date: body.date,
                 task_id: body.task_id,
+                routine_run_id: body.routine_run_id,
                 sector_id: body.sector_id,
                 point: body.point,
                 text: body.text,
@@ -321,9 +310,6 @@ pub async fn list(
     ApiQuery(pairs): ApiQuery<Vec<(String, String)>>,
 ) -> Result<Json<ObservationListBody>, Response> {
     let query = ObservationListQuery::from_pairs(pairs).ok_or_else(bad_query)?;
-    if query.routine_run_id.is_some() {
-        return no_observations(&actor, &query).map_err(IntoResponse::into_response);
-    }
     let response = usecases
         .list_observations
         .handle(
@@ -343,6 +329,7 @@ pub async fn list(
                     .collect(),
                 author_id: query.author_id,
                 task_id: query.task_id,
+                routine_run_id: query.routine_run_id,
                 record_of: query.record_of.map(Into::into),
             },
         )

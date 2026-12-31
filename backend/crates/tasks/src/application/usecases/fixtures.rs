@@ -7,6 +7,7 @@ use shared_kernel::events::InboxEntry;
 use shared_kernel::storage::{InMemoryFileStorage, MediaType};
 use uuid::Uuid;
 
+use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
 use crate::application::ports::fakes::employee_directory::FakeEmployeeDirectory;
 use crate::application::ports::fakes::member_directory::FakeMemberDirectory;
 use crate::application::repositories::fakes::store::FakeStore;
@@ -69,6 +70,7 @@ pub struct World {
     pub store: Arc<FakeStore>,
     pub members: Arc<FakeMemberDirectory>,
     pub employees: Arc<FakeEmployeeDirectory>,
+    pub companies: Arc<FakeCompanyDirectory>,
     pub storage: Arc<InMemoryFileStorage>,
     pub ana: Uuid,
     pub joao: Uuid,
@@ -82,6 +84,7 @@ impl World {
             store: Arc::new(FakeStore::default()),
             members: Arc::new(FakeMemberDirectory::default()),
             employees: Arc::new(FakeEmployeeDirectory::default()),
+            companies: Arc::new(FakeCompanyDirectory::default()),
             storage: Arc::new(InMemoryFileStorage::default()),
             ana: Uuid::now_v7(),
             joao: Uuid::now_v7(),
@@ -318,6 +321,26 @@ impl World {
                 author_id: self.ana,
             },
             date,
+        )
+        .unwrap();
+        self.store.add_observation(observation.clone());
+        observation
+    }
+
+    /// Recorded today by Ana.
+    pub fn observation_on(&self, record_of: RecordOf, sector: &Sector) -> Observation {
+        let observation = Observation::new(
+            NewObservation {
+                company_id: self.company_id,
+                date: None,
+                record_of,
+                sector_id: Some(sector.id()),
+                point: None,
+                text: "Limpo",
+                situation: ObservationSituation::Done,
+                author_id: self.ana,
+            },
+            today(),
         )
         .unwrap();
         self.store.add_observation(observation.clone());

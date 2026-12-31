@@ -137,6 +137,33 @@ describe("MovementFormPage opened to cover a balance below zero", () => {
     expect(screen.queryByText(NO_LONGER_NEGATIVE)).not.toBeInTheDocument();
   });
 
+  it("asks for the reason in sight, before sending, when the company's stock covers a partner", async () => {
+    renderPage(<MovementFormPage />, { searchParams: missingOfJoao("h1") });
+
+    await chooseTransfer(CORRECTION);
+    await takeFrom("Estoque da companhia");
+    await waitFor(() => expect(picker("De", "Safra")).toHaveTextContent("Soja 2025/26"));
+    await continueStep(DESTINATION_STEP);
+    await waitFor(() => expect(picker("Para", "Dono")).toHaveTextContent("João da Silva"));
+    await userEvent.click(screen.getByRole("button", { name: "Registrar transferência" }));
+    expect(await screen.findByText("Informe o motivo.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Motivo" })).toHaveFocus());
+    expect(harness.sent).toHaveLength(0);
+
+    await userEvent.type(screen.getByRole("textbox", { name: "Motivo" }), "Lançado no dono errado");
+    await register();
+
+    expect(harness.sent[0]).toEqual({
+      kind: "transfer",
+      transfer_purpose: "correction",
+      reason: "Lançado no dono errado",
+      lines: [
+        { product_id: "p1", owner_id: null, harvest_id: "h1", quantity: 1_800_000 },
+        { product_id: "p1", owner_id: "pj", harvest_id: "h1", quantity: 1_800_000 },
+      ],
+    });
+  });
+
   it.each([CORRECTION, "Venda"])("warns in %s that the balance was covered meanwhile", async (type) => {
     ofJoao = [missingIn("h2")];
     renderPage(<MovementFormPage />, { searchParams: missingOfJoao("h1") });

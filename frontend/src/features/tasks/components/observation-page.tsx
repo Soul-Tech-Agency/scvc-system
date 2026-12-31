@@ -20,6 +20,7 @@ import { isApiError } from "@/lib/api/api-error";
 import { formatCalendarDate } from "@/lib/formatters";
 
 import { useObservation, type Observation } from "../api/observations";
+import { routineRunQueryOptions } from "../api/routine-runs";
 import { taskQueryOptions } from "../api/tasks";
 import {
   MY_TASKS_PATH,
@@ -27,6 +28,7 @@ import {
   auditHref,
   editObservationHref,
   personName,
+  routineRunHref,
   taskHref,
 } from "../lib/labels";
 import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
@@ -47,11 +49,19 @@ export const OPENED_TASK_NOTE = "Mudar a situação desta observação não muda
 export const SEVERE_WITHOUT_TASK = "Esta observação é grave e ainda não abriu uma tarefa.";
 
 function RecordOf({ observation }: { observation: Observation }) {
-  const taskId = observation.record_of.kind === "task" ? observation.record_of.id : null;
-  const task = useQuery({ ...taskQueryOptions(taskId ?? ""), enabled: taskId !== null });
-  if (taskId === null) return <>Vistoria</>;
-  if (!task.data) return <>Tarefa</>;
-  return <TextLink href={taskHref(taskId)}>{`Tarefa nº ${task.data.number}`}</TextLink>;
+  const { kind, id } = observation.record_of;
+  const task = useQuery({ ...taskQueryOptions(id ?? ""), enabled: kind === "task" && id !== null });
+  const run = useQuery({ ...routineRunQueryOptions(id ?? ""), enabled: kind === "routine_run" && id !== null });
+  if (kind === "inspection" || id === null) return <>Vistoria</>;
+  if (kind === "task") {
+    return task.data ? <TextLink href={taskHref(id)}>{`Tarefa nº ${task.data.number}`}</TextLink> : <>Tarefa</>;
+  }
+  if (!run.data) return <>Rotina</>;
+  return (
+    <TextLink href={routineRunHref(id)} className="wrap-anywhere">
+      {`Rotina ${run.data.title}, ${formatCalendarDate(run.data.day)}`}
+    </TextLink>
+  );
 }
 
 function OpenedTask({ observation }: { observation: Observation }) {
@@ -90,11 +100,15 @@ function ObservationView({ observation }: { observation: Observation }) {
   const canSeeHistory = useCan("change_record:read");
   const title = observationTitle(observation);
   const taskParent = observation.record_of.kind === "task" ? observation.record_of.id : null;
+  const runParent = observation.record_of.kind === "routine_run" ? observation.record_of.id : null;
   const parentTask = useQuery({ ...taskQueryOptions(taskParent ?? ""), enabled: taskParent !== null && !canRead });
+  const parentRun = useQuery({ ...routineRunQueryOptions(runParent ?? ""), enabled: runParent !== null && !canRead });
   const breadcrumb = canRead ? (
     <PageBreadcrumb trail={[{ label: "Observações", href: OBSERVATIONS_PATH }]} current={title} />
   ) : taskParent ? (
     <PageBreadcrumb trail={[{ label: parentTask.data ? `Tarefa nº ${parentTask.data.number}` : "Tarefa", href: taskHref(taskParent) }]} current={title} />
+  ) : runParent ? (
+    <PageBreadcrumb trail={[{ label: parentRun.data?.title ?? "Rotina", href: routineRunHref(runParent) }]} current={title} />
   ) : undefined;
   const place = placeText(observation);
   const entries: MenuEntry[] = [

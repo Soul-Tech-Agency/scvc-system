@@ -17,18 +17,20 @@ import { formatDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 
 import { useCompanyLinks, useRemoveCompanyLink, type CompanyLink } from "../api/company-links";
-import { FARM_SEES, LINK_FARM_LABEL, LinkFarmDialog } from "./link-farm-dialog";
+import { FARM_KEEPS, FARM_SEES, LINK_FARM_LABEL, LinkFarmDialog } from "./link-farm-dialog";
 
 export const COMPANY_LINKS_TEXTS = {
   merchantTitle: "Fazendas vinculadas",
   merchantIntro: [
     ...FARM_SEES,
     "Só vê quem também tem acesso a esta cerealista, e esse acesso mostra os dados de todos os produtores daqui.",
+    FARM_KEEPS,
   ],
   farmTitle: "Cerealistas vinculadas",
   farmIntro: [
     "Esta fazenda vê o próprio grão nestas cerealistas: o saldo, os tickets de entrada e as saídas.",
-    "Quem cria o vínculo é o dono da cerealista.",
+    "Só vê quem também tem acesso à cerealista. O ticket já escolhido numa colheita aparece para quem vê as colheitas, mesmo sem esse acesso.",
+    "Quem cria o vínculo é o dono da cerealista. Ele precisa ser membro desta fazenda, mesmo sem nenhuma permissão.",
   ],
   farm: "Fazenda",
   partner: "Cadastro na cerealista",

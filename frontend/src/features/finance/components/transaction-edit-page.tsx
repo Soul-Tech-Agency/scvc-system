@@ -2,12 +2,12 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, Info, SearchX } from "lucide-react";
+import { Info, SearchX } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { parseAsString, useQueryState } from "nuqs";
 import { useEffect, useId, useRef, useState } from "react";
-import { useForm, useFormState, useWatch, type UseFormReturn } from "react-hook-form";
+import { useForm } from "react-hook-form";
 
 import { DocumentTitle } from "@/components/shared/document-title";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -23,7 +23,6 @@ import { PageHeader } from "@/components/shared/page-header";
 import { TextLink } from "@/components/shared/text-link";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
@@ -49,10 +48,9 @@ import {
   type TransactionFormValues,
 } from "../schemas/transaction-schema";
 import { CategorySelect } from "./category-select";
-import { DoubleCountWarning } from "./double-count-warning";
 import { BlocksSkeleton, InfoNotice, RefreshAlert } from "./detail-parts";
-import { PlantingField, useShowsPlanting } from "./planting-field";
-import { MORE_DETAILS } from "./transaction-form";
+import { PlantingDetails } from "./planting-details";
+import { useShowsPlanting } from "./planting-field";
 
 const LIST_PATH = FINANCE_PATHS.transactions;
 const TITLE = "Editar lançamento";
@@ -162,39 +160,6 @@ export function transactionChanges(
     changes.planting_id = values.planting;
   }
   return changes;
-}
-
-function MoreDetails({
-  form,
-  startOpen,
-}: {
-  form: UseFormReturn<TransactionFormInput, unknown, TransactionFormValues>;
-  startOpen: boolean;
-}) {
-  const [opened, setOpened] = useState(startOpen);
-  const { errors } = useFormState({ control: form.control, name: "planting" });
-  const planting = useWatch({ control: form.control, name: "planting" });
-  const category = useWatch({ control: form.control, name: "category" });
-  const open = opened || Boolean(errors.planting);
-  return (
-    <Collapsible open={open} onOpenChange={setOpened}>
-      <CollapsibleTrigger asChild>
-        <Button type="button" variant="ghost" className="-ml-3" aria-expanded={open}>
-          <ChevronDown aria-hidden="true" className={open ? "rotate-180" : undefined} />
-          {MORE_DETAILS}
-        </Button>
-      </CollapsibleTrigger>
-      <CollapsibleContent className="flex flex-col gap-4 pt-2">
-        <PlantingField
-          control={form.control}
-          name="planting"
-          value={planting ?? null}
-          onCleared={() => form.setValue("planting", null)}
-        />
-        {planting ? <DoubleCountWarning categoryId={category ?? null} /> : null}
-      </CollapsibleContent>
-    </Collapsible>
-  );
 }
 
 function KindValue({ kind }: { kind: EditKind }) {
@@ -393,7 +358,7 @@ function EditForm({
           )}
         />
       )}
-      {kind === "saida" && showsPlanting ? <MoreDetails form={form} startOpen={saved.planting_id !== null} /> : null}
+      {kind === "saida" && showsPlanting ? <PlantingDetails startOpen={saved.planting_id !== null} /> : null}
       {plantingHidden ? <p className="text-sm text-muted-foreground">{TRANSACTION_EDIT_TEXTS.plantingKept}</p> : null}
       <FormActions
         submitLabel={TRANSACTION_EDIT_TEXTS.submit}

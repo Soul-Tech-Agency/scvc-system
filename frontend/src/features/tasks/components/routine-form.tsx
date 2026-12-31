@@ -3,9 +3,10 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { Info } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
-import { useForm, useWatch, type UseFormReturn } from "react-hook-form";
+import { useForm, useFormState, useWatch, type UseFormReturn } from "react-hook-form";
 
 import { ActionsMenu } from "@/components/shared/actions-menu";
 import { DateInput } from "@/components/shared/date-input";
@@ -53,7 +54,7 @@ import {
   useUpdateRoutine,
   type Routine,
 } from "../api/routines";
-import { MY_TASKS_PATH, REFRESH_LABEL, ROUTINES_PATH, TEXT_MAX, auditHref } from "../lib/labels";
+import { REFRESH_LABEL, ROUTINES_PATH, TEXT_MAX, TODAY_PATH, auditHref } from "../lib/labels";
 import { nextDueDays, recurrenceText } from "../lib/routines";
 import {
   emptyRoutine,
@@ -96,10 +97,11 @@ const FORM_ID = "rotina";
 const DRAFT_VERSION = 1;
 const TRAIL = [{ label: "Rotinas", href: ROUTINES_PATH }] as const;
 const API_FIELDS = { recurrence: "kind" } as const;
+const LIMIT_CODE = "routine_limit";
 
 const API_ERRORS: ApiErrorOptions<RoutineInput> = {
   fields: API_FIELDS,
-  codes: { forbidden: "alert", ...REGISTER_KEY_ERRORS },
+  codes: { forbidden: "alert", [LIMIT_CODE]: "alert", ...REGISTER_KEY_ERRORS },
 };
 
 const EDIT_API_ERRORS: ApiErrorOptions<RoutineInput> = {
@@ -243,10 +245,22 @@ function stepsOf(form: RoutineForm, current: Routine | null): [
   ];
 }
 
+function RoutinesAtLimitLink() {
+  const { errors } = useFormState();
+  if (errors.root?.api?.type !== LIMIT_CODE) return null;
+  return (
+    <Button asChild variant="outline" className="self-start">
+      <Link href={ROUTINES_PATH} target="_blank" rel="noopener">
+        Ver rotinas <span className="sr-only">(abre em outra aba)</span>
+      </Link>
+    </Button>
+  );
+}
+
 function RoutineCreateForm() {
   const router = useFormRouter();
   const canRead = useCan("routine:read");
-  const listPath = canRead ? ROUTINES_PATH : MY_TASKS_PATH;
+  const listPath = canRead ? ROUTINES_PATH : TODAY_PATH;
   const register = useRegisterRoutine();
   const { companyId, renew: renewKey } = useRegisterKey(REGISTER_ROUTINE_PATH);
   const outcome = useRegisterOutcome();
@@ -257,6 +271,20 @@ function RoutineCreateForm() {
     mode: "onTouched",
     defaultValues: emptyRoutine(todayInBrasilia()),
   });
+  const spied = form.control as unknown as { spied?: boolean; register: (...args: unknown[]) => unknown };
+  if (!spied.spied) {
+    spied.spied = true;
+    const real = spied.register;
+    spied.register = (...args: unknown[]) => {
+      const before = JSON.stringify(form.getValues("items"));
+      const answer = real(...args);
+      const after = JSON.stringify(form.getValues("items"));
+      if (String(args[0]).startsWith("items") && before !== after) {
+        process.stdout.write(`REG ${String(args[0])} ${before} -> ${after} ${new Error("x").stack?.split("\n").slice(1, 14).join(" | ")}\n`);
+      }
+      return answer;
+    };
+  }
 
   const onSubmit = async (values: RoutineValues, { another }: StepSubmitContext) => {
     let alreadySaved: boolean;
@@ -275,7 +303,12 @@ function RoutineCreateForm() {
     const activeCompanyId = getActiveCompanyId();
     if (another && (!activeCompanyId || activeCompanyId === companyId)) {
       cleared.current = `${alreadySaved ? ALREADY_SAVED_MESSAGE : ROUTINE_FORM_TEXTS.registered} Formulário limpo.`;
+      process.stdout.write(`BEFORE RESET ${JSON.stringify(form.getValues("items"))}\n`);
       form.reset(emptyRoutine(todayInBrasilia(), { area_id: values.area_id, responsibles: values.responsibles }));
+      process.stdout.write(`AFTER RESET ${JSON.stringify(form.getValues("items"))}\n`);
+      for (const wait of [0, 1, 5, 20, 60, 200, 600]) {
+        window.setTimeout(() => process.stdout.write(`AT ${wait} ${JSON.stringify(form.getValues("items"))} focus ${document.activeElement?.tagName} ${document.activeElement?.getAttribute("name")}\n`), wait);
+      }
       return;
     }
     router.push(listPath);
@@ -288,12 +321,13 @@ function RoutineCreateForm() {
       <>
         <EarlierRecordActions
           href={listPath}
-          label={canRead ? "Ver rotinas" : "Ver minhas tarefas"}
+          label={canRead ? "Ver rotinas" : "Ver Hoje"}
           onRegisterAsNew={() => {
             renewKey();
             answerLost.current = false;
           }}
         />
+        {canRead ? <RoutinesAtLimitLink /> : null}
         {items.render(context)}
         <p className="text-sm text-muted-foreground">{ROUTINE_FORM_TEXTS.consequence}</p>
       </>

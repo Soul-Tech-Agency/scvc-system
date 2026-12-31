@@ -60,9 +60,9 @@ export function useObservation(id: string) {
   });
 }
 
-export function useRegisterObservation(taskId?: string) {
+export function useRegisterObservation(recordId?: string) {
   const queryClient = useQueryClient();
-  const { companyId, send } = useRegisterKey(REGISTER_OBSERVATION_PATH, taskId);
+  const { companyId, send } = useRegisterKey(REGISTER_OBSERVATION_PATH, recordId);
   return useMutation({
     mutationFn: ({ answerLost, ...body }: RegisterObservationBody & { answerLost?: boolean }) =>
       send(async (key) => refuseUnexpectedRepeat(await registerObservation(body, key, companyId), answerLost)),

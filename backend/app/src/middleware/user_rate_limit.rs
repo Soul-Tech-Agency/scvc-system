@@ -111,6 +111,7 @@ impl UserRateLimit {
         let previews = RateLimiter::shared(PREVIEW_LIMIT, PREVIEW_WINDOW);
         let quoting = RateLimiter::shared(QUOTING_LIMIT, QUOTING_WINDOW);
         let members = RateLimiter::shared(MEMBERS_LIMIT, MEMBERS_WINDOW);
+        let observations = RateLimiter::shared(OBSERVATION_LIMIT, OBSERVATION_WINDOW);
         Self {
             routes: Arc::new([
                 RouteLimit {
@@ -236,10 +237,18 @@ impl UserRateLimit {
                 RouteLimit {
                     method: Method::POST,
                     path: Path::Exact("/observations"),
-                    limiter: RateLimiter::shared(OBSERVATION_LIMIT, OBSERVATION_WINDOW),
+                    limiter: observations.clone(),
                     retry_after: OBSERVATION_WINDOW.as_secs(),
                     refunds_no_render: false,
                     counts_keys: false,
+                },
+                RouteLimit {
+                    method: Method::POST,
+                    path: Path::Exact("/routines"),
+                    limiter: observations,
+                    retry_after: OBSERVATION_WINDOW.as_secs(),
+                    refunds_no_render: false,
+                    counts_keys: true,
                 },
                 RouteLimit {
                     method: Method::POST,
@@ -369,6 +378,7 @@ mod tests {
                 post(|| async { "ok" }).get(|| async { "ok" }),
             )
             .route("/observations/{id}", patch(|| async { "ok" }))
+            .route("/routines", post(|| async { "ok" }).get(|| async { "ok" }))
             .route(ISSUE_PATH, post(|| async { "ok" }).get(|| async { "ok" }))
             .route(
                 "/purchase-requests/{id}/quotes/{quote_id}",
@@ -1007,6 +1017,31 @@ mod tests {
         assert_eq!(
             statuses(&router, Method::GET, ISSUE_PATH, user, 1).await,
             [StatusCode::OK]
+        );
+    }
+
+    #[tokio::test]
+    async fn registering_routines_spends_the_limit_of_the_observations_also_with_a_key() {
+        let router = router();
+        let user = Some(CallerKind::User(Uuid::now_v7()));
+        let key = Some(CallerKind::Integration(Uuid::now_v7()));
+        statuses(&router, Method::GET, "/routines", user, 121).await;
+        statuses(&router, Method::POST, "/observations", user, 100).await;
+
+        let by_user = statuses(&router, Method::POST, "/routines", user, 21).await;
+        let by_key = statuses(&router, Method::POST, "/routines", key, 121).await;
+
+        for (answers, allowed) in [(by_user, 20), (by_key, 120)] {
+            assert!(
+                answers[..allowed]
+                    .iter()
+                    .all(|status| *status == StatusCode::OK)
+            );
+            assert_eq!(answers[allowed], StatusCode::TOO_MANY_REQUESTS);
+        }
+        assert_eq!(
+            statuses(&router, Method::POST, "/observations", user, 1).await,
+            [StatusCode::TOO_MANY_REQUESTS]
         );
     }
 

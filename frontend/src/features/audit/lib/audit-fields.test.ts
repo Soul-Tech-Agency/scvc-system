@@ -112,11 +112,11 @@ describe("audit fields", () => {
     expect(fieldDisplay(["kind"], "farm")).toEqual({ type: "text", text: "Fazenda" });
     expect(fieldDisplay(["kind"], "grain_merchant")).toEqual({ type: "text", text: "Cerealista" });
     expect(fieldDisplay(["kind"], "entry")).toEqual({ type: "text", text: "Entrada" });
+    expect(fieldDisplay(["responsibles", 0, "kind"], "member")).toEqual({ type: "text", text: "Membro" });
     expect(fieldDisplay(["kind"], "exemplo")).toEqual({ type: "text", text: "exemplo" });
     expect(fieldDisplay(["name"], "owner")).toEqual({ type: "text", text: "owner" });
     expect(fieldDisplay(["address", "zip"], "17010000")).toEqual({ type: "text", text: "17010-000" });
     expect(fieldDisplay(["address", "zip"], "1701")).toEqual({ type: "text", text: "1701" });
-    expect(fieldDisplay(["gross_weight_kg"], 37500)).toEqual({ type: "text", text: "37500" });
     expect(fieldDisplay(["package_grams"], 20_500)).toEqual({ type: "text", text: "20,5\u00a0kg" });
     expect(fieldDisplay(["name"], "[anonymized]")).toEqual({ type: "anonymized" });
     expect(fieldDisplay(["name"], null)).toEqual({ type: "empty" });
@@ -138,6 +138,15 @@ describe("audit fields", () => {
     expect(weights.filter(([, label]) => !label.endsWith(" (kg)"))).toEqual([]);
   });
 
+  it("writes a weight saved in kilograms, as a number or as text, as the screens do", () => {
+    expect(fieldDisplay(["gross_weight_kg"], 37_500)).toEqual({ type: "text", text: "37.500\u00a0kg" });
+    expect(fieldDisplay(["discounts", 0, "weight_kg"], "1857.5")).toEqual({ type: "text", text: "1.857,5\u00a0kg" });
+    expect(fieldDisplay(["do_not_post", "difference_kg"], "-500")).toEqual({ type: "text", text: "−500\u00a0kg" });
+    expect(fieldDisplay(["final_weight_kg"], "a pesar")).toEqual({ type: "text", text: "a pesar" });
+    expect(fieldDisplay(["final_weight_kg"], "[restricted]")).toEqual({ type: "restricted" });
+    expect(fieldDisplay(["stock_weight_kg"], null)).toEqual({ type: "empty" });
+  });
+
   it("shows a percentage saved in hundredths, or as text, as a percentage, never as money", () => {
     const [kind, percentage] = flattenState({ rate: { kind: "percentage", value: 150 } });
     expect(fieldDisplay(kind.path, kind.value)).toEqual({ type: "text", text: "Percentual" });
@@ -147,10 +156,42 @@ describe("audit fields", () => {
     expect(flattenState({ rate: { kind: "percentage", value: "[restricted]" } })[1].value).toBe("[restricted]");
     expect(fieldDisplay(["rate"], 163)).toEqual({ type: "text", text: "1,63%" });
     expect(fieldDisplay(["periods", 0, "lines", 1, "rate"], "11.00")).toEqual({ type: "text", text: "11,00%" });
+    expect(fieldDisplay(["discounts", 0, "discount_percentage"], "2.5")).toEqual({ type: "text", text: "2,50%" });
+    expect(fieldDisplay(["discounts", 0, "discount_percentage"], "3.125")).toEqual({ type: "text", text: "3,125%" });
+    expect(fieldDisplay(["version", "taxes", "icms", "base_reduction"], "33.3333")).toEqual({ type: "text", text: "33,3333%" });
+    expect(fieldDisplay(["version", "taxes", "ibs_cbs", "cbs_rate"], "0.9")).toEqual({ type: "text", text: "0,90%" });
     expect(fieldDisplay(["rate"], "a combinar")).toEqual({ type: "text", text: "a combinar" });
     expect(fieldDisplay(["payment", "rate"], 8_000)).toEqual({ type: "money", cents: 8_000 });
     expect(fieldDisplay(["lines", 0, "share"], 10_000)).toEqual({ type: "text", text: "100,00%" });
     expect(fieldDisplay(["fap_factor"], 10_500)).toEqual({ type: "text", text: "1,0500" });
+  });
+
+  it("writes a number saved as text with a comma, alone and in a list", () => {
+    expect(fieldDisplay(["discounts", 0, "measured_value"], "18.5")).toEqual({ type: "text", text: "18,5" });
+    expect(fieldDisplay(["items", 0, "measured_moisture"], "14")).toEqual({ type: "text", text: "14" });
+    expect(fieldDisplay(["quantity"], "1250.75")).toEqual({ type: "text", text: "1.250,75" });
+    expect(fieldDisplay(["items", 0, "unit_price_decimal"], "2.1666666667")).toEqual({ type: "text", text: "2,1666666667" });
+    expect(fieldDisplay(["formula", "args", 0, "const"], "-0.5")).toEqual({ type: "text", text: "−0,5" });
+    expect(fieldDisplay(["temperatures"], ["85", null, "90.5"])).toEqual({ type: "text", text: "85, —, 90,5" });
+    expect(fieldDisplay(["measured_value"], "sem leitura")).toEqual({ type: "text", text: "sem leitura" });
+    expect(fieldDisplay(["measured_value"], "[restricted]")).toEqual({ type: "restricted" });
+    expect(fieldDisplay(["code"], "1.10")).toEqual({ type: "text", text: "1.10" });
+  });
+
+  it("writes a whole number in the unit its field is saved in", () => {
+    expect(fieldDisplay(["employees", 0, "monthly_hours"], 22_000)).toEqual({ type: "text", text: "220,00" });
+    expect(fieldDisplay(["employees", 0, "lines", 1, "reference"], 7_500)).toEqual({ type: "text", text: "7,5" });
+    expect(fieldDisplay(["area_m2"], 120_000)).toEqual({ type: "text", text: "120.000" });
+    expect(fieldDisplay(["items", 0, "quantity_grams"], 60_000_000)).toEqual({ type: "text", text: "60.000\u00a0kg" });
+    expect(fieldDisplay(["items", 0, "unit_price"], 217)).toEqual({ type: "money", cents: 217 });
+    expect(fieldDisplay(["brokerage_leftover", "keeps"], 100_000)).toEqual({ type: "money", cents: 100_000 });
+  });
+
+  it("shows the balance of a partner's credit in reais, and the one of the stock as it came", () => {
+    const [, before, after] = flattenState({ move_id: "a", balance_before: 150_000, balance_after: "[restricted]" });
+    expect(fieldDisplay(before.path, before.value)).toEqual({ type: "text", text: "R$\u00a01.500,00" });
+    expect(fieldDisplay(after.path, after.value)).toEqual({ type: "restricted" });
+    expect(flattenState({ ticket_id: "a", balance_before: 150_000 })[1].value).toBe(150_000);
   });
 
   it("shows the finance values in reais and in quilos, and a period by its month", () => {
@@ -191,6 +232,8 @@ describe("audit fields", () => {
     expect(fieldDisplay(["recurrence", "weekdays"], [1, 4, 7])).toEqual({ type: "text", text: "seg, qui, dom" });
     expect(fieldLabelText(["recurrence", "every_days"])).toBe("Repetição · A cada quantos dias");
     expect(fieldLabelText(["items", 1, "checked"])).toBe("Itens · 2 · Marcado");
+    expect(fieldLabelText(["record_of", "kind"])).toBe("Vistoria, tarefa ou rotina · Tipo");
+    expect(fieldDisplay(["record_of", "kind"], "routine_run")).toEqual({ type: "text", text: "Execução da rotina" });
     expect(fieldDisplay(["status"], "pending")).toEqual({ type: "text", text: "Pendente" });
   });
 

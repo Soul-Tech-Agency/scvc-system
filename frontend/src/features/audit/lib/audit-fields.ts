@@ -1,16 +1,16 @@
 import { parseISO } from "date-fns";
 
 import { COMPANY_KIND_LABEL, ROLE_LABEL } from "@/components/shared/company-badges";
-import { decimalString, formatCount, formatDuration } from "@/lib/formatters";
+import { EMPTY_VALUE, decimalString, formatCount, formatDuration, formatMoney } from "@/lib/formatters";
 import { maskCep } from "@/lib/masks";
 import { formatYearMonth } from "@/lib/month";
 import { BANK_ACCOUNT_KIND_LABELS, PAYMENT_METHOD_LABELS, PIX_KEY_TYPE_LABELS } from "@/lib/payment-accounts";
-import { formatPercent, rateHundredths } from "@/lib/percent";
+import { formatDecimalString } from "@/lib/number-text";
 import { permissionLabel } from "@/lib/permissions";
 import { CROPS, PRODUCT_CATEGORIES } from "@/lib/product-categories";
 import { RECORD_FILE_KIND_LABELS } from "@/lib/record-file";
 import { PARTNER_TYPE_LABELS } from "@/lib/records/partners";
-import { formatHundredths, formatQuantity } from "@/lib/units";
+import { formatHundredths, formatQuantity, formatWeightKg, kgDecimalToGrams } from "@/lib/units";
 import { isCalendarDate } from "@/lib/validators";
 
 import { actionLabel } from "./audit-labels";
@@ -686,7 +686,7 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
   recipient: "Destinatário",
   recipient_document: "CNPJ ou CPF de quem recebeu",
   record_id: "Registro",
-  record_of: "Vistoria ou tarefa",
+  record_of: "Vistoria, tarefa ou rotina",
   recorded: "Registrada",
   records: "Registros",
   recurrence: "Repetição",
@@ -810,6 +810,7 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
   start_date: "Começa em",
   started_on: "Começou em",
   statement_id: "Extrato",
+  statement_line_id: "Linha do extrato",
   statement_mode: "Extrato bancário",
   status: "Situação",
   step: "Etapa",
@@ -1125,6 +1126,7 @@ export const VALUE_LABELS: Readonly<Record<string, Readonly<Record<string, strin
     routine_run: "Execução da rotina",
     observation: "Observação",
     user: "Pessoa com acesso",
+    member: "Membro",
     employee: "Funcionário",
     automatic: "Automático",
     manual: "Manual",
@@ -1814,7 +1816,12 @@ export type FieldKind =
   | "duration"
   | "month"
   | "weight"
+  | "kilograms"
   | "percent"
+  | "decimal"
+  | "count"
+  | "hundredths"
+  | "thousandths"
   | "factor";
 
 function ofKind(kind: FieldKind, keys: readonly string[]): Record<string, FieldKind> {
@@ -1829,6 +1836,8 @@ const FIELD_KINDS: Readonly<Record<string, FieldKind>> = {
   minutes: "duration",
   zip: "cep",
   fap_factor: "factor",
+  monthly_hours: "hundredths",
+  reference: "thousandths",
   ...ofKind("month", [
     "until", "previous_month_since", "as_of", "competence", "competence_pending", "days_from", "scope.from",
     "scope.to",
@@ -1839,24 +1848,31 @@ const FIELD_KINDS: Readonly<Record<string, FieldKind>> = {
     "base_salary", "board_price", "carried_surplus_value", "compared_balance", "contract_price",
     "contract_price_per_sack", "deductions", "delta", "discount", "drying_cleaning_fee_per_sack", "earnings",
     "fee_per_sack", "fgts_amount", "fgts_base", "freight", "freight_value", "gain_per_sack", "gross_amount",
-    "gross_result", "informed_value", "inss_base", "interest", "irrf_base", "limit", "net", "open_after",
-    "open_before", "opening_balance", "premium", "price_per_sack", "product_unit_price", "reduced_amount",
+    "gross_result", "informed_value", "inss_base", "interest", "irrf_base", "keeps", "limit", "net", "open_after",
+    "open_before", "opening_balance", "passes", "premium", "price_per_sack", "product_unit_price", "reduced_amount",
     "reference_price_per_sack", "service_unit_price", "settled", "spot_price", "suggested_amount",
-    "surplus_price_per_sack", "surplus_value", "system_balance", "total", "typed_balance",
+    "surplus_price_per_sack", "surplus_value", "system_balance", "total", "typed_balance", "unit_price",
     "withdrawal_markup_per_sack", "withheld_before", "payment.rate",
   ]),
   ...ofKind("weight", [
     "package_grams", "basis_weight_grams", "bought", "bought_unpriced", "carried_surplus_quantity",
     "charged_quantity", "company_stock", "covered_quantity", "estimated_quantity", "excess", "final_grams",
     "grams", "measured_grams", "missing_quantity", "net_grams", "original_quantity", "over_contract_excess",
-    "quantity_after", "quantity_before", "sold", "sold_unpriced", "surplus_quantity", "to_deliver", "to_receive",
-    "tolerated_missing", "uncovered", "waived_quantity",
+    "quantity_after", "quantity_before", "quantity_grams", "sold", "sold_unpriced", "surplus_quantity", "to_deliver",
+    "to_receive", "tolerated_missing", "uncovered", "waived_quantity",
   ]),
   ...ofKind("percent", [
-    "rate", "employer_inss_rate", "fgts_rate", "rat_rate", "tolerance_hundredths", "lines.share",
+    "rate", "base_reduction", "cbs_rate", "deferral", "discount_percentage", "employer_inss_rate", "fgts_rate",
+    "ibs_municipal_rate", "ibs_state_rate", "rat_rate", "tolerance_hundredths", "lines.share",
   ]),
+  ...ofKind("decimal", [
+    "base_moisture", "const", "days", "max_value", "measure", "measured_moisture", "measured_value", "moisture_in",
+    "moisture_out", "moisture_points", "quantity", "temperatures", "unit_price_decimal",
+  ]),
+  ...ofKind("count", ["applied_area_m2", "area_m2", "area_per_pump_m2", "planted_area_m2", "size", "size_bytes"]),
 };
 const MONTH_KEY = /(?:^|_)months?$/;
+const KILOGRAMS_KEY = /_kg$/;
 const WEEKDAYS = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"];
 
 export type FieldPath = readonly (string | number)[];
@@ -1894,6 +1910,9 @@ const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\
 const CALENDAR_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const MONTH = /^(\d{4}-\d{2})(?:-01)?$/;
 const CEP = /^\d{8}$/;
+const PERCENTAGE = /^\d+(?:\.\d{1,4})?$/;
+const DECIMAL = /^-?\d+(?:\.\d{1,10})?$/;
+const BALANCES = ["balance_before", "balance_after"];
 const YES = "Sim";
 const NO = "Não";
 const ANONYMIZED_TEXT = "Dado anonimizado";
@@ -1962,6 +1981,10 @@ function percentText(hundredths: unknown): unknown {
   return `${formatHundredths(hundredths)}%`;
 }
 
+function moneyText(cents: unknown): unknown {
+  return typeof cents === "number" && Number.isSafeInteger(cents) ? formatMoney(cents) : cents;
+}
+
 export function flattenState(state: unknown): FieldEntry[] {
   const entries: FieldEntry[] = [];
   const visit = (value: unknown, path: (string | number)[]) => {
@@ -1978,7 +2001,10 @@ export function flattenState(state: unknown): FieldEntry[] {
     entries.push({ id: JSON.stringify(path), path, value });
   };
   if (isPlainObject(state)) {
-    for (const [key, child] of Object.entries(state)) visit(child, [key]);
+    const isCreditMove = Object.hasOwn(state, "move_id");
+    for (const [key, child] of Object.entries(state)) {
+      visit(isCreditMove && BALANCES.includes(key) ? moneyText(child) : child, [key]);
+    }
   }
   return entries;
 }
@@ -2045,11 +2071,14 @@ function ofField<T>(table: Readonly<Record<string, T>>, path: FieldPath): T | nu
 
 export function fieldKind(path: FieldPath): FieldKind | null {
   const key = path.findLast((segment) => typeof segment === "string") ?? "";
+  if (KILOGRAMS_KEY.test(key)) return "kilograms";
   return ofField(FIELD_KINDS, path) ?? (MONTH_KEY.test(key) ? "month" : null);
 }
 
 function valueLabel(path: FieldPath, value: string): string {
-  if (fieldKind(path) === "month") return formatYearMonth(MONTH.exec(value)?.[1]) || value;
+  const kind = fieldKind(path);
+  if (kind === "month") return formatYearMonth(MONTH.exec(value)?.[1]) || value;
+  if (kind === "decimal" && DECIMAL.test(value)) return formatDecimalString(value, { maxDecimals: 10 });
   const codeLabel = ofField(CODE_LABELS, path);
   if (codeLabel) return codeLabel(value);
   const labels = ofField(VALUE_LABELS, path);
@@ -2065,6 +2094,7 @@ function isDateTime(value: string): boolean {
 }
 
 function itemText(path: FieldPath, value: unknown, index: number): string {
+  if (value === null) return EMPTY_VALUE;
   if (value === ANONYMIZED_VALUE) return ANONYMIZED_TEXT;
   if (value === RESTRICTED_VALUE) return RESTRICTED_TEXT;
   if (typeof value === "boolean") return value ? YES : NO;
@@ -2098,7 +2128,10 @@ export function fieldDisplay(path: FieldPath, value: unknown): FieldDisplay {
     if (kind === "phone") return { type: "phone", value };
     if (kind === "document") return { type: "document", value };
     if (kind === "cep" && CEP.test(value)) return { type: "text", text: maskCep(value) };
-    if (kind === "percent" && rateHundredths(value) !== null) return { type: "text", text: formatPercent(value) };
+    if (kind === "kilograms" && kgDecimalToGrams(value) !== null) return { type: "text", text: formatWeightKg(value) };
+    if (kind === "percent" && PERCENTAGE.test(value)) {
+      return { type: "text", text: `${formatDecimalString(value, { minDecimals: 2, maxDecimals: 4 })}%` };
+    }
     const label = valueLabel(path, value);
     if (label !== value) return { type: "text", text: label };
     if (isDateTime(value)) return { type: "datetime", value };
@@ -2109,7 +2142,11 @@ export function fieldDisplay(path: FieldPath, value: unknown): FieldDisplay {
     if (kind === "money") return { type: "money", cents: value };
     if (kind === "duration") return { type: "text", text: formatDuration(value) };
     if (kind === "weight") return { type: "text", text: formatQuantity(value, "kg") };
+    if (kind === "kilograms") return { type: "text", text: formatWeightKg(value) };
     if (kind === "percent") return { type: "text", text: `${formatHundredths(value)}%` };
+    if (kind === "count") return { type: "text", text: formatCount(value) };
+    if (kind === "hundredths") return { type: "text", text: formatHundredths(value) };
+    if (kind === "thousandths") return { type: "text", text: formatDecimalString(decimalString(value, 3)) };
     if (kind === "factor") return { type: "text", text: decimalString(value, 4).replace(".", ",") };
   }
   return { type: "text", text: String(value) };

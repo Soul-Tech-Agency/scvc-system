@@ -8,6 +8,7 @@ export type MyTaskListParams = NonNullable<operations["tasks_task_list_mine"]["p
 export type TaskSummaryParams = NonNullable<operations["tasks_task_summary"]["parameters"]["query"]>;
 export type ObservationListParams = NonNullable<operations["tasks_observation_list"]["parameters"]["query"]>;
 export type RoutineListParams = NonNullable<operations["tasks_routine_list"]["parameters"]["query"]>;
+export type RoutineRunListParams = NonNullable<operations["tasks_routine_run_list"]["parameters"]["query"]>;
 
 const ROOT = ["tasks"] as const;
 
@@ -51,6 +52,15 @@ export const routineKeys = {
   list: (params: RoutineListParams) => [...routineKeys.lists(), params] as const,
   details: () => [...routineKeys.all, "detail"] as const,
   detail: (id: string) => [...routineKeys.details(), id] as const,
+};
+
+export const routineRunKeys = {
+  all: [...ROOT, "routine-runs"] as const,
+  lists: () => [...routineRunKeys.all, "list"] as const,
+  list: (params: RoutineRunListParams) => [...routineRunKeys.lists(), params] as const,
+  mine: () => [...routineRunKeys.all, "mine"] as const,
+  details: () => [...routineRunKeys.all, "detail"] as const,
+  detail: (id: string) => [...routineRunKeys.details(), id] as const,
 };
 
 export const observationKeys = {

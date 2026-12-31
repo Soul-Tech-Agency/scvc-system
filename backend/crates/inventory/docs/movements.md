@@ -11,7 +11,7 @@ An entry in the stock ledger. Aggregate: a header and its lines, one per balance
 | kind | `MovementKind` | required |
 | origin | `MovementOrigin` | where it comes from (see Value objects) |
 | transfer_purpose | `Option<TransferPurpose>` | required for a `Transfer` inside one company; absent for the other kinds and for a transfer between companies; must match the lines (see Transfer purposes in `docs/transfers-and-reversals.md`) |
-| reason | `Option<String>` | required for `Adjustment` and `Loss`; optional for the other kinds |
+| reason | `Option<String>` | required for `Adjustment` and `Loss`, for the transfer without charge, and for a `Correction` between a partner and the company's own stock; optional for the others |
 | counterparty_id | `Option<Uuid>` | only for `Exit`: the buyer, when the exit is a sale; must exist in the company (checked with `PartnerDirectory`); from a ticket, the event's `counterparty_id` |
 | used_in_harvest_id | `Option<Uuid>` | only for an `Exit` or a `Loss` of a product outside `Grain`: the harvest the item was used in, of any crop (see Harvests in `docs/products-and-harvests.md`) |
 | input_receipt_id | `Option<Uuid>` | the `finance` receipt that brought an entry of an input purchase, and whose entry a reversal undoes; absent when the purchase entered at its register, and on every other movement |

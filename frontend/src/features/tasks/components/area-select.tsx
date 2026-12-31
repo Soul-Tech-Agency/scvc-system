@@ -38,7 +38,7 @@ type CommonProps = {
   "aria-describedby"?: string;
 };
 
-function RecordSelect({
+export function RecordSelect({
   id,
   value,
   onChange,
@@ -118,7 +118,12 @@ function RecordSelect({
           {closed}
         </SelectValue>
       </SelectTrigger>
-      <SelectContent position="popper" align="start" aria-busy={pending || undefined}>
+      <SelectContent
+        position="popper"
+        align="start"
+        aria-busy={pending || undefined}
+        className="max-w-[calc(100vw-2rem)] md:max-w-md"
+      >
         <SelectGroup>
           {hasNone ? <SelectItem value={NONE_VALUE}>{noneLabel}</SelectItem> : null}
           {pending ? (

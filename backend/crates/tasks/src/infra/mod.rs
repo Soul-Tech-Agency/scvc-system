@@ -9,6 +9,7 @@ use shared_kernel::{Caller, RunFailures, UseCaseError};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::employee_directory::EmployeeDirectory;
 use crate::application::ports::member_directory::MemberDirectory;
 use crate::application::usecases::labels::Lookups;
@@ -47,11 +48,13 @@ fn lookups(
 /// Makes the runs due and not made yet of every company's routines, and answers how many.
 pub async fn create_routine_runs(
     pool: PgPool,
+    companies: Arc<dyn CompanyDirectory>,
     request_id: Option<Uuid>,
 ) -> Result<usize, UseCaseError> {
     let usecase = CreateRoutineRunsUseCase::new(
         Arc::new(PgRoutineRepository::new(pool.clone())),
         Arc::new(PgRoutineRunRepository::new(pool.clone())),
+        companies,
         Arc::new(PgUnitOfWork::new(pool)),
     );
     let response = usecase

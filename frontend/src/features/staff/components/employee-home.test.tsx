@@ -1159,6 +1159,7 @@ describe("EmployeeHome", () => {
     expect(await screen.findByRole("heading", { name: NOT_LINKED })).toBeInTheDocument();
     expect(screen.getByText("Fale com seu gestor.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ver minhas tarefas" })).toHaveAttribute("href", "/tarefas/minhas");
+    expect(screen.getByRole("link", { name: "Minhas tarefas de hoje" })).toHaveAttribute("href", "/tarefas/hoje");
 
     await act(() => vi.advanceTimersByTimeAsync(16_000));
     expect(screen.getByRole("heading", { name: NOT_LINKED })).toBeInTheDocument();
@@ -1202,6 +1203,14 @@ describe("EmployeeHome", () => {
     expect(heading).toBeInTheDocument();
     if (link) expect(link).toHaveFocus();
     expect(asked).toBe(2);
+  });
+
+  it("links to what he has to do today and to his month", async () => {
+    serveOwnEmployee(anEmployee());
+    serveSheet(aSheet({ days: [] }), "2026-10-16T19:00:00Z");
+    renderPage(<EmployeeHome />);
+    expect(await screen.findByRole("link", { name: "Minhas tarefas de hoje" })).toHaveAttribute("href", "/tarefas/hoje");
+    expect(screen.getByRole("link", { name: "Ver meu ponto do mês" })).toHaveAttribute("href", "/meu-ponto");
   });
 
   it("explains the page to a member who is not an employee", async () => {

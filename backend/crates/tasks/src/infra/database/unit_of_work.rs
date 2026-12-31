@@ -9,16 +9,17 @@ use uuid::Uuid;
 use super::conflict;
 use super::write_idempotency::{self, WRITE_IDEMPOTENCY};
 use crate::application::repositories::traits::unit_of_work::{
-    Changes, Stored, TaskToNumber, UnitOfWork,
+    Changes, ROUTINE_LIMIT_CONFLICT, Stored, TaskToNumber, UnitOfWork,
 };
 use crate::enterprise::entities::area::Area;
 use crate::enterprise::entities::observation::Observation;
-use crate::enterprise::entities::routine::Routine;
+use crate::enterprise::entities::routine::{MAX_ACTIVE_ROUTINES, Routine};
 use crate::enterprise::entities::routine_run::{RoutineRun, RunItem};
 use crate::enterprise::entities::sector::Sector;
 use crate::enterprise::entities::task::Task;
 use crate::enterprise::entities::task_event::TaskEvent;
 use crate::enterprise::value_objects::person_ref::PersonRef;
+use crate::enterprise::value_objects::record_of::RecordOf;
 
 pub struct PgUnitOfWork {
     pool: PgPool,
@@ -293,12 +294,19 @@ async fn write_sector(
     write_people(conn, &CARETAKERS, sector.id(), sector.caretakers()).await
 }
 
+/// The table's `record_of` knows inspections and tasks, so one on a routine's run is stored as an
+/// inspection, and its run in `routine_run_observations`.
 async fn write_observation(
     conn: &mut PgConnection,
     change: &Stored<Observation>,
 ) -> Result<(), RepositoryError> {
     match change {
         Stored::New(observation) => {
+            let run_id = observation.record_of().run_id();
+            let record_of = match run_id {
+                Some(_) => RecordOf::Inspection,
+                None => observation.record_of(),
+            };
             sqlx::query(
                 "INSERT INTO tasks.observations
                    (id, company_id, date, record_of, record_of_id, sector_id, point, text,
@@ -308,8 +316,8 @@ async fn write_observation(
             .bind(observation.id())
             .bind(observation.company_id())
             .bind(observation.date())
-            .bind(observation.record_of().kind())
-            .bind(observation.record_of().id())
+            .bind(record_of.kind())
+            .bind(record_of.id())
             .bind(observation.sector_id())
             .bind(observation.point())
             .bind(observation.text())
@@ -319,6 +327,16 @@ async fn write_observation(
             .bind(observation.created_at())
             .execute(&mut *conn)
             .await?;
+            if let Some(run_id) = run_id {
+                sqlx::query(
+                    "INSERT INTO tasks.routine_run_observations (observation_id, run_id)
+                     VALUES ($1, $2)",
+                )
+                .bind(observation.id())
+                .bind(run_id)
+                .execute(&mut *conn)
+                .await?;
+            }
         }
         Stored::Changed(observation) => {
             let updated = sqlx::query(
@@ -485,7 +503,30 @@ async fn require_active_place(
     active.map(|_| ()).ok_or_else(|| conflict("sectors_active"))
 }
 
-/// A place is checked when it is chosen: a routine keeps an area or a sector removed since.
+/// The company's registrations wait for one another until the end of the transaction, so two at
+/// once don't both take the last place.
+async fn require_place_for_one(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<(), RepositoryError> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(format!("tasks.routines.company:{company_id}"))
+        .execute(&mut *conn)
+        .await?;
+    let active: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM tasks.routines WHERE company_id = $1 AND deleted_at IS NULL",
+    )
+    .bind(company_id)
+    .fetch_one(conn)
+    .await?;
+    if active >= MAX_ACTIVE_ROUTINES {
+        return Err(conflict(ROUTINE_LIMIT_CONFLICT));
+    }
+    Ok(())
+}
+
+/// A place is checked when it is chosen: a routine keeps an area or a sector removed since. Its
+/// removal is written by `remove_routine`.
 async fn write_routine(
     conn: &mut PgConnection,
     change: &Stored<Routine>,
@@ -495,6 +536,7 @@ async fn write_routine(
     let weekdays = Some(recurrence.weekdays()).filter(|weekdays| !weekdays.is_empty());
     match change {
         Stored::New(_) => {
+            require_place_for_one(conn, routine.company_id()).await?;
             require_active_place(conn, routine).await?;
             sqlx::query(
                 "INSERT INTO tasks.routines
@@ -537,7 +579,7 @@ async fn write_routine(
                 "UPDATE tasks.routines
                  SET title = $2, area_id = $3, sector_id = $4, recurrence = $5, every_days = $6,
                      weekdays = $7::integer[]::smallint[], start_date = $8, applies_from = $9,
-                     deleted_at = $10, version = version + 1
+                     version = version + 1
                  WHERE id = $1",
             )
             .bind(routine.id())
@@ -549,7 +591,6 @@ async fn write_routine(
             .bind(weekdays)
             .bind(routine.start_date())
             .bind(routine.applies_from())
-            .bind(routine.deleted_at())
             .execute(&mut *conn)
             .await?;
         }
@@ -694,6 +735,19 @@ async fn insert_runs(conn: &mut PgConnection, runs: &[RoutineRun]) -> Result<(),
     Ok(())
 }
 
+/// After `insert_runs`, which makes no run of a removed routine.
+async fn remove_routine(conn: &mut PgConnection, routine: &Routine) -> Result<(), RepositoryError> {
+    let Some(deleted_at) = routine.deleted_at() else {
+        return Ok(());
+    };
+    sqlx::query("UPDATE tasks.routines SET deleted_at = $2 WHERE id = $1")
+        .bind(routine.id())
+        .bind(deleted_at)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
 async fn conclude_run(conn: &mut PgConnection, run: &RoutineRun) -> Result<(), RepositoryError> {
     let updated = sqlx::query(
         "UPDATE tasks.routine_runs
@@ -769,6 +823,9 @@ impl UnitOfWork for PgUnitOfWork {
             write_routine(&mut tx, change).await?;
         }
         insert_runs(&mut tx, &changes.new_runs).await?;
+        for change in &changes.routines {
+            remove_routine(&mut tx, change.entity()).await?;
+        }
         for run in &changes.runs {
             conclude_run(&mut tx, run).await?;
         }

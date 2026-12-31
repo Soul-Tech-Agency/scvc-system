@@ -12,6 +12,7 @@ import { FilterField } from "@/components/shared/filter-field";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { CreateLink, FilteredEmpty, FoundAnnouncement } from "@/components/shared/list-parts";
 import { PageHeader } from "@/components/shared/page-header";
+import { SectionNav } from "@/components/shared/section-nav";
 import { TextLink } from "@/components/shared/text-link";
 import { useCan } from "@/lib/account/active-company-context";
 import { isForbidden } from "@/lib/account/refresh-permissions";
@@ -21,7 +22,17 @@ import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { usePageError } from "@/lib/page-hold";
 
 import { useRoutines, type Routine } from "../api/routines";
-import { NEW_ROUTINE_PATH, auditHref, itemCountText, placeText, routineCountText, routineHref } from "../lib/labels";
+import {
+  NEW_ROUTINE_PATH,
+  ROUTINE_PAGES,
+  ROUTINE_PAGES_LABEL,
+  auditHref,
+  itemCountText,
+  placeText,
+  routineCountText,
+  routineHref,
+  runsOfRoutineHref,
+} from "../lib/labels";
 import { recurrenceText } from "../lib/routines";
 import { useAreaChips } from "./area-chips";
 import { AreaSelect, SectorSelect } from "./area-select";
@@ -46,6 +57,7 @@ function useRoutineEntries() {
   const canDelete = useCan("routine:delete");
   return (routine: Routine, onRemove: () => void): MenuEntry[] => [
     { kind: "link", label: canUpdate ? "Editar" : "Ver", href: routineHref(routine.id) },
+    { kind: "link", label: "Ver execuções", href: runsOfRoutineHref(routine.id) },
     ...(canSeeHistory ? [{ kind: "link" as const, label: "Ver histórico", href: auditHref("routine", routine.id) }] : []),
     ...(canDelete ? [{ kind: "destructive" as const, label: "Remover", onSelect: onRemove }] : []),
   ];
@@ -131,6 +143,7 @@ function RoutinesList() {
         count={total === undefined ? undefined : routineCountText(total)}
         primaryAction={canCreate ? <CreateLink href={NEW_ROUTINE_PATH}>Nova rotina</CreateLink> : null}
       />
+      <SectionNav label={ROUTINE_PAGES_LABEL} links={ROUTINE_PAGES} />
       <FoundAnnouncement
         text={isFiltered && total !== undefined && !routines.isFetching ? routineCountText(total) : ""}
       />

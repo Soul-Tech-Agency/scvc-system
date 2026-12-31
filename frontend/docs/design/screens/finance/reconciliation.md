@@ -2,7 +2,7 @@
 
 **Route:** `/financeiro/fechamento/{aaaa-mm}/{conta_id}` · **Layout:** App · **Users:** the finance clerk (uploads, matches), the owner (also closes and reopens) · **Permission to open:** the owner, or a member with `bank_statement:reconcile` (read and match) **and** `transaction:read` **and** `account:read` (the system side shows lançamentos and balances; ADR 0045 R2.9 F1); `bank_statement:create` alone uploads but does not open the page (see "Upload without the full permissions" below); `account:read` alone sees the state in `period-close-month.md`, not the lines. A member who has `bank_statement:reconcile` but lacks `transaction:read` or `account:read` gets `ForbiddenState` with the text "Para conciliar, você também precisa ver lançamentos e contas. Peça a um dono da companhia." · **Company kinds:** farm and grain merchant · Desktop first, usable at 360 px
 
-Rules: `backend/crates/finance/docs/period-close.md` (Statement, Reconciliation, Accounts without a statement, Close per account). Feature: `docs/product/features/period-close.md`, slice 1, AC-1 to AC-19, AC-32, AC-35. Patterns: 6.1, 6.6, 6.9, 6.17 (`FileInput`), 6.22 (sticky bar), 6.28, 7.1, 7.4, 8. Dialogs: `period-close-dialogs.md`. Routes and fields are proposed. All texts of this screen are approved (2026-12-15 and 2026-12-16; the texts added from ADR 0045 R7 and R8 on 2026-12-19, by the Maestro under the user's delegation).
+Rules: `backend/crates/finance/docs/period-close.md` (Statement, Reconciliation, Accounts without a statement, Close per account). Feature: `docs/product/features/period-close.md`, slice 1, AC-1 to AC-19, AC-32, AC-35. Patterns: 6.1, 6.6, 6.9, 6.17 (`FileInput`), 6.22 (sticky bar), 6.28, 7.1, 7.4, 8. Dialogs: `period-close-dialogs.md`. "Lançar": `docs/product/features/post-from-statement.md` (#177). Routes and fields are proposed. All texts of this screen are approved (2026-12-15 and 2026-12-16; the texts added from ADR 0045 R7 and R8 on 2026-12-19, by the Maestro under the user's delegation).
 
 ## Purpose
 
@@ -27,9 +27,10 @@ For one account and one month: compare what the bank says with what the system r
 |                                                                                      |
 | No extrato, falta no sistema (2 · −R$ 1.238,00)  | No sistema, falta no extrato (1 ...|
 | [ ] 12/11 TARIFA PACOTE        −R$ 38,00         | [ ] 10/11 Transferência p/ Caixa   |
-|                                                  |      Transferência · Caixa da bal. |
+|     [ Lançar ]                                   |      Transferência · Caixa da bal. |
 | [x] 12/11 PIX RECEBIDO JOSE    +R$ 1.200,00      |                    −R$ 5.000,00    |
 |     Sugestão: 2 lançamentos [ Ver ]              |                                    |
+|     [ Lançar ]                                   |                                    |
 |                                                                                      |
 | ---- Conciliar: extrato R$ 1.200,00 · sistema R$ 1.200,00 ------- [ Conciliar ] ---- |
 |                                                                                      |
@@ -54,7 +55,7 @@ Regions: header (title, state badge, statement line, actions); the three figures
 
 | Pane | Columns | Notes |
 |---|---|---|
-| No extrato, falta no sistema | checkbox, Data, Descrição (the memo, truncated, full in `title`), Valor (signed `Money`, right) | slice 4 adds the row action "Lançar" (opens the new-lançamento form prefilled); not drawn in slice 1 |
+| No extrato, falta no sistema | checkbox, Data, Descrição (the memo, truncated, full in `title`), Valor (signed `Money`, right) | under the description, "Lançar" for who may also register entries (see "Lançar") |
 | No sistema, falta no extrato | checkbox, Data, Descrição (partner or counterpart account, and the origin under it: "Baixa de conta a pagar", "Transferência para {conta}", "Manual · {categoria}", "Pagamento entre companhias", "Pagamento de fatura", "Reembolso no cartão"), Valor, a link icon button named "Abrir lançamento de {data}, {valor}": a manual row goes to the lançamento's edit page; a baixa goes to its título; a transfer goes to the statement of the other account (`counterpart_account_id`, also when that account was removed) for the same month; the two of a credit card have no link; a "Pagamento entre companhias" row has no link (`counterpart_account_id` is null; ADR 0045 R7.1) | the same origin lines as `transactions.md` |
 
 Entrada/saída: signed values with the minus sign; no red or green (as `transactions.md`). Rows with 2 or more automatic candidates, or with one candidate that another line also wants, carry `Sugestão: {n} lançamentos` (singular: "Sugestão: 1 lançamento"; approved by the Maestro under the user's delegation of 2026-12-19) (`Lightbulb` icon) and a "Ver" button: it selects the line and its candidates and scrolls the right pane to the first one. A line shows at most 10 suggestions; when the API says `suggestions_truncated` the row reads "Mais de 10 sugestões" instead of the count, and "Ver" selects the first 10 only; the rest are matched by choosing the rows by hand. Order: date ascending, then amount.
@@ -112,9 +113,52 @@ The `MoneyInput` "Saldo contado em {dd/mm/aaaa}" (required, no default, owner on
 
 A card account is the same mode; its text says "fatura" nowhere: a card closes by counted balance (out of scope: card bills).
 
+## "Lançar"
+
+On each line of "No extrato, falta no sistema", under the description: `Button` `outline` `sm` (44 px on phones), named "Lançar 12/11/2026, −R$ 35,00, TARIFA PACOTE" (the bank's text tells two lines of the same day and value apart). Only for who has `bank_statement:reconcile` **and** `transaction:create`, while the account is open. It doesn't tick the line. The window (`period-close/components/statement-post-dialog.tsx`, the finance `FormDialog`):
+
+```
+Lançar do extrato
+Banco Exemplo · 12/11/2026 · Saída de R$ 35,00
+(!) O sistema já tem 1 lançamento de R$ 35,00 perto desta data. Se for este
+    dinheiro, feche e use Conciliar.
+Categoria   [ Escolha a categoria ▾ ]
+Descrição   [ TARIFA PACOTE                              ]
+            Sem CPF e CNPJ. Quem vê os lançamentos lê este texto.
+> Mais detalhes (opcional)
+É o pagamento ou o recebimento de uma conta? Registre a baixa na conta, que já
+cria o lançamento. É dinheiro entre contas da empresa? Use a transferência.
+Contas a pagar   Fazer uma transferência
+                                           [Cancelar] [Lançar saída]
+```
+
+| Field | Component | Required / default | Message | API field |
+|---|---|---|---|---|
+| account, date, direction, value | fixed text, wraps on phones | the line's | | read by the server from the line |
+| "Categoria" | `CategorySelect`: only despesas for a saída, receitas for an entrada | yes, empty | "Escolha a categoria." | `category_id` |
+| "Descrição" | `Input`, 200 letters | yes, the memo without CPF and CNPJ (11 or 14 digits, with or without punctuation; a CNPJ with letters only with its punctuation), cut at 200 | "Escreva a descrição." | `description` |
+| "Safra", "Talhão (opcional)" | `PlantingDetails`, the closed details of "Novo lançamento"; only a farm's saída | no | | `planting_id` |
+
+- **Similar entries** (the line has suggestions): a warning, part of the window's description, that never blocks. Two or more: "O sistema já tem 2 lançamentos de R$ 500,00 perto desta data. Se um deles for este dinheiro, feche e use Conciliar."; `suggestions_truncated`: "O sistema já tem mais de 10 lançamentos…".
+- An entrada has "Contas a receber" and "Lançar entrada". The links to the bills need `title:read`; the transfer form opens with this account as "Sai da conta" for a saída. The links leave the page, nothing is saved.
+- **Saved:** the entry and its match together. The window closes, the figures update, and the line is in "Conciliados" with "Manual", "por {nome} em {dd/mm}". Toast and polite status: "Lançado e conciliado. Diferença {valor}.". The focus goes to the "Lançar" now in that position; with none, to the list's heading, or to the page's title when everything is matched.
+- **Undone** with "Desfazer conciliação", the line and the entry go back to their lists and stay apart, also when a person had matched them: the system doesn't join them again by itself, a person can. While an entry taken off the line that way is in "No sistema, falta no extrato", "Lançar" on the line is refused (`line_already_posted`), whatever the entry is (typed by hand, the payment of a bill, a transfer) and whatever its day and value.
+
+| Answer | What the user sees |
+|---|---|
+| 409 `already_matched`, 404 `statement_line_gone` | the window closes, toast with the server's sentence, the page reads again |
+| 422 `period_closed` | the window closes, the page's `Alert` with the server's sentence |
+| 409 `line_already_posted` | alert in the window: "Já existe um lançamento de R$ 35,00 em 12/11/2026 que foi separado desta linha. Concilie ou estorne esse lançamento antes de lançar de novo. Se for outro pagamento, use “Novo lançamento”." The date and the value are the entry's, not the line's (of a group, one of its entries); the button is off |
+| 422 `category_kind_mismatch`; `invalid` on the description or the plantio | on the field |
+| 422 `invalid` on the date (before the account's opening), 403, any other 404 or 409 | alert in the window, which keeps what was typed; the categories and the plantios are read again when one of them may be gone |
+| No answer | the window stays; sending again uses the same key: "Este registro já tinha sido salvo. Nada foi duplicado." |
+| No `category:read` | "Você não tem permissão para ver as categorias."; the button is off |
+
+The focus starts on "Categoria". Escape and "Cancelar" close it, back on the line's "Lançar"; nothing closes it while saving.
+
 ## Components
 
-`PageHeader` with `Breadcrumb`, `Badge`, `Button`, `Checkbox`, `Table` (TanStack, `DataTable` variant without pager in the panes; the panes load all lines of the month, up to 5.000, with row virtualization above 200 rows), `ToggleGroup` (phone), `Collapsible`, `MoneyInput`, `Money`, `Alert`, `Empty`, `Skeleton`, `FormActions`, `StatementUploadDialog`, `CloseAccountDialog`, `ReopenAccountDialog` (`period-close-dialogs.md`), `PeriodLockNotice`, `RequirePermission`.
+`PageHeader` with `Breadcrumb`, `Badge`, `Button`, `Checkbox`, `Table` (TanStack, `DataTable` variant without pager in the panes; the panes load all lines of the month, up to 5.000, with row virtualization above 200 rows), `ToggleGroup` (phone), `Collapsible`, `MoneyInput`, `Money`, `Alert`, `Empty`, `Skeleton`, `FormActions`, `StatementPostDialog`, `StatementUploadDialog`, `CloseAccountDialog`, `ReopenAccountDialog` (`period-close-dialogs.md`), `PeriodLockNotice`, `RequirePermission`.
 
 ## Fields
 
@@ -134,7 +178,8 @@ The selection lives in the page's state, not in the URL; changing the month, the
 | Enviar / Substituir extrato | `StatementUploadDialog` | `POST /accounts/{id}/statements/{yyyy-MM}` multipart (`finance_statement_upload`) |
 | Salvar saldo | stores the typed statement balance. The 200 `data` is the reconciliation, or `null` for a caller without both reads (`transaction:read` and `account:read`; ADR 0045 R7.2): then the toast "Saldo informado." only (approved by the Maestro under the user's delegation of 2026-12-19), with no reconciliation refresh and no navigation (the page is not readable by that caller anyway); with `data`, the page refreshes from it | `PUT /accounts/{id}/statements/{yyyy-MM}/balance` `{ balance_cents }` |
 | Conciliar | matches the selection | `POST /accounts/{id}/reconciliations/{yyyy-MM}/matches` `{ line_ids, transaction_ids }`; 422 on unequal totals |
-| Desfazer conciliação | removes a match; no confirmation (it only moves rows back to the lists and can be redone); toast "Conciliação desfeita." with no undo | `DELETE /accounts/{id}/reconciliations/{yyyy-MM}/matches/{match_id}` |
+| Lançar | registers the entry of a line and its match, together; 201, or 200 when it was already saved | `POST /accounts/{id}/reconciliations/{yyyy-MM}/lines/{line_id}/transaction` `{ category_id, description, planting_id? }` with `Idempotency-Key` (`finance_statement_line_post`) |
+| Desfazer conciliação | removes a match, by hand or automatic, and the system never makes that pair again by itself; no confirmation (it only moves rows back to the lists, and a person can match them again); toast "Conciliação desfeita." with no undo | `DELETE /accounts/{id}/reconciliations/{yyyy-MM}/matches/{match_id}` |
 | Fechar {conta} em {mm/aaaa} | `CloseAccountDialog` | `POST /accounts/{id}/period-closes` |
 | Reabrir | `ReopenAccountDialog` | `POST /accounts/{id}/period-closes/{yyyy-MM}/reopen` |
 
@@ -190,7 +235,7 @@ A credit card's account (`has_bills`) closes by its printed bill, not by a balan
 
 ## Acceptance criteria covered
 
-AC-1 (upload and open the reconciliation), AC-5 (replace and the dropped matches list), AC-7 (the three lists, balances, links), AC-8 (manual match, unmatch, message), AC-10 (typed balance), AC-11, AC-12, AC-13 (close checks and messages), AC-16 (lock texts), AC-18 and AC-19 (reopen, close again), AC-9 (changes after matching), AC-32 (personal data handling), AC-35 (the two modes). AC-31 ("Lançar", slice 4) is not drawn; its place is reserved (the row action "Lançar"). AC-30 (CSV import) is out: the statement import is OFX only (decided 2026-12-15), so there is no CSV step on this screen.
+AC-1 (upload and open the reconciliation), AC-5 (replace and the dropped matches list), AC-7 (the three lists, balances, links), AC-8 (manual match, unmatch, message), AC-10 (typed balance), AC-11, AC-12, AC-13 (close checks and messages), AC-16 (lock texts), AC-18 and AC-19 (reopen, close again), AC-9 (changes after matching), AC-32 (personal data handling), AC-35 (the two modes). AC-31 ("Lançar"): AC-1 to AC-11 of `post-from-statement.md`. AC-30 (CSV import) is out: the statement import is OFX only (decided 2026-12-15), so there is no CSV step on this screen.
 
 ## Open points
 

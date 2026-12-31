@@ -27,11 +27,13 @@ use crate::application::repositories::traits::task_repository::{
     TaskFilter, TaskNotice, TaskRepository,
 };
 use crate::application::repositories::traits::task_step_repository::TaskStepRepository;
-use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
+use crate::application::repositories::traits::unit_of_work::{
+    Changes, ROUTINE_LIMIT_CONFLICT, Stored, UnitOfWork,
+};
 use crate::enterprise::entities::area::Area;
 use crate::enterprise::entities::attachment::Attachment;
 use crate::enterprise::entities::observation::Observation;
-use crate::enterprise::entities::routine::Routine;
+use crate::enterprise::entities::routine::{MAX_ACTIVE_ROUTINES, Routine};
 use crate::enterprise::entities::routine_run::RoutineRun;
 use crate::enterprise::entities::sector::Sector;
 use crate::enterprise::entities::task::Task;
@@ -408,11 +410,26 @@ impl FakeStore {
             if stored.as_ref().map(place) != Some(place(routine)) {
                 self.check_place(routine)?;
             }
+            if matches!(change, Stored::New(_)) {
+                self.check_limit(routine.company_id())?;
+            }
         }
         for run in &changes.runs {
             if self.run(run.id).map(|stored| stored.version) != Some(run.version) {
                 return Err(conflict("routine_runs"));
             }
+        }
+        Ok(())
+    }
+
+    fn check_limit(&self, company_id: Uuid) -> Result<(), RepositoryError> {
+        let active = self
+            .routines()
+            .iter()
+            .filter(|routine| routine.company_id() == company_id && !routine.is_removed())
+            .count();
+        if active as i64 >= MAX_ACTIVE_ROUTINES {
+            return Err(conflict(ROUTINE_LIMIT_CONFLICT));
         }
         Ok(())
     }
@@ -521,15 +538,12 @@ impl UnitOfWork for FakeStore {
                 Task::id,
             );
         }
-        for change in changes.routines {
-            let change = match change {
-                Stored::Changed(mut routine) => {
-                    routine.bump_version();
-                    Stored::Changed(routine)
-                }
-                new => new,
-            };
-            upsert(&mut self.routines.lock().unwrap(), &change, Routine::id);
+        let (changed, new): (Vec<_>, Vec<_>) = changes
+            .routines
+            .into_iter()
+            .partition(|change| matches!(change, Stored::Changed(_)));
+        for change in &new {
+            upsert(&mut self.routines.lock().unwrap(), change, Routine::id);
         }
         for run in changes.new_runs {
             let made = self
@@ -542,6 +556,15 @@ impl UnitOfWork for FakeStore {
             if active && !made {
                 self.add_run(run);
             }
+        }
+        for change in changed {
+            let mut routine = change.entity().clone();
+            routine.bump_version();
+            upsert(
+                &mut self.routines.lock().unwrap(),
+                &Stored::Changed(routine),
+                Routine::id,
+            );
         }
         for mut run in changes.runs {
             run.version += 1;
@@ -1099,10 +1122,13 @@ impl ObservationRepository for FakeStore {
                     && filter
                         .task_id
                         .is_none_or(|id| observation.record_of() == RecordOf::Task(id))
+                    && filter
+                        .routine_run_id
+                        .is_none_or(|id| observation.record_of() == RecordOf::RoutineRun(id))
                     && filter.record_of.is_none_or(|kind| match kind {
                         RecordKind::Inspection => observation.record_of() == RecordOf::Inspection,
                         RecordKind::Task => observation.record_of().task_id().is_some(),
-                        RecordKind::RoutineRun => false,
+                        RecordKind::RoutineRun => observation.record_of().run_id().is_some(),
                     })
             })
             .collect();
@@ -1193,7 +1219,16 @@ impl RoutineRepository for FakeStore {
             .filter(|routine| !routine.is_removed())
             .map(Routine::company_id)
             .collect();
-        Ok(companies.into_iter().collect())
+        let runs = self.runs();
+        let newest = |company_id: Uuid| {
+            runs.iter()
+                .filter(|run| run.company_id == company_id)
+                .map(|run| run.day)
+                .max()
+        };
+        let mut companies: Vec<Uuid> = companies.into_iter().collect();
+        companies.sort_by_key(|company_id| (newest(*company_id), *company_id));
+        Ok(companies)
     }
 
     async fn active(&self, company_id: Uuid) -> Result<Vec<Routine>, RepositoryError> {
@@ -1213,6 +1248,18 @@ impl RoutineRunRepository for FakeStore {
         id: Uuid,
     ) -> Result<Option<RoutineRun>, RepositoryError> {
         Ok(self.run(id).filter(|run| run.company_id == company_id))
+    }
+
+    async fn find_many(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<RoutineRun>, RepositoryError> {
+        Ok(self
+            .runs()
+            .into_iter()
+            .filter(|run| run.company_id == company_id && ids.contains(&run.id))
+            .collect())
     }
 
     async fn list(
@@ -1237,6 +1284,20 @@ impl RoutineRunRepository for FakeStore {
             .collect();
         found.sort_by_key(|run| (Reverse(run.day), run.title.to_lowercase(), run.id));
         Ok(page_of(found, page))
+    }
+
+    async fn on_day(
+        &self,
+        company_id: Uuid,
+        day: NaiveDate,
+    ) -> Result<Vec<RoutineRun>, RepositoryError> {
+        let mut runs: Vec<RoutineRun> = self
+            .runs()
+            .into_iter()
+            .filter(|run| run.company_id == company_id && run.day == day)
+            .collect();
+        runs.sort_by_key(|run| (run.title.to_lowercase(), run.id));
+        Ok(runs)
     }
 
     async fn made(

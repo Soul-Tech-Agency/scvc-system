@@ -1,13 +1,13 @@
 # tasks: integration
 
-**What `app` wires.** `router(pool, file_storage, member_directory, employee_directory, staged_uploads)`, `task_file_precheck(pool, member_directory, employee_directory)` (the uploads in parts of a task's file), `sweep_write_idempotency(pool)` (daily, the registers' retry keys older than 7 days), `subscribers(pool, file_storage)` (`CompanyPurged`), the jobs `create_routine_runs(pool, request_id)` (every 15 minutes; see `docs/routines.md`) and `send_daily_reports(pool, request_id, member_directory, company_directory)` (daily at 18:00 Brasília; see `docs/daily-report.md`), and `export_company_page` as the `tarefas` source of the data export. The `file_storage` is the one `Arc<dyn FileStorage>` `app` shares with `data_export`.
+**What `app` wires.** `router(pool, file_storage, member_directory, employee_directory, staged_uploads)`, `task_file_precheck(pool, member_directory, employee_directory)` (the uploads in parts of a task's file), `sweep_write_idempotency(pool)` (daily, the registers' retry keys older than 7 days), `subscribers(pool, file_storage)` (`CompanyPurged`), the jobs `create_routine_runs(pool, company_directory, request_id)` (every 15 minutes; see `docs/routines.md`) and `send_daily_reports(pool, request_id, member_directory, company_directory)` (daily at 18:00 Brasília; see `docs/daily-report.md`), and `export_company_page` as the `tarefas` source of the data export. The `file_storage` is the one `Arc<dyn FileStorage>` `app` shares with `data_export`.
 
 ## Ports
 
 | Port | Methods | `app` implements it with |
 |---|---|---|
 | `MemberDirectory` | `members(company_id, user_ids)`: which of them are members of the company now; `allowed(company_id, user_ids, permission)`: which of them are its owners or hold the permission; `people(company_id, user_ids)`: each one's `name` (`None` for a purged user, a removed account, and someone who was never a member of the company) and whether he is a member now, members who left included | `party::find_membership`, `party::find_member_contacts`, and, for `people`, `party::find_member_people` |
-| `CompanyDirectory` | `name(company_id)`: the company's name, `None` when it is removed | `party::find_companies` |
+| `CompanyDirectory` | `name(company_id)`: the company's name, `None` when it is removed, which gets no new runs of routines | `party::find_companies` |
 
 ## Gateways
 
@@ -34,11 +34,11 @@
 | `passos.csv` | id, task id, task number, position, step, done by, done at, created by, created at |
 | `comentarios.csv` | id, task id, task number, comment, author, written at, corrected at |
 | `mudancas_de_situacao.csv` | id, task id, task number, status before (empty on the creation), new status, changed by (empty for an integration key), changed at, approximate time (Sim or Não); only since the history exists. A conclusion older than it, kept when the task was reopened, has no status before, nobody in changed by, and Sim: only its day is known, so its time is 23:59:59 of that day (Brasília), or just before the reopening when that came first |
-| `observacoes.csv` | id, date, record of (Vistoria, Tarefa, or Rotina), record id, sector id, area, sector, point, situation, text, author id, created at |
+| `observacoes.csv` | id, date, record of (Vistoria, Tarefa, or Rotina), record id (of the run, for Rotina), sector id, area, sector, point, situation, text, author id, created at |
 | `fotos_e_videos.csv` | id, observation id, kind (Foto or Vídeo), format, size in bytes, sent by, sent at, removed by, removed at, the file's path in the .zip (empty when removed) |
 | `arquivos.csv` | id, task id, task number, kind (Foto, PDF, Word or Excel), name (empty when removed), format, size in bytes, sent by, sent at, removed by, removed at, the file's path in the .zip (empty when removed): `tarefas/arquivos/tarefa-<number>/<n>.<ext>` |
 | `rotinas.csv` | id, title, area id, area, sector id, sector, recurrence ("Todo dia", "A cada 3 dias", "Semanal: seg, qui"), start date, items (separated by ` \| `), created at, removed at |
-| `execucoes_das_rotinas.csv` | id, routine id, day, title, status (Pendente, Não feita, or Feita), concluded by, concluded at, items checked, items not checked |
+| `execucoes_das_rotinas.csv` | id, routine id, day, title, area id, area, sector id, sector (the run's own, as they were that day), status (Pendente, Não feita, or Feita), concluded by, concluded at, items checked, items not checked |
 | `destinatarios_do_relatorio.csv` | user id |
 
 **The photos and videos** go in `tarefas/fotos-e-videos/<aaaa-mm-dd>/<área>/<setor>/<ponto>/<HHmm>-<n>.<ext>`, the inspection sheet's folders: the observation's date; the sector's area (or, without a sector, the task's or routine's area; `sem-area` when the task has none); the sector (`sem-setor` without one); the point (`sem-ponto` without one); the observation's time in Brasília; `n` counting 1, 2, 3... inside the folder, in the order of the observations (`created_at`, `id`) and of their files (`uploaded_at`, `id`); `ext` `jpg`, `png`, `webp`, `mp4`, `mov`, or `webm`. Each name becomes a path segment with its accents removed and every run of other characters turned into one hyphen (`Silos e Armazenagem` → `Silos-e-Armazenagem`; an empty one is `sem-nome`); two names that give the same segment in the same folder, compared without case, are told apart with `-2`, `-3`... in the order of their ids.

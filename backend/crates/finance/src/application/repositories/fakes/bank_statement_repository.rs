@@ -523,18 +523,35 @@ impl BankStatementRepository for FakeBankStatementRepository {
         &self,
         statement: &BankStatement,
         match_id: Uuid,
+        _by: Uuid,
+        _at: DateTime<Utc>,
         action: &ActionPerformed,
     ) -> Result<StatementWrite<bool>, RepositoryError> {
         let result = self.with(|state| {
             if state.closed(statement) {
                 return Ok(StatementWrite::PeriodClosed);
             }
-            let before = state.matches.len();
-            state
+            let Some(index) = state
                 .matches
-                .retain(|found| !(found.id == match_id && found.statement_id == statement.id()));
-            if state.matches.len() == before {
+                .iter()
+                .position(|found| found.id == match_id && found.statement_id == statement.id())
+            else {
                 return Ok(StatementWrite::Done(false));
+            };
+            let undone = state.matches.remove(index);
+            for line_id in undone.line_ids {
+                for transaction_id in &undone.transaction_ids {
+                    let pair = (
+                        statement.id(),
+                        Exclusion {
+                            line_id,
+                            transaction_id: *transaction_id,
+                        },
+                    );
+                    if !state.exclusions.contains(&pair) {
+                        state.exclusions.push(pair);
+                    }
+                }
             }
             state.actions.push(action.clone());
             state.writes += 1;

@@ -221,7 +221,7 @@ describe("ProductCreatePage", () => {
 
     await userEvent.click(screen.getByRole("radio", { name: "Quilograma (kg)" }));
     expect(screen.getByRole("textbox", { name: PACKAGE })).toHaveAccessibleDescription(
-      "Por enquanto só fica guardado: a compra e o estoque continuam em quilos.",
+      "Serve para digitar a compra em embalagens. O estoque continua em quilos.",
     );
     expect(screen.getByText("Campos da embalagem mostrados")).toBeInTheDocument();
     await userEvent.type(screen.getByRole("textbox", { name: PACKAGE }), "20");
@@ -393,7 +393,7 @@ describe("ProductEditPage", () => {
     const weight = await screen.findByRole("textbox", { name: PACKAGE });
     expect(weight).toHaveValue(saved === null ? "" : "20");
     expect(weight).toHaveAccessibleDescription(
-      "Por enquanto só fica guardado: a compra e o estoque continuam em quilos. Mudar este peso não altera saldos, compras nem recebimentos já salvos.",
+      "Serve para digitar a compra em embalagens. O estoque continua em quilos. Mudar este peso não altera saldos, compras nem recebimentos já salvos.",
     );
     await userEvent.clear(weight);
     if (typed !== null) await userEvent.type(weight, typed);

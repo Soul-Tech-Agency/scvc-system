@@ -59,6 +59,7 @@ async function fillCorrection() {
     within(screen.getByRole("group", { name: "Para" })).getByRole("combobox", { name: "Dono" }),
   );
   await userEvent.click(await screen.findByRole("option", { name: /João da Silva/ }));
+  await userEvent.type(screen.getByRole("textbox", { name: "Motivo" }), "Lançado no dono errado");
 }
 
 describe("MovementFormPage steps", () => {

@@ -637,7 +637,7 @@ function StepFormSteps<
   const enterHint = index === total - 1 && editing !== page?.id ? "done" : "next";
   useEffect(() => {
     sectionRef.current?.querySelectorAll<HTMLInputElement>("input").forEach((input) => {
-      input.setAttribute("enterkeyhint", enterHint);
+      input.setAttribute("enterkeyhint", input.dataset.enterHint ?? enterHint);
     });
   });
 

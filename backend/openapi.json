@@ -1553,6 +1553,179 @@
         ]
       }
     },
+    "/accounts/{id}/reconciliations/{month}/lines/{line_id}/transaction": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_statement_line_post",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The account's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "month",
+            "in": "path",
+            "description": "The month, `yyyy-MM`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "2026-07"
+          },
+          {
+            "name": "line_id",
+            "in": "path",
+            "description": "The statement line's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional: a UUID per line, sent again with every retry of the same request. For 7 days, the same key and body answer what the first request saved, and save nothing",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PostStatementLineBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The same `Idempotency-Key` and body again: the reconciliation as it is now; nothing is saved. `data` is null when it could not be read (busy, too large)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementMatchResultBody"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "The reconciliation after the entry and its match, saved together; `data` is null when it could not be read after the write (busy, too large)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementMatchResultBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed month, body or `Idempotency-Key` (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `bank_statement:reconcile`, `transaction:create`, `transaction:read` or `account:read`; an integration key; the assistant (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such live account, category or plantio in the company, or no statement for the month (`not_found`); the line is not in the month's statement (`statement_line_gone`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The line already in a match, by hand or automatic (`already_matched`); an entry taken off this line by an undo, of any kind, day or value, while nothing matches it (`line_already_posted`); the account or the category removed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`period_closed`; an income category on an out line, or an expense one on an in line (`category_kind_mismatch`); a date before the account's opening or invalid data (`invalid`, with `field`), such as a plantio on an in line (`planting_id`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the entry was removed since (`idempotency_record_removed`); `reconciliation_too_large`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Two reconciliation reads of this company already running for 5 s (`timeout`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/accounts/{id}/reconciliations/{month}/matches": {
       "post": {
         "tags": [
@@ -35012,7 +35185,7 @@
         },
         "responses": {
           "200": {
-            "description": "A removed note with this access key came back (`restored: true`); `ignored` lists what was sent and not used (`fields`, `xml`, `pdf`). Or the same `Idempotency-Key`, fields and files again: the note the first request saved or restored, as it is now, always with `restored: false` and `ignored` empty; nothing is saved",
+            "description": "A removed note with this access key came back (`restored: true`); `ignored` lists what was sent and not used (`fields`, `xml`, `pdf`), and `data` has only the `id` for a caller without `invoice:read`, unless the note is as he sent it. Or the same `Idempotency-Key`, fields and files again: the note the first request saved or restored, as it is now, always with `restored: false` and `ignored` empty; nothing is saved",
             "content": {
               "application/json": {
                 "schema": {
@@ -41838,7 +42011,7 @@
             }
           },
           "429": {
-            "description": "More than 120 observations registered by this user in 10 minutes (`too_many_requests`)",
+            "description": "More than 120 observations and routines registered by this user in 10 minutes (`too_many_requests`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -66149,7 +66322,17 @@
             }
           },
           "422": {
-            "description": "Invalid data (`invalid`, with `field`): no title, no active area, a sector not active in it, no responsible or more than 10, one who isn't a current member or employee of the company, `every_days` outside 2 to 365, no `weekdays`, more than 30 `items`, or an item without text (`items.{n}.text`, from 0); the `Idempotency-Key` was already used in another request, or in one the caller can't read (`idempotency_key_reused`), or its routine was removed (`idempotency_record_removed`)",
+            "description": "Invalid data (`invalid`, with `field`): no title, no active area, a sector not active in it, no responsible or more than 10, one who isn't a current member or employee of the company, `every_days` outside 2 to 365, no `weekdays`, more than 30 `items`, or an item without text (`items.{n}.text`, from 0); the company already has 200 active routines (`routine_limit`); the `Idempotency-Key` was already used in another request, or in one the caller can't read (`idempotency_key_reused`), or its routine was removed (`idempotency_record_removed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "More than 120 observations and routines registered by this user or key in 10 minutes (`too_many_requests`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -89029,7 +89212,7 @@
         ],
         "properties": {
           "data": {
-            "$ref": "#/components/schemas/InvoiceData"
+            "$ref": "#/components/schemas/AttachedInvoiceData"
           },
           "ignored": {
             "type": "array",
@@ -89313,6 +89496,25 @@
           }
         },
         "additionalProperties": false
+      },
+      "AttachedInvoiceData": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/InvoiceData"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          }
+        ]
       },
       "AttachmentBody": {
         "type": "object",
@@ -116424,6 +116626,31 @@
             "minimum": 0
           }
         }
+      },
+      "PostStatementLineBody": {
+        "type": "object",
+        "required": [
+          "category_id",
+          "description"
+        ],
+        "properties": {
+          "category_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": {
+            "type": "string",
+            "example": "TARIFA PACOTE"
+          },
+          "planting_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
       },
       "PresenceBody": {
         "type": "object",

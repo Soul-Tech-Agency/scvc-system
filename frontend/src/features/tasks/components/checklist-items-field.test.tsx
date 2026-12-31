@@ -32,6 +32,7 @@ function Harness({ items }: { items: string[] }) {
 }
 
 const button = (name: string) => screen.getByRole("button", { name });
+const item = (number: number) => screen.getByRole<HTMLInputElement>("textbox", { name: `Item ${number}` });
 const rows = () => screen.queryAllByRole<HTMLInputElement>("textbox").map((input) => input.value);
 
 describe("ChecklistItemsField", () => {
@@ -96,6 +97,45 @@ describe("ChecklistItemsField", () => {
     expect(rows()).toEqual(["Ração", "Milho", "Sal", "Água", "Ovos", "Cama"]);
   });
 
+  it("puts the pasted lines in the place of a text that is wholly selected", async () => {
+    render(<Harness items={["Ração", "Água"]} />);
+    await userEvent.click(item(1));
+    item(1).select();
+    await userEvent.paste("Milho\nSal");
+    expect(rows()).toEqual(["Milho", "Sal", "Água"]);
+  });
+
+  it("goes to the next item with Enter, opens one after the last, and stays on a last one that is empty", async () => {
+    render(<Harness items={["Ração", "Água"]} />);
+    saved.mockClear();
+    expect(item(1)).toHaveAttribute("enterkeyhint", "next");
+
+    await userEvent.click(item(1));
+    await userEvent.keyboard("{Enter}");
+    expect(item(2)).toHaveFocus();
+    expect(rows()).toEqual(["Ração", "Água"]);
+
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(item(3)).toHaveFocus());
+    await userEvent.keyboard("{Enter}");
+    expect(item(3)).toHaveFocus();
+    expect(rows()).toEqual(["Ração", "Água", ""]);
+    expect(saved).not.toHaveBeenCalled();
+  });
+
+  it("stays on the last of the 30 items with Enter, and says why", async () => {
+    render(<Harness items={Array.from({ length: 30 }, (_, index) => `Item ${index}`)} />);
+    saved.mockClear();
+    const spoken = screen.getAllByRole("status").at(-1);
+
+    await userEvent.click(item(30));
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(spoken).toHaveTextContent("A lista pode ter no máximo 30 itens."));
+    expect(item(30)).toHaveFocus();
+    expect(rows()).toHaveLength(30);
+    expect(saved).not.toHaveBeenCalled();
+  });
+
   it("stops at 30 items and says what was left out", async () => {
     render(<Harness items={Array.from({ length: 28 }, (_, index) => `Item ${index}`)} />);
     await userEvent.click(button("Adicionar item"));
@@ -113,8 +153,18 @@ describe("ChecklistItemsField", () => {
     expect(button("Adicionar item")).toHaveAccessibleDescription("A lista pode ter no máximo 30 itens.");
   });
 
+  it("has the place of the notice of 30 items before there is something to say, so it is read aloud", async () => {
+    render(<Harness items={Array.from({ length: 29 }, (_, index) => `Item ${index}`)} />);
+    const statuses = screen.getAllByRole("status");
+    const texts = () => statuses.map((status) => status.textContent);
+    expect(texts()).toEqual(["29 de 30 itens", "", ""]);
+
+    await userEvent.click(button("Adicionar item"));
+    expect(texts()).toEqual(["30 de 30 itens", "A lista pode ter no máximo 30 itens.", ""]);
+  });
+
   it("asks for the text of an empty item, on it", async () => {
-    render(<Harness items={["Ração", ""]} />);
+    render(<Harness items={["Ração", "", "Ovos"]} />);
     saved.mockClear();
     await userEvent.click(button("Salvar"));
     const empty = screen.getByRole("textbox", { name: "Item 2" });

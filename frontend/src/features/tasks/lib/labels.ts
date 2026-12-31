@@ -1,10 +1,11 @@
 import { formatCount } from "@/lib/formatters";
 
 import type { ObservationSituation } from "../api/observations";
-import type { Person, Priority, TaskSituation, TaskStatus } from "../api/tasks";
+import type { Person, Priority, Task, TaskSituation, TaskStatus } from "../api/tasks";
 
 export const TASKS_PATH = "/tarefas";
 export const NEW_TASK_PATH = "/tarefas/nova";
+export const TODAY_PATH = "/tarefas/hoje";
 export const MY_TASKS_PATH = "/tarefas/minhas";
 export const SUMMARY_PATH = "/tarefas/resumo";
 export const AREAS_PATH = "/tarefas/areas";
@@ -13,6 +14,12 @@ export const OBSERVATIONS_PATH = "/tarefas/observacoes";
 export const NEW_OBSERVATION_PATH = "/tarefas/observacoes/nova";
 export const ROUTINES_PATH = "/tarefas/rotinas";
 export const NEW_ROUTINE_PATH = "/tarefas/rotinas/nova";
+export const ROUTINE_RUNS_PATH = "/tarefas/execucoes";
+export const ROUTINE_PAGES_LABEL = "Páginas de rotinas";
+export const ROUTINE_PAGES = [
+  { href: ROUTINES_PATH, label: "Rotinas" },
+  { href: ROUTINE_RUNS_PATH, label: "Execuções" },
+] as const;
 
 export const taskHref = (id: string) => `${TASKS_PATH}/${id}`;
 export const editTaskHref = (id: string) => `${TASKS_PATH}/${id}/editar`;
@@ -20,6 +27,8 @@ export const sectorHref = (id: string) => `/tarefas/setores/${id}`;
 export const observationHref = (id: string) => `${OBSERVATIONS_PATH}/${id}`;
 export const editObservationHref = (id: string) => `${OBSERVATIONS_PATH}/${id}/editar`;
 export const routineHref = (id: string) => `${ROUTINES_PATH}/${id}`;
+export const routineRunHref = (id: string) => `${ROUTINE_RUNS_PATH}/${id}`;
+export const runsOfRoutineHref = (id: string) => `${ROUTINE_RUNS_PATH}?rotina=${id}`;
 export const auditHref = (entity: string, id: string) => `/auditoria/alteracoes?entidade=${entity}&registro=${id}`;
 
 export const NO_AREA_FILTER = "sem";
@@ -47,6 +56,10 @@ export function peopleText(people: readonly Person[]): string {
 
 export function placeText({ area, sector }: { area: { name: string }; sector: { name: string } | null }): string {
   return sector ? `${area.name} · ${sector.name}` : area.name;
+}
+
+export function taskContext({ number, area, sector }: Pick<Task, "number" | "area" | "sector">): string {
+  return [`nº ${number}`, area?.name ?? NO_AREA_LABEL, sector?.name].filter(Boolean).join(" · ");
 }
 
 export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
@@ -95,6 +108,10 @@ export function taskCountText(count: number): string {
 
 export function routineCountText(count: number): string {
   return count === 1 ? "1 rotina" : `${formatCount(count)} rotinas`;
+}
+
+export function runCountText(count: number): string {
+  return count === 1 ? "1 execução" : `${formatCount(count)} execuções`;
 }
 
 export function itemCountText(count: number): string {

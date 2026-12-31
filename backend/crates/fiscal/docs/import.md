@@ -46,6 +46,8 @@ The upload and the zip job store an object before its row. When the save answers
 
 ## Hand attach restore (A10, members only)
 
+The answer shows the restored note to a caller with `invoice:read`, or when its data and its operation are the ones he just sent. For anybody else `data` has only its `id`.
+
 | Sent | Restored note has | Result |
 |---|---|---|
 | XML | an XML with the same signed digest | not stored again, `ignored: ["xml"]` |

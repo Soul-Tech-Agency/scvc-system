@@ -9,8 +9,8 @@ const ROW_ESTIMATE = 64;
 const OVERSCAN = 12;
 const FOCUSABLE = "button:not([disabled]), a[href], input:not([disabled]), [role='checkbox'], [tabindex]:not([tabindex='-1'])";
 
-function focusablesOf(row: Element): HTMLElement[] {
-  return [...row.querySelectorAll<HTMLElement>(FOCUSABLE)];
+function focusablesOf(row: Element, selector = FOCUSABLE): HTMLElement[] {
+  return [...row.querySelectorAll<HTMLElement>(selector)];
 }
 
 export type VirtualRow = { index: number; spaceBefore: number };
@@ -25,7 +25,7 @@ export type VirtualRows = {
   onBodyFocus: (event: FocusEvent<HTMLTableSectionElement>) => void;
   onBodyBlur: (event: FocusEvent<HTMLTableSectionElement>) => void;
   scrollToIndex: (index: number) => void;
-  focusIndex: (index: number) => boolean;
+  focusIndex: (index: number, selector?: string) => boolean;
 };
 
 function rowIndexOf(target: EventTarget | null): number | null {
@@ -85,14 +85,14 @@ export function useVirtualRows(keys: readonly string[]): VirtualRows {
   const paddingBottom = last ? Math.max(total - (last.end - scrollMargin), 0) : 0;
 
   const focusFrom = useCallback(
-    (index: number, step: 1 | -1) => {
+    (index: number, step: 1 | -1, selector?: string) => {
       const attempt = (left: number) => {
         const node = body.current;
         if (!node) return;
         for (let at = index; at >= 0 && at < count; at += step) {
           const row = node.querySelector(`tr[data-index='${at}']`);
           if (!row) break;
-          const targets = focusablesOf(row);
+          const targets = focusablesOf(row, selector);
           const target = step === 1 ? targets[0] : targets[targets.length - 1];
           if (target) {
             target.focus();
@@ -155,10 +155,10 @@ export function useVirtualRows(keys: readonly string[]): VirtualRows {
   );
 
   const focusIndex = useCallback(
-    (index: number) => {
+    (index: number, selector?: string) => {
       if (index < 0 || index >= count) return false;
       if (enabled) virtualizer.scrollToIndex(index, { align: "auto" });
-      focusFrom(index, 1);
+      focusFrom(index, 1, selector);
       return true;
     },
     [enabled, count, virtualizer, focusFrom],

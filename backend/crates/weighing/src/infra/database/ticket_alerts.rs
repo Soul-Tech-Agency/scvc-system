@@ -13,11 +13,17 @@ use crate::enterprise::value_objects::awaiting_alert::{
     ceiling_window_start, place,
 };
 
-pub async fn record(conn: &mut PgConnection, alert: &AlertRequest) -> Result<(), RepositoryError> {
+/// One at a time per scale: two runs at once would each take part of the due rows and send two summaries.
+async fn hold_scale(conn: &mut PgConnection, scale_id: Uuid) -> Result<(), RepositoryError> {
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))")
-        .bind(alert.scale_id.to_string())
-        .execute(&mut *conn)
+        .bind(scale_id.to_string())
+        .execute(conn)
         .await?;
+    Ok(())
+}
+
+pub async fn record(conn: &mut PgConnection, alert: &AlertRequest) -> Result<(), RepositoryError> {
+    hold_scale(conn, alert.scale_id).await?;
     let exists: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM weighing.ticket_alerts WHERE ticket_id = $1)",
     )
@@ -222,6 +228,7 @@ pub async fn begin(
         };
         tried_scales.push(scale_id);
         let mut tx = pool.begin().await?;
+        hold_scale(&mut tx, scale_id).await?;
         let ids: Vec<Uuid> = sqlx::query_scalar(
             "SELECT ticket_id FROM weighing.ticket_alerts
              WHERE scale_id = $1 AND status = 'held' AND due_at <= $2

@@ -17,8 +17,8 @@ import { resetNavigation, router } from "@/test/navigation";
 import { createTestQueryClient, renderInCompany, restrictedTo } from "@/test/render";
 import { failTheReread } from "@/test/reread";
 
-import { JOAO_ID, LUIZ_ID, ME_ID, aResponsible, OBSERVATION_ID, SECTOR_ID, TASK_ID, aPerson, aSector, aTask, anObservation, asObservation, anOpenedTask } from "../test/factories";
-import { errorJson, serveMe, serveMemberNames, servePeople, serveSectors, wire } from "../test/helpers";
+import { JOAO_ID, LUIZ_ID, ME_ID, aResponsible, OBSERVATION_ID, RUN_ID, SECTOR_ID, TASK_ID, aPerson, aRoutineRun, aSector, aTask, anObservation, asObservation, anOpenedTask } from "../test/factories";
+import { NOT_FOUND, errorJson, serveMe, serveMemberNames, servePeople, serveSectors, wire } from "../test/helpers";
 import { EditObservationPage, NewObservationPage, changesOf, consequenceText, savedToast } from "./observation-form";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -55,6 +55,10 @@ function serveRegister(answer: (body: RegisterObservationBody) => Response | und
     }),
   );
   return bodies;
+}
+
+function serveRun(overrides: Parameters<typeof aRoutineRun>[0]) {
+  server.use(http.get("/routine-runs/{id}", ({ response }) => response(200).json(wire({ data: aRoutineRun(overrides) }))));
 }
 
 beforeEach(() => {
@@ -315,6 +319,50 @@ describe("NewObservationPage", () => {
     expect(bodies[0]).toEqual({ situation: "done", text: "Lâmpada trocada", task_id: TASK_ID });
   });
 
+  it("records on a routine for its responsible without permissions, as Feito and in the routine's sector", async () => {
+    const user = userEvent.setup();
+    const bodies = serveRegister();
+    serveRun({ sector: { id: SECTOR_ID, name: "Moega" } });
+    renderPage(<NewObservationPage />, { searchParams: `?execucao=${RUN_ID}`, membership: restrictedTo() });
+    expect(await screen.findByText("Na rotina Tratar as galinhas, 17/10/2026")).toBeInTheDocument();
+    expect(await screen.findByRole("radio", { name: "Feito" })).toBeChecked();
+    expect(screen.getByRole("combobox", { name: "Setor" })).toHaveTextContent("Moega");
+    await user.type(screen.getByLabelText("O que você viu ou fez"), "Ovos recolhidos");
+    await user.click(screen.getByRole("button", { name: "Registrar observação" }));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith(`/tarefas/execucoes/${RUN_ID}`));
+    expect(bodies).toEqual([{ sector_id: SECTOR_ID, situation: "done", text: "Ovos recolhidos", routine_run_id: RUN_ID }]);
+  });
+
+  it.each([
+    ["has no sector", null],
+    ["had its sector removed", { id: "removed-sector", name: "Galinheiro" }],
+  ])("asks for the sector when the routine %s", async (_, sector) => {
+    const user = userEvent.setup();
+    const bodies = serveRegister();
+    serveRun({ sector });
+    renderPage(<NewObservationPage />, { searchParams: `?execucao=${RUN_ID}` });
+    await user.type(await screen.findByLabelText("O que você viu ou fez"), "Ovos recolhidos");
+    await user.click(screen.getByRole("button", { name: "Registrar observação" }));
+    expect(await screen.findByText("Escolha o setor.")).toBeInTheDocument();
+    expect(bodies).toEqual([]);
+
+    await user.click(screen.getByRole("combobox", { name: "Setor" }));
+    await user.click(await screen.findByRole("option", { name: /^Moega/ }));
+    await user.click(screen.getByRole("button", { name: "Registrar observação" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({ sector_id: SECTOR_ID, routine_run_id: RUN_ID });
+  });
+
+  it("explains a routine of the link that does not exist or is somebody else's", async () => {
+    server.use(http.get("/routine-runs/{id}", ({ response }) => response(404).json(NOT_FOUND)));
+    const { unmount } = renderPage(<NewObservationPage />, { searchParams: `?execucao=${RUN_ID}` });
+    expect(await screen.findByRole("link", { name: "Voltar para Hoje" })).toHaveAttribute("href", "/tarefas/hoje");
+    unmount();
+    serveRun({ caller_is_responsible: false });
+    renderPage(<NewObservationPage />, { searchParams: `?execucao=${RUN_ID}`, membership: restrictedTo("routine:read") });
+    expect(await screen.findByRole("heading", { name: /permissão/i })).toBeInTheDocument();
+  });
+
   it("is forbidden without observation:create", async () => {
     renderPage(<NewObservationPage />, { membership: restrictedTo("observation:read") });
     expect(await screen.findByRole("heading", { name: /permissão/i })).toBeInTheDocument();
@@ -345,6 +393,20 @@ describe("EditObservationPage", () => {
     await user.click(screen.getByRole("button", { name: "Salvar" }));
     await waitFor(() => expect(router.push).toHaveBeenCalledWith(`/tarefas/observacoes/${OBSERVATION_ID}`));
     expect(bodies).toEqual([{ text: "Goteira consertada" }]);
+  });
+
+  it("asks for the sector of an observation made on a routine", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get("/observations/{id}", ({ response }) =>
+        response(200).json({ data: anObservation({ sector: null, record_of: { kind: "routine_run", id: RUN_ID } }) }),
+      ),
+    );
+    renderPage(<EditObservationPage id={OBSERVATION_ID} />);
+    await user.type(await screen.findByLabelText("O que você viu ou fez"), " grande");
+    await user.click(screen.getByRole("button", { name: "Salvar" }));
+    expect(await screen.findByText("Escolha o setor.")).toBeInTheDocument();
+    expect(router.push).not.toHaveBeenCalled();
   });
 
   it("shows the task already opened instead of the task fields", async () => {

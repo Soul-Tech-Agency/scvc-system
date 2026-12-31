@@ -21,11 +21,15 @@ export const ROUTINE_MESSAGES = {
 export const MAX_ITEMS = 30;
 export const RECURRENCE_KINDS = ["daily", "every_n_days", "weekly"] as const;
 
-function requiredLine(message: string) {
-  return z
-    .string()
-    .refine((value) => value.trim() !== "", message)
-    .refine((value) => [...value.trim()].length <= TEXT_MAX, TOO_LONG);
+type ItemInput = { item_id: string | null; text: string };
+
+const line = z.string().refine((value) => [...value.trim()].length <= TEXT_MAX, TOO_LONG);
+const isBlank = (text: string) => text.trim() === "";
+
+function withoutLastNewBlank(items: ItemInput[]): ItemInput[] {
+  const last = items.at(-1);
+  const isNewBlank = last?.item_id === null && isBlank(last.text);
+  return isNewBlank && items.some(({ text }) => !isBlank(text)) ? items.slice(0, -1) : items;
 }
 
 function everyDaysOf(text: string): number | null {
@@ -37,7 +41,7 @@ export function routineSchema(formerKeys: readonly string[] = []) {
   const { area_id, sector_id, responsibles } = taskSchema(formerKeys).shape;
   return z
     .object({
-      title: requiredLine(ROUTINE_MESSAGES.title),
+      title: line.refine((value) => !isBlank(value), ROUTINE_MESSAGES.title),
       area_id,
       sector_id,
       responsibles,
@@ -46,8 +50,14 @@ export function routineSchema(formerKeys: readonly string[] = []) {
       weekdays: z.array(z.number()),
       start_date: z.string().refine(isCalendarDate, INVALID_DATE),
       items: z
-        .array(z.object({ item_id: z.string().nullable(), text: requiredLine(ROUTINE_MESSAGES.item) }))
-        .max(MAX_ITEMS, ROUTINE_MESSAGES.tooManyItems),
+        .array(z.object({ item_id: z.string().nullable(), text: line }))
+        .max(MAX_ITEMS, ROUTINE_MESSAGES.tooManyItems)
+        .superRefine((items, context) => {
+          withoutLastNewBlank(items).forEach(({ text }, index) => {
+            if (isBlank(text)) context.addIssue({ code: "custom", path: [index, "text"], message: ROUTINE_MESSAGES.item });
+          });
+        })
+        .transform(withoutLastNewBlank),
     })
     .superRefine((values, context) => {
       if (values.kind === "every_n_days" && everyDaysOf(values.every_days) === null) {

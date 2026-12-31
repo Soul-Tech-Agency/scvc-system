@@ -21,7 +21,7 @@ import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { periodDateParams, todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
 
 import type { ObservationListParams } from "../api/keys";
-import { useObservations, type Observation, type ObservationSituation, type RecordKind } from "../api/observations";
+import { useObservations, type Observation, type ObservationSituation } from "../api/observations";
 import { NEW_OBSERVATION_PATH, OBSERVATION_SITUATION_LABELS, observationHref, personName, taskHref } from "../lib/labels";
 import { useAreaChips } from "./area-chips";
 import { AreaSelect, SectorSelect } from "./area-select";
@@ -35,10 +35,11 @@ export const FILTERED_EMPTY_TEXT =
   "Nenhuma observação corresponde aos filtros. Confira o que você escolheu ou limpe os filtros.";
 const DEFAULT_PERIOD = "7d";
 const SITUATION_FILTERS = ["problem", "ok", "done", "minor", "moderate", "severe"] as const;
-const RECORD_KINDS = ["inspection", "task"] as const;
+const RECORD_KINDS = ["inspection", "task", "routine_run"] as const;
 const SHEET_KEYS = ["area", "setor", "situacao", "autor", "tipo"] as const;
 
 type SituationFilter = (typeof SITUATION_FILTERS)[number];
+type RecordFilter = (typeof RECORD_KINDS)[number];
 
 const observationFilters = {
   area: parseAsString,
@@ -56,9 +57,10 @@ const SITUATION_OPTIONS = [
   ...(["ok", "done", "minor", "moderate", "severe"] as const).map((value) => ({ value, label: OBSERVATION_SITUATION_LABELS[value] })),
 ];
 
-const RECORD_OPTIONS: { value: RecordKind; label: string }[] = [
+const RECORD_OPTIONS: { value: RecordFilter; label: string }[] = [
   { value: "inspection", label: "Vistoria" },
   { value: "task", label: "Tarefa" },
+  { value: "routine_run", label: "Rotina" },
 ];
 
 type FilterValues = {
@@ -67,7 +69,7 @@ type FilterValues = {
   setor: string | null;
   situacao: SituationFilter | null;
   autor: string | null;
-  tipo: RecordKind | null;
+  tipo: RecordFilter | null;
 };
 
 function pick<T extends string>(values: readonly T[], value: string | null): T | null {
