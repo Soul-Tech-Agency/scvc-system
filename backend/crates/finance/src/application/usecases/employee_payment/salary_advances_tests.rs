@@ -8,10 +8,9 @@ use super::deduct_advances::{DeductAdvancesRequest, DeductAdvancesUseCase};
 use super::get::{GetEmployeePaymentRequest, GetEmployeePaymentUseCase};
 use super::register::{RegisterEmployeePaymentRequest, RegisterEmployeePaymentUseCase};
 use super::scheduled_salary::{
-    CancelScheduledSalaryRequest, CancelScheduledSalaryUseCase,
-    ChangeScheduledSalaryAmountOutcome, ChangeScheduledSalaryAmountRequest,
-    ChangeScheduledSalaryAmountUseCase, RegisterScheduledSalaryOutcome,
-    RegisterScheduledSalaryRequest, RegisterScheduledSalaryUseCase,
+    CancelScheduledSalaryRequest, CancelScheduledSalaryUseCase, ChangeScheduledSalaryAmountOutcome,
+    ChangeScheduledSalaryAmountRequest, ChangeScheduledSalaryAmountUseCase,
+    RegisterScheduledSalaryOutcome, RegisterScheduledSalaryRequest, RegisterScheduledSalaryUseCase,
 };
 use super::tests::recorded;
 use crate::application::usecases::fixtures::{Kit, date, inbox};
