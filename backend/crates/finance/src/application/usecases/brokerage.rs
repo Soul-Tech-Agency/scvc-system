@@ -719,6 +719,11 @@ impl Book {
         &self.commissions
     }
 
+    /// The debits the commissions reversed now propose.
+    pub fn proposals(&self) -> &[BrokerDebitProposal] {
+        &self.proposals
+    }
+
     /// What the commissions reversed now propose to take back from the broker.
     pub fn proposed_debit(&self) -> i64 {
         self.proposals.iter().map(BrokerDebitProposal::amount).sum()

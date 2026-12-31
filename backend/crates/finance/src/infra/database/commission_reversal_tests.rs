@@ -784,6 +784,21 @@ async fn a_confirmation_and_an_undone_payment_never_leave_a_bill_too_high(pool: 
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_load_not_charged_twice_at_once_charges_its_broker_once(pool: PgPool) {
+    migrate(&pool).await;
+    let repositories = Some(pg_repositories(&pool));
+    let rate = CommissionRate::PerSack(10);
+    let scene = Scene::new(repositories, ContractKind::Sale, rate, 10_000).await;
+    let load = scene.loads[0];
+
+    let (one, other) = tokio::join!(Box::pin(scene.waive(load)), Box::pin(scene.waive(load)));
+
+    assert_eq!(usize::from(one.is_ok()) + usize::from(other.is_ok()), 1);
+    assert_eq!(scene.debits().await, [5_000]);
+    assert_eq!(debit_bills(&pool).await, (1, 5_000));
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_waiting_debit_blocks_the_partners_purge_once_it_can_be_decided(pool: PgPool) {
     migrate(&pool).await;
     let broker = Broker::new(&pool, Uuid::now_v7()).await;

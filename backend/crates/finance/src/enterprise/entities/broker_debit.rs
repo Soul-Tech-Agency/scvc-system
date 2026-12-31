@@ -1,6 +1,7 @@
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
+use crate::enterprise::entities::commission_reversal::BrokerDebitProposal;
 use crate::enterprise::value_objects::broker_debit::{BrokerDebitCause, BrokerDebitEventKind};
 
 /// A debit proposed to a broker (ADR 0037 R2 12.3), as its last change leaves it.
@@ -40,6 +41,20 @@ pub struct BrokerDebitEvent {
 }
 
 impl BrokerDebit {
+    /// What the broker has to give back when it is proposed.
+    pub fn proposed(proposal: &BrokerDebitProposal) -> Self {
+        Self {
+            proposal_id: proposal.id(),
+            company_id: proposal.company_id(),
+            commission_id: proposal.commission_id(),
+            created_at: proposal.created_at(),
+            amount: proposal.amount(),
+            seq: 0,
+            declined: false,
+            to_check: false,
+        }
+    }
+
     /// Takes `less` off the debit. One with something `settled` on its bill is left for a person to
     /// check: the bill can't follow.
     pub fn lower(&mut self, less: i64, settled: bool, cause: BrokerDebitCause) -> BrokerDebitEvent {

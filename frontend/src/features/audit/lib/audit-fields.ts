@@ -1223,7 +1223,12 @@ export const VALUE_LABELS: Readonly<Record<string, Readonly<Record<string, strin
     skipped: "Deixado de fora",
   },
   "issue.status": ISSUE_WORDS,
-  "broker_debit_changes.kind": { reduced: "Reduzido", canceled: "Cancelado", to_check: "A conferir" },
+  "broker_debit_changes.kind": {
+    reduced: "Reduzido",
+    canceled: "Cancelado",
+    confirmed: "Confirmado",
+    to_check: "A conferir",
+  },
   "broker_debit_changes.cause": {
     payment_undone: "Pagamento ao corretor estornado",
     load_back: "A entrega voltou",

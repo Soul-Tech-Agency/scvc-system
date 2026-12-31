@@ -1,4 +1,4 @@
-mod charge;
+pub mod charge;
 pub mod confirm;
 #[cfg(test)]
 mod decision_tests;

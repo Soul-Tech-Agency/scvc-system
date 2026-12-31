@@ -17,7 +17,11 @@ use super::fixation::register::{RegisterFixationRequest, RegisterFixationUseCase
 use super::fixation::remove::{RemoveFixationRequest, RemoveFixationUseCase};
 use super::fixtures::{Kit, date, inbox, moment, sacks};
 use super::movement::apply::{ApplyMovementRequest, ApplyMovementUseCase, MovementOutcome};
+use super::not_charged::NotChargedInput;
 use super::not_charged::origin_guard::testing::not_charge;
+use super::not_charged::preview::PreviewNotChargedUseCase;
+use super::not_charged::register::{RegisterNotChargedRequest, RegisterNotChargedUseCase};
+use super::not_charged::token::PreviewKey;
 use super::purchase::ContractInput;
 use super::purchase::update::{UpdatePurchaseRequest, UpdatePurchaseUseCase};
 use super::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
@@ -195,6 +199,48 @@ impl Scene {
                     id,
                     version: 1,
                     due_on: Some(today()),
+                },
+            )
+            .await
+            .map(|_| ())
+    }
+
+    /// "Não cobrar" of the whole bill of a load with its commission, the debits on.
+    pub async fn waive(&self, load: Load) -> Result<(), UseCaseError> {
+        let company_id = self.kit.company_id;
+        let sales = &self.repositories.sales;
+        let sale = sales.by_movement(company_id, load.id).await.unwrap();
+        let mut origins = vec![TitleOrigin::Sale(sale.as_ref().unwrap().id())];
+        let parts = sale.as_ref().unwrap().allocations().active();
+        origins.extend(
+            parts
+                .iter()
+                .map(|part| TitleOrigin::SaleAllocation(part.id())),
+        );
+        let titles = &self.repositories.titles;
+        let bill = titles.by_origins(company_id, &origins).await.unwrap()[0].clone();
+        let input = || NotChargedInput {
+            title_id: bill.id(),
+            amount: bill.amount(),
+            settled_on: today(),
+            reason: "Combinado com o dono: não será cobrado.".to_string(),
+            version: bill.version(),
+            reverse_commission: true,
+        };
+        let key = || PreviewKey::new(&[7u8; 32]).unwrap();
+        let (repositories, ports) = (&self.repositories, &self.kit.ports);
+        let owner = self.kit.owner();
+        let previewed = PreviewNotChargedUseCase::new(repositories.clone(), ports.clone(), key())
+            .handle(&owner, input())
+            .await?;
+        RegisterNotChargedUseCase::new(repositories.clone(), ports.clone(), key())
+            .confirming_debits()
+            .handle(
+                &owner,
+                RegisterNotChargedRequest {
+                    input: input(),
+                    preview_token: previewed.data.preview_token.unwrap(),
+                    retry: None,
                 },
             )
             .await

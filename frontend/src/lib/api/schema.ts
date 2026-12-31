@@ -18181,9 +18181,15 @@ export interface components {
         };
         NotChargedCommissionData: {
             /**
+             * @description Confirming also makes the broker's debit a receivable due today; `false` or missing: it is
+             *     only proposed
+             */
+            broker_debit_confirms?: boolean;
+            /**
              * Format: int64
              * @description The part already paid, proposed as a debit of the broker; `null` when there is none or
-             *     `reverse_commission` was not sent. Nothing is collected from the broker
+             *     `reverse_commission` was not sent. Nothing is collected from the broker by itself, unless
+             *     `broker_debit_confirms`
              */
             broker_debit_proposed: number | null;
             commissions: components["schemas"]["NotChargedLiveCommissionData"][];
@@ -92477,7 +92483,7 @@ export interface operations {
                     "application/json": components["schemas"]["NotChargedTitleBody"];
                 };
             };
-            /** @description One title, one request. One offset (`not_charged` on a receivable, `creditor_forgave` on a payable) and its settlements over the open installments, oldest due date first; no account and no transaction. With `reverse_commission`, in the same commit, the broker's commission is reversed whole, his bill shrinks down to what was paid, and the paid part is proposed as his debit. The title as `finance_title_get` answers it */
+            /** @description One title, one request. One offset (`not_charged` on a receivable, `creditor_forgave` on a payable) and its settlements over the open installments, oldest due date first; no account and no transaction. With `reverse_commission`, in the same commit, the broker's commission is reversed whole, his bill shrinks down to what was paid, and the paid part is proposed as his debit, a receivable due today when the preview said `broker_debit_confirms`. The title as `finance_title_get` answers it */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -92522,7 +92528,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The title changed since `version` or at the same time (`conflict`), or since the preview, or the body differs from it, or the token expired (`preview_stale`) */
+            /** @description The title changed since `version` or at the same time (`conflict`), or since the preview, or the body differs from it, or the token expired (`preview_stale`); expense categories have both names of the category of the broker's debit (`category_name_in_use`) */
             409: {
                 headers: {
                     [name: string]: unknown;
