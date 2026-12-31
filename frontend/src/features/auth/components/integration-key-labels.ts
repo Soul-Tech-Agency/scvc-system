@@ -31,6 +31,7 @@ const SHOWS_PAY = [
   "title:update",
   "title:delete",
   "change_record:read",
+  "employee_payment:delete",
   "employee_payment:read",
   "payroll:read",
 ];

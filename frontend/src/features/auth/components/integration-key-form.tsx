@@ -126,7 +126,7 @@ function useUntickLost(
       .catch(() => null);
     const membership = fresh?.membership;
     if (!membership || membership.role === "owner") return undefined;
-    const held = new Set(membership.permissions);
+    const held = new Set(membership.effective_permissions ?? membership.permissions);
     const maySend = before.includes(SEND_TICKETS) || hasPermission(membership, MANUAL_TICKET_APPROVE);
     const current = form.getValues("permissions");
     const kept = current.filter((code) => (onlySendTickets || held.has(code)) && (code !== SEND_TICKETS || maySend));
@@ -164,7 +164,7 @@ function KeyFields({
   const canSend = useCan(SEND_TICKETS);
   const canApprove = useCan(MANUAL_TICKET_APPROVE);
   const sendingBlocked = canSend && !canApprove && !held?.includes(SEND_TICKETS);
-  const ownGrants = (membership?.permissions ?? []).filter(
+  const ownGrants = (membership?.effective_permissions ?? membership?.permissions ?? []).filter(
     (code) => !FISCAL_OWNER_GRANTED.includes(code) && !(sendingBlocked && code === SEND_TICKETS),
   );
   return (
