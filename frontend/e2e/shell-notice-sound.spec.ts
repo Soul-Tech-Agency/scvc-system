@@ -46,6 +46,13 @@ async function listen(page: Page): Promise<{ sounds: () => Promise<string[]>; me
 
 const bellOf = (page: Page) => page.getByRole("banner").getByRole("button", { name: /^Avisos/ });
 
+async function firstRead(page: Page, open: () => Promise<unknown>): Promise<void> {
+  const summary = page.waitForResponse((response) => response.url().includes("/scale-reviews/summary"));
+  await open();
+  await (await summary).finished();
+  await expect(bellOf(page)).toHaveAccessibleName("Avisos");
+}
+
 async function touch(page: Page): Promise<void> {
   await page.getByRole("heading", { level: 1 }).click();
 }
@@ -162,8 +169,7 @@ test.describe("the sound of the notices", () => {
   test("shows the notice in silence before the first click, and does not sound late", async ({ page }) => {
     const counts = { removals: 0, changes: 0, reasons_pending: 0 };
     const { sounds, messages } = await listen(page);
-    await openAs(page, "/balanca/tickets", counting(counts));
-    await expect(bellOf(page)).toHaveAccessibleName("Avisos");
+    await firstRead(page, () => openAs(page, "/balanca/tickets", counting(counts)));
 
     counts.removals = 1;
     await refresh(page);
@@ -183,8 +189,7 @@ test.describe("the sound of the notices", () => {
     const heard: Array<Awaited<ReturnType<typeof listen>>> = [];
     for (const tab of tabs) {
       heard.push(await listen(tab));
-      await openAs(tab, "/balanca/tickets", counting(counts));
-      await expect(bellOf(tab)).toHaveAccessibleName("Avisos");
+      await firstRead(tab, () => openAs(tab, "/balanca/tickets", counting(counts)));
       await touch(tab);
     }
     const all = async () => (await Promise.all(heard.map(({ sounds }) => sounds()))).flat();
@@ -208,8 +213,7 @@ test.describe("the sound of the notices", () => {
     const tabs = [page, await context.newPage()];
     for (const tab of tabs) {
       await listen(tab);
-      await openAs(tab, "/balanca/tickets", counting(counts));
-      await expect(bellOf(tab)).toHaveAccessibleName("Avisos");
+      await firstRead(tab, () => openAs(tab, "/balanca/tickets", counting(counts)));
       await touch(tab);
       await bellOf(tab).focus();
     }
@@ -241,8 +245,7 @@ test.describe("the sound of the notices", () => {
     const heard: Array<Awaited<ReturnType<typeof listen>>> = [];
     for (const tab of tabs) {
       heard.push(await listen(tab));
-      await openAs(tab, "/balanca/tickets", counting(counts));
-      await expect(bellOf(tab)).toHaveAccessibleName("Avisos");
+      await firstRead(tab, () => openAs(tab, "/balanca/tickets", counting(counts)));
       await touch(tab);
     }
     for (const tab of tabs) await setHidden(tab, true);
@@ -285,8 +288,7 @@ test.describe("the sound of the notices", () => {
     await expect(control).not.toBeChecked();
     await page.keyboard.press("Escape");
 
-    await page.reload();
-    await expect(bellOf(page)).toHaveAccessibleName("Avisos");
+    await firstRead(page, () => page.reload());
     await touch(page);
     counts.removals = 1;
     await refresh(page);
@@ -302,15 +304,16 @@ test.describe("the sound of the notices", () => {
     let expiresAt = "2099-01-10T12:00:00Z";
     let purge: typeof SCHEDULED | null = null;
     const { sounds } = await listen(page);
-    await openAs(page, "/balanca/tickets", {
-      ...counting(counts),
-      "GET /company": () => ({ status: 200, body: { data: { ...owner, purge } } }),
-      "GET /fiscal-profile": () => ({
-        status: 200,
-        body: { data: aFiscalProfile({ certificate: { owner: "BOA SAFRA LTDA:11222333000181", expires_at: expiresAt } }) },
+    await firstRead(page, () =>
+      openAs(page, "/balanca/tickets", {
+        ...counting(counts),
+        "GET /company": () => ({ status: 200, body: { data: { ...owner, purge } } }),
+        "GET /fiscal-profile": () => ({
+          status: 200,
+          body: { data: aFiscalProfile({ certificate: { owner: "BOA SAFRA LTDA:11222333000181", expires_at: expiresAt } }) },
+        }),
       }),
-    });
-    await expect(bellOf(page)).toHaveAccessibleName("Avisos");
+    );
     await touch(page);
     await settle(page);
 
@@ -344,8 +347,7 @@ test.describe("the sound of the notices", () => {
       const counts = { removals: 0, changes: 0, reasons_pending: 0 };
       await page.emulateMedia({ reducedMotion });
       await listen(page);
-      await openAs(page, "/balanca/tickets", counting(counts));
-      await expect(bellOf(page)).toHaveAccessibleName("Avisos");
+      await firstRead(page, () => openAs(page, "/balanca/tickets", counting(counts)));
       await page.evaluate(() => {
         const moves: string[] = [];
         Object.assign(window, { moves });
