@@ -246,7 +246,8 @@ function IssueForm({ template, definition, version, limits }: { template: Templa
   const byValue = useIsContractByValue(recordId, { enabled: isContract && template.uses_quantity === true });
   const missing = preview.data?.missing ?? [];
   const tooLong = preview.data?.too_long ?? false;
-  const errorCount = Object.keys(form.formState.errors).length + (recordError ? 1 : 0);
+  const wrongFields = Object.keys(form.formState.errors).filter((key) => key !== "root").length;
+  const errorCount = wrongFields + (recordError ? 1 : 0);
   const blanksLinks = [
     ...(source === "partner" && recordId && canPartners ? [{ href: partnerHref(recordId), label: "Abrir o parceiro" }] : []),
     ...(isContract && recordId && canContracts ? [{ href: contractHref(recordId), label: "Abrir o contrato" }] : []),
@@ -267,7 +268,7 @@ function IssueForm({ template, definition, version, limits }: { template: Templa
       setRecordError(chooseError);
       setStatusText(ISSUE_PAGE_TEXTS.fix(1));
       setTab("data");
-      pickerRef.current?.focus();
+      window.setTimeout(() => pickerRef.current?.focus(), 0);
       throw NOT_SENT;
     }
     if (tooLong) {
@@ -322,13 +323,12 @@ function IssueForm({ template, definition, version, limits }: { template: Templa
   const [seenSubmits, setSeenSubmits] = useState(0);
   if (submitCount !== seenSubmits) {
     setSeenSubmits(submitCount);
-    const fieldErrors = Object.keys(form.formState.errors).length;
-    if (fieldErrors > 0) {
+    if (wrongFields > 0) {
       setAttempted(true);
       setTab("data");
       const missingRecord = needsRecord && recordId === null;
       if (missingRecord) setRecordError(chooseError);
-      setStatusText(ISSUE_PAGE_TEXTS.fix(fieldErrors + (missingRecord ? 1 : 0)));
+      setStatusText(ISSUE_PAGE_TEXTS.fix(wrongFields + (missingRecord ? 1 : 0)));
     }
   }
 
