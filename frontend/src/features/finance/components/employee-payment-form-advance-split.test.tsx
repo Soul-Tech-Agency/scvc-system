@@ -45,7 +45,7 @@ async function fill(kind: string, amount: string) {
   await userEvent.click(await screen.findByRole("combobox", { name: "Funcionário" }));
   await userEvent.click(await screen.findByRole("option", { name: /^José da Silva/ }));
   await waitFor(() => expect(screen.getByRole("combobox", { name: "Tipo" })).toHaveTextContent("Salário"));
-  await choose("Tipo", kind);
+  await choose("Tipo", kind.replace(/[()]/g, "\\$&"));
   const month = screen.getByRole("textbox", { name: /^Mês de referência/ });
   await userEvent.clear(month);
   await userEvent.type(month, "12/2026");

@@ -294,6 +294,14 @@ pub fn router(
             post(contract_advance::reverse),
         )
         .route(
+            "/contracts/{id}/advance-returns",
+            post(contract_advance::give_back),
+        )
+        .route(
+            "/contract-advance-returns/{id}/reverse",
+            post(contract_advance::undo_return),
+        )
+        .route(
             "/titles/{id}/advance-deductions",
             post(contract_advance::deduct),
         )
@@ -1070,6 +1078,8 @@ pub struct StatementsApiDoc;
         contract_advance::link,
         contract_advance::deduct,
         contract_advance::reverse,
+        contract_advance::give_back,
+        contract_advance::undo_return,
         partner_credit::use_on_bill,
         partner_credit::give_back,
         partner_credit::undo,
@@ -1239,6 +1249,8 @@ pub struct StatementsApiDoc;
         shareholder::CompanyOwesData,
         shareholder::PaidBillsData,
         shareholder::OpenReceivablesData,
+        shareholder::AdvanceLineData,
+        shareholder::AdvancesOwedData,
         shareholder::GrainDebtsData,
         shareholder::ShareholderOwesData,
         shareholder::PositionNetData,

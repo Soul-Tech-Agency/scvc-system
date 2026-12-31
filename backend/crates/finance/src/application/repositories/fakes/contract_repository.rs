@@ -7,8 +7,8 @@ use uuid::Uuid;
 
 use super::{FakeFinance, State, average, paginate};
 use crate::application::repositories::traits::contract_repository::{
-    AdvanceMoveLine, AggregateFigure, ContractAdvanceLine, ContractFilter, ContractGroupTotals,
-    ContractRepository, ContractTotals, LoadWatch, Removal, RemovalNote,
+    AdvanceEntry, AdvanceMoveLine, AggregateFigure, ContractAdvanceLine, ContractFilter,
+    ContractGroupTotals, ContractRepository, ContractTotals, LoadWatch, Removal, RemovalNote,
 };
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::contract_advance::{AdvanceMoveTarget, ContractAdvance};
@@ -454,11 +454,30 @@ impl ContractRepository for FakeFinance {
         }
     }
 
+    async fn advance_of_return(
+        &self,
+        company_id: Uuid,
+        return_id: Uuid,
+    ) -> Result<Option<ContractAdvanceLine>, RepositoryError> {
+        let id = self
+            .state()
+            .contract_advance_moves
+            .iter()
+            .find(|entry| {
+                entry.company_id == company_id && entry.id == return_id && entry.is_return()
+            })
+            .map(|entry| entry.advance_id);
+        match id {
+            Some(id) => self.advance(company_id, id).await,
+            None => Ok(None),
+        }
+    }
+
     async fn advance_of_transaction(
         &self,
         company_id: Uuid,
         transaction_id: Uuid,
-    ) -> Result<Option<bool>, RepositoryError> {
+    ) -> Result<Option<AdvanceEntry>, RepositoryError> {
         let state = self.state();
         let advance = state.contract_advances.iter().find(|advance| {
             advance.company_id == company_id
@@ -471,8 +490,14 @@ impl ContractRepository for FakeFinance {
                 && entry.target == AdvanceMoveTarget::Return { transaction_id }
         });
         Ok(advance
-            .map(|advance| advance.linked)
-            .or(returned.then_some(false)))
+            .map(|advance| {
+                if advance.linked {
+                    AdvanceEntry::Linked
+                } else {
+                    AdvanceEntry::Registered
+                }
+            })
+            .or(returned.then_some(AdvanceEntry::Returned)))
     }
 
     async fn load_watch(&self, company_id: Uuid) -> Result<Vec<LoadWatch>, RepositoryError> {
@@ -700,6 +725,12 @@ fn passes(state: &State, contract: &Contract, filter: &ContractFilter) -> bool {
             state.contract_attachments.iter().any(|attachment| {
                 attachment.contract_id() == contract.id() && !attachment.is_removed()
             }) == signed
+        })
+        && filter.advance_balance.is_none_or(|left| {
+            state.contract_advances.iter().any(|advance| {
+                advance.contract_id == contract.id()
+                    && advance_line(state, advance).is_some_and(|line| line.balance() > 0)
+            }) == left
         })
         && filter.complete.is_none_or(|complete| {
             contract

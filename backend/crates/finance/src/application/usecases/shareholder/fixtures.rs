@@ -1,6 +1,10 @@
 use uuid::Uuid;
 
-use crate::application::usecases::fixtures::{Kit, date};
+use crate::application::usecases::fixtures::{Kit, date, sacks};
+use crate::enterprise::entities::contract::{Contract, ContractTerms};
+use crate::enterprise::entities::contract_advance::{
+    AdvanceMoveTarget, ContractAdvance, ContractAdvanceMove, advance_direction,
+};
 use crate::enterprise::entities::intercompany_payment::{
     AccountSide, ExpenseSide, IntercompanyPayment, IntercompanyPaymentData, PaymentSnapshots,
 };
@@ -12,6 +16,11 @@ use crate::enterprise::entities::settlement::{Settlement, SettlementDraft};
 use crate::enterprise::entities::shareholder_bill_mark::ShareholderBillMark;
 use crate::enterprise::entities::shareholder_reference_price::ShareholderReferencePrice;
 use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
+use crate::enterprise::entities::transaction::Transaction;
+use crate::enterprise::value_objects::cash_direction::CashDirection;
+use crate::enterprise::value_objects::contract_kind::ContractKind;
+use crate::enterprise::value_objects::payment_modality::PaymentModality;
+use crate::enterprise::value_objects::pricing::Pricing;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
@@ -91,6 +100,73 @@ impl Shareholders {
             "2026-09-30",
             amount,
         )
+    }
+
+    /// Money advanced to the partner, or by him, on a new contract of 1.000 sacas.
+    pub fn advance(&self, kind: ContractKind, partner_id: Uuid, amount: i64) -> ContractAdvance {
+        let contract = Contract::new(
+            self.kit.company_id,
+            ContractTerms {
+                kind,
+                partner_id,
+                product_id: self.kit.soybean.id,
+                harvest_id: self.kit.harvest.id,
+                quantity: Some(sacks(1_000)),
+                agreed_value: None,
+                pricing: Pricing::Fixed(12_000),
+                premium: None,
+                payment_modality: PaymentModality::OnDelivery,
+                payment_term_days: None,
+                payment_due_on: None,
+                delivery_from: date("2026-01-01"),
+                delivery_until: date("2026-06-30"),
+                notes: None,
+            },
+        )
+        .unwrap();
+        let paid = self.entry(advance_direction(kind), amount);
+        let advance = ContractAdvance::register(&contract, &paid, None, self.clerk).unwrap();
+        self.kit.store.seed(|state| {
+            state.contracts.push(contract);
+            state.contract_advances.push(advance.clone());
+        });
+        advance
+    }
+
+    /// A part of the advance given back.
+    pub fn give_back(&self, advance: &ContractAdvance, amount: i64) {
+        let entry = self.entry(CashDirection::In, amount);
+        let target = AdvanceMoveTarget::Return {
+            transaction_id: entry.id(),
+        };
+        self.take(advance, target, amount);
+    }
+
+    pub fn take(&self, advance: &ContractAdvance, target: AdvanceMoveTarget, amount: i64) {
+        let entry = ContractAdvanceMove {
+            id: Uuid::now_v7(),
+            company_id: advance.company_id,
+            advance_id: advance.id,
+            target,
+            amount,
+            moved_on: date("2026-03-01"),
+            created_by: self.clerk,
+            created_at: shared_kernel::now(),
+            reversed: None,
+        };
+        self.kit
+            .store
+            .seed(|state| state.contract_advance_moves.push(entry));
+    }
+
+    fn entry(&self, direction: CashDirection, amount: i64) -> Transaction {
+        let account = {
+            let state = self.kit.store.state();
+            let found = state.accounts.iter().find(|one| one.id() == self.account);
+            found.unwrap().clone()
+        };
+        self.kit
+            .manual_transaction(&account, direction, amount, "2026-02-05")
     }
 
     pub fn open_payable(&self, partner_id: Uuid, amount: i64) -> Title {

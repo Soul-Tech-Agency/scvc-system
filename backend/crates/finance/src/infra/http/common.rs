@@ -83,7 +83,8 @@ pub struct TitleSummaryData {
     pub title_settled_amount: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title_open_amount: Option<i64>,
-    /// The part of `title_settled_amount` deducted from the contract's advance; absent at zero
+    /// The part of `title_settled_amount` deducted from the contract's advance; absent at zero,
+    /// or without `contract:read`
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title_advance_amount: Option<i64>,
     /// What can be deducted now from the contract's advance; absent when nothing can, or without

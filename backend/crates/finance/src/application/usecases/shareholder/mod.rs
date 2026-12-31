@@ -20,7 +20,8 @@ use uuid::Uuid;
 
 use crate::application::ports::stock_directory::GrainBalance;
 use crate::application::repositories::traits::shareholder_repository::{
-    Lines, PaidBillLine, PartnerLines, PositionSnapshot, TITLE_HAS_SHAREHOLDER_MARK, TitleLine,
+    AdvanceLine, Lines, PaidBillLine, PartnerLines, PositionSnapshot, TITLE_HAS_SHAREHOLDER_MARK,
+    TitleLine,
 };
 use crate::application::repositories::traits::unit_of_work::{
     Changes, TITLE_HAS_CARD_HISTORY, TITLE_HAS_OFFSET_HISTORY,
@@ -228,6 +229,7 @@ fn totals_of(lines: &PartnerLines, debts: &[ValuedDebt]) -> Result<Totals, UseCa
     let shareholder_owes = checked_total([
         lines.paid_bills.total,
         lines.open_receivables.total,
+        lines.advances.total,
         i128::from(grain_value),
     ])?;
     Ok(Totals {
@@ -309,6 +311,35 @@ fn title_line(line: TitleLine) -> Result<PositionTitleLine, UseCaseError> {
     })
 }
 
+/// What was advanced to the sócio on a purchase contract and is still to be deducted or returned.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PositionAdvance {
+    pub contract_id: Option<Uuid>,
+    pub contract_number: Option<String>,
+    pub closed: bool,
+    pub balance: i64,
+}
+
+fn advance_section(lines: Lines<AdvanceLine>) -> Result<Section<PositionAdvance>, UseCaseError> {
+    let section = section(lines)?;
+    Ok(Section {
+        total: section.total,
+        truncated: section.truncated,
+        items: section
+            .items
+            .into_iter()
+            .map(|line| {
+                Ok(PositionAdvance {
+                    contract_id: line.contract_id,
+                    contract_number: line.contract_number,
+                    closed: line.closed,
+                    balance: to_cents(line.balance)?,
+                })
+            })
+            .collect::<Result<Vec<_>, UseCaseError>>()?,
+    })
+}
+
 fn title_section(lines: Lines<TitleLine>) -> Result<Section<PositionTitleLine>, UseCaseError> {
     let section = section(lines)?;
     Ok(Section {
@@ -349,6 +380,7 @@ pub struct PositionDetail {
     pub open_payables: Section<PositionTitleLine>,
     pub paid_bills: Section<PaidBill>,
     pub open_receivables: Section<PositionTitleLine>,
+    pub advances: Section<PositionAdvance>,
     pub grain_debts: Section<GrainDebt>,
     pub totals: Totals,
 }
@@ -492,6 +524,7 @@ pub fn detail(
         open_payables: title_section(lines.open_payables)?,
         paid_bills,
         open_receivables: title_section(lines.open_receivables)?,
+        advances: advance_section(lines.advances)?,
         grain_debts: Section {
             total: totals.grain_value,
             truncated: grain_truncated,

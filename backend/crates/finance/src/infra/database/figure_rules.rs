@@ -191,6 +191,27 @@ macro_rules! manual_entries_by_category {
     };
 }
 
+/// Whether the entry `x` gave back what was left of a contract's advance: it goes against the
+/// direction of its category, and takes from it.
+macro_rules! is_advance_return {
+    () => {
+        "EXISTS (SELECT 1 FROM finance.contract_advance_moves given
+                  WHERE given.company_id = x.company_id AND given.transaction_id = x.id
+                    AND given.reversed_at IS NULL)"
+    };
+}
+
+/// What the entry `x` adds to its category.
+macro_rules! entry_amount {
+    () => {
+        concat!(
+            "(CASE WHEN ",
+            is_advance_return!(),
+            " THEN -x.amount ELSE x.amount END)"
+        )
+    };
+}
+
 /// What is left of the customers' credits: money in the company's accounts that is theirs (FIN-22).
 macro_rules! open_credits {
     () => {
@@ -233,8 +254,8 @@ macro_rules! left_value {
 
 pub(super) use {
     account_balance, counted_accounts, counted_purchases, counted_sales, encontro_shares,
-    is_card_with_bills, is_charged, is_open, is_outside, is_own_category, is_past_due,
-    is_payroll_title, left_value, manual_entries_by_category, open_amount, open_credits,
-    open_titles_by_category, reversed_shares, settled_amount, settlements_by_category,
-    title_adjustments, withheld_pieces,
+    entry_amount, is_advance_return, is_card_with_bills, is_charged, is_open, is_outside,
+    is_own_category, is_past_due, is_payroll_title, left_value, manual_entries_by_category,
+    open_amount, open_credits, open_titles_by_category, reversed_shares, settled_amount,
+    settlements_by_category, title_adjustments, withheld_pieces,
 };

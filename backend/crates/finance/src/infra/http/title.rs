@@ -806,7 +806,8 @@ pub struct TitleWithPaymentAccountData {
     /// opens another payable; while `false`, it grows
     #[serde(skip_serializing_if = "Option::is_none")]
     second_guide_active: Option<bool>,
-    /// The part of `settled_amount` deducted from a contract's advance, in cents; absent at zero
+    /// The part of `settled_amount` deducted from a contract's advance, in cents; absent at zero,
+    /// or without `contract:read`
     #[serde(skip_serializing_if = "Option::is_none")]
     advance_amount: Option<i64>,
     /// On the open bill of a contract's load, for who has `contract:read`, while the contract has a

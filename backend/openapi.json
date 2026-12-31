@@ -11993,6 +11993,129 @@
         ]
       }
     },
+    "/contract-advance-returns/{id}/reverse": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_contract_advance_undo_return",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The return's id, of `advances.items[].moves[]`",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReverseContractAdvanceBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The return, reversed and kept in the history: its transaction is removed and the balance comes back to the advance, which is answered",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedContractAdvanceBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id or body (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `settlement:delete`, `contract:read` or `title:read`, or not a person on screen (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such return in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "It was reversed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid` on `reason`, or on `account_id` (the account was removed: restore it before undoing); `contract_advance_return_reversed`; in a closed month (`period_closed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/contract-advances/{id}/reverse": {
       "post": {
         "tags": [
@@ -12794,11 +12917,20 @@
               "type": "string"
             },
             "example": "false"
+          },
+          {
+            "name": "advance_balance",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "true"
           }
         ],
         "responses": {
           "200": {
-            "description": "The company's contracts not removed, latest first (`created_at`, then `id`); `status` is `open`, `closed`, or `removed`, which answers only the removed ones, the latest removal first, with `deleted_at`, `removed_by_name`, and `removal_reason`; `number` finds the contract with that whole number, compared trimmed and without case; `broker_id` keeps the contracts whose current brokerage has that broker; `partner_id` finds a contract by its principal or by any additional buyer; `complete` (`true` or `false`) keeps the contracts whose `delivered` reaches their `quantity` (\"Contrato completo\") or not, before the page is cut. Each one comes with its figures (`complete` when `delivered` reaches `quantity`, `over_delivered` when it passes it, both derived, never stored), its brokerage, and its `additional_buyers_count`, without `buyers` (see `finance_contract_get`)",
+            "description": "The company's contracts not removed, latest first (`created_at`, then `id`); `status` is `open`, `closed`, or `removed`, which answers only the removed ones, the latest removal first, with `deleted_at`, `removed_by_name`, and `removal_reason`; `number` finds the contract with that whole number, compared trimmed and without case; `broker_id` keeps the contracts whose current brokerage has that broker; `partner_id` finds a contract by its principal or by any additional buyer; `complete` (`true` or `false`) keeps the contracts whose `delivered` reaches their `quantity` (\"Contrato completo\") or not, before the page is cut; `advance_balance` (`true` or `false`) keeps the contracts with something left of what was advanced on them or not, only with `title:read`. Each one comes with its figures (`complete` when `delivered` reaches `quantity`, `over_delivered` when it passes it, both derived, never stored), its brokerage, and its `additional_buyers_count`, without `buyers` (see `finance_contract_get`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12828,7 +12960,7 @@
             }
           },
           "403": {
-            "description": "Missing `contract:read` (`forbidden`)",
+            "description": "Missing `contract:read`, or `title:read` with `advance_balance` (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12838,7 +12970,7 @@
             }
           },
           "422": {
-            "description": "Invalid page, kind, modality, status, `signed`, or `complete` (`invalid`, with `field`)",
+            "description": "Invalid page, kind, modality, status, `signed`, `complete`, or `advance_balance` (`invalid`, with `field`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -13519,6 +13651,152 @@
           },
           {
             "integration_key": []
+          }
+        ]
+      }
+    },
+    "/contracts/{id}/advance-returns": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_contract_advance_give_back",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The contract's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional: a UUID per return, sent again with every retry of the same request. For 7 days, the same key and body answer the advance as it is now, and save nothing",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GiveBackContractAdvanceBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The same `Idempotency-Key` and body again: the advance as it is now; nothing is saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedContractAdvanceBody"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Given back, on an open or a closed contract: one ordinary transaction in the account, in the advance's category and against its direction, which takes from that category in the reports. Always of one advance, the oldest with a balance, which is the one answered",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedContractAdvanceBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id, body or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `settlement:create`, `contract:read` or `title:read`, or not a person on screen (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such contract or account in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The advance was used or reversed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`contract_advance_unavailable`; `invalid` on `amount` (0 or less, above the balance, or above what is left of the oldest advance), `returned_on` or `account_id` (a card); in a closed month (`period_closed`); `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
           }
         ]
       }
@@ -105858,6 +106136,34 @@
           }
         }
       },
+      "GiveBackContractAdvanceBody": {
+        "type": "object",
+        "required": [
+          "amount",
+          "returned_on",
+          "account_id"
+        ],
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "An own bank or cash account"
+          },
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Cents, above 0, at most what is left of the oldest advance with a balance",
+            "example": 300000,
+            "minimum": 1
+          },
+          "returned_on": {
+            "type": "string",
+            "format": "date",
+            "description": "The day the money moved: not after today, nor before the account's opening"
+          }
+        },
+        "additionalProperties": false
+      },
       "GrainDebtActionBody": {
         "type": "object",
         "required": [
@@ -133084,6 +133390,67 @@
           }
         }
       },
+      "ShareholderAdvanceLine": {
+        "type": "object",
+        "required": [
+          "contract_id",
+          "contract_number",
+          "status",
+          "balance"
+        ],
+        "properties": {
+          "balance": {
+            "type": "integer",
+            "format": "int64",
+            "example": 2000000
+          },
+          "contract_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "`null` without `contract:read`"
+          },
+          "contract_number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` without `contract:read`, or for a contract without a number",
+            "example": "012/2027"
+          },
+          "status": {
+            "type": "string",
+            "description": "The contract's: `open` or `closed`",
+            "example": "open"
+          }
+        }
+      },
+      "ShareholderAdvances": {
+        "type": "object",
+        "required": [
+          "total",
+          "truncated",
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShareholderAdvanceLine"
+            },
+            "maxItems": 500
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        }
+      },
       "ShareholderData": {
         "type": "object",
         "required": [
@@ -133113,6 +133480,9 @@
           "grain_debts"
         ],
         "properties": {
+          "advances": {
+            "$ref": "#/components/schemas/ShareholderAdvances"
+          },
           "grain_debts": {
             "$ref": "#/components/schemas/GrainDebtsData"
           },
@@ -139906,7 +140276,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "The part of `title_settled_amount` deducted from the contract's advance; absent at zero"
+            "description": "The part of `title_settled_amount` deducted from the contract's advance; absent at zero,\nor without `contract:read`"
           },
           "title_advance_available": {
             "type": [
@@ -140133,7 +140503,7 @@
                   "null"
                 ],
                 "format": "int64",
-                "description": "The part of `settled_amount` deducted from a contract's advance, in cents; absent at zero"
+                "description": "The part of `settled_amount` deducted from a contract's advance, in cents; absent at zero,\nor without `contract:read`"
               },
               "author": {
                 "oneOf": [

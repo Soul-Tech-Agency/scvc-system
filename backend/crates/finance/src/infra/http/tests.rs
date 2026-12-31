@@ -3472,6 +3472,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                     "/contracts",
                     "/contracts/{id}/advances",
                     "/contracts/{id}/advances/link",
+                    "/contracts/{id}/advance-returns",
                     "/partner-contracts",
                     "/service-contracts",
                     "/shareholder-reference-prices",
@@ -3512,7 +3513,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 236);
+    assert_eq!(total, 238);
 }
 
 impl Api {

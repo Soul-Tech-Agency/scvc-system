@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use super::conflict;
 use crate::application::repositories::traits::contract_repository::{
-    AdvanceMoveLine, ContractAdvanceLine,
+    AdvanceEntry, AdvanceMoveLine, ContractAdvanceLine,
 };
 use crate::application::repositories::traits::unit_of_work::Stored;
 use crate::enterprise::entities::contract_advance::{
@@ -422,16 +422,21 @@ pub(super) async fn of_transaction(
     pool: &PgPool,
     company_id: Uuid,
     transaction_id: Uuid,
-) -> Result<Option<bool>, RepositoryError> {
-    Ok(sqlx::query_scalar(
-        "SELECT linked FROM finance.contract_advances
+) -> Result<Option<AdvanceEntry>, RepositoryError> {
+    let found: Option<(bool, bool)> = sqlx::query_as(
+        "SELECT linked, false FROM finance.contract_advances
          WHERE company_id = $1 AND transaction_id = $2 AND reversed_at IS NULL
          UNION ALL
-         SELECT false FROM finance.contract_advance_moves
+         SELECT false, true FROM finance.contract_advance_moves
          WHERE company_id = $1 AND transaction_id = $2 AND reversed_at IS NULL",
     )
     .bind(company_id)
     .bind(transaction_id)
     .fetch_optional(pool)
-    .await?)
+    .await?;
+    Ok(found.map(|found| match found {
+        (_, true) => AdvanceEntry::Returned,
+        (true, false) => AdvanceEntry::Linked,
+        (false, false) => AdvanceEntry::Registered,
+    }))
 }

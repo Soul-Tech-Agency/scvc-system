@@ -695,7 +695,7 @@ impl Labels {
         share_of(&self.encontro_shares, title_id, number)
     }
 
-    /// What a contract's advance settled of the title.
+    /// What a contract's advance settled of the title; 0 when the read did not ask for it.
     pub fn advance_share(&self, title_id: Uuid) -> i64 {
         share_of(&self.advance_shares, title_id, None)
     }
@@ -917,6 +917,8 @@ pub struct LabelIds {
     pub advance_balances: Vec<Uuid>,
     /// Whether the caller reads the titles of the loads.
     pub title_money: bool,
+    /// Whether the caller sees what a contract's advance settled of the titles.
+    pub advance_shares: bool,
 }
 
 fn unique(mut ids: Vec<Uuid>) -> Vec<Uuid> {
@@ -1284,7 +1286,9 @@ pub async fn load_labels(
             labels.not_charged_shares.insert(key, share.amount);
             labels.reversed_shares.insert(key, share.reversed);
             labels.encontro_shares.insert(key, share.encontro);
-            labels.advance_shares.insert(key, share.advance);
+            if ids.advance_shares {
+                labels.advance_shares.insert(key, share.advance);
+            }
         }
     }
     if !ids.guides.is_empty() {

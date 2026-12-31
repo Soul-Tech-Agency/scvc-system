@@ -132,7 +132,7 @@ describe("LinkAdvanceDialog", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Limpar busca" }));
     expect(await screen.findByRole("radio")).not.toBeChecked();
-    expect(screen.queryByText(/^Lançamento escolhido/)).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText(/^Lançamento escolhido/)).not.toBeInTheDocument());
   });
 
   it("says when there is nothing to link", async () => {

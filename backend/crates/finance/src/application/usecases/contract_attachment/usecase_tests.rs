@@ -723,6 +723,7 @@ async fn the_contract_shows_its_attachments_and_the_list_filters_by_signed() {
         broker_id: None,
         signed: signed.map(str::to_string),
         complete: None,
+        advance_balance: None,
     };
     let usecase = ListContractsUseCase::new(kit.repositories.clone(), kit.ports.clone());
     let reader = kit.member(&["contract:read"]);

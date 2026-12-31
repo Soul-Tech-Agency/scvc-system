@@ -17,6 +17,9 @@ use crate::application::usecases::contract::figures::ContractView;
 use crate::application::usecases::contract_advance::deduct::{
     DeductAdvanceRequest, DeductAdvanceUseCase,
 };
+use crate::application::usecases::contract_advance::give_back::{
+    GiveBackAdvanceRequest, GiveBackAdvanceUseCase,
+};
 use crate::application::usecases::contract_advance::link::{
     LinkAdvanceRequest, LinkAdvanceUseCase, ListLinkableEntriesRequest, ListLinkableEntriesUseCase,
 };
@@ -25,6 +28,9 @@ use crate::application::usecases::contract_advance::register::{
 };
 use crate::application::usecases::contract_advance::reverse::{
     ReverseAdvanceRequest, ReverseAdvanceUseCase,
+};
+use crate::application::usecases::contract_advance::undo_return::{
+    UndoReturnRequest, UndoReturnUseCase,
 };
 use crate::application::usecases::contract_advance::{BillAdvance, balance};
 use crate::enterprise::entities::contract_advance::{AdvanceMoveTarget, AdvanceReversal};
@@ -278,6 +284,18 @@ pub struct DeductContractAdvanceBody {
     /// The bill's version the screen read
     #[schema(example = 3)]
     version: i64,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GiveBackContractAdvanceBody {
+    /// Cents, above 0, at most what is left of the oldest advance with a balance
+    #[schema(example = 300_000, minimum = 1)]
+    amount: i64,
+    /// The day the money moved: not after today, nor before the account's opening
+    returned_on: NaiveDate,
+    /// An own bank or cash account
+    account_id: Uuid,
 }
 
 /// The bill and the contract after the deduction
@@ -616,6 +634,92 @@ pub async fn reverse(
         .handle(
             &actor,
             ReverseAdvanceRequest {
+                id,
+                reason: body.reason,
+            },
+        )
+        .await?;
+    Ok(Json(line.into()))
+}
+
+#[utoipa::path(
+    post,
+    path = "/contracts/{id}/advance-returns",
+    operation_id = "finance_contract_advance_give_back",
+    tag = "finance",
+    security(("session" = [])),
+    params(
+        ("id" = Uuid, Path, description = "The contract's id"),
+        ("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per return, sent again with every retry of the same request. For 7 days, the same key and body answer the advance as it is now, and save nothing"),
+    ),
+    request_body = GiveBackContractAdvanceBody,
+    responses(
+        (status = 200, description = "The same `Idempotency-Key` and body again: the advance as it is now; nothing is saved", body = SavedContractAdvanceBody),
+        (status = 201, description = "Given back, on an open or a closed contract: one ordinary transaction in the account, in the advance's category and against its direction, which takes from that category in the reports. Always of one advance, the oldest with a balance, which is the one answered", body = SavedContractAdvanceBody),
+        (status = 400, description = "Malformed id, body or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `settlement:create`, `contract:read` or `title:read`, or not a person on screen (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such contract or account in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The advance was used or reversed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "`contract_advance_unavailable`; `invalid` on `amount` (0 or less, above the balance, or above what is left of the oldest advance), `returned_on` or `account_id` (a card); in a closed month (`period_closed`); `idempotency_key_reused`", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn give_back(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    IdempotentJson(body, retry): IdempotentJson<GiveBackContractAdvanceBody>,
+) -> Result<(StatusCode, Json<SavedContractAdvanceBody>), UseCaseError> {
+    let response = GiveBackAdvanceUseCase::new(finance.repositories.clone())
+        .handle(
+            &actor,
+            GiveBackAdvanceRequest {
+                contract_id: id,
+                account_id: body.account_id,
+                amount: body.amount,
+                returned_on: body.returned_on,
+                retry,
+            },
+        )
+        .await?;
+    let status = if response.replayed {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
+    Ok((status, Json(response.data.into())))
+}
+
+#[utoipa::path(
+    post,
+    path = "/contract-advance-returns/{id}/reverse",
+    operation_id = "finance_contract_advance_undo_return",
+    tag = "finance",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "The return's id, of `advances.items[].moves[]`")),
+    request_body = ReverseContractAdvanceBody,
+    responses(
+        (status = 200, description = "The return, reversed and kept in the history: its transaction is removed and the balance comes back to the advance, which is answered", body = SavedContractAdvanceBody),
+        (status = 400, description = "Malformed id or body (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `settlement:delete`, `contract:read` or `title:read`, or not a person on screen (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such return in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "It was reversed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "`invalid` on `reason`, or on `account_id` (the account was removed: restore it before undoing); `contract_advance_return_reversed`; in a closed month (`period_closed`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn undo_return(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<ReverseContractAdvanceBody>,
+) -> Result<Json<SavedContractAdvanceBody>, UseCaseError> {
+    let line = UndoReturnUseCase::new(finance.repositories.clone())
+        .handle(
+            &actor,
+            UndoReturnRequest {
                 id,
                 reason: body.reason,
             },

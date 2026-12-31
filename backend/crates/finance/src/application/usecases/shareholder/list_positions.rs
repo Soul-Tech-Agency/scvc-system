@@ -93,6 +93,7 @@ impl ListShareholderPositionsUseCase {
 mod tests {
     use super::*;
     use crate::application::usecases::shareholder::fixtures::Shareholders;
+    use crate::enterprise::value_objects::contract_kind::ContractKind;
     use crate::enterprise::value_objects::title_kind::TitleKind;
     use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
@@ -212,5 +213,18 @@ mod tests {
         assert!(rows.iter().all(|row| row.company_owes_total == 0
             && row.shareholder_owes_total == 0
             && !row.grain_value_missing));
+    }
+
+    #[tokio::test]
+    async fn an_advance_to_a_shareholder_is_in_his_row() {
+        let kit = Shareholders::new();
+        kit.advance(ContractKind::Purchase, kit.magno, 2_000);
+
+        let rows = list(&kit, &kit.kit.owner()).await.unwrap();
+        let of = |partner_id| rows.iter().find(|row| row.partner_id == partner_id);
+
+        let magno = of(kit.magno).unwrap();
+        assert_eq!((magno.shareholder_owes_total, magno.net), (2_000, -2_000));
+        assert_eq!(of(kit.clovis).unwrap().net, 0);
     }
 }

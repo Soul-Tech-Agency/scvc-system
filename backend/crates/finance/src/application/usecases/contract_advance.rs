@@ -6,22 +6,29 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::commercial::sale_bill_origins;
+use super::contract::kind_name;
 use super::reversal::waits_only_for_its_payments;
-use super::{LabelIds, Repositories, brl, require_on_screen, rule};
-use crate::application::repositories::traits::contract_repository::ContractAdvanceLine;
+use super::{LabelIds, Repositories, brl, invalid, require_on_screen, rule};
+use crate::application::repositories::traits::contract_repository::{
+    AdvanceEntry, ContractAdvanceLine,
+};
+use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::purchase::Purchase;
 use crate::enterprise::entities::title::Title;
+use crate::enterprise::value_objects::account_kind::AccountKind;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::money::value_of;
 use crate::enterprise::value_objects::pricing::Pricing;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 pub mod deduct;
+pub mod give_back;
 pub mod link;
 pub mod register;
 pub mod reverse;
 pub mod undo_deduction;
+pub mod undo_return;
 
 /// On only in a release after the one that first reads the advances and their offsets: the version
 /// before that one can't read them, and there would be no way back.
@@ -53,12 +60,45 @@ pub fn sees_advances(actor: &Actor) -> bool {
 }
 
 /// What the loads' answers show of their bills: how much was settled for who reads titles, and what
-/// can be deducted for who also reads contracts.
+/// was or can be deducted for who also reads contracts.
 pub fn ask_advances(actor: &Actor, ids: &mut LabelIds) {
     ids.title_money = actor.has("title:read");
+    ids.advance_shares = sees_advances(actor);
     if CONTRACT_ADVANCE_ACTIVE && sees_advances(actor) {
         ids.advance_balances = ids.contracts.clone();
     }
+}
+
+/// `Adiantamento do contrato de compra 012/2027`.
+fn entry_description(what: &str, contract: &Contract) -> String {
+    let number = contract
+        .number()
+        .map(|number| format!(" {}", number.as_str()))
+        .unwrap_or_default();
+    format!(
+        "{what} do contrato de {}{number}",
+        kind_name(contract.kind())
+    )
+}
+
+/// The company's own bank or cash account the money moves in, on a day it takes.
+async fn cash_account(
+    repositories: &Repositories,
+    company_id: Uuid,
+    account_id: Uuid,
+    day: (&'static str, NaiveDate),
+    no_card: &str,
+) -> Result<Account, UseCaseError> {
+    let account = repositories
+        .accounts
+        .find(company_id, account_id)
+        .await?
+        .ok_or(UseCaseError::NotFound("account"))?;
+    if account.kind() == AccountKind::Card {
+        return Err(invalid("account_id", no_card));
+    }
+    account.check_date(day.1, day.0)?;
+    Ok(account)
 }
 
 pub fn settlement_of_advance() -> UseCaseError {
@@ -80,10 +120,15 @@ pub async fn refuse_entry_of_advance(
         .await?
     {
         None => return Ok(()),
-        Some(true) => {
+        Some(AdvanceEntry::Linked) => {
             "Este lançamento é de um adiantamento. Desligue o lançamento do contrato antes."
         }
-        Some(false) => "Este lançamento é de um adiantamento. Estorne o adiantamento no contrato.",
+        Some(AdvanceEntry::Registered) => {
+            "Este lançamento é de um adiantamento. Estorne o adiantamento no contrato."
+        }
+        Some(AdvanceEntry::Returned) => {
+            "Este lançamento é a devolução de um adiantamento. Estorne a devolução no contrato."
+        }
     };
     Err(rule("transaction_of_contract_advance", message))
 }

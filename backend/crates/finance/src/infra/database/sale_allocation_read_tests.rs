@@ -237,6 +237,7 @@ impl Pg {
                     broker_id: None,
                     signed: None,
                     complete: complete.map(str::to_string),
+                    advance_balance: None,
                 },
             )
             .await
@@ -876,6 +877,7 @@ impl Pg {
                     broker_id: None,
                     signed: None,
                     complete: Some(complete.to_string()),
+                    advance_balance: None,
                 },
             )
             .await
