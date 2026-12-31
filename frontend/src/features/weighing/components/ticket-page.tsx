@@ -48,6 +48,7 @@ import {
   TransportSection,
   WeightsSection,
 } from "./ticket-sections";
+import type { RenderTieNote } from "./ticket-note";
 import { SingleDiscountNotice } from "./single-discount";
 import { WeightCheckNotice } from "./weight-check";
 import { TicketStatusBlock } from "./ticket-status-block";
@@ -160,8 +161,9 @@ function CorrectedLine({ ticket }: { ticket: Ticket }) {
   );
 }
 
-function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra }: {
+function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra, renderTieNote }: {
   extra?: ReactNode;
+  renderTieNote?: RenderTieNote;
   ticket: Ticket;
   timedOut: boolean;
   refreshing: boolean;
@@ -313,7 +315,7 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra }: 
         }}
       />
       {isManual && manual ? <ManualTicketSection ticket={ticket} manual={manual} /> : null}
-      <TicketFacts ticket={ticket} />
+      <TicketFacts ticket={ticket} renderTieNote={renderTieNote} />
       <TransportSection ticket={ticket} onLink={link} />
       <WeightCheckNotice ticket={ticket} onRefresh={onRefresh} />
       <WeightsSection ticket={ticket} />
@@ -385,7 +387,13 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra }: 
   );
 }
 
-function TicketDetail({ id, renderExtra }: { id: string; renderExtra?: (ticket: Ticket) => ReactNode }) {
+type TicketPageProps = {
+  id: string;
+  renderExtra?: (ticket: Ticket) => ReactNode;
+  renderTieNote?: RenderTieNote;
+};
+
+function TicketDetail({ id, renderExtra, renderTieNote }: TicketPageProps) {
   const { ticket, timedOut, restart } = useWaitedTicket(id);
   const ticketError = usePageError(ticket);
   const [seen, setSeen] = useState<Situation | null>(null);
@@ -448,12 +456,13 @@ function TicketDetail({ id, renderExtra }: { id: string; renderExtra?: (ticket: 
         onRefresh={refresh}
         onGone={refresh}
         extra={renderExtra?.(data)}
+        renderTieNote={renderTieNote}
       />
     </>
   );
 }
 
-export function TicketPage({ id, renderExtra }: { id: string; renderExtra?: (ticket: Ticket) => ReactNode }) {
+export function TicketPage(props: TicketPageProps) {
   const canRead = useCan("ticket:read");
-  return canRead ? <TicketDetail id={id} renderExtra={renderExtra} /> : <ForbiddenState />;
+  return canRead ? <TicketDetail {...props} /> : <ForbiddenState />;
 }

@@ -1,11 +1,12 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 
 import { ErrorAlert } from "@/components/shared/error-state";
 import { HomologationBadge, InvoiceStatusBadge } from "@/components/shared/invoice-badges";
 import { LabeledValue } from "@/components/shared/labeled-value";
 import { TextLink } from "@/components/shared/text-link";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCan } from "@/lib/account/active-company-context";
 import { formatMoney } from "@/lib/formatters";
@@ -14,14 +15,25 @@ import { isHomologation, issueStatusOf, type Invoice } from "@/lib/records/invoi
 import { useSaleNotes, useTicketNote } from "../api/ticket-note";
 import type { Ticket } from "../api/tickets";
 import { isForbidden } from "../lib/page-errors";
+import { participantOf } from "../lib/ticket-view";
 
 const TEXTS = {
   label: "Nota",
   none: "Nenhuma nota ligada a este ticket.",
+  tie: "Ligar a uma nota",
   loading: "Carregando…",
   error: "Não foi possível carregar a nota deste ticket.",
   saleError: "Não foi possível carregar a nota da venda deste ticket.",
 };
+
+export type TieNoteWindow = {
+  ticket: { id: string; code: string; producerId: string | null };
+  lineId: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+};
+
+export type RenderTieNote = (tieNote: TieNoteWindow) => ReactNode;
 
 function NoteLink({ note, name }: { note: Invoice; name: string | null }) {
   return (
@@ -57,9 +69,12 @@ function SaleNotes({ ticketId }: { ticketId: string }) {
   return <LabeledValue label={TEXTS.label} value={value} />;
 }
 
-function EntryNote({ ticketId }: { ticketId: string }) {
+function EntryNote({ ticket, renderTieNote }: { ticket: Ticket; renderTieNote?: RenderTieNote }) {
+  const lineId = useId();
   const canRead = useCan("invoice:read");
-  const { data, error, refetch } = useTicketNote(ticketId, canRead);
+  const canUpdate = useCan("invoice:update");
+  const [tying, setTying] = useState(false);
+  const { data, error, refetch } = useTicketNote(ticket.id, canRead);
   const serverIgnoredTheTicket = data !== undefined && data.meta.total > 1;
   if (!canRead || serverIgnoredTheTicket || isForbidden(error)) return null;
 
@@ -67,19 +82,59 @@ function EntryNote({ ticketId }: { ticketId: string }) {
   let value: ReactNode = TEXTS.none;
   if (note) {
     value = <NoteLink note={note} name={note.issuer_name} />;
+  } else if (error) {
+    value = <ErrorAlert message={TEXTS.error} onRetry={() => void refetch()} />;
   } else if (!data) {
-    value = error ? (
-      <ErrorAlert message={TEXTS.error} onRetry={() => void refetch()} />
-    ) : (
+    value = (
       <>
         <span className="sr-only">{TEXTS.loading}</span>
         <Skeleton className="h-6 w-56 max-w-full" />
       </>
     );
   }
-  return <LabeledValue label={TEXTS.label} value={value} />;
+  return (
+    <>
+      <LabeledValue
+        label={TEXTS.label}
+        value={
+          <div id={lineId} tabIndex={-1} className="outline-none">
+            {value}
+          </div>
+        }
+        action={
+          canUpdate && renderTieNote && data && !note && !error ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setTying(true)}
+              className="max-md:h-11 max-sm:w-full"
+            >
+              {TEXTS.tie}
+            </Button>
+          ) : undefined
+        }
+      />
+      {canUpdate
+        ? renderTieNote?.({
+            ticket: {
+              id: ticket.id,
+              code: ticket.scale_code,
+              producerId: participantOf(ticket, "producer")?.partner_id ?? null,
+            },
+            lineId,
+            open: tying,
+            onOpenChange: setTying,
+          })
+        : null}
+    </>
+  );
 }
 
-export function TicketNote({ ticket }: { ticket: Ticket }) {
-  return ticket.direction === "inbound" ? <EntryNote ticketId={ticket.id} /> : <SaleNotes ticketId={ticket.id} />;
+export function TicketNote({ ticket, renderTieNote }: { ticket: Ticket; renderTieNote?: RenderTieNote }) {
+  return ticket.direction === "inbound" ? (
+    <EntryNote ticket={ticket} renderTieNote={renderTieNote} />
+  ) : (
+    <SaleNotes ticketId={ticket.id} />
+  );
 }
