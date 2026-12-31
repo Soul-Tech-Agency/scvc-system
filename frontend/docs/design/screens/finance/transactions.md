@@ -89,7 +89,7 @@ The API gives no total of the period (no `meta.totals` on this list): the header
 | Editar | owner or `transaction:update`, never on a reversed lançamento. Disabled with the second line "Vem de uma baixa: corrija a baixa na conta." for a baixa's lançamento | goes to `/financeiro/lancamentos/{id}/editar` (`transaction-edit.md`); a transfer's side opens the whole transfer |
 | Ver a conta | the origin is a baixa and the member may read it | goes to the conta's page |
 | Ver o contrato | the lançamento is of a contract's advance (`contract-advances.md`, section 10) and the member has `contract:read` | goes to the contract's page |
-| Corrigir a baixa | the origin is a baixa, owner or `settlement:delete` with `settlement:create`, and the item gives the baixa's id | goes to the conta's page with `?baixa={settlement_id}`, which starts `settlement-edit-dialog.md` |
+| Corrigir a baixa | the origin is a baixa, owner or `settlement:delete` with `settlement:create` and `account:read`, and the item gives the baixa's id | goes to the conta's page with `?baixa={settlement_id}`, which starts `settlement-edit-dialog.md` |
 | Ver o extrato de {conta} | the origin is a transfer | sets `conta` to the other account |
 | Ver histórico | owner or `change_record:read` | goes to `/auditoria/alteracoes?entidade=transaction&registro={id}` |
 | Estornar | owner or `transaction:delete`, never on a reversed lançamento; separated by a `Separator`, `text-destructive`. Disabled with the second line "Vem de uma baixa: estorne a baixa na conta." for a baixa's lançamento, and with the sentence of `contract-advances.md`, section 10, for one of an advance | the confirmation below |
@@ -124,7 +124,7 @@ The menu button is named "Ações do lançamento {descrição}".
 | Empty, filtered | `Empty` with icon `SearchX`, title "Nada encontrado", text "Nenhum lançamento corresponde ao período e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.", button "Limpar filtros" |
 | Error | `Alert` destructive with the API's message and "Tentar de novo" |
 | No permission | `ForbiddenState` |
-| A picker without permission | the field is replaced by "Você não tem permissão para ver as contas." (or "as categorias"); the other filters keep working |
+| A picker without permission | the field is replaced by "Você não tem permissão para ver as contas. Peça a um dono a permissão «Contas e caixa: Ver»." (or "Você não tem permissão para ver as categorias."); the other filters keep working |
 | Reversing | the dialog's confirm button "Estornando…" |
 | Success | the toasts above |
 

@@ -66,6 +66,7 @@ import {
   titleHref,
 } from "../lib/paths";
 import { producerNoteLabel } from "../lib/producer-note";
+import { useCanAll } from "../lib/use-can-all";
 import {
   WITHHOLDING_REASON_TEXTS,
   WITHHOLDING_TEXTS,
@@ -123,8 +124,10 @@ export const PURCHASE_TEXTS = {
   awaitingShort: "Aguardando o estoque",
   fix: "Como corrigir",
   fixPending: "Defina o preço para gerar a conta a pagar. Se a compra foi registrada por engano, estorne.",
-  fixPriced:
-    "Se esta compra foi registrada por engano, você pode estornar. O estoque volta ao que era e a conta a pagar fica como Estornada. Para mudar o preço ou a quantidade, estorne e registre a compra de novo. Para mudar só os impostos retidos, use «Mudar os impostos retidos» enquanto a conta a pagar não tem baixa.",
+  fixPriced: (canRedo: boolean) =>
+    `Se esta compra foi registrada por engano, você pode estornar. O estoque volta ao que era e a conta a pagar fica como Estornada. Para mudar o preço ou a quantidade, ${
+      canRedo ? "estorne e registre a compra de novo" : "peça a quem pode estornar e registrar a compra de novo"
+    }. Para mudar só os impostos retidos, use «Mudar os impostos retidos» enquanto a conta a pagar não tem baixa.`,
   fixSettled:
     "A conta a pagar desta compra tem baixa. Estorne a baixa antes: com baixa, a compra não é desfeita.",
   fixCanceled: "Nada a corrigir: esta compra não vale. Registre outra, se for o caso.",
@@ -567,6 +570,7 @@ function FixSection({
 }) {
   const canUpdate = useCan("purchase:update");
   const canCreate = useCan("purchase:create");
+  const canRedo = useCanAll("movement:create", "purchase:create", "partner:read", "product:read", "harvest:read");
   const canReverseMovements = useCan("movement:create");
   const canSeeTitles = useCan("title:read");
   const reverseButton =
@@ -598,7 +602,7 @@ function FixSection({
   } else if (purchase.status === "priced") {
     body = (
       <>
-        <p className="max-w-prose text-sm">{PURCHASE_TEXTS.fixPriced}</p>
+        <p className="max-w-prose text-sm">{PURCHASE_TEXTS.fixPriced(canRedo)}</p>
         {purchase.title_has_settlements ? (
           <Alert variant="warning" role="status">
             <TriangleAlert aria-hidden="true" />

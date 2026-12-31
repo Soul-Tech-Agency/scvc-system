@@ -5,7 +5,7 @@ import { CircleAlert, CircleCheck, Info, Sprout, TriangleAlert } from "lucide-re
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { parseAsString, useQueryState } from "nuqs";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Controller, useForm, useWatch, type Control } from "react-hook-form";
 
 import { DocumentTitle } from "@/components/shared/document-title";
@@ -31,6 +31,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useActiveCompany, useCan, useIsOwner } from "@/lib/account/active-company-context";
@@ -41,6 +42,7 @@ import { SCALE_REVIEW_HREF } from "@/lib/records/scale-review-summary";
 import { TICKETS_PATH } from "@/lib/routes";
 import { showAboveBar } from "@/lib/show-above-bar";
 import { formatQuantity } from "@/lib/units";
+import { useMediaQuery } from "@/lib/use-media-query";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
 import {
@@ -123,7 +125,7 @@ export const HARVEST_CLOSING_FORM_TEXTS = {
   emptyText: "Quando houver compras, vendas, contratos ou grão guardado nesta safra, você poderá fechá-la aqui.",
   reopenedTitle: "Esta safra já foi fechada e reaberta",
   reopenedText:
-    "A sobra e as vendas do fechamento anterior continuam como estão e entram no resultado total como «Sobra já lançada». Este fechamento guarda os números de agora e só inclui as cargas recusadas depois do anterior.",
+    "A sobra e as vendas do fechamento anterior continuam como estão e entram no resultado total como «Sobra já lançada». Este fechamento guarda os números de agora e inclui as cargas recusadas depois do anterior e as que ficaram sem entrada ou de fora. Confira a lista.",
   history: "Ver o histórico de fechamentos",
   accepted: "Depois de fechar, compras e retiradas digitadas à mão são recusadas até um dono reabrir a safra. Vendas e tickets da balança continuam sendo aceitos.",
   reopenable:
@@ -219,6 +221,8 @@ type FormControl = Control<HarvestClosingFormInput, unknown, CloseHarvestBody>;
 
 function LoadsTable({ product, control }: { product: PreviewProduct; control: FormControl }) {
   const canReadTickets = useCan("ticket:read");
+  const isPhone = useMediaQuery("(max-width: 639px)", false);
+  const allId = useId();
   const name = product.product_name ?? "Produto";
   const total = product.tickets.length;
   return (
@@ -230,19 +234,31 @@ function LoadsTable({ product, control }: { product: PreviewProduct; control: Fo
         const toggle = (id: string, checked: boolean) =>
           field.onChange(checked ? [...included, id] : included.filter((value) => value !== id));
         const all = included.length === total;
+        const includeAll = (
+          <Checkbox
+            id={allId}
+            aria-label={`Incluir todas as cargas de ${name}`}
+            checked={all ? true : included.length === 0 ? false : "indeterminate"}
+            onCheckedChange={() => field.onChange(all ? [] : product.tickets.map((ticket) => ticket.ticket_id))}
+          />
+        );
         return (
           <div className="flex flex-col gap-2">
             <div className="surface">
+              {isPhone ? (
+                <div className="flex items-center gap-3 border-b py-2">
+                  <span className="flex size-11 items-center justify-center">{includeAll}</span>
+                  <Label htmlFor={allId} className="px-3 py-3">
+                    Incluir todas as cargas
+                  </Label>
+                </div>
+              ) : null}
               <Table className={STACKED}>
                 <caption className="sr-only">{`Cargas recusadas por falta de saldo, de ${name}`}</caption>
                 <TableHeader>
                   <TableRow className="hover:bg-transparent">
                     <TableHead scope="col" className="w-10 bg-muted px-3">
-                      <Checkbox
-                        aria-label={`Incluir todas as cargas de ${name}`}
-                        checked={all ? true : included.length === 0 ? false : "indeterminate"}
-                        onCheckedChange={() => field.onChange(all ? [] : product.tickets.map((ticket) => ticket.ticket_id))}
-                      />
+                      {isPhone ? "Incluir" : includeAll}
                     </TableHead>
                     <TableHead scope="col" className="bg-muted px-3">
                       Ticket
@@ -480,9 +496,7 @@ function confirmationLines(
   const carried = preview.products.some((product) => product.carried_surplus_quantity > 0);
   if (reopenedOn !== null || carried) {
     lines.push(
-      reopenedOn
-        ? `Este fechamento só inclui as cargas recusadas depois do fechamento de ${reopenedOn}. A sobra já lançada continua como está e entra no resultado total.`
-        : "Este fechamento só inclui as cargas recusadas depois do fechamento anterior. A sobra já lançada continua como está e entra no resultado total.",
+      `Este fechamento inclui as cargas recusadas depois do fechamento ${reopenedOn ? `de ${reopenedOn}` : "anterior"} e as que ficaram sem entrada ou de fora. A sobra já lançada continua como está e entra no resultado total.`,
     );
   }
   let withSurplus = false;

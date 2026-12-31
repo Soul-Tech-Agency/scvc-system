@@ -89,8 +89,10 @@ export const INPUT_PURCHASE_TEXTS = {
   items: "Itens",
   itemsCaption: "Itens da compra",
   fix: "Como corrigir",
-  fixRegistered:
-    "Se digitou errado, estorne a compra: as entradas dela saem do estoque juntas, o financeiro cancela a compra e a conta a pagar fica como Estornada. O estoque só estorna se ainda tiver tudo o que entrou. Para mudar as parcelas ou a categoria da conta, edite a conta.",
+  fixRegistered: (canRedo: boolean) =>
+    `Se digitou errado, ${
+      canRedo ? "estorne a compra" : "peça a quem pode estornar a compra e registrar de novo"
+    }: as entradas dela saem do estoque juntas, o financeiro cancela a compra e a conta a pagar fica como Estornada. O estoque só estorna se ainda tiver tudo o que entrou. Para mudar as parcelas ou a categoria da conta, edite a conta.`,
   fixSettled:
     "A conta a pagar desta compra tem baixa. Estorne a baixa antes: com baixa, a compra não é desfeita.",
   fixCanceled: "Nada a corrigir: esta compra não vale.",
@@ -365,6 +367,7 @@ function InputPurchaseView({
   const canSeeTitles = useCan("title:read");
   const canSeeMovements = useCan("movement:read");
   const canReverse = useCan("movement:create");
+  const canRedo = useCanAll("movement:create", "input_purchase:create", "partner:read", "product:read", "category:read");
   const canEditTitle = useCan("title:update");
   const canSeeHistory = useCan("change_record:read");
   const statusHeading = useRef<HTMLHeadingElement>(null);
@@ -455,7 +458,7 @@ function InputPurchaseView({
         </h2>
         {purchase.status === "registered" ? (
           <>
-            <p className="max-w-prose text-sm">{INPUT_PURCHASE_TEXTS.fixRegistered}</p>
+            <p className="max-w-prose text-sm">{INPUT_PURCHASE_TEXTS.fixRegistered(canRedo)}</p>
             {purchase.title_has_settlements ? (
               <Alert variant="warning" role="status">
                 <TriangleAlert aria-hidden="true" />

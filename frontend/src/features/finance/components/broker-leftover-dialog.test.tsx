@@ -103,14 +103,16 @@ it.each([
   serveCommissions(() => []);
   const answer = ask(rate, "R$ 0,12 por saca de cada venda");
 
-  expect(await screen.findByText("Valdemar ainda tem R$ 45,75 a receber neste contrato.")).toBeInTheDocument();
+  expect(
+    await screen.findByText("Valdemar ainda tem R$ 45,75 a receber neste contrato. Ele continua com esse valor."),
+  ).toBeInTheDocument();
   expect(screen.queryByRole("radio")).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
   expect(answer).toHaveBeenCalledWith("keep");
 });
 
 it.each([
-  [false, "As entregas que esperam preço não estão nesse valor e continuam com Valdemar."],
+  [false, "Ele continua com esse valor. As entregas que esperam preço não estão nesse valor e continuam com Valdemar."],
   [true, "As entregas que esperam preço não estão nesse valor, e a escolha vale também para elas."],
 ])("says that the loads waiting for a price are not in the amount (choice offered: %s)", async (offered, text) => {
   byRate.offered = offered;

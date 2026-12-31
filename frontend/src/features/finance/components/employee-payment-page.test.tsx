@@ -85,6 +85,18 @@ describe("EmployeePaymentPage", () => {
     expect(await screen.findByRole("link", { name: "Voltar para pagamentos a funcionários" })).toBeInTheDocument();
   });
 
+  it("sends who can't register the payment again to who can", async () => {
+    serveEmployeePayment(() => anEmployeePayment());
+    renderPage(<EmployeePaymentPage id={EMPLOYEE_PAYMENT_ID} />, {
+      membership: restrictedTo("employee_payment:read", "employee_payment:delete"),
+    });
+    expect(
+      await screen.findByText(
+        "Se o valor, o tipo ou o mês estiverem errados, peça a quem pode cancelar e registrar de novo. Só o vencimento pode ser mudado direto na conta a pagar.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("hides canceling without employee_payment:delete", async () => {
     serveEmployeePayment(() => anEmployeePayment());
     renderPage(<EmployeePaymentPage id={EMPLOYEE_PAYMENT_ID} />, { membership: restrictedTo("employee_payment:read") });

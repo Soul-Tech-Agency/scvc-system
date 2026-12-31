@@ -150,6 +150,17 @@ describe("InputPurchasePage", () => {
     expect(screen.getAllByRole("link", { name: "Ver a conta a pagar" }).length).toBeGreaterThan(0);
   });
 
+  it("sends who can't register the purchase again to who can", async () => {
+    serveNoInvoices();
+    serveInputPurchase(() => anInputPurchase());
+    renderPage(<InputPurchasePage id={INPUT_PURCHASE_ID} />, {
+      membership: restrictedTo("input_purchase:read", "movement:create"),
+    });
+    expect(
+      await screen.findByText(/^Se digitou errado, peça a quem pode estornar a compra e registrar de novo: /),
+    ).toBeInTheDocument();
+  });
+
   it("shows the not-found state", async () => {
     server.use(
       http.get("/input-purchases/{id}", ({ response }) =>

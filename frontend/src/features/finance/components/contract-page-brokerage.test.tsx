@@ -223,6 +223,27 @@ describe("ContractPage, the broker", () => {
     );
   });
 
+  it.each([
+    [
+      true,
+      undefined,
+      "A comissão deste corretor já tem pagamento. Mudar o valor muda o total a pagar a ele, nunca para menos do que já foi pago. A data não muda.",
+    ],
+    [
+      null,
+      restrictedTo("contract:read", "contract:update", "partner:read"),
+      "Você não vê os pagamentos do corretor. Se a comissão dele já tem pagamento, mudar o valor muda o total a pagar a ele, nunca para menos do que já foi pago, e a data não muda.",
+    ],
+  ])("says that a new amount changes the whole of a fixed commission (paid: %s)", async (paid, membership, text) => {
+    serve(() => ({
+      ...brokered,
+      brokerage: aBrokerage({ rate: { kind: "fixed", value: 100_000 }, title_has_settlements: paid }),
+    }));
+    renderPage(<ContractPage id={SALE_CONTRACT_ID} />, { membership });
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(screen.queryByText(/a partir de hoje/)).not.toBeInTheDocument();
+  });
+
   it("sets the broker's date in a dialog, which tells the conta it creates", async () => {
     const success = vi.spyOn(notify, "success");
     const waiting = { ...brokered, brokerage: aBrokerage({ due_on: null, title_id: null, title_status: null, title_amount: null }) };

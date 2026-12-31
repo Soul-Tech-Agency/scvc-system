@@ -19,8 +19,6 @@ export const CARD_TEXTS = {
   purchase: "Compra com",
   overLimit: "Esta compra passa do limite do cartão.",
   purchaseBills: "Faturas da compra",
-  purchaseRefused: "Uma fatura desta compra, ou o mês dela, já foi fechado. O dono precisa reabrir o mês antes.",
-  chargeRefused: "A fatura deste encargo, ou o mês dele, já foi fechado. O dono precisa reabrir o mês antes.",
   accountsGroup: "Contas",
   chooseAccountOrCard: "Escolha a conta ou o cartão",
   noBankAccount: "Nenhuma conta do tipo Banco encontrada.",

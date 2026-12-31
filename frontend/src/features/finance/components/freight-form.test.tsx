@@ -246,6 +246,17 @@ describe("FreightEditPage", () => {
     expect(within(alert).getByRole("link", { name: "Ver a conta a pagar" })).toBeInTheDocument();
   });
 
+  it("sends who can't register the freight again to who can", async () => {
+    setup();
+    serveFreight(() => aFreight());
+    renderPage(<FreightEditPage id={FREIGHT_ID} />, {
+      membership: restrictedTo("freight:read", "freight:update", "freight:delete", "partner:read"),
+    });
+    expect(
+      await screen.findByText("Para mudar quem paga, peça a quem pode remover e registrar o frete de novo."),
+    ).toBeInTheDocument();
+  });
+
   it("shows the freight read-only without freight:update", async () => {
     setup();
     serveFreight(() => aFreight());

@@ -169,7 +169,10 @@ describe("paying an account with a credit card", () => {
     captureSettlements({ code: "card_before_start", message });
     const dialog = await openWithCard();
     await chooseCard(dialog, "1");
-    expect(await within(dialog).findByText(/já foi fechado\. O dono precisa reabrir/)).toBeInTheDocument();
+    const date = within(dialog).getByRole<HTMLInputElement>("textbox", { name: "Data da baixa" });
+    expect(
+      await within(dialog).findByText(`O mês ${date.value.slice(3)} está fechado. Um dono precisa reabrir o mês.`),
+    ).toBeInTheDocument();
     await submit(dialog);
     await waitFor(() =>
       expect(within(dialog).getByRole("textbox", { name: "Data da baixa" })).toHaveAccessibleDescription(
