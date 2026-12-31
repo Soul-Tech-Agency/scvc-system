@@ -21,6 +21,8 @@ pub struct AdvancePart {
     pub amount: i64,
     /// The salary has a payment, so it doesn't change.
     pub paid: bool,
+    /// Nobody paid the salary, but its month, or the due one, is closed, so it doesn't change either.
+    pub month_closed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,6 +57,8 @@ pub struct SalaryAdvances {
     pub from_other_months: Vec<OtherMonthAdvance>,
     /// What its advances still had after it, for the next salaries.
     pub left: i64,
+    /// Of `left`, what no salary took yet.
+    pub waiting: i64,
 }
 
 #[derive(Default)]
@@ -64,6 +68,8 @@ pub struct AdvanceCarries {
     paid: HashSet<Uuid>,
     /// The automatic salaries nobody paid, with their months open.
     open: HashSet<Uuid>,
+    /// Those nobody paid, with a closed month.
+    closed: HashSet<Uuid>,
 }
 
 impl AdvanceCarries {
@@ -110,11 +116,9 @@ impl AdvanceCarries {
             .flat_map(|(_, months)| months.iter().copied())
             .collect();
         let closed = closed_months(repositories, company_id, &months).await?;
-        let open = unpaid
+        let (kept, open): (Vec<_>, Vec<_>) = unpaid
             .into_iter()
-            .filter(|(_, months)| !months.iter().any(|month| closed.contains(month)))
-            .map(|(id, _)| id)
-            .collect();
+            .partition(|(_, months)| months.iter().any(|month| closed.contains(month)));
         let mut employees: HashMap<Uuid, Vec<EmployeePayment>> = HashMap::new();
         for payment in payments {
             employees
@@ -125,7 +129,8 @@ impl AdvanceCarries {
         Ok(Self {
             employees,
             paid,
-            open,
+            open: open.into_iter().map(|(id, _)| id).collect(),
+            closed: kept.into_iter().map(|(id, _)| id).collect(),
         })
     }
 
@@ -154,6 +159,7 @@ impl AdvanceCarries {
                     month: salary.reference_month(),
                     amount: take.amount,
                     paid: self.paid.contains(&salary.id()),
+                    month_closed: self.closed.contains(&salary.id()),
                 })
             })
             .collect();
@@ -195,6 +201,7 @@ impl AdvanceCarries {
                 .map(|part| part.amount)
                 .sum();
             found.left += later + carry.goes_on();
+            found.waiting += carry.goes_on();
             if let Some(part) = part
                 && !own_month
             {

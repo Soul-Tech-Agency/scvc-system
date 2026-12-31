@@ -132,6 +132,16 @@ export function useContracts(params: ContractListParams) {
   return useQuery({ ...contractListQueryOptions(params), placeholderData: keepPreviousData });
 }
 
+const CLOSED_WITH_BALANCE: ContractListParams = { status: "closed", advance_balance: "true", per_page: 1 };
+
+export function useClosedWithBalanceCount({ enabled }: { enabled: boolean }) {
+  return useQuery({
+    queryKey: [...contractKeys.list(CLOSED_WITH_BALANCE), "count"] as const,
+    queryFn: async ({ signal }) => (await fetchContracts(CLOSED_WITH_BALANCE, signal)).meta.total,
+    enabled,
+  });
+}
+
 export function useContract(id: string) {
   return useQuery(contractQueryOptions(id));
 }

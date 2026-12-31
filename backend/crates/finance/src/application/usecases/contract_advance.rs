@@ -133,6 +133,25 @@ pub async fn refuse_entry_of_advance(
     Err(rule("transaction_of_contract_advance", message))
 }
 
+/// The entry of a live advance or of its return is no cost of a planting.
+pub async fn refuse_planting_of_advance(
+    repositories: &Repositories,
+    company_id: Uuid,
+    transaction_id: Uuid,
+) -> Result<(), UseCaseError> {
+    let entry = repositories
+        .contracts
+        .advance_of_transaction(company_id, transaction_id)
+        .await?;
+    if entry.is_none() {
+        return Ok(());
+    }
+    Err(invalid(
+        "planting_id",
+        "Este lançamento é de um adiantamento de contrato ou da devolução dele, e não entra no custo de um talhão. Deixe o talhão em branco.",
+    ))
+}
+
 /// The contract whose load the bill is of; `None` for any other bill, a fixation's too.
 async fn contract_of(
     repositories: &Repositories,

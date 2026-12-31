@@ -3,13 +3,14 @@ import { queryOptions, useQuery } from "@tanstack/react-query";
 import { api, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 import type { Movement, ReversibleRecord } from "@/lib/records/movements";
+import { returnedAdvance } from "@/lib/records/returned-advance";
 
 type TitleSummary = components["schemas"]["TitleSummaryData"];
 type SaleItem = components["schemas"]["SaleItemData"];
 
 export type FinanceSettings = components["schemas"]["SettingsData"];
-export type OperationTitle = { titleId: string | null; hasSettlements: boolean };
-export type SettledTitle = { titleId: string | null; amount: number | null };
+export type OperationTitle = { titleId: string | null; hasSettlements: boolean; advance?: number };
+export type SettledTitle = { titleId: string | null; amount: number | null; advance?: number };
 export type MovementOfOperation = Pick<Movement, "id" | "origin_id">;
 
 const RECEIVABLE_WITH_SETTLEMENTS = ["partial", "settled"];
@@ -34,7 +35,16 @@ export async function fetchFinanceSettings(signal?: AbortSignal): Promise<Financ
 }
 
 function fromSummary(summary: TitleSummary): OperationTitle {
-  return { titleId: summary.title_id, hasSettlements: summary.title_has_settlements === true };
+  return {
+    titleId: summary.title_id,
+    hasSettlements: summary.title_has_settlements === true,
+    ...advanceOf(summary),
+  };
+}
+
+function advanceOf(operation: Parameters<typeof returnedAdvance>[0]): Pick<OperationTitle, "advance"> {
+  const advance = returnedAdvance(operation);
+  return advance > 0 ? { advance } : {};
 }
 
 export function fromFixationItems(items: readonly SaleItem[]): OperationTitle {
@@ -57,7 +67,7 @@ export async function fetchOperationTitle(
     const query = { movement_id: movement.id, per_page: 1 };
     const sale = dataOf(await api.GET("/sales", { params: { query }, signal })).data[0];
     if (!sale) return null;
-    return sale.title_id === null ? fromFixationItems(sale.items) : fromSummary(sale);
+    return sale.title_id === null ? { ...fromFixationItems(sale.items), ...advanceOf(sale) } : fromSummary(sale);
   }
   const path = { id: movement.origin_id ?? "" };
   if (record === "purchase") {
@@ -68,7 +78,8 @@ export async function fetchOperationTitle(
 
 export async function fetchSettledAmount(titleId: string, signal?: AbortSignal): Promise<number> {
   const result = await api.GET("/titles/{id}", { params: { path: { id: titleId } }, signal });
-  return dataOf(result).data.settled_amount;
+  const { settled_amount: settled, advance_amount: advance } = dataOf(result).data;
+  return settled - (advance ?? 0);
 }
 
 export function financeSettingsQueryOptions() {
@@ -104,7 +115,8 @@ export function useSettledTitle({
     enabled: canReadOperation && (record === "sale" || movement.origin_id !== null),
     ...FRESH_READ,
   });
-  const settled = operation.data?.hasSettlements === true;
+  const advance = operation.data?.advance ?? 0;
+  const settled = operation.data?.hasSettlements === true && advance === 0;
   const titleId = settled ? (operation.data?.titleId ?? null) : null;
   const amount = useQuery({
     queryKey: financeReadKeys.title(titleId ?? ""),
@@ -113,6 +125,7 @@ export function useSettledTitle({
     ...FRESH_READ,
   });
 
+  if (advance > 0) return { titleId: null, amount: null, advance };
   if (!settled) return null;
   if (!canReadTitles || titleId === null) return { titleId: null, amount: null };
   if (amount.isPending) return null;

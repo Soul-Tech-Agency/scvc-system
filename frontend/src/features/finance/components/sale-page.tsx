@@ -30,6 +30,7 @@ import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import { usePageError } from "@/lib/page-hold";
+import { returnedAdvance } from "@/lib/records/returned-advance";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { useWaitWindow, type WaitWindow } from "@/lib/wait-window";
 
@@ -725,7 +726,7 @@ function FixSection({
           </div>
         ) : null}
         <p className="max-w-prose text-sm">{text}</p>
-        {hasSettledPart(sale) && !sale.grain_debt_charge ? (
+        {hasSettledPart(sale) && !sale.grain_debt_charge && returnedAdvance(sale) === 0 ? (
           <Alert variant="warning" role="status">
             <TriangleAlert aria-hidden="true" />
             <AlertDescription>{advice(SALE_TEXTS.fixSettled)}</AlertDescription>

@@ -256,7 +256,7 @@ describe("UndoDeductionDialog", () => {
     const [visible, setVisible] = useState(true);
     return (
       <UndoDeductionDialog
-        target={{ offsetId: "o1", titleId: TITLE_ID, amount: 2_000_000 }}
+        target={{ offsetId: "o1", titleId: TITLE_ID, amount: 2_000_000, installments: 1, others: 0 }}
         open={visible}
         onOpenChange={setVisible}
         onUndone={() => undefined}

@@ -61,7 +61,7 @@ import { Footer, FormDialog } from "./card-entry-dialogs";
 import { RefreshAlert } from "./detail-parts";
 import { useOverContractConfirm } from "./over-contract-confirm";
 
-const PAYING_KINDS = ["bank", "cash"];
+export const PAYING_KINDS = ["bank", "cash"];
 
 const API_ERRORS: ApiErrorOptions<ContractAdvanceInput> = {
   codes: {

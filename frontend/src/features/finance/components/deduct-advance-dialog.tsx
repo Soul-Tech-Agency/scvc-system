@@ -39,7 +39,9 @@ import {
   billOfAdvanceText,
   deductionText,
   openBillText,
+  otherDeductionsText,
   undoDeductionTitle,
+  undoneInstallmentsText,
 } from "../lib/contract-advances";
 import { isTitleKind } from "../lib/labels";
 import { isNotFound } from "../lib/page-errors";
@@ -81,7 +83,7 @@ function DeductForm({
   advance,
   companyId,
   deduct,
-  takesFocus,
+  onReady,
   onRefresh,
   onDone,
   onCancel,
@@ -90,7 +92,7 @@ function DeductForm({
   advance: BillAdvance;
   companyId: string | undefined;
   deduct: Deduct;
-  takesFocus: () => boolean;
+  onReady: (focusAmount: () => void) => void;
   onRefresh: () => void;
   onDone: () => void;
   onCancel: () => void;
@@ -110,11 +112,9 @@ function DeductForm({
   const typed = useWatch({ control: form.control, name: "amount" });
   const amount = typeof typed === "number" && typed > 0 && typed <= advance.available ? typed : null;
 
-  const focusAmount = useEffectEvent(() => {
-    if (takesFocus()) form.setFocus("amount");
-  });
+  const ready = useEffectEvent(() => onReady(() => form.setFocus("amount")));
   useEffect(() => {
-    focusAmount();
+    ready();
   }, []);
 
   const onSubmit = async (valid: DeductAdvanceValues) => {
@@ -185,14 +185,14 @@ function DeductBody({
   titleId,
   companyId,
   deduct,
-  takesFocus,
+  onReady,
   onDone,
   onCancel,
 }: {
   titleId: string;
   companyId: string | undefined;
   deduct: Deduct;
-  takesFocus: () => boolean;
+  onReady: (focusAmount: () => void) => void;
   onDone: () => void;
   onCancel: () => void;
 }) {
@@ -238,7 +238,7 @@ function DeductBody({
       advance={advance}
       companyId={companyId}
       deduct={deduct}
-      takesFocus={takesFocus}
+      onReady={onReady}
       onRefresh={() => {
         void bill.refetch();
         setRead(null);
@@ -287,6 +287,7 @@ export function DeductAdvanceDialog({
   titleId: firstTitleId,
   companyId,
   choice,
+  byItself = false,
   onClose: close,
   onDeducted,
   onCloseAutoFocus,
@@ -294,6 +295,7 @@ export function DeductAdvanceDialog({
   titleId: string | null;
   companyId?: string;
   choice?: { description: string; bills: readonly AdvanceOpenTitle[] };
+  byItself?: boolean;
   onClose: () => void;
   onDeducted?: () => void;
   onCloseAutoFocus?: (event: Event) => void;
@@ -301,6 +303,7 @@ export function DeductAdvanceDialog({
   const deduct = useDeductContractAdvance();
   const [chosen, setChosen] = useState<string | null>(null);
   const choosing = useRef(false);
+  const titleRef = useRef<HTMLHeadingElement>(null);
   const titleId = firstTitleId && (chosen ?? firstTitleId);
   const choices = choice && choice.bills.length > 1 ? choice : null;
   const onClose = () => {
@@ -308,10 +311,11 @@ export function DeductAdvanceDialog({
     setChosen(null);
     close();
   };
-  const takesFocus = () => {
+  const onReady = (focusAmount: () => void) => {
     const leftOnTheChoice = choosing.current;
     choosing.current = false;
-    return !leftOnTheChoice;
+    if (byItself) titleRef.current?.focus();
+    else if (!leftOnTheChoice) focusAmount();
   };
   return (
     <FormDialog
@@ -320,6 +324,7 @@ export function DeductAdvanceDialog({
         choices ? choices.description : titleId ? <BillDescription titleId={titleId} companyId={companyId} /> : null
       }
       pending={deduct.isPending}
+      titleRef={byItself ? titleRef : undefined}
       open={titleId !== null}
       onOpenChange={onClose}
       onCloseAutoFocus={onCloseAutoFocus}
@@ -341,7 +346,7 @@ export function DeductAdvanceDialog({
           titleId={titleId}
           companyId={companyId}
           deduct={deduct}
-          takesFocus={takesFocus}
+          onReady={onReady}
           onDone={() => {
             onDeducted?.();
             onClose();
@@ -353,7 +358,13 @@ export function DeductAdvanceDialog({
   );
 }
 
-export type DeductionToUndo = { offsetId: string; titleId: string; amount: number };
+export type DeductionToUndo = {
+  offsetId: string;
+  titleId: string;
+  amount: number;
+  installments: number;
+  others: number;
+};
 
 export function UndoDeductionDialog({
   target,
@@ -377,7 +388,17 @@ export function UndoDeductionDialog({
       open={open && target !== null}
       onOpenChange={onOpenChange}
       title={target ? undoDeductionTitle(target.amount) : ""}
-      description={ADVANCE_TEXTS.undoDeductionText}
+      description={
+        <>
+          <span className="block">{ADVANCE_TEXTS.undoDeductionText}</span>
+          {target && target.installments > 1 ? (
+            <span className="mt-2 block">{undoneInstallmentsText(target.installments)}</span>
+          ) : null}
+          {target && target.others > 0 ? (
+            <span className="mt-2 block">{otherDeductionsText(target.others)}</span>
+          ) : null}
+        </>
+      }
       confirmLabel={ADVANCE_TEXTS.undoDeduction}
       pendingLabel={ADVANCE_TEXTS.undoingDeduction}
       reason={UNLINK_REASON}

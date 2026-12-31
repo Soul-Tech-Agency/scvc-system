@@ -44,6 +44,7 @@ export const SHAREHOLDER_TEXTS = {
   paidBillsHeading: "Contas pagas pela Cerealista em nome do sócio",
   receivablesHeading: "Contas a receber do sócio em aberto",
   grainHeading: "Grão devido",
+  advancesHeading: "Adiantamentos a abater",
   notChargedHeading: "Não cobrado (fora das somas)",
   payablesCaption: "Contas a pagar em aberto ao sócio",
   paidBillsCaption: "Contas pagas em nome do sócio",
@@ -72,6 +73,7 @@ export const SHAREHOLDER_TEXTS = {
   receivablesFootnote: "Armazenagem, limpeza e secagem não são cobradas de sócios e não aparecem aqui.",
   noGrain: "O sócio não deve grão.",
   grainFootnote: "O valor de referência é só para conferir. O grão continua devido em sacas e nada foi cobrado.",
+  advancesFootnote: "Pago antes do grão. Sai daqui quando é abatido em uma carga ou devolvido.",
   setPrice: "Definir preço",
   changePrice: "Alterar preço",
   askOwner: "Peça a um dono para definir o preço.",
@@ -124,4 +126,9 @@ export function grainLineName(line: { product_name: string | null; harvest_name:
     return line.harvest_name;
   }
   return `${product} ${line.harvest_name}`.trim();
+}
+
+export function advanceLineName(line: { contract_number: string | null; status: string }): string {
+  const contract = line.contract_number === null ? "Contrato de compra" : `Compra ${line.contract_number}`;
+  return `${contract} (${line.status === "closed" ? "encerrado" : "aberto"})`;
 }

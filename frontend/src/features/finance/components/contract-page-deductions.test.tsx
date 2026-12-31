@@ -166,20 +166,20 @@ describe("deducting from the contract", () => {
     expect(within(await block()).queryByRole("button", { name: DEDUCT })).not.toBeInTheDocument();
   });
 
-  it("undoes the whole deduction, even one taken from two advances, also with the switch off", async () => {
+  it("undoes one advance's part and says what the other keeps, also with the switch off", async () => {
     offered.value = false;
-    const move = { offset_id: "o1", load_on: "2026-03-05" };
+    const move = { load_on: "2026-03-05" };
     show(
       aContract(
         withAdvances(
           [],
-          anAdvance({ balance: 1_500_000, moves: [anAdvanceMove(move)] }),
+          anAdvance({ balance: 1_500_000, moves: [anAdvanceMove({ offset_id: "o1", ...move })] }),
           anAdvance({
             id: "a2",
             paid_on: "2026-03-06",
             balance: 1_300_000,
             moves: [
-              anAdvanceMove({ id: "m2", amount: 700_000, ...move }),
+              anAdvanceMove({ id: "m2", amount: 700_000, offset_id: "o2", ...move }),
               anAdvanceMove({ id: "m3", kind: "return", title_id: null, moved_on: "2026-03-18" }),
             ],
           }),
@@ -197,7 +197,8 @@ describe("deducting from the contract", () => {
     expect(within(section).getAllByText(/· Carga de 05\/03\/2026$/)).toHaveLength(2);
     expect(within(section).getAllByRole("button", { name: /^Desfazer/ })).toHaveLength(2);
     await userEvent.click(within(section).getByRole("button", { name: UNDO }));
-    const dialog = await screen.findByRole("alertdialog", { name: /^Desfazer o abatimento de R\$\s12\.000,00\?$/ });
+    const dialog = await screen.findByRole("alertdialog", { name: /^Desfazer o abatimento de R\$\s5\.000,00\?$/ });
+    expect(dialog).toHaveTextContent("Esta conta tem mais R$ 7.000,00 abatidos de adiantamento, que continuam.");
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo" }), "Abatido na conta errada.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Desfazer abatimento" }));
     await waitFor(async () => expect(await heading()).toHaveFocus());
@@ -229,6 +230,14 @@ describe("the bills of the loads", () => {
     await userEvent.click(within(first).getByRole("button", { name: FROM_THE_LOAD }));
     await amount();
     expect(screen.queryByRole("combobox", { name: "Conta" })).not.toBeInTheDocument();
+  });
+
+  it("tells two loads of the same day apart", async () => {
+    const other = { ...load, id: "p2", title_id: OTHER_TITLE };
+    show(aContract(withAdvances([FIRST, SECOND], anAdvance())), { purchases: [load, other] });
+    const list = await deliveries("Entregas do contrato");
+    expect(within(list).getByRole("button", { name: `${FROM_THE_LOAD}, 1 de 2` })).toBeInTheDocument();
+    expect(within(list).getByRole("button", { name: `${FROM_THE_LOAD}, 2 de 2` })).toBeInTheDocument();
   });
 
   it("takes this contract's part of a divided sale", async () => {

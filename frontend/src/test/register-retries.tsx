@@ -43,6 +43,7 @@ type RegisterPath =
   | "/contracts"
   | "/contracts/{id}/advances"
   | "/contracts/{id}/advances/link"
+  | "/contracts/{id}/advance-returns"
   | "/partner-contracts"
   | "/service-contracts"
   | "/shareholder-reference-prices"

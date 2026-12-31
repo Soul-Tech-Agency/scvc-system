@@ -12,7 +12,7 @@ import { useCan } from "@/lib/account/active-company-context";
 
 import type { Settlement } from "../api/settlements";
 import type { TitleWithPaymentAccount } from "../api/titles";
-import { ADVANCE_TEXTS, advanceToDeductText } from "../lib/contract-advances";
+import { ADVANCE_TEXTS, advanceToDeductText, deductionOnBill } from "../lib/contract-advances";
 import { contractPath } from "../lib/paths";
 import { useCanAll } from "../lib/use-can-all";
 import { useCanDeductAdvance } from "../lib/use-can-deduct-advance";
@@ -72,7 +72,11 @@ export function useTitleAdvance(
     onUndo: canUndo
       ? (settlement: Settlement) => {
           if (settlement.offset_id === null) return;
-          setUndoing({ offsetId: settlement.offset_id, titleId: title.id, amount: settlement.amount });
+          setUndoing({
+            offsetId: settlement.offset_id,
+            titleId: title.id,
+            ...deductionOnBill(title.settlements, settlement.offset_id),
+          });
           setUndoOpen(true);
         }
       : null,

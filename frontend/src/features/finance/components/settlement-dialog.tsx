@@ -11,6 +11,7 @@ import { DateInput } from "@/components/shared/date-input";
 import { EarlierRecordActions } from "@/components/shared/earlier-record-actions";
 import { ErrorAlert } from "@/components/shared/error-state";
 import { Form } from "@/components/shared/form";
+import { DISCARD_CHANGES } from "@/components/shared/form-actions";
 import { FieldLabelText, FormField } from "@/components/shared/form-field";
 import { MoneyInput } from "@/components/shared/money-input";
 import { SubmitButton } from "@/components/shared/submit-button";
@@ -272,6 +273,7 @@ function SettlementForm({
   canShowReceipt,
   onReceiptFailed,
   onBusy,
+  onTyped,
 }: {
   register: ReturnType<typeof useRegisterSettlement>;
   registerIntercompany: ReturnType<typeof useRegisterIntercompanyPayment>;
@@ -284,6 +286,7 @@ function SettlementForm({
   canShowReceipt: boolean;
   onReceiptFailed: (failure: ReceiptFailure) => void;
   onBusy: (busy: boolean) => void;
+  onTyped: (typed: boolean) => void;
 }) {
   const upload = useFileUpload("finance_document", companyId);
   const keyOf = useRegisterKeys(REGISTER_SETTLEMENT_PATH);
@@ -364,7 +367,7 @@ function SettlementForm({
     },
   });
   const values = useWatch({ control: form.control });
-  const { errors, isSubmitting } = useFormState({ control: form.control });
+  const { errors, isSubmitting, dirtyFields } = useFormState({ control: form.control });
   const [typedAmount, setTypedAmount] = useState(again !== null);
   const answerLost = useRef(false);
   const accountTouched = useRef(again !== null);
@@ -413,6 +416,11 @@ function SettlementForm({
   const brokerageId =
     canReadCommissions && title.origin === "brokerage" && !offeredChoice ? title.origin_id : null;
   const marked = brokerageId ? markedPayments(marks) : [];
+  const typed = Object.keys(dirtyFields).length > 0 || receipt.file !== null || marked.length > 0;
+
+  useEffect(() => {
+    onTyped(typed);
+  }, [typed, onTyped]);
 
   const changeMarks = (next: CommissionMarks) => {
     setMarks(next);
@@ -424,7 +432,7 @@ function SettlementForm({
   };
 
   const changeInstallment = (next: string) => {
-    form.setValue("installment", next, { shouldValidate: form.formState.isSubmitted });
+    form.setValue("installment", next, { shouldDirty: true, shouldValidate: form.formState.isSubmitted });
     const installment = open.find((each) => String(each.number) === next);
     if (installment && !typedAmount) form.setValue("amount", installment.open);
   };
@@ -948,6 +956,9 @@ export function SettlementDialog({
   });
   const canDeduct = useCanDeductAdvance();
   const [deducting, setDeducting] = useState<string | null>(null);
+  const [typed, setTyped] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
+  const discarded = useRef(false);
   const register = useRegisterSettlement();
   const registerIntercompany = useRegisterIntercompanyPayment();
   const pending = register.isPending || registerIntercompany.isPending;
@@ -971,6 +982,13 @@ export function SettlementDialog({
     notify.success(RECEIPT_TEXTS.withoutReceipt);
     onOpenChange(false);
     onSettled?.();
+  };
+
+  const openDeduction = () => {
+    if (!title) return;
+    openingDeduction.current = true;
+    setDeducting(title.id);
+    onOpenChange(false);
   };
 
   const changeOpen = (next: boolean) => {
@@ -1033,15 +1051,28 @@ export function SettlementDialog({
                     variant="outline"
                     className="text-foreground"
                     disabled={pending || busy}
-                    onClick={() => {
-                      openingDeduction.current = true;
-                      setDeducting(title.id);
-                      onOpenChange(false);
-                    }}
+                    onClick={() => (typed ? setDiscarding(true) : openDeduction())}
                   >
                     {ADVANCE_TEXTS.deduct}
                   </Button>
                 </AlertDescription>
+                <ConfirmDialog
+                  open={discarding}
+                  onOpenChange={setDiscarding}
+                  title={DISCARD_CHANGES.title}
+                  description={DISCARD_CHANGES.description}
+                  confirmLabel={DISCARD_CHANGES.confirm}
+                  cancelLabel={DISCARD_CHANGES.cancel}
+                  onConfirm={() => {
+                    discarded.current = true;
+                    openDeduction();
+                  }}
+                  onCloseAutoFocus={(event) => {
+                    if (!discarded.current) return;
+                    discarded.current = false;
+                    event.preventDefault();
+                  }}
+                />
               </Alert>
             ) : null}
             <SettlementForm
@@ -1060,6 +1091,7 @@ export function SettlementDialog({
               canShowReceipt={canShowReceipt}
               onReceiptFailed={setFailure}
               onBusy={setBusy}
+              onTyped={setTyped}
             />
           </>
         ) : null}

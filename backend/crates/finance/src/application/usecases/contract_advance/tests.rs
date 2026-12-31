@@ -2436,10 +2436,21 @@ async fn a_return_goes_to_an_own_bank_or_cash_account_on_a_day_it_takes() {
         account_id: Uuid::now_v7(),
         ..return_request(&contract, &account, 400)
     };
+    let card = GiveBackAdvanceRequest {
+        account_id: kit.card_account("Cartão Exemplo", 0).id(),
+        ..return_request(&contract, &account, 400)
+    };
 
     assert_eq!(
         refusal(returned(&kit, &kit.owner(), tomorrow).await),
         "returned_on"
+    );
+    assert_eq!(
+        told(returned(&kit, &kit.owner(), card).await),
+        (
+            "account_id",
+            "Escolha uma conta de banco ou caixa. Devolução não passa por cartão.".to_string()
+        )
     );
     assert_eq!(
         refusal(returned(&kit, &kit.owner(), elsewhere).await),
@@ -2449,12 +2460,136 @@ async fn a_return_goes_to_an_own_bank_or_cash_account_on_a_day_it_takes() {
 }
 
 #[tokio::test]
+async fn a_return_is_not_before_the_advance_it_gives_back() {
+    let kit = Kit::new();
+    let account = kit.account("Banco Exemplo", 0);
+    let contract = purchase(&kit);
+    save(&kit, &kit.owner(), request(&contract, &account, 1_000))
+        .await
+        .unwrap();
+    let on = |day: &str| GiveBackAdvanceRequest {
+        returned_on: date(day),
+        ..return_request(&contract, &account, 400)
+    };
+
+    assert_eq!(
+        told(returned(&kit, &kit.owner(), on("2026-02-04")).await),
+        (
+            "returned_on",
+            "O adiantamento é de 05/02/2026, e a devolução não pode ser antes dele. Confira a data."
+                .to_string()
+        )
+    );
+    assert_eq!(kit.store.state().transactions.len(), 1);
+    assert_eq!(
+        refusal(returned(&kit, &kit.owner(), on("2026-02-05")).await),
+        "ok"
+    );
+}
+
+async fn plant(kit: &Kit, entry: &Transaction, planting: Uuid) -> &'static str {
+    let version = kit
+        .store
+        .state()
+        .transactions
+        .iter()
+        .find(|saved| saved.id() == entry.id())
+        .unwrap()
+        .version();
+    refusal(
+        UpdateTransactionUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                UpdateTransactionRequest {
+                    id: entry.id(),
+                    version,
+                    direction: None,
+                    amount: None,
+                    occurred_on: None,
+                    description: None,
+                    account_id: None,
+                    category_id: None,
+                    planting_id: Some(Some(planting)),
+                    from_account_id: None,
+                    to_account_id: None,
+                },
+            )
+            .await,
+    )
+}
+
+#[tokio::test]
+async fn the_entry_of_an_advance_or_of_its_return_is_no_cost_of_a_planting() {
+    for (kind, entries) in [(ContractKind::Purchase, 1), (ContractKind::Sale, 2)] {
+        let kit = Kit::new();
+        let account = kit.account("Banco Exemplo", 10_000);
+        let planting = kit.planting("Talhão 1", false);
+        let contract = contract_of(&kit, kind, Pricing::Fixed(12_000));
+        let advance = save(&kit, &kit.owner(), request(&contract, &account, 1_000))
+            .await
+            .unwrap()
+            .advance;
+        if kind == ContractKind::Sale {
+            returned(
+                &kit,
+                &kit.owner(),
+                return_request(&contract, &account, 1_000),
+            )
+            .await
+            .unwrap();
+        }
+        let saved = kit.store.state().transactions.clone();
+        assert_eq!(saved.len(), entries);
+        let out = saved
+            .iter()
+            .find(|entry| entry.direction() == CashDirection::Out)
+            .unwrap();
+
+        assert_eq!(plant(&kit, out, planting).await, "planting_id");
+
+        if kind == ContractKind::Purchase {
+            assert_eq!(advance.transaction_id, out.id());
+        }
+        assert_eq!(kit.store.state().transactions, saved);
+        let other = kit.manual_transaction(&account, CashDirection::Out, 500, "2026-01-10");
+        assert_eq!(plant(&kit, &other, planting).await, "ok");
+    }
+}
+
+#[tokio::test]
+async fn an_entry_of_a_planting_is_linked_only_after_leaving_it() {
+    let kit = Kit::new();
+    let account = kit.account("Banco Exemplo", 0);
+    let contract = purchase(&kit);
+    let entry = kit.manual_transaction(&account, CashDirection::Out, 1_000, "2026-01-10");
+    let set_planting = |planting: Option<Uuid>| {
+        kit.store
+            .seed(|state| state.transactions[0].plant(planting).unwrap());
+    };
+    set_planting(Some(kit.planting("Talhão 1", false)));
+
+    assert_eq!(
+        told(link(&kit, &kit.owner(), &contract, entry.id()).await),
+        (
+            "transaction_not_linkable",
+            "Este lançamento é de um talhão, e adiantamento de contrato não entra no custo de um talhão. Tire o talhão dele em Lançamentos e ligue de novo.".to_string()
+        )
+    );
+
+    set_planting(None);
+    assert_eq!(
+        refusal(link(&kit, &kit.owner(), &contract, entry.id()).await),
+        "ok"
+    );
+}
+
+#[tokio::test]
 async fn an_advance_and_the_entry_of_its_live_return_stay_until_it_is_undone() {
     let kit = Kit::new();
     let account = kit.account("Banco Exemplo", 0);
     let contract = purchase(&kit);
     let entry = kit.manual_transaction(&account, CashDirection::Out, 1_000, "2026-01-10");
-    let line = link(&kit, &kit.owner(), link_request(&contract, entry.id()))
+    let line = link(&kit, &kit.owner(), &contract, entry.id())
         .await
         .unwrap();
     let saved = returned(

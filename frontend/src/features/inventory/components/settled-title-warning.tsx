@@ -1,6 +1,6 @@
 "use client";
 
-import { SettledTitleNotice } from "@/components/shared/settled-title-notice";
+import { AdvanceReturnsNotice, SettledTitleNotice } from "@/components/shared/settled-title-notice";
 import { useCan } from "@/lib/account/active-company-context";
 import type { ReversibleRecord } from "@/lib/records/movements";
 
@@ -24,7 +24,9 @@ export function SettledTitleWarning({
   const settled = useSettledTitle({ movement, record, canReadOperation, canReadTitles });
   return (
     <div aria-live="polite" className={settled ? undefined : "sr-only"}>
-      {settled ? (
+      {settled?.advance ? (
+        <AdvanceReturnsNotice amount={settled.advance} live={false} />
+      ) : settled ? (
         <SettledTitleNotice
           record={record}
           amount={settled.amount}

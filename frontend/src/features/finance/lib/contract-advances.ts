@@ -11,8 +11,10 @@ import type {
   LinkableTransaction,
 } from "../api/contract-advances";
 import type { Contract } from "../api/contracts";
+import type { Settlement } from "../api/settlements";
 import type { Transaction } from "../api/transactions";
 import { kindOfContract, type ContractKind } from "./contracts";
+import { ADVANCE_USE } from "./customer-credit-texts";
 import type { TitleKind } from "./labels";
 import { memberName } from "./not-charged-texts";
 
@@ -86,6 +88,21 @@ export const ADVANCE_TEXTS = {
   billValue: "Valor da conta",
   billOpen: "Em aberto",
   noBill: "Sem conta ainda",
+  giveBack: "Registrar devolução",
+  givingBack: "Registrando…",
+  givenBack: "Devolução registrada.",
+  returnAmount: "Valor devolvido",
+  balanceChanged: "O saldo mudou agora. Atualize e confira.",
+  reverseReturn: "Estornar devolução",
+  returnReversed: "Devolução estornada.",
+  returnAlreadyReversed: "Essa devolução já foi estornada.",
+  staysOnContract:
+    "O saldo fica no contrato até ser devolvido. Não vira conta nem passa para outro contrato.",
+  balanceNotRead: "Não foi possível conferir o adiantamento.",
+  onlyWithBalance: "Adiantamento",
+  withBalance: "Com saldo",
+  stripTitle: "Contratos que precisam de você",
+  seeWithBalance: "Ver contratos",
 };
 
 export const OWED_ON_BILL_TEXTS: Readonly<Record<TitleKind, { label: string; left: string }>> = {
@@ -262,17 +279,88 @@ export function openBillText({ load_on, due_on, open_amount }: AdvanceOpenTitle)
   return `${loadOfText(load_on)} · vence ${formatDate(due_on)} · falta ${formatMoney(open_amount)}`;
 }
 
-export function deductFromLoadName(loadOn: string): string {
-  return `Abater adiantamento da carga de ${formatDate(loadOn)}`;
+export function deductFromLoadName(load: { id: string; on: string }, loads: readonly { id: string; on: string }[]): string {
+  const name = `Abater adiantamento da carga de ${formatDate(load.on)}`;
+  const sameDay = loads.filter((other) => other.on === load.on);
+  if (sameDay.length < 2) return name;
+  return `${name}, ${sameDay.findIndex((other) => other.id === load.id) + 1} de ${sameDay.length}`;
 }
 
 export function undoMoveName({ moved_on, amount }: Pick<ContractAdvanceMove, "moved_on" | "amount">): string {
   return `Desfazer o abatimento de ${formatDate(moved_on)} de ${formatMoney(amount)}`;
 }
 
-export function offsetAmount({ items }: Pick<ContractAdvances, "items">, offsetId: string): number {
+export function undoDeductionName(settledOn: string, amount: number): string {
+  return `${ADVANCE_TEXTS.undoDeduction} de ${formatDate(settledOn)}, ${formatMoney(amount)}`;
+}
+
+export function undoneInstallmentsText(installments: number): string {
+  return `Ele está em ${installments} parcelas desta conta e é desfeito inteiro.`;
+}
+
+export function otherDeductionsText(amount: number): string {
+  return `Só este abatimento é desfeito. Esta conta tem mais ${formatMoney(amount)} abatidos de adiantamento, que continuam. Para desfazer tudo, desfaça cada um.`;
+}
+
+export function deductionOnBill(
+  settlements: readonly Pick<Settlement, "offset_id" | "offset_purpose" | "amount">[],
+  offsetId: string,
+): { amount: number; installments: number; others: number } {
+  const deductions = settlements.filter((each) => each.offset_purpose === ADVANCE_USE);
+  const own = deductions.filter((each) => each.offset_id === offsetId);
+  const amount = own.reduce((total, each) => total + each.amount, 0);
+  return {
+    amount,
+    installments: own.length,
+    others: deductions.reduce((total, each) => total + each.amount, 0) - amount,
+  };
+}
+
+export function otherDeductions(
+  { items }: Pick<ContractAdvances, "items">,
+  { id, title_id }: Pick<ContractAdvanceMove, "id" | "title_id">,
+): number {
   return items
     .flatMap((advance) => advance.moves)
-    .filter((move) => move.offset_id === offsetId && !move.reversal)
+    .filter((move) => move.kind === "deduction" && !move.reversal && move.title_id === title_id && move.id !== id)
     .reduce((total, move) => total + move.amount, 0);
+}
+
+export function oldestToReturn({ items }: Pick<ContractAdvances, "items">): ContractAdvance | null {
+  return items.find((advance) => !advance.reversal && advance.balance > 0) ?? null;
+}
+
+export function balanceText(balance: number): string {
+  return `Saldo: ${formatMoney(balance)}`;
+}
+
+export function returnLeavesText(balance: number): string {
+  return `Ficam ${formatMoney(balance)} de saldo.`;
+}
+
+export function severalToReturnText({ paid_on, balance }: Pick<ContractAdvance, "paid_on" | "balance">): string {
+  return `Cada devolução é de um adiantamento, começando pelo mais antigo: o de ${formatDate(paid_on)}, com ${formatMoney(balance)} de saldo.`;
+}
+
+export function reverseReturnName({ moved_on, amount }: Pick<ContractAdvanceMove, "moved_on" | "amount">): string {
+  return `Estornar a devolução de ${formatDate(moved_on)} de ${formatMoney(amount)}`;
+}
+
+export function reverseReturnTitle({ amount }: Pick<ContractAdvanceMove, "amount">): string {
+  return `Estornar a devolução de ${formatMoney(amount)}?`;
+}
+
+export function reverseReturnDescription({
+  moved_on,
+  account_name,
+}: Pick<ContractAdvanceMove, "moved_on" | "account_name">): string {
+  return `O lançamento de ${formatDate(moved_on)} sai da conta${account_name ? ` ${account_name}` : ""} e o saldo do adiantamento volta.`;
+}
+
+export function leftOverText(balance: number): string {
+  return `Sobram ${formatMoney(balance)} de adiantamento.`;
+}
+
+export function closedWithBalanceText(count: number): string {
+  return `Contratos encerrados com saldo de adiantamento: ${formatCount(count)}`;
 }

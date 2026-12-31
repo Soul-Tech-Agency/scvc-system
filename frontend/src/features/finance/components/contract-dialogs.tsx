@@ -5,6 +5,7 @@ import { useId, useRef, useState } from "react";
 
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { DateInput } from "@/components/shared/date-input";
+import { ErrorAlert } from "@/components/shared/error-state";
 import { FieldErrorMessage } from "@/components/shared/form-field";
 import { MoneyInput } from "@/components/shared/money-input";
 import { RefusedNoteLinks, SALE_INVOICED } from "@/components/shared/settled-title-notice";
@@ -30,6 +31,7 @@ import {
   type Contract,
 } from "../api/contracts";
 import { useRemoveFixation, type Fixation } from "../api/fixations";
+import { ADVANCE_TEXTS, CONTRACT_ADVANCES_OFFERED, leftOverText } from "../lib/contract-advances";
 import { contractRemovalSteps } from "../lib/contract-removal";
 import { contractInSentence, kindOfContract, shortfallSuggestion } from "../lib/contracts";
 import { REMOVED_PARTNER_LABEL } from "../lib/labels";
@@ -80,6 +82,8 @@ type ContractTarget = Pick<Contract, "id" | "kind" | "number" | "partner_name"> 
   Partial<
     Pick<
       Contract,
+      | "advance_balance"
+      | "advances"
       | "brokerage"
       | "missing"
       | "missing_value"
@@ -300,6 +304,10 @@ export function CloseContractDialog({
   const tolerated = Boolean(now?.tolerated || now?.within_tolerance);
   const missing = sacks(tolerated ? 0 : ((latest.data ?? target)?.missing ?? 0));
   const missingValue = tolerated ? 0 : ((latest.data ?? target)?.missing_value ?? 0);
+  const canReadTitles = useCan("title:read");
+  const leftOver = now?.advances?.balance ?? now?.advance_balance ?? 0;
+  const advanceNotRead =
+    canReadTitles && (CONTRACT_ADVANCES_OFFERED || leftOver > 0) && latest.isError && !isNotFound(latest.error);
   const brokerage = (latest.data ?? target)?.brokerage;
   const asksDate = brokerage?.rate.kind === "percentage" && !brokerage.due_on;
   const update = useUpdateContract(target?.id ?? "");
@@ -345,15 +353,24 @@ export function CloseContractDialog({
               <SackAbbr text={`Ainda há ${sacks(unpriced)} entregues sem preço.`} />
             </span>
           ) : null}
+          {leftOver > 0 ? (
+            <>
+              <span className="mb-2 block font-medium text-foreground tabular-nums">{leftOverText(leftOver)}</span>
+              <span className="mb-2 block">{ADVANCE_TEXTS.staysOnContract}</span>
+            </>
+          ) : null}
           {CONTRACT_DIALOG_TEXTS.closeText}
         </>
       }
       confirmLabel={CONTRACT_DIALOG_TEXTS.closeConfirm}
       pendingLabel={CONTRACT_DIALOG_TEXTS.closePending}
       variant="default"
-      confirmDisabled={invalidDate || (charging && !charge.success)}
+      confirmDisabled={advanceNotRead || invalidDate || (charging && !charge.success)}
       notice={
         <>
+          {advanceNotRead ? (
+            <ErrorAlert message={ADVANCE_TEXTS.balanceNotRead} onRetry={() => void latest.refetch()} />
+          ) : null}
           {asksDate && target ? (
             <Field data-invalid={(invalidDate && dueOn.length >= 10) || undefined}>
               <FieldLabel htmlFor={dateId}>{CONTRACT_DIALOG_TEXTS.brokerDate}</FieldLabel>

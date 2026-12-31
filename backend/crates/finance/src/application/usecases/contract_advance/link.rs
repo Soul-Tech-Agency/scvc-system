@@ -274,6 +274,12 @@ impl LinkAdvanceUseCase {
             )
             .await?;
         if let Some(entry) = found.items.into_iter().next() {
+            if entry.planting_id().is_some() {
+                return Err(rule(
+                    "transaction_not_linkable",
+                    "Este lançamento é de um talhão, e adiantamento de contrato não entra no custo de um talhão. Tire o talhão dele em Lançamentos e ligue de novo.",
+                ));
+            }
             return Ok(entry);
         }
         match self.repositories.transactions.find(company_id, id).await? {

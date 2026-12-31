@@ -1,9 +1,10 @@
-import { configure, screen, within } from "@testing-library/react";
+import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { setViewportWidth } from "@/test/match-media";
 import { resetNavigation } from "@/test/navigation";
+import { restrictedTo } from "@/test/render";
 
 import { CONTRACT_ID, aContract, aSaleContract } from "../test/factories";
 import { renderPage, serveContracts } from "../test/helpers";
@@ -11,12 +12,23 @@ import { ContractsPage } from "./contracts-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 
+const offered = vi.hoisted(() => ({ value: false }));
+vi.mock("../lib/contract-advances", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/contract-advances")>()),
+  get CONTRACT_ADVANCES_OFFERED() {
+    return offered.value;
+  },
+}));
+
 vi.setConfig({ testTimeout: 40_000 });
 configure({ asyncUtilTimeout: 5_000 });
 
 const plain = (element: Element | null) => (element?.textContent ?? "").replace(/\s/g, " ");
 
-beforeEach(() => resetNavigation());
+beforeEach(() => {
+  resetNavigation();
+  offered.value = false;
+});
 
 describe("Contracts list, the mark of an advance", () => {
   it.each([
@@ -51,5 +63,50 @@ describe("Contracts list, the mark of an advance", () => {
       "href",
       `/comercial/contratos/${CONTRACT_ID}`,
     );
+  });
+});
+
+describe("Contracts list, the closed ones with something left", () => {
+  const STRIP = "Contratos encerrados com saldo de adiantamento: 1";
+
+  function serveBoth() {
+    const left = aContract({
+      id: "c2",
+      partner_name: "Produtor encerrado",
+      status: "closed",
+      closed_at: "2026-04-02T13:00:00Z",
+      advance_balance: 800_000,
+    });
+    return serveContracts((query) =>
+      query.get("advance_balance") === "true" ? [left] : [aContract({ id: "c1", partner_name: "Produtor aberto" })],
+    );
+  }
+
+  it("counts them above the list, and shows only them from the button", async () => {
+    offered.value = true;
+    const { queries } = serveBoth();
+    renderPage(<ContractsPage />, { searchParams: "?tipo=purchase" });
+    expect(await screen.findByText(STRIP)).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Produtor aberto" })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Ver contratos" }));
+    expect(await screen.findByRole("link", { name: "Produtor encerrado" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText(STRIP)).not.toBeInTheDocument());
+    const asked = queries.find((query) => query.get("advance_balance") === "true" && query.get("per_page") !== "1");
+    expect(asked?.get("status")).toBe("closed");
+    expect(asked?.get("kind")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Ver totais/ })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["with the switch off", false, undefined],
+    ["for who can't see the bills", true, restrictedTo("contract:read")],
+  ] as const)("asks nothing more %s, even from an old link", async (_, on, membership) => {
+    offered.value = on;
+    const { queries } = serveBoth();
+    renderPage(<ContractsPage />, { searchParams: "?adiantamento=com-saldo", membership });
+    expect(await screen.findByRole("link", { name: "Produtor aberto" })).toBeInTheDocument();
+    expect(queries.some((query) => query.has("advance_balance"))).toBe(false);
+    expect(screen.queryByText(STRIP)).not.toBeInTheDocument();
   });
 });

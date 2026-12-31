@@ -87,6 +87,8 @@ The default view is the **open contracts**, newest first, 20 per page. Closed co
 | Pagamento | "Pagamento: Todos" | Todos; A prazo (`term`); Por fixação (`on_fixation`); Sobre rodas (`on_delivery`) | `pagamento` | `payment_modality` |
 | Corretor | "Corretor: Todos" | `PartnerCombobox` with the brokers first (6.12), first option "Todos os corretores": the contracts whose **current** brokerage has that broker | `corretor` (the id) | `broker_id` |
 
+The filter `adiantamento=com-saldo` has no control: it comes from the strip of `contract-advances.md` (section 9) and shows as a chip.
+
 The filter "Via assinada" (`assinado`, API `signed`) and the mark in the "Situação" column are specified in `contract-signed-copies.md`. A change in any filter goes back to page 1. "Limpar filtros" puts the situation back to Abertos.
 
 **A filter whose id the screen does not find** (an old link, a record removed): the list is still filtered by that id, and the closed control says so instead of "Todos": "Parceiro: Parceiro não encontrado", "Corretor: Parceiro não encontrado", or "Produto: Produto não encontrado" (shown only after the registry answers that the record does not exist, and only to a member who may read partners or products). The list then shows "Nada encontrado" with its "Limpar filtros", and "Limpar filtros" removes the id. An unknown `safra` is dropped from the URL without a message (Q106).
@@ -128,6 +130,8 @@ Each item shows only when the member may do it and the contract allows it. The m
 |---|---|---|
 | "Valor da diferença" (`MoneyInput`, required) | missing sacas × (lousa in effect − contract price); empty when that isn't above 0, or there is no price, no lousa, or no `board_price:read`. What the person typed is never replaced | the account: "300,00 sc × (R$ 125,00 da lousa − R$ 110,00 do contrato)", only with a suggestion; without one, "Carregando a lousa…" while it loads and "Não foi possível ler a lousa. Digite o valor." when it fails; "Informe um valor maior que zero." |
 | "Vencimento" (`DateInput`, required) | today | "O vencimento não pode ser antes de hoje." |
+
+With a balance of an advance, the dialog also says how much stays on the contract (`contract-advances.md`, section 8).
 
 Then "Adiantamentos já pagos não são descontados aqui." "Encerrar contrato" waits for valid fields. The request is `POST /contracts/{id}/close` with `charge: { amount, due_on }`; without the mark it has no body. Success is read from the answer's `shortfall`: "Contrato encerrado. Cobrança de R$ 4.500,00 criada." when the box was marked and the amount is the one sent; another amount, or the box unmarked, means that another person had already closed it with a charge, and reads "Contrato encerrado. Já há uma cobrança de R$ 4.500,00."; when the contract was already closed without a charge, an error toast "O contrato já estava encerrado e a cobrança não foi criada. Para cobrar, registre uma conta a receber." Sending again after a lost answer never charges twice (the API returns what the first one did). `conflict`, `contract_shortfall_unavailable`, `period_closed` and `invalid` show inside the dialog, which stays open with what was typed.
 
