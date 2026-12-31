@@ -293,10 +293,10 @@ pub struct GrainDebtsData {
 #[derive(Debug, Serialize, ToSchema)]
 #[schema(as = ShareholderAdvanceLine)]
 pub struct AdvanceLineData {
-    /// `null` without `contract:read`
+    /// `null` without `contract:read` and `title:read`
     #[schema(required = true)]
     contract_id: Option<Uuid>,
-    /// `null` without `contract:read`, or for a contract without a number
+    /// `null` without `contract:read` and `title:read`, or for a contract without a number
     #[schema(required = true, example = "012/2027")]
     contract_number: Option<String>,
     /// The contract's: `open` or `closed`

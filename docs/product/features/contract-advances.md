@@ -93,7 +93,7 @@ Rules: [Contract](../../../backend/crates/finance/docs/contracts.md#contract), [
 - **AC-9** Given the contract's page, then the block "Adiantamentos" lists each advance (date, amount, account, who registered it, observação, balance) and, under it, each deduction (date, amount, the load, a link to the bill). Reversed ones are hidden by default and found by "Mostrar estornados".
 - **AC-10** Given the contracts list, then a contract with a balance shows "Adiantamento a abater: R$ 20.000,00".
 - **AC-11** Given the loads of the contract, then each one shows its bill's value, what was deducted, what was paid, and what is open.
-- **AC-12** Given a member without both `contract:read` and `title:read`, then no advance figure is in the answer nor on the screen; the account's name needs `account:read`. Another company's contract answers 404.
+- **AC-12** Given a member without both `contract:read` and `title:read`, then no advance figure is in the answer nor on the screen; the account's name needs `account:read`. The one exception is the sócio's position (AC-57): who has `shareholder_account:read` sees there what is left, since it is part of what he owes. Without both permissions it still shows one line per contract, with its amount and whether it is open or closed, never which contract. Another company's contract answers 404.
 
 ### Deduct
 
@@ -150,7 +150,7 @@ Rules: [Commissions](../../../backend/crates/finance/docs/brokerage.md#commissio
 ### Closing and what is left
 
 - **AC-44** Given P with R$ 50.000,00 advanced and 350 sc delivered (R$ 42.000,00, all deducted), when it is closed, then the dialog says "Sobram R$ 8.000,00 de adiantamento." and closes without touching them; the closed contract keeps showing "Saldo do produtor: R$ 8.000,00" (S: "Saldo do comprador"), also in the list, until it is returned. It creates no bill, has no due date, and doesn't go to another contract.
-- **AC-45** Given that balance, when "Registrar devolução" of R$ 3.000,00 is saved with date and account, then the bank goes up (S: down) by R$ 3.000,00, the balance is R$ 5.000,00, and the devolução is listed. Never above the balance; reversed only with a reason. It works on an open contract too.
+- **AC-45** Given that balance, when "Registrar devolução" of R$ 3.000,00 is saved with date and account, then the bank goes up (S: down) by R$ 3.000,00, the balance is R$ 5.000,00, and the devolução is listed. Never above the balance, nor before the day of the advance it gives back; reversed only with a reason. It works on an open contract too.
 - **AC-46** Given the charge of a contract closed short, then the charge and the balance are two separate things: neither reduces the other by itself, and the dialog shows both.
 - **AC-47** Given a contract reopened, then its advances and their balance are as they were, and may be deducted again.
 
@@ -195,7 +195,7 @@ Permissions: register, link (with `transaction:read` too), deduct, and devoluç�
 - **As built (slice 5, first part, server):** `POST /titles/{id}/advance-deductions`, and `POST /offsets/{id}/reverse` for the deduction (`settlement:delete`, not only the owner). A fixation's bill is refused until slice 9.
 - **As built (slice 5, second part, server):** undoing a load gives its deductions back (AC-29, AC-30, AC-37); changing its contract, buyer or price is refused with the text of AC-31 (AC-32). No route changed.
 - **As built (slice 5, third part, server):** what the screens read (AC-11, AC-20, AC-21, AC-43): the amounts of each load's bill, `contract_advance` in `GET /titles/{id}`, and `open_titles`, `load_on` and `offset_id` in `GET /contracts/{id}`. No separate route proposes a deduction. Removing a contract says how each kind of advance leaves it.
-- **As built (slice 7, server):** `shareholder_owes.advances` in `GET /shareholder-positions/{partner_id}`, in the total and the net there and in `GET /shareholder-positions`. The amount shows to who reads the position; the contract, only with `contract:read`.
+- **As built (slice 7, server):** `shareholder_owes.advances` in `GET /shareholder-positions/{partner_id}`, in the total and the net there and in `GET /shareholder-positions`. The amount shows to who reads the position; the contract, only with `contract:read` and `title:read` (AC-12).
 - **As built (slice 8, server):** `POST /contracts/{id}/advance-returns`, `POST /contract-advance-returns/{id}/reverse`, and `GET /contracts?advance_balance=true`. One return is of one advance, the oldest with a balance: the screen asks for the rest next. No proof is asked for now.
 - **The screen proposes after the load is saved**, with a second request: closing the dialog leaves everything right.
 - Everything is additive; no column is dropped or narrowed.

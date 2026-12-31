@@ -547,7 +547,7 @@ pub async fn remove(
         (status = 403, description = "Missing `transaction:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such transaction in the company, or it was removed; or the new category doesn't exist in the company or was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "`version` is not the saved one (a transfer: either side's), or a concurrent write won (`conflict`). Nothing written", body = ErrorBody),
-        (status = 422, description = "A settlement's transaction (`transaction_from_settlement`); another company's payment from this account (`transaction_from_intercompany_payment`); a customer's credit given back (`transaction_of_customer_credit`); another account, amount, date or direction (`transaction_edit_ended`); `invalid` on a field of the other shape, on `description` or `planting_id`; `category_kind_mismatch`", body = ErrorBody),
+        (status = 422, description = "A settlement's transaction (`transaction_from_settlement`); another company's payment from this account (`transaction_from_intercompany_payment`); a customer's credit given back (`transaction_of_customer_credit`); another account, amount, date or direction (`transaction_edit_ended`); `invalid` on a field of the other shape, on `description` or `planting_id` (a plantio on the entry of a contract's advance or of its return too); `category_kind_mismatch`", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

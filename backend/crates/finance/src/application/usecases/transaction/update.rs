@@ -8,7 +8,9 @@ use super::{hide_advances, label_ids, transaction_json};
 use crate::application::repositories::traits::transaction_repository::TransactionEntry;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::card::{transaction_of_bill, transaction_on_card};
-use crate::application::usecases::contract_advance::refuse_entry_of_advance;
+use crate::application::usecases::contract_advance::{
+    refuse_entry_of_advance, refuse_planting_of_advance,
+};
 use crate::application::usecases::intercompany::transaction_from_payment;
 use crate::application::usecases::partner_credit::transaction_of_credit;
 use crate::application::usecases::period_lock;
@@ -179,6 +181,10 @@ impl UpdateTransactionUseCase {
             planting_id,
         })?;
         if planting_id != stored.planting_id() {
+            if planting_id.is_some() {
+                refuse_planting_of_advance(&self.repositories, actor.company_id(), stored.id())
+                    .await?;
+            }
             require_planting(
                 self.ports.plantings.as_ref(),
                 actor.company_id(),

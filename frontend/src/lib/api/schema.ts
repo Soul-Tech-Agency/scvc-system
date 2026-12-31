@@ -15131,7 +15131,7 @@ export interface components {
             amount: number;
             /**
              * Format: date
-             * @description The day the money moved: not after today, nor before the account's opening
+             * @description The day the money moved: not after today, nor before the account's opening or the advance it gives back
              */
             returned_on: string;
         };
@@ -24814,11 +24814,11 @@ export interface components {
             balance: number;
             /**
              * Format: uuid
-             * @description `null` without `contract:read`
+             * @description `null` without `contract:read` and `title:read`
              */
             contract_id: string | null;
             /**
-             * @description `null` without `contract:read`, or for a contract without a number
+             * @description `null` without `contract:read` and `title:read`, or for a contract without a number
              * @example 012/2027
              */
             contract_number: string | null;
@@ -39437,7 +39437,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `contract_advance_unavailable`; `invalid` on `amount` (0 or less, above the balance, or above what is left of the oldest advance), `returned_on` or `account_id` (a card); in a closed month (`period_closed`); `idempotency_key_reused` */
+            /** @description `contract_advance_unavailable`; `invalid` on `amount` (0 or less, above the balance, or above what is left of the oldest advance), `returned_on` (before that advance too) or `account_id` (a card); in a closed month (`period_closed`); `idempotency_key_reused` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -39647,7 +39647,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `contract_advance_unavailable`; `contract_closed`; `transaction_not_linkable`: not one of the entries `linkable-transactions` answers; `advance_above_contract`: above what the contract is still worth, sent again with `confirm_above_contract`; `idempotency_key_reused` */
+            /** @description `contract_advance_unavailable`; `contract_closed`; `transaction_not_linkable`: not one of the entries `linkable-transactions` answers, or one of a plantio; `advance_above_contract`: above what the contract is still worth, sent again with `confirm_above_contract`; `idempotency_key_reused` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -92104,7 +92104,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A settlement's transaction (`transaction_from_settlement`); another company's payment from this account (`transaction_from_intercompany_payment`); a customer's credit given back (`transaction_of_customer_credit`); another account, amount, date or direction (`transaction_edit_ended`); `invalid` on a field of the other shape, on `description` or `planting_id`; `category_kind_mismatch` */
+            /** @description A settlement's transaction (`transaction_from_settlement`); another company's payment from this account (`transaction_from_intercompany_payment`); a customer's credit given back (`transaction_of_customer_credit`); another account, amount, date or direction (`transaction_edit_ended`); `invalid` on a field of the other shape, on `description` or `planting_id` (a plantio on the entry of a contract's advance or of its return too); `category_kind_mismatch` */
             422: {
                 headers: {
                     [name: string]: unknown;

@@ -8,6 +8,7 @@ use super::farm_debts::{FarmDebts, farm_debts};
 use super::{LINE_LIMIT, PositionDetail, detail, load_names, require_read};
 use crate::application::ports::owner_directory::OwnerDirectory;
 use crate::application::repositories::traits::shareholder_repository::PartnerLines;
+use crate::application::usecases::contract_advance::sees_advances;
 use crate::application::usecases::document::{PAYROLL_LINE, sees_payroll};
 use crate::application::usecases::{Ports, Repositories};
 use crate::enterprise::value_objects::calendar::today;
@@ -90,7 +91,7 @@ impl GetShareholderPositionUseCase {
         if !sees_payroll(actor) {
             snapshot.lines.values_mut().for_each(without_payroll);
         }
-        if !actor.has("contract:read") {
+        if !sees_advances(actor) {
             snapshot.lines.values_mut().for_each(without_contracts);
         }
         let partner_name = self
@@ -590,17 +591,23 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn what_is_left_on_a_closed_contract_still_counts_named_only_to_who_reads_contracts() {
+    async fn what_is_left_on_a_closed_contract_still_counts_named_only_to_who_sees_advances() {
         let kit = Shareholders::new();
         let advance = kit.advance(ContractKind::Purchase, kit.magno, 2_000_000);
         kit.give_back(&advance, 500_000);
         kit.kit.store.seed(|state| state.contracts[0].close());
         let reader = kit
             .kit
+            .member(&["shareholder_account:read", "contract:read", "title:read"]);
+        let no_titles = kit
+            .kit
             .member(&["shareholder_account:read", "contract:read"]);
 
         let named = position_as(&kit, &reader, kit.magno).await.unwrap().detail;
-        let blind = position(&kit, kit.magno).await.unwrap().detail;
+        let blind = position_as(&kit, &no_titles, kit.magno)
+            .await
+            .unwrap()
+            .detail;
 
         assert_eq!(named.advances.items.len(), 1);
         let line = &named.advances.items[0];
@@ -608,6 +615,7 @@ mod tests {
         assert_eq!((line.closed, line.balance), (true, 1_500_000));
         assert_eq!(blind.advances.items[0].contract_id, None);
         assert_eq!(blind.advances.items[0].contract_number, None);
+        assert_eq!(blind.advances.items[0].balance, 1_500_000);
         assert_eq!(blind.totals, named.totals);
     }
 

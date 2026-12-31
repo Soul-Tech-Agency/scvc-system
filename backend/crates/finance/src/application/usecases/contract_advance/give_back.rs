@@ -19,6 +19,7 @@ use crate::enterprise::entities::contract_advance::{
     AdvanceMoveTarget, ContractAdvanceMove, return_direction,
 };
 use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
+use crate::enterprise::value_objects::calendar::format_date;
 
 pub struct GiveBackAdvanceRequest {
     pub contract_id: Uuid,
@@ -121,6 +122,15 @@ impl GiveBackAdvanceUseCase {
                 &format!(
                     "Cada devolução é de um adiantamento, começando pelo mais antigo, que tem {} de saldo. Registre esse valor e depois o resto em outra devolução.",
                     brl(line.balance())
+                ),
+            ));
+        }
+        if request.returned_on < line.paid_on {
+            return Err(invalid(
+                "returned_on",
+                &format!(
+                    "O adiantamento é de {}, e a devolução não pode ser antes dele. Confira a data.",
+                    format_date(line.paid_on)
                 ),
             ));
         }
