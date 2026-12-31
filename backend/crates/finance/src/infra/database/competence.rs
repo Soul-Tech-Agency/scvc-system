@@ -20,15 +20,18 @@ use crate::application::repositories::traits::competence_mover::{
 };
 use crate::application::repositories::traits::competence_reader::CompetenceReader;
 use crate::application::repositories::traits::unit_of_work::{
-    MonthPayable, MonthlyWithholdingChange,
+    GuideExit, MonthPayable, MonthlyWithholdingChange,
 };
-use crate::application::usecases::withholding::months_json;
+use crate::application::usecases::withholding::{
+    GUIDE_REVERSAL_ACTIVE, guide_reversal_action, months_json,
+};
 use crate::application::usecases::withholding_competence::{
     CompetenceAudit, CompetenceTrigger, competence_action, plan_digest,
 };
 use crate::enterprise::entities::monthly_withholding::{
     MonthlyWithholding, MonthlyWithholdingRecord, adjusted_due_date, describe, receiving_guide,
 };
+use crate::enterprise::entities::offset::{GuideLeft, Offset};
 use crate::enterprise::entities::withholding_notice::{WithholdingChange, WithholdingNotice};
 use crate::enterprise::value_objects::calendar::first_of_month;
 use crate::enterprise::value_objects::competence::{
@@ -38,6 +41,8 @@ use crate::enterprise::value_objects::competence::{
 use crate::enterprise::value_objects::competence_plan::{
     Plan, PlanItem, PlanMode, PlanMonth, PlanPurchase, plan,
 };
+use crate::enterprise::value_objects::reversal_cause::ReversalCause;
+use crate::enterprise::value_objects::reversal_reason::ReversalReason;
 
 const BATCH: usize = 500;
 pub(super) const MAX_SCOPE: i64 = 5_000;
@@ -370,6 +375,7 @@ pub(super) struct Locked {
     purchases: Vec<LockedPurchase>,
     months: BTreeSet<NaiveDate>,
     closed: BTreeSet<NaiveDate>,
+    guide_reversal: bool,
 }
 
 impl Locked {
@@ -568,6 +574,7 @@ async fn lock(
         purchases,
         months,
         closed,
+        guide_reversal: GUIDE_REVERSAL_ACTIVE,
     })
 }
 
@@ -577,12 +584,16 @@ pub(super) struct LockedPlan {
     pub stale: Vec<Uuid>,
     producers: HashMap<Uuid, Uuid>,
     versions: HashMap<Uuid, i64>,
+    /// The guide of each tax and month that loses by reversal.
+    by_reversal: HashMap<(Uuid, NaiveDate), Uuid>,
+    today: NaiveDate,
 }
 
 async fn month_inputs(
     conn: &mut PgConnection,
     company_id: Uuid,
     keys: &BTreeSet<(Uuid, NaiveDate)>,
+    guide_reversal: bool,
 ) -> Result<Vec<PlanMonth>, RepositoryError> {
     let rows = month_rows(conn, company_id, keys).await?;
     let mut inputs = Vec::with_capacity(keys.len());
@@ -607,6 +618,7 @@ async fn month_inputs(
             payable,
             referenced,
             elsewhere,
+            guide_reversal,
         });
     }
     Ok(inputs)
@@ -659,8 +671,19 @@ async fn plan_locked(
             counted: purchase.counted.clone(),
         });
     }
-    let months = month_inputs(conn, locked.company_id, &keys).await?;
+    let months = month_inputs(conn, locked.company_id, &keys, locked.guide_reversal).await?;
+    let by_reversal = months
+        .iter()
+        .filter_map(|month| {
+            let guide = month.payable.as_ref()?;
+            guide
+                .loses_by_reversal(month.guide_reversal)
+                .then(|| ((month.tax_id, month.month), guide.title.id()))
+        })
+        .collect();
     Ok(LockedPlan {
+        by_reversal,
+        today,
         plan: plan(&inputs, &months, mode),
         ignored,
         stale,
@@ -826,7 +849,20 @@ async fn write(
         };
     let mut created: HashMap<(Uuid, NaiveDate), MonthlyWithholding> = HashMap::new();
     let mut per_item: BTreeMap<Uuid, Vec<MonthlyWithholdingChange>> = BTreeMap::new();
+    let author = audit.requested_by.or(audit.caller.user_id());
     for item in &moving {
+        let (why, reason) = if item.resolved.is_none() {
+            (GuideLeft::PurchaseUndone, ReversalReason::PurchaseUndone)
+        } else {
+            (GuideLeft::MonthMoved, ReversalReason::WithholdingLeftMonth)
+        };
+        let cause = ReversalCause {
+            reason,
+            settled_on: planned.today,
+            month_closed: false,
+            created_by: author,
+            offset_id: None,
+        };
         for (tax_id, amount) in &item.amounts {
             if item.reverted.contains(tax_id) {
                 continue;
@@ -857,6 +893,20 @@ async fn write(
                                 category_id,
                             }
                         }),
+                        exit: planned
+                            .by_reversal
+                            .get(&(*tax_id, month))
+                            .filter(|_| delta < 0)
+                            .map(|guide_id| GuideExit {
+                                guide_id: *guide_id,
+                                offset: Offset::off_guide(
+                                    company_id,
+                                    item.purchase_id,
+                                    -delta,
+                                    why,
+                                    cause,
+                                ),
+                            }),
                     });
             }
         }
@@ -922,6 +972,19 @@ async fn write(
     let changes: Vec<MonthlyWithholdingChange> = per_item.values().flatten().cloned().collect();
     apply_months(conn, &changes, audit.forced).await?;
     let mut actions: Vec<ActionPerformed> = Vec::new();
+    for change in &changes {
+        if let Some(exit) = &change.exit {
+            let mut action = guide_reversal_action(
+                &audit.caller,
+                exit.guide_id,
+                change.month.payee_id(),
+                &exit.offset,
+            );
+            action.company_id = Some(company_id);
+            action.assistant_connection_id = audit.assistant_connection_id;
+            actions.push(action);
+        }
+    }
     for item in planned.plan.changed() {
         let months = per_item.get(&item.purchase_id).cloned().unwrap_or_default();
         let mut subjects: Vec<Uuid> = planned
@@ -1050,11 +1113,22 @@ impl Live {
 
 pub struct PgCompetence {
     pool: PgPool,
+    guide_reversal: bool,
 }
 
 impl PgCompetence {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            guide_reversal: GUIDE_REVERSAL_ACTIVE,
+        }
+    }
+
+    /// As the release that writes what leaves a guide as a reversal.
+    #[cfg(test)]
+    pub fn reversing_guides(mut self) -> Self {
+        self.guide_reversal = true;
+        self
     }
 }
 
@@ -1203,7 +1277,8 @@ impl CompetenceMover for PgCompetence {
             Scoped::Refused(refused) => return Ok(refused),
         };
         let candidates = resolved_months(&mut tx, request.company_id, &ids, request.today).await?;
-        let locked = lock(&mut tx, request.company_id, &ids, &candidates, &[], false).await?;
+        let mut locked = lock(&mut tx, request.company_id, &ids, &candidates, &[], false).await?;
+        locked.guide_reversal = self.guide_reversal;
         let planned = plan_locked(&mut tx, &locked, mode_of(request), request.today).await?;
         tx.rollback().await?;
         Ok(Recomputed::Planned(Planned {
@@ -1229,7 +1304,8 @@ impl CompetenceMover for PgCompetence {
             Scoped::Refused(refused) => return Ok(refused),
         };
         let candidates = resolved_months(&mut tx, company_id, &ids, plan_request.today).await?;
-        let locked = lock(&mut tx, company_id, &ids, &candidates, &[], true).await?;
+        let mut locked = lock(&mut tx, company_id, &ids, &candidates, &[], true).await?;
+        locked.guide_reversal = self.guide_reversal;
         let planned =
             plan_locked(&mut tx, &locked, mode_of(plan_request), plan_request.today).await?;
         let digest = plan_digest(plan_request, &planned.plan);
@@ -1280,7 +1356,7 @@ impl CompetenceMover for PgCompetence {
         if !try_lock_shared(&mut tx, company_id).await? {
             return Ok(Refreshed::Busy);
         }
-        let live = Live::lock(
+        let mut live = Live::lock(
             &mut tx,
             company_id,
             &request.purchase_ids,
@@ -1288,6 +1364,7 @@ impl CompetenceMover for PgCompetence {
             &[],
         )
         .await?;
+        live.locked.guide_reversal = self.guide_reversal;
         let audit = CompetenceAudit {
             caller: request.actor.caller().clone(),
             company_id,

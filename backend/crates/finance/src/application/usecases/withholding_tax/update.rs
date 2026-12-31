@@ -6,7 +6,7 @@ use super::{NAME_IN_USE, label_ids, withholding_tax_json};
 use crate::application::repositories::traits::unit_of_work::{Changes, RecalculatedTax, Stored};
 use crate::application::usecases::period_lock::closed_months;
 use crate::application::usecases::title::title_json;
-use crate::application::usecases::withholding::required_reason;
+use crate::application::usecases::withholding::{required_reason, reversed_of};
 use crate::application::usecases::{
     Labels, Ports, Repositories, conflict, load_labels, require_partner,
 };
@@ -243,13 +243,20 @@ impl UpdateWithholdingTaxUseCase {
             .monthly_withholdings
             .titles_ever_settled(company_id, &title_ids)
             .await?;
+        let reversed = reversed_of(&self.repositories, company_id, &title_ids).await?;
         let dates: Vec<_> = months.iter().map(MonthlyWithholding::month).collect();
         let closed = closed_months(&self.repositories, company_id, &dates).await?;
         for mut month in months {
             let is_closed = closed.contains(&month.month());
             let origin = TitleOrigin::MonthlyWithholding(month.id());
             let due_on = month.due_on_for(tax);
-            let Some(title) = titles.iter().find(|title| title.origin() == origin) else {
+            let emptied = |title: &Title| {
+                title.open_amount() == 0 && reversed.get(&title.id()) == Some(&title.settled())
+            };
+            let Some(title) = titles
+                .iter()
+                .find(|title| title.origin() == origin && !emptied(title))
+            else {
                 if month.due_on() != due_on && !is_closed {
                     changes
                         .periods
@@ -271,15 +278,23 @@ impl UpdateWithholdingTaxUseCase {
                 recalculation.kept += 1;
                 continue;
             };
-            if is_closed || ever_settled.contains(&title.id()) || title.has_settlements() {
+            let reversed = reversed.get(&title.id()).copied().unwrap_or(0);
+            if is_closed
+                || ever_settled.contains(&title.id())
+                || title.counts_settled(reversed)
+                || title.is_reimbursed()
+            {
                 recalculation.kept += 1;
                 continue;
             }
             let mut changed = title.clone();
-            changed.replace_installments(vec![InstallmentDraft {
-                due_on,
-                amount: installment.amount(),
-            }])?;
+            changed.redate(
+                reversed,
+                vec![InstallmentDraft {
+                    due_on,
+                    amount: installment.amount(),
+                }],
+            )?;
             let mut after = title_json(&changed);
             after["cause"] = serde_json::json!({
                 "action": "finance.withholding_tax.update",

@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::events::{ActionPerformed, Event, EventEnvelope, PurchaseRequestExpenseChanged};
@@ -1956,7 +1958,9 @@ async fn name_guide(
 /// transaction's own purchase writes, and `S` what was paid. A shrink the last installment can't
 /// take, or of a guide with anything paid (user, 2026-12-28), is a conflict, so the write is read
 /// again, unless `forced` (the owner's forced move), which takes it off the installments' open
-/// parts (`force_shrink`). What enters the month goes to its [`receiving_guide`]; with none in
+/// parts (`force_shrink`). What leaves with a [`GuideExit`] is a reversal, only of a guide with
+/// nothing paid, whose amount stays, written before the rest: one it empties receives nothing more.
+/// What enters the month goes to its [`receiving_guide`]; with none in
 /// force, the next guide opens.
 pub(super) async fn apply_months(
     conn: &mut PgConnection,
@@ -2055,7 +2059,29 @@ pub(super) async fn apply_months(
             .filter(|change| change.delta > 0)
             .map(|change| change.purchase_id)
             .collect();
-        let guides = month_guides(conn, company_id, month.id()).await?;
+        let mut guides = month_guides(conn, company_id, month.id()).await?;
+        let mut left: BTreeSet<Uuid> = BTreeSet::new();
+        for exit in of_month.iter().filter_map(|change| change.exit.as_ref()) {
+            let guide = guides
+                .iter_mut()
+                .find(|guide| guide.title.id() == exit.guide_id && guide.paid() == 0)
+                .ok_or_else(|| conflict("titles"))?;
+            let taken = guide
+                .title
+                .leave_guide(&exit.offset)
+                .map_err(|_| conflict("titles"))?;
+            write_offset(conn, &Stored::New(exit.offset.clone())).await?;
+            for settlement in taken {
+                write_settlement(conn, &Stored::New(settlement)).await?;
+            }
+            guide.reversed += exit.offset.amount();
+            left.insert(exit.guide_id);
+        }
+        for guide in &guides {
+            if guide.title.is_reversed() && left.contains(&guide.title.id()) {
+                write_title(conn, &Stored::Changed(guide.title.clone()), None).await?;
+            }
+        }
         let first = guides.first().map(|guide| guide.title.id());
         let Some(receiving) = receiving_guide(&guides).map(|guide| guide.title.id()) else {
             let (withheld, _) =
@@ -2112,17 +2138,18 @@ pub(super) async fn apply_months(
             if guide.title.is_reversed() {
                 continue;
             }
+            let guide_id = guide.title.id();
             let (withheld, _) = withheld_on(
                 conn,
                 company_id,
                 month.tax_id(),
                 month.month(),
                 first,
-                Some(guide.title.id()),
+                Some(guide_id),
             )
             .await?;
             let delta = guide.delta_to(withheld);
-            if delta == 0 {
+            if delta == 0 && !left.contains(&guide_id) {
                 continue;
             }
             if delta < 0 && leaving && !forced && guide.paid() > 0 {

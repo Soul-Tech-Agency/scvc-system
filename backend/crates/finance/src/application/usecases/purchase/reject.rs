@@ -28,11 +28,22 @@ pub struct RejectPurchaseResponse {
 
 pub struct RejectPurchaseUseCase {
     repositories: Repositories,
+    guide_reversal: bool,
 }
 
 impl RejectPurchaseUseCase {
     pub fn new(repositories: Repositories) -> Self {
-        Self { repositories }
+        Self {
+            repositories,
+            guide_reversal: withholding::GUIDE_REVERSAL_ACTIVE,
+        }
+    }
+
+    /// As the release that writes what leaves a guide as a reversal.
+    #[cfg(test)]
+    pub fn reversing_guides(mut self) -> Self {
+        self.guide_reversal = true;
+        self
     }
 
     pub async fn handle(
@@ -76,7 +87,15 @@ impl RejectPurchaseUseCase {
         let months = if kept {
             Vec::new()
         } else {
-            withholding::cancel(&self.repositories, actor, &mut purchase, &mut changes).await?
+            withholding::cancel(
+                &self.repositories,
+                actor,
+                &mut purchase,
+                cause,
+                self.guide_reversal,
+                &mut changes,
+            )
+            .await?
         };
         let mut books = Vec::new();
         if purchase.status() == CommercialStatus::Canceled {
@@ -397,6 +416,31 @@ mod tests {
             ])
             .unwrap();
         month
+    }
+
+    #[tokio::test]
+    async fn with_the_switch_off_again_a_split_guide_already_reversed_still_loses_by_reversal() {
+        let kit = withholding_kit();
+        withheld(&kit, "2026-03-10").await;
+        let second = withheld(&kit, "2026-03-12").await;
+        let third = withheld(&kit, "2026-03-25").await;
+        kit.store_title(&split(&kit.month_payables()[0], 97_800, 48_900));
+        RejectPurchaseUseCase::new(kit.repositories.clone())
+            .reversing_guides()
+            .handle(&kit.system(), request(third.id(), "insufficient_stock"))
+            .await
+            .unwrap();
+
+        let canceled = reject(&kit, &second).await;
+
+        assert_eq!(statuses(&canceled), [WithholdingStatus::Canceled]);
+        let month = &kit.month_payables()[0];
+        let parcelas: Vec<(i64, i64)> = month
+            .installments()
+            .iter()
+            .map(|installment| (installment.amount(), installment.settled()))
+            .collect();
+        assert_eq!(parcelas, [(97_800, 48_900), (48_900, 48_900)]);
     }
 
     #[tokio::test]

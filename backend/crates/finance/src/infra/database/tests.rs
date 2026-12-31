@@ -2324,6 +2324,7 @@ mod purge_and_defaults {
                 description: "Funrural retido em 03/2026".to_string(),
                 category_id: category(SystemCategory::WithheldTax),
             }),
+            exit: None,
         });
         changes.withholding_notices.push(WithholdingNotice::new(
             company_id,

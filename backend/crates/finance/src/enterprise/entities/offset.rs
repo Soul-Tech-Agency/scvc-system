@@ -7,6 +7,7 @@ use crate::enterprise::entities::title::{Title, title_has_reimbursement};
 use crate::enterprise::value_objects::money::{GRAMS_PER_SACK, cents, round_div};
 use crate::enterprise::value_objects::not_charged_reason::NotChargedReason;
 use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
+use crate::enterprise::value_objects::reversal_cause::ReversalCause;
 use crate::enterprise::value_objects::reversal_reason::ReversalReason;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 
@@ -206,6 +207,24 @@ fn take_released(
     Ok(settlements)
 }
 
+/// Why a purchase's amount leaves its month's guide.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GuideLeft {
+    PurchaseUndone,
+    TaxChanged,
+    MonthMoved,
+}
+
+impl GuideLeft {
+    fn text(self) -> &'static str {
+        match self {
+            Self::PurchaseUndone => "compra desfeita",
+            Self::TaxChanged => "imposto da compra alterado",
+            Self::MonthMoved => "compra mudou de competência",
+        }
+    }
+}
+
 impl Offset {
     pub fn plan(
         draft: OffsetDraft,
@@ -397,6 +416,36 @@ impl Offset {
             offset,
             settlements,
         })
+    }
+
+    /// The reversal of what a purchase leaves of a month's guide, for `why`. [`Title::leave_guide`] takes it
+    /// from the parcelas.
+    pub fn off_guide(
+        company_id: Uuid,
+        purchase_id: Uuid,
+        amount: i64,
+        why: GuideLeft,
+        cause: ReversalCause,
+    ) -> Self {
+        let code = ReversalReason::WithholdingLeftMonth;
+        Self {
+            id: Uuid::now_v7(),
+            company_id,
+            purpose: OffsetPurpose::Reversal,
+            contract_id: None,
+            sale_id: None,
+            amount,
+            settled_on: cause.settled_on,
+            created_at: Utc::now(),
+            deleted_at: None,
+            reason: Some(code.because(why.text(), cause.month_closed.then_some(cause.settled_on))),
+            created_by: cause.created_by,
+            reversed_by: None,
+            reversal_reason: None,
+            intercompany_settlement_id: None,
+            reason_code: Some(code),
+            purchase_id: Some(purchase_id),
+        }
     }
 
     pub fn reason_code(&self) -> Option<ReversalReason> {
@@ -1023,6 +1072,56 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn each_cause_of_a_decrease_has_its_own_reason() {
+        let purchase_id = Uuid::now_v7();
+        let left = |why, month_closed| {
+            Offset::off_guide(
+                Uuid::now_v7(),
+                purchase_id,
+                16_300,
+                why,
+                ReversalCause {
+                    reason: ReversalReason::WithholdingLeftMonth,
+                    settled_on: "2027-01-01".parse().unwrap(),
+                    month_closed,
+                    created_by: None,
+                    offset_id: None,
+                },
+            )
+        };
+        for (cause, closed, reason) in [
+            (
+                GuideLeft::PurchaseUndone,
+                false,
+                "Retenção saiu do mês: compra desfeita",
+            ),
+            (
+                GuideLeft::PurchaseUndone,
+                true,
+                "Retenção saiu do mês: compra desfeita (mês fechado: lançado em 01/01/2027)",
+            ),
+            (
+                GuideLeft::TaxChanged,
+                false,
+                "Retenção saiu do mês: imposto da compra alterado",
+            ),
+            (
+                GuideLeft::MonthMoved,
+                false,
+                "Retenção saiu do mês: compra mudou de competência",
+            ),
+        ] {
+            let offset = left(cause, closed);
+            assert_eq!(offset.reason(), Some(reason));
+            assert_eq!(
+                offset.reason_code(),
+                Some(ReversalReason::WithholdingLeftMonth)
+            );
+            assert_eq!(offset.purchase_id(), Some(purchase_id));
+        }
     }
 
     #[test]

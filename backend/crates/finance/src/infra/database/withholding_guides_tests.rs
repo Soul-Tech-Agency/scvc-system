@@ -511,6 +511,8 @@ async fn turning_the_switches_off_keeps_the_guides_already_written(pool: PgPool)
 
     case.undo_purchase(&entered).await;
 
+    let reversed = [3 * FUNRURAL, 2 * FUNRURAL, 2 * FUNRURAL, 0];
+    let on_second = (second.id(), 2, reversed, "open");
     assert_eq!(case.figures().await, [on_first, on_second]);
 
     case.undo_purchase(&paid).await;
@@ -526,7 +528,7 @@ async fn turning_the_switches_off_keeps_the_guides_already_written(pool: PgPool)
     case.docs.settle(&second, FUNRURAL, 0, 0).await;
     let after_both_paid = case.purchase("2026-09-08").await;
 
-    let owing = [3 * FUNRURAL, 2 * FUNRURAL, FUNRURAL, 0];
+    let owing = [4 * FUNRURAL, 3 * FUNRURAL, 2 * FUNRURAL, 0];
     assert_eq!(
         case.figures().await,
         [on_first, (second.id(), 2, owing, "partial")]
@@ -616,7 +618,7 @@ async fn a_note_moves_an_amount_between_the_unpaid_guides_only(pool: PgPool) {
         "held_leaving_settled"
     );
     let october = case.month("2026-10-01").await.unwrap();
-    let emptied = [FUNRURAL, FUNRURAL, FUNRURAL, 0];
+    let emptied = [2 * FUNRURAL, 2 * FUNRURAL, 2 * FUNRURAL, 0];
     assert_eq!(
         case.figures().await,
         [
@@ -630,7 +632,7 @@ async fn a_note_moves_an_amount_between_the_unpaid_guides_only(pool: PgPool) {
     let back = case.purchase("2026-10-06").await;
     case.note(&back, Some("2026-09-20"), 1, false).await;
 
-    let entered = [2 * FUNRURAL, FUNRURAL, FUNRURAL, 0];
+    let entered = [3 * FUNRURAL, 2 * FUNRURAL, 2 * FUNRURAL, 0];
     assert_eq!(
         case.figures().await,
         [
@@ -641,6 +643,9 @@ async fn a_note_moves_an_amount_between_the_unpaid_guides_only(pool: PgPool) {
     );
     assert_eq!(case.guide_kept(&back).await, Some(second.id()));
 }
+
+#[path = "guide_reversal_tests.rs"]
+mod reversal;
 
 async fn rows_kept(pool: &PgPool) -> Vec<String> {
     let mut rows = Vec::new();

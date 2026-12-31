@@ -1282,6 +1282,7 @@ async fn a_tax_taken_off_a_guide_paid_after_it_was_read_answers_conflict_and_wri
             month: MonthlyWithholding::new(&case.funrural, month(guide)),
             delta: -FUNRURAL,
             payable: None,
+            exit: None,
         });
         if paid > 0 {
             case.settle_month(guide, paid).await;

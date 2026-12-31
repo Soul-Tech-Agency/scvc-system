@@ -366,7 +366,7 @@ impl TitleData {
             difference_amount: labels.guide(title.id()).map(|guide| guide.difference),
             status: status.to_string(),
             overdue: title.is_overdue(today),
-            has_settlements: title.settled() > 0,
+            has_settlements: title.counts_settled(reversed),
             next_due_on: title.next_due_on(),
             version: title.version(),
             installments: title
