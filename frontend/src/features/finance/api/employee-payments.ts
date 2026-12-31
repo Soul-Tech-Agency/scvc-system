@@ -16,6 +16,7 @@ import {
   advanceSplitKeys,
   cardBillKeys,
   cardKeys,
+  carriedAdvancesKeys,
   employeePaymentKeys,
   employeePaymentSummaryKeys,
   employmentKindKeys,
@@ -38,6 +39,7 @@ export type RepeatingSalaryLines = components["schemas"]["RepeatingSalaryLinesDa
 export type SetRepeatingSalaryLinesBody = components["schemas"]["SetRepeatingSalaryLinesBody"];
 export type SetSalaryLinesBody = components["schemas"]["SetSalaryLinesBody"];
 export type EmploymentKind = components["schemas"]["EmploymentKindData"];
+export type AdvanceCarry = components["schemas"]["AdvanceCarryData"];
 export type AdvanceSplit = components["schemas"]["AdvanceSplitData"];
 
 export async function fetchEmployeePayments(
@@ -255,6 +257,56 @@ export function useAdvanceSplit(
     retry: false,
     networkMode: "always",
   });
+}
+
+const ADVANCES_READ = 100;
+
+function useCarriedAdvances(
+  employeeId: string | null,
+  month: string | null,
+  enabled: boolean,
+  select: (page: EmployeePaymentPage) => number,
+) {
+  return useQuery({
+    queryKey: carriedAdvancesKeys.until(employeeId, month),
+    queryFn: ({ signal }) =>
+      fetchEmployeePayments(
+        {
+          employee_id: employeeId ?? "",
+          kind: "advance",
+          status: "registered",
+          to_month: month ?? "",
+          per_page: ADVANCES_READ,
+        },
+        signal,
+      ),
+    enabled: enabled && Boolean(employeeId) && isYearMonth(month),
+    staleTime: 0,
+    retry: false,
+    networkMode: "always",
+    select,
+  });
+}
+
+function waitingAdvances({ meta }: EmployeePaymentPage): number {
+  return meta.totals.waiting_advances ?? 0;
+}
+
+export function useWaitingAdvances(employeeId: string, month: string, { enabled }: { enabled: boolean }) {
+  return useCarriedAdvances(employeeId, month, enabled, waitingAdvances);
+}
+
+export function useAdvancesStoppedBySalary(
+  employeeId: string | null,
+  month: string | null,
+  { enabled }: { enabled: boolean },
+) {
+  return useCarriedAdvances(employeeId, month, enabled, (page) =>
+    page.data
+      .flatMap(({ advance_carry: carry }) => (carry && !carry.stopped_by_month ? carry.deductions : []))
+      .filter((deduction) => deduction.month === month && !deduction.paid)
+      .reduce((total, deduction) => total + deduction.amount, waitingAdvances(page)),
+  );
 }
 
 function refreshAfterChange(queryClient: ReturnType<typeof useQueryClient>) {

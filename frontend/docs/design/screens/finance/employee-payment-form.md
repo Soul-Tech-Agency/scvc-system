@@ -164,7 +164,18 @@ A vale also gets "O vale conta no salário de 12/2026, não no de 11/2026. Se vo
 |---|---|
 | one salary takes it whole | "Este vale será descontado do salário de 12/2026, que ainda não foi pago." |
 | more than one month | "Este vale será descontado em mais de um mês: R$ 2.999,99 do salário de 12/2026 e R$ 800,01 do próximo salário." Every salary already launched has its part; what waits is "dos próximos salários" when it is more than the largest part |
-| `deductions` empty | "Este vale será descontado a partir do próximo salário lançado automaticamente." (*proposed*, neutral: the answer doesn't say yet if the salary has a payment, its month is closed, or it wasn't launched) |
+| `no_deduction_reason` `salary_paid` | "O salário de 12/2026 já tem pagamento e não muda. Este vale será descontado do próximo salário." |
+| `month_closed` | "O mês está fechado e o salário de 12/2026 não muda. Este vale será descontado do próximo salário." |
+| `salary_used_up` | "O salário de 12/2026 já foi todo usado por outros descontos. Este vale será descontado do próximo salário." |
+| `salary_not_launched` | "Este vale será descontado quando o próximo salário for lançado." |
+| `first_salary_not_launched` | "Este vale será descontado do salário de 12/2026, quando ele for lançado. O que passar vai para os próximos salários." |
+| no salary takes it, for a code the screen doesn't know | "Este vale será descontado a partir do próximo salário lançado automaticamente." |
+
+When a later salary already takes it, the first sentence of the first three comes before the split. The help under "Tipo" becomes "Cada vale é um pagamento. Ele é descontado do salário do mês de referência e, se não couber, dos próximos."
+
+"acerte R$ 500,00 à mão" shows only after the answer `null`. Before it, with the amount empty or while it reads, a salary with a payment says only "O salário de 12/2026 já tem pagamento e não muda."; if it fails, also "Não foi possível conferir se este vale passa para o próximo salário."
+
+**A Salário typed by hand while a vale waits** (AC-20). The form reads the employee's vales up to the month (`GET /employee-payments?kind=advance&status=registered&to_month=`). With something waiting (`meta.totals.waiting_advances`), or taken by the automatic salary of the month that this one would replace: "Há R$ 500,00 de vale a descontar, que não sai de um salário lançado à mão. Digite o valor já sem ele." It is a notice under the month or, when the form will ask if it is a part, part of the text of "É o salário inteiro" (or "É outro pagamento"). Nothing waiting: nothing. The question of AC-19, for a later month not launched, isn't built.
 
 While another amount is read, the previous split leaves the screen.
 

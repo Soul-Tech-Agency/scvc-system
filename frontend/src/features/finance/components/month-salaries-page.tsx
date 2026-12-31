@@ -20,12 +20,13 @@ import { errorMessage } from "@/lib/api/api-error";
 import { formatMoney } from "@/lib/formatters";
 import { currentMonthInBrasilia, formatYearMonth, isYearMonth } from "@/lib/month";
 import { usePartnerChipName } from "@/lib/record-chip-names";
+import { advanceMonthsText } from "@/lib/records/employee-payments";
 
 import { useMonthSalaries, type EmployeePayment } from "../api/employee-payments";
 import { REMOVED_EMPLOYEE_LABEL } from "../lib/employee-payments";
 import { isForbidden } from "../lib/page-errors";
 import { employeePaymentPath } from "../lib/paths";
-import { salaryParts } from "../lib/salary-lines";
+import { advanceOrigins, salaryParts } from "../lib/salary-lines";
 import { EmployeePaymentsNav } from "./employee-payments-nav";
 import { RepeatingLinesDialog } from "./repeating-lines-dialog";
 import { SalaryLinesDialog } from "./salary-lines-dialog";
@@ -40,6 +41,7 @@ export const MONTH_SALARIES_TEXTS = {
   repeatOf: (name: string) => `Todo mês: acréscimos e descontos de ${name}`,
   paid: "Já tem pagamento: não muda",
   partlyPaid: (paid: number, left: number) => `Pago ${formatMoney(paid)}, falta ${formatMoney(left)}`,
+  advancesLeft: (left: number) => `Faltam ${formatMoney(left)}, no próximo salário`,
   manual: "Registrado à mão",
   emptyTitle: "Nenhum salário neste mês",
   emptyText: "Escolha outro mês. O salário aparece aqui depois de lançado.",
@@ -64,6 +66,8 @@ function SalaryRow({
   const left = payment.open_amount ?? 0;
   const paid = payment.amount - left;
   const partlyPaid = paid > 0 && left > 0;
+  const origins = advanceOrigins(payment);
+  const advancesLeft = payment.advances_left ?? 0;
   let action: ReactNode = null;
   if (manual) action = MONTH_SALARIES_TEXTS.manual;
   else if (payment.title_has_settlements) action = partlyPaid ? null : MONTH_SALARIES_TEXTS.paid;
@@ -82,6 +86,14 @@ function SalaryRow({
       {[parts.gross, parts.added, -parts.deducted, -parts.advances].map((value, index) => (
         <TableCell key={VALUE_HEADERS[index]} className="px-3 text-right tabular-nums">
           <Money value={value === 0 ? 0 : value} />
+          {VALUE_HEADERS[index] === "Vales" && origins.length > 0 ? (
+            <span className="block text-sm text-muted-foreground">{advanceMonthsText(origins)}</span>
+          ) : null}
+          {VALUE_HEADERS[index] === "Vales" && advancesLeft > 0 ? (
+            <span className="block text-sm text-muted-foreground">
+              {MONTH_SALARIES_TEXTS.advancesLeft(advancesLeft)}
+            </span>
+          ) : null}
         </TableCell>
       ))}
       <TableCell className="px-3 text-right font-semibold tabular-nums">

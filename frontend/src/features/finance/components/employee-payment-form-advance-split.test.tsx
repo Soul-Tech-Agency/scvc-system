@@ -115,6 +115,79 @@ describe("how a vale will be split, before saving it (#183)", () => {
     expect(screen.queryByText("Erro inesperado.")).not.toBeInTheDocument();
   });
 
+  it("says how a vale that goes on works, and today's help on one that stays in its month", async () => {
+    serveSplit((amount) =>
+      amount === 50_000 ? null : { deductions: [december], waiting_amount: 80_001, no_deduction_reason: null },
+    );
+    renderPage(<EmployeePaymentFormPage />);
+    await fill("Adiantamento (vale)", "50000");
+    expect(screen.getByText(/quando o salário é lançado automaticamente\.$/)).toBeInTheDocument();
+    await userEvent.type(screen.getByRole("textbox", { name: "Valor" }), "0");
+    expect(await screen.findByText(/e, se não couber, dos próximos\.$/)).toBeInTheDocument();
+  });
+
+  it("never says to settle a vale by hand before knowing that it stays in its month", async () => {
+    serveEmployeePayments(() => [
+      anEmployeePayment({ reference_month: "2026-12", origin: "scheduled_salary", open_amount: 0 }),
+    ]);
+    const answers: (() => void)[] = [];
+    server.use(
+      http.get("/employee-payments/advance-split", async ({ response }) => {
+        await new Promise<void>((resolve) => answers.push(resolve));
+        return response(200).json({ data: null });
+      }),
+    );
+    renderPage(<EmployeePaymentFormPage />);
+    await fill("Adiantamento (vale)", "50000");
+    await waitFor(() => expect(answers).not.toHaveLength(0));
+    expect(screen.getByText("O salário de 12/2026 já tem pagamento e não muda.")).toBeInTheDocument();
+    expect(screen.queryByText(/à mão/)).not.toBeInTheDocument();
+    answers.forEach((answer) => answer());
+    expect(await screen.findByText(/Este vale não será descontado: acerte R\$\s500,00 à mão\.$/)).toBeInTheDocument();
+  });
+
+  it("says that it couldn't check, and nothing to settle by hand, when that read fails on a paid salary", async () => {
+    serveEmployeePayments(() => [
+      anEmployeePayment({ reference_month: "2026-12", origin: "scheduled_salary", open_amount: 0 }),
+    ]);
+    server.use(
+      http.get("/employee-payments/advance-split", ({ response }) =>
+        response(500).json(errorBody("internal", "Erro inesperado.")),
+      ),
+    );
+    renderPage(<EmployeePaymentFormPage />);
+    await fill("Adiantamento (vale)", "50000");
+    expect(
+      await screen.findByText(
+        "O salário de 12/2026 já tem pagamento e não muda. Não foi possível conferir se este vale passa para o próximo salário.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    ["with a vale waiting", 50_000, 1],
+    ["with none", 0, 0],
+  ])("tells who types a Salário what no salary typed by hand takes, %s (AC-20)", async (_, waiting, shown) => {
+    const lists = serveEmployeePayments(() => [], undefined, (query) => (query.get("kind") === "advance" ? waiting : 0));
+    renderPage(<EmployeePaymentFormPage />);
+    await fill("Salário", "250000");
+    const asked = () =>
+      lists.queries.filter((query) => query.get("kind") === "advance").map((query) => Object.fromEntries(query));
+    await waitFor(() =>
+      expect(asked()).toContainEqual({
+        employee_id: EMPLOYEE_ID,
+        kind: "advance",
+        status: "registered",
+        to_month: "2026-12",
+        per_page: "100",
+      }),
+    );
+    const text =
+      "Há R$ 500,00 de vale a descontar, que não sai de um salário lançado à mão. Digite o valor já sem ele.";
+    if (shown) expect(await screen.findByText(text)).toBeInTheDocument();
+    else expect(screen.queryByText(/de vale a descontar/)).not.toBeInTheDocument();
+  });
+
   function serveRegister() {
     const saved = { count: 0 };
     server.use(
@@ -154,7 +227,7 @@ describe("how a vale will be split, before saving it (#183)", () => {
     serveSplit((amount) =>
       saved.count === 0
         ? { deductions: [december], waiting_amount: amount - 299_999, no_deduction_reason: null }
-        : { deductions: [], waiting_amount: amount, no_deduction_reason: "salary_used_up" },
+        : { deductions: [], waiting_amount: amount, no_deduction_reason: null },
     );
     renderPage(<EmployeePaymentFormPage />);
     await fill("Adiantamento (vale)", "380000");
@@ -198,7 +271,41 @@ describe("how a vale will be split, before saving it (#183)", () => {
       { deductions: [december], waiting_amount: 400_001, no_deduction_reason: null },
       "Este vale será descontado em mais de um mês: R$ 2.999,99 do salário de 12/2026 e R$ 4.000,01 dos próximos salários.",
     ],
+    [
+      "its month's salary has a payment",
+      { deductions: [], waiting_amount: 50_000, no_deduction_reason: "salary_paid" },
+      "O salário de 12/2026 já tem pagamento e não muda. Este vale será descontado do próximo salário.",
+    ],
+    [
+      "its month's salary has a payment and the next one is launched",
+      {
+        deductions: [{ month: "2027-01", amount: 50_000 }],
+        waiting_amount: 0,
+        no_deduction_reason: "salary_paid",
+      },
+      "O salário de 12/2026 já tem pagamento e não muda. Este vale será descontado do salário de 01/2027, que ainda não foi pago.",
+    ],
+    [
+      "the month is closed",
+      { deductions: [], waiting_amount: 50_000, no_deduction_reason: "month_closed" },
+      "O mês está fechado e o salário de 12/2026 não muda. Este vale será descontado do próximo salário.",
+    ],
+    [
+      "its month's salary isn't launched",
+      { deductions: [], waiting_amount: 50_000, no_deduction_reason: "salary_not_launched" },
+      "Este vale será descontado quando o próximo salário for lançado.",
+    ],
+    [
+      "no salary was ever launched",
+      { deductions: [], waiting_amount: 50_000, no_deduction_reason: "first_salary_not_launched" },
+      "Este vale será descontado do salário de 12/2026, quando ele for lançado. O que passar vai para os próximos salários.",
+    ],
+    [
+      "its month's salary is used up",
+      { deductions: [], waiting_amount: 50_000, no_deduction_reason: "salary_used_up" },
+      "O salário de 12/2026 já foi todo usado por outros descontos. Este vale será descontado do próximo salário.",
+    ],
   ])("words it when %s", (_, split, text) => {
-    expect(plain(advanceSplitNotice(split))).toBe(text);
+    expect(plain(advanceSplitNotice(split, "2026-12"))).toBe(text);
   });
 });

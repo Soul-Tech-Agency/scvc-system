@@ -111,6 +111,7 @@ function served(): Served {
 export function serveEmployeePayments(
   pick: (query: URLSearchParams) => EmployeePaymentData[],
   amount?: (rows: EmployeePaymentData[]) => number,
+  waiting?: (query: URLSearchParams) => number,
 ): Served {
   const record = served();
   server.use(
@@ -125,7 +126,7 @@ export function serveEmployeePayments(
           page: Number(query.get("page") ?? 1),
           per_page: Number(query.get("per_page") ?? 20),
           total: rows.length,
-          totals: { amount: total },
+          totals: { amount: total, waiting_advances: waiting?.(query) },
         },
       });
     }),

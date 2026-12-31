@@ -119,6 +119,11 @@ export const advanceSplitKeys = {
     [FINANCE_SCOPE, "advance-split", employeeId, month, amount] as const,
 };
 
+export const carriedAdvancesKeys = {
+  until: (employeeId: string | null, month: string | null) =>
+    [FINANCE_SCOPE, "carried-advances", employeeId, month] as const,
+};
+
 export const employeePaymentSummaryKeys = {
   all: [FINANCE_SCOPE, "employee-payment-summary"] as const,
   summary: (params: EmployeePaymentSummaryParams) => [FINANCE_SCOPE, "employee-payment-summary", params] as const,
