@@ -26,7 +26,7 @@ describe("ProcurementSettingsPage", () => {
     await user.click(screen.getByRole("button", { name: "Salvar" }));
     expect(await screen.findByText("Nenhuma mudança para salvar.")).toBeInTheDocument();
     expect(recorded.bodies).toHaveLength(0);
-    expect(screen.getByText(/aparece no sininho do sistema para quem aprova, menos para quem escolheu a loja\./)).toBeInTheDocument();
+    expect(screen.getByText(/aparece no sininho do sistema para quem aprova\. Depois da decisão,/)).toBeInTheDocument();
 
     await user.click(screen.getByRole("radio", { name: /^Exigir aprovação/ }));
     await user.click(screen.getByRole("button", { name: "Salvar" }));

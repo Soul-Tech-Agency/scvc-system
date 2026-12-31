@@ -106,7 +106,7 @@ impl RemoveContractUseCase {
                 }))
                 .personal_fields(["/notes", "/contract/notes", "/removal_reason"])
                 .read_permission("contract:read")
-                .subject_ids(std::iter::once(contract.partner_id()).chain(brokers(&books)));
+                .subject_ids(contract.buyer_ids().into_iter().chain(brokers(&books)));
         let mut changes = Changes::audited(action);
         changes.contract_marks.push(ContractNoticeMark {
             company_id: actor.company_id(),

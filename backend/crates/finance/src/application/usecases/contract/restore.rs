@@ -65,7 +65,7 @@ impl RestoreContractUseCase {
                 .after(contract_json(&contract))
                 .personal_fields(["/notes"])
                 .read_permission("contract:read")
-                .subject_ids([contract.partner_id()]);
+                .subject_ids(contract.buyer_ids());
         let mut changes = Changes::audited(action);
         changes.contracts.push(Stored::Changed(contract));
         self.repositories.unit_of_work.commit(changes).await?;

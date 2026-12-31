@@ -1993,6 +1993,23 @@ impl UnitOfWork for FakeFinance {
                     }
                 }
             }
+            let bought: Vec<Uuid> = state
+                .contracts
+                .iter()
+                .filter(|contract| {
+                    contract.company_id() == company_id && contract.is_buyer(partner_id)
+                })
+                .map(|contract| contract.id())
+                .collect();
+            for id in bought {
+                if let Some(reason) = state
+                    .contract_marks
+                    .get_mut(&id)
+                    .and_then(|marks| marks.removal.as_mut()?.reason.as_mut())
+                {
+                    *reason = crate::enterprise::entities::offset::FORGOTTEN_REASON.to_string();
+                }
+            }
             for settlement in &mut state.settlements {
                 if credited.contains(&Some(settlement.id()))
                     || settlement.offset_id().is_some_and(|id| uses.contains(&id))

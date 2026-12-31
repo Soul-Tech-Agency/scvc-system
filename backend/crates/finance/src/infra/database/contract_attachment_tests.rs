@@ -32,6 +32,7 @@ use crate::application::usecases::contract_attachment::send::{
     SendContractAttachmentRequest, SendContractAttachmentResponse, SendContractAttachmentUseCase,
 };
 use crate::application::usecases::fixtures::{Kit, date, inbox, sacks};
+use crate::application::usecases::forget_encontro_reasons::ForgetEncontroReasonsUseCase;
 use crate::enterprise::entities::contract::{Contract, ContractTerms};
 use crate::enterprise::entities::contract_attachment::ContractAttachment;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
@@ -391,6 +392,43 @@ async fn a_removed_contract_keeps_its_copies_who_and_why_until_it_comes_back(poo
     assert_eq!(pg.kit.storage.keys(), [copy.key()]);
     assert_eq!(pg.audits("finance.contract_attachment.remove").await, 0);
     assert_eq!(pg.audits("finance.contract.restore").await, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_forgotten_partner_or_buyer_takes_the_reason_of_the_removal_with_him(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let alone = pg.contract(ContractKind::Purchase, None).await;
+    let shared = pg.contract(ContractKind::Sale, None).await;
+    sqlx::query(
+        "INSERT INTO finance.contract_buyers (contract_id, partner_id, company_id, added_at)
+         VALUES ($1, $2, $3, now())",
+    )
+    .bind(shared.id())
+    .bind(pg.kit.supplier)
+    .bind(pg.kit.company_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    for contract in [&alone, &shared] {
+        remove_contract(&pg, &pg.kit.owner(), contract).await;
+    }
+    let reasons_without = async |partner_id| {
+        ForgetEncontroReasonsUseCase::new(pg.repositories.clone())
+            .handle(&pg.kit.system(), partner_id, inbox("finance.PartnerPurged"))
+            .await
+            .unwrap();
+        let (_, alone, _) = removal_of(&pg, &alone).await;
+        let (_, shared, _) = removal_of(&pg, &shared).await;
+        [alone.unwrap(), shared.unwrap()]
+    };
+    let (typed, forgotten) = ("Digitado duas vezes", "Removido a pedido do titular");
+
+    assert_eq!(reasons_without(Uuid::now_v7()).await, [typed, typed]);
+    assert_eq!(reasons_without(pg.kit.supplier).await, [typed, forgotten]);
+    assert_eq!(
+        reasons_without(pg.kit.producer).await,
+        [forgotten, forgotten]
+    );
 }
 
 #[sqlx::test(migrations = false)]

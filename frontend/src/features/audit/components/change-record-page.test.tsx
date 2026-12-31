@@ -199,8 +199,8 @@ describe("ChangeRecordPage", () => {
     const rows = within(table).getAllByRole("row").slice(1);
     expect(rows.map((row) => row.textContent)).toEqual([
       "NomeDado restritoDado restrito",
-      "pix_keyDado restritoDado restrito",
-      "holder · DocumentoDado restritoDado restrito",
+      "Chave PIXDado restritoDado restrito",
+      "Titular · DocumentoDado restritoDado restrito",
       "documentsDado restritoDado restrito",
     ]);
     rows.forEach((row) => expect(row).not.toHaveClass("text-muted-foreground"));

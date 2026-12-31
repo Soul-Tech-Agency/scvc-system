@@ -99,7 +99,7 @@ describe("procurement dialogs, accessibility", () => {
     const dialog = await expectDialogClean("Escolher loja sem cotação");
     expect(within(dialog).queryByRole("textbox", { name: "Data da compra" })).not.toBeInTheDocument();
     expect(
-      within(dialog).getByText(/ Se outra pessoa também aprova e pode ver os pedidos, o aviso aparece no sininho dela\.$/),
+      within(dialog).getByText(/ O aviso aparece no sininho do sistema, para quem aprova e pode ver os pedidos\.$/),
     ).toBeInTheDocument();
   });
 

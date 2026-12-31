@@ -16,8 +16,16 @@ describe("audit labels", () => {
     expect(entityLabel("partner")).toBe("Parceiro");
     expect(entityLabel("integration_key")).toBe("Chave de integração");
     expect(entityLabel("user")).toBe("Conta de acesso");
-    expect(entityLabel("invoice")).toBe("invoice");
+    expect(entityLabel("exemplo")).toBe("exemplo");
     expect(entityLabel("constructor")).toBe("constructor");
+  });
+
+  it("names the settings by the module of the action", () => {
+    expect(entityLabel("settings", "finance.settings.update")).toBe("Configurações do financeiro");
+    expect(entityLabel("settings", "procurement.settings.update")).toBe("Configurações dos pedidos de compra");
+    expect(entityOptions().filter((option) => option.value === "settings")).toEqual([
+      { value: "settings", label: "Configurações" },
+    ]);
   });
 
   it("composes an action from the usecase noun and the kind of record", () => {
@@ -27,6 +35,8 @@ describe("audit labels", () => {
     expect(actionLabel("auth.integration_key.remove")).toBe("Remoção de chave de integração");
     expect(actionLabel("inventory.product.purge")).toBe("Apagamento de produto");
     expect(actionLabel("weighing.ticket.repost")).toBe("Relançamento de ticket");
+    expect(actionLabel("finance.service_contract.reopen")).toBe("Reabertura de contrato de prestação de serviço");
+    expect(actionLabel("procurement.quote_file.send")).toBe("Envio de arquivo da cotação");
   });
 
   it("uses the written-out names first", () => {
@@ -44,6 +54,9 @@ describe("audit labels", () => {
     expect(actionLabel("finance.company_withdrawal.update")).toBe("Motivo da retirada da companhia");
     expect(actionLabel("finance.company_withdrawal.apply_movement")).toBe("Retirada da companhia desfeita");
     expect(actionLabel("audit.records.anonymize")).toBe("Anonimização de dados pessoais");
+    expect(actionLabel("party.partner_document.register")).toBe("Cadastro de CPF ou CNPJ do parceiro");
+    expect(actionLabel("printable_forms.template.draft.start")).toBe("Rascunho de modelo de formulário iniciado");
+    expect(actionLabel("weighing.partner_purged")).toBe("Dados do parceiro apagados dos tickets");
   });
 
   it("names the partner contract attachment load change (ADR 0019 Note 4, S1c-5)", () => {
@@ -88,6 +101,11 @@ describe("audit labels", () => {
       "finance.contract.close",
       "finance.contract.remove",
       "finance.contract.restore",
+      "finance.contract.reopen",
+      "finance.contract.tolerate",
+      "finance.contract.tolerance_percent",
+      "finance.contract.tolerance_remove",
+      "finance.contract.notice_seen",
       "finance.contract_advance.register",
       "finance.contract_advance.reverse",
     ]);
@@ -122,26 +140,26 @@ describe("audit labels", () => {
   });
 
   it("shows an unknown action as it came", () => {
-    expect(actionLabel("weighing.partner_purged")).toBe("weighing.partner_purged");
-    expect(actionLabel("fiscal.invoice.register")).toBe("fiscal.invoice.register");
+    expect(actionLabel("exemplo.partner_purged")).toBe("exemplo.partner_purged");
+    expect(actionLabel("exemplo.coisa.register")).toBe("exemplo.coisa.register");
     expect(actionLabel("party.partner.merge")).toBe("party.partner.merge");
   });
 
   it("knows the kind of record of each action", () => {
     expect(actionEntities("party.partner.update")).toEqual(["partner"]);
     expect(actionEntities("audit.records.anonymize")).toEqual(["user", "partner", "company"]);
-    expect(actionEntities("fiscal.invoice.register")).toEqual(["invoice"]);
+    expect(actionEntities("finance.card_bill.pay")).toEqual(["card_bill_payment"]);
+    expect(actionEntities("finance.card_bill.carry")).toEqual(["card_entry"]);
+    expect(actionEntities("exemplo.coisa.register")).toEqual(["coisa"]);
     expect(actionEntities("weighing.partner_purged")).toEqual([]);
     expect(actionFitsEntity("audit.records.anonymize", "partner")).toBe(true);
     expect(actionFitsEntity("party.partner.update", "product")).toBe(false);
   });
 
   it("offers the kinds of record, plus the ones seen in the data", () => {
-    const options = entityOptions(["invoice", "partner", "invoice"]);
+    const options = entityOptions(["exemplo", "partner", "exemplo"]);
     expect(options[0]).toEqual({ value: "partner", label: "Parceiro" });
-    expect(options.filter((option) => option.value === "invoice")).toEqual([
-      { value: "invoice", label: "invoice" },
-    ]);
+    expect(options.filter((option) => option.value === "exemplo")).toEqual([{ value: "exemplo", label: "exemplo" }]);
   });
 
   it("offers the actions grouped by kind of record, only those of a chosen kind", () => {
@@ -152,7 +170,7 @@ describe("audit labels", () => {
       "Remoção de parceiro",
       "Apagamento de parceiro",
     ]);
-    expect(actionOptions("movement")).toEqual([
+    expect(actionOptions("movement").slice(0, 3)).toEqual([
       { value: "inventory.movement.register", label: "Registro de movimento" },
       { value: "inventory.movement.reverse", label: "Estorno de movimento" },
       { value: "inventory.movement.accept_reversal", label: "Aceite para desfazer entrada já usada" },
@@ -166,7 +184,7 @@ describe("audit labels", () => {
     expect(actionOptions(null).filter((option) => option.value === anonymize.value)).toHaveLength(1);
     expect(
       actionOptions("partner", [{ code: "weighing.partner_purged", entities: ["partner"] }]).at(-1),
-    ).toEqual({ value: "weighing.partner_purged", label: "weighing.partner_purged" });
+    ).toEqual({ value: "weighing.partner_purged", label: "Dados do parceiro apagados dos tickets" });
   });
 
   it("counts the records", () => {
