@@ -1,6 +1,6 @@
 # "Entregue" apart from "A entregar" in the farm's harvest position (backlog #114)
 
-**Status:** in progress: screen spec and code written, reviewed by reading only; not tested, not published (Q1 and Q2 answered by the user, 2026-12-27) · **Track:** Normal (a read-only screen) · **Modules:** frontend (`finance`'s farm screen); no backend change · **Company kinds:** `Farm` · **Rules:** [finance, The farm's harvest position](../../../backend/crates/finance/docs/harvest-position.md#the-farms-harvest-position), [Contract](../../../backend/crates/finance/docs/contracts.md#contract) (`delivered`, `closed_at`) · **Screen:** [harvest-position-farm](../../../frontend/docs/design/screens/finance/harvest-position-farm.md); parent spec: [farm-vs-grain-merchant](farm-vs-grain-merchant.md) (slice 2)
+**Status:** built (on `main`; the screen read against every criterion on 2026-12-31, nothing missing; Q1 and Q2 answered by the user, 2026-12-27) · **Track:** Normal (a read-only screen) · **Modules:** frontend (`finance`'s farm screen); no backend change · **Company kinds:** `Farm` · **Rules:** [finance, The farm's harvest position](../../../backend/crates/finance/docs/harvest-position.md#the-farms-harvest-position), [Contract](../../../backend/crates/finance/docs/contracts.md#contract) (`delivered`, `closed_at`) · **Screen:** [harvest-position-farm](../../../frontend/docs/design/screens/finance/harvest-position-farm.md); parent spec: [farm-vs-grain-merchant](farm-vs-grain-merchant.md) (slice 2)
 
 ## Problem
 
