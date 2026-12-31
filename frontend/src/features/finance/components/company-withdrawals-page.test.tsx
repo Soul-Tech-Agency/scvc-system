@@ -12,7 +12,7 @@ import { resetNavigation, setLocation } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
 
 import { MOVEMENT_ID, PRODUCER_ID, TICKET_ID, aCompanyWithdrawal, sacks } from "../test/factories";
-import { lastQuery, renderPage, serveCompanyWithdrawals, servePartners } from "../test/helpers";
+import { farmCompany, lastQuery, renderPage, serveCompanyWithdrawals, servePartners } from "../test/helpers";
 import { CompanyWithdrawalsPage } from "./company-withdrawals-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -269,6 +269,7 @@ describe("CompanyWithdrawalsPage", () => {
       expect(query.has("partner")).toBe(false);
     }
     expect(screen.queryByText(/^Total:/)).not.toBeInTheDocument();
+    expect(lastQuery(withdrawals).has("from")).toBe(true);
     await userEvent.click(screen.getByRole("combobox", { name: "Situação: Todas" }));
     expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual([
       "Todas",
@@ -278,8 +279,32 @@ describe("CompanyWithdrawalsPage", () => {
       "Desfeita",
     ]);
     await userEvent.click(screen.getByRole("option", { name: "Sem motivo" }));
-    await waitFor(() => expect(lastQuery(withdrawals).get("status")).toBe("waiting"));
-    expect(await screen.findByText("Nenhuma retirada da companhia está sem motivo.")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(lastQuery(withdrawals).get("status")).toBe("waiting");
+      expect(lastQuery(withdrawals).has("from")).toBe(false);
+    });
+    expect(
+      await screen.findByText("Nenhuma retirada da companhia está sem motivo no período e nos filtros escolhidos."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Período: Todo o período" })).toBeInTheDocument();
+  });
+
+  it("keeps the period chosen together with the ones without a reason", async () => {
+    setViewportWidth(375);
+    const withdrawals = serveCompanyWithdrawals(() => []);
+    renderPage(<CompanyWithdrawalsPage />);
+    const bar = await screen.findByRole("group", { name: "Filtros da lista" });
+    await userEvent.click(within(bar).getByRole("button", { name: /^Filtros/ }));
+    const sheet = await screen.findByRole("dialog", { name: "Filtros" });
+    await userEvent.click(within(sheet).getByRole("combobox", { name: "Situação: Todas" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Sem motivo" }));
+    await userEvent.click(within(sheet).getByRole("button", { name: "Período: Últimos 30 dias" }));
+    await userEvent.click(await screen.findByRole("radio", { name: "Este mês" }));
+    await userEvent.click(within(sheet).getByRole("button", { name: "Aplicar" }));
+    await waitFor(() => {
+      expect(lastQuery(withdrawals).get("status")).toBe("waiting");
+      expect(lastQuery(withdrawals).get("from")).toMatch(/-01$/);
+    });
   });
 
   it("opens with only the withdrawal of a movement, of any day", async () => {
@@ -290,19 +315,44 @@ describe("CompanyWithdrawalsPage", () => {
     expect(lastQuery(withdrawals).has("from")).toBe(false);
   });
 
-  it("marks what became a sale or was undone, with nothing left to answer", async () => {
+  it("marks what became a sale or was undone, with nothing left to answer and no cost", async () => {
     serveCompanyWithdrawals(() => [
-      { ...waiting, status: "sold" },
+      { ...waiting, status: "sold", cost: 141_600 },
       { ...answered, status: "undone" },
     ]);
-    renderPage(<CompanyWithdrawalsPage />);
+    const first = renderPage(<CompanyWithdrawalsPage />);
     const table = await screen.findByRole("table", { name: "Lista de retiradas da companhia" });
     expect(within(table).getByText("Virou venda")).toBeInTheDocument();
     expect(within(table).getByText("Desfeita")).toBeInTheDocument();
+    expect(within(table).getByRole("columnheader", { name: "Custo" })).toBeInTheDocument();
+    expect(table).not.toHaveTextContent(/R\$|sem compras com preço/);
     expect(within(table).queryByRole("button", { name: /^Responder/ })).not.toBeInTheDocument();
     await userEvent.click(within(table).getByRole("button", { name: MENU }));
     const menu = await screen.findByRole("menu");
     expect(within(menu).queryByRole("menuitem", { name: "Corrigir resposta" })).not.toBeInTheDocument();
+    first.unmount();
+
+    renderPage(<CompanyWithdrawalsPage />, { searchParams: "?situacao=undone" });
+    expect(await screen.findByText("Total: 40,00 sc")).toBeInTheDocument();
+  });
+
+  it("speaks of the farm in a farm, with no cost: it buys no grain", async () => {
+    let rows = [{ ...answered, cost: null }, waiting];
+    serveCompanyWithdrawals(() => rows, { quantity: sacks(52), cost: null, quantity_without_cost: sacks(52) });
+    const first = renderPage(<CompanyWithdrawalsPage />, { company: farmCompany });
+    expect(await screen.findByRole("table", { name: "Lista de retiradas da fazenda" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Retiradas da fazenda" })).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("navigation", { name: "Vendas" })).getByRole("link", { name: "Retiradas da fazenda" }),
+    ).toHaveAttribute("href", "/comercial/vendas/retiradas");
+    expect(screen.getByText("Total: 52,00 sc")).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/companhia|custo|sem compras com preço/i);
+    first.unmount();
+
+    rows = [];
+    renderPage(<CompanyWithdrawalsPage />, { company: farmCompany });
+    expect(await screen.findByRole("heading", { name: "Nenhuma retirada da fazenda" })).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/companhia/i);
   });
 
   it("shows the same on a phone of 320 px, with nothing for a screen reader to trip on", async () => {

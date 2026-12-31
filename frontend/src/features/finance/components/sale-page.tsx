@@ -50,7 +50,7 @@ import {
   ticketText,
   type FixationReceivable,
 } from "../lib/commercial";
-import { COMPANY_WITHDRAWAL_TEXTS } from "../lib/company-withdrawals";
+import { useCompanyWithdrawalTexts } from "../lib/company-withdrawals";
 import { TO_BE_FIXED_LABEL, contractTitle } from "../lib/contracts";
 import { BY_VALUE_TEXTS, contractTermsText } from "../lib/contracts-by-value";
 import { DELIVERY_COMMISSION_LABEL, DeliveryCommissionValue } from "./contract-brokerage-section";
@@ -407,13 +407,12 @@ function SaleStatus({
 
 function CanceledStatus({ sale, headingRef }: { sale: Sale; headingRef: RefObject<HTMLHeadingElement | null> }) {
   const withdrawn = useHasCompanyWithdrawal(sale.movement_id, { enabled: sale.movement_kind === "exit" });
+  const { seeOne } = useCompanyWithdrawalTexts();
   return (
     <StatusBlock variant="default" icon={Ban} title={commercialStatusLabel("canceled", "sale")} headingRef={headingRef}>
       <p>{SALE_TEXTS.canceledText}</p>
       {withdrawn ? (
-        <StatusLinks
-          links={[{ href: movementCompanyWithdrawalPath(sale.movement_id), label: COMPANY_WITHDRAWAL_TEXTS.seeOne }]}
-        />
+        <StatusLinks links={[{ href: movementCompanyWithdrawalPath(sale.movement_id), label: seeOne }]} />
       ) : null}
     </StatusBlock>
   );

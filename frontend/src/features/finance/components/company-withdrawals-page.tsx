@@ -4,13 +4,14 @@ import { PackageOpen } from "lucide-react";
 import { useState } from "react";
 
 import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
+import { DocumentTitle } from "@/components/shared/document-title";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { DateTime, EmptyValue, Money, Quantity } from "@/components/shared/formatted-values";
 import { FilteredEmpty, ListCount } from "@/components/shared/list-parts";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
-import { useCan } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { usePageError } from "@/lib/page-hold";
 import { cn } from "@/lib/utils";
 
@@ -21,7 +22,9 @@ import {
   answeredText,
   companyWithdrawalText,
   companyWithdrawalsTotalText,
+  countsCost,
   purposeText,
+  useCompanyWithdrawalTexts,
 } from "../lib/company-withdrawals";
 import { withdrawalCountText } from "../lib/labels";
 import { isForbidden } from "../lib/page-errors";
@@ -58,6 +61,7 @@ function Answer({ withdrawal }: { withdrawal: CompanyWithdrawal }) {
 }
 
 function Cost({ withdrawal }: { withdrawal: CompanyWithdrawal }) {
+  if (!countsCost(withdrawal.status)) return <EmptyValue />;
   if (withdrawal.cost !== null) return <Money value={withdrawal.cost} />;
   return <span className="text-sm text-muted-foreground">{COMPANY_WITHDRAWAL_TEXTS.noCost}</span>;
 }
@@ -79,7 +83,9 @@ function AnswerButton({ withdrawal, onClick }: { withdrawal: CompanyWithdrawal; 
 
 function CompanyWithdrawalsList() {
   const canUpdate = useCan("sale:update");
-  const canSeeCost = useCan("finance_report:read");
+  const isFarm = useActiveCompany()?.company.kind === "farm";
+  const canSeeCost = useCan("finance_report:read") && !isFarm;
+  const texts = useCompanyWithdrawalTexts();
   const canOpenTickets = useTicketLinks();
   const canSeeMovements = useCan("movement:read");
   const canSeeHistory = useCan("change_record:read");
@@ -101,6 +107,7 @@ function CompanyWithdrawalsList() {
     setAnswering(withdrawal);
     setOpen(true);
   };
+  const showsCost = ({ status }: CompanyWithdrawal) => canSeeCost && countsCost(status);
   const waits = (withdrawal: CompanyWithdrawal) => canUpdate && withdrawal.status === "waiting";
   const menuLabel = (withdrawal: CompanyWithdrawal) => `Ações da retirada de ${companyWithdrawalText(withdrawal)}`;
   const actions = (withdrawal: CompanyWithdrawal): RowAction[] => [
@@ -144,7 +151,7 @@ function CompanyWithdrawalsList() {
       cell: ({ row: { original } }) => (
         <span className="flex flex-col items-end">
           <Quantity value={original.quantity} unit="sc" also="kg" abbr={original.id === firstId} />
-          {canSeeCost ? (
+          {showsCost(original) ? (
             <span className="lg:hidden">
               <Cost withdrawal={original} />
             </span>
@@ -191,16 +198,14 @@ function CompanyWithdrawalsList() {
 
   const empty = list.isFiltered ? (
     <FilteredEmpty
-      description={
-        list.status === "waiting" ? COMPANY_WITHDRAWAL_TEXTS.noWaiting : COMPANY_WITHDRAWAL_TEXTS.filteredText
-      }
+      description={list.status === "waiting" ? texts.noWaiting : texts.filteredText}
       onClear={list.clearAll}
     />
   ) : (
     <EmptyState
       icon={PackageOpen}
-      title={COMPANY_WITHDRAWAL_TEXTS.emptyTitle}
-      description={COMPANY_WITHDRAWAL_TEXTS.emptyText}
+      title={texts.emptyTitle}
+      description={texts.emptyText}
       action={
         <Button type="button" variant="outline" onClick={list.openPeriod}>
           {COMPANY_WITHDRAWAL_TEXTS.changePeriod}
@@ -211,25 +216,24 @@ function CompanyWithdrawalsList() {
 
   return (
     <div className="flex min-w-0 flex-col">
+      <DocumentTitle title={texts.title} />
       <PageHeader
-        title={COMPANY_WITHDRAWAL_TEXTS.title}
+        title={texts.title}
         count={<ListCount text={meta ? withdrawalCountText(meta.total) : null} />}
-        description={
-          canSeeCost
-            ? `${COMPANY_WITHDRAWAL_TEXTS.description} ${COMPANY_WITHDRAWAL_TEXTS.costHelp}`
-            : COMPANY_WITHDRAWAL_TEXTS.description
-        }
+        description={canSeeCost ? `${texts.description} ${texts.costHelp}` : texts.description}
       />
       <SalesTabs />
       <div className="mb-4 flex min-w-0 flex-col gap-3">{list.filterArea(labels)}</div>
       {meta && meta.total > 0 ? (
         <div className={cn("mb-4 text-sm tabular-nums", withdrawals.isPlaceholderData && "opacity-60")}>
-          <p>{companyWithdrawalsTotalText(meta.totals, canSeeCost)}</p>
-          {list.status === null ? <p className="text-muted-foreground">{COMPANY_WITHDRAWAL_TEXTS.totalScope}</p> : null}
+          <p>
+            {companyWithdrawalsTotalText(meta.totals, canSeeCost && (list.status === null || countsCost(list.status)))}
+          </p>
+          {list.status === null ? <p className="text-muted-foreground">{texts.totalScope}</p> : null}
         </div>
       ) : null}
       <DataTable<CompanyWithdrawal>
-        caption={COMPANY_WITHDRAWAL_TEXTS.caption}
+        caption={texts.caption}
         columns={columns}
         data={rows}
         total={meta?.total}
@@ -263,7 +267,7 @@ function CompanyWithdrawalsList() {
                 abbr={withdrawal.id === firstId}
               />
             </span>
-            {canSeeCost ? (
+            {showsCost(withdrawal) ? (
               <span className="text-sm">
                 {"Custo: "}
                 <Cost withdrawal={withdrawal} />

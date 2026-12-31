@@ -1,3 +1,4 @@
+import { useActiveCompany } from "@/lib/account/active-company-context";
 import { formatCalendarDate, formatDate, formatMoney } from "@/lib/formatters";
 
 import type { CompanyWithdrawal, CompanyWithdrawalTotals } from "../api/company-withdrawals";
@@ -43,7 +44,7 @@ export const COMPANY_WITHDRAWAL_TEXTS = {
   changePeriod: "Mudar o período",
   filteredText:
     "Nenhuma retirada da companhia corresponde ao período e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.",
-  noWaiting: "Nenhuma retirada da companhia está sem motivo.",
+  noWaiting: "Nenhuma retirada da companhia está sem motivo no período e nos filtros escolhidos.",
   totalScope: "As desfeitas e as que viraram venda não entram no total.",
   noCost: "sem compras com preço",
   purpose: "Para quê",
@@ -57,6 +58,29 @@ export const COMPANY_WITHDRAWAL_TEXTS = {
   saving: "Salvando…",
   saved: "Resposta salva.",
 };
+
+const FARM_TEXTS: typeof COMPANY_WITHDRAWAL_TEXTS = {
+  ...COMPANY_WITHDRAWAL_TEXTS,
+  title: "Retiradas da fazenda",
+  description: "O grão da fazenda que saiu sem venda. Ele não gera conta a receber.",
+  caption: "Lista de retiradas da fazenda",
+  link: "Ver retiradas da fazenda",
+  seeOne: "Ver retirada da fazenda",
+  emptyTitle: "Nenhuma retirada da fazenda",
+  emptyText:
+    "Aqui aparece o grão da fazenda que saiu sem venda: uso próprio, doação ou amostra. Escolha um período maior para ver mais.",
+  filteredText:
+    "Nenhuma retirada da fazenda corresponde ao período e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.",
+  noWaiting: "Nenhuma retirada da fazenda está sem motivo no período e nos filtros escolhidos.",
+};
+
+export function useCompanyWithdrawalTexts() {
+  return useActiveCompany()?.company.kind === "farm" ? FARM_TEXTS : COMPANY_WITHDRAWAL_TEXTS;
+}
+
+export function countsCost(status: string): boolean {
+  return status !== "sold" && status !== "undone";
+}
 
 export function companyWithdrawalText(
   withdrawal: Pick<CompanyWithdrawal, "quantity" | "product_name" | "withdrawn_on">,

@@ -23,7 +23,7 @@ import { withdrawalKeys, type WithdrawalListParams } from "../api/keys";
 import { useFinanceSettings, usePendingWithdrawalCount } from "../api/settings";
 import { useWithdrawals, type Withdrawal } from "../api/withdrawals";
 import { producerName, productAndHarvest, sacksText } from "../lib/commercial";
-import { COMPANY_WITHDRAWAL_TEXTS } from "../lib/company-withdrawals";
+import { useCompanyWithdrawalTexts } from "../lib/company-withdrawals";
 import { WITHDRAWAL_WAIVER_TEXTS, canCharge, grainToBuy, isFullyWaived, isWaived } from "../lib/withdrawal-waiver";
 import { withdrawalCountText } from "../lib/labels";
 import { SHAREHOLDER_TEXTS } from "../lib/shareholder-exemption";
@@ -167,13 +167,12 @@ function useWithdrawalActions() {
   };
 }
 
-const COMPANY_LINKS = [{ label: COMPANY_WITHDRAWAL_TEXTS.link, href: COMMERCIAL_PATHS.companyWithdrawals }];
-
 type WithdrawalDialog = { kind: "fee" | "not-charge"; withdrawal: Withdrawal };
 
 function WithdrawalsList() {
   const isOwner = useIsOwner();
   const isFarm = useActiveCompany()?.company.kind === "farm";
+  const { link: companyLink } = useCompanyWithdrawalTexts();
   const canSeeSales = useCan("sale:read");
   const queryClient = useQueryClient();
   const list = useCommercialFilters(isFarm ? "farm_withdrawal" : "withdrawal");
@@ -363,7 +362,7 @@ function WithdrawalsList() {
         title={WITHDRAWALS_TEXTS.title}
         count={<ListCount text={total === undefined ? null : withdrawalCountText(total)} />}
         description={isFarm ? WITHDRAWALS_TEXTS.farmDescription : WITHDRAWALS_TEXTS.description}
-        links={canSeeSales ? COMPANY_LINKS : []}
+        links={canSeeSales ? [{ label: companyLink, href: COMMERCIAL_PATHS.companyWithdrawals }] : []}
       />
       {worklist ? (
         <WorklistAlert />

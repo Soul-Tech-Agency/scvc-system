@@ -296,6 +296,7 @@ describe("SalePage", () => {
     expect(plain(within(dialog).getByText(/^A saída de/))).toBe(
       "A saída de 450,00 sc de Milho não foi uma venda. Ela não gera conta a receber. O estoque não muda. Diga para que o grão saiu.",
     );
+    expect(within(dialog).getByRole("link", { name: /^Ir para o (ticket|movimento) da saída$/ })).toBeInTheDocument();
     await waitFor(() => expect(within(dialog).getByRole("radio", { name: "Uso próprio" })).toHaveFocus());
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancelar venda" }));
     expect(await within(dialog).findByText("Escolha para que o grão saiu.")).toBeInTheDocument();
@@ -324,9 +325,42 @@ describe("SalePage", () => {
     expect(screen.getByText("Nada a corrigir: esta venda não vale.")).toBeInTheDocument();
     expect(await screen.findByRole("link", { name: "Ver retirada da companhia" })).toHaveAttribute(
       "href",
-      `/comercial/vendas/retiradas?movimento=${noBuyer.movement_id}`,
+      `/comercial/vendas/retiradas?movimento=${noBuyer.movement_id}&periodo=todos`,
     );
     expect(lastQuery(withdrawals).get("movement_id")).toBe(noBuyer.movement_id);
+  });
+
+  it("calls it a withdrawal of the farm in a farm", async () => {
+    serveNoInvoices();
+    serveSale(() => aSale({ ...noBuyer, status: "canceled" }));
+    serveCompanyWithdrawals(() => [aCompanyWithdrawal()]);
+    renderPage(<SalePage id={SALE_ID} />, { company: farmCompany });
+    expect(await screen.findByRole("link", { name: "Ver retirada da fazenda" })).toBeInTheDocument();
+  });
+
+  it("does not let the person go back while the cancel is on its way", async () => {
+    serveNoInvoices();
+    serveSale(() => noBuyer);
+    let release = () => {};
+    const sent = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.post("/sales/{id}/cancel", async ({ response }) => {
+        await sent;
+        return response(200).json({ data: noBuyer });
+      }),
+    );
+    renderPage(<SalePage id={SALE_ID} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Cancelar venda" }));
+    const dialog = await screen.findByRole("dialog", { name: "Cancelar esta venda?" });
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Amostra" }));
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo" }), "Amostra para o laboratório");
+    expect(within(dialog).getByRole("button", { name: "Voltar" })).toBeEnabled();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancelar venda" }));
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Voltar" })).toBeDisabled());
+    release();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
   it("goes back from the cancel without sending anything", async () => {
