@@ -36,6 +36,9 @@ use crate::application::usecases::employee_payment::get::{
 use crate::application::usecases::employee_payment::list::{
     ListEmployeePaymentsRequest, ListEmployeePaymentsUseCase,
 };
+use crate::application::usecases::employee_payment::month_salary::{
+    MonthSalary, MonthSalaryRequest, MonthSalaryUseCase,
+};
 use crate::application::usecases::employee_payment::register::{
     RegisterEmployeePaymentRequest, RegisterEmployeePaymentUseCase, SalaryDuplicate,
     SalaryDuplicateOutcome,
@@ -53,8 +56,9 @@ use crate::enterprise::value_objects::salary_line::SalaryLine;
 #[derive(Clone)]
 pub struct SalaryLaunchHandle(Arc<dyn SalaryLaunchDirectory>);
 
-/// Lets `advance-split` of a finance router tell who will have an automatic salary. Until `app` calls
-/// it, only who had one launched is told that an advance goes on.
+/// Lets `advance-split` and `month-salary` of a finance router tell who will have an automatic
+/// salary. Until `app` calls it, only who had one launched is told that an advance goes on, and no
+/// salary is still to come.
 pub fn with_salary_launches(router: Router, launches: Arc<dyn SalaryLaunchDirectory>) -> Router {
     router.layer(Extension(SalaryLaunchHandle(launches)))
 }
@@ -792,6 +796,87 @@ pub async fn advance_split(
         .await?;
     Ok(Json(AdvanceSplitBody {
         data: response.data.map(Into::into),
+    }))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct MonthSalaryQuery {
+    employee_id: Uuid,
+    #[param(value_type = String, example = "2027-01")]
+    reference_month: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct MonthSalaryData {
+    /// The automatic salary of the month is still to come. `false` for a month launched already (even if
+    /// canceled since), typed by hand, closed or stopped, and for who has no automatic salary in it
+    will_launch: bool,
+    /// The month has an `advance` of this employee
+    has_advances: bool,
+    /// What that salary would leave to pay, after its lines and advances; `null` when none is to come,
+    /// and without `employee_payment:read`
+    #[schema(required = true, example = 230_000)]
+    left_amount: Option<i64>,
+    /// The sum of the month's advances; `null` without `employee_payment:read`
+    #[schema(required = true, example = 50_000)]
+    advances_amount: Option<i64>,
+}
+
+impl From<MonthSalary> for MonthSalaryData {
+    fn from(salary: MonthSalary) -> Self {
+        Self {
+            will_launch: salary.will_launch,
+            has_advances: salary.has_advances,
+            left_amount: salary.left_amount,
+            advances_amount: salary.advances_amount,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct MonthSalaryBody {
+    data: MonthSalaryData,
+}
+
+#[utoipa::path(
+    get,
+    path = "/employee-payments/month-salary",
+    operation_id = "finance_employee_payment_month_salary",
+    tag = "finance",
+    security(("session" = [])),
+    params(MonthSalaryQuery),
+    responses(
+        (status = 200, description = "Whether the automatic salary of `reference_month` (`yyyy-mm`) of this employee is still to be launched, and what it would leave to pay as counted by the launch itself; nothing is saved. For the form of a `salary` typed by hand", body = MonthSalaryBody),
+        (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `employee_payment:create`, an integration key or an assistant connection (`forbidden`)", body = ErrorBody),
+        (status = 422, description = "A missing or invalid month (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn month_salary(
+    State(finance): FinanceState,
+    launches: Option<Extension<SalaryLaunchHandle>>,
+    actor: Actor,
+    ApiQuery(query): ApiQuery<MonthSalaryQuery>,
+) -> Result<Json<MonthSalaryBody>, UseCaseError> {
+    let launches = launches.map(|Extension(SalaryLaunchHandle(launches))| launches);
+    let salary = MonthSalaryUseCase::new(
+        finance.repositories.clone(),
+        finance.ports.clone(),
+        launches,
+    )
+    .handle(
+        &actor,
+        MonthSalaryRequest {
+            employee_id: query.employee_id,
+            reference_month: query.reference_month,
+        },
+    )
+    .await?;
+    Ok(Json(MonthSalaryBody {
+        data: salary.into(),
     }))
 }
 

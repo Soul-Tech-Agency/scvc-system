@@ -5,6 +5,7 @@ use uuid::Uuid;
 
 use crate::enterprise::value_objects::employment_kind::EmploymentKind;
 use crate::enterprise::value_objects::month::Month;
+use crate::enterprise::value_objects::salary_history::SalaryHistory;
 
 /// The permission that reads the salary's audit records (Decision 11): `finance`'s.
 /// `application/usecases/salary/access.rs` checks it; this is only the audit's label.
@@ -248,6 +249,13 @@ impl SalaryTerms {
     /// The same terms at another amount: the amount in force for one reference month.
     pub fn with_amount(self, amount: i64) -> Self {
         Self { amount, ..self }
+    }
+
+    /// The terms at the amount in force for `reference` (AC-46): the history for the months before
+    /// a raise, the latest amount from it on, for the days the month pays (FOL F2).
+    pub fn of_month(self, history: &SalaryHistory, reference: Month, worked: Option<i16>) -> Self {
+        let amount = history.amount_for(reference, self.amount);
+        self.with_amount(worked.map_or(amount, |days| proportional(amount, reference, days)))
     }
 
     /// The terms starting at `starts_month` instead (the first set, Erratum 4, E4-1).

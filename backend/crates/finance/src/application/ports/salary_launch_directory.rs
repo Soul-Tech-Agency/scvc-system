@@ -3,6 +3,13 @@ use chrono::NaiveDate;
 use shared_kernel::UseCaseError;
 use uuid::Uuid;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SalaryToLaunch {
+    pub amount: i64,
+    pub due_on: NaiveDate,
+    pub category_id: Uuid,
+}
+
 /// The automatic salaries still to come, which `staff` decides.
 #[async_trait]
 pub trait SalaryLaunchDirectory: Send + Sync {
@@ -15,4 +22,14 @@ pub trait SalaryLaunchDirectory: Send + Sync {
         partner_id: Uuid,
         month: NaiveDate,
     ) -> Result<bool, UseCaseError>;
+
+    /// The salary of `month` still to be launched, as `staff` would ask it now: the amount of that
+    /// month, before the lines and the advances. `None` also when it was launched already, even if
+    /// its payment was canceled since.
+    async fn salary_to_launch(
+        &self,
+        company_id: Uuid,
+        partner_id: Uuid,
+        month: NaiveDate,
+    ) -> Result<Option<SalaryToLaunch>, UseCaseError>;
 }

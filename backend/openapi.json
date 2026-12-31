@@ -21210,6 +21210,107 @@
         ]
       }
     },
+    "/employee-payments/month-salary": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_employee_payment_month_salary",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "employee_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "reference_month",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "2027-01"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Whether the automatic salary of `reference_month` (`yyyy-mm`) of this employee is still to be launched, and what it would leave to pay as counted by the launch itself; nothing is saved. For the form of a `salary` typed by hand",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonthSalaryBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `employee_payment:create`, an integration key or an assistant connection (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A missing or invalid month (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/employee-payments/summary": {
       "get": {
         "tags": [
@@ -114593,6 +114694,54 @@
           "occurred_at": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "MonthSalaryBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MonthSalaryData"
+          }
+        }
+      },
+      "MonthSalaryData": {
+        "type": "object",
+        "required": [
+          "will_launch",
+          "has_advances",
+          "left_amount",
+          "advances_amount"
+        ],
+        "properties": {
+          "advances_amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The sum of the month's advances; `null` without `employee_payment:read`",
+            "example": 50000
+          },
+          "has_advances": {
+            "type": "boolean",
+            "description": "The month has an `advance` of this employee"
+          },
+          "left_amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "What that salary would leave to pay, after its lines and advances; `null` when none is to come,\nand without `employee_payment:read`",
+            "example": 230000
+          },
+          "will_launch": {
+            "type": "boolean",
+            "description": "The automatic salary of the month is still to come. `false` for a month launched already (even if\ncanceled since), typed by hand, closed or stopped, and for who has no automatic salary in it"
           }
         }
       },
