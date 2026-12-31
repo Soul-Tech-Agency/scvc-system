@@ -25,7 +25,7 @@
 | limits, catalog | `GET /printable-forms/limits`, `/document-catalog` | M, I or R |
 | list | `GET /printable-forms/templates` | M (all, `status`); I or R (usable only) |
 | create | `POST /printable-forms/templates` | M (`kind: form` refused until slice 3) |
-| get | `GET /printable-forms/templates/{id}` | M (with the draft); I or R (published; archived answers 200) |
+| get | `GET /printable-forms/templates/{id}` | M (with the draft); I or R (published; archived answers 200). A stored draft this version can't read answers `has_draft: true` and `draft: null`, and the template still opens and issues |
 | rename, delete | `PATCH`, `DELETE /printable-forms/templates/{id}` | M |
 | draft save, start, discard | `PUT`, `POST`, `DELETE .../{id}/draft` | M |
 | publish | `POST .../{id}/publish` | M |

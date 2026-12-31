@@ -159,6 +159,7 @@ struct KeyedRow {
     signature: Option<String>,
     signed_digest: Option<String>,
     source: Option<String>,
+    purchase_id: Option<Uuid>,
 }
 
 pub(crate) async fn keyed_notes(
@@ -179,7 +180,9 @@ pub(crate) async fn keyed_notes(
                       AS has_superseded,
                     EXISTS (SELECT 1 FROM fiscal.invoice_files f
                             WHERE f.invoice_id = i.id AND f.kind = 'received_pdf') AS has_pdf,
-                    d.signature, d.signed_digest, d.source
+                    d.signature, d.signed_digest, d.source,
+                    (SELECT o.operation_id FROM fiscal.invoice_operations o
+                     WHERE o.invoice_id = i.id AND o.operation = 'purchase') AS purchase_id
              FROM fiscal.invoices i
              LEFT JOIN fiscal.received_invoice_details d ON d.invoice_id = i.id
              WHERE i.company_id = $1 AND i.access_key = ANY($2)
@@ -202,6 +205,7 @@ pub(crate) async fn keyed_notes(
             signature: row.signature,
             signed_digest: row.signed_digest,
             source: row.source,
+            purchase_id: row.purchase_id,
         })
     })
     .collect()

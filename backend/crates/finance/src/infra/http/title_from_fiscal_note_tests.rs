@@ -25,7 +25,7 @@ struct Api {
     router: axum::Router,
 }
 
-fn note(invoice_id: Uuid, partner_id: Option<Uuid>) -> NoteForTitle {
+pub(super) fn note(invoice_id: Uuid, partner_id: Option<Uuid>) -> NoteForTitle {
     NoteForTitle {
         invoice_id,
         number: "981".to_string(),
@@ -33,6 +33,7 @@ fn note(invoice_id: Uuid, partner_id: Option<Uuid>) -> NoteForTitle {
         recorded_month: None,
         total: 90_000,
         company_role: CompanyRole::Recipient,
+        cte: false,
         partner_id,
         duplicatas: vec![
             Duplicata {

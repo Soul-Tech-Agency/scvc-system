@@ -9,6 +9,7 @@ A month M is closed when every required account of the company is closed for M, 
 | A new received note whose `issued_on` is in M (attach, import) | accepted with its real date, `recorded_month` = current month, `late_remark` "Nota de mm/aaaa lançada depois do fechamento." (user, 2026-12-29) |
 | Attach or import onto an existing note of M, restore | refused, `period_closed`; an import skips that file and goes on. A late note takes its XML while its `recorded_month` is open |
 | Update, link, tie to a ticket or untie, remove, purge by a person of a received invoice of M | refused, `period_closed`; a late note's month here is its `recorded_month`, so it is corrected, linked and removed while that month is open |
+| The link of a note of M to the purchase registered from it, when its message arrives | never refused: the purchase was accepted before the close (#154, AC-35) |
 | Open a purchase from a received note of M (its draft, which writes nothing) | refused, `period_closed`, before anything is typed; a late note opens while its `recorded_month` is open |
 | Change an invoice's `issued_on` into or out of M | refused, `period_closed` |
 | Issue an NF-e | not affected: it is dated today, which is never in a closed month |
@@ -28,4 +29,5 @@ A month M is closed when every required account of the company is closed for M, 
 | `PgInvoiceRepository::save`/`save_with_mark` (received only), `save_received`, `save_ticket`, `purge` | `refuse_closed` |
 | `note_writes::apply` `Change` (`restore_received`, import) | `refuse_closed` |
 | `register_received`, `apply` `Create` | `mark_late` |
+| `link_purchase` | none |
 | issuing, SEFAZ answers, retention and company purges | none |

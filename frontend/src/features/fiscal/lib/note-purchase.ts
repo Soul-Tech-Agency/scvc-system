@@ -27,9 +27,11 @@ export function isLinkingPurchase(invoice: Invoice): boolean {
   return invoice.operation !== "purchase" || (purchase.id !== null && purchase.id !== invoice.operation_id);
 }
 
-export function canStartPurchase(invoice: Invoice): boolean {
+export function canStartPurchase(invoice: Invoice, canReadPurchases: boolean): boolean {
   const { purchase, title } = noteImportFields(invoice);
   if (purchase === undefined || title !== null || !canHaveTicket(invoice)) return false;
   const current = notePurchaseOf(invoice);
-  return current ? current.status === "canceled" : invoice.operation_id === null;
+  if (current) return current.status === "canceled";
+  const noneInForce = !canReadPurchases && purchase === null && invoice.operation === "purchase";
+  return invoice.operation_id === null || noneInForce;
 }

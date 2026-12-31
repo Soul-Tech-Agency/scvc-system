@@ -1,3 +1,4 @@
+pub mod from_note;
 pub mod get;
 pub mod late_note;
 pub mod list;
@@ -112,6 +113,10 @@ pub fn purchase_json(purchase: &Purchase) -> serde_json::Value {
             "value": item.value(),
         }],
         "producer_note": purchase.producer_note().map(|note| note.as_str()),
+        "fiscal_note": purchase.fiscal_note().map(|note| json!({
+            "invoice_id": note.invoice_id,
+            "number": note.number,
+        })),
         "withholding_reason": purchase.withholding_reason(),
         "withholdings": purchase
             .withholdings()

@@ -1125,9 +1125,10 @@ fn contract_value_lines(body: &Value, saved: &Value) -> Vec<String> {
     ]
 }
 
-/// A new purchase needs the answer even when it names its taxes.
+/// A new purchase needs the answer even when it names its taxes. The note it is opened from is one.
 fn register_note_line(body: &Value) -> Option<&'static str> {
     match producer_note_line(body, &Value::Null) {
+        Some(NOTE_MISSING | NOTE_UNANSWERED) if !body["fiscal_invoice_id"].is_null() => None,
         Some(NOTE_MISSING) => Some(NOTE_UNANSWERED),
         line => line,
     }

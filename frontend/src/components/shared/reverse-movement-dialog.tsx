@@ -13,6 +13,7 @@ import { RefusedTitleLink, TITLE_HAS_SETTLEMENTS } from "@/components/shared/set
 import { isApiError } from "@/lib/api/api-error";
 import { notify } from "@/lib/notify";
 import { harvestClosingKeys } from "@/lib/records/finance-keys";
+import { invoiceKeys } from "@/lib/records/invoices";
 import {
   movementKeys,
   reverseMovement,
@@ -48,8 +49,12 @@ const FINANCE_SENTENCE: Record<ReversibleRecord, string> = {
     "Todas as entradas desta compra de insumos são estornadas juntas. O financeiro cancela a compra e estorna a conta a pagar dela. Se a conta já tem baixa, o estorno é recusado: estorne antes as baixas da conta.",
 };
 
-const LINKED_NOTE_SENTENCE =
-  "A nota ligada a esta compra, se houver, continua nela. Para usar a nota em outra compra, a ligação é trocada na própria nota, em «Editar».";
+const LINKED_NOTE_SENTENCE: Record<ReversibleRecord, string | null> = {
+  purchase: "A nota ligada a esta compra, se houver, pode ser usada de novo: as opções ficam na página dela.",
+  sale: null,
+  input_purchase:
+    "A nota ligada a esta compra, se houver, continua nela. Para usar a nota em outra compra, a ligação é trocada na própria nota, em «Editar».",
+};
 
 const SUCCESS_MESSAGE: Record<ReversibleRecord, string> = {
   purchase: "Compra estornada.",
@@ -99,6 +104,7 @@ export function ReverseMovementDialog({
         queryClient.invalidateQueries({ queryKey: movementKeys.all }),
         queryClient.invalidateQueries({ queryKey: stockBalanceKeys.all }),
         queryClient.invalidateQueries({ queryKey: harvestClosingKeys.all }),
+        queryClient.invalidateQueries({ queryKey: invoiceKeys.all }),
       ]),
   });
 
@@ -111,7 +117,7 @@ export function ReverseMovementDialog({
         <>
           <span className="block">{REVERSE_STOCK_SENTENCE}</span>
           <span className="mt-2 block">{FINANCE_SENTENCE[record]}</span>
-          {record === "sale" ? null : <span className="mt-2 block">{LINKED_NOTE_SENTENCE}</span>}
+          {LINKED_NOTE_SENTENCE[record] ? <span className="mt-2 block">{LINKED_NOTE_SENTENCE[record]}</span> : null}
           {extra ? <span className="mt-2 block">{extra}</span> : null}
         </>
       }

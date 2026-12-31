@@ -120,6 +120,7 @@ use crate::application::repositories::traits::credit_card_repository::{
 use crate::application::repositories::traits::document_repository::DocumentRepository;
 use crate::application::repositories::traits::employee_payment_repository::EmployeePaymentRepository;
 use crate::application::repositories::traits::expense_report_repository::ExpenseReportRepository;
+use crate::application::repositories::traits::fiscal_note_title_repository::FiscalNoteTitleRepository;
 use crate::application::repositories::traits::fixation_repository::FixationRepository;
 use crate::application::repositories::traits::freight_repository::FreightRepository;
 use crate::application::repositories::traits::harvest_closing_repository::HarvestClosingRepository;
@@ -184,6 +185,7 @@ pub struct Repositories {
     pub fixations: Arc<dyn FixationRepository>,
     pub links: Arc<dyn ContractLinkRepository>,
     pub purchases: Arc<dyn PurchaseRepository>,
+    pub fiscal_note_titles: Arc<dyn FiscalNoteTitleRepository>,
     pub sales: Arc<dyn SaleRepository>,
     pub company_withdrawals: Arc<dyn CompanyWithdrawalRepository>,
     pub withdrawals: Arc<dyn WithdrawalRepository>,

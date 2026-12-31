@@ -11,8 +11,8 @@ use crate::application::repositories::traits::purchase_repository::{
     GrainPurchases, PurchaseFilter, PurchaseRepository,
 };
 use crate::enterprise::entities::purchase::{
-    LousaReference, OverContract, Purchase, PurchaseItem, PurchaseRecord, PurchaseWithholding,
-    SpotPrice,
+    LousaReference, OverContract, Purchase, PurchaseItem, PurchaseNote, PurchaseRecord,
+    PurchaseWithholding, SpotPrice,
 };
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::producer_grain::ProducerGrain;
@@ -35,13 +35,15 @@ macro_rules! select_purchases {
                 lr.board_price_id AS lousa_board_price_id, lr.board_price AS lousa_board_price,
                 oc.contract_price_per_sack AS over_contract_price, oc.quantity AS over_quantity,
                 oc.price_per_sack AS over_price_per_sack, oc.value AS over_value,
+                fn.invoice_id AS note_invoice_id, fn.number AS note_number,
                 i.quantity AS item_quantity, i.price_per_sack AS item_price_per_sack,
                 i.board_price_id AS item_board_price_id, i.value AS item_value
          FROM finance.purchases p
          JOIN finance.purchase_items i ON i.purchase_id = p.id AND i.line = 1
          LEFT JOIN finance.purchase_spot_prices sp ON sp.purchase_id = p.id
          LEFT JOIN finance.purchase_lousa_references lr ON lr.purchase_id = p.id
-         LEFT JOIN finance.purchase_over_contracts oc ON oc.purchase_id = p.id"
+         LEFT JOIN finance.purchase_over_contracts oc ON oc.purchase_id = p.id
+         LEFT JOIN finance.purchase_fiscal_notes fn ON fn.purchase_id = p.id"
     };
 }
 
@@ -90,6 +92,8 @@ struct PurchaseRow {
     over_quantity: Option<i64>,
     over_price_per_sack: Option<i64>,
     over_value: Option<i64>,
+    note_invoice_id: Option<Uuid>,
+    note_number: Option<String>,
     item_quantity: i64,
     item_price_per_sack: Option<i64>,
     item_board_price_id: Option<Uuid>,
@@ -179,6 +183,10 @@ impl PurchaseRow {
             }
             _ => None,
         };
+        let fiscal_note = self
+            .note_invoice_id
+            .zip(self.note_number)
+            .map(|(invoice_id, number)| PurchaseNote { invoice_id, number });
         Purchase::restore(PurchaseRecord {
             id: self.id,
             company_id: self.company_id,
@@ -221,6 +229,7 @@ impl PurchaseRow {
             purchase
                 .with_lousa_reference(lousa_reference)
                 .with_over_contract(over_contract)
+                .with_fiscal_note(fiscal_note)
         })
         .map_err(corrupt)
     }

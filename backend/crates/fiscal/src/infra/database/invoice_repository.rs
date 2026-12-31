@@ -4,10 +4,10 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use sha2::{Digest, Sha256};
-use shared_kernel::events::ActionPerformed;
+use shared_kernel::events::{ActionPerformed, InboxEntry};
 use shared_kernel::idempotency::{self, Attempt, Stored};
 use shared_kernel::value_objects::Document;
-use shared_kernel::{Page, PageRequest, RepositoryError, UseCaseError, outbox};
+use shared_kernel::{Page, PageRequest, RepositoryError, UseCaseError, inbox, outbox};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
@@ -17,7 +17,7 @@ use super::note_writes::{
 };
 use super::numbering::{HIGHEST_ISSUED_NUMBER, NEXT_FREE_NUMBER};
 use super::write_idempotency::{self, WRITE_IDEMPOTENCY};
-use super::{conflict, corrupt};
+use super::{INBOX, conflict, corrupt};
 use super::{correction_writes, ticket_writes, voiding_writes};
 use crate::application::ports::closed_months::ClosedMonths;
 use crate::application::repositories::traits::import_repository::{
@@ -41,8 +41,6 @@ use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
 use crate::enterprise::value_objects::vehicle::{NoteVehicle, VehicleRole, VehicleUf, plate_key};
 
 const TABLE: &str = "fiscal.invoices";
-pub const HAS_TITLE: &str =
-    "Esta nota já gerou uma conta. Remova a conta para ligar a nota a outra operação.";
 
 macro_rules! select_invoices {
     () => {
@@ -384,9 +382,11 @@ impl PgInvoiceRepository {
         .bind(invoice.deleted_at())
         .execute(&mut *tx)
         .await?;
-        write_operation(&mut tx, invoice).await?;
         if invoice.deleted_at().is_some() {
+            leave_only_the_purchase(&mut tx, invoice.id()).await?;
             ticket_writes::untie(&mut tx, invoice.id()).await?;
+        } else {
+            write_operation(&mut tx, invoice).await?;
         }
         write_issue(&mut tx, invoice).await?;
         write_files(&mut tx, invoice.id(), files).await?;
@@ -496,6 +496,31 @@ async fn insert_invoice(conn: &mut PgConnection, invoice: &Invoice) -> Result<()
     write_operation(conn, invoice).await
 }
 
+/// The operation a received note is linked to, with its row locked; a conflict when it is gone.
+async fn locked_link(
+    conn: &mut PgConnection,
+    invoice: &Invoice,
+) -> Result<Option<Uuid>, RepositoryError> {
+    let locked: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM fiscal.invoices
+         WHERE id = $1 AND company_id = $2 AND direction = 'received' AND deleted_at IS NULL
+         FOR UPDATE",
+    )
+    .bind(invoice.id())
+    .bind(invoice.company_id())
+    .fetch_optional(&mut *conn)
+    .await?;
+    if locked.is_none() {
+        return Err(conflict(TABLE));
+    }
+    Ok(sqlx::query_scalar(
+        "SELECT operation_id FROM fiscal.invoice_operations WHERE invoice_id = $1",
+    )
+    .bind(invoice.id())
+    .fetch_optional(&mut *conn)
+    .await?)
+}
+
 async fn write_operation(
     conn: &mut PgConnection,
     invoice: &Invoice,
@@ -521,6 +546,21 @@ async fn write_operation(
                 .await?;
         }
     }
+    Ok(())
+}
+
+/// A removed note keeps the link to its purchase, also one made after the note was read.
+async fn leave_only_the_purchase(
+    conn: &mut PgConnection,
+    invoice_id: Uuid,
+) -> Result<(), RepositoryError> {
+    sqlx::query(
+        "DELETE FROM fiscal.invoice_operations
+         WHERE invoice_id = $1 AND operation <> 'purchase'",
+    )
+    .bind(invoice_id)
+    .execute(&mut *conn)
+    .await?;
     Ok(())
 }
 
@@ -1508,36 +1548,10 @@ impl InvoiceRepository for PgInvoiceRepository {
         )
         .await?;
         lock_title_link(&mut tx, invoice.id()).await?;
-        if let Some(guard) = guard
-            && invoice.operation().is_some()
-            && guard.holds_title(invoice.id()).await?
-        {
-            return Err(UseCaseError::Domain(shared_kernel::DomainError::Rule {
-                code: "invoice_has_title",
-                message: HAS_TITLE.to_string(),
-            }));
+        if let Some(guard) = guard {
+            guard.check_link(invoice.id(), invoice.operation()).await?;
         }
-        let locked: Option<Uuid> = sqlx::query_scalar(
-            "SELECT id FROM fiscal.invoices
-             WHERE id = $1 AND company_id = $2 AND direction = 'received' AND deleted_at IS NULL
-             FOR UPDATE",
-        )
-        .bind(invoice.id())
-        .bind(invoice.company_id())
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(RepositoryError::from)?;
-        if locked.is_none() {
-            return Err(conflict(TABLE).into());
-        }
-        let linked: Option<Uuid> = sqlx::query_scalar(
-            "SELECT operation_id FROM fiscal.invoice_operations WHERE invoice_id = $1",
-        )
-        .bind(invoice.id())
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(RepositoryError::from)?;
-        check_expected_link(expected, linked)?;
+        check_expected_link(expected, locked_link(&mut tx, invoice).await?)?;
         if typed {
             retype(
                 &mut tx,
@@ -1562,6 +1576,34 @@ impl InvoiceRepository for PgInvoiceRepository {
         outbox::enqueue(&mut tx, action, &[event]).await?;
         tx.commit().await.map_err(RepositoryError::from)?;
         Ok(())
+    }
+
+    async fn link_purchase(
+        &self,
+        invoice: &Invoice,
+        previous: Option<Uuid>,
+        entry: &InboxEntry,
+        action: &ActionPerformed,
+    ) -> Result<bool, UseCaseError> {
+        let mut tx = self.pool.begin().await.map_err(RepositoryError::from)?;
+        if !inbox::record(&mut tx, INBOX, entry).await? {
+            return Ok(false);
+        }
+        lock_title_link(&mut tx, invoice.id()).await?;
+        check_expected_link(Some(previous), locked_link(&mut tx, invoice).await?)?;
+        write_operation(&mut tx, invoice).await?;
+        let event = note_changed(
+            &mut tx,
+            &caller_of(action),
+            invoice.company_id(),
+            invoice.id(),
+            false,
+            false,
+        )
+        .await?;
+        outbox::enqueue(&mut tx, action, &[event]).await?;
+        tx.commit().await.map_err(RepositoryError::from)?;
+        Ok(true)
     }
 
     async fn ticket(
@@ -1656,7 +1698,7 @@ mod tests {
     use crate::application::repositories::traits::import_repository::{NoteWrite, TitleGuard};
     use crate::application::repositories::traits::tax_rule_repository::TaxRuleRepository;
     use crate::application::usecases::fixtures::{
-        COMPANY_CNPJ, FARMER_CPF, access_key, date, document, ready_profile, received,
+        COMPANY_CNPJ, FARMER_CPF, access_key, date, document, inbox, ready_profile, received,
         received_data, tax_profile, tax_rule,
     };
     use crate::enterprise::entities::fiscal_profile::{
@@ -1666,6 +1708,7 @@ mod tests {
     use crate::enterprise::value_objects::destination::Destination;
     use crate::infra::database::customer_tax_profile_repository::PgCustomerTaxProfileRepository;
     use crate::infra::database::fiscal_profile_repository::PgFiscalProfileRepository;
+    use crate::infra::database::note_writes::link;
     use crate::infra::database::tax_rule_repository::PgTaxRuleRepository;
     use crate::infra::database::testing::{action, migrate, outbox_types};
 
@@ -1733,8 +1776,12 @@ mod tests {
 
     #[async_trait]
     impl TitleGuard for NoTitle {
-        async fn holds_title(&self, _: Uuid) -> Result<bool, UseCaseError> {
-            Ok(false)
+        async fn check_link(
+            &self,
+            _: Uuid,
+            _: Option<InvoiceOperation>,
+        ) -> Result<(), UseCaseError> {
+            Ok(())
         }
     }
 
@@ -1805,12 +1852,16 @@ mod tests {
         assert!(matches!(saved, Err(UseCaseError::PeriodClosed { .. })));
     }
 
-    /// Finds a bill only when asked under the lock that whoever makes one takes.
+    /// Refuses only when asked under the lock that whoever makes a bill or a purchase takes.
     struct AskedUnderTheLock(PgPool);
 
     #[async_trait]
     impl TitleGuard for AskedUnderTheLock {
-        async fn holds_title(&self, invoice_id: Uuid) -> Result<bool, UseCaseError> {
+        async fn check_link(
+            &self,
+            invoice_id: Uuid,
+            _: Option<InvoiceOperation>,
+        ) -> Result<(), UseCaseError> {
             let free: bool = sqlx::query_scalar(
                 "SELECT pg_try_advisory_xact_lock(hashtextextended('nfe-title:' || $1::text, 0))",
             )
@@ -1818,7 +1869,11 @@ mod tests {
             .fetch_one(&self.0)
             .await
             .unwrap();
-            Ok(!free)
+            if free {
+                Ok(())
+            } else {
+                Err(UseCaseError::Forbidden("asked under the lock"))
+            }
         }
     }
 
@@ -1842,27 +1897,81 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn a_link_asks_for_the_notes_bill_under_the_lock_of_who_makes_one(pool: PgPool) {
-        let (invoice, repository) = registered(&pool).await;
-        let invoice = linked_to_a_purchase(&invoice);
+    async fn a_link_and_the_end_of_one_ask_the_guard_under_the_notes_lock(pool: PgPool) {
+        let (unlinked, repository) = registered(&pool).await;
+        let linked = linked_to_a_purchase(&unlinked);
         let guard = AskedUnderTheLock(pool.clone());
 
-        for typed in [true, false] {
+        for (note, typed) in [(&linked, true), (&linked, false), (&unlinked, false)] {
             let saved = repository
-                .save_received(&invoice, typed, Some(&guard), None, &action(invoice.id()))
+                .save_received(note, typed, Some(&guard), None, &action(note.id()))
                 .await;
 
             assert!(
-                matches!(
-                    saved,
-                    Err(UseCaseError::Domain(shared_kernel::DomainError::Rule {
-                        code: "invoice_has_title",
-                        ..
-                    }))
-                ),
-                "typed {typed}"
+                matches!(saved, Err(UseCaseError::Forbidden("asked under the lock"))),
+                "{:?} typed {typed}",
+                note.operation()
             );
         }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_link_arrives_once_even_with_its_month_closed(pool: PgPool) {
+        let (read, repository) = note_and_closed_repository(&pool, "2026-10-01").await;
+        let note = linked_to_a_purchase(&read);
+        let entry = inbox("fiscal.PurchaseRegistered");
+
+        for first in [true, false] {
+            let linked = repository
+                .link_purchase(&note, None, &entry, &action(note.id()))
+                .await
+                .unwrap();
+            assert_eq!(linked, first);
+        }
+        let stored = repository
+            .find_by_id(note.company_id(), note.id())
+            .await
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(stored.operation(), note.operation());
+        assert_eq!(
+            outbox_types(&pool).await,
+            [
+                "ActionPerformed",
+                "ActionPerformed",
+                "FiscalNoteChanged",
+                "FiscalNoteChanged"
+            ]
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_note_linked_or_removed_meanwhile_is_a_conflict_and_its_message_comes_again(
+        pool: PgPool,
+    ) {
+        let (read, repository) = registered(&pool).await;
+        let note = linked_to_a_purchase(&read);
+        let action = action(note.id());
+        let entry = inbox("fiscal.PurchaseRegistered");
+
+        let another_link = repository
+            .link_purchase(&note, Some(Uuid::now_v7()), &entry, &action)
+            .await;
+        let again = repository.link_purchase(&note, None, &entry, &action).await;
+        let mut removed = note.clone();
+        removed.remove().unwrap();
+        repository.save(&removed, None, &[], &action).await.unwrap();
+        let after_the_removal = repository
+            .link_purchase(&note, None, &inbox("fiscal.PurchaseRegistered"), &action)
+            .await;
+
+        assert!(matches!(another_link, Err(UseCaseError::Conflict { .. })));
+        assert!(again.unwrap());
+        assert!(matches!(
+            after_the_removal,
+            Err(UseCaseError::Repository(RepositoryError::Conflict(_)))
+        ));
     }
 
     #[sqlx::test(migrations = false)]
@@ -2027,6 +2136,77 @@ mod tests {
             Err(UseCaseError::Repository(RepositoryError::Conflict(_)))
         ));
         assert!(found.is_none());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_removal_keeps_only_a_purchase_linked_after_the_note_was_read(pool: PgPool) {
+        let (read, repository) = registered(&pool).await;
+        let mut removed = read.clone();
+        removed.remove().unwrap();
+        let purchase = InvoiceOperation::Purchase(Uuid::now_v7());
+
+        for (meanwhile, kept) in [
+            (InvoiceOperation::Freight(Uuid::now_v7()), None),
+            (purchase, Some(purchase)),
+        ] {
+            let mut conn = pool.acquire().await.unwrap();
+            link(&mut conn, read.id(), Some(meanwhile)).await.unwrap();
+            drop(conn);
+            repository
+                .save(&removed, None, &[], &action(read.id()))
+                .await
+                .unwrap();
+            let stored = repository
+                .find_any(read.company_id(), read.id())
+                .await
+                .unwrap()
+                .unwrap();
+
+            assert_eq!(stored.operation(), kept, "{meanwhile:?}");
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_restored_note_has_only_the_link_it_was_restored_with(pool: PgPool) {
+        let (read, repository) = registered(&pool).await;
+        let mut removed = read.clone();
+        removed.remove().unwrap();
+        let [old, new] = [(); 2].map(|()| InvoiceOperation::Purchase(Uuid::now_v7()));
+
+        for with in [None, Some(new)] {
+            let mut conn = pool.acquire().await.unwrap();
+            link(&mut conn, read.id(), Some(old)).await.unwrap();
+            drop(conn);
+            repository
+                .save(&removed, None, &[], &action(read.id()))
+                .await
+                .unwrap();
+            let restore = NoteWrite::Change {
+                invoice_id: read.id(),
+                restore: true,
+                xml: None,
+                details: None,
+                pdf: None,
+                link: with,
+            };
+            repository
+                .restore_received(
+                    read.company_id(),
+                    &restore,
+                    &NoTitle,
+                    &[action(read.id())],
+                    None,
+                )
+                .await
+                .unwrap();
+            let restored = repository
+                .find_by_id(read.company_id(), read.id())
+                .await
+                .unwrap()
+                .unwrap();
+
+            assert_eq!(restored.operation(), with);
+        }
     }
 
     /// The received notes 4820 and 4821 of one company.

@@ -14,6 +14,7 @@ use uuid::Uuid;
 
 use super::*;
 use crate::application::ports::fakes::fiscal_note_directory::FakeFiscalNoteDirectory;
+use crate::application::ports::fakes::fiscal_note_reader::FakeFiscalNoteReader;
 use crate::application::ports::fakes::harvest_catalog::FakeHarvestCatalog;
 use crate::application::ports::fakes::member_directory::FakeMemberDirectory;
 use crate::application::ports::fakes::owner_directory::FakeOwnerDirectory;
@@ -57,6 +58,7 @@ struct Api {
     corn_harvest: Uuid,
     ticket: Uuid,
     partners: Arc<FakePartnerDirectory>,
+    fiscal_notes: Arc<FakeFiscalNoteReader>,
     storage: Arc<InMemoryFileStorage>,
     stock: Arc<FakeStockDirectory>,
     tickets: Arc<FakeTicketDirectory>,
@@ -161,6 +163,7 @@ async fn api(pool: &PgPool) -> Api {
     let plantings = Arc::new(FakePlantingDirectory::default());
     let purchase_requests = Arc::new(FakePurchaseRequestDirectory::default());
     let storage = Arc::new(InMemoryFileStorage::default());
+    let fiscal_notes = Arc::new(FakeFiscalNoteReader::default());
     Api {
         pool: pool.clone(),
         router: super::with_fiscal_notes(
@@ -177,6 +180,7 @@ async fn api(pool: &PgPool) -> Api {
                 storage.clone(),
             ),
             Arc::new(FakeFiscalNoteDirectory::default()),
+            fiscal_notes.clone(),
         )
         .merge(super::withholdings_router(
             pool.clone(),
@@ -251,6 +255,7 @@ async fn api(pool: &PgPool) -> Api {
         corn_harvest,
         ticket,
         partners,
+        fiscal_notes,
         stock,
         tickets,
         members,
@@ -1479,6 +1484,73 @@ async fn a_purchase_above_a_fixed_price_contract_answers_its_two_prices(pool: Pg
     assert_eq!(split["value"], 2_200_000 + 1_200_000);
     assert_eq!(read["data"]["over_contract"], split["over_contract"]);
     assert_eq!(read["data"]["title_amount"], 3_400_000);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_purchase_opened_from_a_note_tells_it_only_to_who_reads_notes(pool: PgPool) {
+    let api = api(&pool).await;
+    api.stock.set(
+        api.company_id,
+        api.soybean,
+        Some(api.producer),
+        Some(api.harvest),
+        800 * SACK,
+    );
+    let invoice_id = Uuid::now_v7();
+    api.fiscal_notes.insert(
+        api.company_id,
+        super::title_from_fiscal_note_tests::note(invoice_id, Some(api.producer)),
+    );
+    let body = |invoice_id: Uuid| {
+        json!({
+            "producer_id": api.producer, "product_id": api.soybean, "harvest_id": api.harvest,
+            "quantity": 100 * SACK, "purchased_on": "2026-03-10", "fiscal_invoice_id": invoice_id
+        })
+    };
+    let named = json!({ "invoice_id": invoice_id, "number": "981" });
+
+    let (status, _) = api
+        .call(
+            Some(&["purchase:create"]),
+            Method::POST,
+            "/purchases",
+            Some(body(invoice_id)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let missing = api
+        .error(Method::POST, "/purchases", Some(body(Uuid::now_v7())))
+        .await;
+    assert_eq!(missing, (StatusCode::NOT_FOUND, "not_found".to_string()));
+
+    let saved = api.created("/purchases", body(invoice_id)).await;
+    assert_eq!(saved["fiscal_note"], named);
+    assert_eq!(saved["producer_note"], "with_note");
+    let uri = format!("/purchases/{}", id(&saved));
+    let read = api.ok(Method::GET, &uri, None).await;
+    assert_eq!(read["data"]["fiscal_note"], named);
+    let (_, blind) = api
+        .call(Some(&["purchase:read"]), Method::GET, &uri, None)
+        .await;
+    assert_eq!(blind["data"]["id"], saved["id"]);
+    assert_eq!(blind["data"]["fiscal_note"], Value::Null);
+
+    for (granted, purchase_id) in [
+        (None, Some(&saved["id"])),
+        (Some(&["purchase:create", "invoice:read"][..]), None),
+    ] {
+        let (status, refused) = api
+            .call(granted, Method::POST, "/purchases", Some(body(invoice_id)))
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+        assert_eq!(refused["error"]["code"], "invoice_has_purchase");
+        assert_eq!(refused["error"].get("purchase_id"), purchase_id);
+    }
+
+    api.fiscal_notes
+        .change(api.company_id, invoice_id, |note| note.active = false);
+    let read = api.ok(Method::GET, &uri, None).await;
+    assert_eq!(read["data"]["fiscal_note"], Value::Null);
 }
 
 #[sqlx::test(migrations = false)]

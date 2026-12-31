@@ -747,6 +747,7 @@ fn every_catalog_writer_commits_through_the_period_lock() {
         ("partner_credit/give_back.rs", "period_lock::commit("),
         ("partner_credit/undo.rs", "period_lock::commit("),
         ("partner_credit/use_on_bill.rs", "period_lock::commit("),
+        ("purchase/from_note.rs", "period_lock::check("),
         ("settlement/register.rs", "period_lock::commit("),
         ("settlement/remove.rs", "period_lock::commit("),
         ("title/update.rs", "period_lock::commit("),

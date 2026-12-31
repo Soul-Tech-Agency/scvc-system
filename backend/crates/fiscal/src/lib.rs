@@ -14,7 +14,8 @@ pub use application::ports::document_directory::{
 };
 pub use application::ports::finance_directory::{
     FinanceDirectory, FreightInfo, FreightTerms, InstallmentInfo, MAX_MATCHES, MatchQuery,
-    OperationMatch, OperationRef, SaleInfo, SaleItemInfo, TitleKind, TitleRef, Visibility,
+    OperationMatch, OperationRef, PurchaseRef, SaleInfo, SaleItemInfo, TitleKind, TitleRef,
+    Visibility,
 };
 pub use application::ports::integration_key_directory::IntegrationKeyDirectory;
 pub use application::ports::member_directory::MemberDirectory;

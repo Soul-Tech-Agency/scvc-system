@@ -13,7 +13,9 @@ use super::common::{
     ContractSummaryData, DeliveryCommissionData, FinanceState, TitleSummaryData,
     fixation_offset_only, fixation_title_status,
 };
+use super::purchase::PurchaseNotes;
 use crate::application::ports::fiscal_note_directory::FiscalNoteDirectory;
+use crate::application::ports::fiscal_note_reader::FiscalNoteReader;
 use crate::application::usecases::Labels;
 use crate::application::usecases::company_withdrawal::TypedAnswer;
 use crate::application::usecases::sale::cancel::{CancelSaleRequest, CancelSaleUseCase};
@@ -71,10 +73,16 @@ pub struct AllocationLineBody {
 #[derive(Clone)]
 pub struct SaleNotes(Arc<dyn FiscalNoteDirectory>);
 
-/// `app` hands in the port the split reads a sale's NF-e through; without it the route answers an
-/// error, never a split that ignores the note.
-pub fn with_fiscal_notes(router: Router, notes: Arc<dyn FiscalNoteDirectory>) -> Router {
-    router.layer(Extension(SaleNotes(notes)))
+/// `app` hands in the ports the split reads a sale's NF-e through and a purchase the note it is
+/// opened from; without them the routes answer an error, never a write that ignores the note.
+pub fn with_fiscal_notes(
+    router: Router,
+    notes: Arc<dyn FiscalNoteDirectory>,
+    reader: Arc<dyn FiscalNoteReader>,
+) -> Router {
+    router
+        .layer(Extension(SaleNotes(notes)))
+        .layer(Extension(PurchaseNotes(reader)))
 }
 
 #[derive(Debug, Deserialize, ToSchema)]

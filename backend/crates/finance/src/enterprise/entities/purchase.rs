@@ -169,6 +169,14 @@ pub struct OverContract {
     pub value: i64,
 }
 
+/// The received note a purchase was opened from (its `fiscal.invoices` id and its number then),
+/// never one linked to it by hand.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PurchaseNote {
+    pub invoice_id: Uuid,
+    pub number: String,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PurchaseItem {
     quantity: i64,
@@ -242,6 +250,7 @@ pub struct Purchase {
     over_contract: Option<OverContract>,
     item: PurchaseItem,
     producer_note: Option<ProducerNote>,
+    fiscal_note: Option<PurchaseNote>,
     withholdings: Vec<PurchaseWithholding>,
     withholding_reason: Option<String>,
     status: CommercialStatus,
@@ -355,6 +364,7 @@ impl Purchase {
             over_contract: None,
             item: PurchaseItem::unpriced(draft.quantity),
             producer_note: None,
+            fiscal_note: None,
             withholdings: Vec::new(),
             withholding_reason: None,
             status: CommercialStatus::Pending,
@@ -389,6 +399,7 @@ impl Purchase {
             over_contract: None,
             item: record.item,
             producer_note: record.producer_note,
+            fiscal_note: None,
             withholdings: record.withholdings,
             withholding_reason: record.withholding_reason,
             status: record.status,
@@ -783,6 +794,15 @@ impl Purchase {
 
     pub fn with_lousa_reference(mut self, reference: Option<LousaReference>) -> Self {
         self.lousa_reference = reference;
+        self
+    }
+
+    pub fn fiscal_note(&self) -> Option<&PurchaseNote> {
+        self.fiscal_note.as_ref()
+    }
+
+    pub fn with_fiscal_note(mut self, note: Option<PurchaseNote>) -> Self {
+        self.fiscal_note = note;
         self
     }
 

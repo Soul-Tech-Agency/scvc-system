@@ -7,6 +7,7 @@ use uuid::Uuid;
 use super::{PERSONAL_FIELDS, invoice_json};
 use crate::application::repositories::traits::invoice_repository::InvoiceRepository;
 use crate::enterprise::entities::invoice::Invoice;
+use crate::enterprise::value_objects::invoice::InvoiceOperation;
 
 pub struct RemoveInvoiceRequest {
     pub id: Uuid,
@@ -16,6 +17,8 @@ pub struct RemoveInvoiceResponse {
     pub data: Invoice,
 }
 
+/// Removes a received note, which keeps only the link to its purchase: while that one isn't
+/// canceled, the note comes back tied to it (#154, AC-47).
 pub struct RemoveInvoiceUseCase {
     invoice_repository: Arc<dyn InvoiceRepository>,
 }
@@ -39,7 +42,7 @@ impl RemoveInvoiceUseCase {
             .ok_or(UseCaseError::NotFound("invoice"))?;
         let before = invoice_json(&invoice);
         invoice.remove()?;
-        if invoice.is_received() {
+        if !matches!(invoice.operation(), Some(InvoiceOperation::Purchase(_))) {
             invoice.link(None)?;
         }
 
@@ -83,6 +86,37 @@ mod tests {
         assert!(removed.is_removed());
         assert!(invoices.stored(invoice.id()).unwrap().is_removed());
         assert_eq!(invoices.actions()[0].action, "fiscal.invoice.remove");
+    }
+
+    #[tokio::test]
+    async fn a_removed_note_keeps_only_the_link_to_its_purchase() {
+        let company_id = Uuid::now_v7();
+        let id = Uuid::now_v7();
+        for (operation, kept) in [
+            (InvoiceOperation::Purchase(id), true),
+            (InvoiceOperation::Title(id), false),
+            (InvoiceOperation::Sale(id), false),
+            (InvoiceOperation::Freight(id), false),
+            (InvoiceOperation::InputPurchase(id), false),
+        ] {
+            let invoice = received(company_id, Some(operation));
+            let invoices = Arc::new(FakeInvoiceRepository::with(vec![invoice.clone()]));
+
+            RemoveInvoiceUseCase::new(invoices.clone())
+                .handle(
+                    &member(company_id, &["invoice:delete"]),
+                    RemoveInvoiceRequest { id: invoice.id() },
+                )
+                .await
+                .unwrap();
+
+            let removed = invoices.stored(invoice.id()).unwrap();
+            assert_eq!(
+                removed.operation(),
+                kept.then_some(operation),
+                "{operation:?}"
+            );
+        }
     }
 
     #[tokio::test]

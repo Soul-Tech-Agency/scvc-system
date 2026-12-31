@@ -1,3 +1,4 @@
+pub mod check_renderer;
 pub mod clock;
 pub mod company_directory;
 pub mod document_issuer;

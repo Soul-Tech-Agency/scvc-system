@@ -294,7 +294,7 @@ A failure is a toast with the API's message and the row stays. `invoice_import_c
 
 | Case | Checkbox | Help under it |
 |---|---|---|
-| Removed note (AC-4) | "Restaurar a nota removida" | "A nota volta para a lista com os arquivos que tinha, sem vínculo." (AC-36) |
+| Removed note (AC-4) | "Restaurar a nota removida" | "A nota volta para a lista com os arquivos que tinha. Se tinha uma compra de grão que ainda vale, volta ligada a ela. Outro vínculo não volta." (AC-36, and AC-47 of `docs/product/features/note-to-purchase.md`) |
 | Stronger XML (Amendment 1 M8) | "Usar este XML na nota" | "Os dados passam a vir do XML e não mudam mais. O arquivo antigo fica guardado." |
 
 Both start unchecked. Unchecked means "not imported", so the button's count only rises when a person checks it.
@@ -453,7 +453,7 @@ Sections appear only when non-empty. The batch closes on confirm (`invoice_impor
 |---|---|---|
 | `imported` | `success` "Importada" | "Ver a nota"; marks "Sem XML" or "Assinatura não verificada" when they apply; the suggestion of 8.2 |
 | `imported`, `attached_to` not empty | `success` "Importada" | "Importada; já era anexo da conta {descrição}" (link); several: "Importada; já era anexo de {n} contas" and the list; a member who may not see them: "Importada; já era anexo de uma conta", with no description, count or link (AC-33) |
-| `restored` | `success` "Restaurada" | "Ver a nota"; "Ela voltou sem vínculo." (AC-36, AC-38). No suggestion is assumed: the member links it again |
+| `restored` | `success` "Restaurada" | "Ver a nota"; "Se tinha uma compra de grão que ainda vale, voltou ligada a ela. Outro vínculo não volta." (AC-36, AC-38). No suggestion is assumed: the member links it again |
 | `upgraded` | `success` "Confirmada pelo XML" | "Ver a nota" |
 | `already_imported` | `secondary` "Já importada" | "Ver a nota" |
 | `already_imported`, a note the system issued | `secondary` "Já cadastrada" | "Esta nota foi emitida pelo sistema." "Ver a nota" (AC-37) |
@@ -707,7 +707,7 @@ The sentence of the stock ("Se o item entra no estoque…") shows only on a cont
 | Period still running | "Ela sai da lista e fica sem vínculo. Os arquivos ficam guardados até {data}. Até lá, importar ou anexar a nota de novo a traz de volta com os arquivos que já tinha, sem vínculo." |
 | Period already over (an old note) | "Ela sai da lista e fica sem vínculo. O prazo de guarda desta nota terminou em {data}: os arquivos serão apagados em definitivo em até um dia. Esta ação não pode ser desfeita." |
 
-A restored note comes back with no link. There is no purge action on these screens, so `invoice_retained` ("Esta nota fica guardada até {data} (prazo de guarda). Ela já está removida das telas.") is not expected here; if it comes, it is an `Alert` with the API's message. The words "prazo legal" are not used (U-1).
+A restored note comes back with no link, except the one to a purchase not canceled. There is no purge action on these screens, so `invoice_retained` ("Esta nota fica guardada até {data} (prazo de guarda). Ela já está removida das telas.") is not expected here; if it comes, it is an `Alert` with the API's message. The words "prazo legal" are not used (U-1).
 
 ## 12. Part B states
 

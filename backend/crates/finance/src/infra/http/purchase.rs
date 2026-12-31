@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::{Extension, Json};
@@ -12,6 +14,7 @@ use uuid::Uuid;
 use super::common::{ContractSummaryData, DeliveryCommissionData, FinanceState, TitleSummaryData};
 use super::contracts_totals::active_company_kind;
 use super::title::{InstallmentBody, inputs};
+use crate::application::ports::fiscal_note_reader::FiscalNoteReader;
 use crate::application::usecases::Labels;
 use crate::application::usecases::purchase::get::{GetPurchaseRequest, GetPurchaseUseCase};
 use crate::application::usecases::purchase::late_note::LateNote;
@@ -23,9 +26,12 @@ use crate::application::usecases::purchase::update::{
     UpdatePurchaseRequest, UpdatePurchaseUseCase,
 };
 use crate::application::usecases::purchase::{ContractInput, SpotPriceInput};
-use crate::enterprise::entities::purchase::Purchase;
+use crate::enterprise::entities::purchase::{Purchase, PurchaseNote};
 use crate::enterprise::value_objects::competence::CompetenceWarning;
 use crate::enterprise::value_objects::producer_note::ProducerNote;
+
+#[derive(Clone)]
+pub struct PurchaseNotes(pub Arc<dyn FiscalNoteReader>);
 
 #[derive(Debug, Clone, Copy, Deserialize, ToSchema)]
 pub struct SpotPriceBody {
@@ -92,6 +98,8 @@ pub struct RegisterPurchaseBody {
     producer_id: Uuid,
     product_id: Uuid,
     harvest_id: Option<Uuid>,
+    /// The received note it is opened from; needs `invoice:read`
+    fiscal_invoice_id: Option<Uuid>,
     #[schema(example = 21_600_000)]
     quantity: i64,
     #[schema(example = "2026-03-10")]
@@ -274,6 +282,22 @@ impl From<LateNote> for LateNoteData {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+pub struct PurchaseFiscalNoteData {
+    invoice_id: Uuid,
+    #[schema(example = "4821")]
+    number: String,
+}
+
+impl From<PurchaseNote> for PurchaseFiscalNoteData {
+    fn from(note: PurchaseNote) -> Self {
+        Self {
+            invoice_id: note.invoice_id,
+            number: note.number,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct PurchaseData {
     id: Uuid,
     producer_id: Uuid,
@@ -310,6 +334,8 @@ pub struct PurchaseData {
     /// The producer's note arrived late, and nothing was withheld; only in `GET /purchases/{id}`
     #[serde(skip_serializing_if = "Option::is_none")]
     late_note: Option<LateNoteData>,
+    /// The note it was opened from, only in the answers of `POST /purchases` and `GET /purchases/{id}`; `null` without `invoice:read` or once the note was removed
+    fiscal_note: Option<PurchaseFiscalNoteData>,
     #[schema(required = true)]
     value: Option<i64>,
     withholdings: Vec<PurchaseWithholdingData>,
@@ -424,6 +450,7 @@ impl PurchaseData {
                     value: reads_contracts.then_some(over.value),
                 }),
             late_note: None,
+            fiscal_note: None,
             value: purchase.value(),
             withholdings: purchase
                 .withholdings()
@@ -516,10 +543,10 @@ pub struct PurchaseListQuery {
         (status = 201, description = "The purchase, with its withholdings (each tax's name and rate copied) and its `gross_value`, `withheld_value`, and `net_value`; once priced, its payable to the producer is generated for the net value, and each amount withheld joins its tax's payable of the month (`{tax} retido em {mm/aaaa}`). `inventory` then moves the grain (`stock_movement_id` is set)", body = RegisteredPurchaseBody),
         (status = 400, description = "Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `purchase:create` (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "The producer, the product, the harvest, the contract, the lousa entry, or a withholding tax doesn't exist in the company (`not_found`)", body = ErrorBody),
+        (status = 403, description = "Missing `purchase:create`, or `invoice:read` with `fiscal_invoice_id` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "The producer, the product, the harvest, the contract, the lousa entry, a withholding tax, or the received note doesn't exist in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The contract, a month's withheld-tax payable, or the purchases of the same grain changed at the same time (`conflict`), or the grams above a fixed-price contract are no longer `over_contract_quantity` (`over_contract_changed`, with today's in `error.over_contract[0].excess`, omitted for a caller without `contract:read`): nothing is saved, ask the person again", body = ErrorBody),
-        (status = 422, description = "A quantity above what the producer has of that product and harvest, less the purchases saved whose grain has not left his balance yet (`purchase_above_balance`, on `quantity`; its message has the figure only for a caller with `stock_balance:read`), a product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`) or with a closing in force (`harvest_closing_in_force`, with `error.harvest_id`), no lousa posted and no `price_per_sack` (`board_price_missing`), a named entry that is neither the last one nor in effect at `purchased_at` or, without it, that day (`board_price_not_in_effect`), a contract of another partner, product, or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), a quantity above what the contract still has without `confirm_over_contract: true` (`allocation_over_contract`), an inactive or removed tax (`withholding_tax_inactive`), installments that don't add up to the net value (`installments_total_mismatch`), or invalid data (`invalid`, with `field`: another price in a purchase the fixed-price contract still holds, on `price_per_sack`; another price for the sacks above it without `over_contract_quantity`, on that field; a tax named twice or rates adding up to 100% or more, or any tax with `without_note`, on `withholding_tax_ids`; no answer in a company with an active withholding tax, on `producer_note`; a tax left out without a reason of at least 10 characters, on `withholding_reason`); the `Idempotency-Key` already saved a purchase with another body, or one whose price, taxes withheld or `producer_note` changed since for a caller without `purchase:read` (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`); a closed month, the purchase's or the one its payable is due in (`period_closed`)", body = ErrorBody),
+        (status = 422, description = "A quantity above what the producer has of that product and harvest, less the purchases saved whose grain has not left his balance yet (`purchase_above_balance`, on `quantity`; its message has the figure only for a caller with `stock_balance:read`), a product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`) or with a closing in force (`harvest_closing_in_force`, with `error.harvest_id`), no lousa posted and no `price_per_sack` (`board_price_missing`), a named entry that is neither the last one nor in effect at `purchased_at` or, without it, that day (`board_price_not_in_effect`), a contract of another partner, product, or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), a quantity above what the contract still has without `confirm_over_contract: true` (`allocation_over_contract`), an inactive or removed tax (`withholding_tax_inactive`), installments that don't add up to the net value (`installments_total_mismatch`), or invalid data (`invalid`, with `field`: another price in a purchase the fixed-price contract still holds, on `price_per_sack`; another price for the sacks above it without `over_contract_quantity`, on that field; a tax named twice or rates adding up to 100% or more, or any tax with `without_note`, on `withholding_tax_ids`; no answer in a company with an active withholding tax, on `producer_note`, as any but `with_note` with `fiscal_invoice_id`; a CT-e, a note the company issued or any note in a farm, on `fiscal_invoice_id`; a tax left out without a reason of at least 10 characters, on `withholding_reason`); a note with a purchase (`invoice_has_purchase`, with `error.purchase_id` for a caller with `purchase:read`), with a bill (`invoice_has_title`, `invoice_linked_to_title`), linked to another operation (`invoice_operation_has_title`), or of an entry (`fiscal_note_is_entry`); the `Idempotency-Key` already saved a purchase with another body, or one whose price, taxes withheld or `producer_note` changed since for a caller without `purchase:read` (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`); a closed month, the purchase's, its note's or the one its payable is due in (`period_closed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -527,6 +554,7 @@ pub async fn register(
     State(finance): FinanceState,
     actor: Actor,
     company_kind: Option<Extension<CompanyKind>>,
+    Extension(PurchaseNotes(notes)): Extension<PurchaseNotes>,
     IdempotentJson(body, retry): IdempotentJson<RegisterPurchaseBody>,
 ) -> Result<(StatusCode, Json<RegisteredPurchaseBody>), UseCaseError> {
     let farm = active_company_kind(company_kind)? == CompanyKind::Farm;
@@ -536,6 +564,7 @@ pub async fn register(
             .seeing_over_contract(body.over_contract_quantity)
             .typing_price(body.price_per_sack)
             .choosing_due_on(body.due_on)
+            .opened_from(body.fiscal_invoice_id, notes)
             .handle(
                 &actor,
                 RegisterPurchaseRequest {
@@ -564,7 +593,10 @@ pub async fn register(
     Ok((
         status,
         Json(RegisteredPurchaseBody {
-            data: PurchaseData::new(&response.data, &response.labels, &actor),
+            data: PurchaseData {
+                fiscal_note: response.fiscal_note.map(PurchaseFiscalNoteData::from),
+                ..PurchaseData::new(&response.data, &response.labels, &actor)
+            },
             negative_balances: Vec::new(),
         }),
     ))
@@ -637,15 +669,18 @@ pub async fn get(
     State(finance): FinanceState,
     actor: Actor,
     company_kind: Option<Extension<CompanyKind>>,
+    Extension(PurchaseNotes(notes)): Extension<PurchaseNotes>,
     ApiPath(id): ApiPath<Uuid>,
 ) -> Result<Json<PurchaseBody>, UseCaseError> {
     let farm = active_company_kind(company_kind)? == CompanyKind::Farm;
     let response = GetPurchaseUseCase::new(finance.repositories.clone(), finance.ports.clone())
+        .reading_notes(notes)
         .handle(&actor, GetPurchaseRequest { id, farm })
         .await?;
     Ok(Json(PurchaseBody {
         data: PurchaseData {
             late_note: response.late_note.map(LateNoteData::from),
+            fiscal_note: response.fiscal_note.map(PurchaseFiscalNoteData::from),
             ..PurchaseData::new(&response.data, &response.labels, &actor)
         },
     }))

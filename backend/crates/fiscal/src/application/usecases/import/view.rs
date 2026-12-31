@@ -133,8 +133,8 @@ fn note_of(row: &ImportRow) -> Option<Uuid> {
 }
 
 /// The suggestion of each row of `asked`, by the row's id. When the row already has a note, only
-/// while that note can be linked: kept, linked to nothing, and without a bill made from it. Rows
-/// that would get the same operation get none: it can be of only one of them.
+/// while that note can be linked: kept, linked to nothing, and without a bill or a purchase made
+/// from it. Rows that would get the same operation get none: it can be of only one of them.
 async fn suggestions(
     deps: &ImportDeps,
     actor: &Actor,
@@ -165,6 +165,11 @@ async fn suggestions(
                     && deps
                         .finance
                         .title_by_fiscal_invoice(company_id, note)
+                        .await?
+                        .is_none()
+                    && deps
+                        .finance
+                        .purchase_of_note(company_id, note, None)
                         .await?
                         .is_none()
             }

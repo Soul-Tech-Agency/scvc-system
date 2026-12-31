@@ -1,6 +1,6 @@
 # Registrar compra
 
-**Route:** `/comercial/compras/nova` (optional `contrato`, `produtor`, `produto`, `safra`, `ticket` in the URL) · **Layout:** App · **Users:** the grain buyer and the office clerk, at the counter and by phone (a producer calls to fix part of a contract), the owner · **Permission to open:** owner or `purchase:create`; the pickers need `partner:read`, `product:read`, `harvest:read`, and, for the price, `board_price:read` and `contract:read`; the installments' conta needs nothing more · **Company kinds:** grain merchant only (on a farm the page shows the "not available" state, 6.7, without calling the API; company-kinds.md)
+**Route:** `/comercial/compras/nova` (optional `contrato`, `produtor`, `produto`, `safra`, `ticket`, `nota` in the URL) · **Layout:** App · **Users:** the grain buyer and the office clerk, at the counter and by phone (a producer calls to fix part of a contract), the owner · **Permission to open:** owner or `purchase:create`; the pickers need `partner:read`, `product:read`, `harvest:read`, and, for the price, `board_price:read` and `contract:read`; the installments' conta needs nothing more · **Company kinds:** grain merchant only (on a farm the page shows the "not available" state, 6.7, without calling the API; company-kinds.md)
 
 Rules: `backend/crates/finance/docs/purchases-sales-withdrawals.md` (Purchase, Purchase and Sale usecases), `backend/crates/finance/docs/board-price-and-settings.md` (BoardPrice), `backend/crates/finance/docs/contracts.md` (Contract), `backend/crates/finance/docs/stock-and-pricing.md` (A producer's grain is one balance, Registering a purchase, Pricing, Titles, Examples), `docs/product/features/contract-payment-modalities.md` (AC-2, AC-4 to AC-6, AC-8, AC-11). Contract: `src/infra/http/purchase.rs` (`finance_purchase_register`) and `board_price.rs` (`finance_board_price_list`). Patterns: `design-system.md` 6.3, 6.12 (finance pickers), 6.13, 6.14, 7.1, 7.2, 7.5, 8, 9.
 
@@ -330,7 +330,7 @@ The form is already above the threshold of 6.20 (13 questions before the taxes).
 | 3 | O pagamento | "Como pagar", "Parcelas" | when priced (dropped for "Definir depois", 6.20) | `installments` |
 | 4 | Conferir | the groups of the steps, the "Resumo" (price, value, each tax, net), the due line, and the move of the stock | always | none |
 
-The review keeps the consequence sentence (what the stock and the conta do). **Draft:** `formId` is `compra-de-graos`; nothing is `sensitive`. **Errors to steps:** `producer_id`, `product_id`, `harvest_id`, `quantity`, `purchased_on`, `purchased_at`, `purchase_above_balance` to 1; `board_price_*`, `contract_*`, `withholding_tax_*` to 2; `installments_total_mismatch` to 3. **Link parameters** (`contrato`, `produtor`, `produto`, `safra`, `ticket`) answer step 1, so a form opened from a contract opens on step 2. "Registrar e adicionar outra" keeps the product, the harvest, the date, and the way of pricing, and so reopens on step 1 (the producer is cleared).
+The review keeps the consequence sentence (what the stock and the conta do). **Draft:** `formId` is `compra-de-graos`; nothing is `sensitive`. **Errors to steps:** `producer_id`, `product_id`, `harvest_id`, `quantity`, `purchased_on`, `purchased_at`, `purchase_above_balance` to 1; `board_price_*`, `contract_*`, `withholding_tax_*` to 2; `installments_total_mismatch` to 3. **Link parameters** (`contrato`, `produtor`, `produto`, `safra`, `ticket`, `nota`) answer step 1, so a form opened from a contract opens on step 2. "Registrar e adicionar outra" keeps the product, the harvest, the date, and the way of pricing, and so reopens on step 1 (the producer is cleared).
 
 ## Open points
 
@@ -436,5 +436,69 @@ Wins over the text above, on the form and on "Definir preço". Rule: `backend/cr
 |---|---|
 | Reading the ticket | the page's skeleton, as for `contrato` |
 | Removed, of another company, or one that no purchase comes from (an exit, a pesagem avulsa, the company's grain, a product that isn't grain, out of the stock: only by an address typed by hand) | the empty form and the warning "Ticket não encontrado." |
-| The ticket can't be read | the empty form, "Não foi possível ler o ticket." and "Tentar de novo". What was typed stays while it fails; once the ticket is read, the form opens again filled by it |
+| The ticket can't be read | the empty form, "Não foi possível ler o ticket." and "Tentar de novo". What was typed stays, while it fails and after: once the ticket is read, it fills only what the person didn't change (the harvest too, unless the person chose one for that product). The message and the button go away when a save may have happened, so that the same load isn't bought twice |
 | Without `ticket:read` | the empty form, with no request and no message |
+
+## Opened from a received note (user, 2026-12-29)
+
+`docs/product/features/note-to-purchase.md`, AC-8 to AC-20, AC-31 to AC-37 and AC-44. "Registrar compra a partir da nota" on the note's page (`screens/fiscal/invoice.md`) opens `/comercial/compras/nova?nota={id}`. It needs `purchase:create` and `invoice:read` (without the second, `ForbiddenState` and no request). Reads `GET /invoices/{id}/purchase-draft` once, and never again after the purchase is saved, when the note is no longer free; and `GET /tickets/{id}` (`ticket:read`) when the note is tied to a ticket. Nothing is saved before "Registrar compra", whose request also carries `fiscal_invoice_id`. With `ticket` or `contrato` in the same address, the note wins.
+
+```
+| (i) Preenchido pela nota 4821. Confira antes de registrar:       |
+|     nada foi salvo ainda.                                        |
+|     Item: MILHO EM GRAOS · 30.000 KG a R$ 1,00                   |
+|     Natureza: VENDA DE PRODUCAO DO ESTABELECIMENTO               |
+|     [Assinatura não verificada]                                  |
+| Produtor, Produto, Safra, Data, Hora, Quantidade, Preço          |
+| A compra tem nota do produtor?                                   |
+|     Sim, a nota já está aqui · Nota 4821                         |
+| Resumo: O total da nota é R$ 30.000,00: R$ 500,00 a mais que     |
+|     esta compra.                                                 |
+|                         [ Cancelar ] [ Registrar compra ]        |
+```
+
+| Field | Comes from |
+|---|---|
+| Produtor | the partner with the issuer's CPF or CNPJ |
+| Produto | the only grain product with the item's NCM |
+| Safra | today's suggestion, with "Sugerida" |
+| Quantidade | the item's, when it is in KG, TON or SC of 60 kg. In sacas, or in quilos when 2 decimals would round it |
+| Data, Hora | the note's, in Brasília, and never after the note's own day: one issued at 23:30 in -04:00, already the next day in Brasília, opens with its day and 23:59, so that both stay in the same month. A note without the hour (no XML) asks it; a late note (below) leaves both on now |
+| Preço | "Pela lousa do dia" with the note's price per saca, and the usual "R$ 2,00 por saca acima da lousa." Choosing "Por um contrato" replaces it by the contract's, and coming back to "Pela lousa do dia", from there or from "Definir depois", brings back the price that was in the field, typed or the note's. It is never the price of the sacas above a contract |
+| A compra tem nota do produtor? | "Sim, a nota já está aqui · Nota 4821", as text: it is the only answer that can't be changed |
+
+**The notice** (`Alert` `info`, `role="status"`): the item as the note has it, or "Itens da nota:" and the list (the first 20 and "e mais 2 itens"); the natureza; and the marks "Sem XML" and "Assinatura não verificada". Without readable items: "Os itens desta nota não puderam ser lidos. Total da nota: R$ 30.000,00.", and, when the note has an XML that can't be read (`items_state` `unreadable`), "Confira se é uma venda para você antes de registrar.": then not even the server can tell the entry note of another company, which bought from here, so its money is to receive and not to pay. After a save that may have happened (a lost answer) only "Preenchido pela nota 4821." stays of the first sentence. A note of a future delivery has a second `Alert` (`warning`) with the text of `docs/product/features/future-delivery-note.md`, and the form stays open.
+
+**A note tied to its scale ticket** (`ticket_id`; AC-25 to AC-27, and `docs/product/features/note-on-ticket.md`, AC-7 and AC-8). The harvest and the weight come from the ticket, as in "Opened from a scale ticket", and so does the product when the note doesn't tell which one it is; the price, the date and the time stay the note's.
+
+- The notice: "Preenchido pela nota 4821 e pelo ticket 48213. Confira antes de registrar: nada foi salvo ainda."
+- Under "Quantidade", always: "Peso na nota: 30.000 kg. Peso final do ticket 48213: 29.700 kg, 300 kg a menos." ("a mais"; equal weights: no difference). A note of three trucks opens with the weight of the one it is tied to, and the person types the total. When the note's weight isn't known, only the ticket's sentence, after the note's own text.
+- The producer, or the product, isn't the same in the two: that field opens empty, with "Na nota: João Exemplo. No ticket: Maria Exemplo." An issuer who isn't registered: "O emitente da nota não está cadastrado: João Exemplo. No ticket: Maria Exemplo."
+- What the producer already sold since the ticket shows as there.
+- A ticket that was removed, or that no purchase comes from (out of the stock, an exit), fills nothing and nothing is said of it: the form is the note's. Without `ticket:read` it isn't read. When it can't be read, the form opens by the note, with "Não foi possível ler o ticket." and "Tentar de novo"; once it is read, it fills only what the person didn't change, as there.
+
+**Lines under a field**, tied to it by `aria-describedby`, only while the field says something else:
+
+| When | Under | Text |
+|---|---|---|
+| another producer chosen | Produtor | "Na nota: João Exemplo." |
+| the issuer isn't registered | Produtor | "O emitente da nota não está cadastrado: João Exemplo." and, with `partner:create`, "Cadastrar parceiro", to `/parceiros/novo?nota={id}&retorno={this form}` in another tab, so that nothing typed here is lost. Once he is saved, that tab opens this form with `parceiro={id}` in the address: the new partner is chosen, and the parameter leaves the address. In this tab the list of "Produtor", whose own "Cadastrar parceiro" also opens another tab, is read again when the person comes back |
+| no product found, more than one, or another one chosen, and the note has one item | Produto | "Na nota: MILHO EM GRAOS, NCM 1005.90.10." |
+| another unit | Quantidade | "Na nota: 25 BAG a R$ 1.200,00." |
+| the note's month was closed before the note arrived | Data da compra | "A nota é de 28/10/2026, 09:30. O mês 10/2026 está fechado: a compra sai com a data de hoje." Once another date is typed, it ends in "está fechado." |
+| the value isn't the note's total | Resumo | "O total da nota é R$ 30.000,00: R$ 500,00 a mais que esta compra." (or "a menos"). Never blocks; absent without a price |
+
+- The focus starts on the first field the note couldn't fill; when it filled all, on "Produtor".
+- "Registrar e adicionar outra" is absent: a note has one purchase.
+- "Cancelar" goes back to the note. Once saved, the purchase's page takes the place of the form in the history; without `purchase:read`, the note's page does.
+- **The note was used, closed or removed meanwhile:**
+
+| State | What the user sees |
+|---|---|
+| Reading the note | the page's skeleton, as for `contrato` |
+| 422 on opening: `invoice_has_purchase`, `invoice_has_title`, `invoice_linked_to_title`, `invoice_operation_has_title`, `period_closed` (the note arrived in a month that was closed later), `invalid` (a note that opens no purchase), `fiscal_note_is_entry` (the entry note of another company) | no form: the API's message, "Voltar para a nota" and, for `invoice_has_purchase` with `purchase:read`, "Ver a compra" (the refusal names it in `purchase_id`) |
+| 404 | no form: "Nota não encontrada." and "Ver as notas" |
+| The note can't be read | no form, never a half-filled one: "Não foi possível carregar a nota." and "Tentar de novo" |
+| The first four codes on "Registrar compra" (somebody was faster) | the form's `Alert` with the API's message and, for `invoice_has_purchase` with `purchase:read`, "Ver a compra" in another tab; what was typed stays, and the notes are read again. `fiscal_note_is_entry` shows in the same place |
+
+"Voltar para a nota", "Ver as notas", "Itens da nota:", "e mais 2 itens" and "Nota não encontrada." are **proposed**.
