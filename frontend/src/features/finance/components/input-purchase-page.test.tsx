@@ -8,6 +8,7 @@ import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
 
+import type { InputPurchase } from "../api/input-purchases";
 import {
   INPUT_PURCHASE_ID,
   REQUEST_EXPENSE,
@@ -154,6 +155,65 @@ describe("InputPurchasePage", () => {
     expect(await screen.findByRole("alertdialog", { name: "Estornar a compra de insumos?" })).toHaveTextContent(
       "O pedido 012/2026 volta para “Falta lançar”.",
     );
+  });
+
+  it("says what is still to come, and doesn't wait for the stock, while nothing came", async () => {
+    serveNoInvoices();
+    serveMovements(() => []);
+    const missing = anInputPurchaseItem({ line: 1, missing_quantity: 2_000_000 });
+    serveInputPurchase(() => anInputPurchase({ awaits_delivery: true, delivery: "awaiting", items: [missing] }));
+    const { unmount } = renderPage(<InputPurchasePage id={INPUT_PURCHASE_ID} />);
+
+    const sentence = await screen.findByText(/^A compra está registrada/);
+    expect(plain(sentence)).toBe("A compra está registrada: R$ 12.000,00 a pagar a Posto Boa Estrada.");
+    expect(plain(screen.getByText(/^Falta receber/))).toBe("Falta receber: 2.000 L");
+    expect(screen.getAllByRole("link", { name: "Ver a conta a pagar" })[0]).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Ver os movimentos" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Aguardando o estoque/)).not.toBeInTheDocument();
+    unmount();
+
+    const others = [
+      anInputPurchaseItem({ line: 2, missing_quantity: 5_000, product_name: "Óleo Exemplo" }),
+      anInputPurchaseItem({ line: 3, missing_quantity: 0, product_name: "Filtro Exemplo", product_unit: "unit" }),
+    ];
+    serveInputPurchase(() =>
+      anInputPurchase({ awaits_delivery: true, delivery: "awaiting", items: [missing, ...others] }),
+    );
+    renderPage(<InputPurchasePage id={INPUT_PURCHASE_ID} />);
+    await screen.findByText(/^A compra está registrada/);
+    expect(screen.getAllByText(/^Falta receber/).map(plain)).toEqual([
+      "Falta receber: 2.000 L de Diesel S10",
+      "Falta receber: 5 L de Óleo Exemplo",
+    ]);
+  });
+
+  it("doesn't say that the stock has the entries when every one of them was undone", async () => {
+    serveNoInvoices();
+    serveMovements(() => [{ ...entry, reversed_by_id: "r1" }]);
+    serveInputPurchase(() =>
+      anInputPurchase({
+        awaits_delivery: true,
+        delivery: "awaiting",
+        items: [anInputPurchaseItem({ line: 1, missing_quantity: 2_000_000 })],
+      }),
+    );
+    renderPage(<InputPurchasePage id={INPUT_PURCHASE_ID} />);
+
+    expect(plain(await screen.findByText(/^Falta receber/))).toBe("Falta receber: 2.000 L");
+    expect(screen.queryByText(/O estoque registrou as entradas/)).not.toBeInTheDocument();
+  });
+
+  it("waits for the stock as before when an older server doesn't say whether the goods came", async () => {
+    serveNoInvoices();
+    serveMovements(() => []);
+    const older: Partial<InputPurchase> = anInputPurchase();
+    delete older.awaits_delivery;
+    delete older.delivery;
+    serveInputPurchase(() => older as InputPurchase);
+    renderPage(<InputPurchasePage id={INPUT_PURCHASE_ID} />);
+
+    expect(await screen.findByText(/^Aguardando o estoque/)).toBeInTheDocument();
+    expect(screen.queryByText(/^Falta receber/)).not.toBeInTheDocument();
   });
 
   it("warns that a baixa keeps the conta when the purchase is reversed", async () => {

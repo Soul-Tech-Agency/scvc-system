@@ -29,5 +29,5 @@ jobs:
           DEBUG_PRINT_LIMIT: "400000"
         run: |
           failed=0
-          for i in $(seq 1 1); do pnpm exec vitest run --reporter=verbose 'src/features/finance/components/advance-offers.test.tsx' 'src/features/finance/components/employee-payment-form-advance-split.test.tsx' 'src/features/finance/components/employee-payment-form-salary-part.test.tsx' 'src/features/finance/components/month-salaries-page.test.tsx' 'src/features/finance/components/salary-advances.test.tsx' || failed=1; done
+          for i in $(seq 1 1); do pnpm exec vitest run --reporter=verbose 'src/features/finance/components/input-purchase-page.test.tsx' 'src/features/finance/components/input-purchase-page-wait.test.tsx' || failed=1; done
           exit $failed

@@ -43,6 +43,7 @@ import {
 import { inputPurchaseKeys } from "../api/keys";
 import { operationMovementParams, operationMovementsQueryOptions, type MovementPage } from "../api/stock";
 import {
+  INPUT_DELIVERY_LABELS,
   REMOVED_CATEGORY_LABEL,
   REMOVED_PRODUCT_LABEL,
   REMOVED_SUPPLIER_LABEL,
@@ -116,6 +117,14 @@ function hasEntries(page: MovementPage | undefined): boolean {
   return (page?.data ?? []).some((movement) => movement.kind === "entry" && movement.origin === "input_purchase");
 }
 
+function awaitsGoods(purchase: InputPurchase): boolean {
+  return purchase.delivery === "awaiting";
+}
+
+function expectsEntries(purchase: InputPurchase | undefined): boolean {
+  return purchase?.status === "registered" && !awaitsGoods(purchase);
+}
+
 function ItemQuantity({ item }: { item: InputPurchaseItem }) {
   const unit = productUnitSymbol(item.product_unit);
   if (!unit) return <span className="tabular-nums">{`${formatCount(item.quantity)} ${INPUT_PURCHASE_TEXTS.unknownUnit}`}</span>;
@@ -131,6 +140,18 @@ function ItemQuantity({ item }: { item: InputPurchaseItem }) {
       ) : null}
     </>
   );
+}
+
+function MissingGoods({ items }: { items: InputPurchaseItem[] }) {
+  return items
+    .filter((item) => (item.missing_quantity ?? 0) > 0)
+    .map((item) => (
+      <p key={item.line}>
+        {`${INPUT_DELIVERY_LABELS.awaiting}: `}
+        <ItemQuantity item={{ ...item, quantity: item.missing_quantity ?? 0, package_grams: null }} />
+        {items.length > 1 ? ` de ${item.product_name ?? REMOVED_PRODUCT_LABEL}` : null}
+      </p>
+    ));
 }
 
 function ItemUnitCost({ item }: { item: InputPurchaseItem }) {
@@ -321,6 +342,7 @@ function PurchaseStatus({
   return (
     <StatusBlock variant="success" icon={CircleCheck} title={INPUT_PURCHASE_TEXTS.registered} headingRef={headingRef}>
       <p>{`${registeredSentence(purchase)}${entries ? ` ${INPUT_PURCHASE_TEXTS.entriesDone}` : ""}`}</p>
+      {awaitsGoods(purchase) ? <MissingGoods items={purchase.items} /> : null}
       {entries !== false ? (
         <StatusLinks purchase={purchase} withMovements={entries === true} />
       ) : (
@@ -397,7 +419,7 @@ function InputPurchaseView({
   const statusHeading = useRef<HTMLHeadingElement>(null);
   const reversed = useRef(false);
   const [reversing, setReversing] = useState(false);
-  const entries = canSeeMovements ? hasEntries(movements) : null;
+  const entries = canSeeMovements && !awaitsGoods(purchase) ? hasEntries(movements) : null;
   const reversible = purchase.status === "registered" && reversibleEntry(movements?.data) !== null;
   const supplier = purchase.supplier_name ?? REMOVED_SUPPLIER_LABEL;
   const description = [
@@ -559,7 +581,7 @@ function InputPurchaseLoader({ id }: { id: string }) {
     ...operationMovementsQueryOptions(movementParams),
     enabled: canSeeMovements,
     refetchInterval: movementWait.refetchWhile(
-      (page: MovementPage) => cachedPurchase()?.status === "registered" && !hasEntries(page),
+      (page: MovementPage) => expectsEntries(cachedPurchase()) && !hasEntries(page),
     ),
   });
   const purchase = useQuery({
@@ -567,11 +589,15 @@ function InputPurchaseLoader({ id }: { id: string }) {
     refetchInterval: purchaseWait.refetchWhile(
       (data: InputPurchase) =>
         data.status === "registered" &&
-        (reversalAsked || (canSeeMovements && cachedMovements() !== undefined && !hasEntries(cachedMovements()))),
+        (reversalAsked ||
+          (expectsEntries(data) &&
+            canSeeMovements &&
+            cachedMovements() !== undefined &&
+            !hasEntries(cachedMovements()))),
     ),
   });
   const entries = canSeeMovements ? hasEntries(movements.data) : true;
-  const waiting = purchase.data?.status === "registered" && movements.isSuccess && !entries;
+  const waiting = expectsEntries(purchase.data) && movements.isSuccess && !entries;
   if (waiting && !waited) setWaited(true);
 
   if (purchase.isPending) {
