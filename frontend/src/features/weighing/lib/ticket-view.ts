@@ -102,6 +102,9 @@ const MANUAL_REJECTIONS: Readonly<Record<string, Omit<RejectionCause, "code">>> 
 const UNKNOWN_REJECTION =
   "O estoque recusou este ticket. Tente relançar; se recusar de novo, avise quem cuida do sistema.";
 
+export const SALE_HAS_NOTE =
+  "A venda deste ticket tem nota fiscal autorizada ou em processamento. Cancele a nota antes de desfazer o lançamento.";
+
 const REVERSAL_REJECTIONS: Readonly<Record<string, string>> = {
   [PERIOD_CLOSED]:
     "O mês deste lançamento estava fechado no financeiro. Se já foi reaberto, tente de novo.",
@@ -109,6 +112,7 @@ const REVERSAL_REJECTIONS: Readonly<Record<string, string>> = {
   movement_not_found: "O estoque não achou o movimento deste ticket. Avise quem cuida do sistema.",
   title_has_settlements:
     "A conta da venda ou da retirada deste ticket tem baixa. Estorne a baixa na conta e desfaça o lançamento de novo.",
+  sale_invoiced: SALE_HAS_NOTE,
   invalid: "O estoque não conseguiu desfazer este lançamento. Avise quem cuida do sistema.",
 };
 
