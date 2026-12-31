@@ -795,6 +795,26 @@ impl ContractRepository for PgContractRepository {
         .collect()
     }
 
+    async fn people(&self, company_id: Uuid, ids: &[Uuid]) -> Result<Vec<Uuid>, RepositoryError> {
+        Ok(sqlx::query_scalar(
+            "SELECT DISTINCT p.id FROM finance.contracts c
+             CROSS JOIN LATERAL (
+               SELECT c.partner_id AS id
+               UNION ALL
+               SELECT unnest(c.former_partner_ids)
+               UNION ALL
+               SELECT b.partner_id FROM finance.contract_buyers b WHERE b.contract_id = c.id
+               UNION ALL
+               SELECT k.broker_id FROM finance.brokerages k WHERE k.contract_id = c.id
+             ) p
+             WHERE c.company_id = $1 AND c.id = ANY($2)",
+        )
+        .bind(company_id)
+        .bind(ids)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
     async fn in_use(&self, company_id: Uuid, id: Uuid) -> Result<bool, RepositoryError> {
         Ok(sqlx::query_scalar(
             "SELECT EXISTS (

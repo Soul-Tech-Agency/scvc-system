@@ -59,13 +59,18 @@ impl RestoreContractUseCase {
         let mut contract = stored.clone();
         contract.bring_back();
 
+        let people = self
+            .repositories
+            .contracts
+            .people(company_id, &[contract.id()])
+            .await?;
         let action =
             ActionPerformed::new(actor, "finance.contract.restore", "contract", contract.id())
                 .before(contract_json(&stored))
                 .after(contract_json(&contract))
                 .personal_fields(["/notes"])
                 .read_permission("contract:read")
-                .subject_ids(contract.buyer_ids());
+                .subject_ids(people);
         let mut changes = Changes::audited(action);
         changes.contracts.push(Stored::Changed(contract));
         self.repositories.unit_of_work.commit(changes).await?;

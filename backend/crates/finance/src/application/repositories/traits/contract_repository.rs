@@ -213,6 +213,11 @@ pub trait ContractRepository: Send + Sync {
 
     async fn in_use(&self, company_id: Uuid, id: Uuid) -> Result<bool, RepositoryError>;
 
+    /// Everyone these contracts have or had: the partner, the other buyers and the brokers, the ones
+    /// who left too. A record with a text typed there names them all, so that whoever is forgotten
+    /// takes it with him.
+    async fn people(&self, company_id: Uuid, ids: &[Uuid]) -> Result<Vec<Uuid>, RepositoryError>;
+
     /// The advances of these contracts, reversed ones included, oldest money first.
     async fn advances(
         &self,

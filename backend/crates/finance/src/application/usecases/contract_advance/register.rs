@@ -157,6 +157,11 @@ impl RegisterAdvanceUseCase {
             ));
         }
 
+        let people = self
+            .repositories
+            .contracts
+            .people(company_id, &[contract.id()])
+            .await?;
         let action = ActionPerformed::new(
             actor,
             "finance.contract_advance.register",
@@ -170,7 +175,7 @@ impl RegisterAdvanceUseCase {
             "transaction": transaction_json(&transaction),
         }))
         .personal_fields(["/notes", "/transaction/description"])
-        .subject_ids([contract.partner_id()]);
+        .subject_ids(people);
         let mut changes = Changes::audited(action);
         changes.idempotency = attempt.map(|attempt| (attempt.clone(), advance.id));
         changes.transactions.push(Stored::New(transaction.clone()));

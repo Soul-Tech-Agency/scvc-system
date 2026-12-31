@@ -26,6 +26,7 @@ use crate::enterprise::entities::purchase::PurchaseDraft;
 use crate::enterprise::entities::title::{InstallmentDraft, TitleDraft};
 use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::cash_direction::CashDirection;
+use crate::enterprise::value_objects::commission_rate::CommissionRate;
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 
@@ -376,6 +377,33 @@ async fn reversing_takes_the_entry_out_of_the_account_and_keeps_the_history() {
         refusal(undo(&kit, &kit.owner(), &saved.advance).await),
         "contract_advance_reversed"
     );
+}
+
+#[tokio::test]
+async fn an_advance_and_its_reversal_name_every_buyer_and_the_broker_in_the_history() {
+    let kit = Kit::new();
+    let account = kit.account("Banco Exemplo", 0);
+    let mut contract = contract_of(&kit, ContractKind::Sale, Pricing::Fixed(12_000));
+    contract.set_additional_buyers(vec![kit.supplier]).unwrap();
+    kit.store.seed(|state| {
+        state
+            .contracts
+            .retain(|stored| stored.id() != contract.id());
+        state.contracts.push(contract.clone());
+    });
+    kit.brokerage(&contract, CommissionRate::PerSack(10), None);
+
+    let saved = save(&kit, &kit.owner(), request(&contract, &account, 1_000))
+        .await
+        .unwrap();
+    undo(&kit, &kit.owner(), &saved.advance).await.unwrap();
+
+    let actions = kit.store.actions();
+    assert_eq!(actions.len(), 2);
+    for action in actions {
+        let named = [kit.buyer, kit.supplier, kit.broker];
+        assert_eq!(action.subject_ids, named, "{}", action.action);
+    }
 }
 
 #[tokio::test]

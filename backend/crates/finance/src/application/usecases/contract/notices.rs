@@ -114,9 +114,11 @@ impl ContractNoticesUseCase {
             .contracts
             .find(company_id, contract_id)
             .await?;
-        let subjects = contract
-            .as_ref()
-            .map_or_else(|| vec![notice.partner_id], Contract::buyer_ids);
+        let people = self
+            .repositories
+            .contracts
+            .people(company_id, &[contract_id])
+            .await?;
         let record = contract.as_ref().map(contract_json);
         let action = ActionPerformed::new(
             actor,
@@ -126,7 +128,7 @@ impl ContractNoticesUseCase {
         )
         .after(serde_json::json!({ "notice": kind, "grams": quantity, "contract": record }))
         .personal_fields(["/contract/notes"])
-        .subject_ids(subjects);
+        .subject_ids(people);
         let mut changes = Changes::audited(action);
         changes.contract_marks.push(ContractNoticeMark {
             company_id,
