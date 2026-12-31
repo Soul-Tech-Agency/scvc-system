@@ -264,6 +264,7 @@ function IssueForm({ template, definition, version, limits }: { template: Templa
   const submit = async (values: FieldValues) => {
     setAttempted(true);
     setBanner(null);
+    setStatusText("");
     if (needsRecord && recordId === null) {
       setRecordError(chooseError);
       setStatusText(ISSUE_PAGE_TEXTS.fix(1));

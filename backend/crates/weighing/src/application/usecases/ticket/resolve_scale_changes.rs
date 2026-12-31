@@ -5,14 +5,15 @@ use serde_json::json;
 use shared_kernel::events::{ActionPerformed, EventEnvelope, ScaleReviewKind};
 use shared_kernel::{Actor, Caller, RepositoryError, UseCaseError};
 
+use super::repost_due::root_cause;
 use super::{
-    AliasReaders, TicketAliasMap, reversal_requested, review_notice, scale_change_action,
-    stock_json,
+    AliasReaders, LastTried, TicketAliasMap, reversal_requested, review_notice,
+    scale_change_action, stock_json,
 };
 use crate::application::ports::ticket_link_directory::TicketLinkDirectory;
 use crate::application::repositories::traits::scale_repository::ScaleRepository;
 use crate::application::repositories::traits::ticket_repository::{
-    CapNotice, DueRemoval, Recorded, ReversalCap, TicketKey, TicketRepository,
+    CapNotice, Recorded, ReversalCap, TicketKey, TicketRepository,
 };
 use crate::application::usecases::require_system_caller;
 use crate::enterprise::entities::scale::Scale;
@@ -29,15 +30,12 @@ const BATCH: i64 = 100;
 const PAGES_PER_RUN: usize = 10;
 const CAUSE: &str = "scale_change";
 
-pub struct ResolveScaleChangesRequest {
-    /// The last change the run before this one tried; `None` starts from the oldest.
-    pub after: Option<DueRemoval>,
+pub struct ResolveScaleChangesRequest<'a> {
+    pub last_tried: &'a LastTried,
 }
 
 pub struct ResolveScaleChangesResponse {
     pub data: Vec<Ticket>,
-    /// The last change this run tried; `None` when it reached the end of the list.
-    pub stopped_after: Option<DueRemoval>,
 }
 
 pub struct ResolveScaleChangesUseCase {
@@ -98,22 +96,22 @@ impl ResolveScaleChangesUseCase {
     pub async fn handle(
         &self,
         caller: &Caller,
-        request: ResolveScaleChangesRequest,
+        request: ResolveScaleChangesRequest<'_>,
     ) -> Result<ResolveScaleChangesResponse, UseCaseError> {
         require_system_caller(caller)?;
 
         let mut resolved = Vec::new();
-        let mut after = request.after;
         for _ in 0..self.pages_per_run {
             let due = self
                 .ticket_repository
-                .scale_changes_due(after, self.batch)
+                .scale_changes_due(request.last_tried.get(), self.batch)
                 .await?;
-            after = due.last().copied();
-            if after.is_none() {
+            if due.is_empty() {
+                request.last_tried.set(None);
                 break;
             }
-            for change in &due {
+            for change in due {
+                request.last_tried.set(Some(change));
                 let key = change.key;
                 match self.resolve(caller, &key).await {
                     Ok(Some(ticket)) => resolved.push(ticket),
@@ -121,16 +119,13 @@ impl ResolveScaleChangesUseCase {
                     Err(error) => tracing::error!(
                         ticket_id = %key.id,
                         company_id = %key.company_id,
-                        %error,
+                        error = %root_cause(&error),
                         "the scale change could not be resolved; it is tried again next run"
                     ),
                 }
             }
         }
-        Ok(ResolveScaleChangesResponse {
-            data: resolved,
-            stopped_after: after,
-        })
+        Ok(ResolveScaleChangesResponse { data: resolved })
     }
 
     async fn resolve(

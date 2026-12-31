@@ -2198,7 +2198,7 @@ mod tests {
             .unwrap();
 
         let mut company = companies.find_by_id(f.company.id()).await.unwrap().unwrap();
-        company.purge_member(newer).unwrap();
+        company.purge_member(newer, Utc::now()).unwrap();
         companies
             .save(&company, &action(company.id()), &[])
             .await

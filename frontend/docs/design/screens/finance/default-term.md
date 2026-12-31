@@ -91,4 +91,4 @@ At 360 px the field is full width with 44 px, the line wraps, and the link and t
 - The link opens another tab and is only for an owner of a companhia.
 - The origin of the date is shown while registering, not stored on the conta.
 - Retiradas keep the day of the retirada (FIN-03).
-- A sale to a producer posted in the stock has no field here: the movement's form says when its conta is due (inventory).
+- A sale to a producer posted in the stock has no field here, and the movement's form doesn't say when its conta is due: the date shows on the sale.

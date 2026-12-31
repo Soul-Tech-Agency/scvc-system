@@ -1,8 +1,10 @@
 "use client";
 
+import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleAlert, Info, TriangleAlert } from "lucide-react";
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { useForm } from "react-hook-form";
 
 import { FieldErrorMessage, FieldLabelText } from "@/components/shared/form-field";
 import {
@@ -34,10 +36,13 @@ import { ticketKeys } from "../api/keys";
 import { useOwnerBalances } from "../api/owner-balances";
 import { useRepostTicket, type RepostTicketBody, type Ticket } from "../api/tickets";
 import { duplicateLines } from "../lib/do-not-post";
+import { HARVEST_REASON_OFFERED } from "../lib/harvest-reason";
 import { POSSIBLE_DUPLICATE, REFRESH_LABEL, situationOf, type SituationTicket } from "../lib/labels";
 import { MANUAL_APPROVAL_OFFERED, isManualTicket, manualOf } from "../lib/manual-ticket";
 import { isNotFound } from "../lib/page-errors";
 import { settledText } from "../lib/use-waited-ticket";
+import { undoDoNotPostSchema, type UndoDoNotPostValues } from "../schemas/do-not-post-schema";
+import { DoNotPostReason, isReasonRefused } from "./do-not-post-parts";
 import { kilos, movementWord } from "./stock-dialogs";
 import { OWN_GRAIN_LEAVES, isGrainTicket, refusedBeforeText, takesOwnGrain } from "../lib/ticket-view";
 
@@ -48,6 +53,8 @@ export const HARVEST_HELP =
 export const HARVEST_NOT_FOUND = "Safra não encontrada.";
 export const CHOOSE_ANOTHER_HARVEST = "Escolha outra safra.";
 export const HARVEST_ASKS_APPROVAL = "Com outra safra, o ticket volta a esperar a aprovação de um responsável.";
+export const HARVEST_REASON_LABEL = "Motivo da troca de safra";
+export const HARVEST_REASON_SHOWN = "Campo do motivo mostrado";
 export const NEWEST_HARVEST = "Mais recente";
 export const POST_ANYWAY_LABEL = "Lançar mesmo assim";
 export const POST_ANYWAY_WARNING =
@@ -77,6 +84,11 @@ function harvestAsksApproval(ticket: Ticket, harvest: string): boolean {
   if (!isManualTicket(ticket) || status === "waiting") return false;
   if (!MANUAL_APPROVAL_OFFERED && status !== "approved") return false;
   return harvest !== (ticket.without_harvest ? KEEP_WITHOUT_HARVEST : (ticket.harvest_id ?? LET_STOCK_CHOOSE));
+}
+
+function harvestAsksReason(ticket: Ticket, harvest: string): boolean {
+  if (!HARVEST_REASON_OFFERED || ticket.direction !== "outbound") return false;
+  return harvest !== LET_STOCK_CHOOSE && harvest !== defaultHarvest(ticket);
 }
 
 const BLOCKING_CODES: readonly string[] = ["ticket_not_repostable", "old_ticket_in_review", "conflict"];
@@ -110,6 +122,14 @@ export function RepostTicketDialog({
   const crop = ticket.product?.product_subcategory ?? null;
   const [harvest, setHarvest] = useState(() => defaultHarvest(ticket));
   const [harvestError, setHarvestError] = useState(false);
+  const [refusedHarvest, setRefusedHarvest] = useState<string | null>(null);
+  const asksReason = harvest === refusedHarvest || harvestAsksReason(ticket, harvest);
+  const form = useForm<UndoDoNotPostValues>({
+    resolver: asksReason ? zodResolver(undoDoNotPostSchema) : undefined,
+    mode: "onTouched",
+    defaultValues: { reason: "" },
+  });
+  const reasonError = form.formState.errors.reason;
   const [problem, setProblem] = useState<Problem>(null);
   const [wasOpen, setWasOpen] = useState(open);
   const [anyway, setAnyway] = useState(() => situationOf(ticket) === "conferir_duplicado");
@@ -135,6 +155,8 @@ export function RepostTicketDialog({
     if (open) {
       setHarvest(defaultHarvest(ticket));
       setHarvestError(false);
+      setRefusedHarvest(null);
+      form.reset({ reason: "" });
       setProblem(null);
       const waits = situationOf(ticket) === "conferir_duplicado";
       setAnyway(waits);
@@ -147,19 +169,19 @@ export function RepostTicketDialog({
     onOpenChange(next);
   };
 
-  const body = (): RepostTicketBody => {
+  const body = (reason: string): RepostTicketBody => {
     return {
       ...(showsHarvest && harvest !== KEEP_WITHOUT_HARVEST ? { harvest_id: harvest === LET_STOCK_CHOOSE ? null : harvest } : {}),
+      ...(asksReason ? { reason } : {}),
       ...(anyway ? { post_anyway: true } : {}),
     };
   };
 
-  const submit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const submit = form.handleSubmit(async ({ reason }) => {
     if (pending) return;
     setProblem(null);
     setHarvestError(false);
-    const sent = body();
+    const sent = body(reason);
     try {
       const next = await repost.mutateAsync({ id: ticket.id, body: sent });
       notify.success(repostToast(next));
@@ -177,6 +199,11 @@ export function RepostTicketDialog({
         onRefresh();
         return;
       }
+      if (isReasonRefused(error)) {
+        setRefusedHarvest(harvest);
+        form.setError("reason", { type: "invalid", message: errorMessage(error) });
+        return;
+      }
       if (isApiError(error) && error.code === POSSIBLE_DUPLICATE) {
         setAnyway(true);
         setDuplicate(error.message);
@@ -188,7 +215,7 @@ export function RepostTicketDialog({
       }
       if (!isHandledByTheShell(error)) notify.error(errorMessage(error));
     }
-  };
+  });
 
   const refusal =
     !anyway && ticket.stock_status === "rejected" && ticket.stock_rejection ? ticket.stock_rejection : null;
@@ -308,7 +335,19 @@ export function RepostTicketDialog({
               <p role="status" className="text-sm empty:hidden">
                 {harvestAsksApproval(ticket, harvest) ? HARVEST_ASKS_APPROVAL : null}
               </p>
+              <p role="status" className="sr-only">
+                {asksReason ? HARVEST_REASON_SHOWN : null}
+              </p>
             </fieldset>
+          ) : null}
+          {asksReason ? (
+            <DoNotPostReason
+              id={`${fieldId}-reason`}
+              label={HARVEST_REASON_LABEL}
+              registered={form.register("reason")}
+              error={reasonError}
+              pending={pending}
+            />
           ) : null}
           {anyway ? (
             <p id={`${fieldId}-anyway`} className="text-sm font-medium">

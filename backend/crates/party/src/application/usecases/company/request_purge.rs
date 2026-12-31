@@ -144,7 +144,7 @@ impl RequestCompanyPurgeUseCase {
             return Err(UseCaseError::RateLimited {
                 code: "company_purge_day_limit",
                 message: format!(
-                    "Cada pessoa pede para apagar companhias no máximo {PURGE_REQUESTS_A_DAY} vezes em 24 horas. Tente de novo amanhã."
+                    "Cada pessoa pede para apagar companhias no máximo {PURGE_REQUESTS_A_DAY} vezes em 24 horas. Tente de novo mais tarde."
                 ),
             });
         }
@@ -536,7 +536,7 @@ mod tests {
                 assert_eq!(code, "company_purge_day_limit");
                 assert_eq!(
                     message,
-                    "Cada pessoa pede para apagar companhias no máximo 3 vezes em 24 horas. Tente de novo amanhã."
+                    "Cada pessoa pede para apagar companhias no máximo 3 vezes em 24 horas. Tente de novo mais tarde."
                 );
             }
             other => panic!("expected company_purge_day_limit, got {:?}", other.err()),

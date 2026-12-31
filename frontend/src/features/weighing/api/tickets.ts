@@ -23,7 +23,7 @@ export type TicketCorrection = components["schemas"]["TicketCorrectionData"];
 export type StockStatus = components["schemas"]["StockStatusData"];
 export type Direction = components["schemas"]["DirectionData"];
 export type UpdateTicketBody = components["schemas"]["UpdateTicketBody"];
-export type RepostTicketBody = components["schemas"]["RepostTicketBody"];
+export type RepostTicketBody = components["schemas"]["RepostTicketBody"] & { reason?: string };
 export type TicketLinks = components["schemas"]["TicketLinkListBody"] & { undo_refused?: string | null };
 
 export type { TicketListParams };
