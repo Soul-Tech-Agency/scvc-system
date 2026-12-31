@@ -16,6 +16,7 @@ use crate::enterprise::entities::invoice::Invoice;
 use crate::enterprise::value_objects::invoice::{FileKind, InvoiceOperation};
 
 /// How many of the notes that a note names are looked for: each one kept costs reading its file.
+/// A note that names more is a trip only by its own codes.
 const MAX_LOOKED_FOR: usize = 20;
 
 /// The note of the whole value of a sale for future delivery; without `id` when the company doesn't
@@ -63,9 +64,9 @@ pub async fn kept_note(
     blocking(move || nfe::read(&xml).ok().map(|note| (note, xml))).await
 }
 
-/// Which note `note`, read from `xml`, is: by the codes of its items, or, with other codes, a trip
-/// note when it names an invoice note of its issuer that the company has (#109, AC-10). A trip's
-/// invoice note is the one it names; of several, the first that the company has.
+/// Which note `note`, read from `xml`, is: by the codes of its items, or, for a normal note with
+/// other codes, a trip note when it names an invoice note of its issuer that the company has (#109,
+/// AC-10). A trip's invoice note is the one it names; of several, the first that the company has.
 pub async fn sale_notes(
     invoices: &dyn InvoiceRepository,
     storage: &dyn FileStorage,
@@ -85,6 +86,9 @@ pub async fn sale_notes(
         let issuer = key.parts().issuer_document();
         issuer.names(&note.issuer.document)
     });
+    if kind.is_none() && named.len() > MAX_LOOKED_FOR {
+        return Ok(SaleNotes::default());
+    }
     named.truncate(MAX_LOOKED_FOR);
     let live = invoices.notes_by_keys(company_id, &named).await?;
     let (mut unread, mut missing) = (None, None);
@@ -290,7 +294,7 @@ mod tests {
         nfe_key(SUPPLIER_CNPJ, number)
     }
 
-    /// The supplier's exit note of an item with this code, naming these notes.
+    /// The supplier's normal exit note of an item with this code, naming these notes.
     fn file(number: u32, cfop: &str, named: &[AccessKey]) -> Vec<u8> {
         let items = format!("<det><prod><CFOP>{cfop}</CFOP></prod></det>");
         let named: String = named
@@ -307,7 +311,7 @@ mod tests {
         );
         String::from_utf8(bytes)
             .unwrap()
-            .replace("</ide>", &format!("{named}</ide>"))
+            .replace("</ide>", &format!("<finNFe>1</finNFe>{named}</ide>"))
             .into_bytes()
     }
 
@@ -382,6 +386,20 @@ mod tests {
         })
     }
 
+    /// What a note with this `finNFe` and this code, naming N, says, when the company has N.
+    async fn of_purpose(purpose: u8, cfop: &str) -> SaleNotes {
+        let company_id = Uuid::now_v7();
+        let kept = note(company_id, N, None);
+        let xml = String::from_utf8(file(T, cfop, &[key(N)]))
+            .unwrap()
+            .replace("<finNFe>1</finNFe>", &format!("<finNFe>{purpose}</finNFe>"));
+        let others = [(&kept, Some(file(N, "5922", &[])))];
+        World::new(note(company_id, T, None), xml.as_bytes(), &others)
+            .seen()
+            .await
+            .notes
+    }
+
     /// What a note with this code, naming N, says, when the company has these notes.
     async fn naming_n(
         cfop: &str,
@@ -436,6 +454,18 @@ mod tests {
 
             assert_eq!(notes, SaleNotes::default(), "{others:?}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_complementary_note_is_neither_note_of_the_sale() {
+        for cfop in ["5949", "6107", "5117", "5922"] {
+            assert_eq!(of_purpose(2, cfop).await, SaleNotes::default(), "{cfop}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_return_note_is_no_trip_by_the_note_it_names() {
+        assert_eq!(of_purpose(4, "5949").await, SaleNotes::default());
     }
 
     #[tokio::test]
@@ -518,6 +548,30 @@ mod tests {
             (notes.kind, notes.invoice_note),
             (TRIP, named(Some(first.id())))
         );
+    }
+
+    #[tokio::test]
+    async fn a_note_that_names_too_many_is_a_trip_only_by_its_own_codes() {
+        let company_id = Uuid::now_v7();
+        let kept = note(company_id, N, None);
+        let others = [(&kept, Some(file(N, "5922", &[])))];
+        let keys: Vec<AccessKey> = (N..).take(MAX_LOOKED_FOR + 1).map(key).collect();
+        let found = named(Some(kept.id()));
+
+        for (cfop, named, kind, invoice_note) in [
+            ("6107", &keys[1..], None, None),
+            ("6107", &keys[..MAX_LOOKED_FOR], TRIP, found.clone()),
+            ("6107", &keys[..], None, None),
+            ("5117", &keys[..], TRIP, found),
+        ] {
+            let trip = note(company_id, T, None);
+            let notes = World::new(trip, &file(T, cfop, named), &others)
+                .seen()
+                .await
+                .notes;
+
+            assert_eq!((notes.kind, notes.invoice_note), (kind, invoice_note));
+        }
     }
 
     #[tokio::test]
