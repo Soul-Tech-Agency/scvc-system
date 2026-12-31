@@ -22831,7 +22831,7 @@ export interface components {
         };
         /**
          * @description ADR 0032 D5: the optional body of `POST /movements/{id}/reverse`; no body,
-         *     an empty body and `{}` reverse as before.
+         *     an empty body and `{}` reverse as before, except a grain purchase, which needs `reason`.
          */
         ReverseMovementBody: {
             /**
@@ -22844,7 +22844,7 @@ export interface components {
             /**
              * @description Optional. Trimmed; empty or blank is `null`. At most 200 characters, no control
              *     characters (line breaks included): otherwise 422 `invalid` on `reason`. Stored on the
-             *     reversal and in the audit (personal field). Accepted on every reversal.
+             *     reversal and in the audit (personal field). Accepted on every reversal; required to undo a grain purchase.
              * @example Saída lançada por engano; o uso vai pelas aplicações no talhão.
              */
             reason?: string | null;

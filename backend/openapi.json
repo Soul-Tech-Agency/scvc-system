@@ -127320,7 +127320,7 @@
       },
       "ReverseMovementBody": {
         "type": "object",
-        "description": "ADR 0032 D5: the optional body of `POST /movements/{id}/reverse`; no body,\nan empty body and `{}` reverse as before.",
+        "description": "ADR 0032 D5: the optional body of `POST /movements/{id}/reverse`; no body,\nan empty body and `{}` reverse as before, except a grain purchase, which needs `reason`.",
         "properties": {
           "confirm_negative_balance": {
             "type": "boolean",
@@ -127331,7 +127331,7 @@
               "string",
               "null"
             ],
-            "description": "Optional. Trimmed; empty or blank is `null`. At most 200 characters, no control\ncharacters (line breaks included): otherwise 422 `invalid` on `reason`. Stored on the\nreversal and in the audit (personal field). Accepted on every reversal.",
+            "description": "Optional. Trimmed; empty or blank is `null`. At most 200 characters, no control\ncharacters (line breaks included): otherwise 422 `invalid` on `reason`. Stored on the\nreversal and in the audit (personal field). Accepted on every reversal; required to undo a grain purchase.",
             "example": "Saída lançada por engano; o uso vai pelas aplicações no talhão."
           },
           "scope": {
