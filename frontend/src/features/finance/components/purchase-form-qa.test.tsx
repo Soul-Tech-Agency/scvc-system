@@ -12,6 +12,8 @@ import { restrictedTo } from "@/test/render";
 
 import {
   BOARD_PRICE_ID,
+  BUYER_ID,
+  CORN_ID,
   HARVEST_ID,
   PRODUCER_ID,
   SOY_ID,
@@ -224,6 +226,41 @@ describe("Registrar compra: a closed harvest", () => {
     expect(screen.queryByText(CLOSED)).not.toBeInTheDocument();
     await choose("Safra", "Soja 2025/26");
     expect(await screen.findByText(CLOSED)).toBeInTheDocument();
+  });
+
+  it("keeps the refused harvest when the producer changes, and takes the refusal away when the product empties it", async () => {
+    setup();
+    servePartners([producer, aPartner({ id: BUYER_ID, name: "Ana Souza", types: ["producer"] })]);
+    serveProducts([soy, aProduct({ id: CORN_ID, name: "Milho", subcategory: "corn" })]);
+    server.use(
+      http.get("/stock-balances", ({ request, response }) => {
+        const query = new URL(request.url).searchParams;
+        const owner_id = query.get("owner_id");
+        const harvest_id = owner_id === PRODUCER_ID ? HARVEST_ID : OTHER_HARVEST;
+        const data =
+          query.get("product_id") === SOY_ID ? [aStockBalance({ owner_id, harvest_id, quantity: sacks(600) })] : [];
+        return response(200).json({ data, meta: { page: 1, per_page: 100, total: data.length } });
+      }),
+    );
+    serveClosed(() => [HARVEST_ID]);
+    refuse();
+    renderPage(<PurchaseFormPage />);
+    await fillPurchase();
+    await typeQuantity("200");
+    await screen.findByText(/^Lousa usada: R\$/);
+    await userEvent.click(register());
+    expect(await screen.findByText(REFUSED)).toBeInTheDocument();
+
+    await choose("Produtor", "Ana Souza");
+    expect(await screen.findByText(/^O produtor tem 0,00\ssc nesta safra\.$/)).toBeInTheDocument();
+    await typeQuantity("300");
+    expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2025/26");
+    expect(screen.getByText(REFUSED)).toBeInTheDocument();
+
+    await choose("Produto", "Milho");
+    await waitFor(() => expect(screen.queryByText(REFUSED)).not.toBeInTheDocument());
+    expect(screen.getByRole("combobox", { name: "Safra" })).not.toHaveTextContent("Soja 2025/26");
+    expect(screen.queryByRole("link", { name: "Ver a safra" })).not.toBeInTheDocument();
   });
 
   it("says the refusal once at the top, with the way out, when the harvest is the contract's", async () => {

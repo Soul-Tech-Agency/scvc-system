@@ -803,6 +803,10 @@ function PurchaseForm({
   }, [harvestManual, suggestion, product, form]);
 
   useEffect(() => {
+    if (form.getFieldState("harvest").error) form.clearErrors("harvest");
+  }, [harvest, form]);
+
+  useEffect(() => {
     if (!canReadTaxes) return;
     if (taxDefaults.producer === null) {
       if (form.getValues("withholdings") !== null) form.setValue("withholdings", null);
@@ -938,7 +942,10 @@ function PurchaseForm({
     if (error.code === "withholding_tax_inactive") {
       void queryClient.invalidateQueries({ queryKey: producerWithholdingKeys.all });
     }
-    if (error.code === HARVEST_CLOSED) void queryClient.invalidateQueries({ queryKey: harvestClosingKeys.all });
+    if (error.code === HARVEST_CLOSED) {
+      setHarvestManual(true);
+      void queryClient.invalidateQueries({ queryKey: harvestClosingKeys.all });
+    }
     if (NOTE_IN_USE_CODES.includes(error.code)) {
       setPurchaseOfNote(purchaseOfRefusedNote(error));
       void queryClient.invalidateQueries({ queryKey: invoiceKeys.all });
