@@ -23,6 +23,7 @@ import {
   aContractLink,
   aFixation,
   aPurchase,
+  aPurchaseAboveContract,
   aSale,
   aSaleContract,
   sacks,
@@ -206,6 +207,17 @@ describe("ContractPage", () => {
     expect(plain(row)).toContain("R$ 24.200,00");
     expect(screen.queryByRole("heading", { name: /Entregas/ })).not.toBeInTheDocument();
     expect(await within(section("Ligações")).findByText("Nenhuma ligação.")).toBeInTheDocument();
+  });
+
+  it("shows both prices of a delivery above the contract, never the average", async () => {
+    serveContract(() => aContract({ price_per_sack: 11_000, delivered: sacks(600), missing: 0, over_delivered: true }));
+    serveContractLinks(() => []);
+    servePurchases(() => [aPurchaseAboveContract()]);
+    renderPage(<ContractPage id={CONTRACT_ID} />);
+    const table = await screen.findByRole("table", { name: "Entregas do contrato" });
+    const row = plain(within(table).getAllByRole("row")[1]);
+    expect(row).toContain("300,00 sc a R$ 110,00100,00 sc a R$ 120,00R$ 45.000,00");
+    expect(row).not.toContain("112,50");
   });
 
   it("shows a closed contract as history, without actions", async () => {

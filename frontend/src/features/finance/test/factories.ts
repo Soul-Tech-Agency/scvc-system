@@ -873,6 +873,34 @@ export function aPurchase(overrides: Partial<PurchaseData> = {}): PurchaseData {
   };
 }
 
+export function aPurchaseAboveContract(overrides: Partial<PurchaseData> = {}): PurchaseData {
+  return aPurchase({
+    contract_number: "015",
+    contract_price_per_sack: 11_000,
+    quantity: sacks(400),
+    value: 4_500_000,
+    items: [
+      {
+        quantity: sacks(400),
+        price_per_sack: 11_250,
+        value: 4_500_000,
+        board_price: null,
+        board_price_effective_at: null,
+        board_price_id: null,
+      },
+    ],
+    gross_value: 4_500_000,
+    net_value: 4_500_000,
+    over_contract: {
+      contract_price_per_sack: 11_000,
+      price_per_sack: 12_000,
+      quantity: sacks(100),
+      value: 1_200_000,
+    },
+    ...overrides,
+  });
+}
+
 export function aSale(overrides: Partial<SaleData> = {}): SaleData {
   return {
     ...NO_CONTRACT,
