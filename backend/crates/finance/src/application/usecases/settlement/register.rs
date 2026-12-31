@@ -12,7 +12,7 @@ use super::{card_race, label_ids, settlement_json};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::card::used::{CardUse, UsedCard, with_card};
 use crate::application::usecases::commercial::payment_month;
-use crate::application::usecases::paid_by_other::is_payroll;
+use crate::application::usecases::paid_by_other::may_be_payroll;
 use crate::application::usecases::period_lock;
 use crate::application::usecases::title::check_version;
 use crate::application::usecases::{
@@ -218,12 +218,13 @@ impl RegisterSettlementUseCase {
         .personal_fields(["/settlement/adjustment_reason"])
         .subject_ids(title.partner_id());
         if settlement.adjustment_reason().is_some() {
-            action =
-                action.read_permission(if is_payroll(&self.repositories, actor, &title).await? {
+            action = action.read_permission(
+                if may_be_payroll(&self.repositories, actor, &title).await? {
                     PAYROLL_READ
                 } else {
                     "title:read"
-                });
+                },
+            );
         }
         changes.actions.push(action);
         changes.idempotency = attempt.map(|attempt| (attempt.clone(), settlement.id()));

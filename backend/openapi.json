@@ -19418,7 +19418,7 @@
             }
           },
           "422": {
-            "description": "The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`), or the month of a bill already checked (`period_closed`); A partner without the type `employee` (`partner_not_employee`), an income category (`category_kind_mismatch`), a `salary` that cancels a bigger automatic one, or any for a caller without `employee_payment:read`, without `confirm_smaller_salary` (`salary_smaller_than_automatic`), or invalid data (`invalid`, with `field`: `amount`, `kind`, `reference_month`, `days`, `due_on` when both or neither of `due_on` and `paid_from` come, `notes`, `paid_from.settled_on`); the `Idempotency-Key` already saved a payment with another body (`idempotency_key_reused`), or that payment was canceled since (`idempotency_record_removed`)",
+            "description": "A closed month (`period_closed`, with `scope`, `month`, and as `field` the typed date it refused: `reference_month`, `due_on`, or `paid_from.settled_on`, always for a closed account or a card's bill already checked; none when it is the due date of the automatic salary this payment changes). The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`); A partner without the type `employee` (`partner_not_employee`), an income category (`category_kind_mismatch`), a `salary` that cancels a bigger automatic one, or any for a caller without `employee_payment:read`, without `confirm_smaller_salary` (`salary_smaller_than_automatic`), or invalid data (`invalid`, with `field`: `amount`, `kind`, `reference_month`, `days`, `due_on` when both or neither of `due_on` and `paid_from` come, `notes`, `paid_from.settled_on`); the `Idempotency-Key` already saved a payment with another body (`idempotency_key_reused`), or that payment was canceled since (`idempotency_record_removed`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -19734,7 +19734,7 @@
             }
           },
           "422": {
-            "description": "Its payable has a settlement (`title_has_settlements`), or it was already canceled (`invalid`, with `field` `status`)",
+            "description": "Already canceled (`invalid`, with `field` `status`); its `reference_month`, or the due date of its payable not paid, is in a closed month (`period_closed`, with `scope` and `month`), told before the payable's settlement (`title_has_settlements`)",
             "content": {
               "application/json": {
                 "schema": {

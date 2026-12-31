@@ -740,6 +740,48 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_discount_between_companies_is_audited_as_the_payment_it_came_from() {
+        let kit = Kit::new();
+        let account = kit.account("Caixa", 0);
+        for (payroll, readers) in [
+            (Some(false), "title:read"),
+            (Some(true), "payroll:read"),
+            (None, "payroll:read"),
+        ] {
+            let bill = between_companies(&kit, payroll);
+
+            RegisterSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .with_adjustment_reason(Some("Falta justificada".to_string()))
+                .handle(
+                    &kit.owner(),
+                    RegisterSettlementRequest {
+                        card_id: None,
+                        installments: None,
+                        retry: None,
+                        title_id: bill.id(),
+                        version: None,
+                        installment_number: 1,
+                        account_id: account.id(),
+                        amount: 400,
+                        interest: 0,
+                        discount: 100,
+                        settled_on: date("2026-04-10"),
+                    },
+                )
+                .await
+                .unwrap();
+
+            let record = kit.store.actions().pop().unwrap();
+            assert_eq!(record.action, "finance.settlement.register");
+            assert_eq!(
+                record.read_permission.as_deref(),
+                Some(readers),
+                "{payroll:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn shows_the_live_shareholder_mark_only_with_shareholder_account_read() {
         let kit = Kit::new();
         let title = title(&kit);

@@ -1,6 +1,6 @@
 # The closed month holds every payment to an employee (backlog #174, number proposed)
 
-**Status:** specified (2026-12-30), no open question · **Track:** Full (money) · **Modules:** `finance` (owner), frontend (`finance`) · **Company kinds:** both · **Input:** user, 2026-12-29 (FEC-12, FEC-11, FOL-56, FOL-30, FOL-P13) and 2026-12-30 (question 3; "Se você pagar só uma parte do salário à mão, o resto deve continuar em aberto?") · **Rules:** [Month lock](../../../backend/crates/finance/docs/period-close.md), [Employee payments](../../../backend/crates/finance/docs/employee-payments.md)
+**Status:** slice 1 (server) built (2026-12-31), going live with the screens of slices 2 and 3, which are written · **Track:** Full (money) · **Modules:** `finance` (owner), frontend (`finance`) · **Company kinds:** both · **Input:** user, 2026-12-29 (FEC-12, FEC-11, FOL-56, FOL-30, FOL-P13) and 2026-12-30 (question 3; "Se você pagar só uma parte do salário à mão, o resto deve continuar em aberto?") · **Rules:** [Month lock](../../../backend/crates/finance/docs/period-close.md), [Employee payments](../../../backend/crates/finance/docs/employee-payments.md)
 
 All names and figures here are invented.
 

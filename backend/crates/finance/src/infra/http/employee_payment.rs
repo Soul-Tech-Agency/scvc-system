@@ -3,12 +3,13 @@ use std::collections::BTreeMap;
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, IdempotentJson};
-use shared_kernel::{Actor, PageMeta, UseCaseError};
+use shared_kernel::{Actor, PageMeta, PeriodScope, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
@@ -38,6 +39,7 @@ use crate::application::usecases::employee_payment::summary::{
     EmployeeMonth, EmployeePaymentSummaryRequest, EmployeePaymentSummaryUseCase,
 };
 use crate::enterprise::entities::employee_payment::EmployeePayment;
+use crate::enterprise::value_objects::calendar::{first_of_month, parse_month};
 use crate::enterprise::value_objects::salary_line::SalaryLine;
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -331,6 +333,43 @@ pub struct EmployeePaymentSummaryBody {
     data: Vec<EmployeeMonthData>,
 }
 
+/// A closed month names the typed date it refused. An account answers for the payment's day even in
+/// the month of reference; the month of another bill the payment changes names none.
+fn register_error(
+    error: UseCaseError,
+    reference_month: Option<NaiveDate>,
+    settled_on: Option<NaiveDate>,
+    due_on: Option<NaiveDate>,
+) -> Response {
+    let UseCaseError::PeriodClosed {
+        message,
+        scope,
+        month,
+        account_id,
+    } = error
+    else {
+        return error.into_response();
+    };
+    let field = if scope == PeriodScope::Account {
+        Some("paid_from.settled_on")
+    } else {
+        [
+            ("reference_month", reference_month),
+            ("paid_from.settled_on", settled_on),
+            ("due_on", due_on),
+        ]
+        .into_iter()
+        .find(|(_, typed)| typed.map(first_of_month) == Some(month))
+        .map(|(field, _)| field)
+    };
+    let mut body = ErrorBody::new("period_closed", &message);
+    body.error.field = field.map(str::to_string);
+    body.error.scope = Some(scope);
+    body.error.month = Some(month.format("%Y-%m").to_string());
+    body.error.account_id = account_id;
+    (StatusCode::UNPROCESSABLE_ENTITY, Json(body)).into_response()
+}
+
 #[utoipa::path(
     post,
     path = "/employee-payments",
@@ -350,7 +389,7 @@ pub struct EmployeePaymentSummaryBody {
         (status = 403, description = "Missing `employee_payment:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The card, or: The employee, the category, or the account doesn't exist in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "`card_id` debits another account than `account_id`, or has another account of its own (`card_account_changed`); The category or the account was removed at the same time, or the month's payments kept changing during the registration (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`), or the month of a bill already checked (`period_closed`); A partner without the type `employee` (`partner_not_employee`), an income category (`category_kind_mismatch`), a `salary` that cancels a bigger automatic one, or any for a caller without `employee_payment:read`, without `confirm_smaller_salary` (`salary_smaller_than_automatic`), or invalid data (`invalid`, with `field`: `amount`, `kind`, `reference_month`, `days`, `due_on` when both or neither of `due_on` and `paid_from` come, `notes`, `paid_from.settled_on`); the `Idempotency-Key` already saved a payment with another body (`idempotency_key_reused`), or that payment was canceled since (`idempotency_record_removed`)", body = ErrorBody),
+        (status = 422, description = "A closed month (`period_closed`, with `scope`, `month`, and as `field` the typed date it refused: `reference_month`, `due_on`, or `paid_from.settled_on`, always for a closed account or a card's bill already checked; none when it is the due date of the automatic salary this payment changes). The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`); A partner without the type `employee` (`partner_not_employee`), an income category (`category_kind_mismatch`), a `salary` that cancels a bigger automatic one, or any for a caller without `employee_payment:read`, without `confirm_smaller_salary` (`salary_smaller_than_automatic`), or invalid data (`invalid`, with `field`: `amount`, `kind`, `reference_month`, `days`, `due_on` when both or neither of `due_on` and `paid_from` come, `notes`, `paid_from.settled_on`); the `Idempotency-Key` already saved a payment with another body (`idempotency_key_reused`), or that payment was canceled since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -358,8 +397,13 @@ pub async fn register(
     State(finance): FinanceState,
     actor: Actor,
     IdempotentJson(body, retry): IdempotentJson<RegisterEmployeePaymentBody>,
-) -> Result<(StatusCode, Json<RegisteredEmployeePaymentBody>), UseCaseError> {
-    let response =
+) -> Response {
+    let reference_month = body
+        .reference_month
+        .as_deref()
+        .and_then(|month| parse_month("reference_month", month).ok());
+    let settled_on = body.paid_from.map(|paid| paid.settled_on);
+    let registered =
         RegisterEmployeePaymentUseCase::new(finance.repositories.clone(), finance.ports.clone())
             .confirming_smaller_salary(body.confirm_smaller_salary)
             .handle(
@@ -377,7 +421,11 @@ pub async fn register(
                     paid_from: body.paid_from.map(Into::into),
                 },
             )
-            .await?;
+            .await;
+    let response = match registered {
+        Ok(response) => response,
+        Err(error) => return register_error(error, reference_month, settled_on, body.due_on),
+    };
     let status = if response.replayed {
         StatusCode::OK
     } else {
@@ -387,7 +435,7 @@ pub async fn register(
     if !actor.has("employee_payment:read") {
         data.deducted_amount = None;
     }
-    Ok((
+    (
         status,
         Json(RegisteredEmployeePaymentBody {
             data,
@@ -396,7 +444,8 @@ pub async fn register(
                 .as_ref()
                 .map(SalaryDuplicateData::new),
         }),
-    ))
+    )
+        .into_response()
 }
 
 #[utoipa::path(
@@ -549,7 +598,7 @@ pub async fn get(
         (status = 403, description = "Missing `employee_payment:delete` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such payment in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "It changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Its payable has a settlement (`title_has_settlements`), or it was already canceled (`invalid`, with `field` `status`)", body = ErrorBody),
+        (status = 422, description = "Already canceled (`invalid`, with `field` `status`); its `reference_month`, or the due date of its payable not paid, is in a closed month (`period_closed`, with `scope` and `month`), told before the payable's settlement (`title_has_settlements`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
