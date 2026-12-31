@@ -124,7 +124,7 @@ The company's own grain that left with no buyer: own use, a donation, a sample (
 | version | `i64` | a correction of another version is 409 `conflict` |
 
 - **The cost is never stored:** it is the quantity at the average the company paid for that product and harvest, the one of the harvest position (`docs/harvest-position.md`), so a purchase priced later changes it. `null` without a priced purchase, and for a caller without `finance_report:read`.
-- The reason, the recipient and who answered are for people only: an integration key and the assistant read them `null`.
+- The reason, the recipient and who answered are for people only: an integration key and the assistant read them `null`. In the History they need `sale:read`, and a key and the assistant read `[restricted]`.
 - A sale to a producer never becomes one. A canceled sale of before this version has no row.
 
 ## Allocations of a sale

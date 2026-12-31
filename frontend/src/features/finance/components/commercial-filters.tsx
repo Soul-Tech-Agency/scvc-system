@@ -312,6 +312,7 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
 
   const apply = ({ period: nextPeriod, partner: nextPartner, ...rest }: FilterValues) => {
     const toWorklist = rest.socio === "com-taxa" && socio !== "com-taxa";
+    const toWaiting = rest.situacao === "waiting" && situacao !== "waiting" && nextPeriod === periodValue;
     const nextSituacao =
       rest.socio === "com-taxa" && rest.situacao !== null && !WORKLIST_STATUSES.includes(rest.situacao)
         ? null
@@ -321,7 +322,7 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
       situacao: nextSituacao,
       ...(config.partnerKey ? partnerPatch(config.partnerKey, nextPartner) : {}),
     });
-    if (toWorklist) period.setValue({ preset: "todos", from: null, to: null });
+    if (toWorklist || toWaiting) period.setValue({ preset: "todos", from: null, to: null });
     else if (nextPeriod !== periodValue) period.setValue(nextPeriod);
   };
 

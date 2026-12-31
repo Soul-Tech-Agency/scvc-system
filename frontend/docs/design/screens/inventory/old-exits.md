@@ -17,7 +17,8 @@ New exits take the grain sem safra first, then the oldest harvest; the ones post
 ```
 | Safras / Saídas antigas e a safra                                         |
 | Saídas antigas e a safra                                                  |
-| (i) Esta lista só mostra. Nenhuma saída foi mudada.                       |
+| (i) Esta lista só mostra. Nenhuma saída foi mudada. Ainda não dá para     |
+|     mudar por aqui.                                                       |
 |                                                                           |
 | 2 saídas mudariam de safra                                                |
 |  Dia · Ticket               Dono · Produto     Hoje        Passaria a ser |
@@ -33,9 +34,9 @@ New exits take the grain sem safra first, then the oldest harvest; the ones post
 |  Milho 2025  Estoque da companhia · Milho      1.000,00 sc → 400,00 sc    |
 |                                                                           |
 | Ficam como estão (2)                                                      |
-|  Dia · Ticket               Dono · Produto     Motivo                     |
+|  Dia · Ticket               Dono · Produto     Hoje        Motivo         |
 |  10/11/2026 · Ticket 48120  Estoque da companhia · Milho                  |
-|                          Só cabem 400,00 sc das 500,00 sc desta carga.    |
+|              Milho 2026  Só cabem 400,00 sc das 500,00 sc desta carga.    |
 ```
 
 `PageHeader` with the breadcrumb, an `Alert` `info`, and one `section` with an `h2` per list, each a `DataTable` with its hidden caption ("Saídas que mudariam de safra", "O que muda em cada safra", "Ficam como estão"). The order is the API's: the exits from the oldest to the newest; the balances by product, the company first, then each owner, from the oldest harvest. No filters.
@@ -61,12 +62,14 @@ A harvest removed since is "Safra removida"; a partner removed, "Parceiro removi
 |---|---|
 | `partial` | "Só cabem 400,00 sc das 500,00 sc desta carga." |
 | `contract` | "A venda está no contrato 901/2026, da safra Milho 2026." ("A venda está num contrato da safra Milho 2026." without a number) |
-| `closed_harvest` | "A safra Milho 2025 está fechada. Reabra o fechamento dela para mudar esta saída." |
-| `closed_month` | "O mês 11/2026 está fechado. Reabra o mês para mudar esta saída." |
+| `closed_harvest` | "A safra Milho 2025 está fechada." |
+| `closed_month` | "O mês 11/2026 está fechado." |
 | `stock_working` | "O estoque ainda está registrando. Tente daqui a pouco." |
 | `harvest_fixed` | "A safra está fixada no ticket." (a correction at the scale fixed it, not a person) |
 
 The API sends the contracts of the sale with any reason: their sentence follows the reason's, so that nobody reopens a month to find the contract next.
+
+Nothing here tells the owner to reopen a harvest or a month: there is no button yet, and it would be open for nothing. The two sentences come back with the buttons (slice 6, in the spec's table).
 
 ## Paging
 
@@ -85,11 +88,12 @@ The answer comes whole, with at most the 500 oldest of each list. Each list show
 
 - Below 768 px each line is a card with the same words: the day and the ticket, the owner and the product, then "Hoje: …" and "Passaria a ser: …", the balance, or the reason. No horizontal scroll at 320 px; a number never breaks from its unit.
 - The tab stops are the breadcrumb, the ticket links, and the pagers. Semantic tokens only.
+- When the count arrives, a polite status says what it found: "2 saídas mudariam de safra", or "Nenhuma saída antiga mudaria de safra."
 
 ## Not here yet
 
 - "Vendido" and "Resultado bruto", before and after, in "O que muda em cada safra", and what a closing in force keeps and would show (AC-2, AC-3): they come with the feature's slice 2, in `finance`.
-- The order to change the exits, and "Voltar como estava" (AC-6 to AC-12): slices 5 and 6.
+- The order to change the exits, and "Voltar como estava" (AC-6 to AC-12): slices 5 and 6. Until then the notice at the top ends with "Ainda não dá para mudar por aqui."
 
 ## Acceptance checks
 

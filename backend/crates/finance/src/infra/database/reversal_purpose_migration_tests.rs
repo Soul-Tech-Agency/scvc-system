@@ -342,7 +342,7 @@ async fn up_down_up_keeps_every_row_and_the_down_leaves_the_checks_validated(poo
     barter(&pool, &kit, contract_id, sale_id, false).await;
     barter(&pool, &kit, contract_id, sale_id, true).await;
     not_charged_row(&mut pool.acquire().await.unwrap()).await;
-    let snapshot = "SELECT (to_jsonb(o) - 'reason_code')::text FROM finance.offsets o ORDER BY id";
+    let snapshot = "SELECT (to_jsonb(o) - 'reason_code' - 'purchase_id')::text FROM finance.offsets o ORDER BY id";
     let before: Vec<String> = sqlx::query_scalar(snapshot).fetch_all(&pool).await.unwrap();
 
     revert_after(&pool, BEFORE_REVERSAL).await;

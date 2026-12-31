@@ -32,12 +32,14 @@ What a line would give back to the harvest it left isn't counted either: after s
 
 | Kept out, and shown apart | What the line says |
 |---|---|
-| either harvest has a closing in force | "A safra Milho 2025 está fechada. Reabra o fechamento dela para mudar esta saída." |
-| the month of the exit is closed | "O mês 11/2026 está fechado. Reabra o mês para mudar esta saída." |
+| either harvest has a closing in force | "A safra Milho 2025 está fechada." |
+| the month of the exit is closed | "O mês 11/2026 está fechado." |
 | the sale is in a contract, which is of one harvest | "A venda está no contrato 901/2026, da safra Milho 2026." |
 | a load of the company that fits only in part | "Só cabem 400,00 sc das 500,00 sc desta carga." |
 | the stock is still working on the ticket | "O estoque ainda está registrando. Tente daqui a pouco." |
 | the ticket was corrected at the scale, which fixes on it the harvest where it was (Q2) | "A safra está fixada no ticket." |
+
+While there is no button, no line says what to reopen, and the notice at the top ends with "Ainda não dá para mudar por aqui.": the owner would reopen for nothing. With the buttons (slice 6) that phrase goes, and two sentences come back: "Reabra o fechamento dela para mudar esta saída.", after the closed harvest, and "Reabra o mês para mudar esta saída.", after the closed month.
 
 ## User stories
 
@@ -85,7 +87,7 @@ The release changes no record. Only the owner's click does: it adds a movement a
 | 3 | The page, only to read (AC-1 to AC-5): the list he asked for | frontend | 1, 2 |
 | 4 | The sale, the withdrawal and the ticket follow a change of harvest: reading only | `finance`, `weighing` | nothing; **one release before 5** |
 | 5 | The order and "Voltar como estava" (AC-6 to AC-12) | `inventory` | 4 in the air; A4 and A1 |
-| 6 | The buttons | frontend | 5 |
+| 6 | The buttons, with the two "Reabra…" sentences above | frontend | 5 |
 
 **Out of scope:** exits typed by hand (a person chose the harvest); entries (A4); changing a closing's kept numbers; doing any of this by a command.
 

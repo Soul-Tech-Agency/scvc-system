@@ -2,7 +2,7 @@
 
 A grain merchant's feature on the screens: see `docs/company-kinds.md`.
 
-The company withholds some taxes from what it pays a producer for his grain (the Funrural, when the producer contributes on the sale: "retenção na nota") and pays them to the government itself, once a month (the DARF). When the producer contributes on his payroll ("na folha"), the company withholds nothing, of any part: he pays it himself. Spec: `docs/product/features/purchase-tax-withholding.md` and, for the competence month, `docs/product/features/withholding-competence-by-nf.md`, and, for the guide's due date, `docs/product/features/funrural-due-date.md` (at the repository root).
+The company withholds some taxes from what it pays a producer for his grain (the Funrural, when the producer contributes on the sale: "retenção na nota") and pays them to the government itself, once a month (the DARF). When the producer contributes on his payroll ("na folha"), the company withholds nothing, of any part: he pays it himself. Spec: `docs/product/features/purchase-tax-withholding.md` and, for the competence month, `docs/product/features/withholding-competence-by-nf.md`, for the guide's due date, `docs/product/features/funrural-due-date.md`, and, for more than one guide in a month and what leaves one by reversal, `docs/product/features/withholding-guides-history.md` (at the repository root).
 
 ## Entities
 
@@ -50,6 +50,7 @@ A tax withheld on one purchase. Exists only inside a `Purchase` (see Purchase in
 | rate | `i32` | the tax's rate, copied when chosen: a later change of the tax's rate never changes it |
 | amount | `Option<i64>` | cents; `None` while the purchase is unpriced |
 | status | `WithholdingStatus` | `Withheld` (it counts in its month's payable once priced), `Canceled` (it left its month's payable), or `Reverted` (its purchase was canceled after its month was paid with it: the amount stays in that payable; see Undoing) |
+| guide_title_id | `Option<Uuid>` | the guide the amount is on, for a month with more than one (#155). `None`: the month's first one not removed. Only read today: every stored one is `None`, and nothing writes it before the second guide of a month is written |
 
 ### MonthlyWithholding
 
@@ -199,7 +200,7 @@ The guide of a competence month is due in the following month (user, 2026-11-27;
 - **Business day:** Monday to Friday and not a banking holiday: the national holidays plus Carnival Monday and Tuesday and Corpus Christi (`shared_kernel::calendar::banking_holidays`, `BusinessWeek::MondayToFriday`; user, 2026-11-27, rejected: national holidays only). State and municipal holidays and 31/12 don't count (user, 2026-11-27, DD-10: unchanged unless the accountant asks).
 - Examples with `previous_business_day`: competence 10/2026 → 20/11/2026 is Consciência Negra (Friday) → 19/11/2026; `due_day` 9, competence 01/2027 → 09/02/2027 is Carnival Tuesday, 08/02 Carnival Monday → 05/02/2027; `due_day` 31, competence 01/2027 → 28/02/2027 is a Sunday → 26/02/2027.
 - The payable's single installment is created due on `due_on`. Growing or shrinking the payable never changes it; the clerk may move the installment's date by hand while it has no settlement (test `the_month_payable_due_date_moves_by_hand_while_unpaid_and_its_total_stays`).
-- **The payable's own date** (shown on the withheld list, DD-8): the due date of its earliest installment still open, or of its last installment when all are settled. A date moved by hand is the payable's own date.
+- **The payable's own date** (shown on the withheld list, DD-8): the due date of its earliest installment still open, or of its last installment when all are settled. A date moved by hand is the payable's own date. In a month with several guides, a row shows the date of its own.
 
 ### Changing the setting
 
@@ -245,6 +246,23 @@ A tax `update` that changes the payee, the due day, or the due day adjustment pu
 
 The answer has the last 7 days, newest first, at most 100. A notice never changes; it leaves the bell with time, or with the company's data.
 
+## The guides of a month (#155, read only)
+
+The month's payables are its guides, numbered in the order they were created, the removed ones left out. Today a month has one, and it is still written in place (see The payable to the government); the reads already tell several apart, so that the releases that write a reversal on a guide or a second one can follow.
+
+| Figure | What it is |
+|---|---|
+| original | everything that entered the guide: its bill's `amount` |
+| reversed | what reversals took from it, never a payment |
+| paid | its settlements in force, without the reversals |
+| open | original less reversed and paid |
+| in force | original less reversed |
+| difference | the sum of its amounts `Reverted`: what left its purchases after a payment. Shown, never a credit nor an offset (G-3) |
+
+- **An amount belongs to one guide**: the one it names (`guide_title_id`), or the month's first. The withheld list, the purchases waiting for a note, and the bill all ask the same rule (`own_guide!` in `infra/database/purchase_withholding_repository.rs`), so no row repeats and no count changes in a month with two.
+- **Its situation** is the bill's, everywhere (`Guide::status`): `open`, also after a reversal with nothing paid; `partial`; `settled`; `reversed` when reversals emptied it.
+- The migration `20270309100000` only adds two empty columns: this one and `finance.offsets.purchase_id` (the purchase a guide's reversal is about, read by a later slice). Undoing it is refused once either has a value.
+
 ## Usecases
 
 Only an owner grants `withholding_tax:create`, `withholding_tax:update`, and `withholding_tax:delete` to a member, and no integration key receives them; `withholding_tax:read` follows the common rule (`docs/routes-and-permissions.md`).
@@ -259,6 +277,7 @@ Only an owner grants `withholding_tax:create`, `withholding_tax:update`, and `wi
 | producer withholdings get | owner or `withholding_tax:read` | each tax not removed, with the producer's setting (or none) and whether it is withheld for him |
 | producer withholdings update | owner or `withholding_tax:update` | sets or clears (`null`) the producer's setting for each tax given; a new `false`, or a `null` that goes back to a tax not withheld by default, needs `withholding_reason`, one for the whole update (the same rule as a purchase's, "Diga por que este produtor fica sem o imposto."; user, 2026-12-29, FIS-P5); without it nothing is saved. Withholding again needs none |
 | purchase withholdings list | owner or `purchase:read` | the withholdings `Withheld` or `Reverted` of priced purchases, in a period by competence (default) or by `purchased_on` (`period=purchased_on`); filters: `tax_id`, `producer_id`, `status` (only `withheld` or `reverted`; anything else is `invalid` on `status`, "Situação inválida.") |
+| guides list | owner, or `purchase:read` with `title:read` | the guides of the competence months from the one of `from` to the one of `to`, whole whatever their purchases, by month, tax name and number; filter: `tax_id`; `to` before `from` is `invalid` on `to`. `meta` adds up what is listed: `in_force`, `paid`, `open`, `count`, and `reversed_count` |
 | guides waiting list | owner or `purchase:read` | the months' payables with purchases waiting for the note (see The producer's note), the earliest due first; `guides=open` (default: something left to pay) or `paid`, anything else is `invalid` on `guides` ("Escolha as guias a pagar ou as já pagas."); `competence` takes one month |
 | purchases waiting list | owner or `purchase:read` | the purchases that wait in one of them, the oldest first; a payable that isn't there, or is another company's, answers an empty list |
 | withholding competence recompute | owner only | dry run, apply, or forced apply with a note (see Recompute); the assistant has no operation for it |
@@ -273,9 +292,10 @@ Choosing a purchase's taxes is part of `purchase register` (`purchase:create`) a
 - `/withholding-taxes` (the standard routes). `GET` and `PATCH /producer-withholdings/{producer_id}`: the `PATCH` takes `taxes: [{ tax_id, withheld }]`, where `withheld` is `true`, `false`, or `null` (back to the tax's default), and `withholding_reason` (see Usecases); both answer `{ producer_id, producer_name, taxes: [{ tax_id, name, rate, active, withheld_by_default, setting, withheld }] }`, one per tax not removed, where `setting` is the producer's own (`true`, `false`, or `null` for none) and `withheld` whether a new purchase of his takes the tax (`false` for an inactive one). `GET /purchase-withholdings?from=&to=` (both required) answers one row per withholding, with `purchase_id`, `purchased_on`, `producer_id`, `producer_name`, `product_id`, `product_name`, `gross_value` (the purchase's), `tax_id`, `tax_name` (the name copied on the purchase), `rate` (copied, a decimal string), `amount`, `status`, and its month's payable as `title_id` and `title_status` (`null` while the month has none), ordered newest first: `purchased_on DESC`, then the purchase's `created_at DESC, id DESC`, then `tax_name`; its `meta` adds `totals`, one per tax: `tax_id`, `name` (the tax's current name in the registry, while each row keeps the name copied on its purchase), `amount` (the `Withheld` and `Reverted` ones), and `reverted`.
 - `POST /purchases` takes `withholding_tax_ids` (optional) and `producer_note` (required in a company with an active tax; see The producer's note); `PATCH /purchases/{id}` takes `producer_note`, `withholding_tax_ids` and, with it, `installments`; both take `withholding_reason` (see Changing them), which a purchase answers. A purchase carries `withholdings` (`tax_id`, `name`, `rate`, `amount`, `status`), `gross_value`, `withheld_value` (the sum of its withholdings' amounts, whatever their status, so a canceled purchase still shows what it had withheld), and `net_value` (the last three `null` while unpriced), and `competence`, `competence_source`, `competence_pending`, `competence_pending_reason`, `competence_warnings` (see Competence); each row of `GET /purchase-withholdings` adds `competence`, `competence_source` and `competence_pending`; the list takes an optional `period=competence|purchased_on`, `competence` by default (user, 2026-11-25), where `from` and `to` filter the purchase's competence month.
 - `POST /purchase-withholdings/recompute-competence`: the dry run, the apply, and the forced apply (`force: true` with `note`); body and answer in ADR 0028.
+- `GET /purchase-withholdings/guides?from=&to=&tax_id=` (both dates required, no pages) answers per guide `title_id`, `description`, `tax_name`, `competence`, `number`, `due_on`, `original`, `reversed`, `paid`, `open`, `difference`, `status` and `overdue` (see The guides of a month). Each row of `GET /purchase-withholdings` tells its own guide in `title_id`, `title_number`, `title_status`, `title_difference` and `due_on`, and `GET /titles` and `/titles/{id}` give `difference_amount`, only on a guide.
 - `GET /purchase-withholdings/waiting-for-note?guides=&competence=` (no pages) answers per payable `title_id`, `title_description`, `due_on`, `guide_paid`, `purchases_count` and `amount`; its `meta` adds `purchases_count` (each purchase once, also with two taxes) and `amount` of the rows, `months` of the chosen `guides`, and `paid_purchases_count`, whatever the filters. `GET /purchase-withholdings/waiting-for-note/purchases?title_id=` answers its purchases, in pages. `GET /titles/{id}` of such a payable adds `waiting_for_note { purchases_count, amount }` for whoever reads the bill, absent when nothing waits.
 - `GET /purchases/{id}`, and no other route, adds `late_note { case, taxes: [{ name, rate }], withheld_total, current_net_value, new_net_value, closed_month }` (see A note that arrives later), absent when there is nothing to tell; the three amounts are `null` without a price.
-- The routes of the taxes, the producers' settings, the withheld amounts, the purchases waiting for a note, the recompute, and the bell serve grain merchants only: a farm gets 404 (`docs/company-kinds.md`).
+- The routes of the taxes, the producers' settings, the withheld amounts, the guides, the purchases waiting for a note, the recompute, and the bell serve grain merchants only: a farm gets 404 (`docs/company-kinds.md`).
 - **A farm withholds nothing** (`farm` in the purchase usecases, from the active company's kind): `POST /purchases` ignores the taxes, both the producer's and the ones named; `PATCH /purchases/{id}` keeps or takes off the ones withheld before and ignores any other. Neither asks a farm for the note answer or for a reason, and nobody is told. What a farm already withheld, its months, and their payables stay as they are, seen and paid as before.
 - `GET /withholding-notices` answers The bell: `kind`, `purchase_id`, `producer_id`, `producer_name`, `tax_name`, `reason`, `previous_rate`, `rate`, `previous_month`, `month`, `changed_by_name`, `occurred_at`.
 - Export: `financeiro/compras.csv` adds "Motivo do imposto tirado", its last column, and the columns "Competência", "Origem da competência" and "Competência pendente".
@@ -303,7 +323,7 @@ A rate out of range or with more than 2 decimal places is `invalid` on `rate` ("
 |---|---|
 | `finance.withholding_taxes` | the registry; unique `(company_id, name)` among those not removed; `due_day_adjustment` is additive, `NOT NULL DEFAULT 'previous_business_day'`, text with a `CHECK` on the two values (a new column, so the `CHECK` narrows no existing row) |
 | `finance.producer_withholdings` | the producers' settings; primary key `(company_id, producer_id, tax_id)` |
-| `finance.purchase_withholdings` | each purchase's withholdings; primary key `(purchase_id, tax_id)`; `amount` is the only nullable column |
+| `finance.purchase_withholdings` | each purchase's withholdings; primary key `(purchase_id, tax_id)`; `amount` is nullable, and so is `guide_title_id` (additive, migration `20270309100000`; foreign key to `finance.titles`, set to null when the bill is purged) |
 | `finance.monthly_withholdings` | the months; unique `(company_id, tax_id, month)` |
 | `finance.withholding_notices` | The bell; append only, erased with the company |
 

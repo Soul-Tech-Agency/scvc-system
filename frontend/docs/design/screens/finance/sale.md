@@ -88,7 +88,7 @@ One block, always first. Its title is the situation's word, with the hidden pref
 |---|---|---|
 | Pendente | "A venda ainda não gerou conta a receber." (or, when part is priced, "A venda ainda não tem preço em {x} sc, então essa parte não gerou conta a receber.") then "O que falta:" and a list with one item per missing thing (below) | "Definir comprador e preço" (`default`), and, for a missing price of a contract a fixar, "Registrar fixação no contrato" (`outline`, a link to the contract, with `contract:read`) |
 | Precificada | "A venda está registrada: {valor} a receber de {comprador}." and the link(s) to the conta(s): "Ver a conta a receber" for one; when several fixations made the contas, one link per conta, each worded "Fixação de {produto} em {data}"; when several allocations made them (#121), one link per conta, each worded "Contrato {número}" (below) | none |
-| Cancelada | "Esta venda foi cancelada e não gera cobrança." | "Ver retirada da companhia", when the exit is in "Retiradas da companhia" (`/comercial/vendas/retiradas?movimento={id}`); none for a sale to a producer |
+| Cancelada | "Esta venda foi cancelada e não gera cobrança." | "Ver retirada da companhia", when the exit is in "Retiradas da companhia" (`/comercial/vendas/retiradas?movimento={id}&periodo=todos`); none for a sale to a producer |
 | Desfeita | `warning`: "O estoque desfez o movimento desta venda, mas a conta a receber já tinha baixa e foi mantida. Estorne as baixas da conta para fechá-la." and the link "Ver a conta a receber" | none |
 
 **What is missing** (worked out from the sale: no buyer; an item with no price):
@@ -251,7 +251,7 @@ A sale made by an exit (`movement_kind` `exit`): a `Dialog` that asks what the g
 +--------------------------------------------------------------+
 ```
 
-- The fields and their messages are in `company-withdrawals.md`, "The answer".
+- The fields and their messages are in `company-withdrawals.md`, "The answer". The focus starts on the first purpose, not on the link to the exit.
 - A sale to a producer (`transfer`) keeps the `ConfirmDialog` (`simple`) with no question: "A saída de 100,00 sc de Soja não foi uma venda. A venda é cancelada e não gera conta a receber. O estoque não muda."
 - Because the action is named "Cancelar venda", the dismiss button is "Voltar" (6.5).
 - The confirm is `destructive`; pending "Cancelando…", both buttons disabled. **Success:** toast "Venda cancelada."; the badge becomes Cancelada. The answer of a cancel carries every name as `null` (the API returns the sale without them), so the page reads the sale again instead of using it. **Error:** `sale_not_pending` and `title_has_settlements` as an `Alert` inside the dialog with "Atualizar"; the rest as in section 9.

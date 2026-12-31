@@ -128,7 +128,9 @@ use crate::application::repositories::traits::paid_by_other_repository::{
 use crate::application::repositories::traits::partner_contract_attachment_repository::PartnerContractAttachmentRepository;
 use crate::application::repositories::traits::partner_contract_repository::PartnerContractRepository;
 use crate::application::repositories::traits::purchase_repository::PurchaseRepository;
-use crate::application::repositories::traits::purchase_withholding_repository::PurchaseWithholdingRepository;
+use crate::application::repositories::traits::purchase_withholding_repository::{
+    Guide, GuideFilter, PurchaseWithholdingRepository,
+};
 use crate::application::repositories::traits::quality_standard_repository::QualityStandardRepository;
 use crate::application::repositories::traits::sale_repository::SaleRepository;
 use crate::application::repositories::traits::service_contract_repository::ServiceContractRepository;
@@ -559,6 +561,7 @@ pub struct Labels {
     not_charged_shares: HashMap<(Uuid, i16), i64>,
     reversed_shares: HashMap<(Uuid, i16), i64>,
     encontro_shares: HashMap<(Uuid, i16), i64>,
+    guides: HashMap<Uuid, Guide>,
 }
 
 fn share_of(shares: &HashMap<(Uuid, i16), i64>, title_id: Uuid, number: Option<i16>) -> i64 {
@@ -593,6 +596,11 @@ impl Labels {
     /// loaded with [`not_charged_share`](Self::not_charged_share) and never part of it.
     pub fn reversed_share(&self, title_id: Uuid, number: Option<i16>) -> i64 {
         share_of(&self.reversed_shares, title_id, number)
+    }
+
+    /// The title as a month's withheld-tax payable (guia).
+    pub fn guide(&self, title_id: Uuid) -> Option<&Guide> {
+        self.guides.get(&title_id)
     }
 
     /// What a live encontro settled of the title's installment (or of the whole title with `None`).
@@ -790,6 +798,8 @@ pub struct LabelIds {
     pub not_charged_titles: Vec<Uuid>,
     /// The titles whose live "Não cobrar" amounts are wanted (no reason, no author).
     pub not_charged_amounts: Vec<Uuid>,
+    /// The titles that are a month's withheld-tax payable (guia).
+    pub guides: Vec<Uuid>,
     /// (producer, product) of the withdrawals whose `partner_contract_linkable` is wanted;
     /// `None` when it is not asked.
     pub linkable_pairs: Option<Vec<(Uuid, Uuid)>>,
@@ -1135,6 +1145,15 @@ pub async fn load_labels(
             labels.reversed_shares.insert(key, share.reversed);
             labels.encontro_shares.insert(key, share.encontro);
         }
+    }
+    if !ids.guides.is_empty() {
+        labels.guides = repositories
+            .purchase_withholdings
+            .guides(company_id, &GuideFilter::named(ids.guides))
+            .await?
+            .into_iter()
+            .map(|guide| (guide.title_id, guide))
+            .collect();
     }
     let not_charged_ids = unique(ids.not_charged_titles);
     if !not_charged_ids.is_empty() {

@@ -6437,6 +6437,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/purchase-withholdings/guides": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_guide_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/purchase-withholdings/recompute-competence": {
         parameters: {
             query?: never;
@@ -25447,6 +25463,12 @@ export interface components {
             description: string;
             /**
              * Format: int64
+             * @description Of a month's withheld-tax payable: the part of it that left its purchases after a payment
+             * @example 48900
+             */
+            difference_amount?: number | null;
+            /**
+             * Format: int64
              * @description The part of `settled_amount` settled by an encontro de contas
              */
             encontro_amount?: number;
@@ -27651,8 +27673,20 @@ export interface components {
             tax_id: string;
             /** @example Funrural */
             tax_name: string;
+            /**
+             * Format: int64
+             * @description The part of the payable that left its purchases after a payment
+             * @example 0
+             */
+            title_difference?: number | null;
             /** Format: uuid */
             title_id: string | null;
+            /**
+             * Format: int64
+             * @description The payable's place among the month's, 1 the first
+             * @example 1
+             */
+            title_number?: number | null;
             /** @example open */
             title_status: string | null;
         };
@@ -27691,6 +27725,101 @@ export interface components {
             guide: number | null;
             /** Format: int64 */
             run: number;
+        };
+        /** @description A month's withheld-tax payable, whole whatever its purchases; amounts in cents */
+        WithholdingGuideData: {
+            /**
+             * Format: date
+             * @example 2026-11-01
+             */
+            competence: string;
+            /** @example Funrural retido em 11/2026 */
+            description: string;
+            /**
+             * Format: int64
+             * @description The part of it that left its purchases after a payment
+             * @example 0
+             */
+            difference: number;
+            /**
+             * Format: date
+             * @description Its earliest installment still open, or its last one when all are settled
+             * @example 2026-12-18
+             */
+            due_on: string;
+            /**
+             * Format: int64
+             * @description Its place among the month's, 1 the first
+             * @example 1
+             */
+            number: number;
+            /**
+             * Format: int64
+             * @description `original` less `reversed` and `paid`
+             * @example 32600
+             */
+            open: number;
+            /**
+             * Format: int64
+             * @description Everything that entered it
+             * @example 48900
+             */
+            original: number;
+            overdue: boolean;
+            /**
+             * Format: int64
+             * @example 0
+             */
+            paid: number;
+            /**
+             * Format: int64
+             * @description What reversals took from it; never a payment
+             * @example 16300
+             */
+            reversed: number;
+            /**
+             * @description As its bill's: `open` (nothing paid, even after a reversal), `partial`, `settled` or
+             *     `reversed` (emptied by reversals)
+             * @example open
+             */
+            status: string;
+            /** @example Funrural */
+            tax_name: string;
+            /** Format: uuid */
+            title_id: string;
+        };
+        WithholdingGuideListBody: {
+            data: components["schemas"]["WithholdingGuideData"][];
+            meta: components["schemas"]["WithholdingGuideListMeta"];
+        };
+        WithholdingGuideListMeta: {
+            /**
+             * Format: int64
+             * @example 1
+             */
+            count: number;
+            /**
+             * Format: int64
+             * @description `original` less `reversed` of the payables listed
+             * @example 32600
+             */
+            in_force: number;
+            /**
+             * Format: int64
+             * @example 32600
+             */
+            open: number;
+            /**
+             * Format: int64
+             * @example 0
+             */
+            paid: number;
+            /**
+             * Format: int64
+             * @description Of `count`, the `reversed` ones
+             * @example 0
+             */
+            reversed_count: number;
         };
         WithholdingNoticeData: {
             /** @description Null when a key or the system made the change */
@@ -73978,7 +74107,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The amounts withheld (`withheld`) or reverted (`reverted`: its purchase was canceled, or stopped withholding the tax, after its month's payable was paid, even in part, so the amount stays there) of the priced purchases in the period (both dates required; by default on the purchase's `competence` month, from the month of `from` to `to`; with `period=purchased_on`, on `purchased_on`), each with its `competence`, `competence_source`, `competence_pending` and `competence_pending_reason`, latest first (`purchased_on`, the purchase's `created_at`, then `id`), each with its month's payable (`title_id`, `title_status`, and `due_on`, the payable's earliest open installment's date or its last one's when all are settled; null while the month has none); canceled ones are left out. `meta.totals` has one line per tax over the whole filtered set: `amount` (withheld and reverted) and `reverted` */
+            /** @description The amounts withheld (`withheld`) or reverted (`reverted`: its purchase was canceled, or stopped withholding the tax, after its month's payable was paid, even in part, so the amount stays there) of the priced purchases in the period (both dates required; by default on the purchase's `competence` month, from the month of `from` to `to`; with `period=purchased_on`, on `purchased_on`), each with its `competence`, `competence_source`, `competence_pending` and `competence_pending_reason`, latest first (`purchased_on`, the purchase's `created_at`, then `id`), each with its own payable of the month (`title_id`, `title_number`, `title_status`, `title_difference`, and `due_on`, the payable's earliest open installment's date or its last one's when all are settled; null while the month has none); canceled ones are left out. `meta.totals` has one line per tax over the whole filtered set: `amount` (withheld and reverted) and `reverted` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -74024,6 +74153,96 @@ export interface operations {
                 };
             };
             /** @description Invalid page or period, a `period` other than `competence` or `purchased_on`, or a `status` other than `withheld` or `reverted` (`invalid`, with `field`; the status's message is "Situação inválida.") */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_guide_list: {
+        parameters: {
+            query: {
+                /**
+                 * @description A date of the first competence month
+                 * @example 2026-11-01
+                 */
+                from: string;
+                /**
+                 * @description A date of the last competence month
+                 * @example 2026-11-30
+                 */
+                to: string;
+                tax_id?: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The withheld-tax payables of the competence months from the one of `from` to the one of `to`, of one tax or of all: by month, tax name and number, not paged. `meta` adds up the ones listed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WithholdingGuideListBody"];
+                };
+            };
+            /** @description Malformed query or a missing date (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `purchase:read` or `title:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The company is a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `to` before `from` (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;

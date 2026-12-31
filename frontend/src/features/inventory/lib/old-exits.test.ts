@@ -18,13 +18,10 @@ describe("keptText", () => {
       { contracts: [CONTRACT, { ...CONTRACT, number: "902/2026" }] },
     ],
     [
-      "A safra Milho 2024 está fechada. Reabra o fechamento dela para mudar esta saída.",
+      "A safra Milho 2024 está fechada.",
       { reason: "closed_harvest", closed_harvest_id: "milho-2024", closed_harvest_name: "Milho 2024" },
     ],
-    [
-      "O mês 11/2026 está fechado. Reabra o mês para mudar esta saída.",
-      { reason: "closed_month", closed_month: "2026-11" },
-    ],
+    ["O mês 11/2026 está fechado.", { reason: "closed_month", closed_month: "2026-11" }],
     ["O estoque ainda está registrando. Tente daqui a pouco.", { reason: "stock_working" }],
     ["A safra está fixada no ticket.", { reason: "harvest_fixed" }],
     [

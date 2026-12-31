@@ -110,9 +110,13 @@ describe("WithdrawalsPage", () => {
     );
     first.unmount();
 
-    renderPage(<WithdrawalsPage />, { membership: restrictedTo("withdrawal:read") });
+    const second = renderPage(<WithdrawalsPage />, { membership: restrictedTo("withdrawal:read") });
     expect(await screen.findByRole("heading", { name: "Nenhuma retirada neste período" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Ver retiradas da companhia" })).not.toBeInTheDocument();
+    second.unmount();
+
+    renderPage(<WithdrawalsPage />, { company: farmCompany });
+    expect(await screen.findByRole("link", { name: "Ver retiradas da fazenda" })).toBeInTheDocument();
   });
 
   it("disables the fee and the não cobrar of a withdrawal whose conta has a baixa", async () => {
