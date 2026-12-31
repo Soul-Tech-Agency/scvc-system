@@ -27,18 +27,30 @@ impl inventory::UndoCheck for FinanceUndoGuard {
     ) -> Result<inventory::UndoAccounts, UseCaseError> {
         let targets = finance::UndoTargets {
             purchase_ids: operations.purchase_ids.clone(),
-            input_purchase_ids: operations
-                .input_purchase
-                .iter()
-                .filter(|purchase| purchase.whole)
-                .map(|purchase| purchase.id)
-                .collect(),
+            input_purchase: operations.input_purchase.as_ref().map(|purchase| {
+                finance::UndoneInputPurchase {
+                    id: purchase.id,
+                    receipt_ids: purchase.receipt_ids.clone(),
+                    whole: purchase.whole,
+                    reason: purchase.reason.clone(),
+                }
+            }),
             movement_ids: operations.movement_ids.clone(),
         };
         let notes = FiscalNoteDirectory::new(self.pool.clone());
+        let accounts = finance::check_undo(&self.pool, &notes, actor, &targets).await?;
         Ok(inventory::UndoAccounts {
-            titles: finance::check_undo(&self.pool, &notes, actor, &targets).await?,
-            input_purchase: None,
+            titles: accounts.titles,
+            input_purchase: accounts
+                .input_purchase
+                .map(|hold| inventory::InputPurchaseHold {
+                    id: hold.id,
+                    version: hold.version,
+                    receipt_ids: hold.receipt_ids,
+                    whole: hold.whole,
+                    reason: hold.reason,
+                    action: hold.action,
+                }),
         })
     }
 
@@ -81,6 +93,19 @@ impl inventory::UndoGuard for FinanceUndoGuard {
         company_id: Uuid,
         accounts: &inventory::UndoAccounts,
     ) -> Result<(), RepositoryError> {
-        finance::hold_undo(conn, company_id, &accounts.titles).await
+        let accounts = finance::UndoAccounts {
+            titles: accounts.titles.clone(),
+            input_purchase: accounts.input_purchase.as_ref().map(|hold| {
+                finance::InputPurchaseHold {
+                    id: hold.id,
+                    version: hold.version,
+                    receipt_ids: hold.receipt_ids.clone(),
+                    whole: hold.whole,
+                    reason: hold.reason.clone(),
+                    action: hold.action.clone(),
+                }
+            }),
+        };
+        finance::hold_undo(conn, company_id, &accounts).await
     }
 }

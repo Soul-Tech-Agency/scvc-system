@@ -129,32 +129,33 @@ impl MoveRow {
     }
 }
 
-/// Linking an entry gives it a new version and nothing else, so whoever is removing or changing it
-/// at the same time gets the conflict, or this one does.
+/// Locks the entry an advance links, still as it was read. It is then written as it is, for a new
+/// version, so whoever is removing or changing it at the same time gets the conflict, or this one
+/// does.
 pub(super) async fn hold_linked_entry(
     conn: &mut PgConnection,
     entry: &Transaction,
 ) -> Result<(), RepositoryError> {
     let held = sqlx::query(
-        "UPDATE finance.transactions t SET version = version + 1
-         WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL AND origin = 'manual'
-           AND version = $3
+        "SELECT t.id FROM finance.transactions t
+         WHERE t.id = $1 AND t.company_id = $2 AND t.deleted_at IS NULL AND t.origin = 'manual'
+           AND t.version = $3
            AND EXISTS (SELECT 1 FROM finance.accounts a
                        WHERE a.id = t.account_id AND a.company_id = t.company_id
                          AND a.kind <> 'card')
            AND NOT EXISTS (SELECT 1 FROM finance.contract_advance_moves m
                            WHERE m.company_id = t.company_id AND m.transaction_id = t.id
-                             AND m.reversed_at IS NULL)",
+                             AND m.reversed_at IS NULL)
+         FOR UPDATE OF t",
     )
     .bind(entry.id())
     .bind(entry.company_id())
     .bind(entry.version())
-    .execute(conn)
+    .fetch_optional(conn)
     .await?;
-    if held.rows_affected() == 1 {
-        Ok(())
-    } else {
-        Err(conflict("transactions"))
+    match held {
+        Some(_) => Ok(()),
+        None => Err(conflict("transactions")),
     }
 }
 

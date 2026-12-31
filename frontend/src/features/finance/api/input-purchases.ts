@@ -56,6 +56,13 @@ export async function registerInputPurchase(
   return { purchase: dataOf(result).data, alreadySaved: result.response.status === 200 };
 }
 
+export async function undoInputPurchase(
+  id: string,
+  body: components["schemas"]["UndoInputPurchaseBody"],
+): Promise<InputPurchase> {
+  return dataOf(await api.POST("/input-purchases/{id}/undo", { params: { path: { id } }, body })).data;
+}
+
 export function inputPurchaseListQueryOptions(params: InputPurchaseListParams) {
   return queryOptions({
     queryKey: inputPurchaseKeys.list(params),
@@ -110,5 +117,18 @@ export function useRegisterInputPurchase() {
       if (mayHaveBeenSaved(error)) void refreshAfterInputPurchase(queryClient);
       return refreshPermissionsOnForbidden(queryClient, error);
     },
+  });
+}
+
+export function useUndoInputPurchase() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, version, reason }: { id: string; version: number; reason: string }) =>
+      undoInputPurchase(id, { version, reason }),
+    onSuccess: (purchase) => {
+      queryClient.setQueryData(inputPurchaseKeys.detail(purchase.id), purchase);
+      return refreshAfterInputPurchase(queryClient);
+    },
+    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
   });
 }

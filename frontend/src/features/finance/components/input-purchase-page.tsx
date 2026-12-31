@@ -452,7 +452,9 @@ function InputPurchaseView({
   const [reversing, setReversing] = useState(false);
   const entries = canSeeMovements && !awaitsGoods(purchase) ? hasEntries(movements) : null;
   const standing = purchase.status === "registered" && !purchase.undone;
-  const reversible = standing && reversibleEntry(movements?.data) !== null;
+  const undoableWithoutEntry =
+    INPUT_PURCHASE_UNDO_ASKS_REASON && canSeeMovements && movements !== undefined && purchase.version !== undefined;
+  const reversible = standing && (undoableWithoutEntry || reversibleEntry(movements?.data) !== null);
   const supplier = purchase.supplier_name ?? REMOVED_SUPPLIER_LABEL;
   const description = [
     supplier,

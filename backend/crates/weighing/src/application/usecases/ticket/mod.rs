@@ -92,7 +92,7 @@ use crate::enterprise::value_objects::manual_ticket::{
 use crate::enterprise::value_objects::participant_link::ParticipantLink;
 use crate::enterprise::value_objects::plate::Plate;
 use crate::enterprise::value_objects::residue::{ResidueAnswer, skipped_code};
-use crate::enterprise::value_objects::ticket_link::TicketLink;
+use crate::enterprise::value_objects::ticket_link::{LinkAmounts, TicketLink};
 use crate::enterprise::value_objects::weights::kilograms;
 use shared_kernel::events::{ScaleReviewKind, TicketScaleRemovalToReview};
 
@@ -1044,8 +1044,15 @@ pub async fn ensure_harvest_open(
     }
 }
 
-pub fn sees_title_amounts(actor: &Actor) -> bool {
-    actor.user_id().is_some() && actor.has("title:read")
+/// The part deducted from a contract's advance asks for the contracts too (contract-advances AC-12).
+pub fn link_amounts(actor: &Actor) -> LinkAmounts {
+    if actor.user_id().is_none() || !actor.has("title:read") {
+        LinkAmounts::Hidden
+    } else if actor.has("contract:read") {
+        LinkAmounts::All
+    } else {
+        LinkAmounts::WithoutAdvance
+    }
 }
 
 pub fn sees_balance_quantity(actor: &Actor) -> bool {

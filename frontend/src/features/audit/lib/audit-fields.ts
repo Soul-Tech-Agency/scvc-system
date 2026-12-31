@@ -58,6 +58,7 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
   differs_from_register: "Celular diferente do cadastro",
   residue_product_id: "Produto do resíduo",
   package_grams: "Quilos por embalagem",
+  received_on: "Data do recebimento",
   received_tickets: "Tickets já recebidos que mudaram",
   received_with_two_moistures: "Ficaram com duas umidades",
   "brokerage_leftover.keeps": "Fica com o corretor que saiu",
@@ -1253,6 +1254,7 @@ export const VALUE_LABELS: Readonly<Record<string, Readonly<Record<string, strin
     salary_deductions_exceed: "Os descontos passam do salário",
     title_has_settlements: "A conta já tem baixa",
     period_closed: "Mês fechado",
+    product_not_found: "Produto não encontrado",
     invalid: "Dados inválidos",
   },
   origin: {

@@ -74,6 +74,7 @@ const APPLIED_HINT = "Se parte já foi aplicada, cancele a aplicação em Lavour
 
 export const INPUT_UNDO_TEXTS = {
   whole: "Tudo o que esta compra trouxe sai do estoque, e a conta a pagar fica “Estornada”.",
+  nothingEntered: "Nada desta compra entrou no estoque. A conta a pagar fica “Estornada”.",
   receiptTitle: (day: string) => `Estornar o recebimento de ${formatDate(day)}?`,
   receipt:
     "Só o que chegou neste recebimento sai do estoque. A compra e a conta a pagar continuam, e a quantidade volta para “Falta receber”.",
@@ -109,6 +110,7 @@ export type ReverseMovementDialogProps = {
   record: ReversibleRecord;
   productName: string | null;
   receiptOn?: string | null;
+  undoWithoutEntry?: { send: (reason: string) => Promise<unknown>; refresh: () => void; onUndone: () => void };
   notice?: ReactNode;
   extra?: ReactNode;
   onReversed?: (movement: Movement) => void;
@@ -122,6 +124,7 @@ export function ReverseMovementDialog({
   record,
   productName,
   receiptOn = null,
+  undoWithoutEntry,
   notice,
   extra,
   onReversed,
@@ -134,6 +137,7 @@ export function ReverseMovementDialog({
   const wholeOrReceipt = receiptOn === null ? "purchase" : "receipt";
   const inputInsufficient =
     receiptOn === null ? INPUT_UNDO_TEXTS.wholeInsufficient : INPUT_UNDO_TEXTS.receiptInsufficient;
+  const inputText = receiptOn === null ? INPUT_UNDO_TEXTS.whole : INPUT_UNDO_TEXTS.receipt;
   const [goesNegative, setGoesNegative] = useState(false);
   if (!open && goesNegative) setGoesNegative(false);
   const reverse = useMutation({
@@ -158,7 +162,7 @@ export function ReverseMovementDialog({
       description={
         <>
           {undoesInput ? (
-            <span className="block">{receiptOn === null ? INPUT_UNDO_TEXTS.whole : INPUT_UNDO_TEXTS.receipt}</span>
+            <span className="block">{undoWithoutEntry ? INPUT_UNDO_TEXTS.nothingEntered : inputText}</span>
           ) : (
             <>
               <span className="block">{REVERSE_STOCK_SENTENCE}</span>
@@ -174,14 +178,16 @@ export function ReverseMovementDialog({
       reason={asksReason ? PURCHASE_REASON : undefined}
       onConfirm={async (reason) => {
         const sent = undoesInput || !asksReason ? reason : reason.replace(/\s+/g, " ");
-        let movement: Movement;
+        let movement: Movement | null = null;
         try {
-          movement = await reverse.mutateAsync(asksReason ? sent : null);
+          if (undoWithoutEntry) await undoWithoutEntry.send(reason);
+          else movement = await reverse.mutateAsync(asksReason ? sent : null);
         } catch (error) {
           throw undoesInput ? withChangedText(error) : error;
         }
         notify.success(receiptOn === null ? SUCCESS_MESSAGE[record] : INPUT_UNDO_TEXTS.receiptDone);
-        onReversed?.(movement);
+        if (movement) onReversed?.(movement);
+        else undoWithoutEntry?.onUndone();
       }}
       codes={[
         "insufficient_stock",
@@ -200,7 +206,10 @@ export function ReverseMovementDialog({
             variant="outline"
             size="sm"
             className="mt-1 text-foreground max-md:h-11"
-            onClick={() => void queryClient.invalidateQueries({ queryKey: movementKeys.all })}
+            onClick={() => {
+              undoWithoutEntry?.refresh();
+              void queryClient.invalidateQueries({ queryKey: movementKeys.all });
+            }}
           >
             {INPUT_UNDO_TEXTS.refresh}
           </Button>
