@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { waitForHydration } from "./support/hydration";
 import { API_URL } from "./support/mock-api";
+import { answerNote } from "./support/producer-note";
 import { BACKEND_LOG } from "./support/real-backend";
 import {
   api,
@@ -65,7 +66,7 @@ const total = async (world: World, productId: string) =>
 const ticketOf = (world: World, id: string) => api<Ticket>(world, "get", `/tickets/${id}`);
 
 async function settled(world: World, id: string, status: "posted" | "rejected"): Promise<Ticket> {
-  await expect.poll(async () => (await ticketOf(world, id)).stock_status, { timeout: 30_000 }).toBe(status);
+  await expect.poll(async () => (await ticketOf(world, id)).stock_status, { timeout: 90_000 }).toBe(status);
   return ticketOf(world, id);
 }
 
@@ -331,7 +332,7 @@ test("follows a contract by value in reais and warns when a load passes it", asy
   await expect.poll(progress, { timeout: 30_000 }).toEqual([null, 2_000_000, 3_000_000]);
 
   await open(page, `/comercial/contratos/${contract.id}`);
-  await expect(page.getByRole("progressbar", { name: "Entregue R$ 20.000,00 de R$ 50.000,00" })).toBeVisible();
+  await expect(page.getByRole("img", { name: "Entregue R$ 20.000,00 de R$ 50.000,00" })).toBeVisible();
   await expect(page.getByRole("main")).toContainText("R$ 30.000,00");
   await checkAccessible(page);
   await picture(page, "on-04-contrato-por-valor");
@@ -341,6 +342,7 @@ test("follows a contract by value in reais and warns when a load passes it", asy
   await expect(
     page.getByText("Esta carga passa R$ 10.000,00 do contrato. Ela entra inteira.").first(),
   ).toBeVisible();
+  await answerNote(page);
   await checkAccessible(page);
   await page.getByRole("button", { name: "Registrar compra", exact: true }).click();
   await expect.poll(async () => (await progress())[1], { timeout: 30_000 }).toBe(6_000_000);

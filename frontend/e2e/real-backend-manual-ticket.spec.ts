@@ -43,7 +43,7 @@ test("registers a manual ticket with discounts, which waits for approval and the
   await expect(discounts.getByRole("row", { name: /Impureza/ })).toContainText("200");
   const weights = page.getByRole("table", { name: "Pesos do ticket" });
   await expect(weights.getByRole("row", { name: /Peso final/ })).toContainText("19.400");
-  await expect(page.getByText(/só entra no estoque depois que um responsável aprovar/)).toBeVisible();
+  await expect(page.getByText(/^Este ticket foi digitado à mão\. Ele só entra no estoque depois/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Recusar ticket" })).toBeVisible();
   const inStock = async () =>
     (await api<{ quantity: number }[]>(world, "get", "/stock-balances?per_page=100"))
