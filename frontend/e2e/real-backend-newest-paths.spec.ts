@@ -70,6 +70,8 @@ test("tells the approver and then the buyer in the bell, and each card opens the
   await api(world, "patch", "/procurement/settings", { approval_required: true });
   const { id } = await api<{ id: string }>(world, "post", "/purchase-requests", {
     item: "Cimento E2E",
+    quantity: "10",
+    unit: "bag",
     requested_by: "José",
   });
   await api(world, "post", `/purchase-requests/${id}/quotes`, {
@@ -327,6 +329,7 @@ test("refuses a due date in a closed month and offers the default date again", a
     `/comercial/compras/nova?produtor=${producer.id}&produto=${soy.productId}&safra=${soy.harvestId}`,
   );
   await page.getByRole("textbox", { name: "Data da compra" }).fill(br(bought));
+  await page.getByRole("textbox", { name: "Hora da compra" }).fill("10:00");
   await page.getByRole("textbox", { name: "Quantidade", exact: true }).fill("100");
   await page.getByRole("radio", { name: "Pela lousa do dia" }).check();
   await page.getByRole("radio", { name: "Sim, a nota já está aqui" }).check();
