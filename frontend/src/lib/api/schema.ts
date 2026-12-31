@@ -12790,7 +12790,7 @@ export interface components {
             product_id?: string;
         };
         /** @enum {string} */
-        DashboardChartPeriodData: "this_month" | "last_month" | "this_year";
+        DashboardChartPeriodData: "this_month" | "last_month" | "this_year" | "last_year";
         DashboardChartPointData: {
             reason?: components["schemas"]["DashboardChartMissingData"];
             /**

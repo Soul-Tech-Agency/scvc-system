@@ -197,7 +197,7 @@ The new model has D-1 to D-4, in [custom-dashboard-grid](custom-dashboard-grid.m
 
 Two shapes only (C-2): **columns by month**, with one to three series, and **horizontal bars**, one per category, product, account or person. The chart decides its shape; the member doesn't choose it. A chart is either ready-made, from the lists below, or built by the member ([Monte o seu gráfico](#monte-o-seu-gráfico)).
 
-"6 months" (the default) is the current month and the five before it; the other choice is 12. Months and "today" are Brasília's. "Period" is this month (default), last month or this year. **Σ** marks a chart that "Personalizar" opens as an editable formula. A grain chart shows **one product**; where it says "harvest", the choice is every harvest and sem safra (default), or one harvest.
+"6 months" (the default) is the current month and the five before it; the other choice is 12. Months and "today" are Brasília's. "Period" is this month (default), last month, this year or last year, the whole January to December before this one ("Ano passado" is read first, and offered from the next release on). **Σ** marks a chart that "Personalizar" opens as an editable formula. A grain chart shows **one product**; where it says "harvest", the choice is every harvest and sem safra (default), or one harvest.
 
 **What exists (2026-12-25).** All 34 ready-made charts below are built, server and screens, on the dashboard's branches. **None is published yet:** production has no charts.
 
@@ -469,7 +469,7 @@ Example: Carla, owner of "Cerealista Boa Safra"; today 26/11/2026; one bank acco
 | Chart names and suggested titles | the 34 names of the tables in [The charts](#the-charts), column "Chart" |
 | With a product, a harvest, an account or a category | {gráfico} · {produto} · {gráfico} · {produto} · {safra} · {gráfico} · {conta} · {categoria} por mês |
 | Added (toast) | Gráfico adicionado. |
-| Period | Período · Últimos 6 meses · Últimos 12 meses · Este mês · Mês passado · Este ano |
+| Period | Período · Últimos 6 meses · Últimos 12 meses · Este mês · Mês passado · Este ano · Ano passado |
 | Choices | Todas as contas · Todas as safras · Categoria · Escolha a categoria. · Escolha a safra. |
 | Current month | {mês} (em andamento) |
 | Series | Entradas · Saídas · A receber · A pagar · Compras · Vendas · Compra · Venda |

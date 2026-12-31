@@ -7,7 +7,7 @@ ADR 0030 D13, slices S2a, S2b and S2d: 16 charts of money, 15 of grain and 3 of 
 `{ "id", "kind": "chart", "title", "width", "ready": { "chart", "options" }, "grid", "model", "phone" }`
 
 - `width` is 1 to 3. `grid` (`w` 4 to 12, `h` 3 to 8), `model` and `phone` are optional and follow the rules of a number card (`layout-and-formula.md`, "Place, model and order on the phone"). The title follows the number card's rules and is personal data.
-- `options` has only what the chart takes. `months` (6 or 12), `period` (`this_month`, `last_month`, `this_year`), `category_id` and `product_id` are required where they apply; without `account_id` the chart is of every account, and without `harvest` of every harvest and sem safra. `harvest` is an id: `current` is 422. No date is stored.
+- `options` has only what the chart takes. `months` (6 or 12), `period` (`this_month`, `last_month`, `this_year`, `last_year`), `category_id` and `product_id` are required where they apply; without `account_id` the chart is of every account, and without `harvest` of every harvest and sem safra. `harvest` is an id: `current` is 422. No date is stored.
 - An unknown chart, an unknown option name or any other field is 400. An option the chart does not take, a missing one or a bad value is 422 on `cards/3/ready/options/<name>`.
 - An account, category, product or harvest that does not exist is accepted and answers `unavailable`.
 - A chart with `series` or of a later slice is an unsupported card (`layout-and-formula.md`).
@@ -61,7 +61,8 @@ ADR 0053 D8 and D11. The accounts of these charts are without the credit cards: 
 ## Windows
 
 - "Today" is the evaluation's, in Brasília. What happened: the current month, `in_progress`, and the ones before it. What falls due: the current month and the next five, then `later`, never `in_progress`.
-- A period is whole calendar months; `this_year` is January to December.
+- A period is whole calendar months; `this_year` is January to December, and `last_year` the January to December before it.
+- **Release rule of `last_year`:** the version that offers it is published after the one that only reads it. A version from before refuses it in a save and shows a stored card with it as unsupported, kept whole. This server reads and accepts it; the screen offers it only with `LAST_YEAR_ACTIVE` on (`frontend/src/features/dashboard/lib/chart-choice.ts`).
 - `expected_cash` starts from the balance of the accounts, puts what is overdue in the current month and adds up month by month. Its last column equals the "Caixa projetado" of the numbers.
 
 ## Payroll

@@ -99055,7 +99055,8 @@
         "enum": [
           "this_month",
           "last_month",
-          "this_year"
+          "this_year",
+          "last_year"
         ]
       },
       "DashboardChartPointData": {

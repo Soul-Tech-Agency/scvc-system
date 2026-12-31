@@ -424,7 +424,7 @@ components:
                 is all of them (every harvest and sem safra).
               properties:
                 months: { type: integer, enum: [6, 12] }
-                period: { type: string, enum: [this_month, last_month, this_year] }
+                period: { type: string, enum: [this_month, last_month, this_year, last_year] }
                 account_id: { type: string, format: uuid }
                 category_id: { type: string, format: uuid }
                 product_id: { type: string, format: uuid }
