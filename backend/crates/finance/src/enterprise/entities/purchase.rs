@@ -540,9 +540,15 @@ impl Purchase {
     }
 
     /// Without the producer's note nothing is withheld, so the taxes it had leave it and the
-    /// answer is their reason.
+    /// answer is their reason. A purchase opened from its note takes no other answer.
     pub fn answer_note(&mut self, note: ProducerNote) -> Result<(), DomainError> {
         self.check_open()?;
+        if self.fiscal_note.is_some() && note != ProducerNote::WithNote {
+            return Err(DomainError::Invalid {
+                field: "producer_note",
+                message: "Esta compra foi aberta a partir da nota do produtor. Para mudar esta resposta, estorne a compra.".to_string(),
+            });
+        }
         if note == ProducerNote::WithoutNote {
             self.withholdings
                 .retain(|withholding| withholding.status == WithholdingStatus::Reverted);

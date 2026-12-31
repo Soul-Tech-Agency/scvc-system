@@ -22,7 +22,7 @@ In a table of its own, `finance.purchase_fiscal_notes`: the note's id and number
 
 ## D3. Which purchase holds a note
 
-The one opened from it, until it is `canceled`; one left `reverted`, with a payment still on its bill, holds it. The row's `released_at` is filled when the purchase is canceled, and the unique index allows one row without it per note. A server older than this table cancels without filling it. So the question always reads the purchase's status too, and the register first releases the rows of canceled purchases of that note, in the same transaction.
+The one opened from it, until it is `canceled`; one left `reverted`, with a payment still on its bill, holds it until that payment is reversed, which takes the bill too. The row's `released_at` is filled when the purchase is canceled, and the unique index allows one row without it per note. A server older than this table cancels without filling it, and the reversal of a payment doesn't touch the purchase. So the question always reads the purchase's status and its bill too, and the register first releases the rows of the purchases of that note that no longer hold it, in the same transaction.
 
 A purchase linked by hand is found by `fiscal`'s link. It also stops a second one, and frees the note when it is canceled.
 

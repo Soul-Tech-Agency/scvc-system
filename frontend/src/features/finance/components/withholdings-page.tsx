@@ -500,7 +500,7 @@ function WithholdingsList() {
     helper.display({
       id: "product",
       header: "Produto",
-      meta: { className: "whitespace-normal wrap-anywhere" },
+      meta: { className: "whitespace-normal" },
       cell: (info) => info.row.original.product_name ?? REMOVED_PRODUCT_LABEL,
     }),
     helper.display({

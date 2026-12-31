@@ -28,6 +28,20 @@ use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::period_touch::{ClosedPeriod, PeriodTouch};
 
+/// Whether the purchase `p` no longer uses its note: canceled, or undone and without a bill. One
+/// undone while its bill was being paid stays `reverted`, also after that payment is reversed and
+/// takes the bill with it.
+macro_rules! lets_its_note_go {
+    () => {
+        "(p.status = 'canceled' OR (p.status = 'reverted' AND NOT EXISTS (
+            SELECT 1 FROM finance.titles b
+            WHERE b.origin = 'purchase' AND b.origin_id = p.id
+              AND b.deleted_at IS NULL AND b.reversed_by_offset_id IS NULL)))"
+    };
+}
+
+pub(super) use lets_its_note_go;
+
 /// The unique index that keeps one live title per note (M2).
 pub const TITLES_FISCAL_INVOICE_KEY: &str = "titles_fiscal_invoice_key";
 
@@ -52,19 +66,23 @@ async fn purchase_of_note(
     invoice_id: Uuid,
     linked: Option<Uuid>,
 ) -> Result<Option<FiscalNotePurchase>, RepositoryError> {
-    let row: Option<(Uuid, NaiveDate, String, bool)> = sqlx::query_as(
+    let row: Option<(Uuid, NaiveDate, String, bool)> = sqlx::query_as(concat!(
         "WITH holding AS (
            SELECT n.purchase_id FROM finance.purchase_fiscal_notes n
            JOIN finance.purchases p ON p.id = n.purchase_id
            WHERE n.company_id = $1 AND n.invoice_id = $2 AND n.released_at IS NULL
-             AND p.status <> 'canceled'
-         )
-         SELECT p.id, p.purchased_on, p.status,
+             AND NOT ",
+        lets_its_note_go!(),
+        ")
+         SELECT p.id, p.purchased_on,
+                CASE WHEN ",
+        lets_its_note_go!(),
+        " THEN 'canceled' ELSE p.status END,
                 EXISTS (SELECT 1 FROM finance.purchase_fiscal_notes n
                         WHERE n.purchase_id = p.id AND n.invoice_id = $2)
          FROM finance.purchases p
          WHERE p.company_id = $1 AND p.id = COALESCE((SELECT purchase_id FROM holding), $3)",
-    )
+    ))
     .bind(company_id)
     .bind(invoice_id)
     .bind(linked)

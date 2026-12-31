@@ -18,7 +18,7 @@ import {
 } from "react";
 import { useForm, useFormState, useWatch, type UseFormReturn } from "react-hook-form";
 
-import { CLOSED_HARVEST_TEXTS } from "@/components/shared/closed-harvest-hint";
+import { ClosedHarvestHint } from "@/components/shared/closed-harvest-hint";
 import { DateInput } from "@/components/shared/date-input";
 import { EarlierRecordActions } from "@/components/shared/earlier-record-actions";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
@@ -39,7 +39,7 @@ import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { getActiveCompanyId } from "@/lib/active-company";
-import { ApiError, isApiError } from "@/lib/api/api-error";
+import { isApiError } from "@/lib/api/api-error";
 import {
   ALREADY_SAVED_MESSAGE,
   REGISTER_KEY_ERRORS,
@@ -234,7 +234,7 @@ const API_ERRORS: ApiErrorOptions<PurchaseFormInput> = {
     contract_mismatch: "contract",
     contract_closed: "contract",
     harvest_crop_mismatch: "harvest",
-    [HARVEST_CLOSED]: "alert",
+    [HARVEST_CLOSED]: "harvest",
     product_not_grain: "product",
     withholding_tax_inactive: "withholdings",
     installments_total_mismatch: "none",
@@ -450,7 +450,7 @@ function QuantityNote({
   const other = quantity !== null && quantity > 0 ? formatQuantity(quantity, unit === "sc" ? "kg" : "sc") : null;
   const over = available !== null && quantity !== null && quantity > available;
   const converted = other ? <span className="tabular-nums">{`(${other})`}</span> : null;
-  if (errors.quantity?.type === PURCHASE_ABOVE_BALANCE) return converted;
+  if (errors.quantity?.type === PURCHASE_ABOVE_BALANCE) return null;
   if (!other && available === null && !loading) return null;
   return (
     <span className="flex flex-col gap-1">
@@ -616,7 +616,6 @@ function PurchaseForm({
   const canReadContracts = useCan("contract:read");
   const canReadTaxes = useCan("withholding_tax:read");
   const canReadPurchases = useCan("purchase:read");
-  const canReadClosings = useCan("finance_report:read");
   const leavePath = canReadPurchases ? COMMERCIAL_PATHS.purchases : "/";
   const another = useRef(false);
   const lastAnother = useRef(false);
@@ -649,7 +648,7 @@ function PurchaseForm({
   const producerNote = values.producerNote ?? null;
   const withoutNote = producerNote === "without";
   const withoutHarvest = harvest === WITHOUT_HARVEST;
-  const { isSubmitting } = form.formState;
+  const { isSubmitting, errors } = form.formState;
   const overConfirmed = useRef<string | null>(null);
 
   const productQuery = useQuery({
@@ -1006,13 +1005,6 @@ function PurchaseForm({
       }
       placeError(error);
       if (outcome.refusedAfterLeaving(error)) return;
-      if (isApiError(error) && error.code === HARVEST_CLOSED && !canReadClosings) {
-        throw new ApiError({
-          status: error.status,
-          code: error.code,
-          message: `${error.message} ${CLOSED_HARVEST_TEXTS.ownerReopens}`,
-        });
-      }
       throw error;
     }
     answerLost.current = false;
@@ -1072,6 +1064,7 @@ function PurchaseForm({
   };
 
   const cancelHref = locked ? contractPath(locked.id) : (notePath ?? leavePath);
+  const apiErrors = priceInput.contractPricing === "fixed" ? FIXED_CONTRACT_ERRORS : API_ERRORS;
   const submitLabel = fixation ? PURCHASE_FORM_TEXTS.submitFixation : PURCHASE_FORM_TEXTS.submit;
 
   return (
@@ -1108,7 +1101,7 @@ function PurchaseForm({
         id={formId}
         form={form}
         onSubmit={onSubmit}
-        apiErrors={priceInput.contractPricing === "fixed" ? FIXED_CONTRACT_ERRORS : API_ERRORS}
+        apiErrors={locked ? { ...apiErrors, codes: { ...apiErrors.codes, [HARVEST_CLOSED]: "alert" } } : apiErrors}
         errorSummary
         className="gap-6"
       >
@@ -1126,7 +1119,12 @@ function PurchaseForm({
         <InfoNotice messages={prefill.ticket && !draft && nothingSaved ? [filledByTicketText(prefill.ticket)] : []} />
         {draft ? <NoteNotice draft={draft} ticket={prefill.ticket} nothingSaved={nothingSaved} /> : null}
         <InfoNotice messages={blockers} />
-        <ClosedHarvestNotice harvestId={withoutHarvest ? null : harvest} />
+        {errors.harvest?.type === HARVEST_CLOSED ? null : (
+          <ClosedHarvestNotice
+            harvestId={withoutHarvest ? null : harvest}
+            refused={errors.root?.api?.type === HARVEST_CLOSED}
+          />
+        )}
         <section aria-labelledby={`${formId}-about`} className="flex min-w-0 flex-col gap-4">
           <h2 id={`${formId}-about`} className="text-lg font-semibold">
             {PURCHASE_FORM_TEXTS.about}
@@ -1200,6 +1198,7 @@ function PurchaseForm({
                     ? PURCHASE_FORM_TEXTS.suggested
                     : undefined
                 }
+                errorHint={(type) => (type === HARVEST_CLOSED ? <ClosedHarvestHint harvestId={harvest} /> : null)}
                 render={({ field, controlProps }) => (
                   <HarvestSelect
                     {...controlProps}

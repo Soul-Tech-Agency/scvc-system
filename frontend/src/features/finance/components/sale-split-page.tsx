@@ -278,13 +278,15 @@ function rowOf(contractId: string | null, sale: Sale, candidates: readonly Split
 
 function SplitSummary({ id, sum, total }: { id: string; sum: number; total: number }) {
   const allocated = `Alocado ${kgAndSacks(sum)} de ${kgText(total)}`;
-  const status = sum === total ? "allocated" : sum === 0 ? "none" : "partial";
   const over = sum > total;
   const lines = over
     ? [`A soma passa do peso do ticket em ${kgText(sum - total)}.`, allocated]
     : sum === total
       ? [`${allocated} · ${ALLOCATION_STATUS_TEXTS.allocated}`]
-      : [`${allocated} · ${ALLOCATION_STATUS_TEXTS[status]}`, `Não alocado ${kgAndSacks(total - sum)}`];
+      : [
+          sum === 0 ? allocated : `${allocated} · ${ALLOCATION_STATUS_TEXTS.partial}`,
+          `Não alocado ${kgAndSacks(total - sum)}`,
+        ];
   const polite = usePoliteText(lines.join(" "));
   const Icon = over ? CircleAlert : sum === total ? CircleCheck : TriangleAlert;
   return (
