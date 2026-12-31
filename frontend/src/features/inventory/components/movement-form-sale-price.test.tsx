@@ -26,7 +26,7 @@ vi.setConfig({ testTimeout: 60_000 });
 configure({ asyncUtilTimeout: 8_000 });
 
 const PRICE_LINE =
-  "O financeiro cobra a última lousa lançada mais R$ 15,00 por saca. Se não houver nenhuma lousa, a venda fica sem preço: abra a venda e informe o preço.";
+  "O financeiro cobra a última lousa lançada mais R$ 15,00 por saca. Se não houver nenhuma lousa, a venda fica sem preço até alguém que pode editar vendas informar.";
 
 const SETTINGS_LINK = "Ver as configurações (abre em outra aba)";
 
@@ -229,7 +229,7 @@ describe("MovementFormPage, the price of a Venda of grain", () => {
       membership: restrictedTo("movement:create", "product:read", "harvest:read", "partner:read", "stock_balance:read"),
     });
 
-    expect(buyerBox()).toHaveAccessibleDescription("A venda fica sem preço: peça a quem pode editar vendas que abra a venda e informe o preço.");
+    expect(buyerBox()).toHaveAccessibleDescription("A venda fica sem preço até alguém que pode editar vendas informar.");
     expect(screen.queryByText(/lousa/i)).toBeNull();
     expect(screen.queryByRole("link", { name: SETTINGS_LINK })).toBeNull();
   });
