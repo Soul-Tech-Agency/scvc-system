@@ -8,7 +8,7 @@ use shared_kernel::value_objects::{MovementKind, TransferPurpose};
 use shared_kernel::{Actor, DomainError, PageMeta, PageRequest, StockShortfall, UseCaseError};
 use uuid::Uuid;
 
-use super::charge::{GRAIN_DEBT, harvest_label, sacks_text};
+use super::charge::{GRAIN_DEBT, harvest_label, kilograms_text, sacks_text};
 use super::history::GrainDebtHistoryResponse;
 use crate::application::ports::board_price_directory::BoardPriceDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
@@ -91,10 +91,18 @@ impl ActionNames {
             .chain(action.reversal().map(|reversal| reversal.reversed_by))
             .collect();
         let users = self.users.names(company_id, &people).await?;
+        let residues = self
+            .products
+            .is_residue_product(company_id, action.product_id())
+            .await?
+            .then_some(action.product_id())
+            .into_iter()
+            .collect();
         let page = PageRequest::new(None, None)?;
         Ok(GrainDebtHistoryResponse {
             data: vec![action],
             labels,
+            residues,
             users,
             titles: HashMap::new(),
             shows_money: true,
@@ -264,9 +272,15 @@ impl WaiveGrainDebtUseCase {
                 });
             }
             ChargeOutcome::InsufficientStock(shortfall) => {
+                let is_residue = self
+                    .names
+                    .products
+                    .is_residue_product(company_id, product.id())
+                    .await?;
                 return Err(own_stock_short(
                     actor,
                     &product,
+                    is_residue,
                     harvest.as_ref(),
                     request.quantity,
                     shortfall,
@@ -318,21 +332,31 @@ impl WaiveGrainDebtUseCase {
 fn own_stock_short(
     actor: &Actor,
     product: &Product,
+    is_residue: bool,
     harvest: Option<&Harvest>,
     quantity: i64,
     shortfall: Shortfall,
 ) -> UseCaseError {
-    let missing = if product.is_grain() {
-        format!("{} sc de {}", sacks_text(quantity), product.name())
+    let message = if is_residue {
+        format!(
+            "O estoque da companhia não tem {} de {} para esta doação. Registre a entrada que falta ou doe uma quantidade menor.",
+            kilograms_text(quantity),
+            product.name()
+        )
     } else {
-        format!("{} que baste", product.name())
+        let missing = if product.is_grain() {
+            format!("{} sc de {}", sacks_text(quantity), product.name())
+        } else {
+            format!("{} que baste", product.name())
+        };
+        format!(
+            "O estoque da companhia não tem {missing} em {} para absorver esta perda. Registre as entradas que faltam antes de não cobrar.",
+            harvest_label(harvest)
+        )
     };
     UseCaseError::StockShortfall {
         code: "insufficient_stock",
-        message: format!(
-            "O estoque da companhia não tem {missing} em {} para absorver esta perda. Registre as entradas que faltam antes de não cobrar.",
-            harvest_label(harvest)
-        ),
+        message,
         field: "quantity",
         shortfall: Box::new(StockShortfall {
             index: shortfall.index,

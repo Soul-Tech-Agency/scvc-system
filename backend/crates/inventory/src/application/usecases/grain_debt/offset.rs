@@ -144,11 +144,16 @@ impl OffsetGrainDebtUseCase {
             },
         )
         .await?;
+        let residues = self
+            .grain_debt_repository
+            .residue_product_ids(company_id, &[action.product_id()])
+            .await?;
         let users = self.user_directory.names(company_id, &[user_id]).await?;
         let page = PageRequest::new(None, None)?;
         Ok(GrainDebtHistoryResponse {
             data: vec![action],
             labels,
+            residues,
             users,
             titles: HashMap::new(),
             shows_money: false,

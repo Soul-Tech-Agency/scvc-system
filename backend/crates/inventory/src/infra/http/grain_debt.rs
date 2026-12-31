@@ -318,6 +318,7 @@ pub struct GrainDebtHistoryEntryData {
     category: String,
     #[schema(example = "kilogram")]
     unit: String,
+    is_residue: bool,
     #[schema(required = true)]
     harvest_id: Option<Uuid>,
     #[schema(required = true)]
@@ -383,6 +384,7 @@ impl GrainDebtHistoryEntryData {
                 .product(action.product_id())
                 .map(|product| product.unit().as_str().to_string())
                 .unwrap_or_default(),
+            is_residue: response.residues.contains(&action.product_id()),
             harvest_id: action.harvest_id(),
             harvest_name: harvest_name(labels, action.harvest_id()),
             from_harvest_id: action.source_harvest_id(),
@@ -593,7 +595,7 @@ pub async fn history(
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
+    use std::collections::{HashMap, HashSet};
 
     use shared_kernel::PageRequest;
 
@@ -635,6 +637,7 @@ mod tests {
         let response = GrainDebtHistoryResponse {
             data: Vec::new(),
             labels: Labels::default(),
+            residues: HashSet::new(),
             users: HashMap::from([(by, "Dono".to_string())]),
             titles: HashMap::new(),
             shows_money: false,

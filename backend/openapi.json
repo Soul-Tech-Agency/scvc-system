@@ -101319,6 +101319,7 @@
           "product_name",
           "category",
           "unit",
+          "is_residue",
           "harvest_id",
           "harvest_name",
           "from_harvest_id",
@@ -101375,6 +101376,9 @@
               "string",
               "null"
             ]
+          },
+          "is_residue": {
+            "type": "boolean"
           },
           "movement_id": {
             "type": "string",

@@ -1,6 +1,6 @@
 # Quirera owed is charged in money or recorded as "Doação" (backlog #160)
 
-**Status:** slice 1 built (2026-12-30): `finance` reads the charge and its undo, and nothing changes for people; the "Doação" names of slice 3 built (2026-12-30), in the history only once its entries carry `is_residue` (slice 2); slice 2 can start, its switch one release after slice 1; Q1 open, built as (a) until the answer · **Track:** Full (money, stock) · **Modules:** `finance` (reads first), `inventory` (owner), frontend (`inventory`) · **Company kinds:** those of the grain debts today · **Input:** user, 2026-12-29 (SOC-09; SOC-05 to SOC-08, SOC-10) · **Replaces:** quirera "never in money" (user, 2026-12-14: [ADR 0046](../../adr/0046-inventory-reality.md) R2.4 and D3.3, [inventory-reality](inventory-reality.md) AC-23a, [waive-charges](waive-charges.md)) · **Rules:** [Grain debts](../../../backend/crates/inventory/docs/stock-balances.md), [stock and pricing](../../../backend/crates/finance/docs/stock-and-pricing.md)
+**Status:** slice 1 built (2026-12-30): `finance` reads the charge and its undo, and nothing changes for people; the "Doação" names of slice 3 built (2026-12-30), and `is_residue` in the history, which shows them there too (2026-12-31); the charge of slice 2 can start, its switch one release after slice 1; Q1 open, built as (a) until the answer · **Track:** Full (money, stock) · **Modules:** `finance` (reads first), `inventory` (owner), frontend (`inventory`) · **Company kinds:** those of the grain debts today · **Input:** user, 2026-12-29 (SOC-09; SOC-05 to SOC-08, SOC-10) · **Replaces:** quirera "never in money" (user, 2026-12-14: [ADR 0046](../../adr/0046-inventory-reality.md) R2.4 and D3.3, [inventory-reality](inventory-reality.md) AC-23a, [waive-charges](waive-charges.md)) · **Rules:** [Grain debts](../../../backend/crates/inventory/docs/stock-balances.md), [stock and pricing](../../../backend/crates/finance/docs/stock-and-pricing.md)
 
 All names and figures here are invented.
 
@@ -56,7 +56,7 @@ João's debt is 1.200 kg (20,00 sc); the company has 3.000 kg of quirera.
 - **AC-3** The dialog shows "1.200 kg (20,00 sc)", the price empty with "A lousa não tem preço de quirera. Digite o preço.", and the total before "Cobrar".
 - **AC-4** No price, a value below R$ 0,01, a due date before today or after a year, or more than the debt: today's refusals of a charge, with the quantity in kg.
 - **AC-5** Given a debt of fertilizer, then 422 `grain_debt_charge_not_grain`, "Só dívidas de grão ou de quirera são cobradas em dinheiro.".
-- **AC-6** Given the company has 300 kg of quirera, then both are refused, 422 `insufficient_stock`, "A companhia só tem 300 kg de quirera. Registre a entrada que falta ou faça só uma parte.", and nothing is written.
+- **AC-6** Given the company has 300 kg of quirera, then both are refused, 422 `insufficient_stock`, and nothing is written. The donation says "O estoque da companhia não tem 1.200 kg de Quirera para esta doação. Registre a entrada que falta ou doe uma quantidade menor." (built); the charge, "A companhia só tem 300 kg de quirera. Registre a entrada que falta ou faça só uma parte.".
 - **AC-7** Given a member with every permission, an integration key or the assistant, then 403 `forbidden` and no button, as in every charge. Another company's debt answers 404.
 - **AC-8** Given a donation with "Usou na ração, combinado comigo", then the debt is zero, there is no bill, and the history shows "Doação", 1.200 kg, Maria, 10/01/2027 and the reason. A short reason: "Escreva o motivo da doação (pelo menos 10 caracteres).".
 - **AC-9** Undoing a charge follows the switch, the proof and the refusals of a grain charge. While that switch is off, the dialog keeps "Por enquanto esta cobrança não pode ser estornada. Confira quantidade e preço.".
@@ -71,7 +71,7 @@ Nothing is rewritten and there is no migration. An old "Não cobrar" of quirera 
 ## Notes for the Architect
 
 - `finance`, `movement/apply.rs:178`: a non-grain `Transfer` with purpose `Sale` is accepted only when it carries a grain-debt charge, and a non-grain `Reversal` only when it undoes one. Everything else stays ignored.
-- `inventory`: `charge.rs:183`, `grain_debt_repository.rs:217` and `list.rs:198` accept a residue product; the history entry gains `is_residue`, derived. The refusals in sacas use kg for it.
+- `inventory`: `charge.rs:183`, `grain_debt_repository.rs:217` and `list.rs:198` accept a residue product; the history entry has `is_residue`, derived (built). The refusals in sacas use kg for it.
 - Docs in the same change: `stock-balances.md`, `products-and-harvests.md`, `stock-and-pricing.md`, `titles-and-settlements.md` (the row "Quirera is charged in grain, never in money"), ADR 0046, AC-23a, `waive-charges.md`, the screens of the grain debts.
 
 ## Slices (each at most a day)
@@ -79,7 +79,7 @@ Nothing is rewritten and there is no migration. An old "Não cobrar" of quirera 
 | # | What goes live | Module | Depends on |
 |---|---|---|---|
 | 1 (built) | Reading the charge and its undo; nothing changes for people | `finance` | nothing; one release before the switch of 2 |
-| 2 | The charge accepted, `is_residue` in the history, behind `RESIDUE_DEBT_CHARGE_ACTIVE`, off | `inventory` | 1 |
+| 2 | The charge accepted, behind `RESIDUE_DEBT_CHARGE_ACTIVE`, off; `is_residue` in the history (built, on) | `inventory` | 1 |
 | 3 | The "Doação" names (built), and "Cobrar" with the switch | frontend | 2 |
 | 4 | Only if Q1 is (b) | `inventory` | 2, Q1 |
 

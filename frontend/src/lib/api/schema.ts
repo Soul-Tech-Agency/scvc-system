@@ -14350,6 +14350,7 @@ export interface components {
             /** Format: uuid */
             harvest_id: string | null;
             harvest_name: string | null;
+            is_residue: boolean;
             /** Format: uuid */
             movement_id: string;
             /** Format: date-time */

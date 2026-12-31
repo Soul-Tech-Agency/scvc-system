@@ -24,7 +24,7 @@ Only what changes on a residue debt (`is_residue`). Grain and the other products
 | Toast of the undo | "Doação estornada. A quirera voltou ao estoque da companhia." |
 | Filter "Ação", option and chip, for every product | "Não cobrado ou doação" (`waived`) |
 
-**The history depends on `is_residue` in its entries.** Without the field, the badge, the sentence and the undo stay as the ones of "Não cobrado". With it, nothing is rewritten: every old "Não cobrado" of quirera reads "Doação", with its quantity, reason, person and date, and one already undone reads "Doação" and "Estornado".
+**The history follows `is_residue` in its entries**, read at the moment of the request. Nothing is rewritten: every old "Não cobrado" of quirera reads "Doação", with its quantity, reason, person and date, and one already undone reads "Doação" and "Estornado".
 
 ## Designed, not built: "Cobrar"
 

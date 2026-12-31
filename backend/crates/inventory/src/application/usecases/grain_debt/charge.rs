@@ -73,9 +73,8 @@ pub struct ChargeGrainDebtUseCase {
     user_directory: Arc<dyn UserDirectory>,
 }
 
-pub fn sacks_text(grams: i64) -> String {
-    let hundredths = (i128::from(grams).abs() * 100 + 30_000) / 60_000;
-    let whole = (hundredths / 100).to_string();
+fn grouped(whole: i128) -> String {
+    let whole = whole.to_string();
     let mut grouped = String::new();
     for (index, digit) in whole.chars().enumerate() {
         if index > 0 && (whole.len() - index) % 3 == 0 {
@@ -83,7 +82,20 @@ pub fn sacks_text(grams: i64) -> String {
         }
         grouped.push(digit);
     }
-    format!("{grouped},{:02}", hundredths % 100)
+    grouped
+}
+
+pub fn sacks_text(grams: i64) -> String {
+    let hundredths = (i128::from(grams).abs() * 100 + 30_000) / 60_000;
+    format!("{},{:02}", grouped(hundredths / 100), hundredths % 100)
+}
+
+/// "1.200,5 kg"
+pub(super) fn kilograms_text(grams: i64) -> String {
+    let fraction = format!("{:03}", grams % 1_000);
+    let fraction = fraction.trim_end_matches('0');
+    let comma = if fraction.is_empty() { "" } else { "," };
+    format!("{}{comma}{fraction} kg", grouped(i128::from(grams / 1_000)))
 }
 
 pub(super) fn harvest_label(harvest: Option<&Harvest>) -> String {
@@ -330,6 +342,10 @@ impl ChargeGrainDebtUseCase {
             },
         )
         .await?;
+        let residues = self
+            .grain_debt_repository
+            .residue_product_ids(company_id, &[action.product_id()])
+            .await?;
         let users = self
             .user_directory
             .names(company_id, &[action.created_by()])
@@ -339,6 +355,7 @@ impl ChargeGrainDebtUseCase {
             data: GrainDebtHistoryResponse {
                 data: vec![action],
                 labels,
+                residues,
                 users,
                 titles: HashMap::new(),
                 shows_money: true,
@@ -954,5 +971,12 @@ mod tests {
         assert_eq!(sacks_text(60_000_000_000), "1.000.000,00");
         assert_eq!(sacks_text(299), "0,00");
         assert_eq!(sacks_text(300), "0,01");
+    }
+
+    #[test]
+    fn kilograms_are_written_with_no_more_decimals_than_they_need() {
+        assert_eq!(kilograms_text(300_000), "300 kg");
+        assert_eq!(kilograms_text(1_200_500), "1.200,5 kg");
+        assert_eq!(kilograms_text(45), "0,045 kg");
     }
 }

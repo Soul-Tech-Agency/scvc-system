@@ -2826,6 +2826,10 @@ mod tests {
             .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(answer["error"]["code"], "insufficient_stock");
+        assert_eq!(
+            answer["error"]["message"],
+            "O estoque da companhia não tem 300 kg de Soja para esta doação. Registre a entrada que falta ou doe uma quantidade menor."
+        );
         assert_eq!(balances(&pool, product_id).await, [60_000, -300_000]);
         let within = waiver(&api, product_id, harvest_id, 60_000, 300_000);
         let (status, answer) = api
@@ -2841,6 +2845,73 @@ mod tests {
         assert_eq!(status, StatusCode::CREATED, "{answer}");
         assert_eq!(answer["negative_balances"][0]["quantity"], -240_000);
         assert_eq!(balances(&pool, product_id).await, [-240_000, 0]);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_loss_of_another_product_is_refused_with_its_own_text(pool: PgPool) {
+        let api = api(&pool).await;
+        let diesel = api
+            .created("/products", json!({ "name": "Diesel S10", "category": "fuel", "subcategory": "diesel_s10", "unit": "liter" }))
+            .await;
+        let product_id: Uuid = diesel["id"].as_str().unwrap().parse().unwrap();
+        sqlx::query(
+            "INSERT INTO inventory.stock_balances
+               (company_id, product_id, owner_id, harvest_id, quantity, value)
+             VALUES ($1, $2, $3, NULL, -50000, 0)",
+        )
+        .bind(api.company_id)
+        .bind(product_id)
+        .bind(api.joao)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let (status, answer) = api
+            .owner(
+                Method::POST,
+                "/grain-debts/waive",
+                Some(json!({
+                    "owner_id": api.joao, "product_id": product_id, "harvest_id": null,
+                    "quantity": 50_000, "reason": "Sobra pequena, acertada na entrega",
+                    "expected_open_quantity": 50_000
+                })),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(answer["error"]["code"], "insufficient_stock");
+        assert_eq!(
+            answer["error"]["message"],
+            "O estoque da companhia não tem Diesel S10 que baste em sem safra para absorver esta perda. Registre as entradas que faltam antes de não cobrar."
+        );
+        assert_eq!(balances(&pool, product_id).await, [-50_000]);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_history_says_which_debts_were_of_the_residue(pool: PgPool) {
+        let api = api(&pool).await;
+        let (product_id, harvest_id) = api.seeded_debt(&pool, 6_000_000, 300_000).await;
+        let body = waiver(&api, product_id, harvest_id, 300_000, 300_000);
+        let (_, waived) = api
+            .owner(Method::POST, "/grain-debts/waive", Some(body))
+            .await;
+        assert_eq!(waived["data"]["is_residue"], false, "{waived}");
+
+        sqlx::query("UPDATE inventory.products SET is_residue = true WHERE id = $1")
+            .bind(product_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let (_, history) = api.owner(Method::GET, "/grain-debts/history", None).await;
+        assert_eq!(history["data"][0]["is_residue"], true, "{history}");
+
+        let undo = format!(
+            "/grain-debts/waivers/{}/reverse",
+            waived["data"]["action_id"].as_str().unwrap()
+        );
+        let why = json!({ "reason": "Lançado na dívida errada" });
+        let (_, undone) = api.owner(Method::POST, &undo, Some(why)).await;
+        assert_eq!(undone["data"]["is_residue"], true, "{undone}");
     }
 
     #[sqlx::test(migrations = false)]
