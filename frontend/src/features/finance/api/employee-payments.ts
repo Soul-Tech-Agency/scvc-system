@@ -40,6 +40,7 @@ export type RepeatingSalaryLines = components["schemas"]["RepeatingSalaryLinesDa
 export type SetRepeatingSalaryLinesBody = components["schemas"]["SetRepeatingSalaryLinesBody"];
 export type SetSalaryLinesBody = components["schemas"]["SetSalaryLinesBody"];
 export type EmploymentKind = components["schemas"]["EmploymentKindData"];
+type Employee = components["schemas"]["EmployeeData"];
 export type AdvanceCarry = components["schemas"]["AdvanceCarryData"];
 export type AdvanceSplit = components["schemas"]["AdvanceSplitData"];
 
@@ -117,12 +118,38 @@ export async function fetchMonthSalaries(month: string, signal?: AbortSignal): P
   }
 }
 
-export async function fetchEmploymentKind(partnerId: string, signal?: AbortSignal): Promise<EmploymentKind | null> {
+async function fetchLatestEmployee(partnerId: string, signal?: AbortSignal): Promise<Employee | null> {
   const page = dataOf(
     await api.GET("/employees", { params: { query: { partner_id: partnerId, status: "all" } }, signal }),
   );
-  const latest = [...page.data].sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
-  return latest?.kind ?? null;
+  return [...page.data].sort((a, b) => b.created_at.localeCompare(a.created_at))[0] ?? null;
+}
+
+export async function fetchEmploymentKind(partnerId: string, signal?: AbortSignal): Promise<EmploymentKind | null> {
+  return (await fetchLatestEmployee(partnerId, signal))?.kind ?? null;
+}
+
+export async function mayBePartOfNextLaunch(
+  { employeeId, month, amount }: { employeeId: string; month: string; amount: number },
+  { canReadEmployees }: { canReadEmployees: boolean },
+): Promise<boolean> {
+  const { meta } = await fetchEmployeePayments({
+    employee_id: employeeId,
+    kind: "salary",
+    status: "registered",
+    from_month: month,
+    to_month: month,
+    per_page: 1,
+  });
+  if (meta.total > 0) return false;
+  if (!canReadEmployees) return true;
+  const employee = await fetchLatestEmployee(employeeId);
+  return (
+    employee?.status === "active" &&
+    employee.salary !== null &&
+    amount < employee.salary &&
+    (employee.salary_starts_month === null || employee.salary_starts_month <= month)
+  );
 }
 
 export function employeePaymentQueryOptions(id: string) {
@@ -308,6 +335,14 @@ export function useAdvancesStoppedBySalary(
       .flatMap(({ advance_carry: carry }) => (carry && !carry.stopped_by_month ? carry.deductions : []))
       .filter((deduction) => deduction.month === month && !staysOnSalary(deduction))
       .reduce((total, deduction) => total + deduction.amount, waitingAdvances(page)),
+  );
+}
+
+export function useAdvancesBeforeLaunch(employeeId: string, month: string, { enabled }: { enabled: boolean }) {
+  return useCarriedAdvances(employeeId, month, enabled, (page) =>
+    page.data
+      .filter((each) => !each.advance_carry && each.reference_month === month && each.deducted_amount === null)
+      .reduce((total, each) => total + each.amount, waitingAdvances(page)),
   );
 }
 
