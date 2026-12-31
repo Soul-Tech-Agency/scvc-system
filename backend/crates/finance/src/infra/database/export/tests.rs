@@ -1948,8 +1948,11 @@ const SERVICE_ATTACHMENTS_HEADER: &str = "Id;Id do contrato de serviço;Número 
                                           Caminho no arquivo;Tipo;Formato;Tamanho em bytes;\
                                           SHA-256;Enviado por;Enviado em;Removido por;\
                                           Removido em;Nome original";
-const INPUT_PURCHASES_HEADER: &str = "Id;Id do fornecedor;Nota;Data da compra;Id da categoria;Situação;Id do pedido de compra;Criada em;Frete;Id do frete";
+const INPUT_PURCHASES_HEADER: &str = "Id;Id do fornecedor;Nota;Data da compra;Id da categoria;Situação;Id do pedido de compra;Criada em;Frete;Id do frete;Estornada em;Estornada por;Motivo do estorno;Entrada no estoque";
 const INPUT_PURCHASE_ITEMS_HEADER: &str = "Id da compra de insumos;Linha;Id do produto;Quantidade (g, mL ou un);Custo;Quilos por embalagem";
+const INPUT_RECEIPTS_HEADER: &str = "Id;Id da compra de insumos;Data do recebimento;Motivo do que veio a mais;Recebido por;Criado em;Estornado por;Estornado em;Motivo do estorno";
+const INPUT_RECEIPT_ITEMS_HEADER: &str = "Id do recebimento;Id da compra de insumos;Linha;Quantidade (g, mL ou un);A mais (g, mL ou un);Custo";
+const INPUT_CLOSINGS_HEADER: &str = "Id;Id da compra de insumos;Linha;Quantidade (g, mL ou un);Custo;Motivo;Encerrado por;Encerrado em;Reaberto por;Reaberto em;Motivo da reabertura";
 const BOARD_PRICES_HEADER: &str = "Id;Id do produto;Vale desde;Preço por saca;Criada em";
 const FREIGHTS_HEADER: &str = "Id;Id do ticket;Id da transportadora;Condição do frete;\
                                A companhia paga;Forma de cobrança;Tarifa;Medida;\
@@ -2030,7 +2033,7 @@ const MONTH_CLOSES_HEADER: &str = "Id;Mês;Fechado por;Fechado em;Causa do fecha
 const MONTH_MARKS_HEADER: &str =
     "Id;Id do fechamento;Mês;Id da nota;Número da nota;Cancelada na SEFAZ em";
 
-fn headers() -> [(&'static str, &'static str); 83] {
+fn headers() -> [(&'static str, &'static str); 86] {
     [
         ("financeiro/contas.csv", ACCOUNTS_HEADER),
         ("financeiro/cartoes.csv", CARDS_HEADER),
@@ -2063,6 +2066,18 @@ fn headers() -> [(&'static str, &'static str); 83] {
         (
             "financeiro/itens_das_compras_de_insumos.csv",
             INPUT_PURCHASE_ITEMS_HEADER,
+        ),
+        (
+            "financeiro/recebimentos_de_insumos.csv",
+            INPUT_RECEIPTS_HEADER,
+        ),
+        (
+            "financeiro/itens_dos_recebimentos_de_insumos.csv",
+            INPUT_RECEIPT_ITEMS_HEADER,
+        ),
+        (
+            "financeiro/encerramentos_das_compras_de_insumos.csv",
+            INPUT_CLOSINGS_HEADER,
         ),
         ("financeiro/lousas.csv", BOARD_PRICES_HEADER),
         ("financeiro/fretes.csv", FREIGHTS_HEADER),
@@ -2263,7 +2278,7 @@ fn with_header(header: &str, rows: Vec<String>) -> String {
 }
 
 fn expected(s: &Ids) -> Vec<(String, String)> {
-    let rows: [Vec<String>; 83] = [
+    let rows: [Vec<String>; 86] = [
         vec![
             format!(
                 "{};Banco do Brasil;Banco;001;1234-5;98765-0;10000,00;01/03/2026;\
@@ -2473,11 +2488,11 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
         )],
         vec![
             format!(
-                "{};{};NF 123;16/03/2026;{};Registrada;{};16/03/2026 09:00;150,00;",
+                "{};{};NF 123;16/03/2026;{};Registrada;{};16/03/2026 09:00;150,00;;;;;Na compra",
                 s.supplies, s.supplier, s.energy, s.purchase_request
             ),
             format!(
-                "{};{};;17/03/2026;{};Desfeita;;17/03/2026 09:00;;",
+                "{};{};;17/03/2026;{};Desfeita;;17/03/2026 09:00;;;;;;Na compra",
                 s.reverted_supplies, s.supplier, s.energy
             ),
         ],
@@ -2486,6 +2501,9 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
             format!("{};2;{};40;496,00;", s.supplies, s.bolt),
             format!("{};1;{};5;0,00;", s.reverted_supplies, s.bolt),
         ],
+        Vec::new(),
+        Vec::new(),
+        Vec::new(),
         vec![
             format!(
                 "{};{};05/03/2026 08:00:30;130,00;05/03/2026 08:00",
@@ -2826,6 +2844,69 @@ async fn exports_the_input_purchases_with_their_items_in_the_smallest_unit(pool:
         ],
     )
     .await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn exports_what_came_and_what_will_not_come_of_an_input_purchase(pool: PgPool) {
+    let (company, _) = scenario(&pool).await;
+    let (receipt, closing, person) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+    let sql = format!(
+        "INSERT INTO finance.input_receipts
+           (id, company_id, input_purchase_id, received_on, excess_reason, received_by, created_at,
+            undone_at, undone_by, undo_reason)
+         VALUES ('{receipt}', '{company}', '{purchase}', '2026-03-18', 'Veio a mais', '{person}',
+                 '2026-03-18T12:00:00Z', '2026-03-19T12:00:00Z', '{person}', 'Lançado errado');
+         INSERT INTO finance.input_receipt_items
+           (input_receipt_id, input_purchase_id, line, quantity, excess, cost)
+         VALUES ('{receipt}', '{purchase}', 1, 2100000, 100000, 400000);
+         INSERT INTO finance.input_purchase_closings
+           (id, company_id, input_purchase_id, line, quantity, cost, reason, closed_by, closed_at,
+            reopened_at, reopened_by, reopen_reason)
+         VALUES ('{closing}', '{company}', '{purchase}', 2, 40, 49600, 'Acabou no fornecedor',
+                 '{person}', '2026-03-20T12:00:00Z', '2026-03-21T12:00:00Z', '{person}',
+                 'Vai chegar');
+         UPDATE finance.input_purchases
+         SET awaits_delivery = true, undone_at = '2026-03-22T12:00:00Z', undone_by = '{person}',
+             undo_reason = 'Lançada em dobro'
+         WHERE id = '{purchase}'",
+        company = company.company,
+        purchase = company.supplies,
+    );
+    sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let files = export_company(&pool, company.company).await.unwrap();
+
+    let purchase = company.supplies;
+    for (path, row) in [
+        (
+            "financeiro/recebimentos_de_insumos.csv",
+            format!(
+                "{receipt};{purchase};18/03/2026;Veio a mais;{person};18/03/2026 09:00;{person};\
+                 19/03/2026 09:00;Lançado errado"
+            ),
+        ),
+        (
+            "financeiro/itens_dos_recebimentos_de_insumos.csv",
+            format!("{receipt};{purchase};1;2100000;100000;4000,00"),
+        ),
+        (
+            "financeiro/encerramentos_das_compras_de_insumos.csv",
+            format!(
+                "{closing};{purchase};2;40;496,00;Acabou no fornecedor;{person};20/03/2026 09:00;\
+                 {person};21/03/2026 09:00;Vai chegar"
+            ),
+        ),
+        (
+            "financeiro/compras_de_insumos.csv",
+            format!("150,00;;22/03/2026 09:00;{person};Lançada em dobro;Na chegada"),
+        ),
+    ] {
+        let text = file(&files, path);
+        assert!(text.contains(&row), "{path}: {text}");
+    }
 }
 
 #[sqlx::test(migrations = false)]

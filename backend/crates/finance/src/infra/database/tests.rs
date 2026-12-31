@@ -1804,7 +1804,7 @@ mod purge_and_defaults {
     use crate::enterprise::value_objects::withholding_reason::WithholdingReason;
     use crate::infra::database::company_data_repository::PgCompanyDataRepository;
 
-    const TABLES: [&str; 40] = [
+    const TABLES: [&str; 43] = [
         "withholding_notices",
         "brokerages",
         "commissions",
@@ -1839,6 +1839,9 @@ mod purge_and_defaults {
         "withdrawal_charges",
         "input_purchases",
         "input_purchase_items",
+        "input_receipts",
+        "input_receipt_items",
+        "input_purchase_closings",
         "employee_payments",
         "freights",
         "freight_payments",
@@ -2255,6 +2258,7 @@ mod purge_and_defaults {
             }],
         })
         .unwrap();
+        let input_id = input.id();
         changes.input_purchases.push(Stored::New(input));
         changes.titles.push(Stored::New(input_title));
 
@@ -2371,6 +2375,27 @@ mod purge_and_defaults {
             .push(Stored::New(employee_payment));
 
         pg.save(changes).await;
+        sqlx::query(
+            "WITH receipt AS (
+               INSERT INTO finance.input_receipts
+                 (id, company_id, input_purchase_id, received_on, received_by, created_at)
+               VALUES (gen_random_uuid(), $1, $2, '2026-03-12', gen_random_uuid(), now())
+               RETURNING id, input_purchase_id),
+             item AS (
+               INSERT INTO finance.input_receipt_items
+                 (input_receipt_id, input_purchase_id, line, quantity, excess, cost)
+               SELECT id, input_purchase_id, 1, 400, 0, 240000 FROM receipt)
+             INSERT INTO finance.input_purchase_closings
+               (id, company_id, input_purchase_id, line, quantity, cost, reason, closed_by,
+                closed_at)
+             VALUES (gen_random_uuid(), $1, $2, 2, 500, 300000, 'Acabou no fornecedor',
+                     gen_random_uuid(), now())",
+        )
+        .bind(company_id)
+        .bind(input_id)
+        .execute(&pg.pool)
+        .await
+        .unwrap();
     }
 
     #[sqlx::test(migrations = false)]

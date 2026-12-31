@@ -162,6 +162,7 @@ describe("resource labels of the design system (6.10)", () => {
     ["freight", "Fretes"],
     ["withdrawal", "Retiradas"],
     ["input_purchase", "Compras de insumos"],
+    ["input_receipt", "Receber insumos"],
     ["category", "Categorias"],
     ["finance_report", "Relatórios financeiros"],
     ["receiving_capacity", "Capacidade de recebimento"],

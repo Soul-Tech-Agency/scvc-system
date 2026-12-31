@@ -103,6 +103,7 @@ export const ADVANCE_TEXTS = {
   withBalance: "Com saldo",
   stripTitle: "Contratos que precisam de você",
   seeWithBalance: "Ver contratos",
+  noTotals: "Os totais não aparecem com o filtro “Adiantamento”, porque somariam também os contratos sem saldo.",
 };
 
 export const OWED_ON_BILL_TEXTS: Readonly<Record<TitleKind, { label: string; left: string }>> = {

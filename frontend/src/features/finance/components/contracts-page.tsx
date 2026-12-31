@@ -458,6 +458,7 @@ function ContractsList() {
   const showWithBalance = () => {
     clearFilters();
     setFilters({ situacao: "closed", adiantamento: "com-saldo", safra: harvest.clearedParam });
+    focusPageHeading();
   };
   const stripLines =
     balanceCount > 0 && !onlyWithBalance && !contracts.isPending
@@ -875,6 +876,7 @@ function ContractsList() {
         ) : null}
       </div>
       {emptyDefault || removedView || onlyWithBalance ? null : <ContractsTotalsPanel params={filterParams} />}
+      {onlyWithBalance ? <p className="mb-4 text-sm text-muted-foreground">{ADVANCE_TEXTS.noTotals}</p> : null}
       <DataTable<Contract>
         caption={CONTRACTS_TEXTS.caption}
         columns={removedView ? removedColumns : columns}

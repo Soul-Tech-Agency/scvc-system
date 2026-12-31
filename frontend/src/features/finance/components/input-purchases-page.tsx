@@ -117,7 +117,7 @@ function useInputPurchaseActions() {
           },
         ]
       : []),
-    ...(canReverse && purchase.status === "registered"
+    ...(canReverse && purchase.status === "registered" && !purchase.undone
       ? [{ kind: "select" as const, label: "Estornar compra", onSelect: reverse }]
       : []),
     ...(purchase.purchase_request_id && canReadRequests

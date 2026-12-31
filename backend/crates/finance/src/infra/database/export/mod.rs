@@ -4,6 +4,7 @@ mod contract_advances;
 mod contract_attachments;
 mod credit_cards;
 mod documents;
+mod input_receipts;
 mod intercompany_settlements;
 mod labels;
 mod paid_by_other;
@@ -145,6 +146,9 @@ async fn export_files(
         company_withdrawals::withdrawals(&mut tx, company_id).await?,
         input_purchases(&mut tx, company_id).await?,
         input_purchase_items(&mut tx, company_id).await?,
+        input_receipts::receipts(&mut tx, company_id).await?,
+        input_receipts::items(&mut tx, company_id).await?,
+        input_receipts::closings(&mut tx, company_id).await?,
         board_prices(&mut tx, company_id).await?,
         freights(&mut tx, company_id).await?,
         settings(&mut tx, company_id).await?,
@@ -1641,6 +1645,10 @@ struct InputPurchaseRow {
     created_at: DateTime<Utc>,
     freight_value: Option<i64>,
     freight_id: Option<Uuid>,
+    undone_at: Option<DateTime<Utc>>,
+    undone_by: Option<Uuid>,
+    undo_reason: Option<String>,
+    awaits_delivery: bool,
 }
 
 async fn input_purchases(
@@ -1658,11 +1666,16 @@ async fn input_purchases(
         "Criada em",
         "Frete",
         "Id do frete",
+        "Estornada em",
+        "Estornada por",
+        "Motivo do estorno",
+        "Entrada no estoque",
     ]);
     each_row(
         conn,
         "SELECT id, supplier_id, invoice_number, purchased_on, category_id, status,
-                purchase_request_id, created_at, freight_value, freight_id
+                purchase_request_id, created_at, freight_value, freight_id, undone_at, undone_by,
+                undo_reason, awaits_delivery
          FROM finance.input_purchases
          WHERE company_id = $1 AND id > $2
          ORDER BY id
@@ -1685,6 +1698,14 @@ async fn input_purchases(
                 CsvField::date_time(row.created_at),
                 row.freight_value.map(CsvField::money).unwrap_or_default(),
                 row.freight_id.map(CsvField::uuid).unwrap_or_default(),
+                removal(row.undone_at),
+                row.undone_by.map(CsvField::uuid).unwrap_or_default(),
+                row.undo_reason.map(CsvField::text).unwrap_or_default(),
+                CsvField::text(if row.awaits_delivery {
+                    "Na chegada"
+                } else {
+                    "Na compra"
+                }),
             ]);
             Ok(())
         },
