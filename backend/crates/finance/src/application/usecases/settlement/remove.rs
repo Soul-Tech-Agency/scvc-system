@@ -29,7 +29,6 @@ use crate::application::usecases::{Labels, Ports, Repositories, invalid, rule};
 use crate::enterprise::entities::offset::reversal_is_final;
 use crate::enterprise::entities::partner_credit::{PartnerCredit, not_allowed};
 use crate::enterprise::entities::settlement::{Settlement, settlement_intercompany};
-use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
 use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
@@ -432,7 +431,7 @@ mod tests {
         InputPurchase, InputPurchaseDraft, InputPurchaseItem,
     };
     use crate::enterprise::entities::purchase::{Purchase, PurchaseDraft};
-    use crate::enterprise::entities::title::{InstallmentDraft, TitleDraft};
+    use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
     use crate::enterprise::value_objects::category_kind::CategoryKind;
     use crate::enterprise::value_objects::installment_status::InstallmentStatus;
     use crate::enterprise::value_objects::reversal_reason::ReversalReason;
