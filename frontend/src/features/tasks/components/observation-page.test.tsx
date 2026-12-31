@@ -9,7 +9,7 @@ import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
 import { renderInCompany, restrictedTo } from "@/test/render";
 
-import { JOAO, OBSERVATION_ID, TASK_ID, aTask, anObservation, anOpenedTask } from "../test/factories";
+import { JOAO, OBSERVATION_ID, RUN_ID, TASK_ID, aRoutineRun, aTask, anObservation, anOpenedTask } from "../test/factories";
 import { NOT_FOUND, errorJson, serveMe, wire } from "../test/helpers";
 import { ObservationPage, placeText } from "./observation-page";
 
@@ -120,6 +120,32 @@ describe("ObservationPage", () => {
     server.use(http.get("/tasks/{id}", ({ response }) => response(200).json(wire({ data: aTask() }))));
     renderInCompany(<ObservationPage id={OBSERVATION_ID} />);
     expect(await screen.findByRole("link", { name: "Tarefa nº 12" })).toHaveAttribute("href", `/tarefas/${TASK_ID}`);
+  });
+
+  it("names the routine it was recorded on, which is the way back for who cannot read the observations list", async () => {
+    serveObservation(anObservation({ record_of: { kind: "routine_run", id: RUN_ID } }));
+    server.use(http.get("/routine-runs/{id}", ({ response }) => response(200).json(wire({ data: aRoutineRun() }))));
+    const reader = renderInCompany(<ObservationPage id={OBSERVATION_ID} />);
+    const run = await screen.findByRole("link", { name: "Rotina Tratar as galinhas, 17/10/2026" });
+    expect(run).toHaveAttribute("href", `/tarefas/execucoes/${RUN_ID}`);
+    reader.unmount();
+
+    renderInCompany(<ObservationPage id={OBSERVATION_ID} />, { membership: restrictedTo() });
+    const trail = await screen.findByRole("navigation", { name: /trilha|breadcrumb|navegação/i });
+    expect(await within(trail).findByRole("link", { name: "Tratar as galinhas" })).toHaveAttribute(
+      "href",
+      `/tarefas/execucoes/${RUN_ID}`,
+    );
+  });
+
+  it("does not link a routine that the reader cannot open", async () => {
+    serveObservation(anObservation({ record_of: { kind: "routine_run", id: RUN_ID } }));
+    server.use(
+      http.get("/routine-runs/{id}", ({ response }) => response(403).json(errorJson("forbidden", "Você não tem permissão para esta ação."))),
+    );
+    renderInCompany(<ObservationPage id={OBSERVATION_ID} />, { membership: restrictedTo("observation:read") });
+    expect(await screen.findByText("Rotina")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /^Rotina/ })).not.toBeInTheDocument();
   });
 
   it("hides editing and the task link from a reader", async () => {

@@ -44,7 +44,9 @@ import { RunStatusBadge } from "./task-badges";
 export const ROUTINE_RUNS_TEXTS = {
   emptyTitle: "Nenhuma execução neste período",
   empty: "As execuções aparecem a partir do dia em que uma rotina deve ser feita. Para ver as antigas, troque o período.",
-  filteredEmpty: "Nenhuma execução corresponde aos filtros. Confira o que você escolheu ou limpe os filtros.",
+  filteredEmpty:
+    "Nenhuma execução corresponde aos filtros. Só aparecem os dias escolhidos em Dia. Confira o que você escolheu ou limpe os filtros.",
+  inDefaultPeriod: "nos últimos 7 dias",
   noneUnmarked: "Nenhum",
 };
 
@@ -129,6 +131,8 @@ function RoutineRunsList() {
   const total = runs.data?.meta.total;
   const periodChanged = period.value.preset !== DEFAULT_PERIOD.preset;
   const isFiltered = activeKeys.length > 0 || periodChanged;
+  const found = total === undefined ? "" : runCountText(total);
+  const countText = found && !periodChanged ? `${found} ${ROUTINE_RUNS_TEXTS.inDefaultPeriod}` : found;
   const values: FilterValues = {
     period: period.value,
     rotina: filters.rotina,
@@ -193,9 +197,9 @@ function RoutineRunsList() {
 
   return (
     <div className="flex flex-col">
-      <PageHeader title="Execuções" count={total === undefined ? undefined : runCountText(total)} />
+      <PageHeader title="Execuções" count={countText} />
       <SectionNav label={ROUTINE_PAGES_LABEL} links={ROUTINE_PAGES} />
-      <FoundAnnouncement text={isFiltered && total !== undefined && !runs.isFetching ? runCountText(total) : ""} />
+      <FoundAnnouncement text={isFiltered && !runs.isFetching ? countText : ""} />
       <div className="mb-4">
         <FilterBar<FilterValues>
           values={values}
