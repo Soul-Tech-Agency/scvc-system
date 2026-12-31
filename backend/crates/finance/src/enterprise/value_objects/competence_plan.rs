@@ -973,7 +973,8 @@ mod tests {
         september.elsewhere = vec![held.id, alone.id];
         let purchases = [held, alone];
 
-        let both = plan(&purchases, std::slice::from_ref(&september), PlanMode::Live);
+        let unpaid = month(paid_tax, sep(), 500, 0);
+        let both = plan(&purchases, &[september.clone(), unpaid], PlanMode::Live);
         assert_eq!(outcomes(&both), [Some(Outcome::Move), Some(Outcome::Move)]);
 
         let paid = month(paid_tax, sep(), 500, 500);
