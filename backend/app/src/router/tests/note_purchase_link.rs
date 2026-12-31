@@ -18,6 +18,13 @@ async fn import(world: &World, number: u32) -> String {
 /// A purchase registered from the note. The stock has no such product, so finance cancels it.
 async fn registered_from(world: &World, note: &str) -> Uuid {
     let purchase_id = world.purchase().await;
+    sqlx::query(
+        "INSERT INTO finance.purchase_items (purchase_id, line, quantity) VALUES ($1, 1, 1000)",
+    )
+    .bind(purchase_id)
+    .execute(&world.api.pool)
+    .await
+    .unwrap();
     let message = PurchaseRegistered {
         purchase_id,
         company_id: world.company_id(),
@@ -37,20 +44,13 @@ async fn registered_from(world: &World, note: &str) -> Uuid {
     .unwrap();
     drop(conn);
     world.api.dispatcher.deliver_pending().await;
-    let state: Vec<Value> = sqlx::query_scalar(
-        "SELECT jsonb_build_object('queue', to_jsonb(e) - 'payload') FROM outbox.events e
-         UNION ALL SELECT jsonb_build_object('inventory', to_jsonb(i)) FROM inventory.inbox i
-         UNION ALL SELECT jsonb_build_object('finance', to_jsonb(i)) FROM finance.inbox i
-         UNION ALL SELECT jsonb_build_object('fiscal', to_jsonb(i)) FROM fiscal.inbox i
-         UNION ALL SELECT jsonb_build_object('purchase', jsonb_strip_nulls(to_jsonb(p)))
-           FROM finance.purchases p",
+    let failed: Vec<(String, String)> = sqlx::query_as(
+        "SELECT event_type, last_error FROM outbox.events WHERE last_error IS NOT NULL",
     )
     .fetch_all(&world.api.pool)
     .await
     .unwrap();
-    for line in state {
-        eprintln!("STATE {line}");
-    }
+    assert_eq!(failed, []);
     purchase_id
 }
 
