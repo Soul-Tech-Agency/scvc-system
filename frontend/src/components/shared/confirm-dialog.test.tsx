@@ -403,6 +403,20 @@ describe("ConfirmDialog, a rule that blocks the action", () => {
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
+  it("lets the way out read the refusal", async () => {
+    render(
+      <Harness
+        onConfirm={() => Promise.reject(lastOwner)}
+        blockingCodes={{ last_owner: (error) => (error === lastOwner ? "Veja quem é dono." : null) }}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Remover João" }));
+    await userEvent.click(screen.getByRole("button", { name: "Remover" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Veja quem é dono.");
+    expect(screen.queryByRole("button", { name: "Remover" })).not.toBeInTheDocument();
+  });
+
   it("starts fresh when opened again", async () => {
     render(<Harness onConfirm={() => Promise.reject(lastOwner)} blockingCodes={{ last_owner: null }} />);
     await userEvent.click(screen.getByRole("button", { name: "Remover João" }));

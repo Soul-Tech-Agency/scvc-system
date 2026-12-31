@@ -218,6 +218,12 @@ export function lockLines(stockLocked: boolean): readonly LockLine[] {
       open: "Trava quando o mês fecha",
     },
     {
+      key: "employee_payments",
+      name: "Pagamentos a funcionários",
+      closed: "Travado: lançar e cancelar os deste mês; pagar continua livre",
+      open: "Trava quando o mês fecha",
+    },
+    {
       key: "barter",
       name: "Compensações da troca por insumos",
       closed: "Travado: com data neste mês",
@@ -489,6 +495,7 @@ function lockedList(withStock: boolean): string {
     "contas pagas por outra pessoa",
     "pagamentos entre companhias",
     "folha",
+    "pagamentos a funcionários",
     ...(withStock ? ["estoque"] : []),
   ];
   const last = items.pop() ?? "";

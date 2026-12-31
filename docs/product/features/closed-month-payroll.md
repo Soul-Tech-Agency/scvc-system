@@ -39,7 +39,7 @@ November 2026 is closed and it is 10/12/2026.
 
 - **AC-1** Given a payment of any type with "Mês de referência" 11/2026, when it is registered, then 422 `period_closed`, "O mês 11/2026 está fechado no financeiro. Para fazer esta alteração, o dono precisa reabrir o mês.", and nothing is saved. So it is for Salário today.
 - **AC-2** Given that refusal on a Prêmio of R$ 500,00, then the form keeps what was typed and offers "Lançar em 12/2026": the month changes, and "Referente a 11/2026, lançado depois do fechamento." goes to "Observações", after what was there. Nothing is saved before "Registrar pagamento". The bill is "Prêmio 12/2026" and the cost is December's.
-- **AC-3** Given a Salário, then there is no such button: "Salário não passa para outro mês, porque trocaria o salário automático dele."
+- **AC-3** Given a Salário, then there is no such button: "Salário não passa para outro mês, porque trocaria o salário automático dele." Nor for a 13º salário, whatever the month: "13º salário não passa para outro mês: a folha usa o mês para saber se é a 1ª ou a 2ª parcela." (assumed by the coordinator, 2026-12-31, question 116 of the owner's list)
 - **AC-4** Given a vale of R$ 200,00 moved to 12/2026, then it comes off December's salary: R$ 3.000,00 becomes R$ 2.800,00, as any vale of December.
 - **AC-5** Given the month 12/2026 and "Vencimento" 28/11/2026, "A pagar", then the same refusal, shown on "Vencimento". With "Já foi pago" on 28/11, the account's own close answers, as today.
 - **AC-6** Given vacation of 11/2026 still unpaid, when it is canceled, then `period_closed`. Paid or not, the month is told first, and only then "estorne a baixa antes".

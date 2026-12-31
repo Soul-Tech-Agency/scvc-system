@@ -59,7 +59,8 @@ export const EMPLOYEE_PAYMENT_TEXTS = {
     `Se o valor, o tipo ou o mês estiverem errados, ${
       canRedo ? "cancele o pagamento e registre de novo" : "peça a quem pode cancelar e registrar de novo"
     }. Só o vencimento pode ser mudado direto na conta a pagar.`,
-  fixSettled: "A conta a pagar tem baixa. Estorne a baixa antes de cancelar o pagamento.",
+  fixSettled:
+    "A conta a pagar tem baixa. Se o mês estiver fechado, o dono precisa reabrir antes. Depois, estorne a baixa e cancele o pagamento.",
   fixCanceled: "Nada a corrigir: este pagamento não vale.",
   cancel: "Cancelar pagamento",
 };
