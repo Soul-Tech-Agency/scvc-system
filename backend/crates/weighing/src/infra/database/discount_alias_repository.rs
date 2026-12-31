@@ -156,6 +156,27 @@ impl DiscountAliasRepository for PgDiscountAliasRepository {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
+        let before: Option<bool> = sqlx::query_scalar(
+            "SELECT moisture FROM weighing.discount_aliases
+             WHERE id = $1 AND company_id = $2
+             FOR NO KEY UPDATE",
+        )
+        .bind(alias.id())
+        .bind(alias.company_id())
+        .fetch_optional(&mut *tx)
+        .await?;
+        if before == Some(!alias.moisture()) {
+            sqlx::query(
+                "INSERT INTO weighing.discount_moisture_changes
+                   (alias_id, changed_at, moisture_before)
+                 VALUES ($1, $2, $3)",
+            )
+            .bind(alias.id())
+            .bind(Utc::now())
+            .bind(!alias.moisture())
+            .execute(&mut *tx)
+            .await?;
+        }
         let updated = sqlx::query(
             "UPDATE weighing.discount_aliases SET moisture = $3, impurity = $4
              WHERE id = $1 AND company_id = $2",
@@ -291,6 +312,13 @@ mod tests {
             assert_eq!(page.total, 1);
             assert_eq!(page.items[0].external_id(), code);
         }
+        let changes: Vec<(Uuid, bool)> = sqlx::query_as(
+            "SELECT alias_id, moisture_before FROM weighing.discount_moisture_changes",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(changes, [(ids[0], false)]);
         assert!(
             sqlx::query("UPDATE weighing.discount_aliases SET moisture = true, impurity = true")
                 .execute(&pool)
