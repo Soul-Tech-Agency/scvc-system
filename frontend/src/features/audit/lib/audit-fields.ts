@@ -987,6 +987,7 @@ const STOCK_REFUSALS = {
   approval_refused: "Recusado na aprovação",
   application_required: "Só sai por uma aplicação",
   title_has_settlements: "A conta já tem baixa",
+  sale_invoiced: "Venda com nota fiscal",
   period_closed: "Mês fechado",
   invalid: "Dados inválidos",
 };
