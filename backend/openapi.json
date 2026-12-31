@@ -20673,7 +20673,7 @@
         ],
         "responses": {
           "200": {
-            "description": "What an `advance` of this employee, `reference_month` (`yyyy-mm`) and `amount` would take off each automatic salary if it were recorded now; nothing is saved. `data` is `null` when an advance of that month does not go on to another one: it only comes off the salary of its own month",
+            "description": "What an `advance` of this employee, `reference_month` (`yyyy-mm`) and `amount` would take off each automatic salary if it were recorded now; nothing is saved. `data` is `null` when an advance of that month does not go on to another one: it only comes off the salary of its own month, or the employee has no automatic salary",
             "content": {
               "application/json": {
                 "schema": {
@@ -89484,6 +89484,10 @@
             "type": "string",
             "example": "2026-12"
           },
+          "month_closed": {
+            "type": "boolean",
+            "description": "Nobody paid the salary, but its month, or the one it is due in, is closed: it doesn't change\neither"
+          },
           "paid": {
             "type": "boolean",
             "description": "The salary has a payment, so it doesn't change"
@@ -89582,7 +89586,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/NoDeductionReasonData",
-                "description": "Why the salary of the advance's own month takes nothing; `null` when it takes a part.\n`salary_paid`: it has a payment; `month_closed`: its month, or the one it is due in, is\nclosed; `salary_not_launched`: the automatic one isn't there; `first_salary_not_launched`: the\nemployee has none yet, and what doesn't fit goes on when the first one is of this month;\n`salary_used_up`: other advances and discounts took all it could give"
+                "description": "Why the salary of the advance's own month takes nothing; `null` when it takes a part.\n`salary_paid`: it has a payment; `month_closed`: its month, or the one it is due in, is\nclosed; `salary_not_launched`: the automatic one isn't there, and no later one takes it now\n(`null` when one does); `first_salary_not_launched`: the employee has none yet, and the first\none will be of this month; `salary_used_up`: other advances and discounts took all it could\ngive"
               },
               {
                 "type": "null"
@@ -103498,6 +103502,12 @@
                 "type": "integer",
                 "format": "int64",
                 "description": "What the advances taken off this automatic salary, and the others of its month, still had\nafter it, for the next salaries",
+                "example": 80001
+              },
+              "advances_waiting": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Of `advances_left`, what no salary took yet: without what later salaries, launched already,\ntook",
                 "example": 80001
               },
               "amount": {

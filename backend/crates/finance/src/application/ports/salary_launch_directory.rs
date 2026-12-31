@@ -1,0 +1,18 @@
+use async_trait::async_trait;
+use chrono::NaiveDate;
+use shared_kernel::UseCaseError;
+use uuid::Uuid;
+
+/// The automatic salaries still to come, which `staff` decides.
+#[async_trait]
+pub trait SalaryLaunchDirectory: Send + Sync {
+    /// The salary of `month` (its first day, a reference month) of this partner will be launched by
+    /// itself: an employee of the company, not removed, with a salary in his record, a month neither
+    /// before the first one it launches nor after the one of his termination, and not stopped.
+    async fn will_launch(
+        &self,
+        company_id: Uuid,
+        partner_id: Uuid,
+        month: NaiveDate,
+    ) -> Result<bool, UseCaseError>;
+}

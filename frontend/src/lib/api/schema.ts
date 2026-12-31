@@ -9183,6 +9183,11 @@ export interface components {
             amount: number;
             /** @example 2026-12 */
             month: string;
+            /**
+             * @description Nobody paid the salary, but its month, or the one it is due in, is closed: it doesn't change
+             *     either
+             */
+            month_closed?: boolean;
             /** @description The salary has a payment, so it doesn't change */
             paid: boolean;
             /** Format: uuid */
@@ -14122,6 +14127,13 @@ export interface components {
              * @example 80001
              */
             advances_left?: number;
+            /**
+             * Format: int64
+             * @description Of `advances_left`, what no salary took yet: without what later salaries, launched already,
+             *     took
+             * @example 80001
+             */
+            advances_waiting?: number;
             /** Format: int64 */
             amount: number;
             /** Format: uuid */
@@ -44527,7 +44539,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description What an `advance` of this employee, `reference_month` (`yyyy-mm`) and `amount` would take off each automatic salary if it were recorded now; nothing is saved. `data` is `null` when an advance of that month does not go on to another one: it only comes off the salary of its own month */
+            /** @description What an `advance` of this employee, `reference_month` (`yyyy-mm`) and `amount` would take off each automatic salary if it were recorded now; nothing is saved. `data` is `null` when an advance of that month does not go on to another one: it only comes off the salary of its own month, or the employee has no automatic salary */
             200: {
                 headers: {
                     [name: string]: unknown;

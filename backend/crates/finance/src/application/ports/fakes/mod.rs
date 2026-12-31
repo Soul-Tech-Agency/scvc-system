@@ -8,6 +8,7 @@ pub mod partner_directory;
 pub mod planting_directory;
 pub mod product_catalog;
 pub mod purchase_request_directory;
+pub mod salary_launch_directory;
 pub mod saved_dashboard_cards;
 pub mod stock_directory;
 pub mod ticket_directory;
