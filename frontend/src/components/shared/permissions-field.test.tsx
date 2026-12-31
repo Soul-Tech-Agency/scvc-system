@@ -49,6 +49,18 @@ describe("permissionRows", () => {
       "new_thing",
     ]);
   });
+
+  it("never makes a row of the two codes of each person's pay, nor marks them with Marcar tudo", async () => {
+    const catalog = ["title:read", "title_without_salary:read", "salary:read"];
+    renderWithProviders(
+      <Controlled catalog={catalog} implied={{ "title:read": ["title_without_salary:read", "salary:read"] }} />,
+    );
+
+    expect(permissionRows(catalog).map((row) => row.resource)).toEqual(["title"]);
+    await userEvent.click(screen.getByRole("button", { name: "Marcar tudo" }));
+    expect(output().textContent).toBe("title:read");
+    expect(screen.getByRole("checkbox", { name: "Ver Contas a pagar e a receber" })).toBeChecked();
+  });
 });
 
 describe("PermissionsField", () => {

@@ -15,6 +15,7 @@ import {
   NOT_CONFIGURED_HELP,
   PERMISSION_ACTIONS,
   RESOURCE_LABELS,
+  ROWLESS_RESOURCES,
   actionLabel,
   extraPermission,
   impliedLockText,
@@ -65,6 +66,7 @@ export function permissionRows(
   for (const code of catalog) {
     const parsed = parsePermission(code);
     if (!parsed || isOwnerGrantedPermission(code) || excludeResources.includes(parsed.resource)) continue;
+    if (ROWLESS_RESOURCES.has(parsed.resource)) continue;
     const actions = byResource.get(parsed.resource) ?? new Set<PermissionAction>();
     actions.add(parsed.action);
     byResource.set(parsed.resource, actions);

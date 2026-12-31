@@ -170,6 +170,8 @@ export const RESOURCE_LABELS: Readonly<Record<string, string>> = {
   account: "Contas e caixa",
   transaction: "Lançamentos",
   title: "Contas a pagar e a receber",
+  title_without_salary: "Contas a pagar e a receber, sem os salários",
+  salary: "Salário de cada pessoa",
   settlement: "Baixas",
   contract: "Contratos",
   partner_contract: "Contratos de sócios",
@@ -441,6 +443,8 @@ export const RESOURCE_MODULES: Readonly<Record<string, AppModule>> = {
   account: "finance",
   transaction: "finance",
   title: "finance",
+  title_without_salary: "finance",
+  salary: "finance",
   settlement: "finance",
   contract: "finance",
   partner_contract: "finance",
@@ -521,6 +525,8 @@ export const HIDDEN_RESOURCES: ReadonlySet<string> = new Set([
   "drying_shift",
   "quality_standard",
 ]);
+
+export const ROWLESS_RESOURCES: ReadonlySet<string> = new Set(["title_without_salary", "salary"]);
 
 const MERCHANT_ONLY_CODES: ReadonlySet<string> = new Set(["withdrawal:update"]);
 
