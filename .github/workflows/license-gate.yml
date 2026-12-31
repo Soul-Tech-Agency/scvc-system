@@ -43,8 +43,8 @@ jobs:
           VOLTA: ${{ inputs.volta }}
         run: |
           mkdir "$RUNNER_TEMP/scripts" && cp rehearsal/*.py "$RUNNER_TEMP/scripts/"
-          python3 "$RUNNER_TEMP/scripts/ensaio_publicacao-r7.py" --autoteste
-          python3 "$RUNNER_TEMP/scripts/ensaio_publicacao-r7.py" --antiga "$ANTIGA" --nova "$NOVA" --volta "$VOLTA" --pasta "$RUNNER_TEMP/trabalho"
+          python3 "$RUNNER_TEMP/scripts/ensaio_publicacao-r8.py" --autoteste
+          python3 "$RUNNER_TEMP/scripts/ensaio_publicacao-r8.py" --antiga "$ANTIGA" --nova "$NOVA" --volta "$VOLTA" --pasta "$RUNNER_TEMP/trabalho"
       - name: Report
         if: always()
         run: cat "$RUNNER_TEMP/trabalho/relatorio.md"

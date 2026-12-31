@@ -890,6 +890,12 @@ class Estado(r5.R5):
             self.f, "POST", f"/movements/{movimento}/reverse", {}))
         self.confere(DESFEITA, erros, "422 harvest_closing_in_force, totais e contagens iguais")
 
+    def retidos(self):
+        """A lista de impostos retidos, que exige o período."""
+        folga = dt.timedelta(days=40)
+        return (f"/purchase-withholdings?from={(self.hoje - folga).isoformat()}"
+                f"&to={(self.hoje + folga).isoformat()}")
+
     def grava_imposto(self):
         """A compra fica marcada como as antigas que esperam o recalculo, por SQL; a tela simula e aplica."""
         recebe = self.pessoa_nova("Fisco Exemplo", "customer", self.f)
@@ -899,7 +905,7 @@ class Estado(r5.R5):
         produtor = self.pessoa_nova("Produtor Exemplo do Imposto", "producer", self.f)
         self.movimento("entry", 2 * T, dono=produtor)
         compra, _ = self.compra(produtor, producer_note="note_to_come")
-        caminho = f"/purchase-withholdings?producer_id={produtor}"
+        caminho = f"{self.retidos()}&producer_id={produtor}"
 
         def retido():
             return [(w["competence"], w["amount"], w["competence_pending"])
@@ -943,7 +949,7 @@ class Estado(r5.R5):
         f = self.f
         caminhos = [(f, c) for c in ("/tickets", "/harvest-closings", "/withdrawals", "/grain-debts",
                                      "/grain-debts/history", "/movements", "/sales", "/titles", "/members",
-                                     "/purchases", "/purchase-withholdings", "/discount-aliases")]
+                                     "/purchases", self.retidos(), "/discount-aliases")]
         caminhos += [(f, f"/{rota}/{getattr(self, atributo)}") for rota, atributo in (
             ("tickets", "com_desconto"), ("tickets", "digitado"), ("tickets", "desconhecido"), ("titles", "conta"),
             ("members", "membro"), ("printable-forms/templates", "modelo"), ("withdrawals", "retirada"),
