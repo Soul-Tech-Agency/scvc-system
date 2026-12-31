@@ -567,7 +567,8 @@ impl ApplyMovementUseCase {
                     &self.repositories,
                     actor,
                     &mut purchase,
-                    self.guide_reversal.then_some(cause),
+                    cause,
+                    self.guide_reversal,
                     changes,
                 )
                 .await?

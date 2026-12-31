@@ -203,14 +203,14 @@ fn on_guides(purchase: &Purchase) -> BTreeMap<Uuid, i64> {
 /// The guide each tax's amount leaves by a reversal.
 pub type LeftGuides = BTreeMap<Uuid, Uuid>;
 
-/// The months' differences of a tax change, and the guides they leave when `by_reversal`. A guide already paid in part never shrinks (user,
+/// The months' differences of a tax change, and the guides they leave by a reversal. A guide already paid in part never shrinks (user,
 /// 2026-12-28): the tax taken off stays on `after` as `Reverted`, on that guide. One the change
 /// would leave below what was paid is refused.
 pub async fn changed(
     repositories: &Repositories,
     before: &Purchase,
     after: &mut Purchase,
-    by_reversal: bool,
+    guide_reversal: bool,
 ) -> Result<(Vec<(Uuid, i64)>, LeftGuides), UseCaseError> {
     let mut deltas = on_guides(after);
     for (tax_id, amount) in on_guides(before) {
@@ -230,7 +230,7 @@ pub async fn changed(
                 .find(|withholding| withholding.tax_id() == tax_id);
             let guide = own_guide(repositories, before, tax_id)
                 .await?
-                .filter(|guide| guide.can_lose(-delta, by_reversal));
+                .filter(|guide| guide.can_lose(-delta, guide_reversal));
             let (Some(withholding), Some(guide)) = (withholding, guide) else {
                 let name = withholding.map_or("imposto", |withholding| withholding.name());
                 return Err(rule(
@@ -245,7 +245,7 @@ pub async fn changed(
                 after.keep_reverted(withholding);
                 continue;
             }
-            if by_reversal {
+            if guide.loses_by_reversal(guide_reversal) {
                 left.insert(tax_id, guide.title.id());
             }
         }
@@ -294,13 +294,13 @@ pub fn leave_by_reversal(
 /// Takes an undone purchase's withholdings out of their month. The stock already undid it, so
 /// nothing is refused here: in a closed month they stay where they are and the purchase waits, in
 /// sight, for the owner's recompute after the reopen. A guide with anything paid never shrinks
-/// (user, 2026-12-28): the amount stays on it as `Reverted`. With a `cause`, what leaves the others
-/// is a reversal.
+/// (user, 2026-12-28): the amount stays on it as `Reverted`.
 pub async fn cancel(
     repositories: &Repositories,
     actor: &Actor,
     purchase: &mut Purchase,
-    cause: Option<ReversalCause>,
+    cause: ReversalCause,
+    guide_reversal: bool,
     changes: &mut Changes,
 ) -> Result<Vec<MonthlyWithholdingChange>, UseCaseError> {
     if counted(purchase).values().any(|amount| *amount > 0) {
@@ -325,19 +325,19 @@ pub async fn cancel(
         }
         let guide = own_guide(repositories, purchase, tax_id)
             .await?
-            .filter(|guide| guide.paid() == 0 && guide.can_lose(amount, cause.is_some()));
+            .filter(|guide| guide.paid() == 0 && guide.can_lose(amount, guide_reversal));
         if let Some(guide) = guide {
             deltas.push((tax_id, -amount));
-            left.insert(tax_id, guide.title.id());
+            if guide.loses_by_reversal(guide_reversal) {
+                left.insert(tax_id, guide.title.id());
+            }
         } else {
             reverted.push(tax_id);
         }
     }
     purchase.cancel_withholdings(&reverted);
     let mut months = month_changes(repositories, actor, purchase, &deltas).await?;
-    if let Some(cause) = cause {
-        leave_by_reversal(actor, cause, &left, &mut months, changes);
-    }
+    leave_by_reversal(actor, cause, &left, &mut months, changes);
     Ok(months)
 }
 

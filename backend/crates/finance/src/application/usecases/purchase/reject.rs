@@ -91,7 +91,8 @@ impl RejectPurchaseUseCase {
                 &self.repositories,
                 actor,
                 &mut purchase,
-                self.guide_reversal.then_some(cause),
+                cause,
+                self.guide_reversal,
                 &mut changes,
             )
             .await?
@@ -415,6 +416,31 @@ mod tests {
             ])
             .unwrap();
         month
+    }
+
+    #[tokio::test]
+    async fn with_the_switch_off_again_a_split_guide_already_reversed_still_loses_by_reversal() {
+        let kit = withholding_kit();
+        withheld(&kit, "2026-03-10").await;
+        let second = withheld(&kit, "2026-03-12").await;
+        let third = withheld(&kit, "2026-03-25").await;
+        kit.store_title(&split(&kit.month_payables()[0], 97_800, 48_900));
+        RejectPurchaseUseCase::new(kit.repositories.clone())
+            .reversing_guides()
+            .handle(&kit.system(), request(third.id(), "insufficient_stock"))
+            .await
+            .unwrap();
+
+        let canceled = reject(&kit, &second).await;
+
+        assert_eq!(statuses(&canceled), [WithholdingStatus::Canceled]);
+        let month = &kit.month_payables()[0];
+        let parcelas: Vec<(i64, i64)> = month
+            .installments()
+            .iter()
+            .map(|installment| (installment.amount(), installment.settled()))
+            .collect();
+        assert_eq!(parcelas, [(97_800, 48_900), (48_900, 48_900)]);
     }
 
     #[tokio::test]
