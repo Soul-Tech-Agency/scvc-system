@@ -203,6 +203,7 @@ finance_document_update                    closed     -        -
 finance_document_version_file              closed     -        -
 finance_document_versions                  closed     -        -
 finance_document_xml_preview               closed     -        -
+finance_employee_payment_advance_split     closed     -        Simular desconto do vale
 finance_employee_payment_cancel            closed     soft     Cancelar pagamento de funcionário
 finance_employee_payment_deduct_advances   closed     -        Descontar vale do salário do mês
 finance_employee_payment_get               closed     -        Consultar pagamento de funcionário

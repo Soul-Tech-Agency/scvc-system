@@ -367,8 +367,8 @@ struct LockedPurchase {
     version: i64,
     competence: Competence,
     counted: Vec<(Uuid, i64)>,
-    /// What each tax with parts has on each guide; `None` is the month's first.
-    split: Vec<(Uuid, Option<Uuid>, i64)>,
+    /// What each tax has on each guide; `None` is the month's first.
+    on_guides: Vec<(Uuid, Option<Uuid>, i64)>,
     taxes: Vec<Uuid>,
 }
 
@@ -449,19 +449,19 @@ async fn load_purchases(
         }
         for row in rows {
             let own = withholdings.remove(&row.id).unwrap_or_default();
-            let mut split = Vec::new();
+            let mut on_guides = Vec::new();
             for withholding in own.iter().filter(|own| own.status == "withheld") {
-                let (Some(amount), Some(parts)) = (
-                    withholding.amount,
-                    parts.remove(&(row.id, withholding.tax_id)),
-                ) else {
+                let Some(amount) = withholding.amount else {
                     continue;
                 };
+                let parts = parts
+                    .remove(&(row.id, withholding.tax_id))
+                    .unwrap_or_default();
                 let on_own = amount - parts.iter().map(|(_, amount)| amount).sum::<i64>();
                 if on_own > 0 {
-                    split.push((withholding.tax_id, withholding.guide_title_id, on_own));
+                    on_guides.push((withholding.tax_id, withholding.guide_title_id, on_own));
                 }
-                split.extend(
+                on_guides.extend(
                     parts
                         .into_iter()
                         .map(|(guide_id, amount)| (withholding.tax_id, Some(guide_id), amount)),
@@ -489,7 +489,7 @@ async fn load_purchases(
                     .filter_map(|withholding| Some((withholding.tax_id, withholding.amount?)))
                     .filter(|(_, amount)| *amount > 0)
                     .collect(),
-                split,
+                on_guides,
                 taxes: own.iter().map(|withholding| withholding.tax_id).collect(),
             });
         }
@@ -631,25 +631,28 @@ pub(super) struct LockedPlan {
     today: NaiveDate,
 }
 
-/// What these purchases' split amounts of the tax have on a guide of the month other than the one
-/// that receives. One with a value on no live guide is left out, and waits.
+/// What these purchases have of the tax on a guide of the month other than the one that receives.
+/// One with a value on no guide the month still has is left out, and waits.
 fn apart_amounts(
     purchases: &[LockedPurchase],
     (tax_id, month): (Uuid, NaiveDate),
     guides: &[MonthGuide],
     receiving: Option<Uuid>,
 ) -> Vec<ApartAmount> {
+    let Some(receiving) = receiving else {
+        return Vec::new();
+    };
     let first = guides.first().map(|guide| guide.title.id());
     purchases
         .iter()
         .filter(|purchase| purchase.competence.month() == month)
         .filter_map(|purchase| {
             let mut apart = Vec::new();
-            for (_, on, amount) in purchase.split.iter().filter(|(id, ..)| *id == tax_id) {
+            for (_, on, amount) in purchase.on_guides.iter().filter(|(id, ..)| *id == tax_id) {
                 let guide = guides
                     .iter()
                     .find(|guide| Some(guide.title.id()) == on.or(first))?;
-                if Some(guide.title.id()) != receiving {
+                if guide.title.id() != receiving {
                     apart.push(ApartAmount {
                         purchase_id: purchase.id,
                         guide: guide.clone(),

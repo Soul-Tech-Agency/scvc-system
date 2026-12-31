@@ -2064,6 +2064,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/employee-payments/advance-split": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_employee_payment_advance_split"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/employee-payments/summary": {
         parameters: {
             query?: never;
@@ -9077,6 +9093,31 @@ export interface components {
             at: string;
             by_name?: string | null;
             reason: string;
+        };
+        AdvanceSplitBody: {
+            data: components["schemas"]["AdvanceSplitData"] | null;
+        };
+        AdvanceSplitData: {
+            /**
+             * @description What each automatic salary launched already would take, by month; one with a payment, or of
+             *     a closed month, takes nothing
+             */
+            deductions: components["schemas"]["AdvanceSplitPartData"][];
+            /**
+             * Format: int64
+             * @description What would wait for the next automatic salaries
+             * @example 80001
+             */
+            waiting_amount: number;
+        };
+        AdvanceSplitPartData: {
+            /**
+             * Format: int64
+             * @example 299999
+             */
+            amount: number;
+            /** @example 2026-12 */
+            month: string;
         };
         AlikeInputPurchaseData: {
             /** @example Combustível */
@@ -43842,6 +43883,81 @@ export interface operations {
                 };
             };
             /** @description A missing or invalid month (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_employee_payment_advance_split: {
+        parameters: {
+            query: {
+                employee_id: string;
+                /** @example 2026-12 */
+                reference_month: string;
+                /** @example 380000 */
+                amount: number;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What an `advance` of this employee, `reference_month` (`yyyy-mm`) and `amount` would take off each automatic salary if it were recorded now; nothing is saved. `data` is `null` when an advance of that month does not go on to another one: it only comes off the salary of its own month */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdvanceSplitBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `employee_payment:create` or `employee_payment:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A missing or invalid month, or an invalid amount (`invalid`, with `field`); or the automatic salaries leave no room to count it (`salary_deductions_exceed`), as recording it would answer */
             422: {
                 headers: {
                     [name: string]: unknown;
