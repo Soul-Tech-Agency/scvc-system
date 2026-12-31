@@ -105,6 +105,9 @@ describe("CompanyLinksSection", { timeout: 20_000 }, () => {
     expect(
       screen.getByText("Só vê quem também tem acesso a esta cerealista, e esse acesso mostra os dados de todos os produtores daqui."),
     ).toBeInTheDocument();
+    expect(
+      screen.getByText("Quando a fazenda escolhe um ticket numa colheita, o número, o dia e os pesos ficam lá, para quem vê as colheitas dela."),
+    ).toBeInTheDocument();
     expect(within(table).getByRole("columnheader", { name: "Cadastro na cerealista" })).toBeInTheDocument();
     expect(within(table).getByRole("link", { name: partner.name })).toHaveAttribute(
       "href",
@@ -132,6 +135,10 @@ describe("CompanyLinksSection", { timeout: 20_000 }, () => {
     const table = await screen.findByRole("table", { name: "Cerealistas vinculadas" });
     expect(
       screen.getByText("Esta fazenda vê o próprio grão nestas cerealistas: o saldo, os tickets de entrada e as saídas."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Só vê quem também tem acesso à cerealista.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Quem cria o vínculo é o dono da cerealista. Ele precisa ser membro desta fazenda, mesmo sem nenhuma permissão."),
     ).toBeInTheDocument();
     expect(within(table).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual([
       "Cerealista",

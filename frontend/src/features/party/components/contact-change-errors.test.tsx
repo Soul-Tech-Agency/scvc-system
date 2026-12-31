@@ -231,7 +231,10 @@ describe("ContactChangeDialog, step 1", { timeout: 30_000 }, () => {
 
     await userEvent.type(newEmail(), "nova@fazenda.com.br{Enter}");
     expect(await screen.findByRole("button", { name: "Pedindo código…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cancelar" })).toBeDisabled();
     await userEvent.keyboard("{Enter}");
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByRole("dialog", { name: "Alterar e-mail" })).toBeInTheDocument();
     release();
 
     await screen.findByRole("dialog", { name: "Confirme o novo e-mail" });
@@ -353,6 +356,9 @@ describe("ContactChangeDialog, step 2", { timeout: 30_000 }, () => {
     await userEvent.type(codeInput(), "012345");
 
     expect(await screen.findByRole("button", { name: "Confirmando…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cancelar" })).toBeDisabled();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByRole("dialog", { name: "Confirme o novo e-mail" })).toBeInTheDocument();
     release();
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });

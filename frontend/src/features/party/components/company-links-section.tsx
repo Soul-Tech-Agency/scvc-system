@@ -24,11 +24,13 @@ export const COMPANY_LINKS_TEXTS = {
   merchantIntro: [
     ...FARM_SEES,
     "Só vê quem também tem acesso a esta cerealista, e esse acesso mostra os dados de todos os produtores daqui.",
+    "Quando a fazenda escolhe um ticket numa colheita, o número, o dia e os pesos ficam lá, para quem vê as colheitas dela.",
   ],
   farmTitle: "Cerealistas vinculadas",
   farmIntro: [
     "Esta fazenda vê o próprio grão nestas cerealistas: o saldo, os tickets de entrada e as saídas.",
-    "Quem cria o vínculo é o dono da cerealista.",
+    "Só vê quem também tem acesso à cerealista.",
+    "Quem cria o vínculo é o dono da cerealista. Ele precisa ser membro desta fazenda, mesmo sem nenhuma permissão.",
   ],
   farm: "Fazenda",
   partner: "Cadastro na cerealista",

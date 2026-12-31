@@ -23,6 +23,8 @@ On a cerealista, desktop, owner:
 | Nada de outro produtor, nem comprador ou preço.                        |
 | Só vê quem também tem acesso a esta cerealista, e esse acesso mostra   |
 | os dados de todos os produtores daqui.                                 |
+| Quando a fazenda escolhe um ticket numa colheita, o número, o dia e os |
+| pesos ficam lá, para quem vê as colheitas dela.                        |
 | +--------------------------------------------------------------------+ |
 | | Fazenda             Cadastro na cerealista    Desde        [..]    | |
 | | Fazenda Boa Vista   Fazenda Boa Vista         27/10/2026   [Desfazer]| |
@@ -36,7 +38,9 @@ On a farm, desktop, owner:
 | Cerealistas vinculadas                                                 |
 | Esta fazenda vê o próprio grão nestas cerealistas: o saldo, os tickets |
 | de entrada e as saídas.                                                |
-| Quem cria o vínculo é o dono da cerealista.                            |
+| Só vê quem também tem acesso à cerealista.                             |
+| Quem cria o vínculo é o dono da cerealista. Ele precisa ser membro     |
+| desta fazenda, mesmo sem nenhuma permissão.                            |
 | +--------------------------------------------------------------------+ |
 | | Cerealista             Desde        [..]                           | |
 | | Cerealista Central     27/10/2026   [Desfazer]                     | |
@@ -65,7 +69,7 @@ The dialog "Vincular fazenda" (cerealista owner):
 +--------------------------------------------------------------+
 ```
 
-The lines under the heading say everything that crosses to the farm: whatever makes another data cross changes them, the window that creates the link (the same sentences), the empty list, and the confirmation of "Desfazer", in the same delivery. On the cerealista the last line says what the access of the farm's people opens there, so that nobody gives it only for the farm to see its own grain.
+The lines under the heading say everything that crosses to the farm: whatever makes another data cross changes them, the window that creates the link (the same sentences), the empty list, and the confirmation of "Desfazer", in the same delivery. On the cerealista the third line says what the access of the farm's people opens there, so that nobody gives it only for the farm to see its own grain, and the last one what the farm keeps of a ticket picked in a colheita, for its members without that access too. On the farm the last line says what the cerealista's owner needs before creating the link: to be a member of the farm.
 
 The section is a `section` with an `h2` and a `Separator` above it, as the other sections of `/companhia`. The table follows 6.1 (dense, no filters: a company has a handful of links). From 640 px down, each row becomes a block: the name in bold, then "Cadastro: {nome}" (cerealista side), then "Desde {data}", and the button "Desfazer vínculo" full width below.
 
