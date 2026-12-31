@@ -33,7 +33,8 @@ pub use infra::database::queries::{
     find_employee_partners, find_fiscal_documents, find_member_contacts, find_member_people,
     find_membership, find_owner_contacts, find_partner_details, find_partner_documents,
     find_partner_namesakes, find_partners, find_partners_by_document, find_partners_for_print,
-    find_primary_payment_accounts, find_user_by_contact, find_user_contacts, search_partner_ids,
+    find_primary_payment_accounts, find_removed_employee_documents, find_user_by_contact,
+    find_user_contacts, search_partner_ids,
 };
 pub use infra::database::write_idempotency::sweep_write_idempotency;
 pub use infra::events::subscribers;
