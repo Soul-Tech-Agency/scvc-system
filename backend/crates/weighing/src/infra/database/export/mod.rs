@@ -1239,7 +1239,7 @@ mod tests {
         former: Uuid,
         ana: Uuid,
         bruno: Uuid,
-        magno_partner: Uuid,
+        marcos_partner: Uuid,
         buyer_partner: Uuid,
         soy_product: Uuid,
         corn_product: Uuid,
@@ -1248,7 +1248,7 @@ mod tests {
         matriz: Uuid,
         old_scale: Uuid,
         other_scale: Uuid,
-        magno: Uuid,
+        marcos: Uuid,
         own: Uuid,
         driver: Uuid,
         buyer: Uuid,
@@ -1272,7 +1272,7 @@ mod tests {
         let (company, other) = (Uuid::now_v7(), Uuid::now_v7());
         let (responsible, former) = (Uuid::now_v7(), Uuid::now_v7());
         let (ana, bruno) = (Uuid::now_v7(), Uuid::now_v7());
-        let (magno_partner, buyer_partner) = (Uuid::now_v7(), Uuid::now_v7());
+        let (marcos_partner, buyer_partner) = (Uuid::now_v7(), Uuid::now_v7());
         let (soy_product, corn_product) = (Uuid::now_v7(), Uuid::now_v7());
         let (movement, harvest) = (Uuid::now_v7(), Uuid::now_v7());
 
@@ -1308,14 +1308,14 @@ mod tests {
         let moisture = seed
             .discount_code(here, ("1", Some("Umidade")), "2026-03-02T11:00:00Z")
             .await;
-        let magno = seed
+        let marcos = seed
             .participant_code(
                 here,
                 ParticipantCode {
                     partner_type: "producer",
                     external_id: "15",
-                    name: Some("Magno"),
-                    partner_id: Some(magno_partner),
+                    name: Some("Marcos"),
+                    partner_id: Some(marcos_partner),
                     own_stock: false,
                 },
                 "2026-03-02T12:00:00Z",
@@ -1395,7 +1395,7 @@ mod tests {
                 ParticipantCode {
                     partner_type: "producer",
                     external_id: "15",
-                    name: Some("Magno"),
+                    name: Some("Marcos"),
                     partner_id: None,
                     own_stock: false,
                 },
@@ -1424,7 +1424,7 @@ mod tests {
                 ..TicketSeed::default()
             })
             .await;
-        seed.participant(foreign, "producer", Some("Magno"), other_producer)
+        seed.participant(foreign, "producer", Some("Marcos"), other_producer)
             .await;
         seed.discount(
             (foreign, other_discount, 0),
@@ -1463,7 +1463,7 @@ mod tests {
             })
             .await;
         seed.participant(posted, "driver", None, driver).await;
-        seed.participant(posted, "producer", Some("Magno"), magno)
+        seed.participant(posted, "producer", Some("Marcos"), marcos)
             .await;
         seed.discount((posted, nameless_discount, 1), None, (None, None), 0)
             .await;
@@ -1546,7 +1546,7 @@ mod tests {
                 ..TicketSeed::default()
             })
             .await;
-        seed.participant(reverted, "producer", Some("Magno"), magno)
+        seed.participant(reverted, "producer", Some("Marcos"), marcos)
             .await;
 
         let awaiting = seed
@@ -1589,7 +1589,7 @@ mod tests {
             former,
             ana,
             bruno,
-            magno_partner,
+            marcos_partner,
             buyer_partner,
             soy_product,
             corn_product,
@@ -1598,7 +1598,7 @@ mod tests {
             matriz,
             old_scale,
             other_scale,
-            magno,
+            marcos,
             own,
             driver,
             buyer,
@@ -1741,11 +1741,11 @@ mod tests {
             file(&files, "balanca/participantes_dos_tickets.csv"),
             csv(&[
                 "Id do ticket;Papel;Id do código do participante;Nome".to_string(),
-                format!("{};Produtor;{};Magno", s.posted, s.magno),
+                format!("{};Produtor;{};Marcos", s.posted, s.marcos),
                 format!("{};Motorista;{};", s.posted, s.driver),
                 format!("{};Produtor;{};Armazém próprio", s.rejected, s.own),
                 format!("{};Cliente;{};\"Cerealista; Beta\"", s.rejected, s.buyer),
-                format!("{};Produtor;{};Magno", s.reverted, s.magno),
+                format!("{};Produtor;{};Marcos", s.reverted, s.marcos),
             ])
         );
     }
@@ -1830,8 +1830,8 @@ mod tests {
                  Id do produto;Criado em;Umidade;Não vai ao estoque;Impureza;Umidade antes"
                     .to_string(),
                 format!(
-                    "{};{m};Participante;Produtor;15;Magno;{};Não;;02/03/2026 09:00;;;;",
-                    s.magno, s.magno_partner
+                    "{};{m};Participante;Produtor;15;Marcos;{};Não;;02/03/2026 09:00;;;;",
+                    s.marcos, s.marcos_partner
                 ),
                 format!(
                     "{};{m};Participante;Produtor;1;Armazém próprio;;Sim;;02/03/2026 09:01;;;;",
@@ -2037,7 +2037,7 @@ mod tests {
                 ParticipantCode {
                     partner_type: "producer",
                     external_id: "+15",
-                    name: Some("\tMagno"),
+                    name: Some("\tMarcos"),
                     partner_id: None,
                     own_stock: false,
                 },
@@ -2067,7 +2067,7 @@ mod tests {
                 ..TicketSeed::default()
             })
             .await;
-        seed.participant(ticket, "producer", Some("@Magno"), producer)
+        seed.participant(ticket, "producer", Some("@Marcos"), producer)
             .await;
         seed.discount(
             (ticket, moisture, 0),
@@ -2116,7 +2116,7 @@ mod tests {
             file(&files, "balanca/participantes_dos_tickets.csv"),
             csv(&[
                 "Id do ticket;Papel;Id do código do participante;Nome".to_string(),
-                format!("{ticket};Produtor;{producer};'@Magno"),
+                format!("{ticket};Produtor;{producer};'@Marcos"),
             ])
         );
         assert_eq!(
@@ -2142,7 +2142,7 @@ mod tests {
                  Id do produto;Criado em;Umidade;Não vai ao estoque;Impureza;Umidade antes"
                     .to_string(),
                 format!(
-                    "{producer};{scale};Participante;Produtor;'+15;'\tMagno;;Não;;02/03/2026 09:00;;;;"
+                    "{producer};{scale};Participante;Produtor;'+15;'\tMarcos;;Não;;02/03/2026 09:00;;;;"
                 ),
                 format!("{soy};{scale};Produto;;'-3;'@SOJA;;;;02/03/2026 09:01;;;;"),
                 format!("{moisture};{scale};Desconto;;'=1;\"'=A1;B1\";;;;02/03/2026 09:02;;;;"),
@@ -2283,7 +2283,7 @@ mod tests {
                 ..TicketSeed::default()
             })
             .await;
-        seed.participant(late, "producer", Some("Novo"), s.magno)
+        seed.participant(late, "producer", Some("Novo"), s.marcos)
             .await;
         seed.correction(
             s.posted,
