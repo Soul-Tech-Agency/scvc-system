@@ -14,6 +14,7 @@ import { useCancelWithdrawal, type Withdrawal } from "../api/withdrawals";
 import { sacksText } from "../lib/commercial";
 import { isNotFound } from "../lib/page-errors";
 import { movementPath, ticketPath, titleHref } from "../lib/paths";
+import { useSettlementAdvice } from "../lib/settlement-advice";
 import { TextLink } from "@/components/shared/text-link";
 
 export const GRAIN_STAYS_OUT_TEXT =
@@ -137,6 +138,7 @@ export function NotChargeDialog({
 }) {
   const queryClient = useQueryClient();
   const canSeeTitles = useCan("title:read");
+  const advice = useSettlementAdvice();
   const cancel = useCancelWithdrawal();
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: withdrawalKeys.all });
@@ -161,7 +163,7 @@ export function NotChargeDialog({
       codeHints={{
         title_has_settlements: (
           <span className="mt-1 flex flex-col items-start gap-1">
-            <span>{NOT_CHARGE_TEXTS.settled}</span>
+            <span>{advice(NOT_CHARGE_TEXTS.settled)}</span>
             {canSeeTitles && withdrawal?.title_id ? (
               <TextLink href={titleHref(withdrawal.title_id, "receivable")} className="text-current underline">
                 {NOT_CHARGE_TEXTS.seeTitle}

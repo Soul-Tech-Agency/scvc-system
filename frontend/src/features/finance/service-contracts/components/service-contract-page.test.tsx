@@ -93,8 +93,26 @@ describe("ServiceContractPage", () => {
     });
     renderPage(<ServiceContractPage id={CONTRACT_ID} />);
     expect(await screen.findByText("1 ticket alterado depois da medição")).toBeInTheDocument();
+    expect(screen.getByText("Estorne a medição e cobre de novo. A medição já feita não muda sozinha.")).toBeInTheDocument();
     expect(screen.getByText("Ticket 48213")).toBeInTheDocument();
     expect(screen.getByText("Só os primeiros 1.000 tickets cobrados foram conferidos.")).toBeInTheDocument();
+  });
+
+  it("sends who can't bill again or reverse a baixa to who can", async () => {
+    setup({
+      flagged_tickets: [{ ticket_id: BILLED_TICKET.id, scale_code: "48213", statement_id: STATEMENT_ID, code: "ticket_changed_after_billing" }],
+    });
+    serveStatements([aStatement({ title_status: "partial", title_has_settlements: true })]);
+    renderPage(<ServiceContractPage id={CONTRACT_ID} />, {
+      membership: restrictedTo("service_contract:read", "service_statement:read", "service_statement:delete"),
+    });
+    const billAgain = "Peça a quem pode estornar a medição e cobrar de novo.";
+    expect(await screen.findByText(`${billAgain} A medição já feita não muda sozinha.`)).toBeInTheDocument();
+    expect((await screen.findAllByTitle(billAgain)).length).toBeGreaterThan(0);
+    await userEvent.click(await screen.findByRole("button", { name: "Ações da medição de 24/11/2026" }));
+    expect(await screen.findByRole("menuitem", { name: /^Estornar/ })).toHaveAccessibleDescription(
+      "A conta a receber desta medição já tem baixa. Para estornar a medição, peça a quem pode estornar antes as baixas.",
+    );
   });
 
   it("explains a closed contract and offers to reopen it", async () => {

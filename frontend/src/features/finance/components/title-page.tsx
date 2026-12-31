@@ -98,6 +98,7 @@ import { RowActions, type RowAction } from "./row-actions";
 import { ReverseSettlementDialog, SettlementDialog } from "./settlement-dialog";
 import { reversedOnText } from "../lib/reversal-reason";
 import { TITLE_REVERSAL, movesNoMoney, reversalLabel, reversalText } from "../lib/settlement-lines";
+import { useSettlementAdvice } from "../lib/settlement-advice";
 import { REDO_TEXTS, canRedoSettlement, closesWhenReversed, settlementActionName } from "../lib/settlement-redo";
 import { useCanAll } from "../lib/use-can-all";
 import { TextLink } from "@/components/shared/text-link";
@@ -154,6 +155,7 @@ export const TITLE_PAGE_TEXTS = {
   seeCommissions: "Ver as comissões",
   brokerBillLeft:
     "Pagamento estornado. A conta do corretor saiu, porque a carga foi desfeita e nada mais é devido.",
+  unpaidBrokerBillLeft: "A conta do corretor saiu, porque a carga foi desfeita e nada mais é devido.",
   howToPay: "Como pagar",
   noPaymentAccount: "ainda não tem conta para pagamento.",
   newPaymentAccount: "Cadastrar conta para pagamento",
@@ -195,6 +197,7 @@ function SectionHeading({
 
 function OperationNotice({ title }: { title: TitleDetail }) {
   const href = useOriginHref(title);
+  const advice = useSettlementAdvice();
   if (title.origin_status === "reverted") {
     const words = originWords(title.origin);
     return (
@@ -202,7 +205,9 @@ function OperationNotice({ title }: { title: TitleDetail }) {
         <TriangleAlert aria-hidden="true" />
         <AlertDescription className="flex flex-col items-start gap-1">
           <p>
-            {`${capitalizedOrigin(title.origin)} foi desfeita no estoque, mas esta conta já tinha baixa e foi mantida. Estorne as baixas dela para fechar a conta.`}
+            {advice(
+              `${capitalizedOrigin(title.origin)} foi desfeita no estoque, mas esta conta já tinha baixa e foi mantida. Estorne as baixas dela para fechar a conta.`,
+            )}
           </p>
           {href ? (
             <Link href={href} className="font-medium">
@@ -1039,6 +1044,7 @@ function TitleView({
   const canSettle = useCan("settlement:create");
   const canReverse = useCan("settlement:delete");
   const canRedo = useCanAll("settlement:delete", "settlement:create", "account:read");
+  const advice = useSettlementAdvice();
   const canUpdate = useCan("title:update");
   const canDelete = useCan("title:delete");
   const canSeeHistory = useCan("change_record:read");
@@ -1096,7 +1102,7 @@ function TitleView({
   };
   const listedSettlements = title.settlements.filter((settlement) => !isNotChargedSettlement(settlement));
 
-  const removeHint = title.has_settlements ? (notCharged.removeHint ?? encontros.removeHint ?? TITLE_PAGE_TEXTS.hasSettlements) : null;
+  const removeHint = title.has_settlements ? (notCharged.removeHint ?? encontros.removeHint ?? advice(TITLE_PAGE_TEXTS.hasSettlements)) : null;
 
   const menu: RowAction[] = [
     ...(canSettle && installmentsForOther(title).length > 0 && (CREDIT_CARDS_OFFERED || !NOT_REIMBURSED_ORIGINS.includes(title.origin))
@@ -1426,12 +1432,15 @@ function TitleLoader({ id, kind, companyId }: { id: string; kind: TitleKind; com
   }, [mismatch, actual, id, router]);
 
   const brokerBillLeft = isNotFound(titleError) && title.data !== undefined && leavesWithItsPayment(title.data);
+  const wasPaid = title.data?.has_settlements === true;
 
   useEffect(() => {
     if (!brokerBillLeft) return;
-    notify.success(TITLE_PAGE_TEXTS.brokerBillLeft, { duration: LONG_TOAST_DURATION });
+    notify.success(wasPaid ? TITLE_PAGE_TEXTS.brokerBillLeft : TITLE_PAGE_TEXTS.unpaidBrokerBillLeft, {
+      duration: LONG_TOAST_DURATION,
+    });
     router.replace(titleListPath(kind));
-  }, [brokerBillLeft, kind, router]);
+  }, [brokerBillLeft, wasPaid, kind, router]);
 
   if (title.isPending || mismatch || brokerBillLeft) return <LoadingTitle kind={kind} />;
   if (isForbidden(titleError)) return <ForbiddenState />;

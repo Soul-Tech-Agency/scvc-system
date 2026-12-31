@@ -31,7 +31,7 @@ Every encontro of the title, live and reversed: date, amount, installment, the o
 
 Reason of 10 to 200 characters. Says both accounts open again. A purged partner: says the typed reason won't be kept. A closed month refuses.
 
-While an encontro is live, removing the account is disabled with "Estorne o encontro de contas antes.", and its settlement line has no "Estornar".
+While an encontro is live, removing the account is disabled with "Estorne o encontro de contas antes." (for who isn't an owner: "Peça a um dono para estornar o encontro de contas antes."), and its settlement line has no "Estornar".
 
 ## Lists, lost answers and amounts
 

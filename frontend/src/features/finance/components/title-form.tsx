@@ -84,6 +84,7 @@ import {
 } from "../lib/labels";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { titleHref, titleListPath } from "../lib/paths";
+import { useSettlementAdvice } from "../lib/settlement-advice";
 import { sameInstallments } from "../schemas/installments-schema";
 import { titleFormSchema, type TitleFormInput, type TitleFormValues } from "../schemas/title-schema";
 import { TITLE_TEXTS } from "../shared-accounts/texts";
@@ -252,6 +253,7 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
   const canReadPartners = useCan("partner:read");
   const canReadCategories = useCan("category:read");
   const canReadTitles = useCan("title:read");
+  const advice = useSettlementAdvice();
   const leavePath = canReadTitles ? titleListPath(kind) : "/";
   const withPlanting = useShowsPlanting() && kind === "payable" && !generated;
   const planting = useWatch({ control: form.control, name: "planting" });
@@ -616,7 +618,7 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
                 </AlertDescription>
               ) : (
                 <AlertDescription className="flex flex-col items-start gap-1">
-                  <p>{TITLE_FORM_TEXTS.hasSettlements}</p>
+                  <p>{advice(TITLE_FORM_TEXTS.hasSettlements)}</p>
                   <Link href={titleHref(current.id, kind)} className="font-medium">
                     {TITLE_FORM_TEXTS.seeTitle}
                   </Link>

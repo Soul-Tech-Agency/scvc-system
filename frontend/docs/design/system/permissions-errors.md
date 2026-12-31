@@ -11,6 +11,7 @@ The member's role and permissions in the active company (see Q1 in section 14 ab
 - **Owner-only actions** (removing the company, making someone an owner, asking for the company to be erased and cancelling that request, the fiscal profile and its certificate) are hidden from everyone who is not an owner.
 - A page the member may not open shows `ForbiddenState`. A 403 from the API on a page's first query does the same; a 403 on an action shows the API's message in a toast ("Você não tem permissão para esta ação.") and the interface refreshes the member's permissions.
 - Members without `:read` of a list never see its menu item, even though the API would answer 403.
+- **A step the member can't take is asked of who can**, in the same sentence: "Estorne a baixa antes." reads "Peça a quem pode estornar a baixa antes." for who lacks `settlement:delete` or `title:read` (`useSettlementAdvice`, in `features/finance`), and what only an owner undoes reads "Peça a um dono para…". The screen specs write the sentence of who can take the step.
 
 ---
 

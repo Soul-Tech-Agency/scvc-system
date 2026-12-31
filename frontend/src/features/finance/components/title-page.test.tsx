@@ -168,6 +168,22 @@ describe("TitlePage", () => {
     await waitFor(() => expect(info).toHaveBeenCalledWith("Essa baixa não existe mais."));
   });
 
+  it("sends who can't reverse a baixa to who can", async () => {
+    serveTitle(() => ({ ...purchase, origin_status: "reverted" }));
+    const kept = renderPage(<TitlePage id={TITLE_ID} kind="payable" />, { membership: restrictedTo("title:read") });
+    expect(
+      await screen.findByText(/foi mantida\. Peça a quem pode estornar as baixas dela para fechar a conta\.$/),
+    ).toBeInTheDocument();
+    kept.unmount();
+
+    serveTitle(() => aTitle({ has_settlements: true, status: "partial", settlements: [aSettlement({ amount: 1_000 })] }));
+    renderPage(<TitlePage id={TITLE_ID} kind="payable" />, { membership: restrictedTo("title:read", "title:delete") });
+    await userEvent.click(await screen.findByRole("button", { name: "Mais ações" }));
+    expect(await screen.findByRole("menuitem", { name: /Remover/ })).toHaveAccessibleDescription(
+      "Peça a quem pode estornar as baixas antes.",
+    );
+  });
+
   it("explains a conta kept by an operation undone in the stock", async () => {
     serveTitle(() => ({ ...purchase, origin_status: "reverted" }));
     renderPage(<TitlePage id={TITLE_ID} kind="payable" />);

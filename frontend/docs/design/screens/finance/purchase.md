@@ -237,7 +237,7 @@ The block `OperationInvoices` (`components/shared`, specified in `screens/fiscal
 
 | Situation | Text | Action |
 |---|---|---|
-| Sem preço | "Defina o preço para gerar a conta a pagar. Se a compra foi registrada por engano, estorne." | "Definir preço" (`outline`: the primary one is in the status block), "Estornar compra" (`outline`, `text-destructive`) |
+| Sem preço | "Defina o preço para gerar a conta a pagar. Se a compra foi registrada por engano, estorne." Each half is asked of who can: "Peça a quem pode definir o preço para gerar…" without `purchase:update`, "…peça a quem pode estornar." without `movement:create` | "Definir preço" (`outline`: the primary one is in the status block), "Estornar compra" (`outline`, `text-destructive`) |
 | Precificada | "Se esta compra foi registrada por engano, você pode estornar. O estoque volta ao que era e a conta a pagar fica como Estornada. Para mudar o preço ou a quantidade, estorne e registre a compra de novo. Para mudar só os impostos retidos, use «Mudar os impostos retidos» enquanto a conta a pagar não tem baixa." Who can't reverse and register again (`movement:create`, `purchase:create` and what the form reads) sees "…peça a quem pode estornar e registrar a compra de novo." | "Estornar compra" |
 | Precificada, and the conta has a baixa | the text above and, in an `Alert` (warning): "A conta a pagar desta compra tem baixa. Estorne a baixa antes: com baixa, a compra não é desfeita." and the link "Ver a conta a pagar" | "Estornar compra" stays available |
 | Cancelada | "Nada a corrigir: esta compra não vale. Registre outra, se for o caso." | "Registrar compra" (`outline` link, as in the status block) |

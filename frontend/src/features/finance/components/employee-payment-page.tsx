@@ -30,6 +30,7 @@ import {
 import { REMOVED_CATEGORY_LABEL } from "../lib/labels";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { OPERATION_PATHS, titleHref } from "../lib/paths";
+import { useSettlementAdvice } from "../lib/settlement-advice";
 import { useCanAll } from "../lib/use-can-all";
 import { CancelEmployeePaymentDialog } from "./cancel-employee-payment-dialog";
 import { BlocksSkeleton, TitleSkeleton } from "./detail-parts";
@@ -98,6 +99,7 @@ function PaymentView({ payment, onCanceled }: { payment: EmployeePayment; onCanc
   const canSeeEmployees = useCan("employee:read");
   const canCancel = useCan("employee_payment:delete");
   const canRedo = useCanAll("employee_payment:delete", "employee_payment:create", "partner:read", "category:read");
+  const advice = useSettlementAdvice();
   const [today] = useState(() => todayInBrasilia());
   const statusHeading = useRef<HTMLHeadingElement>(null);
   const canceled = useRef(false);
@@ -206,7 +208,7 @@ function PaymentView({ payment, onCanceled }: { payment: EmployeePayment; onCanc
             {payment.title_has_settlements ? (
               <Alert variant="warning" role="status">
                 <TriangleAlert aria-hidden="true" />
-                <AlertDescription>{EMPLOYEE_PAYMENT_TEXTS.fixSettled}</AlertDescription>
+                <AlertDescription>{advice(EMPLOYEE_PAYMENT_TEXTS.fixSettled)}</AlertDescription>
               </Alert>
             ) : null}
             {canCancel ? (

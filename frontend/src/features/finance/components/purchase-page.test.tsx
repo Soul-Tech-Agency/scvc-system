@@ -350,6 +350,33 @@ describe("PurchasePage", () => {
     expect(screen.queryByRole("button", { name: "Estornar compra" })).not.toBeInTheDocument();
   });
 
+  it("sends who can't reverse a baixa, set the price or undo the purchase to who can", async () => {
+    let current = aPurchase({ ...fixation, title_has_settlements: true });
+    servePurchase(() => current);
+    const membership = restrictedTo("purchase:read");
+    const priced = renderPage(<PurchasePage id={PURCHASE_ID} />, { membership });
+    expect(
+      await screen.findByText(
+        "A conta a pagar desta compra tem baixa. Peça a quem pode estornar a baixa antes: com baixa, a compra não é desfeita.",
+      ),
+    ).toBeInTheDocument();
+    priced.unmount();
+
+    current = aPurchase({ ...fixation, status: "reverted", title_has_settlements: true });
+    const undone = renderPage(<PurchasePage id={PURCHASE_ID} />, { membership });
+    expect(await screen.findByText(/Peça a quem pode estornar as baixas da conta para fechá-la\.$/)).toBeInTheDocument();
+    expect(screen.getByText("Peça a quem pode estornar as baixas da conta a pagar.")).toBeInTheDocument();
+    undone.unmount();
+
+    current = pending;
+    renderPage(<PurchasePage id={PURCHASE_ID} />, { membership });
+    expect(
+      await screen.findByText(
+        "Peça a quem pode definir o preço para gerar a conta a pagar. Se a compra foi registrada por engano, peça a quem pode estornar.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("warns about a baixa before the estorno and reverses the movement", async () => {
     serveNoInvoices();
     const success = vi.spyOn(notify, "success");

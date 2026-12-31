@@ -32,6 +32,7 @@ import { contractInSentence, kindOfContract, shortfallSuggestion } from "../lib/
 import { REMOVED_PARTNER_LABEL } from "../lib/labels";
 import { isNotFound } from "../lib/page-errors";
 import { titleHref } from "../lib/paths";
+import { useSettlementAdvice } from "../lib/settlement-advice";
 import { PERIOD_CLOSED } from "../period-close/lib/errors";
 import { contractChargeSchema } from "../schemas/contract-charge-schema";
 import { SackAbbr, sacks } from "./contract-parts";
@@ -91,9 +92,10 @@ export function removeContractTitle(contract: ContractTarget): string {
 
 function RemoveBrokerageHint({ titleId }: { titleId: string | null }) {
   const canSeeTitles = useCan("title:read");
+  const advice = useSettlementAdvice();
   return (
     <>
-      <span className="block">{CONTRACT_DIALOG_TEXTS.brokerPaid}</span>
+      <span className="block">{advice(CONTRACT_DIALOG_TEXTS.brokerPaid)}</span>
       {canSeeTitles && titleId ? (
         <TextLink href={titleHref(titleId, "payable")} className="mt-1 inline-block">
           {CONTRACT_DIALOG_TEXTS.seePayable}
@@ -451,13 +453,14 @@ export function RemoveFixationDialog({
   onCloseAutoFocus,
 }: DialogBase & { target: Fixation | null }) {
   const remove = useRemoveFixation();
+  const advice = useSettlementAdvice();
   return (
     <ConfirmDialog
       open={open && target !== null}
       onOpenChange={onOpenChange}
       title={target ? removeFixationTitle(target) : ""}
       description={
-        target && target.used_quantity > 0 ? CONTRACT_DIALOG_TEXTS.fixationUsedText : CONTRACT_DIALOG_TEXTS.fixationText
+        target && target.used_quantity > 0 ? advice(CONTRACT_DIALOG_TEXTS.fixationUsedText) : CONTRACT_DIALOG_TEXTS.fixationText
       }
       confirmLabel="Remover"
       pendingLabel="Removendo…"

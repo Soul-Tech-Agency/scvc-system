@@ -52,7 +52,7 @@ export const FARM_POSITION_TEXTS = {
   contractsError: "Não foi possível carregar os contratos.",
   deliveredNote:
     "Cargas que saíram direto da cerealista só entram em «Entregue» quando a venda é lançada nesta fazenda.",
-  byValueNote: "A vender não desconta contratos por valor.",
+  byValueNote: "A vender desconta só o que já foi entregue nos contratos por valor.",
   closedContract: "contrato encerrado",
   tableTitle: "Contratos de venda desta safra",
   noContracts: "Nenhum contrato de venda nesta safra.",
@@ -260,7 +260,7 @@ function FarmPosition() {
 
   const productionNote = !canReadProduction ? FARM_POSITION_TEXTS.noProductionPermission : undefined;
   const contractsNote = !canReadContracts ? FARM_POSITION_TEXTS.noContractsPermission : undefined;
-  const count = contracts.data?.filter((contract) => contract.quantity !== null).length ?? 0;
+  const count = contracts.data?.length ?? 0;
   const hasByValue = contracts.data?.some((contract) => contract.quantity === null && !isClosed(contract)) ?? false;
   const toSellShown = canReadProduction && canReadContracts && production.data !== undefined;
   const contractsNoteCount = contracts.data === undefined ? null : count === 1 ? "1 contrato" : `${count} contratos`;

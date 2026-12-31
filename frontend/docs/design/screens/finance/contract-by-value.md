@@ -88,12 +88,12 @@ Contracts by value add 0 to every saca figure; what is left of contracts by valu
 
 ## 6. Farm's position (slice 8)
 
-`harvest-position-farm.md` keeps its six cards. The figures come from each contract's `agreed_value`, `missing_value`, `delivered`, and `unpriced_delivered`; the count under "Vendido em contrato" is of the contracts by quantity.
+`harvest-position-farm.md` keeps its six cards. The figures come from each contract's `agreed_value`, `missing_value`, `delivered`, and `unpriced_delivered`; the count under "Vendido em contrato" is of every sale contract, in either mode.
 
 | Card | With contracts by value |
 |---|---|
 | Vendido em contrato | sum of `quantity` plus, for each contract by value, its `delivered`; under the note, "Mais R$ 64.000,00 em 1 contrato por valor" (open ones, `missing_value`) |
-| A vender | as today over that sum; note adds "A vender não desconta contratos por valor." while there is an open one |
+| A vender | as today over that sum; note adds "A vender desconta só o que já foi entregue nos contratos por valor." while there is an open one |
 | Entregue | includes their `delivered` |
 | A entregar | contracts by value are left out |
 | Fixado | their `delivered` priced (`delivered − unpriced_delivered`) |

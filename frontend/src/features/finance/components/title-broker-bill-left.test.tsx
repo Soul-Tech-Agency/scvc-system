@@ -19,6 +19,7 @@ vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 5_000 });
 
 const LEFT = "Pagamento estornado. A conta do corretor saiu, porque a carga foi desfeita e nada mais é devido.";
+const LEFT_UNPAID = "A conta do corretor saiu, porque a carga foi desfeita e nada mais é devido.";
 const REFUSED =
   "O corretor já recebeu a comissão de uma carga que foi desfeita. Sem esta baixa, a conta dele diminui e não aceita o mesmo valor de novo. Se a carga vai ser lançada de novo, lance antes e corrija depois. Se não, use Estornar e registre só o que ainda falta pagar. Nada foi estornado.";
 const PAYER = restrictedTo("title:read", "settlement:create", "settlement:delete", "account:read");
@@ -86,7 +87,7 @@ describe("the bill of a broker whose load was undone", () => {
     expect(screen.queryByRole("heading", { name: "Registro não encontrado" })).not.toBeInTheDocument();
   });
 
-  it("does the same when another person had paid it and the mark is taken off", async () => {
+  it("speaks of no payment when it was only marked to refund another person", async () => {
     const success = vi.spyOn(notify, "success");
     const reimbursement = { partner_id: PARTNER_ID, partner_name: "Pessoa Exemplo", paid_on: "2026-11-10" };
     const { bill, queryClient } = await show(
@@ -95,7 +96,7 @@ describe("the bill of a broker whose load was undone", () => {
     bill.left = true;
     await act(() => queryClient.invalidateQueries());
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/financeiro/contas-a-pagar"));
-    expect(success).toHaveBeenCalledWith(LEFT, { duration: LONG_TOAST_DURATION });
+    expect(success).toHaveBeenCalledWith(LEFT_UNPAID, { duration: LONG_TOAST_DURATION });
   });
 
   it.each([

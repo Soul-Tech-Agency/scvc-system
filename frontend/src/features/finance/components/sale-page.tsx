@@ -77,6 +77,7 @@ import {
   saleParts,
   splitItemOrigin,
 } from "../lib/sale-split";
+import { useSettlementAdvice } from "../lib/settlement-advice";
 import { useSaleHasNote } from "../lib/use-sale-has-note";
 import { BoardPriceDialog } from "./board-price-dialog";
 import { CancelSaleDialog } from "./commercial-dialogs";
@@ -134,6 +135,8 @@ export const SALE_TEXTS = {
   fix: "Como corrigir",
   fixPending:
     "Defina o comprador e o preço para gerar a conta a receber. Se esta saída não foi uma venda (uma doação, um consumo), cancele a venda: ela não gera cobrança e o estoque não muda.",
+  fixPendingAsk:
+    "Peça a quem pode definir o comprador e o preço, para gerar a conta a receber. Se esta saída não foi uma venda (uma doação, um consumo), peça para cancelar a venda: ela não gera cobrança e o estoque não muda.",
   fixTicket:
     "Esta venda veio de um ticket da balança. Para desfazer, desfaça o lançamento no ticket: o financeiro cancela a venda e estorna o valor dela na conta a receber, que continua no histórico.",
   fixTransfer:
@@ -148,7 +151,7 @@ export const SALE_TEXTS = {
     "Esta venda já tem nota fiscal: a divisão só muda como correção, com o motivo, sem mudar o valor total nem as parcelas.",
   fixSplitUnknown:
     "A divisão entre contratos ainda pode mudar. Se a venda já tiver nota fiscal, só como correção, com o motivo.",
-  fixSplitPartly: "Uma parte desta venda já tem recebimento e só muda depois de você estornar as baixas.",
+  fixSplitPartly: "Uma parte desta venda já tem recebimento. Estorne as baixas para mudar essa parte.",
   fixSplitSettled: "Esta venda já tem recebimento. Estorne as baixas para mudar a divisão.",
   fixCanceled: "Nada a corrigir: esta venda não vale.",
   fixReverted: "Estorne as baixas da conta a receber.",
@@ -277,6 +280,7 @@ function SaleStatus({
   const canReadContracts = useCan("contract:read");
   const canPost = useCan("board_price:create") && !isFarm;
   const canSplit = useCanSplit()(sale);
+  const advice = useSettlementAdvice();
   const links = receivableLinks(sale, canSeeTitles);
 
   if (sale.status === "pending") {
@@ -386,7 +390,7 @@ function SaleStatus({
   if (sale.status === "reverted") {
     return (
       <StatusBlock variant="warning" icon={Undo2} title={commercialStatusLabel("reverted", "sale")} headingRef={headingRef}>
-        <p>{SALE_TEXTS.revertedText}</p>
+        <p>{advice(SALE_TEXTS.revertedText)}</p>
         <StatusLinks links={links} />
       </StatusBlock>
     );
@@ -616,12 +620,13 @@ function FixSection({
   const canOpenTickets = useTicketLinks();
   const canSplit = useCanSplit()(sale);
   const hasNote = useSaleHasNote(sale.id);
+  const advice = useSettlementAdvice();
   const origin = saleOrigin(sale);
   let body: ReactNode;
   if (sale.status === "pending") {
     body = (
       <>
-        <p className="max-w-prose text-sm">{SALE_TEXTS.fixPending}</p>
+        <p className="max-w-prose text-sm">{canUpdate ? SALE_TEXTS.fixPending : SALE_TEXTS.fixPendingAsk}</p>
         {canUpdate ? (
           <div className="flex flex-wrap gap-3">
             <Button type="button" variant="outline" onClick={onDefine} className="max-sm:w-full">
@@ -671,7 +676,7 @@ function FixSection({
             {hasSettledPart(sale) ? (
               <>
                 <p className="max-w-prose">
-                  {isSplitLocked(sale) ? SALE_TEXTS.fixSplitSettled : SALE_TEXTS.fixSplitPartly}
+                  {advice(isSplitLocked(sale) ? SALE_TEXTS.fixSplitSettled : SALE_TEXTS.fixSplitPartly)}
                 </p>
                 <StatusLinks links={receivableLinks(sale, canSeeTitles)} />
               </>
@@ -694,7 +699,7 @@ function FixSection({
         {hasSettledPart(sale) && !sale.grain_debt_charge ? (
           <Alert variant="warning" role="status">
             <TriangleAlert aria-hidden="true" />
-            <AlertDescription>{SALE_TEXTS.fixSettled}</AlertDescription>
+            <AlertDescription>{advice(SALE_TEXTS.fixSettled)}</AlertDescription>
           </Alert>
         ) : null}
         {action ? <div className="flex flex-wrap items-center gap-3 text-sm">{action}</div> : null}
@@ -703,7 +708,7 @@ function FixSection({
   } else if (sale.status === "reverted") {
     body = (
       <div className="flex flex-col items-start gap-1 text-sm">
-        <p>{SALE_TEXTS.fixReverted}</p>
+        <p>{advice(SALE_TEXTS.fixReverted)}</p>
         {isSplitSale(sale) ? (
           <StatusLinks links={receivableLinks(sale, canSeeTitles)} />
         ) : canSeeTitles && sale.title_id ? (

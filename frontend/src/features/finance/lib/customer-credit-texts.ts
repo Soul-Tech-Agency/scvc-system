@@ -14,6 +14,8 @@ export const CUSTOMER_CREDIT_TEXTS = {
   settledBy: "Crédito do cliente",
   returned: "Devolução a cliente",
   changedInCredit: "É a devolução do crédito de um cliente. Desfaça a devolução na conta a receber.",
+  changedInCreditAsk:
+    "É a devolução do crédito de um cliente. Peça a quem pode desfazer a devolução na conta a receber.",
   nothingLeft: "O crédito deste cliente já foi todo usado ou devolvido.",
   use: "Usar nesta conta",
   useTitle: "Usar o crédito do cliente nesta conta",

@@ -59,7 +59,7 @@ export function useTitleEncontros(
   };
 
   return {
-    removeHint: live ? TEXTS.removeHint : null,
+    removeHint: live ? (isOwner ? TEXTS.removeHint : TEXTS.removeHintAsk) : null,
     button: title.can_encontro ? (
       <Button type="button" variant="outline" className="max-sm:w-full" onClick={() => setOpening(true)}>
         <ArrowLeftRight aria-hidden="true" />

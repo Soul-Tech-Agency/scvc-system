@@ -186,6 +186,16 @@ describe("ServiceContractNewPage", () => {
 });
 
 describe("ServiceContractEditPage", () => {
+  it("sends who can't reverse a medição to who can, on what is locked", async () => {
+    serveServiceContract(aServiceContract());
+    serveLinks([aLink()]);
+    renderPage(<ServiceContractEditPage id={CONTRACT_ID} />, {
+      membership: restrictedTo("service_contract:read", "service_contract:update"),
+    });
+    const locked = "Já há medição confirmada. Peça a quem pode estornar as medições para mudar.";
+    expect((await screen.findAllByText(locked)).length).toBeGreaterThan(0);
+  });
+
   it("locks what a billed contract can no longer change and sends only the changes", async () => {
     serveServiceContract(aServiceContract());
     serveLinks([aLink()]);

@@ -356,7 +356,9 @@ function useTransactionActions(selectAccount: (id: string) => void) {
                   : fromCard
                     ? CARD_BILL_TEXTS.changedInBill
                     : fromCredit
-                      ? CUSTOMER_CREDIT_TEXTS.changedInCredit
+                      ? canReverseSettlement
+                        ? CUSTOMER_CREDIT_TEXTS.changedInCredit
+                        : CUSTOMER_CREDIT_TEXTS.changedInCreditAsk
                       : advance
                         ? entryAdvanceHint(advance)
                         : null,

@@ -140,6 +140,16 @@ describe("PurchasePage: taxes withheld", () => {
     );
   });
 
+  it("sends who can't reverse a baixa to who can, on the disabled change", async () => {
+    servePurchase(() => ({ ...withheld, title_has_settlements: true }));
+    renderPage(<PurchasePage id={PURCHASE_ID} />, {
+      membership: restrictedTo("purchase:read", "purchase:update", "withholding_tax:read"),
+    });
+    expect(await screen.findByRole("button", { name: "Mudar os impostos retidos" })).toHaveAccessibleDescription(
+      "A conta a pagar desta compra já tem baixa. Peça a quem pode estornar as baixas para mudar os impostos.",
+    );
+  });
+
   it("explains a reverted and a canceled withholding and hides the change on an undone purchase (AC-13)", async () => {
     servePurchase(() => ({
       ...withheld,

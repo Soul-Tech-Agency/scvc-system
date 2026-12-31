@@ -79,6 +79,7 @@ import {
   type Named,
 } from "../lib/sale-split";
 import { rowBlur } from "../lib/row-blur";
+import { useSettlementAdvice } from "../lib/settlement-advice";
 import { usePoliteText } from "../lib/use-polite-text";
 import { useSaleHasNote } from "../lib/use-sale-has-note";
 import { oneParagraph, characterCount } from "../schemas/not-charged-schema";
@@ -378,6 +379,7 @@ function SplitEditor({
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const canCreate = useCan("contract:create");
   const canSeeTitles = useCan("title:read");
+  const advice = useSettlementAdvice();
   const save = useSetSaleAllocations(sale.id);
   const { candidates } = suggestion;
   const [start] = useState(() => startingLines(sale, suggestion, fromContract));
@@ -514,7 +516,7 @@ function SplitEditor({
       const titleId = errorTitleId(error);
       const message =
         titleId !== null && sale.items.some((item) => item.fixation_receivable_id === titleId)
-          ? SALE_SPLIT_TEXTS.fixationBelow
+          ? advice(SALE_SPLIT_TEXTS.fixationBelow)
           : error.message;
       const placed = atItsLine(error, message, hasRemainder);
       if (REFRESH_CODES.includes(error.code)) {
@@ -561,7 +563,7 @@ function SplitEditor({
               {row.name}
             </span>
           </p>
-          <p className="text-sm text-muted-foreground">{SALE_SPLIT_TEXTS.settled}</p>
+          <p className="text-sm text-muted-foreground">{advice(SALE_SPLIT_TEXTS.settled)}</p>
           {row.lockedTitle && canSeeTitles ? (
             <TextLink href={titleHref(row.lockedTitle, "receivable")} className="self-start text-sm">
               {SALE_SPLIT_TEXTS.seeTitle}
@@ -753,7 +755,7 @@ function SplitEditor({
         <p className="font-medium tabular-nums">{`Peso do ticket ${kgAndSacks(sale.quantity)}`}</p>
         <InfoNotice
           messages={[
-            ...(hasLocked ? [SALE_SPLIT_TEXTS.settled] : []),
+            ...(hasLocked ? [advice(SALE_SPLIT_TEXTS.settled)] : []),
             ...(start.suggested ? [SALE_SPLIT_TEXTS.suggested] : []),
           ]}
         />

@@ -210,12 +210,12 @@ describe("FarmHarvestPositionPage", () => {
 
     const table = await screen.findByRole("table", { name: "Contratos de venda desta safra" });
     expect(figure("Vendido em contrato")).toHaveTextContent(/5\.300,00\s*sc/);
-    expect(figure("Vendido em contrato")).toHaveTextContent(/1 contratoMais R\$\s64\.000,00 em 1 contrato por valor$/);
+    expect(figure("Vendido em contrato")).toHaveTextContent(/2 contratosMais R\$\s64\.000,00 em 1 contrato por valor$/);
     expect(figure("A vender")).toHaveTextContent(/6\.700,00\s*sc/);
     expect(figure("Fixado")).toHaveTextContent(/5\.300,00\s*sc/);
     expect(figure("Entregue")).toHaveTextContent(/2\.300,00\s*sc/);
     expect(figure("A entregar")).toHaveTextContent(/3\.000,00\s*sc/);
-    expect(screen.getByText("A vender não desconta contratos por valor.")).toBeInTheDocument();
+    expect(screen.getByText("A vender desconta só o que já foi entregue nos contratos por valor.")).toBeInTheDocument();
     const cells = within(within(table).getAllByRole("row")[2]!).getAllByRole("cell");
     expect(cells[2]).toHaveTextContent(/^R\$\s100\.000,00por valor$/);
     expect(cells[3]).toHaveTextContent(/^300,00\s*sc$/);

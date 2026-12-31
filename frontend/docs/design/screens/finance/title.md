@@ -231,7 +231,7 @@ As built (flat names, Q34):
 | Loading | the breadcrumb and the title area at once; then skeleton pairs and two table skeletons |
 | Loaded | as in the layout |
 | Not found | `Not found` state (6.7): "Registro não encontrado", button "Voltar para contas a pagar" (or "a receber") |
-| A broker's conta that left with its payment: the last read had a baixa or a parcela marked to be paid back to another person, and now the API answers 404, because the load had been undone and nothing else is owed | back to "Contas a pagar", in place of this page, with a long toast: "Pagamento estornado. A conta do corretor saiu, porque a carga foi desfeita e nada mais é devido." While a dialog is open the page waits for it to close |
+| A broker's conta that left with its payment: the last read had a baixa or a parcela marked to be paid back to another person, and now the API answers 404, because the load had been undone and nothing else is owed | back to "Contas a pagar", in place of this page, with a long toast: "Pagamento estornado. A conta do corretor saiu, porque a carga foi desfeita e nada mais é devido." With only the mark in the last read, nothing had been paid: "A conta do corretor saiu, porque a carga foi desfeita e nada mais é devido." While a dialog is open the page waits for it to close |
 | Error loading | `Alert` destructive with the API's message and "Tentar de novo" |
 | No permission | `ForbiddenState` |
 | A name the member may not open | plain text instead of the link |
