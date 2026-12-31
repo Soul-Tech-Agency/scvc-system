@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Pencil, TriangleAlert } from "lucide-react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 
 import { DocumentTitle } from "@/components/shared/document-title";
 import { ErrorAlert } from "@/components/shared/error-state";
@@ -23,6 +24,7 @@ import { useObservation, type Observation } from "../api/observations";
 import { routineRunQueryOptions } from "../api/routine-runs";
 import { taskQueryOptions } from "../api/tasks";
 import {
+  INSPECTION_PATH,
   MY_TASKS_PATH,
   OBSERVATIONS_PATH,
   auditHref,
@@ -49,6 +51,7 @@ export function placeText(observation: Pick<Observation, "sector" | "point">): s
 
 export const OPENED_TASK_NOTE = "Mudar a situação desta observação não muda a tarefa.";
 export const SEVERE_WITHOUT_TASK = "Esta observação é grave e ainda não abriu uma tarefa.";
+const BACK_TO_ROUND = "Voltar para a vistoria";
 
 function RecordOf({ observation }: { observation: Observation }) {
   const { kind, id } = observation.record_of;
@@ -100,6 +103,8 @@ function ObservationView({ observation }: { observation: Observation }) {
   const canUpdate = useCan("observation:update");
   const canRead = useCan("observation:read");
   const canSeeHistory = useCan("change_record:read");
+  const canRecord = useCan("observation:create");
+  const round = useSearchParams();
   const title = observationTitle(observation);
   const taskParent = observation.record_of.kind === "task" ? observation.record_of.id : null;
   const runParent = observation.record_of.kind === "routine_run" ? observation.record_of.id : null;
@@ -173,6 +178,11 @@ function ObservationView({ observation }: { observation: Observation }) {
       ) : null}
       <OpenedTask observation={observation} />
       <ObservationFiles key={observation.id} observation={observation} />
+      {canRecord && round.has("setor") ? (
+        <Button asChild variant="outline" className="md:self-start">
+          <Link href={`${INSPECTION_PATH}?${round}`}>{BACK_TO_ROUND}</Link>
+        </Button>
+      ) : null}
     </div>
   );
 }

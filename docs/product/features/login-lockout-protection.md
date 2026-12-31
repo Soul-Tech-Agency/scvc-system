@@ -1,6 +1,6 @@
 # Login: constant-time confirmation and lock-out protection
 
-**Status:** slice 1 merged on 2026-12-24 (PR #56), not deployed; slice 2 in progress (all questions answered by the user on 2026-11-27; ADR 0014, Amendment 1, says how it is built): all but the owner's notice (AC-9) is in code, switched off, with the texts of the three code screens, and the per-user caps stay until the protection is turned on; #89 (a) answered 2026-12-03; ported to main 2026-12-03 from `agent/po-rules` · **Backlog:** #89, #90 (and #125, the analysis it found) · **Modules:** `auth`, `notification` (slice 2: the owner's notice, a new template and event), `app` (the client IP, already read for the limit per IP) · **Company kinds:** above companies (login)
+**Status:** slice 1 merged on 2026-12-24 (PR #56), not deployed; slice 2 in progress (all questions answered by the user on 2026-11-27; ADR 0014, Amendment 1, says how it is built): all but the owner's notice (AC-9) is in code, with the texts of the three code screens, and the per-user caps stay until the protection is turned on; #89 (a) answered 2026-12-03; ported to main 2026-12-03 from `agent/po-rules` · **Backlog:** #89, #90 (and #125, the analysis it found) · **Modules:** `auth`, `notification` (slice 2: the owner's notice, a new template and event), `app` (the client IP, already read for the limit per IP) · **Company kinds:** above companies (login)
 
 Rules: [auth, Constant time and Lock-out protection](../../../backend/crates/auth/docs/codes-and-security.md). User decisions of 2026-11-27 (SEC-04, R-01, and the answers A1–A3) and of 2026-12-03 (#89 (a) and (b)) in `docs/delivery/decisions.md`.
 
@@ -8,8 +8,8 @@ Rules: [auth, Constant time and Lock-out protection](../../../backend/crates/aut
 
 | Who | Problem |
 |---|---|
-| Any user | An outsider who knows his e-mail or phone can lock him out of login for 24 hours, every day, with about 25 requests (the per-user caps). |
-| Any user | The confirmation answers the same body for an unknown contact, a capped user, and a wrong code, but not in the same time, so timing can tell who has an account. |
+| Any user | The limits of wrong tries must hold back who is guessing, and never the owner of the account. |
+| Any user | The confirmation must take the same time, as it already gives the same body, for an unknown contact, a capped user, and a wrong code. |
 
 ## User stories
 

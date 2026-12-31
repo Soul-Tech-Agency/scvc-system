@@ -52,7 +52,7 @@ function refuseUnconfirmed(
 async function sendExit(quantity = "1", button = "Registrar saída") {
   await stepHeading("Produto e quantidade");
   await userEvent.type(quantityBox(), quantity);
-  await userEvent.click(screen.getByRole("button", { name: button }));
+  await userEvent.click(screen.getAllByRole("button", { name: button })[0]!);
 }
 
 const dialog = () => screen.findByRole("alertdialog", { name: TITLE });

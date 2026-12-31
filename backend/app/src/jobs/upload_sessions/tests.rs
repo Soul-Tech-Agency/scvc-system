@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 use shared_kernel::storage::InMemoryFileStorage;
 
 use super::*;
+use crate::gateways::staged_uploads::part_key;
 use crate::jobs::{Outcome, run_once};
 
 async fn sweep(

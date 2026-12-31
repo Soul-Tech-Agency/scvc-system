@@ -26,7 +26,7 @@ Rules: [kernel, File storage](../../../backend/crates/shared_kernel/docs/file-st
 | 4 | Quota | none; the operator watches usage per company | same |
 | 5 | Who removes a file | whoever sent it, the owner, or `observation:update`; deleted at once, no trash | [tasks, Removal](../../../backend/crates/tasks/docs/attachments.md#removal) |
 | 6 | Files in the export | all of them, by day > area > sector > point | [tasks, Public queries](../../../backend/crates/tasks/docs/integration.md#public-queries) |
-| 7 | Metadata | the GPS position and the phone's data are dropped; a video's sound is kept | [On the device](../../../backend/crates/shared_kernel/docs/file-storage.md#on-the-device) |
+| 7 | Metadata | a photo goes without the GPS position and the phone's data; the screens send a video without the place where it was filmed, with its sound | [On the device](../../../backend/crates/shared_kernel/docs/file-storage.md#on-the-device) |
 | 8 | iPhone videos | kept as sent; played when the browser can, otherwise downloaded | [Viewing](../../../backend/crates/shared_kernel/docs/file-storage.md#viewing) |
 
 Technical choices written with the docs: the gateway moves to the kernel behind the feature `storage`, with a new `delete_prefix` for the company purge and an in-memory fake; `S3FileStorage` and the development folder move to `app/src/gateways/`; each module keeps its own files' records (`tasks.attachments`), not a `files` module; keys are `<module>/<company_id>/<file_id>`; uploads stream through the API (no pre-signed links, as the bucket's rule already said); an export entry may be a stored file's key, which `data_export` streams into the .zip.

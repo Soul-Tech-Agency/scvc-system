@@ -769,7 +769,11 @@ function NewObservationForm({
       answerLost.current = false;
       outcome.saved(alreadySaved, savedToast(observation));
       if (parent?.text) forgetRunChecks(active, parent.id);
-      const href = observationHref(observation.id);
+      const isFromRound = parent === null && sectorPreset !== null;
+      const href = roundUrl(
+        observationHref(observation.id),
+        isFromRound ? { setor: observation.sector?.id ?? null, ver: roundView } : {},
+      );
       const toSend = form.getValues("files").filter(({ view }) => view.status !== "refused");
       if (toSend.length > 0) keepFilesToSend(observation.id, toSend);
       const activeCompanyId = getActiveCompanyId();

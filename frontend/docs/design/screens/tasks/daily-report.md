@@ -87,7 +87,7 @@ The observation's page leads here on its day ("Ver no relatório do dia", `obser
 | State | What the user sees |
 |---|---|
 | Loading, first | the real header and date control; the skeleton of `LoadingState` |
-| Changing the day | the blocks of the day before at `opacity-60`, `aria-busy`, until the new ones come |
+| Changing the day | the blocks of the day before at `opacity-60`, `aria-busy`, until the new ones come; today always starts from the skeleton, so yesterday's never stay under today's date |
 | A day with no observation | under "Setores visitados", an `Alert` (info) "Nenhuma vistoria registrada neste dia."; "Falta visitar" and "Rotinas" still show |
 | Nothing missing | under "Falta visitar" the line "Nenhum setor ficou sem visita." |
 | No routine problem | under "Rotinas" the line "Nenhuma rotina ficou pendente." |

@@ -1,4 +1,5 @@
-import { configure, screen, waitFor, within } from "@testing-library/react";
+import { focusManager } from "@tanstack/react-query";
+import { act, configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
@@ -114,7 +115,10 @@ beforeEach(() => {
   vi.setSystemTime(new Date("2026-10-17T15:00:00Z"));
 });
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  focusManager.setFocused(undefined);
+  vi.useRealTimers();
+});
 
 describe("DailyReportPage", () => {
   it("shows who inspected, the counts, and each sector's score and findings by point (AC-15, AC-18)", async () => {
@@ -397,6 +401,29 @@ describe("DailyReportPage", () => {
     held.open();
     expect(await screen.findByText("Relatório de 16/10/2026")).toBeInTheDocument();
     expect(container.querySelector('[aria-busy="true"]')).toBeNull();
+  });
+
+  it("doesn't leave yesterday's report under today's date when the day turns with the page open", async () => {
+    const held = gate();
+    server.use(
+      http.get("/daily-reports/{date}", async ({ params, response }) => {
+        if (params.date !== TODAY) await held.wait;
+        return response(200).json({ data: aReport({ date: params.date }) });
+      }),
+    );
+    renderPage();
+    await screen.findByText(NOBODY);
+    vi.setSystemTime(new Date("2026-10-18T10:00:00Z"));
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    expect(await screen.findByText("Domingo, 18/10/2026")).toBeInTheDocument();
+    expect(screen.queryByText(NOBODY)).not.toBeInTheDocument();
+
+    held.open();
+    expect(await screen.findByText("Relatório de 18/10/2026")).toBeInTheDocument();
+    expect(screen.getByText(NOBODY)).toBeInTheDocument();
   });
 
   it("shows the API's message with Tentar de novo, and keeps what it has when reading again fails", async () => {

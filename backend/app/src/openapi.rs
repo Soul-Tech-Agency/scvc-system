@@ -31,6 +31,7 @@ const OUTSIDE_THE_MIDDLEWARE: [&str; 1] = ["/health"];
         crate::router::permissions,
         crate::router::assistant_employees,
         crate::router::assistant_companies,
+        crate::router::uploads::list,
         crate::router::uploads::open,
         crate::router::uploads::find,
         crate::router::uploads::cancel,

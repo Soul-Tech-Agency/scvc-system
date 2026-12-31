@@ -19,7 +19,7 @@ One form serves three places: the **inspection** (a sector of the round), a **ta
 | `?tarefa={id}` | task nº N | the task's sector, if it has one; optional | none | `/tarefas/{id}` |
 | `?execucao={id}` | run of a routine | the run's sector; chosen by the person when it has none or it was removed; required | **Feito** | `/tarefas/execucoes/{id}` |
 
-With files, it goes to the observation's page in every context, because that is where they are sent (`attachments.md`). **Cancelar** goes to the same place as saving without files, on the sector of the link.
+With files, it goes to the observation's page in every context, because that is where they are sent (`attachments.md`); from the round the address takes `setor` and `ver` along, for the way back (`observation.md`). **Cancelar** goes to the same place as saving without files, on the sector of the link.
 
 **`fiz`** (only with `execucao`; ids of the run's items separated by commas) comes from "Registrar em uma observação" of the run's page (`routine-run.md`): the text opens as "Fiz também: Água, Ovos", with the items of the link that the concluded run does not have, in the run's order. That link also carries `etapa=1`, so the person reads the text before going on, though every question is already answered. Once saved, the marks the device kept for that run are cleared, so its page no longer shows the notice.
 

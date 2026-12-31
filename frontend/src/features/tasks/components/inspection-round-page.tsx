@@ -26,7 +26,7 @@ import { cn } from "@/lib/utils";
 
 import { useEverySector, type Sector } from "../api/areas";
 import { useDailyReport, type DailyReport } from "../api/daily-report";
-import { ROUND_VIEWS, roundParams, roundUrl, type RoundView } from "../lib/inspection-round";
+import { ALL_VISITED, ROUND_TITLE, ROUND_VIEWS, roundParams, roundUrl, type RoundView } from "../lib/inspection-round";
 import {
   DAILY_REPORT_PATH,
   NEW_OBSERVATION_PATH,
@@ -44,9 +44,7 @@ type Visit = { kind: "missing" | "visited" | "not_due"; line: string | null };
 type Row = { sector: Sector; visit: Visit | null };
 
 const TEXTS = {
-  title: "Vistoria de hoje",
   report: "Ver o relatório do dia",
-  allVisited: "Todos os setores que pedem visita hoje já foram visitados.",
   unseen: "Você não vê o que já foi registrado hoje. Registre em cada setor por onde passar.",
   unread: "Não foi possível ver o que já foi visitado hoje.",
   lookAt: "O que olhar",
@@ -184,7 +182,7 @@ function Round() {
   const view = day ? (ver ?? usualView) : "todos";
   const shown = view === "faltam" ? missing : rows;
 
-  const isPending = sectors.isPending || (canRead && report.isPending);
+  const isPending = sectors.isPending || report.isLoading;
   const isFetching = sectors.isFetching || report.isFetching;
   const isReadAgain = sectors.isFetchedAfterMount && (!canRead || report.isFetchedAfterMount);
   const back = rows.find(({ sector }) => sector.id === from);
@@ -207,14 +205,14 @@ function Round() {
   }
 
   let status = "";
-  if (back && isReadAgain && day) {
+  if (back && isReadAgain && day && !report.isError) {
     const seen = back.visit?.kind === "visited" ? `${back.sector.name} visitado. ` : "";
     status = `${seen}${missingText(missing.length)}.`;
   }
 
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
-      <PageHeader title={TEXTS.title} count={summary} description={longDay(today)} className="pb-0" />
+      <PageHeader title={ROUND_TITLE} count={summary} description={longDay(today)} className="pb-0" />
       {canSee ? (
         <TextLink href={DAILY_REPORT_PATH} className="self-start py-2.5">
           {TEXTS.report}
@@ -243,7 +241,7 @@ function Round() {
           aria-busy={isFetching || undefined}
           className={cn("flex flex-col gap-4", isFetching && "opacity-60")}
         >
-          {canSee && report.error ? (
+          {canSee && (report.error || !day) ? (
             <ErrorAlert
               message={day ? errorMessage(report.error) : TEXTS.unread}
               onRetry={() => void report.refetch()}
@@ -283,7 +281,7 @@ function Round() {
                 {missing.length === 0 ? (
                   <Alert variant="success" role="note">
                     <CheckCircle2 aria-hidden="true" />
-                    <AlertDescription>{TEXTS.allVisited}</AlertDescription>
+                    <AlertDescription>{ALL_VISITED}</AlertDescription>
                   </Alert>
                 ) : null}
                 <SectorList rows={shown} view={ver} />

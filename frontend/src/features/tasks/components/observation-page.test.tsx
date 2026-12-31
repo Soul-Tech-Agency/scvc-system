@@ -6,7 +6,7 @@ import type { components } from "@/lib/api/schema";
 import { seriousAxeViolations } from "@/test/axe";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
-import { resetNavigation } from "@/test/navigation";
+import { resetNavigation, setLocation } from "@/test/navigation";
 import { renderInCompany, restrictedTo } from "@/test/render";
 import { failTheReread } from "@/test/reread";
 
@@ -180,6 +180,30 @@ describe("ObservationPage", () => {
     server.use(http.get("/observations/{id}", ({ response }) => response(403).json(errorJson("forbidden", "Você não tem permissão para esta ação."))));
     renderInCompany(<ObservationPage id={OBSERVATION_ID} />);
     expect(await screen.findByText("Sem permissão para ver esta página")).toBeInTheDocument();
+  });
+
+  it("leads who came from the round back to it, on the same sector and tab", async () => {
+    setLocation(`/tarefas/observacoes/${OBSERVATION_ID}`, "setor=shop&ver=todos");
+    serveObservation(anObservation());
+    const { container } = renderInCompany(<ObservationPage id={OBSERVATION_ID} />, {
+      membership: restrictedTo("observation:create"),
+    });
+    expect(await screen.findByRole("link", { name: "Voltar para a vistoria" })).toHaveAttribute(
+      "href",
+      "/tarefas/vistoria?setor=shop&ver=todos",
+    );
+    expect(await seriousAxeViolations(container)).toEqual([]);
+  });
+
+  it.each<[string, string, string[]]>([
+    ["on an ordinary opening", "", ["observation:create", "observation:read"]],
+    ["to who can't open it", "setor=shop", ["observation:read"]],
+  ])("offers no way back to the round %s", async (_, search, permissions) => {
+    setLocation(`/tarefas/observacoes/${OBSERVATION_ID}`, search);
+    serveObservation(anObservation());
+    renderInCompany(<ObservationPage id={OBSERVATION_ID} />, { membership: restrictedTo(...permissions) });
+    expect(await screen.findByRole("heading", { level: 2, name: "Fotos e vídeos (0)" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Voltar para a vistoria" })).not.toBeInTheDocument();
   });
 
   it("has no serious accessibility violations", async () => {

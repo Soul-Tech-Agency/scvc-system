@@ -1,6 +1,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
 import { api, dataOf } from "@/lib/api/client";
+import { todayInBrasilia } from "@/lib/period";
 
 import { dailyReportKeys } from "./keys";
 import { toDailyReport, type DailyReport } from "./wire";
@@ -17,6 +18,6 @@ export function useDailyReport(date: string, { enabled = true }: { enabled?: boo
     queryFn: ({ signal }) => fetchDailyReport(date, signal),
     enabled,
     staleTime: 0,
-    placeholderData: keepPreviousData,
+    placeholderData: date === todayInBrasilia() ? undefined : keepPreviousData,
   });
 }

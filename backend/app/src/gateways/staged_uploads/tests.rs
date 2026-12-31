@@ -161,6 +161,21 @@ impl Staging {
         self.uploads.claim(&self.actor, id, PURPOSE, &TARGET).await
     }
 
+    /// An upload of 60 MB with one part stored.
+    async fn begun(&self, fill: u8) -> Uuid {
+        let id = session_of(self.open(&declared(60 * MEGABYTE, [fill; 32])).await).id;
+        self.uploads
+            .store_part(self.owner, id, fake_part(1, b"one"))
+            .await
+            .unwrap();
+        id
+    }
+
+    async fn refusal_of(&self, upload: &NewUpload) -> Option<&'static str> {
+        let opened = self.uploads.open(self.owner, upload).await;
+        opened.err().as_ref().map(conflict)
+    }
+
     async fn state(&self, id: Uuid) -> String {
         sqlx::query_scalar("SELECT state FROM upload.sessions WHERE id = $1")
             .bind(id)
@@ -457,7 +472,7 @@ async fn an_overdue_claim_starts_from_zero_only_when_its_lease_ran_out(pool: PgP
 async fn an_overdue_upload_counts_in_the_budget_until_it_is_cleaned(pool: PgPool) {
     let staging = staging(pool).await;
     let largest = declared(60 * MEGABYTE, [1; 32]);
-    let id = session_of(staging.open(&largest).await).id;
+    let id = staging.begun(1).await;
     staging.pass_the_deadline(id).await;
 
     let refused = staging.uploads.open(staging.owner, &largest).await;
@@ -557,6 +572,11 @@ async fn a_member_has_a_hundred_megabytes_in_flight_across_companies(pool: PgPoo
     let first = session_of(staging.open(&declared(60 * MEGABYTE, [1; 32])).await).id;
     let last = declared(40 * MEGABYTE, [2; 32]);
     let above = declared(40 * MEGABYTE + 1, [3; 32]);
+    staging
+        .uploads
+        .store_part(staging.owner, first, fake_part(1, b"one"))
+        .await
+        .unwrap();
 
     let refused = staging.uploads.open(elsewhere, &above).await;
     assert_eq!(conflict(&refused.err().unwrap()), "upload_budget");
@@ -597,6 +617,120 @@ async fn a_member_has_a_hundred_megabytes_in_flight_across_companies(pool: PgPoo
 }
 
 #[sqlx::test]
+async fn an_ended_upload_without_a_part_holds_no_room(pool: PgPool) {
+    let staging = staging(pool).await;
+    let largest = |fill| declared(60 * MEGABYTE, [fill; 32]);
+    let refused = session_of(staging.open(&largest(1)).await).id;
+    assert_eq!(staging.refusal_of(&largest(2)).await, Some("upload_budget"));
+
+    staging
+        .uploads
+        .refuse_first_part(staging.owner, refused)
+        .await
+        .unwrap();
+
+    assert_eq!(staging.refusal_of(&largest(2)).await, None);
+}
+
+#[sqlx::test]
+async fn a_cancel_deletes_the_parts_and_frees_their_room_at_once(pool: PgPool) {
+    let staging = staging(pool).await;
+    let another = declared(60 * MEGABYTE, [2; 32]);
+    let id = staging.begun(1).await;
+    assert_eq!(staging.refusal_of(&another).await, Some("upload_budget"));
+
+    staging.uploads.cancel(staging.owner, id).await.unwrap();
+
+    assert!(staging.storage.keys().is_empty());
+    assert_eq!(staging.refusal_of(&another).await, None);
+    let late = staging
+        .uploads
+        .store_part(staging.owner, id, fake_part(2, b"late"))
+        .await;
+    assert!(is_expired(&late.unwrap_err()));
+    assert_eq!(staging.storage.keys(), [staging.key(id, 2)]);
+    staging
+        .run(
+            "UPDATE upload.sessions SET ended_at = now() - interval '3 minutes' WHERE id = $1",
+            id,
+        )
+        .await;
+    assert_eq!(staging.sweep().await.unwrap().cleaned, 1);
+    assert!(staging.storage.keys().is_empty());
+}
+
+#[sqlx::test]
+async fn a_cancel_the_storage_fails_holds_the_room_until_another_or_the_sweep(pool: PgPool) {
+    let staging = staging(pool).await;
+    let another = declared(60 * MEGABYTE, [2; 32]);
+    let id = staging.begun(1).await;
+    staging.storage.fail_deletes(true);
+
+    staging.uploads.cancel(staging.owner, id).await.unwrap();
+
+    assert_eq!(staging.state(id).await, "canceled");
+    assert_eq!(staging.storage.keys(), [staging.key(id, 1)]);
+    assert_eq!(staging.refusal_of(&another).await, Some("upload_budget"));
+    staging.storage.fail_deletes(false);
+    staging.uploads.cancel(staging.owner, id).await.unwrap();
+    assert!(staging.storage.keys().is_empty());
+    assert_eq!(staging.refusal_of(&another).await, None);
+}
+
+#[sqlx::test]
+async fn a_member_sees_the_live_uploads_of_the_company_and_the_room_of_all(pool: PgPool) {
+    let staging = staging(pool).await;
+    let begun = staging.begun(1).await;
+    let small = declared(3 * MEGABYTE, [2; 32]);
+    let untouched = session_of(staging.open(&small).await);
+    let overdue = session_of(staging.open(&declared(4 * MEGABYTE, [3; 32])).await).id;
+    staging.pass_the_deadline(overdue).await;
+    let canceled = session_of(staging.open(&declared(5 * MEGABYTE, [4; 32])).await).id;
+    staging
+        .uploads
+        .cancel(staging.owner, canceled)
+        .await
+        .unwrap();
+    let elsewhere = UploadOwner {
+        company_id: Uuid::now_v7(),
+        ..staging.owner
+    };
+    let of_company = declared(7 * MEGABYTE, [5; 32]);
+    let other = session_of(staging.uploads.open(elsewhere, &of_company).await.unwrap()).id;
+    let someone_else = UploadOwner {
+        user_id: Uuid::now_v7(),
+        ..staging.owner
+    };
+    staging.uploads.open(someone_else, &small).await.unwrap();
+
+    let (live, room) = staging.uploads.live(staging.owner).await.unwrap();
+
+    let seen: Vec<_> = live
+        .iter()
+        .map(|upload| (upload.id, upload.size_bytes, upload.received_bytes))
+        .collect();
+    assert_eq!(
+        seen,
+        [(begun, 60 * MEGABYTE, 3), (untouched.id, 3 * MEGABYTE, 0),]
+    );
+    assert_eq!(live[1].expires_at, untouched.expires_at);
+    let opened: DateTime<Utc> =
+        sqlx::query_scalar("SELECT created_at FROM upload.sessions WHERE id = $1")
+            .bind(untouched.id)
+            .fetch_one(&staging.pool)
+            .await
+            .unwrap();
+    assert_eq!(live[1].last_activity_at, opened);
+    assert_eq!((room.here, room.elsewhere), (67 * MEGABYTE, 7 * MEGABYTE));
+    let (live, room) = staging.uploads.live(elsewhere).await.unwrap();
+    assert_eq!(
+        live.iter().map(|upload| upload.id).collect::<Vec<_>>(),
+        [other]
+    );
+    assert_eq!((room.here, room.elsewhere), (7 * MEGABYTE, 67 * MEGABYTE));
+}
+
+#[sqlx::test]
 async fn opens_at_once_never_pass_the_hundred_megabytes_together(pool: PgPool) {
     let staging = staging(pool).await;
     let uploads: Vec<NewUpload> = (1..=4)
@@ -625,16 +759,16 @@ async fn opens_at_once_never_pass_the_hundred_megabytes_together(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_member_opens_sixty_uploads_an_hour_and_a_resume_does_not_count(pool: PgPool) {
+async fn a_member_opens_two_hundred_uploads_an_hour_and_a_resume_does_not_count(pool: PgPool) {
     let staging = staging(pool).await;
-    for number in 1..=60 {
+    for number in 1..=200 {
         staging.open(&declared(1, [number; 32])).await;
     }
 
-    assert!(!is_new(&staging.open(&declared(1, [60; 32])).await));
+    assert!(!is_new(&staging.open(&declared(1, [200; 32])).await));
     let refused = staging
         .uploads
-        .open(staging.owner, &declared(1, [61; 32]))
+        .open(staging.owner, &declared(1, [201; 32]))
         .await;
     assert_eq!(conflict(&refused.err().unwrap()), "too_many_requests");
 
@@ -645,7 +779,7 @@ async fn a_member_opens_sixty_uploads_an_hour_and_a_resume_does_not_count(pool: 
     .execute(&staging.pool)
     .await
     .unwrap();
-    assert!(is_new(&staging.open(&declared(1, [61; 32])).await));
+    assert!(is_new(&staging.open(&declared(1, [201; 32])).await));
 }
 
 #[sqlx::test]
@@ -1238,12 +1372,14 @@ async fn a_cancel_ends_an_open_or_complete_upload_and_not_a_claimed_one(pool: Pg
         staging.uploads.cancel(staging.owner, id).await.unwrap();
         assert_eq!(staging.state(id).await, "canceled");
     }
+    assert!(staging.storage.keys().is_empty());
 
     let claimed = staging.staged(&pdf(100, 8)).await;
     let _file = staging.claim(claimed).await.unwrap();
     let refused = staging.uploads.cancel(staging.owner, claimed).await;
     assert_eq!(conflict(&refused.unwrap_err()), "upload_in_use");
     assert_eq!(staging.state(claimed).await, "claimed");
+    assert_eq!(staging.storage.keys(), [staging.key(claimed, 1)]);
 }
 
 #[derive(Clone, Default)]
@@ -1291,8 +1427,8 @@ async fn neither_the_upload_nor_the_lease_id_reaches_the_log(pool: PgPool) {
     let corrupt = read(file).await.unwrap_err();
     tracing::info!(error = %corrupt, debug = ?corrupt, "refused");
     let ended = session_of(staging.open(&declared(50, [5; 32])).await).id;
-    staging.uploads.cancel(staging.owner, ended).await.unwrap();
     staging.storage.fail_deletes(true);
+    staging.uploads.cancel(staging.owner, ended).await.unwrap();
     let late = staging
         .uploads
         .store_part(staging.owner, ended, fake_part(1, b"late"))
@@ -1314,6 +1450,7 @@ async fn neither_the_upload_nor_the_lease_id_reaches_the_log(pool: PgPool) {
 
     let log = log.text();
     assert!(log.contains("the log is on"));
+    assert!(log.contains("the parts of a canceled upload were left to the sweep"));
     assert!(log.contains("a part of an upload that no longer exists was not deleted"));
     assert!(log.contains("the parts of an ended upload were not deleted"));
     for hidden in [id, claim.lease_id, ended, unknown] {
