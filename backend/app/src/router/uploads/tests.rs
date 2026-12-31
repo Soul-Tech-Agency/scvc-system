@@ -3,6 +3,7 @@ use std::sync::Mutex;
 
 use async_trait::async_trait;
 use axum::http::Method;
+use axum::routing::post;
 use serde_json::{Value, json};
 use shared_kernel::storage::{FileStorage, InMemoryFileStorage, StagedUploads, UploadTargetKey};
 use sqlx::PgPool;
