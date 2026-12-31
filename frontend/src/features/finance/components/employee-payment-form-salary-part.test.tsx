@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { components } from "@/lib/api/schema";
 import { notify } from "@/lib/notify";
-import { createQueryClient } from "@/lib/query-client";
+import { DEFAULT_STALE_TIME, createQueryClient } from "@/lib/query-client";
 import { seriousAxeViolations } from "@/test/axe";
 import { aPartner, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
@@ -16,6 +16,7 @@ import { ALREADY_SAVED, LOST, REUSED, formAlert } from "@/test/register-retries"
 import { restrictedTo } from "@/test/render";
 
 import { scheduledSalaryQueryOptions } from "../api/employee-payments";
+import { employeePaymentKeys } from "../api/keys";
 import {
   EMPLOYEE_ID,
   EMPLOYEE_PAYMENT_ID,
@@ -42,7 +43,7 @@ const hard = (text: string) => text.replaceAll("R$ ", "R$\u00a0");
 const asksAbout = (open: string) =>
   hard(`O salário de 12/2026 tem ${open} em aberto. Este pagamento é uma parte dele?`);
 
-function setup({ amount = 300_000, open = amount } = {}) {
+function setup({ amount = 300_000, open = amount, installments = 1 } = {}) {
   sessionStorage.clear();
   servePartners([aPartner({ id: EMPLOYEE_ID, name: "José da Silva", types: ["employee"] })]);
   serveCategories([aCategory({ name: "Salários" })]);
@@ -58,7 +59,15 @@ function setup({ amount = 300_000, open = amount } = {}) {
   };
   serveEmployeePayments((query) =>
     query.get("origin") === "scheduled_salary" && query.get("from_month") === "2026-12"
-      ? [anEmployeePayment({ origin: "scheduled_salary", reference_month: "2026-12", amount, open_amount: world.open })]
+      ? [
+          anEmployeePayment({
+            origin: "scheduled_salary",
+            reference_month: "2026-12",
+            amount,
+            open_amount: world.open,
+            title_installments_count: installments,
+          }),
+        ]
       : [],
   );
   server.use(
@@ -247,6 +256,34 @@ describe("a part of the automatic salary (#174, slice 3)", () => {
     expect(world.payments).toEqual([]);
   });
 
+  it("has no part for a bill split into installments, and shows the way to it", async () => {
+    const world = setup({ open: 150_000, installments: 2 });
+    renderPage(<EmployeePaymentFormPage />);
+    await fillPaid("150000");
+    await register();
+
+    const dialog = await question();
+    expect(dialog).toHaveTextContent(
+      "Quando pagar, dê baixa só do valor pago na conta do salário. O resto continua em aberto.",
+    );
+    expect(within(dialog).queryByRole("button", { name: "É uma parte" })).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "É outro pagamento" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("link")).toHaveAttribute("href", BILL);
+    expect(world.settlements).toEqual([]);
+    expect(world.payments).toEqual([]);
+  });
+
+  it("asks with what is left now, not with what was read a moment ago", async () => {
+    const world = setup();
+    const { queryClient } = renderPage(<EmployeePaymentFormPage />);
+    queryClient.setQueryDefaults(employeePaymentKeys.all, { staleTime: DEFAULT_STALE_TIME });
+    await fillPaid("100000");
+    world.open = 250_000;
+    await register();
+
+    expect(await question()).toHaveAccessibleName(asksAbout("R$ 2.500,00"));
+  });
+
   it("gives the part of a closed month, and refuses the whole salary there", async () => {
     const world = setup();
     const message = "O mês 12/2026 está fechado no financeiro. Para fazer esta alteração, o dono precisa reabrir o mês.";
@@ -271,12 +308,13 @@ describe("a part of the automatic salary (#174, slice 3)", () => {
   });
 
   it.each([
-    ["see the pay", "settlement:create"],
-    ["give a baixa", "employee_payment:read"],
-  ])("shows no amount and no part to who can't %s", async (_, permission) => {
+    ["see the pay", "settlement:create", /se houver um salário lançado automaticamente de 12\/2026 sem baixa, ele será cancelado\./],
+    ["give a baixa", "employee_payment:read", /O salário lançado automaticamente de 12\/2026 será cancelado\./],
+  ])("shows no amount and no part to who can't %s", async (_, permission, consequence) => {
     const world = setup();
     renderPage(<EmployeePaymentFormPage />, { membership: restrictedTo(...CLERK, permission) });
     await fillPaid("100000");
+    expect(await screen.findByText(consequence, { ignore: "[role=status]" })).toBeInTheDocument();
     await register();
 
     const dialog = await question();

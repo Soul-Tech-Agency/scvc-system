@@ -309,7 +309,13 @@ function useAsksPart(values: { kind?: string | null; employee?: string | null; m
     values.month ?? null,
     { enabled: canReadPayments && canSettle },
   );
-  return typeof values.amount === "number" && values.amount > 0 && mayBePart(salary.data, values.amount);
+  return (
+    canReadPayments &&
+    canSettle &&
+    typeof values.amount === "number" &&
+    values.amount > 0 &&
+    mayBePart(salary.data, values.amount)
+  );
 }
 
 function halfDaysToText(halves: number): string {
@@ -921,7 +927,9 @@ function EmployeePaymentForm() {
     if (valid.kind !== "salary") return { kind: "payment" };
     const { employee_id, reference_month: month, amount } = valid;
     const page = canReadPayments
-      ? await queryClient.fetchQuery(scheduledSalaryQueryOptions(employee_id, month)).catch(() => null)
+      ? await queryClient
+          .fetchQuery({ ...scheduledSalaryQueryOptions(employee_id, month), staleTime: 0 })
+          .catch(() => null)
       : null;
     const salary = page && openSalaryOf(page.data);
     if (outcome.hasLeft() || (canReadPayments && !mayBePart(salary, amount))) return { kind: "payment" };
@@ -930,7 +938,7 @@ function EmployeePaymentForm() {
       amount,
       salary,
       canSettle,
-      paid: valid.payment.mode === "paid",
+      paysHere: valid.payment.mode === "paid" && salary?.installments === 1,
       hasNotes: Boolean(valid.notes),
       billHref: salary && canReadTitles ? titleHref(salary.title_id, "payable") : null,
     });

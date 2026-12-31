@@ -181,7 +181,7 @@ Depois de pago em parte, o salário não muda mais: vale e aumento são acertado
 | The value is all that is left | under "É uma parte": "O salário fica pago por inteiro." |
 | "Observações" filled | also under "É uma parte": "A observação que você escreveu não fica guardada na baixa." |
 | Partly paid | the second button is "É outro pagamento": "O salário de 12/2026 passa a ter R$ 2.000,00 a mais do que os R$ 3.000,00 já lançados." |
-| "A pagar" | no "É uma parte"; "Quando pagar, dê baixa só do valor pago na conta do salário. O resto continua em aberto." and, with `title:read`, the link "Abrir a conta do salário", which leaves the form with nothing saved |
+| "A pagar", or a bill split into installments | no "É uma parte"; "Quando pagar, dê baixa só do valor pago na conta do salário. O resto continua em aberto." and, with `title:read`, the link "Abrir a conta do salário", which leaves the form with nothing saved |
 | Without `employee_payment:read` or `settlement:create` | "Este pagamento é uma parte do salário de 12/2026?", with no amount and no part: "O salário deste mês pode já estar em Contas a pagar. Se for só uma parte do salário, peça a quem dá baixa em Contas a pagar." The buttons are "É o salário inteiro" and "Voltar". Without `employee_payment:read` the form can't know that there is a salary, so it asks for every Salário |
 
 | Answer | What it does |

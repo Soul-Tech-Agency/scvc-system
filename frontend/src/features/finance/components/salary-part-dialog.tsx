@@ -47,13 +47,13 @@ export type SalaryPartQuestion = {
   amount: number;
   salary: OpenSalary | null;
   canSettle: boolean;
-  paid: boolean;
+  paysHere: boolean;
   hasNotes: boolean;
   billHref: string | null;
 };
 
 function SalaryPartDialog({
-  question: { month, amount, salary, canSettle, paid, hasNotes, billHref },
+  question: { month, amount, salary, canSettle, paysHere, hasNotes, billHref },
   onAnswer,
 }: {
   question: SalaryPartQuestion;
@@ -66,7 +66,7 @@ function SalaryPartDialog({
   const partlyPaid = salary !== null && isPartlyPaid(salary);
   const wholeLabel = partlyPaid ? SALARY_PART_TEXTS.other : SALARY_PART_TEXTS.whole;
   const choices: { answer: SalaryPartAnswer; label: string; text: string }[] = [];
-  if (shown && paid) {
+  if (shown && paysHere) {
     const left = shown.open_amount - amount;
     const rest = left === 0 ? SALARY_PART_TEXTS.settles : `Faltarão ${formatMoney(left)}.`;
     choices.push({
@@ -102,8 +102,8 @@ function SalaryPartDialog({
           <AlertDialogDescription asChild>
             <div className="flex flex-col items-start gap-2">
               <p>{shown ? SALARY_PART_TEXTS.stays : SALARY_PART_TEXTS.askWhoPays}</p>
-              {shown && !paid ? <p>{SALARY_PART_TEXTS.payLater}</p> : null}
-              {shown && !paid && billHref ? (
+              {shown && !paysHere ? <p>{SALARY_PART_TEXTS.payLater}</p> : null}
+              {shown && !paysHere && billHref ? (
                 <TextLink href={billHref} onClick={() => onAnswer(null)}>
                   {SALARY_PART_TEXTS.openBill}
                 </TextLink>

@@ -172,11 +172,11 @@ export function scheduledSalaryOutcome(items: readonly Pick<EmployeePayment, "am
   return items.some((item) => item.open_amount === null || item.open_amount >= item.amount) ? "canceled" : "warning";
 }
 
-export type OpenSalary = { title_id: string; amount: number; open_amount: number };
+export type OpenSalary = { title_id: string; amount: number; open_amount: number; installments: number | null };
 
 export function openSalaryOf(items: readonly EmployeePayment[]): OpenSalary | null {
-  const open = items.flatMap(({ title_id, amount, open_amount }) =>
-    title_id && open_amount ? [{ title_id, amount, open_amount }] : [],
+  const open = items.flatMap(({ title_id, amount, open_amount, title_installments_count: installments }) =>
+    title_id && open_amount ? [{ title_id, amount, open_amount, installments }] : [],
   );
   return open.length === 1 ? open[0] : null;
 }
