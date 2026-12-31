@@ -46,7 +46,7 @@ function noBalanceText(canRegister: boolean): string {
   const next = canRegister
     ? "Registre no estoque a entrada que faltou e depois relance"
     : `${ASK_FOR_ENTRY}; depois relance`;
-  return `Hoje o estoque recusaria de novo: falta saldo. ${next}. Se a safra estiver fechada, um dono precisa reabrir antes.`;
+  return `Hoje o estoque recusaria de novo: falta saldo. ${next}.`;
 }
 
 function blockerText(code: string | null, ticket: Ticket, canRegister: boolean): string {

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MANUAL_TICKET_APPROVE } from "@/lib/permissions";
-import { aStockBalance, errorBody, pageOf } from "@/test/factories";
+import { aHarvest, aStockBalance, errorBody, pageOf } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
@@ -250,7 +250,7 @@ describe("a manual ticket that waits for approval", () => {
       renderPage(<TicketPage id={MANUAL_TICKET_ID} />);
       const dialog = await openApproval();
 
-      await waitFor(() => expect(dialog).toHaveTextContent("Saldo hoje, todas as safras5.000 kg"));
+      await waitFor(() => expect(dialog).toHaveTextContent("Saldo hoje, safras começadas até a pesagem5.000 kg"));
       expect(dialog).toHaveTextContent("Depois desta saída−13.000 kg (negativo)");
       expect(within(dialog).getByRole("button", { name: APPROVE_LABEL })).toBeEnabled();
       expect(asked).toEqual([{ product_id: soja.id, company_stock: "true", include_zero: "true", per_page: "100" }]);
@@ -271,6 +271,22 @@ describe("a manual ticket that waits for approval", () => {
         "22.000 kg",
         "4.000 kg",
       ],
+      [
+        "more seed than the company has, which the stock refuses",
+        { product: aTicketProduct({ product_id: soja.id, product_category: "seed" }), final_weight_kg: "30000" },
+        "22.000 kg",
+        "Falta saldo: o estoque vai recusar até a entrada ser lançada.",
+      ],
+      [
+        "more seed than a partner has, who can owe it",
+        {
+          product: aTicketProduct({ product_id: soja.id, product_category: "seed" }),
+          participants: [aTicketParticipant()],
+          final_weight_kg: "30000",
+        },
+        "22.000 kg",
+        "−8.000 kg (negativo)",
+      ],
     ])("counts only what the exit takes from: %s", async (_case, overrides, today, after) => {
       serveTicket(anExit(overrides));
       const asked = serveBalances([withoutHarvest, ofTheHarvest]);
@@ -279,6 +295,25 @@ describe("a manual ticket that waits for approval", () => {
 
       await waitFor(() => expect(dialog).toHaveTextContent(`Saldo hoje${today}Depois desta saída${after}`));
       expect(asked[0].owner_id).toBe("participants" in overrides ? aTicketParticipant().partner_id : undefined);
+    });
+
+    it("leaves out a harvest that began after the weighing, which the stock doesn't take from", async () => {
+      const later = aHarvest({ id: "01960000-0000-7000-8000-0000000000f2", name: "Soja 2027/28", starts_on: "2026-12-16", ends_on: "2027-04-30" });
+      serveRecords({ harvests: [later, { ...safra, starts_on: "2026-12-15" }] });
+      serveTicket(anExit({ second_weighing_at: "2026-12-16T01:00:00Z" }));
+      serveBalances([withoutHarvest, ofTheHarvest, aStockBalance({ harvest_id: later.id, quantity: 50_000_000 })]);
+      const reader = renderPage(<TicketPage id={MANUAL_TICKET_ID} />);
+      const dialog = await openApproval();
+      await waitFor(() =>
+        expect(dialog).toHaveTextContent("Saldo hoje, safras começadas até a pesagem22.000 kgDepois desta saída4.000 kg"),
+      );
+      reader.unmount();
+
+      renderPage(<TicketPage id={MANUAL_TICKET_ID} />, {
+        membership: restrictedTo("ticket:read", "stock_balance:read", MANUAL_TICKET_APPROVE),
+      });
+      const withoutHarvests = await openApproval();
+      await waitFor(() => expect(withoutHarvests).toHaveTextContent("Saldo hoje, todas as safras72.000 kg"));
     });
 
     it("asks nothing for an entry, nor for who can't see balances", async () => {

@@ -70,7 +70,7 @@ The first line that applies shows under the reason. With one, there is no button
 | Case | Text | Link |
 |---|---|---|
 | `ticket.old_ticket_in_review` | "Este ticket pode ser o refeito do ticket {código}, excluído na balança. Enquanto ninguém decidir o {código} em «Exclusões», este não entra no estoque." (+ "O mês {mm/aaaa} também está fechado.") | "Abrir Exclusões" |
-| `insufficient_stock` | "Hoje o estoque recusaria de novo: falta saldo. Registre no estoque a entrada que faltou e depois relance. Se a safra estiver fechada, um dono precisa reabrir antes." Without `stock_entry_exit:create` (which `movement:create` includes): "… Peça a quem lança no estoque a entrada que faltou; depois relance. …" | "Abrir ticket {código}" |
+| `insufficient_stock` | "Hoje o estoque recusaria de novo: falta saldo. Registre no estoque a entrada que faltou e depois relance." Without `stock_entry_exit:create` (which `movement:create` includes): "… Peça a quem lança no estoque a entrada que faltou; depois relance." It is a product of the company that isn't grain, so no harvest is named | "Abrir ticket {código}" |
 | `awaiting_links` | "Confira o produto e o produtor, vincule ou corrija, e relance." | the same |
 | `ticket_not_for_stock` | "Este ticket não vai ao estoque como está: confira o produto e o peso." | the same |
 | `application_required` | "Defensivo e fertilizante da fazenda só saem por uma aplicação no talhão, ou com o comprador vinculado no ticket." | the same |

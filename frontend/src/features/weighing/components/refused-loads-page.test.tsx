@@ -252,7 +252,7 @@ describe("loads that can't be posted now", () => {
   it.each([
     [
       "insufficient_stock",
-      "Hoje o estoque recusaria de novo: falta saldo. Registre no estoque a entrada que faltou e depois relance. Se a safra estiver fechada, um dono precisa reabrir antes.",
+      "Hoje o estoque recusaria de novo: falta saldo. Registre no estoque a entrada que faltou e depois relance.",
     ],
     ["awaiting_links", "Confira o produto e o produtor, vincule ou corrija, e relance."],
     ["ticket_not_for_stock", "Este ticket não vai ao estoque como está: confira o produto e o peso."],
@@ -288,7 +288,7 @@ describe("loads that can't be posted now", () => {
     const scale = renderPage(<RefusedLoadsPage />, { membership: restrictedTo("ticket:read", "ticket:update") });
     expect(
       await screen.findByText(
-        "Hoje o estoque recusaria de novo: falta saldo. Peça a quem lança no estoque a entrada que faltou; depois relance. Se a safra estiver fechada, um dono precisa reabrir antes.",
+        "Hoje o estoque recusaria de novo: falta saldo. Peça a quem lança no estoque a entrada que faltou; depois relance.",
       ),
     ).toBeInTheDocument();
     scale.unmount();

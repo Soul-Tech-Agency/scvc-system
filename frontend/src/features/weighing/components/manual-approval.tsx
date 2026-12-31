@@ -1,15 +1,17 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
-import { WITHOUT_HARVEST_LABEL } from "@/components/shared/harvest-select";
+import { HARVEST_PAGE_SIZE, WITHOUT_HARVEST_LABEL } from "@/components/shared/harvest-select";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
 import { Button } from "@/components/ui/button";
 import { useCan } from "@/lib/account/active-company-context";
-import { formatDateTime } from "@/lib/formatters";
+import { formatDateTime, toCalendarDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { MANUAL_TICKET_APPROVE } from "@/lib/permissions";
+import { harvestListQueryOptions } from "@/lib/records/harvests";
 import { formatQuantity, kgDecimalToGrams } from "@/lib/units";
 
 import { useDecideManualTicket } from "../api/manual-approval";
@@ -30,6 +32,7 @@ export const ASK_APPROVER = "Peça ao dono ou a quem tem a permissão «Aprovar 
 export const CORRECT_TO_ASK = "Quando alguém corrigir o ticket, ele volta a esperar aprovação.";
 export const RELAUNCH_TO_APPROVE =
   "O ticket mudou e precisa de aprovação. Falta relançar: só depois disso um responsável pode aprovar.";
+const LACKS_BALANCE = "Falta saldo: o estoque vai recusar até a entrada ser lançada.";
 const BLOCKING = { conflict: null, manual_ticket_not_waiting: null, not_found: null };
 
 type Approval = NonNullable<ManualInfo["approval"]>;
@@ -94,27 +97,37 @@ function harvestText(ticket: Ticket): string {
 }
 
 function ExitBalance({ ticket }: { ticket: Ticket }) {
-  const { data, isError, isLoading } = useOwnerBalances(ticket, true);
-  if (isError || isLoading) {
+  const canReadHarvests = useCan("harvest:read");
+  const grain = isGrainTicket(ticket);
+  const oneHarvest = ticket.without_harvest || ticket.harvest_id !== null;
+  const stockChooses = grain && !oneHarvest;
+  const crop = ticket.product?.product_subcategory ?? null;
+  const balances = useOwnerBalances(ticket, true);
+  const harvests = useQuery({
+    ...harvestListQueryOptions({ per_page: HARVEST_PAGE_SIZE, ...(crop ? { crop } : {}) }),
+    enabled: stockChooses && canReadHarvests,
+  });
+  const isError = balances.isError || harvests.isError;
+  if (isError || balances.isLoading || harvests.isLoading) {
     return (
       <LabeledValue label="Saldo hoje" value={isError ? "Não foi possível ler o saldo agora." : "Carregando…"} />
     );
   }
-  if (!data) return null;
-  const oneHarvest = ticket.without_harvest || ticket.harvest_id !== null;
-  const today = data.data
-    .filter(({ harvest_id }) => !oneHarvest || harvest_id === ticket.harvest_id)
+  if (!balances.data) return null;
+  const day = toCalendarDate(new Date(ticket.second_weighing_at));
+  const later = harvests.data?.data.filter(({ starts_on }) => starts_on > day).map(({ id }) => id) ?? [];
+  const today = balances.data.data
+    .filter(({ harvest_id }) => (oneHarvest ? harvest_id === ticket.harvest_id : !harvest_id || !later.includes(harvest_id)))
     .reduce((sum, { quantity }) => sum + quantity, 0);
   const after = today - (kgDecimalToGrams(ticket.final_weight_kg) ?? 0);
+  const refused = after < 0 && !grain && participantOf(ticket, "producer")?.own_stock;
+  const everyHarvest = harvests.data ? "safras começadas até a pesagem" : "todas as safras";
   return (
     <>
-      <LabeledValue
-        label={isGrainTicket(ticket) && !oneHarvest ? "Saldo hoje, todas as safras" : "Saldo hoje"}
-        value={formatQuantity(today, "kg")}
-      />
+      <LabeledValue label={stockChooses ? `Saldo hoje, ${everyHarvest}` : "Saldo hoje"} value={formatQuantity(today, "kg")} />
       <LabeledValue
         label="Depois desta saída"
-        value={`${formatQuantity(after, "kg")}${after < 0 ? " (negativo)" : ""}`}
+        value={refused ? LACKS_BALANCE : `${formatQuantity(after, "kg")}${after < 0 ? " (negativo)" : ""}`}
       />
     </>
   );

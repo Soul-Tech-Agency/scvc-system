@@ -17,7 +17,7 @@ configure({ asyncUtilTimeout: 8_000 });
 
 const OWN = "O estoque da companhia não tem essa quantidade. Depois de lançada a entrada que faltou, relance o ticket.";
 const OWN_GRAIN =
-  "O estoque recusou este ticket pela regra antiga, quando o estoque da companhia não podia ficar negativo. Relance o ticket: ele entra no estoque e, se faltar grão, o estoque da companhia fica negativo com um aviso em Estoque.";
+  "O estoque recusou este ticket pela regra antiga, quando o estoque da companhia não podia ficar negativo. Se o grão saiu mesmo, relance o ticket: ele entra no estoque e, se faltar grão, o estoque da companhia fica negativo com um aviso em Estoque.";
 const STALE =
   "O estoque recusou este ticket pela regra antiga, quando o saldo do parceiro não podia ficar negativo. Relance o ticket: ele entra no estoque e, se faltar saldo, o saldo fica negativo com um aviso em Estoque.";
 const STALE_SHORT = "o saldo do parceiro não podia ficar negativo (regra antiga).";
