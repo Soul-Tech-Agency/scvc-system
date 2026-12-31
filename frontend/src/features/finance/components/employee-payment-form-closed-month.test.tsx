@@ -100,7 +100,7 @@ async function toStepTwo(kind: string, month: string) {
 
 const register = () => userEvent.click(screen.getByRole("button", { name: "Registrar pagamento" }));
 const launchNow = () => screen.findByRole("button", { name: "Lançar em 12/2026" });
-const another = () => userEvent.click(screen.getByRole("button", { name: "Registrar e adicionar outro" }));
+const another = () => userEvent.click(screen.getAllByRole("button", { name: "Registrar e adicionar outro" })[0]!);
 
 describe("a payment of a closed month (#174)", () => {
   beforeEach(() => {

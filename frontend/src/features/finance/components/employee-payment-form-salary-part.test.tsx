@@ -596,7 +596,7 @@ describe("a part of the automatic salary (#174, slice 3)", () => {
     const world = setup();
     renderPage(<EmployeePaymentFormPage />);
     await fillPaid("100000");
-    await userEvent.click(screen.getByRole("button", { name: "Registrar e adicionar outro" }));
+    await userEvent.click(screen.getAllByRole("button", { name: "Registrar e adicionar outro" })[0]!);
     await answer("É uma parte");
     expect(
       await screen.findByText(/^Baixa feita\. Faltam R\$ 2\.000,00 do salário de 12\/2026\. Formulário limpo\./),
