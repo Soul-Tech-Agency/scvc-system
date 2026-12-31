@@ -112,8 +112,10 @@ fn without_exits(status: &str) -> Value {
         "name": "Cerealista Boa Safra",
         "status": status,
         "recent_count": null,
+        "standing_count": null,
         "lines": [],
-        "more": false
+        "more": false,
+        "totals": []
     }])
 }
 
@@ -164,6 +166,7 @@ async fn the_farm_reads_its_exits_and_nothing_else_of_the_cerealista(pool: PgPoo
             "name": "Cerealista Boa Safra",
             "status": "ok",
             "recent_count": 2,
+            "standing_count": 2,
             "lines": [
                 {
                     "day": weighed_at.with_timezone(&chrono_tz::America::Sao_Paulo).date_naive(),
@@ -182,7 +185,8 @@ async fn the_farm_reads_its_exits_and_nothing_else_of_the_cerealista(pool: PgPoo
                     "undone": false
                 }
             ],
-            "more": false
+            "more": false,
+            "totals": [{ "product_name": "Soja", "quantity": 36_000_000 }]
         }])
     );
 }
@@ -209,6 +213,7 @@ async fn a_ticket_undone_there_stays_undone_in_the_farm(pool: PgPool) {
     assert_eq!(exits[0]["recent_count"], 0, "{exits}");
     assert_eq!(exits[0]["lines"].as_array().unwrap().len(), 1, "{exits}");
     assert_eq!(exits[0]["lines"][0]["undone"], true, "{exits}");
+    assert_eq!(exits[0]["totals"], json!([]), "{exits}");
 }
 
 #[sqlx::test]

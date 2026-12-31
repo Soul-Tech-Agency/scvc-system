@@ -38,7 +38,11 @@ describe("EmployeePaymentPage", () => {
     expect(await screen.findByText("Diárias · 09/2026 (4,5 dias)")).toBeInTheDocument();
     expect(screen.getByText("4,5 dias")).toBeInTheDocument();
     expect(screen.getByText("Valor de um dia").nextElementSibling?.textContent?.replace(/ /g, " ")).toBe("R$ 100,00");
-    expect(screen.getByText("A conta a pagar tem baixa. Estorne a baixa antes de cancelar o pagamento.")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "A conta a pagar tem baixa. Se o mês estiver fechado, o dono precisa reabrir antes. Depois, estorne a baixa e cancele o pagamento.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("sends who can't reverse a baixa to who can", async () => {
@@ -46,7 +50,7 @@ describe("EmployeePaymentPage", () => {
     renderPage(<EmployeePaymentPage id={EMPLOYEE_PAYMENT_ID} />, { membership: restrictedTo("employee_payment:read") });
     expect(
       await screen.findByText(
-        "A conta a pagar tem baixa. Peça a quem pode estornar a baixa antes de cancelar o pagamento.",
+        "A conta a pagar tem baixa. Se o mês estiver fechado, o dono precisa reabrir antes. Depois, peça a quem pode estornar a baixa e cancele o pagamento.",
       ),
     ).toBeInTheDocument();
   });
@@ -69,6 +73,29 @@ describe("EmployeePaymentPage", () => {
     expect(await screen.findByText("Este pagamento foi cancelado e não gera conta a pagar.")).toBeInTheDocument();
     expect(screen.getByText("Nada a corrigir: este pagamento não vale.")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "A conta a pagar" })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["the owner goes to the month's close", undefined, ["/financeiro/fechamento/2026-09"]],
+    ["who can't reopen it only reads why", restrictedTo("employee_payment:read", "employee_payment:delete"), []],
+  ])("doesn't cancel a payment of a closed month: %s", async (_, membership, links) => {
+    const message = "O mês 09/2026 está fechado no financeiro. Para fazer esta alteração, o dono precisa reabrir o mês.";
+    serveEmployeePayment(() => anEmployeePayment({ kind: "vacation" }));
+    server.use(
+      http.post("/employee-payments/{id}/cancel", ({ response }) =>
+        response(422).json({ error: { code: "period_closed", message, scope: "month", month: "2026-09" } }),
+      ),
+    );
+    renderPage(<EmployeePaymentPage id={EMPLOYEE_PAYMENT_ID} />, { membership });
+    await userEvent.click(await screen.findByRole("button", { name: "Cancelar pagamento" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Cancelar o pagamento de Férias de José da Silva?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancelar pagamento" }));
+
+    expect(await within(dialog).findByText(message)).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Fechar" })).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Cancelar pagamento" })).not.toBeInTheDocument();
+    const found = within(dialog).queryAllByRole("link", { name: "Ir para o fechamento" });
+    expect(found.map((link) => link.getAttribute("href"))).toEqual(links);
   });
 
   it("tells an already canceled payment apart", async () => {

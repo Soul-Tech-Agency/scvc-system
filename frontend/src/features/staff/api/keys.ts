@@ -34,6 +34,7 @@ export const salaryKeys = {
   all: [...ROOT, "salary"] as const,
   preview: (params: unknown) => [...salaryKeys.all, "preview", params] as const,
   launches: (employeeId: string) => [...salaryKeys.all, "launches", employeeId] as const,
+  payment: (id: string) => [...salaryKeys.all, "payment", id] as const,
   categories: () => [...salaryKeys.all, "categories"] as const,
 };
 

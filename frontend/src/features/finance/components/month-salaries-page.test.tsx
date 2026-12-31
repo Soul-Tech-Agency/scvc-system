@@ -1,13 +1,16 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { currentMonthInBrasilia, formatYearMonth } from "@/lib/month";
+import { DEFAULT_STALE_TIME } from "@/lib/query-client";
 import { seriousAxeViolations } from "@/test/axe";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
 
+import { employeePaymentKeys } from "../api/keys";
 import { DAY_LABORER_ID, EMPLOYEE_ID, EMPLOYEE_PAYMENT_ID, anEmployeePayment, serveEmployeePayment, serveEmployeePayments } from "../test/employee-payments";
 import { lastQuery, renderPage } from "../test/helpers";
 import { MonthSalariesPage } from "./month-salaries-page";
@@ -209,9 +212,55 @@ describe("MonthSalariesPage", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
+  it("says what was paid and what is left only of a salary paid in part, automatic or by hand", async () => {
+    serveEmployeePayments(() => [
+      { ...withLines, employee_name: "Ana", title_has_settlements: true, open_amount: 135_000 },
+      { ...withLines, id: "refund-mark", employee_name: "João", title_has_settlements: true, open_amount: 235_000 },
+      anEmployeePayment({
+        id: "by-hand",
+        employee_name: "Maria",
+        reference_month: month,
+        title_has_settlements: true,
+        open_amount: 50_000,
+      }),
+    ]);
+    const { container } = renderPage(<MonthSalariesPage />);
+
+    expect(await screen.findByRole("table")).toBeInTheDocument();
+    expect(cells("Ana").slice(4)).toEqual(["R$ 2.350,00Pago R$ 1.000,00, falta R$ 1.350,00", "Todo mês"]);
+    expect(cells("João").slice(4)).toEqual(["R$ 2.350,00", "Já tem pagamento: não mudaTodo mês"]);
+    expect(cells("Maria").slice(4)).toEqual(["R$ 2.500,00Pago R$ 2.000,00, falta R$ 500,00", "Registrado à mãoTodo mês"]);
+    expect(await seriousAxeViolations(container)).toEqual([]);
+  });
+
+  it("reads the salaries again when the page is opened again", async () => {
+    let left = 235_000;
+    serveEmployeePayments(() => [{ ...withLines, title_has_settlements: left < 235_000, open_amount: left }]);
+    function Visits() {
+      const [away, setAway] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setAway(!away)}>
+            Trocar de tela
+          </button>
+          {away ? null : <MonthSalariesPage />}
+        </>
+      );
+    }
+    const { queryClient } = renderPage(<Visits />);
+    queryClient.setQueryDefaults(employeePaymentKeys.all, { staleTime: DEFAULT_STALE_TIME });
+    await screen.findByRole("button", { name: EDIT });
+
+    await userEvent.click(screen.getByRole("button", { name: "Trocar de tela" }));
+    left = 135_000;
+    await userEvent.click(screen.getByRole("button", { name: "Trocar de tela" }));
+
+    expect(await screen.findByText(/^Pago/)).toBeInTheDocument();
+  });
+
   it("only reads a salary with a payment, one recorded by hand, and for who can't write", async () => {
     serveEmployeePayments(() => [
-      { ...withLines, title_has_settlements: true },
+      { ...withLines, title_has_settlements: true, open_amount: 0 },
       anEmployeePayment({
         id: "01960000-0000-7000-8000-0000000005b2",
         employee_id: DAY_LABORER_ID,

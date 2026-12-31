@@ -57,7 +57,7 @@ A non-owner sees no button. For a month that is Aberto and whose accounts are al
 |---|---|---|
 | Not locked yet | `locks.stock` false, and the month Fechado or about to close | `Alert` info: "O mês fechado ainda não trava o estoque." (user, 2026-12-29: say only what the server locks today). With `locks.stock` true there is no alert |
 | After the close | `changed_after_close` true | `Alert` warning, `TriangleAlert`, title "Alterado após o fechamento", text "Depois do fechamento de {mm/aaaa}, uma nota deste mês foi cancelada na SEFAZ. O mês continua fechado. Avise o contador se a apuração dele precisa mudar.", and under it the list of what changed, each with a link: "{dd/mm/aaaa} · Nota {número} cancelada na SEFAZ" → the note |
-| Reopened | state Reaberto | `Alert` warning, `LockOpen`: "Este mês está reaberto: notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias e folha voltam a aceitar alterações." (with `locks.stock` true, "estoque" closes the list) |
+| Reopened | state Reaberto | `Alert` warning, `LockOpen`: "Este mês está reaberto: notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias, folha e pagamentos a funcionários voltam a aceitar alterações." (with `locks.stock` true, "estoque" closes the list) |
 | Why it is not closed | none: each account's state says it |
 
 How the mark clears (Q-26) is the API's: the page shows the mark when `changed_after_close` is true, and every past mark stays in "Histórico do fechamento" as an event entry. Either answer fits: with (a) a new close starts without the mark and the old one is in the history; with (b) the mark stays and the list under the `Alert` keeps growing.
@@ -101,6 +101,7 @@ A short list, in plain words, that says what a closed month locks, with the stat
 | Contas sem pagamento, fretes e serviços | both | "Travado: contas e fretes que vencem neste mês e serviços emitidos nele" | "Trava quando o mês fecha" |
 | Funrural | grain merchant | "Travado: retenções e guias desta competência" | "Trava quando o mês fecha" |
 | Folha de pagamento | both | "Travado: folhas, guias e rateios desta competência" | "Trava quando o mês fecha" |
+| Pagamentos a funcionários (#174) | both | "Travado: lançar e cancelar os deste mês; pagar continua livre" | "Trava quando o mês fecha" |
 | Compensações da troca por insumos | both | "Travado: com data neste mês" | "Trava quando o mês fecha" |
 | Pagamentos entre companhias | both | "Travado: com data neste mês, se o mês estiver fechado em qualquer uma das duas companhias" | "Trava quando o mês fecha em qualquer uma das duas companhias" |
 | Estoque, `locks.stock` false | both | "Ainda não trava, mesmo com o mês fechado" | idem |

@@ -14590,6 +14590,15 @@ export interface components {
             ticket_code: string | null;
             undone: boolean;
         };
+        GrainMerchantExitTotalData: {
+            /** @example Soja */
+            product_name: string;
+            /**
+             * Format: int64
+             * @example 36000000
+             */
+            quantity: number;
+        };
         GrainMerchantExitsBody: {
             data: components["schemas"]["GrainMerchantExitsData"][];
         };
@@ -14603,7 +14612,13 @@ export interface components {
              * @example 1
              */
             recent_count: number | null;
+            /**
+             * Format: int64
+             * @example 30
+             */
+            standing_count: number | null;
             status: components["schemas"]["GrainMerchantExitsStatusData"];
+            totals: components["schemas"]["GrainMerchantExitTotalData"][];
         };
         /** @enum {string} */
         GrainMerchantExitsStatusData: "ok" | "forbidden" | "partner_removed";
@@ -41884,7 +41899,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`), or the month of a bill already checked (`period_closed`); A partner without the type `employee` (`partner_not_employee`), an income category (`category_kind_mismatch`), a `salary` that cancels a bigger automatic one, or any for a caller without `employee_payment:read`, without `confirm_smaller_salary` (`salary_smaller_than_automatic`), or invalid data (`invalid`, with `field`: `amount`, `kind`, `reference_month`, `days`, `due_on` when both or neither of `due_on` and `paid_from` come, `notes`, `paid_from.settled_on`); the `Idempotency-Key` already saved a payment with another body (`idempotency_key_reused`), or that payment was canceled since (`idempotency_record_removed`) */
+            /** @description A closed month (`period_closed`, with `scope`, `month`, and as `field` the typed date it refused: `reference_month`, `due_on`, or `paid_from.settled_on`, always for a closed account or a card's bill already checked; none when it is the due date of the automatic salary this payment changes). The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`); A partner without the type `employee` (`partner_not_employee`), an income category (`category_kind_mismatch`), a `salary` that cancels a bigger automatic one, or any for a caller without `employee_payment:read`, without `confirm_smaller_salary` (`salary_smaller_than_automatic`), or invalid data (`invalid`, with `field`: `amount`, `kind`, `reference_month`, `days`, `due_on` when both or neither of `due_on` and `paid_from` come, `notes`, `paid_from.settled_on`); the `Idempotency-Key` already saved a payment with another body (`idempotency_key_reused`), or that payment was canceled since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -42120,7 +42135,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Its payable has a settlement (`title_has_settlements`), or it was already canceled (`invalid`, with `field` `status`) */
+            /** @description Already canceled (`invalid`, with `field` `status`); its `reference_month`, or the due date of its payable not paid, is in a closed month (`period_closed`, with `scope` and `month`), told before the payable's settlement (`title_has_settlements`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -56150,7 +56165,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The farm's own grain that left each grain merchant linked to it (the active company is the farm), one item per link; a link whose partner no longer has the farm's document is left out. `status` is the first that applies: `forbidden` (the reader lacks `movement:read` there), `partner_removed`, or `ok`. `lines` has the 100 newest exits out of the farm's balance there in the period, by a ticket (one line even out of several harvests) or typed by hand; `more` says there are others. `from` and `to` are ISO 8601 times with an offset (`+` encoded as `%2B`), both included; `day` is the exit's date in Brasília and `quantity` is in grams. An exit undone there stays, `undone`. `ticket_code` is `null` for an exit typed by hand (`by_ticket` false), a removed ticket, or a reader without `ticket:read` there. `recent_count` is how many exits registered there in the last 7 days were not undone, whatever the period; `null` unless `ok` */
+            /** @description The farm's own grain that left each grain merchant linked to it (the active company is the farm), one item per link; a link whose partner no longer has the farm's document is left out. `status` is the first that applies: `forbidden` (the reader lacks `movement:read` there), `partner_removed`, or `ok`. `lines` has the 100 newest exits out of the farm's balance there in the period, by a ticket (one line even out of several harvests) or typed by hand; `more` says there are others, and `totals` sums the whole period by product, those others too and the undone ones out. `from` and `to` are ISO 8601 times with an offset (`+` encoded as `%2B`), both included; `day` is the exit's date in Brasília and `quantity` is in grams. An exit undone there stays, `undone`. `ticket_code` is `null` for an exit typed by hand (`by_ticket` false), a removed ticket, or a reader without `ticket:read` there. `recent_count` is how many exits registered there in the last 7 days were not undone, whatever the period, and `standing_count` how many of any day; both `null` unless `ok` */
             200: {
                 headers: {
                     [name: string]: unknown;

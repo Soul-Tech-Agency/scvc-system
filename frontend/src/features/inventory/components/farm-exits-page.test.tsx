@@ -38,7 +38,16 @@ function aLine(overrides: Partial<GrainMerchantExitLine> = {}): GrainMerchantExi
 }
 
 function aMerchant(overrides: Partial<GrainMerchantExits> = {}): GrainMerchantExits {
-  return { name: "Cerealista Exemplo", status: "ok", recent_count: 0, more: false, lines: [], ...overrides };
+  return {
+    name: "Cerealista Exemplo",
+    status: "ok",
+    recent_count: 0,
+    standing_count: 0,
+    more: false,
+    lines: [],
+    totals: [],
+    ...overrides,
+  };
 }
 
 function serve(merchants: GrainMerchantExits[]) {
@@ -102,14 +111,13 @@ describe("FarmExitsPage", () => {
     expect(await seriousAxeViolations()).toEqual([]);
   });
 
-  it("sums only what still stands, one total per product", async () => {
+  it("shows the API's total of each product, and none where nothing stands", async () => {
     serve([
       aMerchant({
-        lines: [
-          aLine(),
-          aLine({ quantity: 6_000_000 }),
-          aLine({ quantity: 12_000_000, undone: true }),
-          aLine({ product_name: "Milho", quantity: 600_000 }),
+        lines: [aLine()],
+        totals: [
+          { product_name: "Milho", quantity: 600_000 },
+          { product_name: "Soja", quantity: 36_000_000 },
         ],
       }),
       aMerchant({ name: "Armazém Modelo", lines: [aLine({ undone: true })] }),
@@ -117,25 +125,25 @@ describe("FarmExitsPage", () => {
     openPage();
 
     expect(text(await screen.findByText(/^Total do período:/))).toBe(
-      "Total do período: Soja 36.000 kg (600,00 sc) · Milho 600 kg (10,00 sc)",
+      "Total do período: Milho 600 kg (10,00 sc) · Soja 36.000 kg (600,00 sc)",
     );
   });
 
-  it("shows no total past 100 lines", async () => {
-    serve([aMerchant({ more: true, lines: [aLine()] })]);
+  it("shows the total of the whole period past 100 lines too", async () => {
+    serve([aMerchant({ more: true, lines: [aLine()], totals: [{ product_name: "Soja", quantity: 3_030_000_000 }] })]);
     openPage();
 
     expect(
       await screen.findByText(
-        "Mostrando as 100 saídas mais recentes. Escolha um período menor para ver as outras e o total.",
+        "Mostrando as 100 saídas mais recentes; o total é do período inteiro. Escolha um período menor para ver as outras.",
       ),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/^Total do período/)).toBeNull();
+    expect(text(screen.getByText(/^Total do período:/))).toBe("Total do período: Soja 3.030.000 kg (50.500,00 sc)");
   });
 
   it("says whom to ask, without a figure and without saying whether anything left", async () => {
     const asked = serve([
-      aMerchant({ status: "forbidden", recent_count: null }),
+      aMerchant({ status: "forbidden", recent_count: null, standing_count: null }),
       aMerchant({ name: "Armazém Modelo", status: "partner_removed", recent_count: null }),
     ]);
     const { queryClient } = openPage({ membership: restrictedTo("movement:read") });

@@ -143,6 +143,7 @@ export function useMonthSalaries(month: string | null) {
     queryKey: [...employeePaymentKeys.all, "month-salaries", month] as const,
     queryFn: ({ signal }) => fetchMonthSalaries(month ?? "", signal),
     enabled: month !== null,
+    staleTime: 0,
   });
 }
 

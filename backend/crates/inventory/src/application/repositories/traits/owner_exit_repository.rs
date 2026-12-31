@@ -17,22 +17,44 @@ pub struct OwnerExit {
     pub undone: bool,
 }
 
+/// What of a product left and was not undone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OwnerExitTotal {
+    pub product_name: String,
+    /// Grams, positive.
+    pub quantity: i64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OwnerExits {
+    /// The newest first, the undone ones among them, up to the limit.
+    pub newest: Vec<OwnerExit>,
+    /// Of the whole period, past the limit too, by the product's name.
+    pub totals: Vec<OwnerExitTotal>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct OwnerExitCount {
+    /// Registered since the moment asked, whatever their day, and not undone.
+    pub recent: i64,
+    /// Registered at any time and not undone.
+    pub standing: i64,
+}
+
 #[async_trait]
 pub trait OwnerExitRepository: Send + Sync {
-    /// The newest first, the undone ones among them.
-    async fn list(
+    async fn in_period(
         &self,
         company_id: Uuid,
         owner_id: Uuid,
         period: &Period,
         limit: u8,
-    ) -> Result<Vec<OwnerExit>, RepositoryError>;
+    ) -> Result<OwnerExits, RepositoryError>;
 
-    /// How many registered since then, whatever their day, were not undone.
-    async fn count_since(
+    async fn count(
         &self,
         company_id: Uuid,
         owner_id: Uuid,
         since: DateTime<Utc>,
-    ) -> Result<i64, RepositoryError>;
+    ) -> Result<OwnerExitCount, RepositoryError>;
 }

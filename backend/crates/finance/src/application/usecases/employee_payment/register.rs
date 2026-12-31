@@ -262,6 +262,11 @@ impl RegisterEmployeePaymentUseCase {
             paid_card =
                 settle_paid(&self.repositories, &mut title, paid_from, &mut changes).await?;
         }
+        changes.periods.push(PeriodTouch::month(
+            payment.company_id(),
+            payment.reference_month(),
+        ));
+        changes.periods.extend(period_lock::due_months(&title));
         let mut after = employee_payment_json(&payment);
         after["title_id"] = json!(title.id());
         after["paid"] = json!(request.paid_from.is_some());
@@ -283,10 +288,6 @@ impl RegisterEmployeePaymentUseCase {
         let mut salary_duplicate = None;
         match payment.kind() {
             EmployeePaymentKind::Salary => {
-                changes.periods.push(PeriodTouch::month(
-                    payment.company_id(),
-                    payment.reference_month(),
-                ));
                 changes.employee_payments.push(Stored::New(payment.clone()));
                 salary_duplicate = self
                     .commit_replacing(actor, &payment, changes)
@@ -399,9 +400,7 @@ impl RegisterEmployeePaymentUseCase {
             let Some(title) = open_title(&self.repositories, salary).await? else {
                 continue;
             };
-            changes
-                .periods
-                .push(PeriodTouch::month(company_id, salary.reference_month()));
+            changes.periods.extend(period_lock::due_months(&title));
             let cause = json!({ "advance_ids": [advance.id()] });
             let recorded = recompute(
                 actor,
@@ -477,6 +476,7 @@ impl RegisterEmployeePaymentUseCase {
                 .subject_ids([payment.employee_id()]),
             );
             for mut title in titles {
+                changes.periods.extend(period_lock::due_months(&title));
                 title.remove();
                 changes.titles.push(Stored::Changed(title));
             }
@@ -496,6 +496,7 @@ impl RegisterEmployeePaymentUseCase {
         let asks = canceled_amount > manual.amount()
             || (!canceled.is_empty() && !actor.has("employee_payment:read"));
         if asks && !self.confirm_smaller_salary {
+            period_lock::check(&self.repositories, changes).await?;
             return Err(smaller_salary(actor, canceled_amount, manual.amount()));
         }
         Ok(found.then(|| SalaryDuplicate {

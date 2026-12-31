@@ -140,10 +140,12 @@ const exitsThere = [
     name: company.name,
     status: "ok",
     recent_count: 1,
+    standing_count: 1,
     more: false,
+    totals: [{ product_name: "Soja", quantity: 30_000_000 }],
     lines: [exitThere, { ...exitThere, product_name: "Milho", quantity: 1_234_567_890, by_ticket: false, ticket_code: null, undone: true }],
   },
-  { name: "Armazém Exemplo", status: "forbidden", recent_count: null, more: false, lines: [] },
+  { name: "Armazém Exemplo", status: "forbidden", recent_count: null, standing_count: null, more: false, lines: [], totals: [] },
 ];
 
 type Screen = {

@@ -3,30 +3,32 @@ import { formatCount } from "@/lib/formatters";
 import type { CompanyKind } from "@/lib/navigation";
 import { useNoticeSoundOn } from "@/lib/notice-sound-setting";
 import { hasPermission, type Membership } from "@/lib/permissions";
-import { useRecentFarmExitCount } from "@/lib/records/farm-exits";
+import { useFarmExitCounts } from "@/lib/records/farm-exits";
 
 const ID = "farm-grain-exits";
 
 export function useFarmExitNotices(kind: CompanyKind, membership: Membership): NoticeSource {
   const allowed = kind === "farm" && hasPermission(membership, "movement:read");
   const isSoundOn = useNoticeSoundOn();
-  const exits = useRecentFarmExitCount(allowed, isSoundOn);
+  const exits = useFarmExitCounts(allowed, isSoundOn);
   return noticeSource(
     exits,
     allowed,
-    (count) =>
-      count === 0
+    ({ recent }) =>
+      recent === 0
         ? []
         : [
             {
               id: ID,
               category: "farm",
               title: "Saídas de grão na cerealista",
-              detail: `${count === 1 ? "1 carga" : `${formatCount(count)} cargas`} da fazenda nos últimos 7 dias.`,
-              count,
+              detail: `${recent === 1 ? "1 carga" : `${formatCount(recent)} cargas`} da fazenda nos últimos 7 dias.`,
+              count: recent,
               href: "/estoque/saidas-na-cerealista",
             },
           ],
-    (count, readAt) => [{ id: ID, count, tone: "notice", readAt, toastFor: ID }],
+    ({ recent, standing }, readAt) => [
+      { id: ID, count: recent === 0 ? 0 : standing, tone: "notice", readAt, toastFor: ID },
+    ],
   );
 }

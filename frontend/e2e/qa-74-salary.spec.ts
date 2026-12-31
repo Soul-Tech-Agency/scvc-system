@@ -333,6 +333,49 @@ test.describe("S1b: manual salary payment form", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
+  test("a Prêmio of a closed month moves to the current one, by keyboard, and only then is saved", { tag: "@visual" }, async ({ page }) => {
+    const now = brasiliaMonth();
+    const message = `O mês ${prev.text} está fechado no financeiro. Para fazer esta alteração, o dono precisa reabrir o mês.`;
+    const lateNote = `Referente a ${prev.text}, lançado depois do fechamento.`;
+    const bodies: Record<string, unknown>[] = [];
+    await openForm(page, payApi({
+      "POST /employee-payments": (request) => {
+        const body = request.postDataJSON();
+        bodies.push(body);
+        return body.reference_month === prev.yyyymm
+          ? { status: 422, body: { error: { code: "period_closed", message, field: "reference_month", scope: "month", month: prev.yyyymm } } }
+          : { status: 201, body: { data: anEmployeePayment({ kind: "bonus" }), salary_duplicate: null } };
+      },
+    }, []));
+    await chooseEmployee(page);
+    await page.getByRole("combobox", { name: "Tipo" }).click();
+    await page.getByRole("option", { name: "Prêmio" }).click();
+    await page.getByRole("textbox", { name: "Mês de referência (mês trabalhado)" }).fill(prev.text.replace("/", ""));
+    await page.getByRole("textbox", { name: "Valor" }).fill("50000");
+    await page.getByRole("button", { name: "Continuar" }).click();
+    await page.getByRole("button", { name: /^Registrar pagamento/ }).click();
+
+    await expect(page.getByRole("alert").filter({ hasText: message })).toBeFocused();
+    const move = page.getByRole("button", { name: `Lançar em ${now.text}` });
+    await expect(page.getByRole("link", { name: "Ir para o fechamento" })).toHaveAttribute("href", `/financeiro/fechamento/${prev.yyyymm}`);
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+    expect(await wcagViolations(page)).toEqual([]);
+
+    await page.keyboard.press("Tab");
+    await expect(move).toBeFocused();
+    await page.keyboard.press("Enter");
+    const notes = page.getByRole("textbox", { name: /^Observações/ });
+    await expect(notes).toBeFocused();
+    await expect(notes).toHaveValue(lateNote);
+    await expect(page.locator('[data-slot="alert-description"]').getByText(`«Prêmio ${now.text}»`)).toBeVisible();
+    await expect(move).toHaveCount(0);
+    expect(bodies).toHaveLength(1);
+
+    await page.getByRole("button", { name: /^Registrar pagamento/ }).click();
+    await expect.poll(() => bodies.length).toBe(2);
+    expect(bodies[1]).toMatchObject({ kind: "bonus", reference_month: now.yyyymm, notes: lateNote });
+  });
+
   test("month check: a month equal to the due month warns, 'Corrigir o mês' returns to step 1 and focuses the month", { tag: "@visual" }, async ({ page }) => {
     await openForm(page, payApi({}, []));
     await chooseEmployee(page);

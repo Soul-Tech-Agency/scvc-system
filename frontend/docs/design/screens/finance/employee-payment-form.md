@@ -2,7 +2,7 @@
 
 **Route:** `/financeiro/pagamentos-a-funcionarios/novo` · **Layout:** App · **Users:** the financial clerk, the owner · **Permission to open:** owner or `employee_payment:create`; the pickers need `partner:read`, `category:read`, and, for a payment already made, `account:read` · **Company kinds:** farm and grain merchant · Desktop first
 
-Rules: `backend/crates/finance/docs/employee-payments.md` (Employee payments, EmployeePayment, EmployeePaymentKind, Usecases: register, Routes, Errors), `backend/crates/finance/docs/input-purchases.md` (a payment already made, as an input purchase). Feature: `docs/product/features/employee-pay.md` (AC-1 to AC-4, AC-2a, AC-8). Patterns: `design-system.md` 6.3, 6.12 (pickers), 6.20 (step forms), 7.1, 7.5, 9. Model: `input-purchase-form.md`.
+Rules: `backend/crates/finance/docs/employee-payments.md` (Employee payments, EmployeePayment, EmployeePaymentKind, Usecases: register, Routes, Errors), `backend/crates/finance/docs/input-purchases.md` (a payment already made, as an input purchase). Features: `docs/product/features/employee-pay.md` (AC-1 to AC-4, AC-2a, AC-8), `docs/product/features/closed-month-payroll.md` (AC-1 to AC-5). Patterns: `design-system.md` 6.3, 6.12 (pickers), 6.20 (step forms), 7.1, 7.5, 9. Model: `input-purchase-form.md`.
 
 ## Purpose
 
@@ -24,8 +24,8 @@ The form has **10 questions** in its largest branch (employee, type, the days of
 - **No `Conferir`.** Two data steps (6.20); the consequence is the line above the buttons of step 2.
 - **Consequence line** (an `Alert` `info`, `role="status"`, in step 2, updating as the answers change): with "A pagar", "A conta a pagar será descrita como «Salário 09/2026» e vence em 05/10/2026."; with "Já foi pago", "A conta a pagar nasce já paga: saem R$ 2.500,00 da conta Banco do Brasil em 05/10/2026." Both end with "Quem vê Contas a pagar vê este pagamento." The description follows the type: Salário, Diárias (followed by the days: «Diárias 09/2026 (4,5 dias)», «(1 dia)», «(0,5 dia)»), Adiantamento, Hora extra, Férias, 13º salário, Rescisão, Prêmio, and "Pagamento" for Outros.
 - **`formId`** `pagamento-a-funcionario`; **`draftVersion`** 1; **`sensitive`:** none (an amount, a month, and a chosen record are kept in the draft).
-- **`another`:** label "Registrar e adicionar outro", announcement "Pagamento registrado. Formulário limpo." It **keeps** the type, the month, how it was paid with its due date or account and date, and the category; it **clears** the employee, the days, the amount, and the notes. The form reopens on step 1 (the employee is empty), so a day of salaries is: choose the employee, type the amount, Continuar, Registrar e adicionar outro.
-- **`apiErrors`:** `partner_not_employee` → `employee_id` (step 1); `invalid` with `field` `kind`, `days`, `reference_month`, `amount` → that field (step 1); `due_on`, `notes` → that field (step 2); `category_kind_mismatch` → `category_id` (step 2); `not_found` and `conflict` → `"alert"` (step 2); `network` → `"toast"`.
+- **`another`:** label "Registrar e adicionar outro", announcement "Pagamento registrado. Formulário limpo." It **keeps** the type, the month, how it was paid with its due date or account and date, and the category; it **clears** the employee, the days, the amount, and the notes, except the sentence of "Lançar em 12/2026" (below; the announcement then ends with "Formulário limpo, menos a observação do mês fechado."). The form reopens on step 1 (the employee is empty), so a day of salaries is: choose the employee, type the amount, Continuar, Registrar e adicionar outro.
+- **`apiErrors`:** `partner_not_employee` → `employee_id` (step 1); `invalid` with `field` `kind`, `days`, `reference_month`, `amount` → that field (step 1); `due_on`, `notes` → that field (step 2); `category_kind_mismatch` → `category_id` (step 2); `not_found` and `conflict` → `"alert"` (step 2); `period_closed` → by its `field` (see "Closed month"); `network` → `"toast"`.
 - **Opening:** step 1. A link carries no preset.
 
 ## Layout
@@ -127,6 +127,7 @@ The screen sends **either** `due_on` **or** `paid_from`, never both and never ne
 | 422 `partner_not_employee` | under "Funcionário", back to step 1: the API's message, "Esta pessoa não está cadastrada como funcionário."; focus on it |
 | 422 `category_kind_mismatch` | under "Categoria": the API's message and "Escolha uma categoria de despesa." |
 | 422 `salary_smaller_than_automatic` | `ConfirmDialog` "Cancelar o salário automático?" with the API's message (both amounts, only to who reads employee payments) and "Registrar assim mesmo", which sends `confirm_smaller_salary: true`; Cancelar saves nothing and shows the message in the `Alert` at the top |
+| 422 `period_closed` | see "Closed month" |
 | 422 `invalid` | the API's message under the field in `field`, back to its step; a field not in the form goes to an `Alert` at the top of step 2 |
 | 404 `not_found` (the employee, category, or account was removed) | `Alert` destructive at the top of step 2 with the API's message, and the pickers are refreshed (section 9: the API gives no `field`) |
 | 409 `conflict` | toast with the API's message; the pickers are refreshed |
@@ -137,6 +138,26 @@ The screen sends **either** `due_on` **or** `paid_from`, never both and never ne
 | A picker without permission | "Você não tem permissão para ver os parceiros." (or "as categorias", "as contas"); a required one keeps the button disabled, with an `Alert` info at the top |
 | No permission | `ForbiddenState` |
 | Success | the toast above; a member without `employee_payment:read` goes to `/`, which opens the first page he can read |
+
+## Closed month
+
+The server refuses a payment of a closed month (#174). Everything typed stays, and nothing is saved.
+
+| `field` of the refusal | What the user sees |
+|---|---|
+| `reference_month` | the API's message in the `Alert` at the top of step 2, focused, and under it "Lançar em {mês atual}", the month of the refusal, not of when the form was opened; not for Salário nor 13º salário, nor when the closed month is the current one |
+| `reference_month`, Salário | the same `Alert`, no button, and "Salário não passa para outro mês, porque trocaria o salário automático dele." |
+| `reference_month`, 13º salário | the same `Alert`, no button, and "13º salário não passa para outro mês: a folha usa o mês para saber se é a 1ª ou a 2ª parcela." For the same reason, choosing this type also takes out the sentence about the closed month, as Salário does |
+| `due_on` or `paid_from.settled_on` | the API's message under "Vencimento" or "Data do pagamento", focused; no button. Another account clears the one under "Data do pagamento" |
+| none (an older server) | the `Alert` with the API's message only |
+
+The owner also gets the link "Ir para o fechamento" to the closed month, under the message.
+
+"Lançar em 12/2026" sets "Mês de referência" to the current month and writes "Referente a 11/2026, lançado depois do fechamento." in "Observações", on a new line after what is there and only once. The text is never cut: past 200 characters the field shows its own error. The `Alert` goes away, focus goes to "Observações", the consequence line follows the new month, and an `info` `Alert` over "Observações", also said by a polite status, says "Mês de referência mudou para 12/2026 e a observação foi preenchida. Nada foi salvo ainda."
+
+A vale also gets "O vale conta no salário de 12/2026, não no de 11/2026. Se você digitar esse salário à mão, desconte o vale nele.", because who pays may be taking it off by hand from the closed month, and the system only takes it off the automatic salary. Step 2 repeats for every vale the notice that step 1 gives about the salary of the month; when that salary already has a payment, it is the only one, because the vale comes off no salary.
+
+After "Registrar e adicionar outro" the sentence, and only it, is in the next payment too, because the month is still the same; changing the month or the date there takes it away. So does choosing Salário, always. The same `Alert` and polite status then say "A observação sobre o mês fechado foi retirada."
 
 ## Sending again
 
@@ -169,6 +190,7 @@ The same rules as in `title-form.md`, "Sending again". What is particular here:
 | AC-3 (a partner without the type: `partner_not_employee`; a former employee can be paid) | the picker, the API's message under the field |
 | AC-4 (amount 0 or less, no type, no month: `invalid`; both or neither of `due_on` and "Já pago"; an Income category) | the validations and the states |
 | AC-8 (without `employee_payment:create` no recording) | the button and the route |
+| closed-month-payroll AC-1 to AC-5 (a closed month refuses every type; the current month is offered, never for Salário nor 13º salário; the refused date says it in its field) | "Closed month" |
 
 ## Open points
 

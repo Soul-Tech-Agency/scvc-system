@@ -10,7 +10,7 @@ use crate::application::ports::company_link_directory::{CompanyLinkDirectory, Co
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::ticket_codes::TicketCodes;
 use crate::application::repositories::traits::owner_exit_repository::{
-    OwnerExit, OwnerExitRepository,
+    OwnerExit, OwnerExitCount, OwnerExitRepository, OwnerExitTotal,
 };
 use crate::enterprise::value_objects::period::Period;
 
@@ -38,10 +38,12 @@ pub enum GrainMerchantExits {
     Forbidden,
     PartnerRemoved,
     Found {
-        /// Registered there in the last days and not undone, whatever the period asked.
-        recent_count: i64,
+        /// Of the last days, whatever the period asked.
+        count: OwnerExitCount,
         lines: Vec<FarmExit>,
         more: bool,
+        /// Of the whole period, the lines left out too.
+        totals: Vec<OwnerExitTotal>,
     },
 }
 
@@ -135,9 +137,9 @@ impl ExitsAtGrainMerchantsUseCase {
             return Ok(None);
         }
 
-        let recent_count = self
+        let count = self
             .owner_exit_repository
-            .count_since(
+            .count(
                 grain_merchant,
                 link.partner_id,
                 shared_kernel::now() - TimeDelta::days(RECENT_DAYS),
@@ -145,14 +147,15 @@ impl ExitsAtGrainMerchantsUseCase {
             .await?;
         let mut exits = self
             .owner_exit_repository
-            .list(grain_merchant, link.partner_id, period, MAX_LINES + 1)
+            .in_period(grain_merchant, link.partner_id, period, MAX_LINES + 1)
             .await?;
-        let more = exits.len() > usize::from(MAX_LINES);
-        exits.truncate(usize::from(MAX_LINES));
-        let codes = self.codes(user_id, grain_merchant, &exits).await?;
+        let more = exits.newest.len() > usize::from(MAX_LINES);
+        exits.newest.truncate(usize::from(MAX_LINES));
+        let codes = self.codes(user_id, grain_merchant, &exits.newest).await?;
         Ok(Some(GrainMerchantExits::Found {
-            recent_count,
+            count,
             lines: exits
+                .newest
                 .into_iter()
                 .map(|exit| FarmExit {
                     day: brasilia_date(exit.occurred_at),
@@ -164,6 +167,7 @@ impl ExitsAtGrainMerchantsUseCase {
                 })
                 .collect(),
             more,
+            totals: exits.totals,
         }))
     }
 
@@ -326,13 +330,20 @@ mod tests {
         assert_eq!(
             data[0].exits,
             GrainMerchantExits::Found {
-                recent_count: 2,
+                count: OwnerExitCount {
+                    recent: 2,
+                    standing: 2
+                },
                 lines: vec![
                     line(true, Some("4521"), false),
                     line(false, None, false),
                     line(true, None, true),
                 ],
                 more: false,
+                totals: vec![OwnerExitTotal {
+                    product_name: "Soja".to_string(),
+                    quantity: 60_000_000
+                }],
             }
         );
     }
@@ -361,7 +372,7 @@ mod tests {
         assert!(matches!(
             data[1].exits,
             GrainMerchantExits::Found {
-                recent_count: 1,
+                count: OwnerExitCount { recent: 1, .. },
                 ..
             }
         ));
@@ -443,9 +454,10 @@ mod tests {
         assert_eq!(
             farm.read_one().await,
             GrainMerchantExits::Found {
-                recent_count: 0,
+                count: OwnerExitCount::default(),
                 lines: Vec::new(),
                 more: false,
+                totals: Vec::new(),
             }
         );
         assert_eq!(
@@ -493,7 +505,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_hundred_and_one_exits_answer_a_hundred_and_more() {
+    async fn a_hundred_and_one_exits_answer_a_hundred_more_and_the_total_of_all() {
         let link = link("Cerealista Exemplo");
         for exits in [100, 101] {
             let actor = owner(Uuid::now_v7());
@@ -509,11 +521,18 @@ mod tests {
                 FakeTicketCodes::default(),
             );
 
-            let GrainMerchantExits::Found { lines, more, .. } = farm.read_one().await else {
+            let GrainMerchantExits::Found {
+                lines,
+                more,
+                totals,
+                ..
+            } = farm.read_one().await
+            else {
                 panic!("the exits are read");
             };
 
             assert_eq!((lines.len(), more), (100, exits > 100));
+            assert_eq!(totals[0].quantity, exits * 30_000_000);
         }
     }
 
@@ -535,11 +554,7 @@ mod tests {
         let read = async |from| {
             let data = farm.read_between(Some(from), None).await.unwrap();
             match &data[0].exits {
-                GrainMerchantExits::Found {
-                    recent_count,
-                    lines,
-                    ..
-                } => (*recent_count, lines.len()),
+                GrainMerchantExits::Found { count, lines, .. } => (count.recent, lines.len()),
                 other => panic!("the exits are read, got {other:?}"),
             }
         };
