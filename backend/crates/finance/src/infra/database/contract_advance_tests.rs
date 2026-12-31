@@ -1016,7 +1016,10 @@ async fn a_return_is_stored_read_and_undone_with_its_entry(pool: PgPool) {
     let saved = give_back(&docs, &contract, 30_000).await.unwrap();
 
     assert_eq!(cash(&docs).await, kept + 30_000);
-    assert_eq!(read(&docs, &contract).await, [saved.clone()]);
+    assert_eq!(
+        read(&docs, &contract).await,
+        std::slice::from_ref(&saved)
+    );
     assert_eq!(saved.balance(), 70_000);
     let entry = &saved.moves[0].entry;
     let AdvanceMoveTarget::Return { transaction_id } = entry.target else {
