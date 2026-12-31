@@ -267,6 +267,7 @@ function RunDetail({ id }: { id: string }) {
             ) : null
           }
           actions={<ActionsMenu label={RUN_TEXTS.menu(month)} entries={entries} />}
+          actionsBesideTitle
           className="pb-0"
         />
       </div>

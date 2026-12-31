@@ -608,6 +608,7 @@ export function IssueInvoiceDialog({
                   autoComplete="off"
                   maxLength={ADDITIONAL_INFO_MAX_LENGTH}
                   aria-describedby={helperId}
+                  onFocus={() => setFocusesRecipient(false)}
                 />
                 <FieldDescription id={helperId}>{ISSUE_TEXTS.helper}</FieldDescription>
               </Field>

@@ -43,6 +43,7 @@ import {
   titleHref,
 } from "../lib/paths";
 import { InputPurchaseStatusBadge } from "./finance-badges";
+import { InputPurchaseGuard } from "./input-purchase-guard";
 import { InputPurchaseReverse } from "./input-purchase-reverse";
 import { PURCHASE_REQUEST_TEXTS } from "./purchase-request-value";
 import { CreateLink, FilteredEmpty, ListCount } from "@/components/shared/list-parts";
@@ -99,14 +100,21 @@ export function itemsText(purchase: Pick<InputPurchase, "items">): string {
 }
 
 function useInputPurchaseActions() {
+  const priced = useCan("input_purchase:read");
   const canSeeTitles = useCan("title:read");
   const canSeeMovements = useCan("movement:read");
   const canReverse = useCan("movement:create");
   const canUndoWithoutMovements = canSeeMovements || !INPUT_PURCHASE_UNDO_ASKS_REASON;
   const canReadRequests = useCan("purchase_request:read");
   const canSeeHistory = useCan("change_record:read");
+  const see = (purchase: InputPurchase): RowAction => ({
+    kind: "link",
+    label: "Ver compra",
+    href: inputPurchasePath(purchase.id),
+  });
+  if (!priced) return (purchase: InputPurchase): RowAction[] => [see(purchase)];
   return (purchase: InputPurchase, reverse: () => void): RowAction[] => [
-    { kind: "link", label: "Ver compra", href: inputPurchasePath(purchase.id) },
+    see(purchase),
     ...(canSeeTitles && purchase.title_id
       ? [{ kind: "link" as const, label: "Ver conta a pagar", href: titleHref(purchase.title_id, "payable") }]
       : []),
@@ -138,9 +146,14 @@ function useInputPurchaseActions() {
 }
 
 function InputPurchasesList() {
+  const priced = useCan("input_purchase:read");
+  const canReadPartners = useCan("partner:read");
+  const canReadProducts = useCan("product:read");
   const canCreate = useCan("input_purchase:create");
   const periodRef = useRef<HTMLDivElement>(null);
   const areaRef = useRef<HTMLDivElement>(null);
+  const filtersSupplier = priced || canReadPartners;
+  const filtersProduct = priced || canReadProducts;
   const pagination = usePaginationParams();
   const { filters, setFilters, clearFilters, activeKeys } = useListFilters(purchaseFilters);
   const supplierChipName = usePartnerChipName(filters.fornecedor);
@@ -201,12 +214,16 @@ function InputPurchasesList() {
       meta: { className: "whitespace-normal wrap-anywhere max-lg:hidden" },
       cell: (info) => itemsText(info.row.original),
     }),
-    helper.display({
-      id: "total",
-      header: "Total",
-      meta: { align: "right" },
-      cell: (info) => <Money value={info.row.original.total} />,
-    }),
+    ...(priced
+      ? [
+          helper.display({
+            id: "total",
+            header: "Total",
+            meta: { align: "right" },
+            cell: (info) => <Money value={info.row.original.total} />,
+          }),
+        ]
+      : []),
     helper.display({
       id: "status",
       header: "Situação",
@@ -290,24 +307,28 @@ function InputPurchasesList() {
                 <PeriodFilter value={draft.period} active={draft.period.preset !== DEFAULT_INPUT_PURCHASE_PERIOD} allowAll onChange={(next) => change({ period: next })} />
               </div>
             </FilterField>
-            <FilterField kind="combobox">
-              <PartnerCombobox
-                variant="filter"
-                label="Fornecedor"
-                allOptionLabel="Todos os fornecedores"
-                value={draft.fornecedor}
-                onChange={(fornecedor) => change({ fornecedor })}
-              />
-            </FilterField>
-            <FilterField kind="combobox">
-              <ProductCombobox
-                variant="filter"
-                label="Produto"
-                allOptionLabel="Todos os produtos"
-                value={draft.produto}
-                onChange={(produto) => change({ produto })}
-              />
-            </FilterField>
+            {filtersSupplier ? (
+              <FilterField kind="combobox">
+                <PartnerCombobox
+                  variant="filter"
+                  label="Fornecedor"
+                  allOptionLabel="Todos os fornecedores"
+                  value={draft.fornecedor}
+                  onChange={(fornecedor) => change({ fornecedor })}
+                />
+              </FilterField>
+            ) : null}
+            {filtersProduct ? (
+              <FilterField kind="combobox">
+                <ProductCombobox
+                  variant="filter"
+                  label="Produto"
+                  allOptionLabel="Todos os produtos"
+                  value={draft.produto}
+                  onChange={(produto) => change({ produto })}
+                />
+              </FilterField>
+            ) : null}
             <FilterField kind="select">
               <FilterSelect
                 label="Situação"
@@ -322,7 +343,7 @@ function InputPurchasesList() {
           </>
         )}
         chips={filterChips}
-        filterCount={4}
+        filterCount={2 + Number(filtersSupplier) + Number(filtersProduct)}
         activeCount={activeKeys.length + (periodChanged ? 1 : 0)}
         isFiltered={isFiltered}
         onClear={clearAll}
@@ -374,9 +395,11 @@ function InputPurchasesList() {
               {` · ${invoiceText(purchase.invoice_number)}`}
             </span>
             <span className="text-sm wrap-anywhere">{itemsText(purchase)}</span>
-            <span className="text-sm">
-              <Money value={purchase.total} />
-            </span>
+            {priced ? (
+              <span className="text-sm">
+                <Money value={purchase.total} />
+              </span>
+            ) : null}
           </div>
         )}
       />
@@ -390,6 +413,9 @@ function InputPurchasesList() {
 }
 
 export function InputPurchasesPage() {
-  const canRead = useCan("input_purchase:read");
-  return canRead ? <InputPurchasesList /> : <ForbiddenState />;
+  return (
+    <InputPurchaseGuard>
+      <InputPurchasesList />
+    </InputPurchaseGuard>
+  );
 }

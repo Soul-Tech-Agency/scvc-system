@@ -94,6 +94,18 @@ describe("AddressFields", { timeout: 30_000 }, () => {
     expect(cityField()).toHaveAccessibleDescription("Escolha a UF primeiro.");
   });
 
+  it("tells a screen reader how many cities there are, not how many are drawn", async () => {
+    render(<Harness onSubmit={vi.fn()} />);
+    await chooseState("SP · São Paulo");
+    await userEvent.click(cityField());
+
+    const all = (await screen.findAllByRole("option")).length;
+    expect(all).toBeGreaterThanOrEqual(50);
+    expect(await screen.findByText("645 municípios")).toBeInTheDocument();
+    await userEvent.type(screen.getByRole("combobox", { name: "Buscar município" }), "Marilia");
+    expect(await screen.findByText("1 município")).toBeInTheDocument();
+  });
+
   it("sends no address when the optional block is empty", async () => {
     const onSubmit = vi.fn();
     render(<Harness onSubmit={onSubmit} />);
