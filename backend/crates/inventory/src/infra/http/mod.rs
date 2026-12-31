@@ -480,6 +480,7 @@ pub fn grain_merchant_balances_router(
         old_exits::OldExitContractData,
         old_exits::KeptOldExitData,
         old_exits::OldExitBalanceData,
+        old_exits::OldExitClosingData,
         old_exits::OldExitsData,
         old_exits::OldExitsBody,
         entry_reversal::EntryReversalUseKindData,
@@ -574,7 +575,7 @@ mod tests {
     use crate::application::ports::fakes::harvest_closing_directory::FakeHarvestClosingDirectory;
     use crate::application::ports::fakes::membership_directory::FakeMembershipDirectory;
     use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
-    use crate::application::ports::fakes::sale_directory::FakeSaleDirectory;
+    use crate::application::ports::fakes::sale_directory::{FakeSale, FakeSaleDirectory};
     use crate::application::ports::fakes::shareholder_directory::FakeShareholderDirectory;
     use crate::application::ports::fakes::stock_change_directory::FakeStockChangeDirectory;
     use crate::application::ports::fakes::ticket_undo_check::FakeTicketUndoCheck;
@@ -4058,18 +4059,19 @@ mod tests {
             .created("/products", json!({ "name": "Milho", "category": "grain", "subcategory": "corn", "unit": "kilogram" }))
             .await;
         let mut harvests = Vec::new();
-        for (name, year) in [("Milho 2025", 2025), ("Milho 2026", 2026)] {
-            let body = json!({ "name": name, "crop": "corn", "starts_on": format!("{year}-01-01"), "ends_on": format!("{year}-12-31") });
+        for year in 2024..=2026 {
+            let body = json!({ "name": format!("Milho {year}"), "crop": "corn", "starts_on": format!("{year}-01-01"), "ends_on": format!("{year}-12-31") });
             harvests.push(api.created("/harvests", body).await["id"].clone());
         }
-        let (old, current) = (&harvests[0], &harvests[1]);
+        let (closed, old, current) = (&harvests[0], &harvests[1], &harvests[2]);
         let (joao, company) = (json!(api.joao), Value::Null);
         let moved = async |kind: &str, on: &str, owner: &Value, harvest: &Value, sacks: i64| {
             let line = json!({ "product_id": corn["id"], "owner_id": owner, "harvest_id": harvest, "quantity": sacks * 60_000 });
             let body = json!({ "kind": kind, "occurred_at": format!("{on}T12:00:00-03:00"), "lines": [line] });
             api.created("/movements", body).await["id"].clone()
         };
-        for (owner, before, now) in [(&joao, 300, 600), (&company, 1_000, 1_700)] {
+        moved("entry", "2024-03-01", &company, closed, 250).await;
+        for (owner, before, now) in [(&joao, 300, 600), (&company, 1_000, 1_950)] {
             moved("entry", "2025-03-01", owner, old, before).await;
             moved("entry", "2026-03-01", owner, current, now).await;
         }
@@ -4080,6 +4082,7 @@ mod tests {
             ("48115", &company, "2026-10-03", 600),
             ("48120", &company, "2026-10-04", 500),
             ("48130", &company, "2026-10-05", 400),
+            ("48050", &company, "2026-10-06", 250),
         ] {
             let id = moved("exit", on, owner, current, sacks).await;
             let movement_id: Uuid = id.as_str().unwrap().parse().unwrap();
@@ -4093,12 +4096,27 @@ mod tests {
             tickets = tickets.posted(api.company_id, movement_id, code);
             exits.push((code, id, owner, on, sacks));
         }
-        let contracted: Uuid = exits[3].1.as_str().unwrap().parse().unwrap();
-        let sales = FakeSaleDirectory::default().in_contract(
+        let id_of = |value: &Value| -> Uuid { value.as_str().unwrap().parse().unwrap() };
+        let mut sales = FakeSaleDirectory::default().in_contract(
             api.company_id,
-            contracted,
+            id_of(&exits[3].1),
             "901/2026",
-            current.as_str().unwrap().parse().unwrap(),
+            id_of(current),
+        );
+        for (_, id, _, _, sacks) in exits.iter().filter(|(_, _, owner, ..)| owner.is_null()) {
+            let sale = FakeSale {
+                harvest_id: id_of(current),
+                product_id: id_of(&corn["id"]),
+                quantity: sacks * 60_000,
+                value: sacks * 1_000,
+            };
+            sales = sales.sold(api.company_id, id_of(id), sale);
+        }
+        let closings = FakeHarvestClosingDirectory::default().keeping(
+            api.company_id,
+            id_of(closed),
+            id_of(&corn["id"]),
+            240 * 60_000,
         );
         let partners = FakePartnerDirectory::default().with(api.company_id, api.joao, "João");
         let events = outbox_types(&pool).await;
@@ -4109,7 +4127,7 @@ mod tests {
                     partners: Arc::new(partners),
                     tickets: Arc::new(tickets),
                     sales: Arc::new(sales),
-                    harvest_closings: Arc::new(FakeHarvestClosingDirectory::default()),
+                    harvest_closings: Arc::new(closings),
                     closed_months: Arc::new(FakeClosedMonths::default()),
                 },
             ),
@@ -4129,12 +4147,8 @@ mod tests {
             .await;
 
         let place = |harvest: &Value| {
-            let name = if harvest == old {
-                "Milho 2025"
-            } else {
-                "Milho 2026"
-            };
-            (harvest.clone(), name)
+            let position = harvests.iter().position(|id| id == harvest).unwrap();
+            (harvest.clone(), format!("Milho {}", 2024 + position))
         };
         let owner_name = |owner: &Value| {
             if owner.is_null() {
@@ -4167,8 +4181,11 @@ mod tests {
                 "would_leave": portions,
             })
         };
-        let balance = |owner: &Value, harvest: &Value, before: i64, after: i64| {
+        type Pair = (i64, i64);
+        let balance = |owner: &Value, harvest: &Value, sacks: Pair, sold: Option<Pair>| {
             let (id, name) = place(harvest);
+            let (before, after) = sacks;
+            let result = |sacks: i64| (sacks > 0).then_some(sacks * 1_000);
             json!({
                 "product_id": corn["id"],
                 "product_name": "Milho",
@@ -4178,6 +4195,10 @@ mod tests {
                 "harvest_name": name,
                 "before": before * 60_000,
                 "after": after * 60_000,
+                "sold_before": sold.map(|(before, _)| before * 60_000),
+                "sold_after": sold.map(|(_, after)| after * 60_000),
+                "gross_result_before": sold.and_then(|(before, _)| result(before)),
+                "gross_result_after": sold.and_then(|(_, after)| result(after)),
             })
         };
         let kept = |exit: Value, reason: &str, fits: Value, contracts: Value| {
@@ -4191,6 +4212,14 @@ mod tests {
                 "contracts": contracts,
             })
         };
+        let mut held = kept(
+            exit(4, &[(closed, 250)]),
+            "closed_harvest",
+            Value::Null,
+            json!([]),
+        );
+        held["closed_harvest_id"] = closed.clone();
+        held["closed_harvest_name"] = json!("Milho 2024");
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(
             body,
@@ -4198,12 +4227,20 @@ mod tests {
                 "change_count": 2,
                 "changes": [exit(0, &[(old, 300), (current, 200)]), exit(1, &[(old, 600)])],
                 "balances": [
-                    balance(&company, old, 1_000, 400),
-                    balance(&company, current, 200, 800),
-                    balance(&joao, old, 300, 0),
-                    balance(&joao, current, 100, 400),
+                    balance(&company, old, (1_000, 400), Some((0, 600))),
+                    balance(&company, current, (200, 800), Some((1_750, 1_150))),
+                    balance(&joao, old, (300, 0), None),
+                    balance(&joao, current, (100, 400), None),
                 ],
-                "kept_count": 2,
+                "closings": [{
+                    "harvest_id": closed,
+                    "harvest_name": "Milho 2024",
+                    "product_id": corn["id"],
+                    "product_name": "Milho",
+                    "before": 240 * 60_000,
+                    "after": 0,
+                }],
+                "kept_count": 3,
                 "kept": [
                     kept(exit(2, &[]), "partial", json!(400 * 60_000), json!([])),
                     kept(
@@ -4212,6 +4249,7 @@ mod tests {
                         Value::Null,
                         json!([{ "number": "901/2026", "harvest_id": current, "harvest_name": "Milho 2026" }]),
                     ),
+                    held,
                 ],
             } })
         );

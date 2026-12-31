@@ -13,7 +13,7 @@ pub use application::ports::exit_ticket_directory::{ExitTicket, ExitTicketDirect
 pub use application::ports::harvest_closing_directory::HarvestClosingDirectory;
 pub use application::ports::membership_directory::MembershipDirectory;
 pub use application::ports::partner_directory::PartnerDirectory;
-pub use application::ports::sale_directory::{SaleContract, SaleDirectory};
+pub use application::ports::sale_directory::{MovedSales, SaleContract, SaleDirectory};
 pub use application::ports::shareholder_directory::ShareholderDirectory;
 pub use application::ports::stock_change_directory::{
     STOCK_CHANGE_ACTIONS, StockChange, StockChangeDirectory,

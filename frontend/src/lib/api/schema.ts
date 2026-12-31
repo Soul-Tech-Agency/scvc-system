@@ -17577,6 +17577,16 @@ export interface components {
              */
             before: number;
             /**
+             * Format: int64
+             * @example 600000
+             */
+            gross_result_after: number | null;
+            /**
+             * Format: int64
+             * @description Of the harvest's position; `null` too without a priced purchase and a priced sale
+             */
+            gross_result_before: number | null;
+            /**
              * Format: uuid
              * @description `null` for the grain sem safra
              */
@@ -17590,6 +17600,39 @@ export interface components {
             owner_id: string | null;
             /** @example João */
             owner_name: string | null;
+            /** Format: uuid */
+            product_id: string;
+            /** @example Milho */
+            product_name: string;
+            /**
+             * Format: int64
+             * @example 36000000
+             */
+            sold_after: number | null;
+            /**
+             * Format: int64
+             * @description What the company sold in the harvest; it and the three below are `null` for a partner's grain, for the grain sem safra, and when not known
+             * @example 0
+             */
+            sold_before: number | null;
+        };
+        OldExitClosingData: {
+            /**
+             * Format: int64
+             * @description What it would show if closed again now, with the exits it holds changed
+             * @example 0
+             */
+            after: number;
+            /**
+             * Format: int64
+             * @description What the closing keeps of the company's own grain; it never changes
+             * @example 15000000
+             */
+            before: number;
+            /** Format: uuid */
+            harvest_id: string;
+            /** @example Milho 2024 */
+            harvest_name: string | null;
             /** Format: uuid */
             product_id: string;
             /** @example Milho */
@@ -17661,7 +17704,7 @@ export interface components {
         OldExitsBody: {
             data: components["schemas"]["OldExitsData"];
         };
-        /** @description Every quantity is in grams */
+        /** @description Every quantity is in grams, and every result in cents */
         OldExitsData: {
             /** @description Every balance that would differ with all of them changed, by product, the company's first, then each owner's from the oldest harvest */
             balances: components["schemas"]["OldExitBalanceData"][];
@@ -17672,6 +17715,8 @@ export interface components {
              */
             change_count: number;
             changes: components["schemas"]["OldExitData"][];
+            /** @description The closings in force that hold some of the exits, by product, then from the oldest harvest; one whose stock is not known is absent */
+            closings: components["schemas"]["OldExitClosingData"][];
             kept: components["schemas"]["KeptOldExitData"][];
             /**
              * Format: int64

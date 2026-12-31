@@ -275,6 +275,22 @@ pub fn balance_changes(examined: &[Examined], places: &Places) -> Vec<BalanceCha
         .collect()
 }
 
+/// What the company would hold in each closed harvest with the exits the closings hold changed too.
+/// They are counted again, because one that stays takes no grain from the ones after it.
+pub fn closed_harvest_changes(
+    exits: Vec<OldExit>,
+    places: &Places,
+    mut obstacles: Obstacles,
+) -> Vec<BalanceChange> {
+    let closed = std::mem::take(&mut obstacles.closed_harvests);
+    let mut changes = balance_changes(&examine(exits, places, &obstacles), places);
+    changes.retain(|change| {
+        let harvest_id = change.harvest_id;
+        change.owner_id.is_none() && harvest_id.is_some_and(|id| closed.contains(&id))
+    });
+    changes
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
