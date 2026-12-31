@@ -4,13 +4,11 @@ import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { setActiveCompanyId } from "@/lib/active-company";
-import { http } from "@/test/msw/http";
-import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
 import { describeRegisterRetries, formAlert, lose, open, press, serveRegister, type } from "@/test/register-retries";
 
 import { tasksKeys } from "../api/keys";
-import { OBSERVATION_ID, RUN_ID, SECTOR_ID, TASK_ID, aRoutine, aRoutineRun, aSector, aTask, anArea, anObservation } from "../test/factories";
+import { OBSERVATION_ID, SECTOR_ID, TASK_ID, aRoutine, aSector, aTask, anArea, anObservation } from "../test/factories";
 import { serveAreas, serveMe, serveMemberNames, servePeople, serveSectors, wire } from "../test/helpers";
 import { serveTask } from "../test/render-page";
 import { NewObservationPage } from "./observation-form";
@@ -139,14 +137,9 @@ describeRegisterRetries([
   },
 ]);
 
-it.each([
-  ["task", `tarefa=${TASK_ID}`, "Ver a tarefa (abre em outra aba)", `/tarefas/${TASK_ID}`],
-  ["routine", `execucao=${RUN_ID}`, "Ver a rotina (abre em outra aba)", `/tarefas/execucoes/${RUN_ID}`],
-])("offers the %s, and a key of its own, in the observation of one", async (_, parent, name, href) => {
+it("offers the task, and a key of its own, in the observation of a task", async () => {
   serve();
   serveTask(aTask());
-  const run = aRoutineRun({ sector: { id: SECTOR_ID, name: "Moega" } });
-  server.use(http.get("/routine-runs/{id}", ({ response }) => response(200).json(wire({ data: run }))));
   const world = serveRegister("/observations", { data: anObservation({ situation: "ok", opened_task: null }) });
   const first = open(observationPage(`?setor=${SECTOR_ID}&situacao=ok`));
   await see("Tudo em ordem");
@@ -154,10 +147,10 @@ it.each([
   first.unmount();
 
   world.resent = true;
-  open(observationPage(`?${parent}&situacao=ok`));
+  open(observationPage(`?tarefa=${TASK_ID}&situacao=ok`));
   await see("Tudo em ordem");
   await press("Registrar observação");
   await waitFor(() => expect(formAlert()).toHaveTextContent("Este registro já tinha sido salvo."));
-  expect(screen.getByRole("link", { name })).toHaveAttribute("href", href);
+  expect(screen.getByRole("link", { name: "Ver a tarefa (abre em outra aba)" })).toHaveAttribute("href", `/tarefas/${TASK_ID}`);
   expect(world.sent[1].key).not.toBe(world.sent[0].key);
 });

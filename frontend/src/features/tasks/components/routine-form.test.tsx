@@ -274,24 +274,6 @@ describe("RoutineCreatePage", () => {
     expect(router.push).not.toHaveBeenCalled();
   });
 
-  it("keeps the limit of active routines on the form, with the list in another tab (AC-28a)", async () => {
-    const limit = "Esta companhia já tem 200 rotinas ativas. Remova uma que não usa mais para cadastrar outra.";
-    captureRegister(() => Response.json(errorJson("routine_limit", limit), { status: 422 }));
-    open(<RoutineCreatePage />, restrictedTo("routine:create", "routine:read"));
-    await fillFirstStep();
-    await choosePerson(/^João/);
-    await press("Continuar");
-    await screen.findByRole("button", { name: "Adicionar item" });
-    expect(screen.queryByRole("link", { name: "Ver rotinas (abre em outra aba)" })).not.toBeInTheDocument();
-    await press("Cadastrar rotina");
-
-    expect(await screen.findByText(limit)).toBeInTheDocument();
-    expect(notify.error).not.toHaveBeenCalled();
-    const list = screen.getByRole("link", { name: "Ver rotinas (abre em outra aba)" });
-    expect(list).toHaveAttribute("href", "/tarefas/rotinas");
-    expect(list).toHaveAttribute("target", "_blank");
-  });
-
   it("starts another with the same área and people, by their names", async () => {
     const bodies = captureRegister();
     open(<RoutineCreatePage />, restrictedTo("routine:create", "routine:read"));

@@ -47,8 +47,6 @@ export const FARM_SEES = [
   "A fazenda vinculada vê o próprio grão nesta cerealista: o saldo, os tickets de entrada e as saídas (dia, produto, peso e número do ticket).",
   "Nada de outro produtor, nem comprador ou preço.",
 ] as const;
-export const FARM_KEEPS =
-  "Quando a fazenda escolhe um ticket numa colheita, o número, o dia e os pesos ficam lá, para quem vê as colheitas dela.";
 export const LINK_FARM_TEXTS = {
   description: "Escolha uma fazenda da qual você é membro e o cadastro dela nesta cerealista.",
   farm: "Fazenda",
@@ -365,7 +363,7 @@ export function LinkFarmDialog({
           <DialogDescription asChild>
             <div className="flex flex-col gap-1">
               <p>{LINK_FARM_TEXTS.description}</p>
-              <p>{[...FARM_SEES, FARM_KEEPS].join(" ")}</p>
+              <p>{FARM_SEES.join(" ")}</p>
             </div>
           </DialogDescription>
         </DialogHeader>

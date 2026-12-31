@@ -4,7 +4,6 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { companyKeys } from "@/lib/account/keys";
-import type { components } from "@/lib/api/schema";
 import { DRAFT_PREFIX } from "@/lib/drafts";
 import { notify } from "@/lib/notify";
 import { seriousAxeViolations } from "@/test/axe";
@@ -13,8 +12,8 @@ import { server } from "@/test/msw/server";
 import { renderInCompany, restrictedTo } from "@/test/render";
 
 import type { RoutineRun } from "../api/routine-runs";
-import { JOAO_ID, ME_ID, OBSERVATION_ID, RUN_ID, aRoutineRun, anObservation, anOpenedTask, concludedRun } from "../test/factories";
-import { NOT_FOUND, errorJson, pageMeta, wire } from "../test/helpers";
+import { JOAO_ID, ME_ID, RUN_ID, aRoutineRun, concludedRun } from "../test/factories";
+import { NOT_FOUND, errorJson, wire } from "../test/helpers";
 import { RoutineRunPage } from "./routine-run-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -29,18 +28,11 @@ type Served = {
   bodies: string[][];
   conclude: "answers" | "saves and drops" | "drops";
   reads: boolean;
-  observations: components["schemas"]["ObservationData"][];
-  asked: string[];
 };
 
 function serveRun(run: RoutineRun = aRoutineRun()): Served {
-  const served: Served = { run, bodies: [], conclude: "answers", reads: true, observations: [], asked: [] };
+  const served: Served = { run, bodies: [], conclude: "answers", reads: true };
   server.use(
-    http.get("/observations", ({ request, response }) => {
-      const query = new URL(request.url).searchParams;
-      served.asked.push(query.toString());
-      return response(200).json({ data: served.observations, meta: pageMeta(query, served.observations.length) });
-    }),
     http.get("/routine-runs/{id}", ({ response }) =>
       served.reads ? response(200).json(wire({ data: served.run })) : response.untyped(Response.error()),
     ),
@@ -265,69 +257,6 @@ describe("RoutineRunPage never loses what was marked", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     expect(screen.getByRole("alert")).toHaveTextContent("Água");
     expect(served.bodies).toEqual([]);
-  });
-});
-
-describe("RoutineRunPage, its observations", () => {
-  const TITLE = "Observações desta rotina";
-  const recordLink = () => screen.queryByRole("link", { name: "Registrar observação" });
-
-  it("shows to its responsible the ones made on it, and takes him to record another", async () => {
-    const served = serveRun();
-    const photo = { id: "a1", kind: "photo" as const, content_type: "image/jpeg", size_bytes: 1, uploaded_at: "2026-10-17T11:32:00Z", uploaded_by: MARIA, removed_at: null, removed_by: null };
-    served.observations = [
-      anObservation({
-        text: "Cerca aberta",
-        situation: "severe",
-        author: MARIA,
-        opened_task: anOpenedTask({ number: 13 }),
-        attachments: [photo, { ...photo, id: "a2", removed_at: "2026-10-17T12:00:00Z", removed_by: MARIA }],
-      }),
-    ];
-    const { container } = open();
-    const section = within(await screen.findByRole("region", { name: TITLE }));
-
-    expect(await section.findByText("Cerca aberta")).toBeInTheDocument();
-    expect(served.asked).toEqual([`routine_run_id=${RUN_ID}&per_page=100`]);
-    for (const text of ["Maria", "17/10/2026 às 08:32", "Grave", "Moega · telhado", "Fotos e vídeos (1)", "Abriu a tarefa nº 13"]) {
-      expect(section.getByText(text)).toBeInTheDocument();
-    }
-    expect(section.queryByRole("link", { name: "Abriu a tarefa nº 13" })).not.toBeInTheDocument();
-    expect(section.getByRole("link", { name: "Ver a observação de 17/10/2026" })).toHaveAttribute(
-      "href",
-      `/tarefas/observacoes/${OBSERVATION_ID}`,
-    );
-    expect(recordLink()).toHaveAttribute("href", `/tarefas/observacoes/nova?execucao=${RUN_ID}`);
-    expect(await seriousAxeViolations(container)).toEqual([]);
-  });
-
-  it("follows the permissions on somebody else's run, and asks for nothing without them", async () => {
-    const served = serveRun(aRoutineRun({ caller_is_responsible: false }));
-    const reader = open({ membership: restrictedTo("routine:read") });
-    await screen.findByRole("heading", { level: 2, name: "Itens" });
-    expect(screen.queryByRole("region", { name: TITLE })).not.toBeInTheDocument();
-    reader.unmount();
-
-    const recorder = open({ membership: restrictedTo("routine:read", "observation:create") });
-    await screen.findByRole("region", { name: TITLE });
-    expect(recordLink()).toBeInTheDocument();
-    expect(served.asked).toEqual([]);
-    recorder.unmount();
-
-    open({ membership: restrictedTo("routine:read", "observation:read") });
-    expect(await screen.findByText("Nenhuma ainda.")).toBeInTheDocument();
-    expect(recordLink()).not.toBeInTheDocument();
-  });
-
-  it("offers to read them again without hiding the run", async () => {
-    serveRun();
-    server.use(http.get("/observations", ({ response }) => response(500).json(errorJson("internal", "Erro interno. Tente novamente."))));
-    open();
-    expect(await screen.findByText("Erro interno. Tente novamente.")).toBeInTheDocument();
-    expect(screen.getByRole("checkbox", { name: "Ração" })).toBeInTheDocument();
-    serveRun();
-    await userEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
-    expect(await screen.findByText("Nenhuma ainda.")).toBeInTheDocument();
   });
 });
 

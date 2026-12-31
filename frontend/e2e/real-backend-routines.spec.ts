@@ -75,8 +75,7 @@ test("registers a daily routine that the member marks and concludes in Hoje, kee
   browser,
 }) => {
   test.setTimeout(150_000);
-  const { world, areaId } = await routineWorld(page, "rotinanova");
-  await api(world, "post", "/sectors", { area_id: areaId, name: "Galpão", frequency_days: 7 });
+  const { world } = await routineWorld(page, "rotinanova");
   const partner = await newPartner(world, "Ajudante Inventado", "employee");
   await api(world, "post", "/employees", {
     partner_id: partner.id,
@@ -90,8 +89,6 @@ test("registers a daily routine that the member marks and concludes in Hoje, kee
   await page.getByRole("link", { name: "Nova rotina", exact: true }).click();
   await page.getByRole("textbox", { name: "Rotina", exact: true }).fill("Tratar as galinhas");
   await expect(page.getByRole("combobox", { name: "Área" })).toContainText("Animais");
-  await page.getByRole("combobox", { name: /^Setor/ }).click();
-  await page.getByRole("option", { name: /Galpão/ }).click();
   await page.getByRole("button", { name: "Continuar", exact: true }).click();
   await page.getByRole("combobox", { name: "Responsáveis" }).click();
   await page.getByRole("option", { name: /^Membro E2E/ }).click();
@@ -126,31 +123,6 @@ test("registers a daily routine that the member marks and concludes in Hoje, kee
   await expect(phone.getByRole("checkbox", { name: "Água" })).not.toBeChecked();
   await expect(phone.getByText("1 de 2 marcados")).toBeVisible();
 
-  const runUrl = phone.url();
-  await phone.getByRole("link", { name: "Registrar observação", exact: true }).click();
-  await expect(phone.getByRole("radio", { name: "Feito" })).toBeChecked();
-  await expect(phone.getByRole("combobox", { name: "Setor" })).toContainText("Galpão");
-  await phone.getByRole("textbox", { name: "O que você viu ou fez" }).fill("Ovos recolhidos");
-  await phone.getByRole("button", { name: "Registrar observação", exact: true }).click();
-  await expect(phone).toHaveURL(runUrl);
-  await expect(phone.getByRole("checkbox", { name: "Ração" })).toBeChecked();
-  const recorded = phone.getByRole("list", { name: "Observações desta rotina" }).getByRole("listitem");
-  await expect(recorded).toContainText("Ovos recolhidos");
-  await expect(recorded).toContainText("Feito");
-  await expect(recorded).toContainText("Galpão");
-  await phone.setViewportSize({ width: 390, height: 800 });
-  expect(
-    await phone.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
-    "page wider than the window at 390 px",
-  ).toBeLessThanOrEqual(1);
-  await checkAccessible(phone);
-  await picture(phone, "g15-09-execucao-observacao-390");
-  await phone.setViewportSize({ width: 1280, height: 800 });
-  await recorded.getByRole("link", { name: /^Ver a observação de / }).click();
-  await phone.getByRole("link", { name: /^Rotina Tratar as galinhas, \d{2}\/\d{2}\/\d{4}$/ }).click();
-  await expect(phone).toHaveURL(runUrl);
-  await expect(phone.getByRole("checkbox", { name: "Ração" })).toBeChecked();
-
   await phone.getByRole("button", { name: "Concluir rotina", exact: true }).click();
   const question = phone.getByRole("alertdialog", { name: "Concluir a rotina Tratar as galinhas?" });
   await expect(question).toContainText("1 item ficou sem marcar.");
@@ -172,12 +144,6 @@ test("registers a daily routine that the member marks and concludes in Hoje, kee
     page.getByRole("list", { name: "Itens" }).getByRole("listitem").filter({ hasText: "Água" }),
   ).toContainText("Não marcado");
   await phone.context().close();
-
-  await open(page, "/tarefas/observacoes");
-  await page.getByRole("combobox", { name: /^Registrada em/ }).click();
-  await page.getByRole("option", { name: "Rotina", exact: true }).click();
-  await expect(page.getByRole("combobox", { name: "Registrada em: Rotina" })).toBeVisible();
-  await expect(page.getByRole("row").filter({ hasText: "Ovos recolhidos" })).toBeVisible();
 });
 
 test("leaves a weekly routine of another day out of today", async ({ page }) => {
@@ -288,7 +254,7 @@ test("hides routines from a member without the permission and shows them read on
   await checkAccessible(outsider.page);
   await outsider.page.context().close();
 
-  const reader = await newMember(browser, world, ["routine:read", "observation:read"]);
+  const reader = await newMember(browser, world, ["routine:read"]);
   await open(reader.page, `${LIST}/${id}`);
   await expect(reader.page.getByText("Você pode ver estes dados, mas não pode alterá-los.")).toBeVisible();
   await expect(reader.page.getByRole("button", { name: "Salvar" })).toHaveCount(0);
@@ -305,9 +271,6 @@ test("hides routines from a member without the permission and shows them read on
   await expect(reader.page.getByRole("list", { name: "Itens" }).getByRole("listitem")).toHaveText(["Ração", "Água"]);
   await expect(reader.page.getByRole("button", { name: "Concluir rotina" })).toHaveCount(0);
   await expect(reader.page.getByRole("checkbox")).toHaveCount(0);
-  await expect(reader.page.getByRole("heading", { name: "Observações desta rotina" })).toBeVisible();
-  await expect(reader.page.getByText("Nenhuma ainda.")).toBeVisible();
-  await expect(reader.page.getByRole("link", { name: "Registrar observação" })).toHaveCount(0);
   await reader.page.context().close();
 });
 

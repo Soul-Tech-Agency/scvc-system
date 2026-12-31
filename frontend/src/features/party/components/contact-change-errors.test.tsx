@@ -231,10 +231,7 @@ describe("ContactChangeDialog, step 1", { timeout: 30_000 }, () => {
 
     await userEvent.type(newEmail(), "nova@fazenda.com.br{Enter}");
     expect(await screen.findByRole("button", { name: "Pedindo código…" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Cancelar" })).toBeDisabled();
     await userEvent.keyboard("{Enter}");
-    await userEvent.keyboard("{Escape}");
-    expect(screen.getByRole("dialog", { name: "Alterar e-mail" })).toBeInTheDocument();
     release();
 
     await screen.findByRole("dialog", { name: "Confirme o novo e-mail" });
@@ -356,9 +353,6 @@ describe("ContactChangeDialog, step 2", { timeout: 30_000 }, () => {
     await userEvent.type(codeInput(), "012345");
 
     expect(await screen.findByRole("button", { name: "Confirmando…" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Cancelar" })).toBeDisabled();
-    await userEvent.keyboard("{Escape}");
-    expect(screen.getByRole("dialog", { name: "Confirme o novo e-mail" })).toBeInTheDocument();
     release();
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
@@ -497,31 +491,6 @@ describe("ContactChangeDialog, a code the person already has", { timeout: 30_000
 
     await waitFor(() => expect(bodies).toEqual([{ email: "nova@fazenda.com.br" }]));
     expect(success).toHaveBeenCalled();
-  });
-
-  it("stays open while a new code is asked", async () => {
-    let release: () => void = () => undefined;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    server.use(
-      http.post("/me/contact-changes", async ({ response }) => {
-        await gate;
-        return response(202).json({
-          data: { id: "cc1", channel: "email", destination: "nova@fazenda.com.br", created_at: "2026-10-15T10:00:00Z" },
-        });
-      }),
-    );
-    await haveCode();
-
-    await userEvent.type(newEmail(), "nova@fazenda.com.br");
-    await userEvent.click(screen.getByRole("button", { name: "Pedir novo código" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Cancelar" })).toBeDisabled());
-    await userEvent.keyboard("{Escape}");
-    expect(screen.getByRole("dialog", { name: "Confirme o novo e-mail" })).toBeInTheDocument();
-    release();
-
-    await waitFor(() => expect(screen.getByRole("button", { name: "Cancelar" })).toBeEnabled());
   });
 
   it("shows the API's refusal of an e-mail in use when a new code is asked", async () => {

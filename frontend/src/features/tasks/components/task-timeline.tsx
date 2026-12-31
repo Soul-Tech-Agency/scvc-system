@@ -12,6 +12,7 @@ import { Form } from "@/components/shared/form";
 import { FormField } from "@/components/shared/form-field";
 import { PendingButton } from "@/components/shared/pending-button";
 import { SubmitButton } from "@/components/shared/submit-button";
+import { TextLink } from "@/components/shared/text-link";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -25,10 +26,10 @@ import { HoldsPage } from "@/lib/page-hold";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
 import { useSaveComment, useTaskTimeline, type CommentChange, type TimelineEntry } from "../api/timeline";
-import { COMMENT_MAX, TASK_STATUS_LABELS } from "../lib/labels";
+import { COMMENT_MAX, TASK_STATUS_LABELS, observationHref, taskHref } from "../lib/labels";
 import { personLabel } from "../lib/person-label";
 import { commentSchema, type CommentInput, type CommentValues } from "../schemas/comment-schema";
-import { ObservationOf } from "./observation-of";
+import { ObservationSituationBadge } from "./task-badges";
 
 export const TIMELINE_TEXTS = {
   title: "Histórico",
@@ -42,6 +43,7 @@ export const TIMELINE_TEXTS = {
   concluded: "Tarefa concluída",
   integration: "Integração",
   more: "Mostrar mais",
+  see: "Ver",
 };
 
 export function currentTextOf(text: string): string {
@@ -128,6 +130,35 @@ function headline(entry: TimelineEntry, who: string | null): string {
   if (entry.kind === "observation") return `${who} registrou uma observação`;
   if (entry.kind === "comment") return who ?? "";
   return who ? `${who} criou a tarefa` : TIMELINE_TEXTS.created;
+}
+
+function ObservationOf({ id, observation }: { id: string; observation: NonNullable<TimelineEntry["observation"]> }) {
+  const place = [observation.sector?.name, observation.point].filter(Boolean).join(" · ");
+  const files = observation.attachments.length;
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+        <ObservationSituationBadge situation={observation.situation} />
+        {place ? <span className="wrap-anywhere">{place}</span> : null}
+      </div>
+      <p className="line-clamp-3">
+        <LinkedText text={observation.text} />
+      </p>
+      {files > 0 ? <p className="text-sm text-muted-foreground">{`Fotos e vídeos (${files})`}</p> : null}
+      {observation.opened_task ? (
+        <TextLink href={taskHref(observation.opened_task.id)} className="self-start text-sm">
+          {`Abriu a tarefa nº ${observation.opened_task.number}`}
+        </TextLink>
+      ) : null}
+      <TextLink
+        href={observationHref(id)}
+        aria-label={`${TIMELINE_TEXTS.see} a observação de ${formatCalendarDate(observation.date)}`}
+        className="self-start text-sm"
+      >
+        {TIMELINE_TEXTS.see}
+      </TextLink>
+    </>
+  );
 }
 
 function EntryRow({ entry, onEdit }: { entry: TimelineEntry; onEdit: () => void }) {

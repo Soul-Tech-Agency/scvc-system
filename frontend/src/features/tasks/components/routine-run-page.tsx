@@ -1,7 +1,6 @@
 "use client";
 
 import { Check, TriangleAlert, X } from "lucide-react";
-import Link from "next/link";
 import { useId, useState } from "react";
 
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
@@ -24,13 +23,10 @@ import { notify } from "@/lib/notify";
 import { usePageError } from "@/lib/page-hold";
 import { todayInBrasilia } from "@/lib/period";
 
-import { useObservations } from "../api/observations";
 import { useConcludeRoutineRun, useRoutineRun, type RoutineRun } from "../api/routine-runs";
-import { NEW_OBSERVATION_PATH, ROUTINE_RUNS_PATH, TODAY_PATH, personName, placeText } from "../lib/labels";
+import { ROUTINE_RUNS_PATH, TODAY_PATH, personName, placeText } from "../lib/labels";
 import { longDay } from "../lib/routines";
 import { unrecordedItems, useRunChecks } from "../lib/run-checks";
-import { canOpenTask } from "../lib/task-access";
-import { ObservationOf } from "./observation-of";
 import { RunStatusBadge } from "./task-badges";
 
 export const ROUTINE_RUN_TEXTS = {
@@ -49,9 +45,6 @@ export const ROUTINE_RUN_TEXTS = {
   unmarked: "Itens sem marcar",
   unrecorded: "Você marcou e não ficou registrado:",
   understood: "Entendi",
-  observations: "Observações desta rotina",
-  noObservations: "Nenhuma ainda.",
-  record: "Registrar observação",
 };
 
 const TODAY = { label: "Hoje", href: TODAY_PATH };
@@ -136,56 +129,6 @@ function RunItems({ run, noItems }: { run: RoutineRun; noItems: string }) {
   );
 }
 
-function RunObservations({ run }: { run: RoutineRun }) {
-  const headingId = useId();
-  const canReadAll = useCan("observation:read");
-  const canRecordAny = useCan("observation:create");
-  const canReadTasks = useCan("task:read");
-  const canList = canReadAll || run.caller_is_responsible;
-  const canRecord = canRecordAny || run.caller_is_responsible;
-  const observations = useObservations({ routine_run_id: run.id, per_page: 100 }, { enabled: canList });
-  if (!canList && !canRecord) return null;
-  return (
-    <section aria-labelledby={headingId} aria-busy={observations.isLoading || undefined} className="flex flex-col gap-3">
-      <h2 id={headingId} className="text-lg font-semibold">
-        {ROUTINE_RUN_TEXTS.observations}
-      </h2>
-      {observations.isLoading ? <Skeleton className="h-16" /> : null}
-      {observations.isLoadingError ? (
-        <ErrorAlert message={errorMessage(observations.error)} onRetry={() => void observations.refetch()} />
-      ) : null}
-      {observations.data?.data.length === 0 ? <p>{ROUTINE_RUN_TEXTS.noObservations}</p> : null}
-      {observations.data && observations.data.data.length > 0 ? (
-        <ol aria-labelledby={headingId} className="divide-y">
-          {observations.data.data.map((observation) => (
-            <li key={observation.id} className="flex flex-col gap-2 py-4">
-              <div className="flex flex-wrap items-baseline gap-x-2">
-                <span className="wrap-anywhere">{personName(observation.author)}</span>
-                <span className="text-sm text-muted-foreground tabular-nums">
-                  {formatDateTimeText(observation.created_at)}
-                </span>
-              </div>
-              <ObservationOf
-                id={observation.id}
-                observation={{
-                  ...observation,
-                  attachments: observation.attachments.filter((file) => file.removed_at === null),
-                }}
-                linksTask={observation.opened_task !== null && canOpenTask(canReadTasks, observation.opened_task)}
-              />
-            </li>
-          ))}
-        </ol>
-      ) : null}
-      {canRecord ? (
-        <Button asChild variant="outline" className="max-md:w-full md:self-start">
-          <Link href={`${NEW_OBSERVATION_PATH}?execucao=${run.id}`}>{ROUTINE_RUN_TEXTS.record}</Link>
-        </Button>
-      ) : null}
-    </section>
-  );
-}
-
 function RunView({ run }: { run: RoutineRun }) {
   const canRead = useCan("routine:read");
   const canUpdate = useCan("routine:update");
@@ -254,7 +197,6 @@ function RunView({ run }: { run: RoutineRun }) {
             </Button>
           </div>
         ) : null}
-        <RunObservations run={run} />
       </div>
       <ConfirmDialog
         open={confirming && canConclude}

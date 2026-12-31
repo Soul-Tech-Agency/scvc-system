@@ -174,7 +174,7 @@ Comparing with the current contact before sending (same normalization as the API
 | Confirmar e-mail / Confirmar celular (step 2 submit; also automatic on the 6th digit) | sends the new contact and the code. On 200: the dialog closes, the profile starts the refresh described in "After the confirmation" | `POST /auth/contact-changes` `{ email, code }` or `{ phone, code }` (`auth_login_code_confirm_contact_change`) → 200 `{ data: { channel, destination } }`; needs the session cookie, whose session is the one that stays |
 | Pedir novo código | asks for the same change again (the new request replaces the pending one and its code), restarts the 60-second wait; toast and helper as in 6.11 | `POST /me/contact-changes`, same body → 202 |
 | Corrigir o e-mail / Corrigir o celular (step 2, link) | back to step 1 with the typed value; a new request replaces the earlier one, and a line under the field says "O código enviado antes deixa de valer." | none |
-| Cancelar, `X`, Esc | closes the dialog, with no question. While a code is asked ("Pedindo código…", or "Pedir novo código") or checked ("Confirmando…"), "Cancelar" is off and `X` and Esc do nothing: the code would still go out, or the contact still change, for a person who thinks they gave up | none |
+| Cancelar, `X`, Esc | closes the dialog, with no question | none |
 
 ### After the confirmation
 

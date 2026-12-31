@@ -94,7 +94,7 @@ describe("RoutineRunsPage", () => {
       `/tarefas/execucoes/${RUN_ID}`,
     );
     expect(screen.getByRole("heading", { level: 1, name: "Execuções" })).toBeInTheDocument();
-    expect(screen.getByText("4 execuções nos últimos 7 dias")).toBeInTheDocument();
+    expect(screen.getByText("4 execuções")).toBeInTheDocument();
     expect(Object.fromEntries(lastQuery(served))).toEqual({
       page: "1",
       per_page: "20",
@@ -135,7 +135,6 @@ describe("RoutineRunsPage", () => {
       responsible_id: LUIZ_ID,
     });
     expect(screen.getByRole("button", { name: "Dia: Todo o período" })).toBeInTheDocument();
-    expect(screen.getAllByText("1 execução").length).toBeGreaterThan(0);
     for (const name of ["Rotina: Tratar as galinhas", "Situação: Não feita", "Responsável: José"]) {
       expect(await screen.findByRole("combobox", { name })).toBeInTheDocument();
     }
@@ -180,9 +179,7 @@ describe("RoutineRunsPage", () => {
 
     open("?situacao=done&periodo=30d");
     expect(
-      await screen.findByText(
-        "Nenhuma execução corresponde aos filtros. Só aparecem os dias escolhidos em Dia. Confira o que você escolheu ou limpe os filtros.",
-      ),
+      await screen.findByText("Nenhuma execução corresponde aos filtros. Confira o que você escolheu ou limpe os filtros."),
     ).toBeInTheDocument();
     await userEvent.click(screen.getAllByRole("button", { name: "Limpar filtros" })[0]);
     expect(await screen.findByText("Nenhuma execução neste período")).toBeInTheDocument();

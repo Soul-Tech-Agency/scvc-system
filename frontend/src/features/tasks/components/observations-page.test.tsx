@@ -114,14 +114,6 @@ describe("ObservationsPage", () => {
     expect(query.get("area_id")).toBe("a1");
   });
 
-  it("finds the ones made on a routine", async () => {
-    setViewportWidth(1280);
-    const served = serveObservations([finding]);
-    renderPage(<ObservationsPage />, { searchParams: "?tipo=routine_run" });
-    expect(await screen.findByRole("combobox", { name: "Registrada em: Rotina" })).toBeInTheDocument();
-    await waitFor(() => expect(lastQuery(served).get("record_of")).toBe("routine_run"));
-  });
-
   it("keeps Período, Situação, Registrada em and Quem registrou in the bar and Área and Setor in Mais filtros", async () => {
     setViewportWidth(1280);
     serveObservations([finding]);

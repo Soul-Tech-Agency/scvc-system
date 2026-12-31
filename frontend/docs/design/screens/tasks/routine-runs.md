@@ -13,7 +13,7 @@ See the days of each routine: which runs are pending today, which were **not don
 ```
 +------------------------------------------------------------------------------------------+
 | Execuções                                                                                |
-| 24 execuções nos últimos 7 dias                                                          |
+| 24 execuções                                                                             |
 | Rotinas | Execuções                                                                      |
 |                                                                                          |
 | [Dia: Últimos 7 dias v] [Rotina: Todas v] [Situação: Todas v] [Responsável: Todos v]     |
@@ -70,13 +70,13 @@ There is no action on a row here; concluding a run is on its own page (`routine-
 |---|---|
 | Loading | 8 skeleton rows (5 on a phone) |
 | Empty, no filter | `Empty` with icon `Repeat`, title "Nenhuma execução neste período", text "As execuções aparecem a partir do dia em que uma rotina deve ser feita. Para ver as antigas, troque o período.", button "Ver as rotinas" |
-| Empty, filtered | "Nada encontrado", text "Nenhuma execução corresponde aos filtros. Só aparecem os dias escolhidos em Dia. Confira o que você escolheu ou limpe os filtros.", "Limpar filtros" (the period goes back to 7 days) |
+| Empty, filtered | "Nada encontrado", text "Nenhuma execução corresponde aos filtros. Confira o que você escolheu ou limpe os filtros.", "Limpar filtros" (the period goes back to 7 days) |
 | Error | `Alert` (destructive) with the API's message and "Tentar de novo" |
 | No permission | `ForbiddenState` |
 
 ## Responsive and accessibility
 
-Table `caption` "Lista de execuções das rotinas"; the situation is a word with an icon, and for "Feita em … (atrasada)" the date is text. The count is "1 execução" / "24 execuções", followed by "nos últimos 7 dias" while the days are the default ones, which on a phone have no chip. The link of the day has the routine in its name: "Execução de 16/10/2026: Tratar as galinhas".
+Table `caption` "Lista de execuções das rotinas"; the situation is a word with an icon, and for "Feita em … (atrasada)" the date is text. The count is "1 execução" / "24 execuções". The link of the day has the routine in its name: "Execução de 16/10/2026: Tratar as galinhas".
 
 ## Acceptance criteria covered
 

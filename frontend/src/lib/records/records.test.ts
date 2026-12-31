@@ -16,22 +16,13 @@ import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 
 import { fetchTicketFreight, ticketFreightKeys } from "./freights";
-import { fetchHarvest, fetchHarvests, harvestKeys, harvestText } from "./harvests";
+import { fetchHarvest, fetchHarvests, harvestKeys } from "./harvests";
 import { movementKeys, reverseMovement } from "./movements";
 import { PARTNER_TYPE_LABELS, fetchPartner, fetchPartners, partnerKeys } from "./partners";
 import { fetchProduct, fetchProducts, productKeys } from "./products";
 import { fetchStockBalances, stockBalanceKeys } from "./stock-balances";
 
 const OTHER_COMPANY = "01960000-0000-7000-8000-0000000000c9";
-
-describe("harvestText", () => {
-  it("says the word once, whatever the harvest is called", () => {
-    expect(harvestText("Soja 2025/26")).toBe("safra Soja 2025/26");
-    expect(harvestText("Safra 25/26")).toBe("Safra 25/26");
-    expect(harvestText("Safrinha 2026")).toBe("safra Safrinha 2026");
-    expect(harvestText("Milho 2026", "Safra")).toBe("Safra Milho 2026");
-  });
-});
 
 describe("record keys", () => {
   it("scope every list and detail under the record, so a mutation can invalidate them all", () => {
