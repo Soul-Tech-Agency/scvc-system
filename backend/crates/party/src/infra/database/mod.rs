@@ -456,6 +456,7 @@ mod tests {
             name: name.to_string(),
             phones: partner.phones().clone(),
             document: Some(Document::new(document).unwrap()),
+            several_cnpjs: false,
             person_kind: None,
             types: vec![PartnerType::Producer],
             state_registration: None,

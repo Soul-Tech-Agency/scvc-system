@@ -1,6 +1,6 @@
 # A special permission to undo a ticket tied to a nota, a contract or a bill (backlog #173)
 
-**Status:** specified (2026-12-30); every slice can start; no question for the owner · **Track:** Full (permissions, money, stock) · **Modules:** `shared_kernel` and `weighing` (owner), frontend (`party`, `auth`, `weighing`) · **Company kinds:** grain merchant only: `weighing` serves no farm, so the permission isn't offered in one · **Input:** user, 2026-12-29 (first page, "regras que ninguém pergunta", item 2; BAL-30, BAL-P2, BAL-35) and 2026-12-30 (answer 6) · **Rules:** [Stock](../../../backend/crates/weighing/docs/stock.md), [Approval of manual tickets](../../../backend/crates/weighing/docs/manual-tickets.md)
+**Status:** slices 1, 2 and 4 built (2026-12-31; slice 4 written from the contract below: the screens change only when the server sends `undo_refused`); next: slice 3, then slice 5; no question for the owner · **Track:** Full (permissions, money, stock) · **Modules:** `shared_kernel` and `weighing` (owner), frontend (`party`, `auth`, `weighing`) · **Company kinds:** grain merchant only: `weighing` serves no farm, so the permission isn't offered in one · **Input:** user, 2026-12-29 (first page, "regras que ninguém pergunta", item 2; BAL-30, BAL-P2, BAL-35) and 2026-12-30 (answer 6) · **Rules:** [Stock](../../../backend/crates/weighing/docs/stock.md), [Approval of manual tickets](../../../backend/crates/weighing/docs/manual-tickets.md)
 
 All names and figures here are invented.
 

@@ -187,6 +187,7 @@ finance_contract_reopen                    closed     -        -
 finance_contract_tolerance                 write      -        Tolerar diferença do contrato
 finance_contract_tolerance_percent         write      -        Definir a tolerância do contrato em percentual
 finance_contract_update                    write      -        Atualizar contrato
+finance_default_due_get                    read       -        Consultar vencimento padrão
 finance_document_create                    closed     -        -
 finance_document_duplicates                closed     -        -
 finance_document_file                      closed     -        -

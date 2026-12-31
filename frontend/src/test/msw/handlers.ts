@@ -2,6 +2,8 @@ import { HttpResponse, http as rawHttp } from "msw";
 
 import { API_URL, http } from "./http";
 
+const nothingLinked = { data: [], undo_refused: null };
+
 export const handlers = [
   rawHttp.get(`${API_URL}/titles/:id/documents`, () =>
     HttpResponse.json({ data: { own: [], settlements: [], by_type: {} } }),
@@ -71,7 +73,7 @@ export const handlers = [
   http.get("/open-tickets", ({ response }) =>
     response(200).json({ data: [], meta: { page: 1, per_page: 100, total: 0 }, last_reported_at: null }),
   ),
-  http.get("/tickets/{id}/links", ({ response }) => response(200).json({ data: [] })),
+  http.get("/tickets/{id}/links", ({ response }) => response(200).json(nothingLinked)),
   http.get("/discount-aliases/{id}/received-tickets", ({ response }) =>
     response(200).json({ data: { tickets: 0, with_two_moistures: 0 } }),
   ),

@@ -52,7 +52,7 @@ pub struct UpdateSaleBody {
     #[schema(example = 6_500)]
     price_per_sack: Option<i64>,
     contract_id: Option<Uuid>,
-    /// Only with `price_per_sack`: the receivable's due date, not before the sale's; without it, the sale's date
+    /// Only with `price_per_sack`: the receivable's due date, not before the sale's; without it, the company's term for buyers (`GET /finance/default-due`)
     due_on: Option<NaiveDate>,
     #[schema(example = 3)]
     version: Option<i64>,

@@ -62,7 +62,7 @@ import {
 import { ticketHref } from "../lib/labels";
 import { hasCode, isForbidden, isNotFound } from "../lib/page-errors";
 import { undoReasonSchema, type UndoReasonInput, type UndoReasonValues } from "../schemas/reason-schema";
-import { UndoLinks } from "./undo-links";
+import { UndoLinks, isUndoRefused } from "./undo-links";
 
 const TITLE = "Desfazer a entrada";
 const USES_ID = "onde-foi-usado";
@@ -280,6 +280,7 @@ function UndoEntry({ ticket, onReread }: { ticket: Ticket; onReread: () => void 
     } catch (error) {
       const balanceChanged = hasCode(error, BALANCE_CHANGED);
       if (!balanceChanged) onReread();
+      if (isForbidden(error)) void links.refetch();
       if (balanceChanged || hasCode(error, ...BLOCKED)) {
         await query.refetch();
         setReread({ balanceChanged, before: preview.balance_now });
@@ -330,7 +331,14 @@ function UndoEntry({ ticket, onReread }: { ticket: Ticket; onReread: () => void 
         </Alert>
         <Exits preview={preview} uses={uses} query={query} />
         {canGoNegative ? <p className="tabular-nums">{consequenceText(preview)}</p> : null}
-        {preview.can_accept && preview.preview_token !== null ? (
+        {preview.can_accept && isUndoRefused(links) ? (
+          <>
+            <UndoLinks links={links} />
+            <Button asChild variant="outline" className="self-start">
+              <Link href={ticketHref(ticket.id)}>Voltar ao ticket</Link>
+            </Button>
+          </>
+        ) : preview.can_accept && preview.preview_token !== null ? (
           <>
             <UndoLinks links={links} />
             <Form form={form} onSubmit={undo} apiErrors={API_ERRORS} className="gap-6">

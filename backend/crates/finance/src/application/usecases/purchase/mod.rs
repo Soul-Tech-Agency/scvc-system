@@ -5,13 +5,15 @@ pub mod register;
 pub mod reject;
 pub mod update;
 
+use chrono::NaiveDate;
 use serde_json::json;
-use shared_kernel::Actor;
+use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use crate::application::usecases::LabelIds;
 use crate::application::usecases::commercial::{ContractRequest, SpotRequest};
+use crate::application::usecases::{LabelIds, invalid};
 use crate::enterprise::entities::purchase::Purchase;
+use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
@@ -42,6 +44,37 @@ impl ContractInput {
             contract_id: self.contract_id,
             board_price_id: self.board_price_id,
         }
+    }
+}
+
+/// A person chooses the due date of the single bill of a purchase priced without a contract, whose
+/// own date holds.
+pub fn check_due_on(
+    due_on: Option<NaiveDate>,
+    purchased_on: NaiveDate,
+    without_contract: bool,
+    in_installments: bool,
+) -> Result<(), UseCaseError> {
+    let Some(due_on) = due_on else {
+        return Ok(());
+    };
+    let message = if !without_contract {
+        "O vencimento só pode ser escolhido junto com o preço de uma compra sem contrato."
+    } else if in_installments {
+        "Informe o vencimento ou as parcelas, não os dois."
+    } else if due_on < purchased_on {
+        "O vencimento não pode ser antes da data da compra."
+    } else {
+        return Ok(());
+    };
+    Err(invalid("due_on", message))
+}
+
+/// The due date of a purchase's new bill, for its history; `None` when it has installments.
+pub fn single_due_on(title: &Title) -> Option<NaiveDate> {
+    match title.installments() {
+        [single] => Some(single.due_on()),
+        _ => None,
     }
 }
 

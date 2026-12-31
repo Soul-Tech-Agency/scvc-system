@@ -24,8 +24,9 @@ use crate::enterprise::value_objects::partner::state_registration::StateRegistra
 
 macro_rules! select_partners {
     () => {
-        "SELECT p.id, p.company_id, p.name, p.phone, p.document, p.person_kind, p.types,
-                p.state_registration, p.created_at, p.deleted_at,
+        "SELECT p.id, p.company_id, p.name, p.phone, p.document,
+                p.document IS NULL AND p.document_root IS NOT NULL AS several_cnpjs,
+                p.person_kind, p.types, p.state_registration, p.created_at, p.deleted_at,
                 a.street, a.number, a.complement, a.district, a.city, a.city_code, a.state, a.zip
          FROM party.partners p
          LEFT JOIN party.partner_addresses a ON a.partner_id = p.id"
@@ -68,7 +69,8 @@ macro_rules! filter_partners {
                             WHERE ph.company_id = p.company_id AND ph.partner_id = p.id
                               AND (ph.phone LIKE '+' || $5 || '%'
                                    OR ph.phone LIKE '+55' || $5 || '%')))))
-            AND ($6::bool IS NULL OR ((p.document IS NULL OR p.phone = '') = $6))"
+            AND ($6::bool IS NULL
+                 OR (((p.document IS NULL AND p.document_root IS NULL) OR p.phone = '') = $6))"
     };
 }
 
@@ -79,6 +81,7 @@ pub(super) struct PartnerRow {
     pub name: String,
     pub phone: String,
     pub document: Option<String>,
+    pub several_cnpjs: bool,
     pub person_kind: Option<String>,
     pub types: Vec<String>,
     pub state_registration: Option<String>,
@@ -268,6 +271,7 @@ impl PartnerRow {
                 .map(Document::new)
                 .transpose()
                 .map_err(corrupt)?,
+            several_cnpjs: self.several_cnpjs,
             person_kind: self
                 .person_kind
                 .as_deref()
@@ -551,6 +555,7 @@ impl PartnerRepository for PgPartnerRepository {
     async fn save(
         &self,
         partner: &Partner,
+        read_document: Option<&Document>,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
@@ -558,7 +563,7 @@ impl PartnerRepository for PgPartnerRepository {
             "UPDATE party.partners SET
                name = $3, normalized_name = $4, phone = $5, document = $6, person_kind = $7,
                types = $8, state_registration = $9, deleted_at = $10
-             WHERE id = $1 AND company_id = $2",
+             WHERE id = $1 AND company_id = $2 AND document IS NOT DISTINCT FROM $11",
         )
         .bind(partner.id())
         .bind(partner.company_id())
@@ -570,6 +575,7 @@ impl PartnerRepository for PgPartnerRepository {
         .bind(types_of(partner))
         .bind(partner.state_registration().map(StateRegistration::as_str))
         .bind(partner.deleted_at())
+        .bind(read_document.map(Document::as_str))
         .execute(&mut *tx)
         .await?;
         if updated.rows_affected() != 1 {
@@ -763,7 +769,10 @@ mod tests {
                 .unwrap();
         }
         maria.remove();
-        repository.save(&maria, &action(maria.id())).await.unwrap();
+        repository
+            .save(&maria, maria.document(), &action(maria.id()))
+            .await
+            .unwrap();
         let ids = [joao.id(), maria.id(), Uuid::now_v7()];
 
         let mut found = repository.names(company.id(), &ids).await.unwrap();
@@ -836,7 +845,7 @@ mod tests {
 
         stored.change_address(None);
         repository
-            .save(&stored, &action(stored.id()))
+            .save(&stored, stored.document(), &action(stored.id()))
             .await
             .unwrap();
         let reloaded = repository
@@ -846,7 +855,7 @@ mod tests {
             .unwrap();
         stored.remove();
         repository
-            .save(&stored, &action(stored.id()))
+            .save(&stored, stored.document(), &action(stored.id()))
             .await
             .unwrap();
 
@@ -1364,7 +1373,7 @@ mod tests {
             ("(14) 3222-3333", None, false),
         ]));
         repository
-            .save(&stored, &action(stored.id()))
+            .save(&stored, stored.document(), &action(stored.id()))
             .await
             .unwrap();
 
@@ -1462,14 +1471,14 @@ mod tests {
             .change_phone(Phone::new("14988887777").unwrap())
             .unwrap();
         repository
-            .save(&stored, &action(stored.id()))
+            .save(&stored, stored.document(), &action(stored.id()))
             .await
             .unwrap();
         assert_eq!(legacy_phone(&pool, stored.id()).await, "+5514988887777");
 
         stored.change_phones(PartnerPhones::empty());
         repository
-            .save(&stored, &action(stored.id()))
+            .save(&stored, stored.document(), &action(stored.id()))
             .await
             .unwrap();
         assert_eq!(legacy_phone(&pool, stored.id()).await, "");
@@ -1612,6 +1621,7 @@ mod tests {
             name: forged.name().to_string(),
             phones: forged.phones().clone(),
             document: forged.document().cloned(),
+            several_cnpjs: false,
             person_kind: None,
             types: forged.types().to_vec(),
             state_registration: None,
@@ -1620,7 +1630,12 @@ mod tests {
             deleted_at: None,
         })
         .unwrap();
-        assert!(repository.save(&forged, &action(joao.id())).await.is_err());
+        assert!(
+            repository
+                .save(&forged, forged.document(), &action(joao.id()))
+                .await
+                .is_err()
+        );
         assert_eq!(
             stored_rows(&pool, joao.id()).await,
             [(1, "+5514988887777".to_string(), true)]
@@ -1652,8 +1667,8 @@ mod tests {
 
         let (first_action, second_action) = (action(stored.id()), action(stored.id()));
         let (a, b) = tokio::join!(
-            repository.save(&first, &first_action),
-            repository.save(&second, &second_action)
+            repository.save(&first, first.document(), &first_action),
+            repository.save(&second, second.document(), &second_action)
         );
         a.unwrap();
         b.unwrap();
@@ -1884,8 +1899,12 @@ mod tests {
             )
         );
 
+        let read = with.document().cloned();
         with.change_document(None, None).unwrap();
-        repository.save(&with, &action(with.id())).await.unwrap();
+        repository
+            .save(&with, read.as_ref(), &action(with.id()))
+            .await
+            .unwrap();
 
         assert_eq!(
             stored_identity(&pool, with.id()).await,
@@ -1924,6 +1943,58 @@ mod tests {
 
         assert_eq!(loaded.person_kind(), PersonKind::Individual);
         assert_eq!(loaded.document(), stored.document());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_partner_with_several_cnpjs_is_not_listed_as_incomplete(pool: PgPool) {
+        migrate(&pool).await;
+        let company = company(&pool).await;
+        let repository = PgPartnerRepository::new(pool.clone());
+        let several = partner(company.id(), "Cerealista Exemplo", "11444777000161");
+        let mut without = partner(company.id(), "Sem Documento", "11144477735");
+        without.change_document(None, None).unwrap();
+        for stored in [&several, &without] {
+            repository
+                .register(stored, &action(stored.id()))
+                .await
+                .unwrap();
+        }
+        sqlx::query(
+            "INSERT INTO party.partner_documents (id, company_id, partner_id, document, created_at)
+             VALUES ($1, $2, $3, '11444777000242', now())",
+        )
+        .bind(Uuid::now_v7())
+        .bind(company.id())
+        .bind(several.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE party.partners SET document = NULL WHERE id = $1")
+            .bind(several.id())
+            .execute(&pool)
+            .await
+            .unwrap();
+        let filter = |incomplete| PartnerFilter {
+            partner_type: None,
+            search: None,
+            incomplete: Some(incomplete),
+        };
+
+        let loaded = repository
+            .find_by_id(company.id(), several.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(loaded.document(), None);
+        assert!(!loaded.incomplete());
+        assert_eq!(
+            names(&repository, company.id(), filter(true)).await,
+            ["Sem Documento"]
+        );
+        assert_eq!(
+            names(&repository, company.id(), filter(false)).await,
+            ["Cerealista Exemplo"]
+        );
     }
 
     #[sqlx::test(migrations = false)]

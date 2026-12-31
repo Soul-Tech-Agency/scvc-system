@@ -77,6 +77,7 @@ The numbers and the `preview_token` always come from the same answer, and nothin
 | No exit since the entry | "Nenhuma saída deste saldo depois desta entrada." |
 | "Aceitar" refused by anything else | the API's message at the top of the form, focused; the reason stays typed; the ticket is read again |
 | Links not read | the message and "Tentar de novo" of the dialog; "Aceitar" disabled |
+| Who can't undo a ticket tied to a nota, a contract or a bill (`undo_refused` of the links, #173) | after the rules above, what is linked and the server's text in place of the reason and of the buttons, with "Voltar ao ticket". A 403 on "Aceitar" reads the links again |
 
 ## Phone and accessibility
 

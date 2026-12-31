@@ -77,17 +77,18 @@ The title a purchase generates (a payable to the producer, of the purchase's net
 
 | Priced by | The title | Due |
 |---|---|---|
-| A spot price or a typed price, no contract | one per purchase or sale | its date |
+| A spot price or a typed price, no contract | one per purchase or sale | the `due_on` typed with the price, never before its date; otherwise its date plus the company's term for producers or for buyers (Default term, below); its date without a term |
 | A contract `Term` (a prazo) | one per purchase or sale; one per fixation for a `ToBeFixed` sale contract | the contract's `payment_due_on` when set, otherwise its date plus `payment_term_days`; never before its date. For a fixation's receivable the date is the later of the fixation and the delivery |
 | A contract `OnFixation` (por fixação) | one per purchase (each one is a fixation of the purchase contract); one per fixation of a sale contract | its date plus `payment_term_days` |
-| A sale's allocation to a `Fixed` contract (#121, not built; see Allocations of a sale in `docs/purchases-sales-withdrawals.md`) | one per allocation; the unallocated remainder priced by hand, one per sale | by the allocation's contract, as the rows below; the remainder, its date |
+| A sale's allocation to a `Fixed` contract (#121, not built; see Allocations of a sale in `docs/purchases-sales-withdrawals.md`) | one per allocation; the unallocated remainder priced by hand, one per sale | by the allocation's contract, as the rows below; the remainder, its date, never the company's term |
 | A contract `OnDelivery` (sobre rodas) | one per purchase or sale; one per fixation for a `ToBeFixed` sale contract | its date |
 | A contract at `BoardPrice` (by value) | one per sale | by the contract's modality, as the rows above |
-| The lousa plus the markup, a sale to a producer | one per sale | its date |
+| The lousa plus the markup, or a typed price, a sale to a producer | one per sale | its date plus the company's term for buyers; its date without a term. The charge of a grain debt keeps the date it carries |
 | A withdrawal's fee | one per withdrawal with a value above 0 (on its `charged_quantity`) | the withdrawal's date |
 | A waiver shortfall charge approved (`docs/service-contracts.md`, WaiverShortfallCharge) | one per charge with a value above 0 | the approval's date |
 | A service statement (`docs/service-contracts.md`) | one per statement with a total above 0 | the service contract's `Term` (`payment_due_on`, or `issued_on` plus `payment_term_days`, never before `issued_on`) or `OnDelivery` (`issued_on`) |
 
+- **Default term** (FIN-02, user, 2026-12-29). The settings `buyer_payment_business_days` and `producer_payment_business_days` give the due date of a bill born without a contract: that many business days (as in Terms, `docs/receiving-capacity.md`) after the operation's day, even when it is priced later, so an old operation may be born overdue. The date typed with the price wins, and the bill's date can still be moved. Contracts, a split's parts and remainder, fixações, withdrawals (FIN-03), freights and installments never use the terms. A change of the terms never touches a bill that exists. The month closing and the cash forecast follow the due date, as with any bill.
 - A purchase registered with installments keeps them instead (see Registering a purchase).
 - A fixation's receivable has one installment per due date, for the value of the sale items it prices. A sale's due date counts from the later of the fixation and its delivery, so no bill starts overdue. A later sale adds to the unsettled installment of its due date, or appends one; an installment with a payment is never added to. A date changed by hand is not told apart: a sale due on it adds to that installment, and undoing a sale may reduce it. Undoing a sale takes its value off the unsettled installments first, those of its due date before the others. Bills created before keep their dates.
 - Installments are numbered in due date order when the title is created. One a fixation's receivable gains later takes the next number, even if it is due earlier.

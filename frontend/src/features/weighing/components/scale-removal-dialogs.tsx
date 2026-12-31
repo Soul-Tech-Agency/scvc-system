@@ -58,7 +58,7 @@ import {
   type ReasonPreset,
 } from "./scale-removal-reason-fields";
 import { kilos, movementWord } from "./stock-dialogs";
-import { NoteStays } from "./undo-links";
+import { NoteStays, RefusedInReview, isUndoRefused } from "./undo-links";
 
 export type DecisionMode = "revert" | "keep" | "keep-correct";
 
@@ -230,6 +230,7 @@ export function ScaleRemovalDecisionDialog({
   const revert = useRevertScaleRemoval();
   const keep = useKeepScaleRemoval();
   const links = useTicketLinks(ticket.id, open && mode === "revert");
+  const refused = mode === "revert" && isUndoRefused(links);
   const form = useScaleRemovalReasonForm(removal, ticket);
   const returnFocus = useReturnFocus(onCloseAutoFocus);
   const [problem, setProblem] = useState<Problem | null>(null);
@@ -290,6 +291,7 @@ export function ScaleRemovalDecisionDialog({
         return;
       }
       if (isApiError(error) && error.status === 403) {
+        if (mode === "revert" && (await links.refetch()).data?.undo_refused) return;
         notify.error(error.message);
         onOpenChange(false);
         return;
@@ -306,7 +308,8 @@ export function ScaleRemovalDecisionDialog({
       };
 
   let body: ReactNode;
-  if (mode === "revert") {
+  if (refused) body = <RefusedInReview links={links} />;
+  else if (mode === "revert") {
     body = (
       <>
         <RevertBody ticket={ticket} />
@@ -328,7 +331,7 @@ export function ScaleRemovalDecisionDialog({
         }}
         onOpenAutoFocus={(event) => {
           returnFocus.onOpenAutoFocus();
-          if (editing) {
+          if (editing && !refused) {
             event.preventDefault();
             form.setFocus("reason");
           }
@@ -344,38 +347,42 @@ export function ScaleRemovalDecisionDialog({
           </DialogHeader>
           <div className="flex flex-col gap-3 text-sm">
             {body}
-            {linksNotRead(removal) ? <p>{LINKS_NOT_READ}</p> : null}
+            {linksNotRead(removal) && !refused ? <p>{LINKS_NOT_READ}</p> : null}
           </div>
           {problem ? <ProblemAlert problem={problem} onRefresh={refresh} /> : null}
-          <fieldset disabled={pending} className="flex flex-col gap-2">
-            {editing ? (
-              <ScaleRemovalReasonFields
-                form={form}
-                label="Motivo da exclusão"
-                current={removal?.reason ?? null}
-                ticket={ticket}
-              />
-            ) : (
-              <div className="flex flex-wrap items-center gap-2 text-sm">
-                <span>{`Motivo da exclusão: ${removal?.reason ? deletionReasonLabel(removal.reason) : ""}`}</span>
-                <Button type="button" variant="ghost" size="sm" onClick={() => setEditing(true)}>
-                  Alterar
-                </Button>
-              </div>
-            )}
-          </fieldset>
+          {refused ? null : (
+            <fieldset disabled={pending} className="flex flex-col gap-2">
+              {editing ? (
+                <ScaleRemovalReasonFields
+                  form={form}
+                  label="Motivo da exclusão"
+                  current={removal?.reason ?? null}
+                  ticket={ticket}
+                />
+              ) : (
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                  <span>{`Motivo da exclusão: ${removal?.reason ? deletionReasonLabel(removal.reason) : ""}`}</span>
+                  <Button type="button" variant="ghost" size="sm" onClick={() => setEditing(true)}>
+                    Alterar
+                  </Button>
+                </div>
+              )}
+            </fieldset>
+          )}
           <DialogFooter className="max-sm:flex-col-reverse">
             <Button type="button" variant="outline" disabled={pending} onClick={() => onOpenChange(false)}>
-              Cancelar
+              {refused ? "Fechar" : "Cancelar"}
             </Button>
-            <PendingButton
-              type="submit"
-              variant={texts.destructive ? "destructive" : "default"}
-              pending={pending}
-              pendingLabel={texts.pending}
-            >
-              {texts.confirm}
-            </PendingButton>
+            {refused ? null : (
+              <PendingButton
+                type="submit"
+                variant={texts.destructive ? "destructive" : "default"}
+                pending={pending}
+                pendingLabel={texts.pending}
+              >
+                {texts.confirm}
+              </PendingButton>
+            )}
           </DialogFooter>
         </form>
       </DialogContent>

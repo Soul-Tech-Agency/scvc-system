@@ -29,7 +29,7 @@ pub struct UpdateSaleRequest {
     pub buyer_id: Option<Uuid>,
     pub price_per_sack: Option<i64>,
     pub contract_id: Option<Uuid>,
-    /// Only with a typed price; without it the receivable is due on the sale's date.
+    /// Only with a typed price; without it the receivable is due by the company's term for buyers.
     pub due_on: Option<NaiveDate>,
     pub version: Option<i64>,
     pub confirm_end_allocations: Option<bool>,
@@ -409,6 +409,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn without_a_typed_date_the_receivable_is_due_by_the_companys_term_for_buyers() {
+        let kit = Kit::new();
+        kit.payment_terms(Some(2), Some(30));
+        let usecase = UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let with_buyer = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+        let waiting = kit.sale_without_buyer(100, "2026-03-12T15:00:00Z");
+        let typed = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+        let price = |sale: Uuid| UpdateSaleRequest {
+            price_per_sack: Some(6_500),
+            ..request(sale)
+        };
+
+        for change in [
+            price(with_buyer.id()),
+            price(waiting.id()),
+            UpdateSaleRequest {
+                buyer_id: Some(kit.buyer),
+                ..request(waiting.id())
+            },
+            UpdateSaleRequest {
+                due_on: Some(date("2026-03-10")),
+                ..price(typed.id())
+            },
+        ] {
+            usecase.handle(&kit.owner(), change).await.unwrap();
+        }
+
+        let due = |sale: Uuid| {
+            kit.store
+                .titles()
+                .iter()
+                .find(|title| title.origin() == TitleOrigin::Sale(sale))
+                .map(|title| title.installments()[0].due_on())
+        };
+        assert_eq!(due(with_buyer.id()), Some(date("2026-03-12")));
+        assert_eq!(due(waiting.id()), Some(date("2026-03-16")));
+        assert_eq!(due(typed.id()), Some(date("2026-03-10")));
+    }
+
+    #[tokio::test]
     async fn a_typed_price_takes_a_typed_due_date_never_before_the_sale() {
         let kit = Kit::new();
         let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
@@ -441,6 +481,7 @@ mod tests {
     #[tokio::test]
     async fn a_fixed_contract_a_prazo_of_thirty_days_is_due_thirty_days_later() {
         let kit = Kit::new();
+        kit.payment_terms(Some(2), None);
         let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
         let contract = kit.contract(
             ContractKind::Sale,

@@ -214,11 +214,14 @@ impl PartnerRepository for FakePartnerRepository {
     async fn save(
         &self,
         partner: &Partner,
+        read_document: Option<&Document>,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut partners = self.partners.lock().unwrap();
         let Some(index) = partners.iter().position(|stored| {
-            stored.id() == partner.id() && stored.company_id() == partner.company_id()
+            stored.id() == partner.id()
+                && stored.company_id() == partner.company_id()
+                && stored.document() == read_document
         }) else {
             return Err(RepositoryError::Conflict("party.partners".to_string()));
         };
@@ -289,7 +292,10 @@ mod tests {
 
         let mut removed = first.clone();
         removed.remove();
-        repository.save(&removed, &action(&removed)).await.unwrap();
+        repository
+            .save(&removed, removed.document(), &action(&removed))
+            .await
+            .unwrap();
         assert!(repository.register(&twin, &action(&twin)).await.is_ok());
     }
 
@@ -299,12 +305,15 @@ mod tests {
         let first = partner(company_id, "João", "52998224725");
         let mut second = partner(company_id, "Maria", "11144477735");
         let repository = FakePartnerRepository::with(vec![first.clone(), second.clone()]);
+        let read = second.document().cloned();
         second
             .change_document(first.document().cloned(), None)
             .unwrap();
 
         assert!(matches!(
-            repository.save(&second, &action(&second)).await,
+            repository
+                .save(&second, read.as_ref(), &action(&second))
+                .await,
             Err(RepositoryError::Conflict(_))
         ));
         assert!(repository.actions().is_empty());
@@ -319,7 +328,9 @@ mod tests {
         let foreign = partner(Uuid::now_v7(), "Fora", "11144477735");
 
         assert!(matches!(
-            repository.save(&foreign, &action(&foreign)).await,
+            repository
+                .save(&foreign, foreign.document(), &action(&foreign))
+                .await,
             Err(RepositoryError::Conflict(_))
         ));
         assert!(matches!(
@@ -329,6 +340,11 @@ mod tests {
             Err(UseCaseError::Repository(RepositoryError::Conflict(_)))
         ));
         assert!(repository.stored(existing.id()).is_some());
-        assert!(repository.save(&moved, &action(&moved)).await.is_ok());
+        assert!(
+            repository
+                .save(&moved, moved.document(), &action(&moved))
+                .await
+                .is_ok()
+        );
     }
 }

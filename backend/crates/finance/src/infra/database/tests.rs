@@ -1755,7 +1755,7 @@ mod purge_and_defaults {
         MonthPayable, MonthlyWithholdingChange,
     };
     use crate::application::usecases::commercial::{
-        fixation_title, purchase_title, sale_title, withdrawal_title,
+        fixation_title, purchase_title, sale_title_due_on, withdrawal_title,
     };
     use crate::application::usecases::company::purge::{
         PurgeCompanyFinanceRequest, PurgeCompanyFinanceUseCase,
@@ -2117,7 +2117,7 @@ mod purge_and_defaults {
             let purchase = purchase_of(spot);
             let title = purchase_title(
                 &purchase,
-                None,
+                purchase.purchased_on(),
                 Some("Soja"),
                 category(SystemCategory::GrainPurchase),
                 None,
@@ -2168,9 +2168,10 @@ mod purge_and_defaults {
         })
         .unwrap();
         at_board.price_at_board(lousa.id(), 6_000, 1_000).unwrap();
-        let board_receivable = sale_title(
+        let board_receivable = sale_title_due_on(
             &at_board,
             None,
+            at_board.sold_on(),
             Some("Soja"),
             category(SystemCategory::GrainSale),
         )
