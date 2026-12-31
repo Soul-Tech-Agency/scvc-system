@@ -4904,6 +4904,31 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn a_reversed_sale_takes_off_first_what_was_due_apart_and_then_the_closed_month() {
+            let kit = Kit::new();
+            let (brokerage, exits) = brokered_sales(&kit).await;
+            let due = |due_on: &str| InstallmentDraft {
+                due_on: date(due_on),
+                amount: 5_000,
+            };
+            let mut bill = kit.broker_payable(brokerage.id()).unwrap();
+            bill.revalue(vec![due("2026-06-30"), due("2026-07-31")])
+                .unwrap();
+            kit.store_title(&bill);
+            kit.store.close_month(kit.company_id, date("2026-06-01"));
+
+            apply(&kit, reversal_of(&exits[1])).await.unwrap();
+
+            let bill = kit.broker_payable(brokerage.id()).unwrap();
+            assert_eq!(bill.amount(), 5_000);
+            assert_eq!(bill.installments()[0].due_on(), date("2026-06-30"));
+
+            apply(&kit, reversal_of(&exits[0])).await.unwrap();
+
+            assert!(kit.broker_payable(brokerage.id()).is_none());
+        }
+
+        #[tokio::test]
         async fn a_commission_already_paid_is_reversed_and_its_debit_proposed() {
             let kit = Kit::new();
             let (brokerage, exits) = brokered_sales(&kit).await;

@@ -3,6 +3,7 @@ use std::borrow::Cow;
 use shared_kernel::value_objects::MovementKind;
 
 use crate::enterprise::value_objects::account_kind::AccountKind;
+use crate::enterprise::value_objects::broker_leftover::BrokerLeftover;
 use crate::enterprise::value_objects::card_kind::CardKind;
 use crate::enterprise::value_objects::cash_direction::CashDirection;
 use crate::enterprise::value_objects::category_kind::CategoryKind;
@@ -120,6 +121,13 @@ pub fn commission_rate_kind(kind: CommissionRateKind) -> &'static str {
         CommissionRateKind::PerSack => "Por saca",
         CommissionRateKind::Percentage => "Percentual",
         CommissionRateKind::Fixed => "Valor fixo",
+    }
+}
+
+pub fn broker_leftover(leftover: BrokerLeftover) -> &'static str {
+    match leftover {
+        BrokerLeftover::Dropped => "Não pago",
+        BrokerLeftover::Passed => "Passado ao novo corretor",
     }
 }
 
@@ -405,6 +413,10 @@ mod tests {
 
     #[test]
     fn names_the_commissions_as_their_list_does() {
+        assert_eq!(
+            words(BrokerLeftover::ALL, broker_leftover),
+            ["Não pago", "Passado ao novo corretor"]
+        );
         assert_eq!(
             words(CommissionRateKind::ALL, commission_rate_kind),
             ["Por saca", "Percentual", "Valor fixo"]

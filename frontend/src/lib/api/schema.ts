@@ -9463,9 +9463,14 @@ export interface components {
         BrokerLeftoverBody: {
             /**
              * Format: int64
-             * @description What stays with the broker who leaves, in cents: from what was paid to the agreed amount
+             * @description What stays with the broker who leaves, in cents: from what was paid to what he earned
              */
             keeps: number;
+            /**
+             * Format: int64
+             * @description Of the rest, what the new broker receives, in cents; without it, the rest is given up
+             */
+            passes?: number | null;
             reason: string;
         };
         BrokerageBody: {
@@ -36620,7 +36625,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Only the fields that change; `null` clears `notes`, `payment_term_days`, `payment_due_on`, `price_per_sack`, or `premium`. The number changes any time, also on a closed contract, trimmed, and never back to `null` once the contract has one (`null` on a contract without a number changes nothing); a typed `NNN/AAAA` moves the sequence of its kind and year. The notes, the delivery period, and the payment term change any time (for purchases and sales from then on); the quantity, never below what is delivered, fixed, or linked; the pricing, the premium, the modality, and the harvest, only before any purchase, sale, or fixation (the harvest also only without links). A sale contract's `quality_items` replace its whole classification standard while it is open, whatever was delivered (an empty list removes it; the company's standard doesn't change), in the shape of `finance_quality_standard_update`'s `items`; a purchase contract takes none. `brokerage` changes the broker, his commission, or his date at any time, also on a closed contract (only the fields that change; `due_on: null` clears the date), and `brokerage: null` removes the broker. Before any payment of the broker's payable, the change applies to the whole brokerage (a new rate values its commissions again, a new broker takes them and the payable, a date generates or moves the payable, and removing the broker removes the brokerage, its commissions, and its payable); after a payment, what was earned stays, and a new brokerage with the new terms takes the deliveries from then on, except a `fixed` amount of the same broker, which changes in place, never below what was paid. `additional_buyer_ids` replaces the contract's additional buyers (`[]` removes them all) at any time, also on a closed contract, with the rules of `finance_contract_register`; a buyer that a sale of the contract not canceled names stays */
+        /** @description Only the fields that change; `null` clears `notes`, `payment_term_days`, `payment_due_on`, `price_per_sack`, or `premium`. The number changes any time, also on a closed contract, trimmed, and never back to `null` once the contract has one (`null` on a contract without a number changes nothing); a typed `NNN/AAAA` moves the sequence of its kind and year. The notes, the delivery period, and the payment term change any time (for purchases and sales from then on); the quantity, never below what is delivered, fixed, or linked; the pricing, the premium, the modality, and the harvest, only before any purchase, sale, or fixation (the harvest also only without links). A sale contract's `quality_items` replace its whole classification standard while it is open, whatever was delivered (an empty list removes it; the company's standard doesn't change), in the shape of `finance_quality_standard_update`'s `items`; a purchase contract takes none. `brokerage` changes the broker, his commission, or his date at any time, also on a closed contract (only the fields that change; `due_on: null` clears the date), and `brokerage: null` removes the broker. Before any payment of the broker's payable, the change applies to the whole brokerage (a new rate values its commissions again, a new broker takes them and the payable, a date generates or moves the payable, and removing the broker removes the brokerage, its commissions, and its payable); after a payment, what was earned stays, and a new brokerage with the new terms takes the deliveries dated from that day on, except a `fixed` amount of the same broker, which changes in place, never below what was paid. `additional_buyer_ids` replaces the contract's additional buyers (`[]` removes them all) at any time, also on a closed contract, with the rules of `finance_contract_register`; a buyer that a sale of the contract not canceled names stays */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateContractBody"];

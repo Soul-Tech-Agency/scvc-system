@@ -1,3 +1,4 @@
+use chrono::{DateTime, Utc};
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::value_objects::MovementKind;
 use shared_kernel::{Actor, Caller, DomainError, PageRequest, RepositoryError, UseCaseError};
@@ -110,6 +111,10 @@ impl Pg {
     }
 
     async fn sale(&self, quantity: i64) -> Sale {
+        self.sale_at(quantity, moment("2026-03-20T15:00:00Z")).await
+    }
+
+    async fn sale_at(&self, quantity: i64, occurred_at: DateTime<Utc>) -> Sale {
         let sale = Sale::new(SaleDraft {
             company_id: self.kit.company_id,
             movement_id: Uuid::now_v7(),
@@ -118,7 +123,7 @@ impl Pg {
             buyer_id: Some(self.kit.buyer),
             product_id: self.kit.soybean.id,
             quantity,
-            occurred_at: moment("2026-03-20T15:00:00Z"),
+            occurred_at,
             harvest_id: Some(self.kit.harvest.id),
         })
         .unwrap();
@@ -1994,7 +1999,7 @@ async fn brokers_after_a_swap(pg: &Pg, paid: bool) -> (Uuid, Uuid) {
     .await;
 
     assert_eq!(rows(&pg.pool, "commissions").await, commission);
-    let next = pg.sale(sacks(50)).await;
+    let next = pg.sale_at(sacks(50), Utc::now()).await;
     pg.split(&next, &[(&contract, sacks(50))]).await;
     assert_eq!(
         commissions_of_sales(&pg.pool).await.len(),
@@ -2016,6 +2021,87 @@ async fn brokers_after_a_swap(pg: &Pg, paid: bool) -> (Uuid, Uuid) {
         brokers.push(broker);
     }
     (brokers[0], brokers[1])
+}
+
+#[sqlx::test(migrations = false)]
+async fn what_was_passed_on_and_the_late_load_after_it_are_the_new_brokers(pool: PgPool) {
+    use crate::application::usecases::brokerage::{
+        self, BrokerageInput, BrokeragePatch, Leftover, write_books,
+    };
+    use crate::enterprise::value_objects::broker_leftover::BrokerLeftover;
+
+    let pg = Pg::new(&pool).await;
+    let (contract, _) = legacy_whole_sale(&pg).await;
+    let brokerages = async || {
+        pg.repositories
+            .brokerages
+            .of_contract(pg.kit.company_id, contract.id())
+            .await
+            .unwrap()
+    };
+    let old = brokerages().await.remove(0);
+    let mut payable = pg
+        .receivable(TitleOrigin::Brokerage(old.id()))
+        .await
+        .unwrap();
+    payable.settle(1, 400).unwrap();
+    pg.save(payable.id(), |changes| {
+        changes.titles.push(Stored::Changed(payable.clone()))
+    })
+    .await;
+    let stored = pg
+        .repositories
+        .contracts
+        .find(pg.kit.company_id, contract.id())
+        .await
+        .unwrap()
+        .unwrap();
+
+    let books = brokerage::change_brokerage(
+        &pg.repositories,
+        &pg.kit.ports,
+        &pg.owner,
+        &stored,
+        &BrokeragePatch::Set(BrokerageInput {
+            broker_id: Some(pg.kit.producer),
+            ..BrokerageInput::default()
+        }),
+        Some(Leftover {
+            keeps: 400,
+            passes: Some(600),
+        }),
+    )
+    .await
+    .unwrap();
+    pg.save(contract.id(), |changes| write_books(&books, changes))
+        .await;
+    let late = pg.sale(sacks(50)).await;
+    pg.split(&late, &[(&contract, sacks(50))]).await;
+
+    let after = brokerages().await;
+    let leftovers: Vec<Option<BrokerLeftover>> = after.iter().map(Brokerage::leftover).collect();
+    assert_eq!(leftovers, [Some(BrokerLeftover::Passed), None]);
+    let earned: Vec<(Uuid, String, i64)> = sqlx::query_as(
+        "SELECT b.broker_id, c.origin, c.value FROM finance.commissions c
+         JOIN finance.brokerages b ON b.id = c.brokerage_id
+         WHERE c.status = 'earned' ORDER BY c.value",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        earned,
+        [
+            (pg.kit.broker, "sale".to_string(), 400),
+            (pg.kit.producer, "sale_allocation".to_string(), 500),
+            (pg.kit.producer, "fixed".to_string(), 600),
+        ]
+    );
+    let bill = pg
+        .receivable(TitleOrigin::Brokerage(after[1].id()))
+        .await
+        .unwrap();
+    assert_eq!(bill.amount(), 1_100);
 }
 
 #[sqlx::test(migrations = false)]

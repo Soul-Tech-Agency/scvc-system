@@ -1571,7 +1571,7 @@ async fn quality(pool: &PgPool, s: &Ids) {
 }
 
 async fn brokerages(pool: &PgPool, s: &Ids) {
-    for (id, kind, value, due_on, ended_at, created_at) in [
+    for (id, kind, value, due_on, ended_at, created_at, leftover) in [
         (
             s.brokerage,
             "per_sack",
@@ -1579,6 +1579,7 @@ async fn brokerages(pool: &PgPool, s: &Ids) {
             Some("2026-06-30"),
             None,
             "2026-03-06T12:30:00Z",
+            None,
         ),
         (
             s.ended_brokerage,
@@ -1587,6 +1588,7 @@ async fn brokerages(pool: &PgPool, s: &Ids) {
             None,
             Some("2026-03-06T12:30:00Z"),
             "2026-03-06T12:10:00Z",
+            Some("passed"),
         ),
     ] {
         exec(
@@ -1594,8 +1596,8 @@ async fn brokerages(pool: &PgPool, s: &Ids) {
             sqlx::query(
                 "INSERT INTO finance.brokerages
                    (id, company_id, contract_id, broker_id, rate_kind, rate_value, due_on,
-                    ended_at, created_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+                    ended_at, created_at, leftover)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
             )
             .bind(id)
             .bind(s.company)
@@ -1605,7 +1607,8 @@ async fn brokerages(pool: &PgPool, s: &Ids) {
             .bind(value)
             .bind(due_on.map(day))
             .bind(ended_at.map(at))
-            .bind(at(created_at)),
+            .bind(at(created_at))
+            .bind(leftover),
         )
         .await;
     }
@@ -1917,7 +1920,8 @@ const PURCHASE_WITHHOLDINGS_HEADER: &str =
     "Id da compra;Id do imposto;Nome do imposto;Percentual;Valor retido;Situação";
 const MONTHLY_WITHHOLDINGS_HEADER: &str = "Id;Id do imposto;Mês;Id do favorecido;Vencimento";
 const BROKERAGES_HEADER: &str = "Id;Id do contrato;Id do corretor;Tipo de comissão;Comissão;\
-                                 Data de pagamento;Encerrada em;Criada em;Percentual sobre";
+                                 Data de pagamento;Encerrada em;Criada em;Percentual sobre;\
+                                 O que faltava pagar";
 const COMMISSIONS_HEADER: &str = "Id;Id da corretagem;Origem;Id da origem;Ganha em;\
                                   Tipo de comissão;Comissão;Valor;Situação;Estornada em;\
                                   Motivo do estorno";
@@ -2467,11 +2471,12 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
         )],
         vec![
             format!(
-                "{};{};{};Por saca;0,10;30/06/2026;;06/03/2026 09:30;",
+                "{};{};{};Por saca;0,10;30/06/2026;;06/03/2026 09:30;;",
                 s.brokerage, s.sale_contract, s.broker
             ),
             format!(
-                "{};{};{};Percentual;0,5;;06/03/2026 09:30;06/03/2026 09:10;Valor bruto",
+                "{};{};{};Percentual;0,5;;06/03/2026 09:30;06/03/2026 09:10;Valor bruto;\
+                 Passado ao novo corretor",
                 s.ended_brokerage, s.sale_contract, s.broker
             ),
         ],

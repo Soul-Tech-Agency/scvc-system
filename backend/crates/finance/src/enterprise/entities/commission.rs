@@ -86,20 +86,26 @@ impl Commission {
     }
 
     pub fn fixed(brokerage: &Brokerage) -> Option<Self> {
-        let CommissionRate::Fixed(amount) = brokerage.rate() else {
-            return None;
-        };
-        Some(Self {
+        match brokerage.rate() {
+            CommissionRate::Fixed(amount) => Some(Self::passed_on(brokerage, amount)),
+            _ => None,
+        }
+    }
+
+    /// One amount of the brokerage's that no delivery earns, whatever its rate: what the broker
+    /// before still had to receive and was passed on.
+    pub fn passed_on(brokerage: &Brokerage, amount: i64) -> Self {
+        Self {
             id: Uuid::now_v7(),
             company_id: brokerage.company_id(),
             brokerage_id: brokerage.id(),
             origin: CommissionOrigin::Fixed,
             earned_on: brokerage.started_on(),
-            rate: brokerage.rate(),
+            rate: CommissionRate::Fixed(amount),
             value: Some(amount),
             status: CommissionStatus::Earned,
             created_at: Utc::now(),
-        })
+        }
     }
 
     pub fn restore(record: CommissionRecord) -> Result<Self, DomainError> {
@@ -211,6 +217,23 @@ impl Commission {
         if self.status != CommissionStatus::Reversed {
             self.status = CommissionStatus::Canceled;
         }
+    }
+
+    /// Leaves its broker only `amount` of it, when he leaves the contract; nothing cancels it.
+    /// Answers whether it changed.
+    pub fn keep(&mut self, amount: i64) -> bool {
+        if amount >= self.counted() {
+            return false;
+        }
+        if amount <= 0 {
+            self.cancel();
+            return true;
+        }
+        self.value = Some(amount);
+        if self.rate.is_fixed() {
+            self.rate = CommissionRate::Fixed(amount);
+        }
+        true
     }
 
     /// Takes the whole commission back for good, whatever was paid of it (ADR 0037 R2 12.2). One
@@ -360,6 +383,40 @@ mod tests {
                 .is_none()
         );
         assert!(Commission::fixed(&brokerage(CommissionRate::PerSack(10))).is_none());
+    }
+
+    #[test]
+    fn a_broker_who_leaves_keeps_all_a_part_or_nothing_of_a_commission() {
+        let earned = Commission::on_delivery(
+            &brokerage(CommissionRate::PerSack(10)),
+            &sale(30_000_000, None),
+        )
+        .unwrap()
+        .unwrap();
+        let kept = |commission: &Commission, amount| {
+            let mut commission = commission.clone();
+            let changed = commission.keep(amount);
+            (changed, commission.status(), commission.value())
+        };
+
+        assert_eq!(
+            kept(&earned, 5_000),
+            (false, CommissionStatus::Earned, Some(5_000))
+        );
+        assert_eq!(
+            kept(&earned, 2_000),
+            (true, CommissionStatus::Earned, Some(2_000))
+        );
+        assert_eq!(
+            kept(&earned, 0),
+            (true, CommissionStatus::Canceled, Some(5_000))
+        );
+
+        let mut passed = Commission::passed_on(&brokerage(CommissionRate::PerSack(10)), 4_575);
+        assert_eq!(passed.origin(), CommissionOrigin::Fixed);
+        assert_eq!(passed.counted(), 4_575);
+        assert!(passed.keep(1_000));
+        assert_eq!(passed.rate(), CommissionRate::Fixed(1_000));
     }
 
     #[test]
