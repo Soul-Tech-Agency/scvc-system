@@ -40,6 +40,7 @@ export type TitleWithPaymentAccount = TitleDetail & {
   encontros?: components["schemas"]["TitleEncontroData"][];
   customer_credits?: components["schemas"]["TitleCustomerCreditData"][];
   payment_loads?: PaymentLoad[];
+  reversed_payments?: components["schemas"]["TitleReversedPaymentData"][];
 };
 export type TitlePage = components["schemas"]["TitleListBody"];
 export type TitleRow = components["schemas"]["PayableData"];

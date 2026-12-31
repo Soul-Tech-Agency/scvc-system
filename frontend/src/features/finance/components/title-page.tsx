@@ -680,7 +680,7 @@ function MovedValue({ settlement }: { settlement: Settlement }) {
   );
 }
 
-function ReversedPayments({ payments }: { payments: NonNullable<TitleDetail["reversed_payments"]> }) {
+function ReversedPayments({ payments }: { payments: NonNullable<TitleWithPaymentAccount["reversed_payments"]> }) {
   return (
     <div className="flex flex-col gap-2">
       <h3 id="baixas-estornadas" className="font-medium">
@@ -729,7 +729,7 @@ function SettlementsSection({
   companyId: string | undefined;
   onRefund: (payment: IntercompanyPayment) => void;
   onReverseRefund: (refund: RefundRef) => void;
-  title: TitleDetail;
+  title: TitleWithPaymentAccount;
   kind: TitleKind;
   canReverse: boolean;
   canRedo: boolean;

@@ -264,7 +264,7 @@ test.describe("Menu and home by kind of company and permission", () => {
     const menu = page.getByRole("navigation", { name: "Menu principal" });
     const rates = menu.getByRole("link", { name: "Configurações" });
     await menu.getByRole("link", { name: "Folhas" }).focus();
-    await tabTo(page, rates, 5);
+    await tabTo(page, rates, 6);
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/\/folha\/configuracoes$/);
     await expect(page.getByText("Confirme com o contador").filter({ visible: true }).first()).toBeVisible();
