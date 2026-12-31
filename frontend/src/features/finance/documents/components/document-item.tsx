@@ -14,7 +14,7 @@ import { maskDocument } from "@/lib/masks";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { errorMessage, isHandledByTheShell } from "@/lib/api/api-error";
 import { formatFileSize } from "@/lib/files";
-import { formatCalendarDate, formatMoney } from "@/lib/formatters";
+import { formatCalendarDate, formatDate, formatMoney } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { useQuery } from "@tanstack/react-query";
 
@@ -163,7 +163,7 @@ function PreviousVersions({ document }: { document: FinanceDocument }) {
           {(versions.data ?? []).map((version) => (
             <li key={version.number} className="flex flex-wrap items-center justify-between gap-2">
               <span className="min-w-0 wrap-anywhere">
-                {`${version.original_name ?? version.file_name} · ${formatFileSize(version.size_bytes)} · substituído em ${formatCalendarDate(version.superseded_at.slice(0, 10))}${version.superseded_by ? ` por ${version.superseded_by.name}` : ""}`}
+                {`${version.original_name ?? version.file_name} · ${formatFileSize(version.size_bytes)} · substituído em ${formatDate(version.superseded_at)}${version.superseded_by ? ` por ${version.superseded_by.name}` : ""}`}
               </span>
               <Button
                 type="button"
@@ -240,7 +240,7 @@ export function DocumentItem({ document, context, onChanged }: { document: Finan
       : []),
   ];
 
-  const dateOfCapture = document.captured_at ? formatCalendarDate(document.captured_at.slice(0, 10)) : null;
+  const dateOfCapture = document.captured_at ? formatDate(document.captured_at) : null;
 
   return (
     <li className="flex flex-col gap-2 surface p-3">
@@ -250,7 +250,7 @@ export function DocumentItem({ document, context, onChanged }: { document: Finan
             {displayName(document)}
           </span>
           <span className="text-sm text-muted-foreground">
-            {`${formatFileSize(document.current_version.size_bytes)} · enviado em ${formatCalendarDate(document.current_version.uploaded_at.slice(0, 10))}`}
+            {`${formatFileSize(document.current_version.size_bytes)} · enviado em ${formatDate(document.current_version.uploaded_at)}`}
             {dateOfCapture ? ` · ${DOCUMENT_TEXTS.capturedAt} ${dateOfCapture}` : ""}
           </span>
           {document.refund ? <span className="text-sm font-medium">{DOCUMENT_TEXTS.refund}</span> : null}

@@ -20,7 +20,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useCan } from "@/lib/account/active-company-context";
-import { formatCalendarDate } from "@/lib/formatters";
+import { formatCalendarDate, formatDate } from "@/lib/formatters";
 import { INVOICE_STATUSES, SALE_CHANGED_CODE, downloadInvoiceFile, type Invoice } from "@/lib/records/invoices";
 import { TICKETS_PATH } from "@/lib/routes";
 import { formatWeightKg } from "@/lib/units";
@@ -105,7 +105,7 @@ function signatureValue(fields: NoteImportFields): ReactNode {
     default: {
       const kept = fields.signatureKeptByName !== null || fields.signatureKeptAt !== null;
       const who = fields.signatureKeptByName ?? "um membro";
-      const when = fields.signatureKeptAt ? ` em ${formatCalendarDate(fields.signatureKeptAt.slice(0, 10))}` : "";
+      const when = fields.signatureKeptAt ? ` em ${formatDate(fields.signatureKeptAt)}` : "";
       return (
         <span className="flex flex-col gap-1">
           <span>{kept ? `Não verificada: mantida por ${who}${when}` : "Não verificada"}</span>
