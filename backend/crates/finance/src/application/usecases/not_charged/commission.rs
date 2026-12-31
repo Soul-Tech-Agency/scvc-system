@@ -48,14 +48,20 @@ pub struct TitleCommission {
     pub books: Vec<Book>,
 }
 
+pub type ConfirmedDebit<'a> = (&'a Book, &'a BrokerDebitProposal);
+
 /// The debits a "Não cobrar" confirms by itself, each with its book: the owner's "Confirmar" already
 /// answers them (user, 2026-12-15). A removed broker's waits to be declined.
 pub async fn confirmed_debits<'a>(
     ports: &Ports,
     company_id: Uuid,
     books: &'a [Book],
-) -> Result<Vec<(&'a Book, &'a BrokerDebitProposal)>, UseCaseError> {
+    active: bool,
+) -> Result<Vec<ConfirmedDebit<'a>>, UseCaseError> {
     let mut confirmed = Vec::new();
+    if !active {
+        return Ok(confirmed);
+    }
     for book in books {
         for proposal in book.proposals() {
             if ports

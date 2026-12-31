@@ -9327,9 +9327,11 @@ export interface components {
              * @description The first open installment's
              */
             due_on: string;
+            /** @description The bill is a fixation's, shared by its loads */
+            fixation?: boolean;
             /**
              * Format: date
-             * @description The day of the load
+             * @description The day of the load, or of the fixation
              */
             load_on: string;
             /** Format: int64 */
@@ -11003,6 +11005,11 @@ export interface components {
         };
         CashForecastData: {
             /**
+             * @description What the contracts' advances already took off what is to pay and to receive; absent at zero, or
+             *     without `contract:read`
+             */
+            advances?: components["schemas"]["ForecastAmountsData"] | null;
+            /**
              * Format: int64
              * @example 7000000
              */
@@ -12242,6 +12249,8 @@ export interface components {
             account_name?: string | null;
             /** Format: int64 */
             amount: number;
+            /** @description The bill is a fixation's, shared by its loads */
+            fixation?: boolean;
             /** Format: uuid */
             id: string;
             /**
@@ -12251,7 +12260,7 @@ export interface components {
             kind: string;
             /**
              * Format: date
-             * @description The day of the load that bill is of
+             * @description The day of the load that bill is of, or of the fixation
              */
             load_on?: string | null;
             /** Format: date */
@@ -12279,8 +12288,8 @@ export interface components {
             /** @description Oldest money first, reversed ones included */
             items: components["schemas"]["ContractAdvanceData"][];
             /**
-             * @description The bills of the contract's loads the balance can be deducted from, the first due first, at
-             *     most 50; empty without a balance, absent while deducting is off
+             * @description The bills of the contract's loads and fixations the balance can be deducted from, the first
+             *     due first, at most 50; empty without a balance, absent while deducting is off
              */
             open_titles?: components["schemas"]["AdvanceOpenTitleData"][] | null;
             /** Format: int64 */
@@ -15208,6 +15217,18 @@ export interface components {
             price_per_sack: number;
             /** Format: int64 */
             quantity: number;
+            /**
+             * Format: int64
+             * @description The part of `receivable_settled_amount` deducted from the contract's advance; absent at zero,
+             *     or without `contract:read`
+             */
+            receivable_advance_amount?: number | null;
+            /**
+             * Format: int64
+             * @description What can be deducted now from the contract's advance; absent when nothing can, or without
+             *     `contract:read`
+             */
+            receivable_advance_available?: number | null;
             /** Format: int64 */
             receivable_amount: number | null;
             /**
@@ -15219,6 +15240,14 @@ export interface components {
             receivable_id: string | null;
             /** @description The receivable is closed with no money, only by an encontro de contas */
             receivable_offset_only?: boolean;
+            /** Format: int64 */
+            receivable_open_amount?: number | null;
+            /**
+             * Format: int64
+             * @description Only for who has `title:read`, as the next two: what was received or deducted from the
+             *     receivable, in cents
+             */
+            receivable_settled_amount?: number | null;
             /** @example open */
             receivable_status: string | null;
             /** Format: int64 */
@@ -49430,7 +49459,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description What is expected to come into and go out of the company's cash, computed now (FIN-S4): a forecast, never stored, which changes no balance. `balance` is today's sum of the accounts not removed, without the credit cards. `lines` has each day, week (Monday to Sunday) or month with something due between `from` and `to`, cut to them: the open part of the installments of titles not removed (`receivable`, `payable`; the credit cards' bills by their due date are in `payable`), and `balance`, what is expected at the end of the line without the overdue. `before` is what falls due from today until the day before `from`, already in every `balance`. `lowest_balance` is the lowest end of day from today to `to` (today's balance included), on `lowest_on`, whatever the `group`. Apart, and in no balance: `overdue`, due before today in Brasília; and `undone`, the open part of titles whose operation was canceled or reversed, of any date. What was settled, reversed or not charged is never open. `payroll_hidden` is true when payroll amounts due until `to` were left out of every figure, for who has no `payroll:read`. `pending` counts, never values, what has no price or date yet: purchases and sales without a price, and open contracts still to deliver (sale) and to receive (purchase), except those whose missing part was accepted by `Tolerar diferença`; each is `null` without `purchase:read`, `sale:read` or `contract:read`; and `customer_credits`, the customers' credits not used nor returned whole. Money in cents */
+            /** @description What is expected to come into and go out of the company's cash, computed now (FIN-S4): a forecast, never stored, which changes no balance. `balance` is today's sum of the accounts not removed, without the credit cards. `lines` has each day, week (Monday to Sunday) or month with something due between `from` and `to`, cut to them: the open part of the installments of titles not removed (`receivable`, `payable`; the credit cards' bills by their due date are in `payable`), and `balance`, what is expected at the end of the line without the overdue. `before` is what falls due from today until the day before `from`, already in every `balance`. `lowest_balance` is the lowest end of day from today to `to` (today's balance included), on `lowest_on`, whatever the `group`. Apart, and in no balance: `overdue`, due before today in Brasília; and `undone`, the open part of titles whose operation was canceled or reversed, of any date. What was settled, reversed or not charged is never open. For who has `contract:read`, the balance of a contract's advances is taken off that contract's open bills, the first due first and never below zero, in every figure but `undone`; `advances` says how much was taken off what falls due until `to`, the overdue included. `payroll_hidden` is true when payroll amounts due until `to` were left out of every figure, for who has no `payroll:read`. `pending` counts, never values, what has no price or date yet: purchases and sales without a price, and open contracts still to deliver (sale) and to receive (purchase), except those whose missing part was accepted by `Tolerar diferença`; each is `null` without `purchase:read`, `sale:read` or `contract:read`; and `customer_credits`, the customers' credits not used nor returned whole. Money in cents */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -92214,7 +92243,7 @@ export interface operations {
                     "application/json": components["schemas"]["AdvanceDeductedBody"];
                 };
             };
-            /** @description Deducted today from the bill of a load of the contract, the oldest advance first: one offset (`contract_advance`) per advance, which settles the earliest due installment first; no account and no transaction. `POST /offsets/{id}/reverse` undoes each one */
+            /** @description Deducted today from the bill of a load or of a fixation of the contract, the oldest advance first: one offset (`contract_advance`) per advance, which settles the earliest due installment first; no account and no transaction. `POST /offsets/{id}/reverse` undoes each one */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -92268,7 +92297,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `contract_advance_unavailable`; `invalid` on `amount`: 0 or less, above the balance or above what the bill owes; `contract_advance_other_bill`: not the bill of a load of a contract; `contract_advance_bill_undone`; `title_reversed`; `title_has_settlements`: marked to be paid back to a person; in a closed month (`period_closed`); `idempotency_key_reused` */
+            /** @description `contract_advance_unavailable`; `invalid` on `amount`: 0 or less, above the balance or above what the bill owes; `contract_advance_other_bill`: not the bill of a load or of a fixation of a contract; `contract_advance_bill_undone`; `title_reversed`; `title_has_settlements`: marked to be paid back to a person; in a closed month (`period_closed`); `idempotency_key_reused` */
             422: {
                 headers: {
                     [name: string]: unknown;

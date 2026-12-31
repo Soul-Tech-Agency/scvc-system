@@ -736,6 +736,7 @@ async fn an_expired_or_forged_token_is_stale() {
         reverse_commission: false,
         commissions: Vec::new(),
         broker_payables: Vec::new(),
+        charged_brokers: Vec::new(),
     };
     let expired = key().sign(&claims, Utc::now() - TimeDelta::minutes(1));
     let forged = PreviewKey::new(&[1u8; 32])

@@ -29,6 +29,8 @@ pub struct AdvanceMoveLine {
     pub title_id: Option<Uuid>,
     /// The day of that bill's load.
     pub load_on: Option<NaiveDate>,
+    /// The bill is a fixation's, and `load_on` its day.
+    pub fixation: bool,
     /// The account the returned money moved in.
     pub account_id: Option<Uuid>,
 }

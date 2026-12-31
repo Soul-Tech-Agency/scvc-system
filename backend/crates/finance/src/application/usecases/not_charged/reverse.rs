@@ -103,6 +103,7 @@ impl ReverseOffsetUseCase {
                 offset.clone(),
                 &request.reason,
                 request.version,
+                self.load,
             )
             .await?;
             return self.respond(company_id, title_id).await;

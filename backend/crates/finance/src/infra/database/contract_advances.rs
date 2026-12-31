@@ -62,6 +62,7 @@ struct MoveRow {
     reversal_reason: Option<String>,
     title_id: Option<Uuid>,
     load_on: Option<NaiveDate>,
+    fixation: bool,
     account_id: Option<Uuid>,
 }
 
@@ -124,6 +125,7 @@ impl MoveRow {
             },
             title_id: self.title_id,
             load_on: self.load_on,
+            fixation: self.fixation,
             account_id: self.account_id,
         })
     }
@@ -385,8 +387,9 @@ pub(super) async fn find(
     let rows = sqlx::query_as::<_, MoveRow>(
         "SELECT m.id, m.company_id, m.contract_advance_id, m.offset_id, m.transaction_id, m.amount,
                 m.moved_on, m.created_by, m.created_at, m.reversed_by, m.reversed_at,
-                m.reversal_reason, s.title_id, COALESCE(p.purchased_on, l.sold_on) AS load_on,
-                t.account_id
+                m.reversal_reason, s.title_id,
+                COALESCE(p.purchased_on, l.sold_on, f.fixed_on) AS load_on,
+                COALESCE(b.origin = 'fixation', false) AS fixation, t.account_id
          FROM finance.contract_advance_moves m
          LEFT JOIN LATERAL (
            SELECT s.title_id FROM finance.settlements s
@@ -399,6 +402,8 @@ pub(super) async fn find(
          LEFT JOIN finance.sales l
            ON b.origin IN ('sale', 'sale_allocation')
           AND l.id = COALESCE(a.sale_id, b.origin_id) AND l.company_id = m.company_id
+         LEFT JOIN finance.fixations f
+           ON b.origin = 'fixation' AND f.id = b.origin_id AND f.company_id = m.company_id
          LEFT JOIN finance.transactions t
            ON t.id = m.transaction_id AND t.company_id = m.company_id
          WHERE m.company_id = $1 AND m.contract_advance_id = ANY($2)

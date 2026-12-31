@@ -571,6 +571,7 @@ fn every_partner_name_in_the_spec_has_its_id_beside_it() {
         missing,
         [
             "AlikeInputPurchaseData",
+            "BrokerDebitData",
             "ContractNoticeData",
             "CorrectionPreviewData",
             "EntryReversalPreviewData",

@@ -1,5 +1,7 @@
 //! Advances on a contract, against Postgres. The deductions are written here by hand: the release
 //! that writes them comes after the one that reads them.
+use std::collections::BTreeMap;
+
 use chrono::{NaiveDate, Utc};
 use shared_kernel::events::{ActionPerformed, MovementRegistered};
 use shared_kernel::value_objects::MovementKind;
@@ -7,12 +9,16 @@ use shared_kernel::{DomainError, PageRequest, RepositoryError, UseCaseError};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use super::cash_forecast_reader::PgCashForecastReader;
 use super::company_data_repository::PgCompanyDataRepository;
 use super::dashboard_chart_queries::{find_categories_by_month, find_paid_by_partner};
 use super::document_tests::Docs;
 use super::export::export_company;
 use super::queries::{find_category_expenses, find_general_expenses};
 use super::undo_hold::hold_undo;
+use crate::application::repositories::traits::cash_forecast_reader::{
+    CashForecastReader, ForecastAmounts, ForecastFigures,
+};
 use crate::application::repositories::traits::contract_repository::{
     AdvanceEntry, ContractAdvanceLine, ContractFilter,
 };
@@ -64,6 +70,7 @@ use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::contract_advance::{AdvanceMoveTarget, ContractAdvanceMove};
 use crate::enterprise::entities::offset::{Offset, OffsetRecord};
 use crate::enterprise::entities::purchase::{Purchase, PurchaseDraft};
+use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
@@ -754,13 +761,19 @@ async fn deduction_of(
     amount: i64,
     purchase_id: Uuid,
 ) -> (Title, Uuid, Changes) {
-    let mut title = docs
-        .title_with(
-            TitleKind::Payable,
-            &docs.expense,
-            TitleOrigin::Purchase(purchase_id),
-        )
+    let origin = TitleOrigin::Purchase(purchase_id);
+    let title = docs
+        .title_with(TitleKind::Payable, &docs.expense, origin)
         .await;
+    deduction_on(docs, line, amount, title)
+}
+
+fn deduction_on(
+    docs: &Docs,
+    line: &ContractAdvanceLine,
+    amount: i64,
+    mut title: Title,
+) -> (Title, Uuid, Changes) {
     let by = Uuid::now_v7();
     let planned = Offset::deduct_advance(&mut title, amount, today(), by).unwrap();
     let offset_id = planned.offset.id();
@@ -961,6 +974,57 @@ async fn a_deduction_is_read_with_the_day_of_its_load_and_apart_in_the_bill(pool
     assert_eq!(shares.len(), 1);
     assert_eq!((shares[0].advance, shares[0].amount), (40_000, 0));
     assert!(elsewhere.is_empty());
+}
+
+/// A fixation of the contract, with a bill of 1.000,00 and 400,00 of the advance deducted from it.
+async fn fixed(docs: &Docs, contract: &Contract) -> Title {
+    let fixation = docs.kit.fixation(contract, 100, 12_000, "2026-03-01");
+    let mut changes = test_changes(docs);
+    changes.fixations.push(fixation.clone());
+    let work = &docs.repositories.unit_of_work;
+    work.commit(changes).await.unwrap();
+    let origin = TitleOrigin::Fixation(fixation.id());
+    let title = docs
+        .title_with(TitleKind::Receivable, &docs.expense, origin)
+        .await;
+    let line = advance(docs, contract, 100_000).await.unwrap();
+    let (title, _, changes) = deduction_on(docs, &line, 40_000, title);
+    work.commit(changes).await.unwrap();
+    title
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_fixations_deduction_has_its_day_and_never_its_month_holds_a_load(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let contract = contract_of(&docs, ContractKind::Sale).await;
+    let title = fixed(&docs, &contract).await;
+
+    let lines = read(&docs, &contract).await;
+
+    let line = &lines[0].moves[0];
+    assert_eq!(line.title_id, Some(title.id()));
+    assert_eq!(
+        (line.load_on, line.fixation),
+        (Some(date("2026-03-01")), true)
+    );
+    let version: i64 = sqlx::query_scalar("SELECT version FROM finance.titles WHERE id = $1")
+        .bind(title.id())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO finance.month_closes
+           (id, company_id, month, closed_by, closed_at, close_cause)
+         VALUES (gen_random_uuid(), $1, $2, gen_random_uuid(), now(), 'manual')",
+    )
+    .bind(docs.company_id())
+    .bind(first_of_month(today()))
+    .execute(&pool)
+    .await
+    .unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    let held = UndoAccounts::from([(title.id(), version)]);
+    assert!(hold_undo(&mut tx, docs.company_id(), &held).await.is_ok());
 }
 
 #[sqlx::test(migrations = false)]
@@ -1325,4 +1389,136 @@ async fn a_month_closed_after_the_check_holds_the_undo_of_a_load_deducted_in_it(
     .unwrap();
     let mut tx = pool.begin().await.unwrap();
     assert!(hold_undo(&mut tx, docs.company_id(), &read).await.is_ok());
+}
+
+async fn foreseen(docs: &Docs, company_id: Uuid, until: &str, sees: bool) -> ForecastFigures {
+    PgCashForecastReader::new(docs.pool.clone())
+        .read(company_id, date("2026-10-15"), date(until), true, sees)
+        .await
+        .unwrap()
+}
+
+/// The bill of a load of the contract, of 1.000,00.
+async fn owed_on(docs: &Docs, contract: &Contract, due_on: &str) -> Title {
+    let origin = TitleOrigin::Purchase(loaded(docs, contract).await);
+    let title = docs
+        .title_with(TitleKind::Payable, &docs.expense, origin)
+        .await;
+    sqlx::query("UPDATE finance.installments SET due_on = $2 WHERE title_id = $1")
+        .bind(title.id())
+        .bind(date(due_on))
+        .execute(&docs.pool)
+        .await
+        .unwrap();
+    title
+}
+
+fn to_pay(payable: i64) -> ForecastAmounts {
+    ForecastAmounts {
+        receivable: 0,
+        payable,
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_forecast_takes_the_advance_off_the_contracts_bills_the_first_due_first(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let contract = purchase(&docs).await;
+    advance(&docs, &contract, 150_000).await.unwrap();
+    owed_on(&docs, &contract, "2026-10-20").await;
+    owed_on(&docs, &contract, "2026-10-10").await;
+    owed_on(&docs, &purchase(&docs).await, "2026-10-20").await;
+    let day = date("2026-10-20");
+    let company_id = docs.company_id();
+
+    let found = foreseen(&docs, company_id, "2026-10-31", true).await;
+
+    assert_eq!(found.overdue, to_pay(0));
+    assert_eq!(found.due, BTreeMap::from([(day, to_pay(150_000))]));
+    assert_eq!(found.advances, to_pay(150_000));
+    let sooner = foreseen(&docs, company_id, "2026-10-16", true).await;
+    assert_eq!(sooner.advances, to_pay(100_000));
+    let whole = foreseen(&docs, company_id, "2026-10-31", false).await;
+    assert_eq!(whole.overdue, to_pay(100_000));
+    assert_eq!(whole.due, BTreeMap::from([(day, to_pay(200_000))]));
+    assert_eq!(whole.advances, to_pay(0));
+    let other = foreseen(&docs, Uuid::now_v7(), "2026-10-31", true).await;
+    assert_eq!(other, ForecastFigures::default());
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_forecast_never_goes_below_zero_nor_lowers_an_undone_load(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let contract = purchase(&docs).await;
+    advance(&docs, &contract, 500_000).await.unwrap();
+    let undone = owed_on(&docs, &contract, "2026-10-18").await;
+    owed_on(&docs, &contract, "2026-10-20").await;
+    sqlx::query("UPDATE finance.purchases SET status = 'reverted' WHERE id = $1")
+        .bind(undone.origin().id())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let found = foreseen(&docs, docs.company_id(), "2026-10-31", true).await;
+
+    assert!(found.due.is_empty(), "{:?}", found.due);
+    assert_eq!(found.undone, to_pay(100_000));
+    assert_eq!(found.advances, to_pay(100_000));
+}
+
+/// A load of 40 sacas on a contract a fixar, priced by a fixation of R$ 140,00.
+async fn fixed_load(docs: &Docs) -> (Contract, Sale) {
+    let kit = &docs.kit;
+    let contract = kit.contract(
+        ContractKind::Sale,
+        1_000,
+        Pricing::ToBeFixed,
+        PaymentModality::OnFixation,
+        None,
+        None,
+    );
+    let sale = kit.sale(kit.buyer, 40, "2026-03-10T15:00:00Z");
+    let mut changes = test_changes(docs);
+    changes.contracts.push(Stored::New(contract.clone()));
+    changes.sales.push(Stored::New(sale.clone()));
+    let work = &docs.repositories.unit_of_work;
+    work.commit(changes).await.unwrap();
+    let mut changes = test_changes(docs);
+    let fixation = kit.fixation(&contract, 100, 14_000, "2026-03-01");
+    changes.fixations.push(fixation);
+    work.commit(changes).await.unwrap();
+    (contract, sale)
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_forecast_takes_the_advance_off_a_fixations_bill(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let (contract, sale) = fixed_load(&docs).await;
+    advance(&docs, &contract, 100_000).await.unwrap();
+    let request = SetSaleAllocationsRequest {
+        id: sale.id(),
+        version: sale.version(),
+        allocations: vec![LineRequest {
+            contract_id: contract.id(),
+            quantity: sacks(40),
+        }],
+        remainder_price_per_sack: None,
+        confirm_over_contract: false,
+        confirm_end_allocations: true,
+        correction: None,
+    };
+    let allocate = SetSaleAllocationsUseCase::new(
+        docs.repositories.clone(),
+        docs.kit.ports.clone(),
+        docs.kit.fiscal_notes.clone(),
+    );
+    Box::pin(allocate.handle(&docs.owner(), request))
+        .await
+        .unwrap();
+
+    let found = foreseen(&docs, docs.company_id(), "2027-12-31", true).await;
+
+    let due: i64 = found.due.values().map(|amounts| amounts.receivable).sum();
+    assert_eq!(due + found.overdue.receivable, 460_000);
+    assert_eq!(found.advances.receivable, 100_000);
 }

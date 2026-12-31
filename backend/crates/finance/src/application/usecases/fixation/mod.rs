@@ -4,8 +4,10 @@ pub mod register;
 pub mod remove;
 
 use serde_json::json;
+use shared_kernel::Actor;
 
 use crate::application::usecases::LabelIds;
+use crate::application::usecases::contract_advance::ask_advances;
 use crate::enterprise::entities::fixation::Fixation;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
@@ -27,11 +29,12 @@ pub fn fixation_json(fixation: &Fixation) -> serde_json::Value {
     })
 }
 
-pub fn label_ids<'a>(fixations: impl Iterator<Item = &'a Fixation>) -> LabelIds {
+pub fn label_ids<'a>(actor: &Actor, fixations: impl Iterator<Item = &'a Fixation>) -> LabelIds {
     let mut ids = LabelIds::default();
     for fixation in fixations {
         ids.contracts.push(fixation.contract_id());
         ids.titles.push(TitleOrigin::Fixation(fixation.id()));
     }
+    ask_advances(actor, &mut ids);
     ids
 }

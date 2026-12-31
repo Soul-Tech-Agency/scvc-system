@@ -8,7 +8,7 @@ use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use super::common::{FinanceState, fixation_offset_only, fixation_title_status};
+use super::common::{FinanceState, TitleSummaryData, fixation_offset_only, fixation_title_status};
 use super::sale::SaleNotes;
 use crate::application::usecases::Labels;
 use crate::application::usecases::fixation::FixationView;
@@ -54,6 +54,20 @@ pub struct FixationData {
     /// What an encontro de contas settled of the receivable
     #[schema(required = false)]
     receivable_encontro_amount: i64,
+    /// Only for who has `title:read`, as the next two: what was received or deducted from the
+    /// receivable, in cents
+    #[serde(skip_serializing_if = "Option::is_none")]
+    receivable_settled_amount: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    receivable_open_amount: Option<i64>,
+    /// The part of `receivable_settled_amount` deducted from the contract's advance; absent at zero,
+    /// or without `contract:read`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    receivable_advance_amount: Option<i64>,
+    /// What can be deducted now from the contract's advance; absent when nothing can, or without
+    /// `contract:read`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    receivable_advance_available: Option<i64>,
     created_at: DateTime<Utc>,
 }
 
@@ -61,6 +75,7 @@ impl FixationData {
     fn new(view: &FixationView, labels: &Labels) -> Self {
         let fixation = &view.fixation;
         let receivable = labels.title_of(fixation.id());
+        let money = TitleSummaryData::of_load(labels, fixation.id(), Some(fixation.contract_id()));
         Self {
             id: fixation.id(),
             contract_id: fixation.contract_id(),
@@ -78,6 +93,10 @@ impl FixationData {
                 .map_or(0, |title| labels.encontro_share(title.id(), None)),
             receivable_offset_only: receivable
                 .is_some_and(|title| fixation_offset_only(title, labels)),
+            receivable_settled_amount: money.title_settled_amount,
+            receivable_open_amount: money.title_open_amount,
+            receivable_advance_amount: money.title_advance_amount,
+            receivable_advance_available: money.title_advance_available,
             created_at: fixation.created_at(),
         }
     }

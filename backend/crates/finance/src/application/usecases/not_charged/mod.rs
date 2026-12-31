@@ -34,7 +34,7 @@ use crate::enterprise::value_objects::not_charged_reason::NotChargedReason;
 use crate::enterprise::value_objects::reversal_cause::ReversalCause;
 use crate::enterprise::value_objects::reversal_reason::ReversalReason;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
-use commission::{TitleCommission, commission_of};
+use commission::{ConfirmedDebit, TitleCommission, commission_of};
 use token::{PreviewClaims, SESSION_CHANNEL, TitleBinding};
 
 pub const READ_PERMISSION: &str = "title:read";
@@ -280,6 +280,7 @@ pub fn claims(
     user_id: Uuid,
     checked: &Checked,
     input: &NotChargedInput,
+    confirmed: &[ConfirmedDebit<'_>],
 ) -> PreviewClaims {
     PreviewClaims {
         company_id: actor.company_id(),
@@ -296,6 +297,10 @@ pub fn claims(
         reverse_commission: input.reverse_commission,
         commissions: checked.commission.bindings.clone(),
         broker_payables: checked.commission.payable_bindings.clone(),
+        charged_brokers: confirmed
+            .iter()
+            .map(|(_, proposal)| proposal.broker_id())
+            .collect(),
     }
 }
 
