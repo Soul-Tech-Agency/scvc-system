@@ -130546,6 +130546,13 @@
           "state"
         ],
         "properties": {
+          "differs_from_register": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "The invited phone isn't the main one of the employee's register; `null` when it has none."
+          },
           "invited_at": {
             "type": [
               "string",

@@ -13,6 +13,7 @@ import {
 describe("audit fields", () => {
   it("names the fields from the registry and keeps unknown keys as they came", () => {
     expect(fieldLabelText(["phone"])).toBe("Telefone");
+    expect(fieldLabelText(["differs_from_register"])).toBe("Celular diferente do cadastro");
     expect(fieldLabelText(["participants", "producer"])).toBe("Produtor");
     expect(fieldLabelText(["lines", 0, "quantity"])).toBe("lines · 1 · quantity");
     expect(fieldLabelParts(["address", "landmark"])).toEqual([

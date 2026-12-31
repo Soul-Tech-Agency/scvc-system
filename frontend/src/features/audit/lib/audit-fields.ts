@@ -44,6 +44,7 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
   purchased_at: "Hora da compra",
   reversal_reason: "Motivo do estorno",
   no_money_moved: "Digitado por engano, nenhum dinheiro saiu nem entrou",
+  differs_from_register: "Celular diferente do cadastro",
   residue_product_id: "Produto do resíduo",
   received_tickets: "Tickets já recebidos que mudaram",
   received_with_two_moistures: "Ficaram com duas umidades",

@@ -34,6 +34,8 @@ pub struct TimeClockAccessData {
     pub state: TimeClockStateData,
     pub phone: Option<String>,
     pub invited_at: Option<DateTime<Utc>>,
+    /// The invited phone isn't the main one of the employee's register; `null` when it has none.
+    pub differs_from_register: Option<bool>,
     /// The admission, while it is in the future.
     pub ready_from: Option<NaiveDate>,
 }
@@ -44,20 +46,31 @@ impl From<TimeClockAccess> for TimeClockAccessData {
             state: TimeClockStateData::NotInvited,
             phone: None,
             invited_at: None,
+            differs_from_register: None,
             ready_from: None,
         };
         match access {
             TimeClockAccess::NotInvited => empty,
-            TimeClockAccess::Invited { phone, invited_at } => Self {
+            TimeClockAccess::Invited {
+                phone,
+                invited_at,
+                differs_from_register,
+            } => Self {
                 state: TimeClockStateData::Invited,
                 phone: Some(phone.as_str().to_string()),
                 invited_at: Some(invited_at),
+                differs_from_register,
                 ..empty
             },
-            TimeClockAccess::Registered { phone, invited_at } => Self {
+            TimeClockAccess::Registered {
+                phone,
+                invited_at,
+                differs_from_register,
+            } => Self {
                 state: TimeClockStateData::Registered,
                 phone: Some(phone.as_str().to_string()),
                 invited_at: Some(invited_at),
+                differs_from_register,
                 ..empty
             },
             TimeClockAccess::Ready { phone, from } => Self {
