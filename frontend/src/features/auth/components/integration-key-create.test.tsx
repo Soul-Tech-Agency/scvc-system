@@ -320,6 +320,37 @@ describe("IntegrationKeyCreatePage", { timeout: 20_000 }, () => {
     expect(screen.getByRole("checkbox", { name: "Criar Tickets" })).toBeChecked();
   });
 
+  it("shows a refusal that explains itself beside the permissions, and keeps what was ticked", async () => {
+    const message =
+      'Estas permissões mostrariam o salário de cada pessoa, e você não tem permissão para ver os salários. Deixe marcado "Ver" em Contas a pagar e a receber ou peça a um dono.';
+    serveCompany(["integration_key:create"]);
+    server.use(
+      http.get("/permissions", ({ response }) =>
+        response(200).json({ data: [...KEY_CATALOG, "transaction:read"], implied: {}, not_configured: [] }),
+      ),
+    );
+    const bodies = serveCreate([{ status: 403, code: "forbidden", message }]);
+    renderInCompany(<IntegrationKeyCreatePage />, {
+      membership: restrictedTo("integration_key:create", "ticket:read", "transaction:read"),
+    });
+
+    await userEvent.type(nameField(), "Automação da balança");
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Ver Tickets" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Ver Lançamentos" }));
+    await userEvent.click(submit());
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(message);
+    await waitFor(() => expect(alert).toHaveFocus());
+    expect(nameField().compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    await userEvent.click(screen.getByRole("checkbox", { name: "Ver Lançamentos" }));
+    await userEvent.click(submit());
+
+    expect(await screen.findByRole("dialog", { name: "Chave criada" })).toBeInTheDocument();
+    expect(bodies[1]).toEqual({ name: "Automação da balança", permissions: ["ticket:read"] });
+  });
+
   it("unticks what the member no longer holds after a 403, so the key can be saved", async () => {
     const message = "Você não tem permissão para esta ação.";
     serveCompany(["integration_key:create", "ticket:read"]);

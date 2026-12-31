@@ -61,6 +61,7 @@ import { useSaleBuyer } from "../api/operations";
 import { answerText, latestAnswerWith, refusedCancellation } from "../lib/invoice-answers";
 import { correctionInForce, correctionsOf } from "../lib/invoice-corrections";
 import {
+  canHaveTicket,
   counterpartyOf,
   hasDanfe,
   hasReceivedPdf,
@@ -93,6 +94,7 @@ import { useOperationTarget } from "./operation-link";
 import { AlertButton, ErrorNotice, REFRESH_LABEL, SectionHeading } from "./page-parts";
 import { RemoveInvoiceDialog } from "./remove-invoice-dialog";
 import { StatusBlock } from "./status-block";
+import { TIE_TICKET_TEXTS, TieTicketDialog, UntieTicketDialog } from "./tie-ticket-dialog";
 import { VOID_TEXTS, VoidNumbersDialog, useCompanyHasCpf } from "./void-numbers-dialog";
 import { TextLink } from "@/components/shared/text-link";
 
@@ -109,6 +111,7 @@ export const INVOICE_TEXTS = {
   cancel: "Cancelar nota",
   edit: "Editar",
   remove: "Remover nota",
+  changeTicket: "Trocar ticket",
   history: "Ver histórico",
   historyLink: "Ver o histórico desta nota",
   howToFix: "Como corrigir",
@@ -218,6 +221,8 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
   const [removing, setRemoving] = useState(false);
   const [duplicatasOpen, setDuplicatasOpen] = useState(false);
   const [linkingTicket, setLinkingTicket] = useState(false);
+  const [tyingTicket, setTyingTicket] = useState(false);
+  const [untying, setUntying] = useState({ open: false, code: "" });
   const pendingFocus = useRef<string | null>(null);
   const mayCreateTitle = useCanCreateTitle();
   const linked = Boolean(invoice?.operation_id);
@@ -400,6 +405,8 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
     canReadTickets &&
     canReadSales &&
     noteImportFields(invoice).companyRole === "issuer";
+  const canTieTicket = canEdit && isGrainMerchant && canReadTickets && canHaveTicket(invoice);
+  const ticket = invoice.ticket;
   const hasEnd = canCancel || canEdit || canRemove;
   const duplicatasAction = !issued && mayCreateTitle && canCreateFromDuplicatas(invoice);
   const hasMenu = duplicatasAction || menuDownloads.length > 0 || Boolean(target?.href) || canSeeHistory || hasEnd;
@@ -480,6 +487,28 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
           <DropdownMenuItem asChild className="max-md:min-h-11">
             <Link href={`${invoiceHref(invoice)}/editar`}>{INVOICE_TEXTS.edit}</Link>
           </DropdownMenuItem>
+        ) : null}
+        {canTieTicket && ticket ? (
+          <>
+            <DropdownMenuItem
+              onSelect={() => {
+                menuOpensDialog.current = true;
+                setTyingTicket(true);
+              }}
+              className="max-md:min-h-11"
+            >
+              {INVOICE_TEXTS.changeTicket}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={() => {
+                menuOpensDialog.current = true;
+                setUntying({ open: true, code: ticket.code });
+              }}
+              className="max-md:min-h-11"
+            >
+              {TIE_TICKET_TEXTS.untie}
+            </DropdownMenuItem>
+          </>
         ) : null}
         {canRemove ? (
           <DropdownMenuItem
@@ -712,6 +741,7 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
         <InvoiceFacts
           invoice={invoice}
           onLinkTicket={canLinkTicket && !linked ? () => setLinkingTicket(true) : undefined}
+          onTieTicket={canTieTicket ? () => setTyingTicket(true) : undefined}
         />
       </section>
       <DuplicatasSection
@@ -808,6 +838,23 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
           onOpenChange={setLinkingTicket}
           onRefresh={refreshLink}
         />
+      ) : null}
+      {canTieTicket ? (
+        <>
+          <TieTicketDialog
+            invoice={invoice}
+            open={tyingTicket}
+            onOpenChange={setTyingTicket}
+            onRefresh={refresh}
+          />
+          <UntieTicketDialog
+            invoice={invoice}
+            code={untying.code}
+            open={untying.open}
+            onOpenChange={(open) => setUntying((was) => ({ ...was, open }))}
+            onRefresh={refresh}
+          />
+        </>
       ) : null}
       <RemoveInvoiceDialog
         invoice={canRemove ? invoice : null}

@@ -37,6 +37,12 @@ function KeptPage() {
       <button type="button" onClick={() => setFlow(null)}>
         Começar outro cadastro
       </button>
+      <button
+        type="button"
+        onClick={() => setFlow({ contact: "jose@exemplo.com.br", purpose: "login", codeRequestedAt: Date.now() })}
+      >
+        Pedir código para entrar
+      </button>
       <Activity mode={shown ? "visible" : "hidden"}>
         <SignUpForm returnPath={null} />
       </Activity>
@@ -378,6 +384,25 @@ describe("SignUpForm", () => {
     await leaveAndComeBack(() => userEvent.click(screen.getByRole("button", { name: "Começar outro cadastro" })));
     expectEmpty();
   });
+
+  it.each(["Começar outro cadastro", "Pedir código para entrar"])(
+    "keeps on Voltar what was typed and never sent, until somebody goes on with %s",
+    async (another) => {
+      renderWithProviders(
+        <PublicFlowProvider>
+          <KeptPage />
+        </PublicFlowProvider>,
+      );
+      await userEvent.type(field("Nome completo"), "Maria Exemplo");
+      await userEvent.type(field("CPF ou CNPJ"), "529.982.247-25");
+
+      await leaveAndComeBack();
+      expect(field("Nome completo")).toHaveValue("Maria Exemplo");
+
+      await leaveAndComeBack(() => userEvent.click(screen.getByRole("button", { name: another })));
+      expectEmpty();
+    },
+  );
 
   it("sends whoever kept the number of the sign-up before to type its code", async () => {
     const message = "Este telefone já está em uso por outra conta.";

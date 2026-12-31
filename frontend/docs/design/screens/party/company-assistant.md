@@ -41,7 +41,7 @@ The Settings section (`<section>` with `h2`), `Badge` (`success` "Ativado", `out
 Body:
 
 - "Quando um membro conecta o Claude, o que o assistente lê da {companhia} é enviado ao provedor de IA que esse membro usa. O assistente vê só o que o membro vê nas telas."
-- "Os dados de funcionários e o ponto nunca são lidos pelo assistente."
+- "O cadastro, os pagamentos, a folha e o ponto dos funcionários ficam de fora: o assistente não lê nem altera. O nome de um funcionário escrito à mão num texto, ou de quem também é membro, ainda pode ir ao provedor de IA." (**proposed** on 2026-12-31, waits for the user; it replaces "Os dados de funcionários e o ponto nunca são lidos pelo assistente.")
 - "Cada membro escolhe se conecta; você pode desativar quando quiser e todas as conexões acabam na hora."
 - "Um membro que trabalha em várias companhias pode conectar um só assistente a todas. O que o assistente lê aqui vai ao provedor de IA do membro, na mesma conversa em que ele lê os dados das outras companhias dele. Você não vê quais são."
 - "Você não pode impedir uma conexão com várias companhias, mas pode remover a {companhia} de qualquer conexão ou desativar o assistente." (AC-54: no opt-out; the sentence says so)

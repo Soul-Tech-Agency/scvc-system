@@ -78,7 +78,9 @@ describe("CompanyAssistantSection", { timeout: 20_000 }, () => {
     expect(screen.getByRole("heading", { level: 2, name: /Assistente de IA.*Desativado/ })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Ativar o assistente" }));
     const dialog = screen.getByRole("dialog", { name: "Ativar o assistente de IA?" });
-    expect(dialog).toHaveTextContent("Os dados de funcionários e o ponto nunca são lidos pelo assistente.");
+    expect(dialog).toHaveTextContent(
+      "O cadastro, os pagamentos, a folha e o ponto dos funcionários ficam de fora: o assistente não lê nem altera. O nome de um funcionário escrito à mão num texto, ou de quem também é membro, ainda pode ir ao provedor de IA.",
+    );
     expect(dialog).toHaveTextContent(
       "Um membro que trabalha em várias companhias pode conectar um só assistente a todas.",
     );

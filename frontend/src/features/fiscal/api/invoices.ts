@@ -31,6 +31,7 @@ export const ATTACH_INVOICE_PATH = "/invoices";
 export type UpdateInvoiceBody = components["schemas"]["UpdateInvoiceBody"];
 export type CorrectInvoiceBody = components["schemas"]["CorrectInvoiceBody"];
 export type AttachInvoiceForm = components["schemas"]["AttachInvoiceForm"];
+export type DetailedInvoice = components["schemas"]["InvoiceDetailData"];
 
 export type AttachInvoiceParts = {
   xml: File | null;
@@ -42,7 +43,7 @@ export function attentionParams(status: InvoiceIssueStatus): InvoiceListParams {
   return { direction: "issued", status, per_page: 1 };
 }
 
-export async function fetchInvoice(id: string, signal?: AbortSignal): Promise<Invoice> {
+export async function fetchInvoice(id: string, signal?: AbortSignal): Promise<DetailedInvoice> {
   return dataOf(await api.GET("/invoices/{id}", { params: { path: { id } }, signal })).data;
 }
 
@@ -170,7 +171,7 @@ function useInvoiceMutation<TVariables>(mutationFn: (variables: TVariables) => P
   return useMutation({
     mutationFn,
     onSuccess: (invoice) => {
-      queryClient.setQueryData(invoiceKeys.detail(invoice.id), invoice);
+      queryClient.setQueryData<Invoice>(invoiceKeys.detail(invoice.id), (read) => ({ ...read, ...invoice }));
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: importKeys.all });

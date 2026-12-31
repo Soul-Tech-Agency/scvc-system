@@ -1,8 +1,9 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { components } from "@/lib/api/schema";
+import { invoiceKeys } from "@/lib/records/invoices";
 import { anInvoice, anIssue, errorBody, pageOf } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
@@ -10,9 +11,10 @@ import { resetNavigation } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
 
 import type { Ticket } from "../api/tickets";
-import { aTicket } from "../test/factories";
+import { aTicket, aTicketParticipant } from "../test/factories";
 import { renderPage, serveTicket } from "../test/helpers";
 import { aManualTicket } from "../test/manual";
+import type { RenderTieNote } from "./ticket-note";
 import { TicketPage } from "./ticket-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -101,6 +103,113 @@ describe("the note of an entry ticket", () => {
 
     expect(within(facts).queryByText("Nota")).not.toBeInTheDocument();
     expect(queries).toEqual([]);
+  });
+});
+
+const TIE = "Ligar a uma nota";
+const CLOSE = "Fechar a janela";
+const tieNote = vi.fn<RenderTieNote>(({ open, onOpenChange }) =>
+  open ? (
+    <button type="button" onClick={() => onOpenChange(false)}>
+      {CLOSE}
+    </button>
+  ) : null,
+);
+
+async function openToTie(ticket: Ticket, options?: Parameters<typeof renderPage>[1]) {
+  const { queryClient } = renderPage(<TicketPage id={ticket.id} renderTieNote={tieNote} />, options);
+  const facts = await screen.findByRole("region", { name: "O ticket" });
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+  return { facts: within(facts), queryClient };
+}
+
+describe("tying a note from its entry ticket", () => {
+  beforeEach(() => {
+    resetNavigation();
+    tieNote.mockClear();
+  });
+
+  it.each([
+    ["its producer", aTicket(), aTicketParticipant().partner_id],
+    [
+      "no producer when the grain is the company's",
+      aTicket({ participants: [aTicketParticipant({ partner_id: null, own_stock: true })] }),
+      null,
+    ],
+  ])("opens the window with the ticket, the line of the note, and %s", async (_what, ticket, producerId) => {
+    serveTicket(ticket);
+    serveNotes(0);
+    const { facts } = await openToTie(ticket);
+    expect(screen.queryByRole("button", { name: CLOSE })).not.toBeInTheDocument();
+
+    await userEvent.click(facts.getByRole("button", { name: TIE }));
+
+    const asked = tieNote.mock.lastCall?.[0];
+    expect(asked).toMatchObject({ ticket: { id: ticket.id, code: "48213", producerId }, open: true });
+    const line = document.getElementById(asked?.lineId ?? "");
+    expect(line).toHaveTextContent(NONE);
+    line?.focus();
+    expect(line).toHaveFocus();
+    await userEvent.click(screen.getByRole("button", { name: CLOSE }));
+    expect(screen.queryByRole("button", { name: CLOSE })).not.toBeInTheDocument();
+    expect(facts.getByRole("button", { name: TIE })).toBeInTheDocument();
+  });
+
+  it("shows the note in the same line once it is tied, and leaves the window to close itself", async () => {
+    serveTicket(aTicket());
+    serveNotes(0);
+    const { facts, queryClient } = await openToTie(aTicket());
+    await userEvent.click(facts.getByRole("button", { name: TIE }));
+
+    serveNotes(1);
+    await queryClient.invalidateQueries({ queryKey: invoiceKeys.lists() });
+
+    const link = await facts.findByRole("link", { name: NOTE });
+    expect(document.getElementById(tieNote.mock.lastCall?.[0].lineId ?? "")).toContainElement(link);
+    expect(facts.queryByRole("button", { name: TIE })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: CLOSE })).toBeInTheDocument();
+  });
+
+  it("never says that there is none when the line couldn't be read again", async () => {
+    serveTicket(aTicket());
+    serveNotes(0);
+    const { facts, queryClient } = await openToTie(aTicket());
+    server.use(http.get("/invoices", ({ response }) => response(500).json(errorBody("internal", "Erro interno."))));
+    await queryClient.invalidateQueries({ queryKey: invoiceKeys.lists() });
+
+    expect(await facts.findByText("Não foi possível carregar a nota deste ticket.")).toBeInTheDocument();
+    expect(facts.queryByText(NONE)).not.toBeInTheDocument();
+    expect(facts.queryByRole("button", { name: TIE })).not.toBeInTheDocument();
+  });
+
+  it("is only where there is no note, and only for who may change notes", async () => {
+    serveTicket(aTicket());
+    serveNotes(1);
+    const tied = await openToTie(aTicket());
+    expect(tied.facts.getByRole("link", { name: NOTE })).toBeInTheDocument();
+    expect(tied.facts.queryByRole("button", { name: TIE })).not.toBeInTheDocument();
+    cleanup();
+
+    serveNotes(0);
+    tieNote.mockClear();
+    const reader = await openToTie(aTicket(), { membership: restrictedTo("ticket:read", "invoice:read") });
+    expect(reader.facts.getByText(NONE)).toBeInTheDocument();
+    expect(reader.facts.queryByRole("button", { name: TIE })).not.toBeInTheDocument();
+    expect(tieNote).not.toHaveBeenCalled();
+    cleanup();
+
+    const member = await openToTie(aTicket(), {
+      membership: restrictedTo("ticket:read", "invoice:read", "invoice:update"),
+    });
+    expect(member.facts.getByRole("button", { name: TIE })).toBeInTheDocument();
+  });
+
+  it("isn't on an exit, whose note is the sale's", async () => {
+    serveTicket(aTicket({ direction: "outbound" }));
+    const { facts } = await openToTie(aTicket({ direction: "outbound" }));
+
+    expect(facts.queryByRole("button", { name: TIE })).not.toBeInTheDocument();
+    expect(tieNote).not.toHaveBeenCalled();
   });
 });
 

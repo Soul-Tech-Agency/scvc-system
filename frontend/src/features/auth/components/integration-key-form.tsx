@@ -25,7 +25,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useActiveCompany, useCan, useCanAny } from "@/lib/account/active-company-context";
 import { companyQueryOptions } from "@/lib/account/queries";
-import { errorMessage, isApiError } from "@/lib/api/api-error";
+import { errorMessage, isApiError, isExplainedRefusal } from "@/lib/api/api-error";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
@@ -84,11 +84,11 @@ const EDIT_ERRORS: ApiErrorOptions<IntegrationKeyFormInput> = {
   codes: { ...CREATE_ERRORS.codes, not_found: "none" },
 };
 
-type Problem = { code: string; message: string; notice?: string };
+type Problem = { code: string; message: string; aboutPermissions: boolean; notice?: string };
 
 function problemOf(error: unknown, codes: readonly string[]): Problem | null {
   return isApiError(error) && codes.includes(error.code)
-    ? { code: error.code, message: error.message }
+    ? { code: error.code, message: error.message, aboutPermissions: isExplainedRefusal(error) }
     : null;
 }
 
@@ -125,11 +125,13 @@ function KeyFields({
   held,
   autoFocus,
   disabled,
+  problem,
 }: {
   control: Control<IntegrationKeyFormInput, unknown, IntegrationKeyFormValues>;
   held?: readonly string[];
   autoFocus: boolean;
   disabled: boolean;
+  problem: Problem | null;
 }) {
   const membership = useActiveCompany()?.membership;
   const catalog = usePermissionCatalog(undefined, held);
@@ -156,6 +158,7 @@ function KeyFields({
           />
         )}
       />
+      {problem?.aboutPermissions ? <FocusedAlert message={problem.message} /> : null}
       {catalog.data ? (
         <Controller
           control={control}
@@ -242,7 +245,7 @@ function CreateKeyForm({ onKeyLeft }: { onKeyLeft: () => void }) {
       });
     } catch (error) {
       const next = problemOf(error, CREATE_PROBLEMS);
-      const unticked = next?.code === "forbidden" && (await untickLost());
+      const unticked = next?.code === "forbidden" && !next.aboutPermissions && (await untickLost());
       setProblem(next && unticked ? { ...next, notice: UNTICKED_NOTICE } : next);
       throw error;
     }
@@ -263,7 +266,7 @@ function CreateKeyForm({ onKeyLeft }: { onKeyLeft: () => void }) {
     <>
       <Form id={formId} form={form} onSubmit={onSubmit} apiErrors={CREATE_ERRORS}>
         <fieldset disabled={locked} className="flex min-w-0 flex-col gap-8">
-          {problem ? (
+          {problem && !problem.aboutPermissions ? (
             <FocusedAlert
               message={problem.message}
               hint={problem.notice}
@@ -274,7 +277,7 @@ function CreateKeyForm({ onKeyLeft }: { onKeyLeft: () => void }) {
               }
             />
           ) : null}
-          <KeyFields control={form.control} autoFocus disabled={locked} />
+          <KeyFields control={form.control} autoFocus disabled={locked} problem={problem} />
           <FormActions
             submitLabel="Criar chave"
             pendingLabel="Criando chave…"
@@ -351,7 +354,7 @@ function EditKeyForm({ integrationKey, onGone }: { integrationKey: IntegrationKe
     } catch (error) {
       const next = problemOf(error, EDIT_PROBLEMS);
       setProblem(next);
-      if (next?.code === "forbidden") void reload().catch(() => undefined);
+      if (next?.code === "forbidden" && !next.aboutPermissions) void reload().catch(() => undefined);
       throw error;
     }
     notify.success("Alterações salvas.");
@@ -360,7 +363,7 @@ function EditKeyForm({ integrationKey, onGone }: { integrationKey: IntegrationKe
 
   return (
     <Form form={form} onSubmit={onSubmit} apiErrors={EDIT_ERRORS}>
-      {problem ? (
+      {problem && !problem.aboutPermissions ? (
         <FocusedAlert
           message={problem.message}
           action={
@@ -377,7 +380,7 @@ function EditKeyForm({ integrationKey, onGone }: { integrationKey: IntegrationKe
       <LabeledValueList>
         <IdentityRows integrationKey={base} />
       </LabeledValueList>
-      <KeyFields control={form.control} held={base.permissions} autoFocus={false} disabled={false} />
+      <KeyFields control={form.control} held={base.permissions} autoFocus={false} disabled={false} problem={problem} />
       <FormActions
         submitLabel="Salvar"
         pendingLabel="Salvando…"

@@ -26,7 +26,8 @@ export const operationKeys = {
   all: ["fiscal-operations"] as const,
   recent: (kind: InvoiceOperation) => [...operationKeys.all, kind, "recent"] as const,
   detail: (kind: InvoiceOperation, id: string) => [...operationKeys.all, kind, "detail", id] as const,
-  exits: (buyerId: string | null, search: string) => [...operationKeys.all, "exits", buyerId, search] as const,
+  tickets: (direction: string, partnerId: string | null, search: string) =>
+    [...operationKeys.all, "tickets", direction, partnerId, search] as const,
   ofTicket: (ticketId: string) => [...operationKeys.all, "sale", "ticket", ticketId] as const,
 };
 

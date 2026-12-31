@@ -29,7 +29,7 @@ import { FieldDescription, FieldLegend, FieldSet } from "@/components/ui/field";
 import { RadioGroup } from "@/components/ui/radio-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useActiveCompany, useCanAny } from "@/lib/account/active-company-context";
-import { errorMessage, isApiError } from "@/lib/api/api-error";
+import { errorMessage, isApiError, isExplainedRefusal } from "@/lib/api/api-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
 import { usePermissionCatalog } from "@/lib/permission-catalog";
@@ -99,7 +99,7 @@ const API_ERRORS: ApiErrorOptions<MemberFormInput> = {
 
 const TRAIL = [{ label: "Membros", href: MEMBERS_PATH }] as const;
 
-type Problem = { code: string; message: string };
+type Problem = { code: string; message: string; aboutPermissions: boolean };
 
 function defaultsOf(member: Member | null): MemberFormInput {
   return {
@@ -233,9 +233,10 @@ function MemberForm({ member }: { member: Member | null }) {
       }
     } catch (error) {
       if (isApiError(error) && PROBLEM_CODES.includes(error.code)) {
-        setProblem({ code: error.code, message: error.message });
+        const aboutPermissions = values.role === "restricted" && isExplainedRefusal(error);
+        setProblem({ code: error.code, message: error.message, aboutPermissions });
         if (error.code === "last_owner") form.setValue("role", "owner");
-        if (error.code === "forbidden" && base) void reload().catch(() => undefined);
+        if (error.code === "forbidden" && base && !aboutPermissions) void reload().catch(() => undefined);
       }
       throw error;
     }
@@ -245,7 +246,7 @@ function MemberForm({ member }: { member: Member | null }) {
 
   return (
     <Form form={form} onSubmit={onSubmit} apiErrors={API_ERRORS}>
-      {problem ? (
+      {problem && !problem.aboutPermissions ? (
         <FocusedAlert
           message={problem.message}
           action={
@@ -322,6 +323,7 @@ function MemberForm({ member }: { member: Member | null }) {
       <p aria-live="polite" className="sr-only">
         {announcement}
       </p>
+      {problem?.aboutPermissions ? <FocusedAlert message={problem.message} /> : null}
       {role === "owner" ? (
         <Alert variant="info" role="note">
           <Info aria-hidden="true" />
