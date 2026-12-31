@@ -168,6 +168,7 @@ describe("RequestRecordsPage filters and period", () => {
       "Concluída (200)",
       "Criada (201)",
       "Aceita (202)",
+      "Concluída sem retorno (204)",
       "Pedido inválido (400)",
       "Sem login (401)",
       "Sem permissão (403)",
@@ -177,6 +178,7 @@ describe("RequestRecordsPage filters and period", () => {
       "Muitas tentativas (429)",
       "Erro interno (500)",
       "Serviço externo (502)",
+      "Sistema ocupado (503)",
     ]);
   });
 
