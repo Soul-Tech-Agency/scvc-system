@@ -6,6 +6,8 @@ pub mod board_price;
 #[cfg(test)]
 mod broker_bill_month_tests;
 #[cfg(test)]
+pub(crate) mod broker_load_back_tests;
+#[cfg(test)]
 mod broker_payment_undone_tests;
 pub mod brokerage;
 pub mod card;
@@ -997,8 +999,17 @@ pub async fn load_labels(
     titles.sort_by_key(|origin| origin.id());
     titles.dedup();
     if !titles.is_empty() {
-        for title in repositories.titles.by_origins(company_id, &titles).await? {
-            if let Some(origin_id) = title.origin().id() {
+        for title in repositories
+            .titles
+            .by_origins_with_history(company_id, &titles)
+            .await?
+        {
+            let shown = !title.is_reversed()
+                || matches!(
+                    title.origin(),
+                    TitleOrigin::Purchase(_) | TitleOrigin::Withdrawal(_)
+                );
+            if let Some(origin_id) = title.origin().id().filter(|_| shown) {
                 labels.titles.insert(origin_id, title);
             }
         }

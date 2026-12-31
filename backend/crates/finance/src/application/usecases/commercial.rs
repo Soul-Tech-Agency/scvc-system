@@ -793,7 +793,7 @@ impl FixationPool {
                 for (due_on, value) in added.into_iter().filter(|(_, value)| *value > 0) {
                     match &mut slot.title {
                         Some(title) => {
-                            title.grow_due(due_on, value)?;
+                            title.grow_due(due_on, value, 0)?;
                             slot.changed |= !slot.is_new;
                         }
                         None => {

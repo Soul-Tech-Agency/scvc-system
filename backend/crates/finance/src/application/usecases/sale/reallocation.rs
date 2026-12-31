@@ -11,7 +11,9 @@ use uuid::Uuid;
 use super::lousa::{in_effect, price_load};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::barter::offset_sale;
-use crate::application::usecases::brokerage::{Book, bill_months, move_deliveries, settle_books};
+use crate::application::usecases::brokerage::{
+    Book, bill_months, load_of, move_deliveries, settle_books,
+};
 use crate::application::usecases::commercial::{
     FixationPool, GeneratedTitle, allocation_commission_origins, allocation_title_origins,
     describe, generated, sale_contract_fit, sale_title_origins,
@@ -512,6 +514,7 @@ pub async fn reallocate(
                         gross: sale.allocation_value(allocation.id()),
                         alternate: None,
                         withheld: 0,
+                        load: load_of(&sale),
                     },
                 )
             })

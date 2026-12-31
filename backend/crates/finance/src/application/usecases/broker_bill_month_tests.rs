@@ -1,23 +1,29 @@
 //! The broker's bill due in a closed month (ADR 0045): an act on a delivery doesn't lower it, and
 //! what one adds to it is due apart, in the current month (user, 2026-12-30).
 use chrono::NaiveDate;
-use shared_kernel::UseCaseError;
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::{RepositoryError, UseCaseError};
 use uuid::Uuid;
 
+use super::brokerage::{earn, sale_delivery, settle_books, write_books};
 use super::fixation::register::{RegisterFixationRequest, RegisterFixationUseCase};
 use super::fixation::remove::{RemoveFixationRequest, RemoveFixationUseCase};
 use super::fixtures::{Kit, date, sacks};
 use super::purchase::ContractInput;
 use super::purchase::update::{UpdatePurchaseRequest, UpdatePurchaseUseCase};
-use super::sale::cancel::{CancelSaleRequest, CancelSaleUseCase};
+use super::reversal_tests::cancel;
 use super::sale::reallocation::LineRequest;
 use super::sale::set_allocations::{SetSaleAllocationsRequest, SetSaleAllocationsUseCase};
 use super::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
+use super::settlement::register::{RegisterSettlementRequest, RegisterSettlementUseCase};
+use super::settlement::remove::{RemoveSettlementRequest, RemoveSettlementUseCase};
 use super::undo_check::{UndoTargets, check_undo};
+use crate::application::repositories::traits::unit_of_work::Changes;
 use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::purchase::{Purchase, PurchaseDraft};
 use crate::enterprise::entities::sale::Sale;
+use crate::enterprise::entities::title::Installment;
 use crate::enterprise::value_objects::calendar::{add_months, first_of_month, today};
 use crate::enterprise::value_objects::commission_rate::CommissionRate;
 use crate::enterprise::value_objects::commission_status::CommissionStatus;
@@ -171,15 +177,129 @@ async fn a_canceled_sale_does_not_lower_a_broker_s_bill_of_a_closed_month() {
     let sale = kit.store.state().sales[0].clone();
     close_january(&kit);
 
-    assert_january(
-        CancelSaleUseCase::new(kit.repositories.clone())
-            .handle(&kit.owner(), CancelSaleRequest { id: sale.id() })
-            .await,
-    );
+    assert_january(cancel(&kit, &sale).await);
 
     assert_eq!(bill(&kit, &brokerage), 5_000);
     assert_eq!(kit.commissions()[0].status(), CommissionStatus::Earned);
     assert_eq!(kit.store.state().sales, [sale]);
+}
+
+#[tokio::test]
+async fn a_partly_paid_installment_of_a_closed_month_is_not_lowered_either() {
+    let kit = Kit::new();
+    let (contract, brokerage) = brokered(
+        &kit,
+        ContractKind::Sale,
+        Pricing::ToBeFixed,
+        CommissionRate::PerSack(10),
+    );
+    let first = deliver(&kit, &contract).await;
+    deliver(&kit, &contract).await;
+    kit.pay(&kit.broker_payable(brokerage.id()).unwrap(), 1_000);
+    close_january(&kit);
+    let third = deliver(&kit, &contract).await;
+    assert_eq!(
+        installments(&kit, &brokerage),
+        [january(10_000), apart(5_000)]
+    );
+
+    cancel(&kit, &third).await.unwrap();
+    assert_january(cancel(&kit, &first).await);
+
+    assert_eq!(installments(&kit, &brokerage), [january(10_000)]);
+}
+
+#[tokio::test]
+async fn a_month_closed_while_a_load_was_being_saved_does_not_go_up() {
+    let kit = Kit::new();
+    let (contract, brokerage) = brokered(
+        &kit,
+        ContractKind::Sale,
+        Pricing::Fixed(12_000),
+        CommissionRate::PerSack(10),
+    );
+    deliver(&kit, &contract).await;
+    let sale = kit.sale(kit.buyer, 500, "2026-03-11T15:00:00Z");
+    let mut books = earn(&kit.repositories, &contract, &sale_delivery(&sale))
+        .await
+        .unwrap();
+    settle_books(&mut books, &kit.repositories, &kit.ports, &kit.owner())
+        .await
+        .unwrap();
+    close_january(&kit);
+    let mut changes = Changes::audited(ActionPerformed::new(
+        &kit.owner(),
+        "finance.test",
+        "sale",
+        sale.id(),
+    ));
+    write_books(&books, &mut changes);
+
+    let saved = kit.repositories.unit_of_work.commit(changes).await;
+
+    assert!(matches!(
+        saved,
+        Err(RepositoryError::PeriodClosed { month, .. }) if month == date("2026-01-01")
+    ));
+    assert_eq!(installments(&kit, &brokerage), [january(5_000)]);
+}
+
+#[tokio::test]
+async fn no_installment_takes_the_number_of_one_whose_payment_was_undone() {
+    let kit = Kit::new();
+    let (contract, brokerage) = brokered(
+        &kit,
+        ContractKind::Sale,
+        Pricing::ToBeFixed,
+        CommissionRate::PerSack(10),
+    );
+    let account = kit.account("Caixa", 0);
+    deliver(&kit, &contract).await;
+    close_january(&kit);
+    let load = deliver(&kit, &contract).await;
+    let payment = RegisterSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+        .handle(
+            &kit.owner(),
+            RegisterSettlementRequest {
+                card_id: None,
+                installments: None,
+                retry: None,
+                title_id: kit.broker_payable(brokerage.id()).unwrap().id(),
+                version: None,
+                installment_number: 2,
+                account_id: account.id(),
+                amount: 5_000,
+                interest: 0,
+                discount: 0,
+                settled_on: date("2026-04-10"),
+            },
+        )
+        .await
+        .unwrap()
+        .data;
+    RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+        .handle(
+            &kit.owner(),
+            RemoveSettlementRequest {
+                id: payment.id(),
+                reason: "Paguei a pessoa errada.".to_string(),
+            },
+        )
+        .await
+        .unwrap();
+    cancel(&kit, &load).await.unwrap();
+    assert_eq!(installments(&kit, &brokerage), [january(5_000)]);
+
+    deliver(&kit, &contract).await;
+
+    let numbers: Vec<i16> = kit
+        .broker_payable(brokerage.id())
+        .unwrap()
+        .installments()
+        .iter()
+        .map(Installment::number)
+        .collect();
+    assert_eq!(numbers, [1, 3]);
 }
 
 #[tokio::test]

@@ -898,6 +898,7 @@ mod tests {
                 gross: sale.value(),
                 alternate: None,
                 withheld: 0,
+                load: None,
             },
         )
         .unwrap()

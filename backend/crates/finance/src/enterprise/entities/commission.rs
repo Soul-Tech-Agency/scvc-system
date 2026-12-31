@@ -22,6 +22,21 @@ pub struct Delivery {
     pub withheld: i64,
     /// The other origin the same delivery's commission may be under (ADR 0037 R2 moves no row).
     pub alternate: Option<CommissionOrigin>,
+    /// The sale's ticket or, without one, the sale itself: the same load, undone, may come back
+    /// under another origin. A purchase registered again is another one.
+    pub load: Option<Uuid>,
+}
+
+/// What became of the load a commission is of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CommissionLoad {
+    /// The same as [`Delivery::load`], or the purchase.
+    pub id: Uuid,
+    /// Whether it was undone or left the contract. One whose commission a "Não cobrar" took back
+    /// was not.
+    pub undone: bool,
+    /// When, if known: a purchase without a bill leaves no moment.
+    pub undone_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,7 +83,15 @@ impl Commission {
         brokerage: &Brokerage,
         delivery: &Delivery,
     ) -> Result<Option<Self>, DomainError> {
-        let rate = brokerage.rate();
+        Self::by_rate(brokerage, brokerage.rate(), delivery)
+    }
+
+    /// The brokerage's commission on a load, by another one's rate when it was passed on from there.
+    pub fn by_rate(
+        brokerage: &Brokerage,
+        rate: CommissionRate,
+        delivery: &Delivery,
+    ) -> Result<Option<Self>, DomainError> {
         if rate.is_fixed() || delivery.origin == CommissionOrigin::Fixed {
             return Ok(None);
         }
@@ -220,21 +243,53 @@ impl Commission {
         }
     }
 
-    /// Leaves its broker only `amount` of it, when he leaves the contract; nothing cancels it.
-    /// Answers whether it changed.
+    /// Leaves its broker only `amount` of it, when he leaves the contract; nothing cancels it, and
+    /// its value says so in case its load is undone and comes back. Answers whether it changed.
     pub fn keep(&mut self, amount: i64) -> bool {
         if amount >= self.counted() {
             return false;
         }
+        self.value = Some(amount.max(0));
         if amount <= 0 {
             self.cancel();
-            return true;
-        }
-        self.value = Some(amount);
-        if self.rate.is_fixed() {
+        } else if self.rate.is_fixed() {
             self.rate = CommissionRate::Fixed(amount);
         }
         true
+    }
+
+    /// Goes on under the load that came back in place of its own, with what its broker had left of
+    /// it: nothing stays nothing.
+    pub fn follow(&mut self, delivery: &Delivery) {
+        self.origin = delivery.origin;
+        self.earned_on = delivery.date;
+        if self.value != Some(0) {
+            self.status = CommissionStatus::Earned;
+        }
+    }
+
+    /// `amount` of this reversed commission, owed again on the load that came back.
+    pub fn again(&self, amount: i64, delivery: &Delivery) -> Self {
+        Self {
+            id: Uuid::now_v7(),
+            origin: delivery.origin,
+            earned_on: delivery.date,
+            value: Some(amount),
+            status: CommissionStatus::Earned,
+            created_at: Utc::now(),
+            ..self.clone()
+        }
+    }
+
+    /// This commission, still without a price, given to the broker who comes next, by the same rate.
+    pub fn passed_to(&self, brokerage: &Brokerage) -> Self {
+        Self {
+            id: Uuid::now_v7(),
+            brokerage_id: brokerage.id(),
+            status: CommissionStatus::Pending,
+            created_at: Utc::now(),
+            ..self.clone()
+        }
     }
 
     /// Takes the whole commission back for good, whatever was paid of it (ADR 0037 R2 12.2). One
@@ -362,6 +417,7 @@ mod tests {
             gross,
             alternate: None,
             withheld: 0,
+            load: None,
         }
     }
 
@@ -438,7 +494,7 @@ mod tests {
         );
         assert_eq!(
             kept(&earned, 0),
-            (true, CommissionStatus::Canceled, Some(5_000))
+            (true, CommissionStatus::Canceled, Some(0))
         );
 
         let mut passed = Commission::passed_on(&brokerage(CommissionRate::PerSack(10)), 4_575);
@@ -446,6 +502,38 @@ mod tests {
         assert_eq!(passed.counted(), 4_575);
         assert!(passed.keep(1_000));
         assert_eq!(passed.rate(), CommissionRate::Fixed(1_000));
+    }
+
+    #[test]
+    fn a_commission_follows_its_load_with_what_its_broker_had_left_of_it() {
+        let earned = Commission::on_delivery(
+            &brokerage(CommissionRate::PerSack(10)),
+            &sale(30_000_000, None),
+        )
+        .unwrap()
+        .unwrap();
+        let back = Delivery {
+            date: date("2026-03-12"),
+            ..sale(60_000_000, None)
+        };
+
+        for (keeps, status) in [
+            (2_000, CommissionStatus::Earned),
+            (0, CommissionStatus::Canceled),
+        ] {
+            let mut followed = earned.clone();
+            followed.keep(keeps);
+            followed.revert();
+
+            followed.follow(&back);
+
+            assert_eq!(
+                (followed.id(), followed.origin()),
+                (earned.id(), back.origin)
+            );
+            assert_eq!(followed.earned_on(), back.date);
+            assert_eq!((followed.value(), followed.status()), (Some(keeps), status));
+        }
     }
 
     #[test]

@@ -1942,6 +1942,29 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn what_is_passed_on_of_a_fixed_amount_is_added_to_the_new_broker_s() {
+            let kit = Kit::new();
+            let (contract, brokerage, other) = partly_paid(&kit).await;
+
+            leaving(
+                &kit,
+                &kit.owner(),
+                &contract,
+                replace_by(other, 10_000),
+                Some(30_000),
+                Some(20_000),
+            )
+            .await
+            .unwrap();
+
+            let old = brokerage_of(&kit, brokerage.id());
+            assert_eq!(old.leftover(), Some(BrokerLeftover::Passed));
+            assert_eq!(kit.broker_payable(old.id()).unwrap().amount(), 30_000);
+            let next = current(&kit).unwrap();
+            assert_eq!(kit.broker_payable(next.id()).unwrap().amount(), 30_000);
+        }
+
+        #[tokio::test]
         async fn a_partly_paid_commission_needs_an_explicit_choice_from_who_may_give_it() {
             let kit = Kit::new();
             let (contract, brokerage, other) = partly_paid(&kit).await;
@@ -2041,6 +2064,31 @@ mod tests {
                 let old = kit.broker_payable(brokerage.id()).unwrap();
                 assert_eq!((old.amount(), old.settled()), (earned, 1_000));
                 assert_eq!(brokerage_of(&kit, brokerage.id()).leftover(), None);
+                assert_eq!(current(&kit).unwrap().broker_id(), other);
+            }
+        }
+
+        #[tokio::test]
+        async fn the_assistant_never_takes_out_a_paid_broker_who_still_has_to_receive() {
+            for rate in [CommissionRate::PerSack(10), CommissionRate::Percentage(50)] {
+                let kit = Kit::new();
+                let (contract, brokerage, earned, other) = partly_paid_by_load(&kit, rate).await;
+                let assistant = kit.owner().with_assistant_connection(Uuid::now_v7());
+                let replaced = || set(replacement(other, AppliesTo::NewLoads));
+
+                for patch in [replaced(), Some(BrokeragePatch::Remove)] {
+                    let result = change_keeping(&kit, &assistant, &contract, patch, None).await;
+
+                    let wanted = ("brokerage_leftover", LEFTOVER_ON_SCREEN.to_string());
+                    assert_eq!(refused(result), wanted);
+                }
+                assert_eq!(kit.brokerages().len(), 1);
+
+                let bill = kit.broker_payable(brokerage.id()).unwrap();
+                kit.pay(&bill, earned - 1_000);
+                change_keeping(&kit, &assistant, &contract, replaced(), None)
+                    .await
+                    .unwrap();
                 assert_eq!(current(&kit).unwrap().broker_id(), other);
             }
         }
@@ -2610,6 +2658,49 @@ mod tests {
                     .filter(|commission| commission.brokerage_id() == next.id())
                     .all(|commission| !commission.status().is_active())
             );
+        }
+
+        #[tokio::test]
+        async fn a_replaced_fixed_amount_does_not_cover_the_day_he_was_replaced() {
+            let kit = Kit::new();
+            let contract = kit.contract(
+                ContractKind::Sale,
+                2_000,
+                Pricing::Fixed(13_000),
+                PaymentModality::OnDelivery,
+                None,
+                None,
+            );
+            let old = kit.brokerage(&contract, CommissionRate::Fixed(50_000), Some("2026-06-30"));
+            let other = another_broker(&kit);
+            change(
+                &kit,
+                &contract,
+                set(BrokerageInput {
+                    rate: fixed(40_000),
+                    ..replacement(other, AppliesTo::NewLoads)
+                }),
+            )
+            .await
+            .unwrap();
+            kit.end_brokerage(old.id(), "2026-04-01T15:00:00Z");
+            for day in ["2026-03-31T15:00:00Z", "2026-04-01T15:00:00Z"] {
+                deliver(&kit, &contract, day).await;
+            }
+
+            change(
+                &kit,
+                &contract,
+                set(BrokerageInput {
+                    rate: per_sack(10),
+                    ..BrokerageInput::default()
+                }),
+            )
+            .await
+            .unwrap();
+
+            let next = current(&kit).unwrap();
+            assert_eq!(kit.broker_payable(next.id()).unwrap().amount(), 5_000);
         }
 
         #[tokio::test]

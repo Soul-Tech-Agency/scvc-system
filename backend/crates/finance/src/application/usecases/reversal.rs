@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use super::Repositories;
 use super::brokerage::{
-    bill_months, books_json, books_of, books_of_deliveries, brokers, take_back, write_books,
+    Book, bill_months, books_json, books_of, books_of_deliveries, brokers, take_back, write_books,
 };
 use super::commercial::{add_reversals, allocation_commission_origins};
 use super::freight::freight_json;
@@ -273,6 +273,9 @@ async fn lower_broker_bills(
             }
         }
         changes.periods.extend(bill_months(&books));
+        changes
+            .periods
+            .extend(books.iter().flat_map(Book::commission_months));
         write_books(&books, changes);
     }
     Ok(())

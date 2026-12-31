@@ -805,8 +805,14 @@ impl Title {
     }
 
     /// Adds `value` to the unsettled installment due on `due_on`, or appends one. The others keep
-    /// their numbers, dates and amounts.
-    pub fn grow_due(&mut self, due_on: NaiveDate, value: i64) -> Result<(), DomainError> {
+    /// their numbers, dates and amounts. A new one is numbered after `named` too, the highest one a
+    /// reversed payment names, so no other takes its place in the history.
+    pub fn grow_due(
+        &mut self,
+        due_on: NaiveDate,
+        value: i64,
+        named: i16,
+    ) -> Result<(), DomainError> {
         if self.is_reimbursed() {
             return Err(title_has_reimbursement());
         }
@@ -825,6 +831,7 @@ impl Title {
             .map(Installment::number)
             .max()
             .unwrap_or(0)
+            .max(named)
             .checked_add(1)
             .ok_or_else(|| invalid_installments("Parcelas demais."))?;
         self.installments.push(Installment {
@@ -1510,8 +1517,8 @@ mod tests {
         );
         receivable.settle(1, 400).unwrap();
 
-        receivable.grow_due(date("2026-04-14"), 500).unwrap();
-        receivable.grow_due(date("2026-04-14"), 200).unwrap();
+        receivable.grow_due(date("2026-04-14"), 500, 0).unwrap();
+        receivable.grow_due(date("2026-04-14"), 200, 0).unwrap();
 
         let found: Vec<_> = receivable
             .installments()

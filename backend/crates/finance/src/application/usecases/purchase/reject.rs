@@ -592,6 +592,7 @@ mod tests {
             RemoveSettlementRequest, RemoveSettlementUseCase,
         };
         use crate::enterprise::entities::brokerage::Brokerage;
+        use crate::enterprise::entities::settlement::Settlement;
         use crate::enterprise::value_objects::commission_rate::CommissionRate;
         use crate::enterprise::value_objects::commission_status::CommissionStatus;
         use crate::enterprise::value_objects::contract_kind::ContractKind;
@@ -699,13 +700,10 @@ mod tests {
             assert!(action.subject_ids.contains(&kit.broker));
         }
 
-        #[tokio::test]
-        async fn a_broker_s_payment_undone_after_the_purchase_takes_its_commission_with_it() {
-            let kit = Kit::new();
-            let (purchase, brokerage) = brokered_purchase(&kit).await;
+        async fn pay(kit: &Kit, brokerage: &Brokerage, amounts: &[i64]) -> Vec<Settlement> {
             let account = kit.account("Caixa", 0);
             let mut payments = Vec::new();
-            for amount in [3_000, 2_000] {
+            for amount in amounts {
                 payments.push(
                     RegisterSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
                         .handle(
@@ -718,7 +716,7 @@ mod tests {
                                 version: None,
                                 installment_number: 1,
                                 account_id: account.id(),
-                                amount,
+                                amount: *amount,
                                 interest: 0,
                                 discount: 0,
                                 settled_on: date("2026-04-10"),
@@ -729,19 +727,51 @@ mod tests {
                         .data,
                 );
             }
+            payments
+        }
+
+        async fn undo_payment(kit: &Kit, payment: &Settlement) -> Result<(), UseCaseError> {
+            RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &kit.owner(),
+                    RemoveSettlementRequest {
+                        id: payment.id(),
+                        reason: "Paguei a pessoa errada.".to_string(),
+                    },
+                )
+                .await
+                .map(|_| ())
+        }
+
+        #[tokio::test]
+        async fn the_closed_month_of_an_undone_purchase_keeps_its_commission_and_the_payment() {
+            let kit = Kit::new();
+            let (purchase, brokerage) = brokered_purchase(&kit).await;
+            let payments = pay(&kit, &brokerage, &[5_000]).await;
+            reject(&kit, &purchase).await;
+            kit.store
+                .close_month(kit.company_id, purchase.purchased_on());
+
+            let refused = undo_payment(&kit, &payments[0]).await;
+
+            assert!(matches!(
+                refused,
+                Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-03-01")
+            ));
+            assert_eq!(kit.commissions()[0].status(), CommissionStatus::Reverted);
+            let bill = kit.broker_payable(brokerage.id()).unwrap();
+            assert_eq!((bill.amount(), bill.open_amount()), (5_000, 0));
+        }
+
+        #[tokio::test]
+        async fn a_broker_s_payment_undone_after_the_purchase_takes_its_commission_with_it() {
+            let kit = Kit::new();
+            let (purchase, brokerage) = brokered_purchase(&kit).await;
+            let payments = pay(&kit, &brokerage, &[3_000, 2_000]).await;
             reject(&kit, &purchase).await;
 
             for (payment, left) in payments.iter().zip([Some((2_000, 0)), None]) {
-                RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
-                    .handle(
-                        &kit.owner(),
-                        RemoveSettlementRequest {
-                            id: payment.id(),
-                            reason: "Paguei a pessoa errada.".to_string(),
-                        },
-                    )
-                    .await
-                    .unwrap();
+                undo_payment(&kit, payment).await.unwrap();
                 let bill = kit.broker_payable(brokerage.id());
                 assert_eq!(bill.map(|bill| (bill.amount(), bill.open_amount())), left);
             }

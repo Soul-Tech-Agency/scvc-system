@@ -11,9 +11,10 @@ use crate::application::repositories::traits::commission_repository::{
 };
 use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::commission::{
-    Commission, CommissionMark, paid_shares, settled_of_live,
+    Commission, CommissionLoad, CommissionMark, paid_shares, settled_of_live,
 };
 use crate::enterprise::entities::commission_reversal::{BrokerDebitProposal, CommissionReversal};
+use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
 use crate::enterprise::value_objects::reversal_reason::ReversalReason;
@@ -123,6 +124,59 @@ fn totals(state: &State, company_id: Uuid, listed: &[Commission]) -> CommissionT
     totals
 }
 
+fn load_of(state: &State, commission: &Commission) -> Option<CommissionLoad> {
+    let reversal = state
+        .commission_reversals
+        .iter()
+        .find(|reversal| reversal.commission_id() == commission.id());
+    if reversal.is_some_and(|reversal| reversal.reason_code() == ReversalReason::NotCharged) {
+        return None;
+    }
+    let holds = |sale: &Sale, part: Uuid| {
+        let active = sale.allocations().active();
+        active.iter().any(|allocation| allocation.id() == part)
+    };
+    let sale = state.sales.iter().find(|sale| match commission.origin() {
+        CommissionOrigin::Sale(id) => sale.id() == id,
+        CommissionOrigin::SaleAllocation(id) => {
+            holds(sale, id) || state.allocation_sales.get(&id) == Some(&sale.id())
+        }
+        _ => false,
+    });
+    if let Some(sale) = sale {
+        let part = match commission.origin() {
+            CommissionOrigin::SaleAllocation(id) => Some(id),
+            _ => None,
+        };
+        return Some(CommissionLoad {
+            id: sale.ticket_id().unwrap_or(sale.id()),
+            undone: reversal.is_some()
+                || part.is_some_and(|id| !holds(sale, id))
+                || !sale.stands(part),
+            undone_at: reversal.map(CommissionReversal::created_at),
+        });
+    }
+    let CommissionOrigin::Purchase(id) = commission.origin() else {
+        return None;
+    };
+    let purchase = state
+        .purchases
+        .iter()
+        .find(|purchase| purchase.id() == id)?;
+    Some(CommissionLoad {
+        id,
+        undone: purchase.is_undone(),
+        undone_at: state
+            .titles
+            .iter()
+            .filter(|title| title.origin() == TitleOrigin::Purchase(id))
+            .filter_map(|title| title.reversed_by_offset_id())
+            .filter_map(|offset_id| state.offsets.iter().find(|offset| offset.id() == offset_id))
+            .map(|offset| offset.created_at())
+            .max(),
+    })
+}
+
 #[async_trait]
 impl CommissionRepository for FakeFinance {
     async fn find(
@@ -189,6 +243,23 @@ impl CommissionRepository for FakeFinance {
                         && brokerage_ids.contains(&commission.brokerage_id())
                 })
             })
+            .collect())
+    }
+
+    async fn loads(
+        &self,
+        company_id: Uuid,
+        brokerage_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, CommissionLoad>, RepositoryError> {
+        let state = self.state();
+        Ok(state
+            .commissions
+            .iter()
+            .filter(|commission| {
+                commission.company_id() == company_id
+                    && brokerage_ids.contains(&commission.brokerage_id())
+            })
+            .filter_map(|commission| Some((commission.id(), load_of(&state, commission)?)))
             .collect())
     }
 

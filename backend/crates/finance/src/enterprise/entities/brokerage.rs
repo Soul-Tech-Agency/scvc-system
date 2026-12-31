@@ -57,17 +57,26 @@ pub fn describe(
     }
 }
 
-/// Who earns a load of that day (user, 2026-12-30), from a contract's brokerages in the order they
-/// started: the broker of the day, even after he left. When what he still had to receive was passed
-/// on, the next one; when it was given up, nobody. A fixed amount already pays its loads.
-pub fn earner(brokerages: &[Brokerage], date: NaiveDate) -> Option<&Brokerage> {
-    brokerages
+/// The brokerages a load of that day may be of, from a contract's in the order they started: the one
+/// of the day, even after its broker left, and the next one after each whose rest was passed on.
+pub fn heirs(brokerages: &[Brokerage], date: NaiveDate) -> &[Brokerage] {
+    let from_day = brokerages
         .iter()
-        .skip_while(|brokerage| !brokerage.covers(date))
-        .find(|brokerage| {
-            brokerage.rate().is_fixed() || brokerage.leftover != Some(BrokerLeftover::Passed)
-        })
-        .filter(|brokerage| brokerage.rate().is_fixed() || brokerage.leftover.is_none())
+        .position(|brokerage| brokerage.covers(date))
+        .map_or(&[][..], |first| &brokerages[first..]);
+    from_day
+        .iter()
+        .position(|brokerage| brokerage.leftover != Some(BrokerLeftover::Passed))
+        .map_or(from_day, |last| &from_day[..=last])
+}
+
+/// Who earns a load of that day (user, 2026-12-30): the last of its [`heirs`], or nobody when what
+/// he still had to receive was given up. A fixed amount already pays the loads of its days.
+pub fn earner(brokerages: &[Brokerage], date: NaiveDate) -> Option<&Brokerage> {
+    let heirs = heirs(brokerages, date);
+    heirs
+        .last()
+        .filter(|last| last.leftover.is_none() && !heirs[0].rate().is_fixed())
 }
 
 impl Brokerage {
@@ -271,9 +280,18 @@ mod tests {
         for leftover in [None, passed, dropped] {
             assert_eq!(
                 earns(&[first(fixed, leftover), current()], "2026-03-09"),
-                Some(0)
+                None
             );
         }
+        let fixed_now = || ended(fixed, None, None);
+        assert_eq!(
+            earns(&[first(per_sack, passed), fixed_now()], "2026-03-09"),
+            Some(1)
+        );
+        assert_eq!(
+            earns(&[first(per_sack, passed), fixed_now()], "2026-03-10"),
+            None
+        );
     }
 
     #[test]

@@ -2798,7 +2798,8 @@ async fn write_commission(
         Stored::Changed(commission) => {
             let updated = sqlx::query(
                 "UPDATE finance.commissions
-                 SET rate_kind = $3, rate_value = $4, value = $5, status = $6
+                 SET rate_kind = $3, rate_value = $4, value = $5, status = $6, origin = $7,
+                     origin_id = $8, earned_on = $9
                  WHERE id = $1 AND company_id = $2",
             )
             .bind(commission.id())
@@ -2807,6 +2808,9 @@ async fn write_commission(
             .bind(commission.rate().stored_value())
             .bind(commission.value())
             .bind(commission.status().as_str())
+            .bind(commission.origin().kind().as_str())
+            .bind(commission.origin().id())
+            .bind(commission.earned_on())
             .execute(&mut *conn)
             .await?;
             expect_one(updated.rows_affected(), "commissions")?;

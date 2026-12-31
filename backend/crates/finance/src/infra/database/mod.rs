@@ -196,6 +196,8 @@ fn conflict(table: &str) -> RepositoryError {
 #[cfg(test)]
 mod account_opening_tests;
 #[cfg(test)]
+mod broker_load_back_tests;
+#[cfg(test)]
 mod card_account_migration_tests;
 #[cfg(test)]
 mod card_bill_explain_tests;

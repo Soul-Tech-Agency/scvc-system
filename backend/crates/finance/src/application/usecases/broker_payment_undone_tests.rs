@@ -531,21 +531,26 @@ async fn a_correction_goes_on_when_another_load_takes_the_same_payment() {
 
 #[tokio::test]
 async fn a_bill_due_in_a_closed_month_keeps_the_payment() {
-    let sold = brokered();
-    let sale = delivered(&sold.kit, &sold.contract, 500).await;
-    let payment = sold.pay(5_000).await;
-    cancel(&sold.kit, &sale).await.unwrap();
-    sold.kit
-        .store
-        .close_month(sold.kit.company_id, date("2026-06-01"));
+    for amounts in [&[5_000][..], &[3_000, 2_000]] {
+        let sold = brokered();
+        let sale = delivered(&sold.kit, &sold.contract, 500).await;
+        let mut payments = Vec::new();
+        for amount in amounts {
+            payments.push(sold.pay(*amount).await);
+        }
+        cancel(&sold.kit, &sale).await.unwrap();
+        sold.kit
+            .store
+            .close_month(sold.kit.company_id, date("2026-06-01"));
 
-    let refused = sold.reverse(&payment).await;
+        let refused = sold.reverse(&payments[0]).await;
 
-    assert!(matches!(
-        refused,
-        Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-06-01")
-    ));
-    assert_eq!(sold.bill(), Some((5_000, 0)));
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-06-01")
+        ));
+        assert_eq!(sold.bill(), Some((5_000, 0)));
+    }
 }
 
 #[tokio::test]

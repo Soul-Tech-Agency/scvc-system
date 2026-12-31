@@ -1,11 +1,11 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use shared_kernel::{PageRequest, RepositoryError};
 use uuid::Uuid;
 
-use crate::enterprise::entities::commission::{Commission, CommissionMark};
+use crate::enterprise::entities::commission::{Commission, CommissionLoad, CommissionMark};
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::commission_status::CommissionStatus;
 use crate::enterprise::value_objects::period::DatePeriod;
@@ -59,6 +59,13 @@ pub trait CommissionRepository: Send + Sync {
         company_id: Uuid,
         brokerage_ids: &[Uuid],
     ) -> Result<HashSet<Uuid>, RepositoryError>;
+
+    /// What became of the load of each commission of these brokerages, by the commission.
+    async fn loads(
+        &self,
+        company_id: Uuid,
+        brokerage_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, CommissionLoad>, RepositoryError>;
 
     async fn list(
         &self,
