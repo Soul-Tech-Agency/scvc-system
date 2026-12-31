@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, Download, ImageOff, Play, VideoOff } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -228,6 +228,13 @@ export function MediaViewer({ items, index, onIndexChange, onClose, onCloseAutoF
   const number = item ? sameKind.indexOf(item) + 1 : 1;
   const title = `${isVideo(position) ? "Vídeo" : "Foto"} ${number} de ${sameKind.length}`;
   const returnFocus = useReturnFocus(onCloseAutoFocus);
+  const content = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const focused = document.activeElement;
+    const isLost = focused === document.body || focused?.matches(":disabled");
+    if (index !== null && isLost) content.current?.focus();
+  }, [index, total]);
 
   const move = (delta: number) => {
     const next = position + delta;
@@ -237,6 +244,7 @@ export function MediaViewer({ items, index, onIndexChange, onClose, onCloseAutoF
   return (
     <Dialog open={open} onOpenChange={(next) => (next ? undefined : onClose())}>
       <DialogContent
+        ref={content}
         className="h-dvh max-w-none gap-3 overflow-y-auto rounded-none max-sm:max-h-dvh max-sm:rounded-none sm:h-auto sm:max-w-3xl sm:rounded-lg"
         onOpenAutoFocus={returnFocus.onOpenAutoFocus}
         onCloseAutoFocus={returnFocus.onCloseAutoFocus}
