@@ -132,8 +132,8 @@ describe("the notice of a ticket that left a balance negative", () => {
   });
 
   it.each([
-    [load(), PRODUCER_TITLE, "O saldo de João da Silva já foi acertado."],
-    [load({ participants: [own] }), COMPANY_TITLE, "O estoque da companhia já foi acertado."],
+    [load(), PRODUCER_TITLE, "Hoje o saldo de João da Silva não está negativo em Milho, na safra Milho 2026."],
+    [load({ participants: [own] }), COMPANY_TITLE, "Hoje o estoque da companhia não está negativo em Milho, na safra Milho 2026."],
   ])("stays true after somebody covers the balance, and asks for nothing more (%#)", async (ticket, title, settled) => {
     serveBalanceNow(0);
     show(ticket);

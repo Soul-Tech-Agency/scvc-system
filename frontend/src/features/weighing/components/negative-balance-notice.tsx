@@ -64,17 +64,18 @@ export function NegativeBalanceNotice({
   const balance = ownStock ? "estoque da companhia" : `saldo de ${ownerText}`;
   const title = ownStock ? "O estoque da companhia ficou negativo" : "O saldo do produtor ficou negativo";
 
+  const where = `${productText}${harvestText(negative, grain)}`;
+
   if (stillNegative === false) {
     return (
       <Alert variant="info" role={undefined} className="mt-2">
         <CircleCheck aria-hidden="true" />
         <AlertTitle>{title}</AlertTitle>
-        <AlertDescription>{`O ${balance} já foi acertado.`}</AlertDescription>
+        <AlertDescription>{`Hoje o ${balance} não está negativo em ${where}.`}</AlertDescription>
       </Alert>
     );
   }
 
-  const where = `${productText}${harvestText(negative, grain)}`;
   const balanceHref = `${STOCK_BALANCES_PATH}?${new URLSearchParams({
     produto: productId ?? "",
     dono: ownStock ? "companhia" : (ownerId ?? ""),
