@@ -5,7 +5,7 @@ use uuid::Uuid;
 use crate::enterprise::value_objects::ticket_link::{TicketLink, TicketLinkDetail};
 
 fn detail_json(detail: &TicketLinkDetail) -> Value {
-    json!({
+    let mut value = json!({
         "contract_id": detail.contract_id,
         "contract_number": detail.contract_number,
         "fixation_ids": detail.fixation_ids,
@@ -16,7 +16,11 @@ fn detail_json(detail: &TicketLinkDetail) -> Value {
         "number": detail.number,
         "series": detail.series,
         "status": detail.status,
-    })
+    });
+    if let Some(advance) = detail.title_advance_cents {
+        value["title_advance_cents"] = json!(advance);
+    }
+    value
 }
 
 pub fn links_json(links: &[TicketLink]) -> Value {
@@ -62,6 +66,7 @@ fn detail_from(value: &Value) -> Result<Option<TicketLinkDetail>, DomainError> {
         title_role: value["title_role"].as_str().map(str::parse).transpose()?,
         title_amount_cents: value["title_amount_cents"].as_i64(),
         title_settled_cents: value["title_settled_cents"].as_i64(),
+        title_advance_cents: value["title_advance_cents"].as_i64(),
         number: text(value, "number"),
         series: text(value, "series"),
         status: text(value, "status"),
@@ -105,7 +110,8 @@ mod tests {
                     title_id: Some(Uuid::now_v7()),
                     title_role: Some(TitleRole::SaleReceivable),
                     title_amount_cents: Some(150_000),
-                    title_settled_cents: Some(0),
+                    title_settled_cents: Some(90_000),
+                    title_advance_cents: Some(40_000),
                     ..TicketLinkDetail::default()
                 }),
                 allocated: false,

@@ -51,6 +51,10 @@ fn detail(link: &TicketCommercialLink) -> Option<TicketLinkDetail> {
         title_role: link.title.map(|title| title_role(title.role)),
         title_amount_cents: link.title.map(|title| title.amount_cents),
         title_settled_cents: link.title.map(|title| title.settled_cents),
+        title_advance_cents: link
+            .title
+            .map(|title| title.advance_cents)
+            .filter(|amount| *amount > 0),
         ..TicketLinkDetail::default()
     })
 }
@@ -182,6 +186,7 @@ mod tests {
                 role: FinanceTitleRole::SaleReceivable,
                 amount_cents: 150_000,
                 settled_cents: 50_000,
+                advance_cents: 20_000,
             }),
             ..TicketCommercialLink::new(TicketCommercialLinkKind::Sale, Uuid::now_v7())
         };
@@ -196,9 +201,26 @@ mod tests {
                 title_role: Some(TitleRole::SaleReceivable),
                 title_amount_cents: Some(150_000),
                 title_settled_cents: Some(50_000),
+                title_advance_cents: Some(20_000),
                 ..TicketLinkDetail::default()
             })
         );
+    }
+
+    #[test]
+    fn a_title_with_nothing_deducted_says_nothing_of_an_advance() {
+        let link = TicketCommercialLink {
+            title: Some(TicketLinkTitle {
+                id: Uuid::now_v7(),
+                role: FinanceTitleRole::SaleReceivable,
+                amount_cents: 150_000,
+                settled_cents: 50_000,
+                advance_cents: 0,
+            }),
+            ..TicketCommercialLink::new(TicketCommercialLinkKind::Sale, Uuid::now_v7())
+        };
+
+        assert_eq!(detail(&link).unwrap().title_advance_cents, None);
     }
 
     #[test]

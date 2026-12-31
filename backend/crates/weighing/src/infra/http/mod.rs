@@ -5139,6 +5139,7 @@ mod tests {
                     title_id: Some(Uuid::now_v7()),
                     title_amount_cents: Some(150_000),
                     title_settled_cents: Some(50_000),
+                    title_advance_cents: Some(20_000),
                     ..TicketLinkDetail::default()
                 }),
                 allocated: false,
@@ -5160,6 +5161,8 @@ mod tests {
         assert_eq!(all["data"][0]["kind"], "sale");
         assert_eq!(all["data"][0]["detail"]["title_amount_cents"], 150_000);
         assert_eq!(all["data"][0]["detail"]["title_settled_cents"], 50_000);
+        assert_eq!(all["data"][0]["detail"]["title_advance_cents"], 20_000);
+        assert_eq!(bare["data"][0]["detail"].get("title_advance_cents"), None);
         assert_eq!(reader, StatusCode::OK, "{bare}");
         assert_eq!(bare.get("undo_refused"), Some(&Value::Null));
         assert_eq!(bare["data"][0]["kind"], "sale");
