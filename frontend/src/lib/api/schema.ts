@@ -83484,7 +83484,7 @@ export interface operations {
                     "application/json": components["schemas"]["TicketBody"];
                 };
             };
-            /** @description The ticket, created; its codes became aliases of the scale, and it went to the stock (`requested`), waits for links (`awaiting_links`), or never goes (`skipped`). Without `ticket:read`, as the scale's key, this answer and the 200 leave out what the sender didn't send: the names of the scale, the registry and people are `null`, `corrections` is empty even when `corrected`, and no mark, decision, or change or deletion at the scale is shown */
+            /** @description The ticket, created; its codes became aliases of the scale, and it went to the stock (`requested`), waits for links (`awaiting_links`), or never goes (`skipped`). Without `ticket:read`, as the scale's key, this answer and the 200 leave out what the sender didn't send: the names of the scale, the registry and people, who answers for the scale, and the linked product's category and unit are `null`, `corrections` is empty even when `corrected`, and no mark, decision, or change or deletion at the scale is shown */
             201: {
                 headers: {
                     [name: string]: unknown;
