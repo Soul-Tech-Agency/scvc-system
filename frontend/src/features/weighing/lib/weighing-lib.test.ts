@@ -90,7 +90,7 @@ describe("ticket view", () => {
 
     const ownStock = rejectionCause("insufficient_stock", aTicket({ product: grain, participants: [own] }));
     expect(ownStock.text).toBe(
-      "O estoque recusou este ticket pela regra antiga, quando o estoque da companhia não podia ficar negativo. Relance o ticket: ele entra no estoque e, se faltar grão, o estoque da companhia fica negativo com um aviso em Estoque.",
+      "O estoque recusou este ticket pela regra antiga, quando o estoque da companhia não podia ficar negativo. Se o grão saiu mesmo, relance o ticket: ele entra no estoque e, se faltar grão, o estoque da companhia fica negativo com um aviso em Estoque.",
     );
     expect(ownStock.fix).toBeNull();
     expect(rejectionCause("insufficient_stock", aTicket({ product: seed, participants: [own] })).text).toBe(

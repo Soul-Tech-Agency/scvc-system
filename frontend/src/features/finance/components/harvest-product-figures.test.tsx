@@ -89,6 +89,14 @@ describe("HarvestProductFigures", () => {
     expect(screen.queryByText(/por valor/)).not.toBeInTheDocument();
   });
 
+  it("says once that what a closing kept leaves the contracts by value out, with or without them", async () => {
+    renderFigures(aProductPosition({ to_deliver: 0, to_receive: 0 }), "kept");
+    const coverage = await screen.findByRole("table", { name: "Cobertura das vendas de Soja" });
+    const sentence = screen.getByText("Contratos por valor não entram nestas sacas. O que falta neles hoje está em Contratos.");
+    expect(coverage.compareDocumentPosition(sentence)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(screen.queryByText("Sem contar contratos por valor.")).not.toBeInTheDocument();
+  });
+
   it("names the missing prices and links the unpriced sales only to who reads them", async () => {
     const product = aProductPosition({
       average_sale_price: null,

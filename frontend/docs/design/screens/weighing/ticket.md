@@ -188,7 +188,7 @@ When there are two missing links, the first button is `default` and the second `
 
 | Code | Text | Extra buttons |
 |---|---|---|
-| `insufficient_stock` when the producer is the company's own stock (`own_stock`), grain | "O estoque recusou este ticket pela regra antiga, quando o estoque da companhia não podia ficar negativo. Relance o ticket: ele entra no estoque e, se faltar grão, o estoque da companhia fica negativo com um aviso em Estoque." | none besides "Relançar no estoque" (EST-10) |
+| `insufficient_stock` when the producer is the company's own stock (`own_stock`), grain | "O estoque recusou este ticket pela regra antiga, quando o estoque da companhia não podia ficar negativo. Se o grão saiu mesmo, relance o ticket: ele entra no estoque e, se faltar grão, o estoque da companhia fica negativo com um aviso em Estoque." | none besides "Relançar no estoque" (EST-10) |
 | the same, a product that isn't grain | "O estoque da companhia não tem essa quantidade. Depois de lançada a entrada que faltou, relance o ticket." | none besides "Relançar no estoque" (#72) |
 | `insufficient_stock` for a partner | "O estoque recusou este ticket pela regra antiga, quando o saldo do parceiro não podia ficar negativo. Relance o ticket: ele entra no estoque e, se faltar saldo, o saldo fica negativo com um aviso em Estoque." | none besides "Relançar no estoque" |
 | `product_not_found` | "O produto vinculado não existe mais no estoque. Vincule o código da balança a outro produto e relance o ticket." | "Trocar o produto vinculado" (link dialog) |

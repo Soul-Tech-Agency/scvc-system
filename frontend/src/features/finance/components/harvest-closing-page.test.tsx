@@ -155,7 +155,11 @@ describe("HarvestClosingPage", () => {
 
     expect(await screen.findByRole("heading", { name: "Estoque negativo de Soja" })).toBeInTheDocument();
     expect(text(screen.getByText(/^Falta entrada:/))).toBe("Falta entrada: 100,00 sc (6.000 kg)");
-    expect(screen.getByText(/o estoque da companhia estava negativo/)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Quando a safra foi fechada, o estoque da companhia estava negativo. O saldo volta ao certo quando a entrada que falta for registrada.",
+      ),
+    ).toBeInTheDocument();
     expect(screen.queryByText(/relance cada ticket/)).not.toBeInTheDocument();
   });
 
@@ -339,6 +343,53 @@ describe("HarvestClosingPage", () => {
     expect(rows[2]).toHaveAttribute("aria-current", "page");
     expect(within(rows[1] as HTMLElement).getByRole("link", { name: "Ver o fechamento de 20/05/2026" })).toBeInTheDocument();
     expect(await seriousAxeViolations(document.body)).toEqual([]);
+  });
+
+  it("shows only what was kept of a reopened closing, with nothing to do about it", async () => {
+    const none = { surplus_quantity: 0, surplus_price_per_sack: null, surplus_value: 0, surplus_status: null, surplus_movement_id: null };
+    const reopened = aClosing({
+      status: "reopened",
+      reopened_at: "2026-05-12T12:00:00Z",
+      reopened_by_name: "Ana Souza",
+      reopen_reason: "Compra registrada depois",
+      products: [
+        aClosingProduct({
+          ...none,
+          missing_quantity: 20_799_000,
+          tickets: TWO_TICKETS.map((ticket) => ({ ...ticket, refused: "lacks_entry" })),
+        }),
+        aClosingProduct({
+          ...none,
+          product_id: "01960000-0000-7000-8000-0000000000f9",
+          product_name: "Milho",
+          missing_quantity: 6_000_000,
+          tickets: [],
+        }),
+        aClosingProduct({
+          product_id: "01960000-0000-7000-8000-0000000000fa",
+          product_name: "Trigo",
+          surplus_status: "rejected",
+          surplus_movement_id: null,
+          surplus_rejection_code: "invalid",
+        }),
+      ],
+    });
+    serveClosing(() => reopened);
+    serveClosings(() => [reopened]);
+    renderPage(<HarvestClosingPage id={CLOSING_ID} />);
+
+    expect(await screen.findByText("Este fechamento foi reaberto")).toBeInTheDocument();
+    expect(screen.getAllByText(/^Falta entrada:/).map((line) => text(line))).toEqual([
+      "Falta entrada: 346,65 sc (20.799 kg)",
+      "Falta entrada: 100,00 sc (6.000 kg)",
+    ]);
+    expect(screen.getByRole("table", { name: "Cargas que ficaram sem entrada, de Soja" })).toBeInTheDocument();
+    expect(screen.getByText("Quando a safra foi fechada, o estoque da companhia estava negativo.")).toBeInTheDocument();
+    expect(screen.getByText("O estoque não aceitou a quantidade da sobra.")).toBeInTheDocument();
+    for (const instruction of [/registre a entrada/, /Registre a sobra à mão/, /^Cargas pesadas depois do fechamento/]) {
+      expect(screen.queryByText(instruction)).not.toBeInTheDocument();
+    }
+    expect(screen.queryByRole("link", { name: "Registrar ajuste" })).not.toBeInTheDocument();
   });
 
   it("hides the reopening from a member who is not an owner", async () => {

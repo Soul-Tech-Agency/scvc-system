@@ -65,7 +65,7 @@ const REJECTIONS: Readonly<Record<string, Omit<RejectionCause, "code">>> = {
 };
 
 const OWN_GRAIN_REFUSAL: Omit<RejectionCause, "code"> = {
-  text: "O estoque recusou este ticket pela regra antiga, quando o estoque da companhia não podia ficar negativo. Relance o ticket: ele entra no estoque e, se faltar grão, o estoque da companhia fica negativo com um aviso em Estoque.",
+  text: "O estoque recusou este ticket pela regra antiga, quando o estoque da companhia não podia ficar negativo. Se o grão saiu mesmo, relance o ticket: ele entra no estoque e, se faltar grão, o estoque da companhia fica negativo com um aviso em Estoque.",
   short: "o estoque da companhia não podia ficar negativo (regra antiga).",
   fix: null,
 };

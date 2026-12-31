@@ -83,8 +83,8 @@ export const HARVEST_CLOSING_TEXTS = {
   coveredLoads: "O estoque da companhia já cobria as cargas.",
   missingThen:
     "Quando a safra foi fechada, estas cargas estavam recusadas por falta de entrada e sem venda. Veja a situação de cada uma no ticket.",
-  missingNegative:
-    "Quando a safra foi fechada, o estoque da companhia estava negativo. O saldo volta ao certo quando a entrada que falta for registrada.",
+  missingNegative: "Quando a safra foi fechada, o estoque da companhia estava negativo.",
+  missingNegativeHelp: "O saldo volta ao certo quando a entrada que falta for registrada.",
   leftOut: "Quando a safra foi fechada, estas cargas foram deixadas de fora.",
   repostedLoads: "As outras cargas cabiam no estoque da companhia e foram lançadas de novo.",
   carriedHelp: "Vem de um fechamento reaberto.",
@@ -202,7 +202,7 @@ function missingHelp(isOwner: boolean): string {
   return `Para virarem venda, registre a entrada que falta e relance cada ticket. O fechamento vai aparecer como desatualizado; para atualizar os números, ${isOwner ? "reabra" : "peça a um dono para reabrir a safra"} e feche de novo. Se a entrada for uma compra ou um ticket manual, ou se a carga for um ticket manual, um dono precisa reabrir a safra antes: registre a entrada e feche de novo, e as cargas são lançadas no fechamento.`;
 }
 
-function MissingEntry({ product }: { product: ClosingProduct }) {
+function MissingEntry({ product, reopened }: { product: ClosingProduct; reopened: boolean }) {
   const isOwner = useIsOwner();
   const missing = product.missing_quantity ?? 0;
   if (missing === 0) {
@@ -215,10 +215,13 @@ function MissingEntry({ product }: { product: ClosingProduct }) {
       {product.tickets.some((ticket) => ticket.refused === "lacks_entry") ? (
         <>
           <p>{HARVEST_CLOSING_TEXTS.missingThen}</p>
-          <p>{missingHelp(isOwner)}</p>
+          {reopened ? null : <p>{missingHelp(isOwner)}</p>}
         </>
       ) : (
-        <p>{HARVEST_CLOSING_TEXTS.missingNegative}</p>
+        <p>
+          {HARVEST_CLOSING_TEXTS.missingNegative}
+          {reopened ? null : ` ${HARVEST_CLOSING_TEXTS.missingNegativeHelp}`}
+        </p>
       )}
     </div>
   );
@@ -242,6 +245,7 @@ function SurplusBlock({
   const name = product.product_name ?? "Produto";
   const id = product.product_id;
   const status = product.surplus_status;
+  const reopened = closing.status === "reopened";
   const hasSurplus = product.surplus_quantity > 0;
   const withSurplus = hasTechnicalSurplus(product);
   const lacking = product.tickets.filter((ticket) => ticket.refused === "lacks_entry");
@@ -258,7 +262,7 @@ function SurplusBlock({
       </div>
       <CarriedSurplus product={product} help={HARVEST_CLOSING_TEXTS.carriedHelp} />
       {!withSurplus ? (
-        <MissingEntry product={product} />
+        <MissingEntry product={product} reopened={reopened} />
       ) : hasSurplus ? (
         <p className="tabular-nums">
           {`${sacks(product.surplus_quantity)} (${formatQuantity(product.surplus_quantity, "kg")}) × ${
@@ -294,8 +298,8 @@ function SurplusBlock({
             !["invalid", "product_not_found", "harvest_not_found"].includes(product.surplus_rejection_code) ? (
               <p className="text-muted-foreground">{`Código: ${product.surplus_rejection_code}`}</p>
             ) : null}
-            <p>{HARVEST_CLOSING_TEXTS.rejectedWhat}</p>
-            {canCreateMovements ? (
+            {reopened ? null : <p>{HARVEST_CLOSING_TEXTS.rejectedWhat}</p>}
+            {canCreateMovements && !reopened ? (
               <Button asChild variant="outline" className="text-foreground">
                 <Link href={adjustmentPath(id, closing.harvest_id)}>{HARVEST_CLOSING_TEXTS.registerAdjustment}</Link>
               </Button>
@@ -643,7 +647,7 @@ function ClosingView({ id }: { id: string }) {
             ) : null}
           </div>
         ))}
-        {isMerchant ? (
+        {isMerchant && !reopened ? (
           <p className="max-w-prose text-sm text-muted-foreground">
             {isOwner ? HARVEST_CLOSING_TEXTS.lastLineOwner : HARVEST_CLOSING_TEXTS.lastLine}
           </p>
