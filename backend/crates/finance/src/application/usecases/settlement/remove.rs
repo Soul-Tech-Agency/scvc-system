@@ -43,6 +43,8 @@ pub const CORRECTION_OF_UNDONE_LOAD: &str = "Uma carga desta conta foi desfeita 
 
 pub const CORRECTION_OF_BROKER_PAYMENT: &str = "O corretor já recebeu a comissão de uma carga que foi desfeita. Sem esta baixa, a conta dele diminui e não aceita o mesmo valor de novo. Se a carga vai ser lançada de novo, lance antes e corrija depois. Se não, use Estornar e registre só o que ainda falta pagar. Nada foi estornado.";
 
+pub const CORRECTION_OF_BROKER_DEBIT: &str = "O pagamento desta comissão foi estornado. Sem esta baixa, a conta do corretor diminui e não aceita o mesmo valor de novo. Use Estornar e registre só o que ainda falta receber. Nada foi estornado.";
+
 pub const RELOAD_TO_REVERSE: &str = "A operação desta conta foi desfeita. Recarregue a página e estorne a baixa de novo. Nada foi estornado.";
 
 pub const NO_MONEY_NO_CREDIT: &str = "Se nenhum dinheiro entrou, não há crédito do cliente para guardar. Escolha uma opção ou a outra. Nada foi estornado.";
@@ -359,11 +361,10 @@ impl RemoveSettlementUseCase {
             changes.credit.entries.push(Stored::Changed(entry));
         }
         retire_undone(&self.repositories, actor, self.paid_load(), &mut changes).await?;
-        if self.to_correct == Some(true) && broker_bill_shrank(&changes, &stored) {
-            return Err(rule(
-                "correction_of_undone_operation",
-                CORRECTION_OF_BROKER_PAYMENT,
-            ));
+        if self.to_correct == Some(true)
+            && let Some(message) = broker_bill_shrank(&changes, &stored)
+        {
+            return Err(rule("correction_of_undone_operation", message));
         }
         if let Some(proof) = proof {
             period_lock::check(&self.repositories, &changes).await?;
@@ -384,21 +385,24 @@ impl RemoveSettlementUseCase {
     }
 }
 
-/// Whether the reversal leaves a broker's bill that doesn't accept the same payment again.
-fn broker_bill_shrank(changes: &Changes, settlement: &Settlement) -> bool {
-    let accepts = |title: &Title| {
-        !title.is_removed()
-            && title.installments().iter().any(|installment| {
-                installment.number() == settlement.installment_number()
-                    && installment.open() >= settlement.amount()
-            })
-    };
-    changes
+/// What to say when the reversal leaves a broker's bill, or the one of a debit of his, that doesn't
+/// accept the same payment again.
+fn broker_bill_shrank(changes: &Changes, settlement: &Settlement) -> Option<&'static str> {
+    let title = changes
         .titles
         .iter()
         .map(Stored::entity)
-        .filter(|title| title.id() == settlement.title_id())
-        .any(|title| matches!(title.origin(), TitleOrigin::Brokerage(_)) && !accepts(title))
+        .find(|title| title.id() == settlement.title_id())?;
+    let accepts = !title.is_removed()
+        && title.installments().iter().any(|installment| {
+            installment.number() == settlement.installment_number()
+                && installment.open() >= settlement.amount()
+        });
+    match title.origin() {
+        TitleOrigin::Brokerage(_) if !accepts => Some(CORRECTION_OF_BROKER_PAYMENT),
+        TitleOrigin::BrokerDebit(_) if !accepts => Some(CORRECTION_OF_BROKER_DEBIT),
+        _ => None,
+    }
 }
 
 #[cfg(test)]

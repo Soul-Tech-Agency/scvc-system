@@ -556,6 +556,52 @@ async fn each_change_of_a_debit_says_only_what_it_means_and_stays_in_its_company
     refused(&pool, with_its_bill, "broker_debit_events_title_fkey").await;
 }
 
+#[sqlx::test(migrations = false)]
+async fn a_debit_is_read_as_its_last_change_left_it_and_only_in_its_company(pool: PgPool) {
+    migrate(&pool).await;
+    let broker = Broker::new(&pool, Uuid::now_v7()).await;
+    let (_, proposal) = broker.reverse(&pool).await;
+    let commissions = pg_repositories(&pool).commissions;
+    let read = async || {
+        let debits = commissions
+            .broker_debits(broker.company, broker.brokerage)
+            .await
+            .unwrap();
+        assert_eq!(debits.len(), 1);
+        assert_eq!(debits[0].proposal_id, proposal);
+        assert_eq!(debits[0].commission_id, broker.commission);
+        let debit = &debits[0];
+        (debit.seq, debit.amount, debit.declined, debit.to_check)
+    };
+    assert_eq!(read().await, (0, 3_000, false, false));
+
+    for (change, expected) in [
+        (LOWERED, (1, 2_000, false, false)),
+        (DECLINED, (2, 2_000, true, false)),
+        (
+            "'to_check', 'load_back', 500, NULL, NULL, NULL",
+            (3, 500, true, true),
+        ),
+        (
+            "'reopened', NULL, 500, NULL, NULL, gen_random_uuid()",
+            (4, 500, false, false),
+        ),
+    ] {
+        run(&pool, broker.event(proposal, expected.0, change))
+            .await
+            .unwrap();
+        assert_eq!(read().await, expected);
+    }
+
+    let another = Uuid::now_v7();
+    let foreign = commissions.broker_debits(another, broker.brokerage).await;
+    assert!(foreign.unwrap().is_empty());
+    for (company, expected) in [(broker.company, Some(broker.brokerage)), (another, None)] {
+        let found = commissions.brokerage_of_debit(company, proposal).await;
+        assert_eq!(found.unwrap(), expected);
+    }
+}
+
 /// The purge of the version before knows only the proposals.
 #[sqlx::test(migrations = false)]
 async fn the_debits_history_leaves_with_its_proposal(pool: PgPool) {

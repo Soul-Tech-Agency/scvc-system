@@ -54,6 +54,7 @@ use uuid::Uuid;
 use crate::application::repositories::traits::contract_repository::RemovalNote;
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::board_price::BoardPrice;
+use crate::enterprise::entities::broker_debit::BrokerDebitEvent;
 use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::card::Card;
 use crate::enterprise::entities::category::Category;
@@ -158,6 +159,7 @@ pub struct State {
     pub commissions: Vec<Commission>,
     pub commission_reversals: Vec<CommissionReversal>,
     pub broker_debit_proposals: Vec<BrokerDebitProposal>,
+    pub broker_debit_events: Vec<BrokerDebitEvent>,
     pub quality_standards: Vec<QualityStandard>,
     pub contract_qualities: Vec<ContractQuality>,
     pub harvest_closings: Vec<HarvestClosing>,
