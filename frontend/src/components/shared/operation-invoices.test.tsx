@@ -271,7 +271,7 @@ describe("OperationInvoices on a sale with a note issued outside the system", ()
     await userEvent.click(issue);
     const question = await screen.findByRole("alertdialog", { name: "Emitir outra nota para esta venda?" });
     expect(question).toHaveTextContent(
-      "Esta venda já tem a nota 1203, emitida fora do sistema por Cerealista Boa Safra. Se emitir outra, a venda fica com duas notas.",
+      "Esta venda já tem a nota 1203, emitida fora do sistema por Cerealista Boa Safra. Se emitir outra, a venda fica com duas notas. Se a nota 1203 foi cancelada na SEFAZ, remova-a antes, na página dela.",
     );
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
@@ -333,7 +333,7 @@ describe("OperationInvoices on a sale with a note issued outside the system", ()
 
     await userEvent.click(await screen.findByRole("button", ISSUE));
     expect(await screen.findByRole("alertdialog")).toHaveTextContent(
-      "Esta venda já tem as notas 1203 e 1204, emitidas fora do sistema. Se emitir outra, a venda fica com mais uma nota.",
+      "Esta venda já tem as notas 1203 e 1204, emitidas fora do sistema. Se emitir outra, a venda fica com mais uma nota. Se alguma delas foi cancelada na SEFAZ, remova-a antes, na página dela.",
     );
   });
 });

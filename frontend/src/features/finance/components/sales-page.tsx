@@ -431,10 +431,12 @@ function SalesList() {
             <span className="text-sm">
               <Quantity value={sale.quantity} unit="sc" also="kg" layout="inline" abbr={sale.id === firstId} />
             </span>
-            <span className="flex flex-wrap items-start gap-x-3 text-sm tabular-nums">
-              <PriceCell sale={sale} />
-              <ValueCell sale={sale} />
-            </span>
+            {salePriceSummary(sale).kind === "none" && pricedValue(sale) === null ? null : (
+              <span className="flex flex-wrap items-start gap-x-3 text-sm tabular-nums">
+                <PriceCell sale={sale} />
+                <ValueCell sale={sale} />
+              </span>
+            )}
             <span className="text-sm">
               <OriginCell sale={sale} />
             </span>

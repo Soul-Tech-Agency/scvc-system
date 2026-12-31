@@ -284,11 +284,13 @@ function PurchasesList() {
             <span className="text-sm">
               <Quantity value={purchase.quantity} unit="sc" also="kg" layout="inline" abbr={purchase.id === firstId} />
             </span>
-            <span className={cn("flex gap-x-1 text-sm tabular-nums", purchaseParts(purchase) ? "flex-col" : "flex-wrap")}>
-              <PurchasePrice purchase={purchase} />
-              {purchaseParts(purchase) ? null : <span aria-hidden="true">·</span>}
-              <Money value={purchase.value} />
-            </span>
+            {purchasePrice(purchase) === null && purchase.value === null ? null : (
+              <span className={cn("flex gap-x-1 text-sm tabular-nums", purchaseParts(purchase) ? "flex-col" : "flex-wrap")}>
+                <PurchasePrice purchase={purchase} />
+                {purchaseParts(purchase) ? null : <span aria-hidden="true">·</span>}
+                <Money value={purchase.value} />
+              </span>
+            )}
             {netLineText(purchase) ? (
               <span className="text-sm text-muted-foreground tabular-nums">{netLineText(purchase)}</span>
             ) : null}

@@ -112,6 +112,19 @@ describe("WithdrawalsPage", () => {
     }
   });
 
+  it("leaves the line of the fee out of a phone's card while there is no fee", async () => {
+    setViewportWidth(390);
+    serveSettingsOf(300);
+    serveWithdrawals((query) => (query.get("per_page") === "1" ? [] : [pending, priced]));
+    renderPage(<WithdrawalsPage />);
+
+    const list = await screen.findByRole("list", { name: "Lista de retiradas" });
+    const [withoutFee, withFee] = within(list).getAllByRole("listitem");
+    expect(withoutFee).toHaveTextContent("Sem taxa");
+    expect(withoutFee).not.toHaveTextContent("—");
+    expect(withFee).toHaveTextContent(/R\$\s900,00/);
+  });
+
   it("looks for the ones without a fee in every period", async () => {
     serveSettingsOf(300);
     serveWithdrawals(() => []);

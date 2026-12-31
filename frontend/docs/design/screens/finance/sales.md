@@ -43,7 +43,7 @@ Desktop:
 
 The first column has two lines: the buyer's name as the link to the sale ("Sem comprador" in `text-muted-foreground` when the stock named none), and the date below. "Preço" is the price per saca when all the sold quantity has one price, "Vários preços" when the items have different ones (a contract a fixar), "Por fixação" with "{x} sc sem preço" under it while part waits for a fixation, and "—" when nothing is priced. "Valor" is the value of the priced part; a sale partly priced adds, under the value, "{x} sc sem preço". "Origem" says where the sale came from: "Ticket {código}" (a link to the ticket with `ticket:read`; a grain merchant only), "Transferência" (a sale to a producer), or "Saída manual".
 
-Phone (360 px): the period and the situation inline; the other three filters inside a "Filtros" sheet. Each sale is a list item: the buyer as the link and the badge at the top, "Soja · Soja 2025/26" and the quantity below, the price and the value, and the origin last.
+Phone (360 px): the period and the situation inline; the other three filters inside a "Filtros" sheet. Each sale is a list item: the buyer as the link and the badge at the top, "Soja · Soja 2025/26" and the quantity below, the price and the value (no line while the sale has neither), and the origin last.
 
 ## Components
 

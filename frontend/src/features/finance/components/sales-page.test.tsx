@@ -2,6 +2,7 @@ import { configure, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
+import { setViewportWidth } from "@/test/match-media";
 import { restrictedTo } from "@/test/render";
 
 import { TICKET_ID, TITLE_ID, aSale, aTicket, sacks } from "../test/factories";
@@ -85,6 +86,18 @@ describe("SalesPage", () => {
     expect(screen.getByText("4 vendas estão pendentes e ainda não geraram conta a receber.")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Registrar/ })).not.toBeInTheDocument();
     expect(screen.getByText("4 vendas")).toBeInTheDocument();
+  });
+
+  it("leaves the line of the price out of a phone's card when the sale has neither price nor value", async () => {
+    setViewportWidth(390);
+    serveSales((query) => (query.get("per_page") === "1" ? [] : [noBuyer, ticketSale]));
+    renderPage(<SalesPage />);
+
+    const list = await screen.findByRole("list", { name: "Lista de vendas" });
+    const [withoutPrice, priced] = within(list).getAllByRole("listitem");
+    expect(withoutPrice).toHaveTextContent("Sem comprador");
+    expect(withoutPrice).not.toHaveTextContent("—");
+    expect(plain(priced)).toContain("R$ 78.000,00");
   });
 
   it("opens with only the sales of a ticket and no period, and shows pendings as good news", async () => {

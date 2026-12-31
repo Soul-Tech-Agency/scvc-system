@@ -28,7 +28,8 @@ export const ATTACH_TEXTS = {
     count === 1
       ? "1 arquivo não foi anexado. Toque em Tentar de novo ou remova da lista."
       : `${count} arquivos não foram anexados. Toque em Tentar de novo ou remova da lista.`,
-  progress: (done: number, total: number) => `${done} de ${total} arquivos anexados.`,
+  progress: (done: number, total: number) =>
+    `${done} de ${total} ${total === 1 ? "arquivo anexado" : "arquivos anexados"}.`,
   successTitle: "Pronto. Volte à conversa e diga que terminou.",
   another: "Anexar outro arquivo",
   incompleteTitle: "Link incompleto",

@@ -115,10 +115,10 @@ type ExpectedNote = { invoice_id: string; number: string };
 
 function outsideNotesText(notes: readonly Invoice[]): string {
   if (notes.length === 1) {
-    return `Esta venda já tem a nota ${notes[0].number}, emitida fora do sistema por ${notes[0].issuer_name}. Se emitir outra, a venda fica com duas notas.`;
+    return `Esta venda já tem a nota ${notes[0].number}, emitida fora do sistema por ${notes[0].issuer_name}. Se emitir outra, a venda fica com duas notas. Se a nota ${notes[0].number} foi cancelada na SEFAZ, remova-a antes, na página dela.`;
   }
   const numbers = new Intl.ListFormat("pt-BR", { type: "conjunction" }).format(notes.map((note) => note.number));
-  return `Esta venda já tem as notas ${numbers}, emitidas fora do sistema. Se emitir outra, a venda fica com mais uma nota.`;
+  return `Esta venda já tem as notas ${numbers}, emitidas fora do sistema. Se emitir outra, a venda fica com mais uma nota. Se alguma delas foi cancelada na SEFAZ, remova-a antes, na página dela.`;
 }
 
 export function settledStatusText(invoice: Invoice): string | null {

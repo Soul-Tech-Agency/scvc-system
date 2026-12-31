@@ -413,11 +413,11 @@ function WithdrawalsList() {
               <WaivedLine withdrawal={withdrawal} />
               <GrainToBuyLine withdrawal={withdrawal} />
             </span>
-            {isFarm ? null : (
+            {isFarm || !withdrawal.charge ? null : (
               <span className="flex flex-wrap gap-x-1 text-sm tabular-nums">
-                <Money value={withdrawal.charge?.fee_per_sack ?? null} per="sc" />
+                <Money value={withdrawal.charge.fee_per_sack} per="sc" />
                 <span aria-hidden="true">·</span>
-                <Money value={withdrawal.charge?.value ?? null} />
+                <Money value={withdrawal.charge.value} />
               </span>
             )}
             {worklist ? (
