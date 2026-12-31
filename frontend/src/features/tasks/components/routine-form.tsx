@@ -6,7 +6,7 @@ import { Info } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
-import { useForm, useWatch, type UseFormReturn } from "react-hook-form";
+import { useForm, useFormState, useWatch, type UseFormReturn } from "react-hook-form";
 
 import { ActionsMenu } from "@/components/shared/actions-menu";
 import { DateInput } from "@/components/shared/date-input";
@@ -245,6 +245,18 @@ function stepsOf(form: RoutineForm, current: Routine | null): [
   ];
 }
 
+function RoutinesAtLimitLink() {
+  const { errors } = useFormState();
+  if (errors.root?.api?.type !== LIMIT_CODE) return null;
+  return (
+    <Button asChild variant="outline" className="self-start">
+      <Link href={ROUTINES_PATH} target="_blank" rel="noopener">
+        Ver rotinas <span className="sr-only">(abre em outra aba)</span>
+      </Link>
+    </Button>
+  );
+}
+
 function RoutineCreateForm() {
   const router = useFormRouter();
   const canRead = useCan("routine:read");
@@ -283,7 +295,6 @@ function RoutineCreateForm() {
     router.push(listPath);
   };
 
-  const atLimit = form.formState.errors.root?.api?.type === LIMIT_CODE;
   const [routine, who, items] = stepsOf(form, null);
   const lastStep: StepDefinition<RoutineInput> = {
     ...items,
@@ -297,13 +308,7 @@ function RoutineCreateForm() {
             answerLost.current = false;
           }}
         />
-        {atLimit && canRead ? (
-          <Button asChild variant="outline" className="self-start">
-            <Link href={ROUTINES_PATH} target="_blank" rel="noopener">
-              Ver rotinas <span className="sr-only">(abre em outra aba)</span>
-            </Link>
-          </Button>
-        ) : null}
+        {canRead ? <RoutinesAtLimitLink /> : null}
         {items.render(context)}
         <p className="text-sm text-muted-foreground">{ROUTINE_FORM_TEXTS.consequence}</p>
       </>
