@@ -171,6 +171,7 @@ test.describe("Estorno com conta baixada, quando uma leitura falha", () => {
     await expect(page.getByText("Erro inesperado.")).toHaveCount(0);
     await expectAccessible(page);
 
+    await dialog.getByRole("textbox", { name: "Motivo do estorno" }).fill("Lançada por engano");
     await dialog.getByRole("button", { name: "Estornar" }).click();
     await expect(page.getByText("Compra estornada.")).toBeVisible();
     await expect(page.getByRole("link", { name: "Ver o estorno" })).toBeVisible();
@@ -197,6 +198,7 @@ test.describe("Estorno com conta baixada, quando uma leitura falha", () => {
     await expect(dialog.getByRole("button", { name: "Estornar" })).toBeEnabled();
     await expect(dialog.getByRole("note")).toHaveCount(0);
 
+    await dialog.getByRole("textbox", { name: "Motivo do estorno" }).fill("Lançada por engano");
     await dialog.getByRole("button", { name: "Estornar" }).click();
     await expect(page.getByText("Compra estornada.")).toBeVisible();
   });
@@ -252,6 +254,7 @@ test.describe("Estorno com conta baixada, o estorno segue", () => {
 
     const dialog = await openDialog(page, "Estornar a compra de Soja?");
     await expect(dialog.getByRole("note")).toContainText("tem baixa de R$ 109.800,00");
+    await dialog.getByRole("textbox", { name: "Motivo do estorno" }).fill("Lançada por engano");
     await dialog.getByRole("button", { name: "Estornar" }).click();
 
     await expect(page.getByText("Compra estornada.")).toBeVisible();
@@ -263,7 +266,7 @@ test.describe("Estorno com conta baixada, o estorno segue", () => {
 });
 
 test.describe("Estorno com conta baixada, só com o teclado", () => {
-  test("opens on Cancelar, cycles through the link, and gives the focus back on Escape", { tag: "@visual" }, async ({ page }) => {
+  test("opens on Cancelar, cycles through the link and the reason, and gives the focus back on Escape", { tag: "@visual" }, async ({ page }) => {
     test.slow();
     await openFinance(page, "/estoque/movimentos/m1");
 
@@ -282,10 +285,13 @@ test.describe("Estorno com conta baixada, só com o teclado", () => {
     await expect(dialog.getByRole("button", { name: "Estornar" })).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(link).toBeFocused();
+    const reason = dialog.getByRole("textbox", { name: "Motivo do estorno" });
+    await page.keyboard.press("Tab");
+    await expect(reason).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(dialog.getByRole("button", { name: "Cancelar" })).toBeFocused();
     await page.keyboard.press("Shift+Tab");
-    await expect(link).toBeFocused();
+    await expect(reason).toBeFocused();
     const inside = await dialog.evaluate((element) => element.contains(document.activeElement));
     expect(inside).toBe(true);
 
@@ -302,7 +308,7 @@ test.describe("Estorno com conta baixada, só com o teclado", () => {
     await expect(dialog.getByRole("link", { name: "Ver a conta a pagar" })).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Cancelar" })).toBeFocused();
 
-    expect(await focusIndicatorProblems(page, 3)).toEqual([]);
+    expect(await focusIndicatorProblems(page, 4)).toEqual([]);
   });
 });
 

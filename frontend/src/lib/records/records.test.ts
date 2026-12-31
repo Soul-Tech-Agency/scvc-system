@@ -128,6 +128,8 @@ describe("record fetchers", () => {
 
     expect(await reverseMovement(reversed.id)).toEqual(reversed);
     expect(body).toBe("");
+    await reverseMovement(reversed.id, false, "Lançada por engano");
+    expect(JSON.parse(body ?? "")).toEqual({ reason: "Lançada por engano" });
   });
 
   it("turns an API refusal into an ApiError", async () => {

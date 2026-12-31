@@ -67,6 +67,8 @@ const SUCCESS_MESSAGE: Record<ReversibleRecord, string> = {
   input_purchase: "Compra de insumos estornada.",
 };
 
+const PURCHASE_REASON = { label: "Motivo do estorno", required: "Informe o motivo do estorno." };
+
 const CLOSING_IN_FORCE = "harvest_closing_in_force";
 const REREAD_CODES = ["movement_not_reversible", "conflict"];
 
@@ -100,10 +102,11 @@ export function ReverseMovementDialog({
   onCloseAutoFocus,
 }: ReverseMovementDialogProps) {
   const queryClient = useQueryClient();
+  const asksReason = record === "purchase";
   const [goesNegative, setGoesNegative] = useState(false);
   if (!open && goesNegative) setGoesNegative(false);
   const reverse = useMutation({
-    mutationFn: () => reverseMovement(movementId, goesNegative),
+    mutationFn: (reason: string | null) => reverseMovement(movementId, goesNegative, reason),
     onSuccess: () =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: movementKeys.all }),
@@ -128,8 +131,9 @@ export function ReverseMovementDialog({
       }
       confirmLabel={goesNegative ? REVERSE_NEGATIVE_LABEL : REVERSE_LABEL}
       pendingLabel={REVERSE_PENDING_LABEL}
-      onConfirm={async () => {
-        const movement = await reverse.mutateAsync();
+      reason={asksReason ? PURCHASE_REASON : undefined}
+      onConfirm={async (reason) => {
+        const movement = await reverse.mutateAsync(asksReason ? reason.replace(/\s+/g, " ") : null);
         notify.success(SUCCESS_MESSAGE[record]);
         onReversed?.(movement);
       }}

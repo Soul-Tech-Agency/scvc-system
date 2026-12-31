@@ -58,7 +58,7 @@ The fix is to undo those manual exits. Today that is not possible: `POST /moveme
 - Manual `entry` and manual transfers (`Correction` included): not requested; they stay not reversible.
 - Editing or deleting the original movement or its lines: never (append-only ledger; user).
 - An "Estornar" action in the movements **list**: no (Q-FE-1; the list links to the detail).
-- A "Motivo" field on the finance reversals (purchase, sale, input purchase): no for now (Q-FE-2). The backend accepts a reason on any reversal, so it can come later without a contract change.
+- A "Motivo" field on the finance reversals (purchase, sale, input purchase): no for now (Q-FE-2). Later, a purchase of grain got it, required (item 161). The backend accepts a reason on any reversal, so it can come later without a contract change.
 - Bulk reversal of many movements at once: not requested.
 - The setting "Defensivos só saem do estoque por aplicação": later, its own slice S4 (Q-5).
 
@@ -137,7 +137,7 @@ The codes, sub-codes and statuses are ADR 0032's (Prancheta). The wording and th
 - **AC-23 (Q-2 on screen)** When the reversal would take a partner's balance below zero (AC-5), the dialog shows #82 S1's negative-balance confirmation step with the current and resulting balance (no numbers for members without `stock_balance:read`); "Voltar" keeps what was typed, including the reason. For the company's stock, the refusal of AC-7 is shown and no confirmation is offered.
 - **AC-24** After a reversal, the original shows "Estornado" with a link to the reversal, and the reversal shows the movement it undid and its reason. The balances, the harvest costs, the planting costs and the closing preview show the new figures on the next view.
 - **AC-25** Each refusal of AC-8 to AC-12 shows its pt-BR message; the closing refusal links to the harvest closing. Nothing changes on screen.
-- **AC-26 (Q-FE-2)** The finance reversal screens (purchase, sale, input purchase) are unchanged: no "Motivo" field, same texts.
+- **AC-26 (Q-FE-2)** The finance reversal screens (purchase, sale, input purchase) are unchanged: no "Motivo" field, same texts. Superseded for the purchase of grain, which asks the required reason (item 161).
 
 Detailed layout is the Product Designer's (`inbox/reports/paleta-manual-reversal-design.md`, then the design docs).
 
