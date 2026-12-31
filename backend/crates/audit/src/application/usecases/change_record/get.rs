@@ -327,6 +327,16 @@ mod tests {
                     "/company_withdrawal/answered_by",
                 ],
             ),
+            (
+                "finance.input_purchase.undo",
+                serde_json::json!({ "reason": "Pedido em dobro" }),
+                &["/reason"],
+            ),
+            (
+                "finance.input_receipt.undo",
+                serde_json::json!({ "received_on": "2026-10-14", "reason": "Contagem errada" }),
+                &["/reason"],
+            ),
         ] {
             let mut fields = change_record_fields(
                 Some(company_id),
