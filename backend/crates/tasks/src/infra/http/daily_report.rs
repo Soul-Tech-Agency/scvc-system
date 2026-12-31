@@ -18,7 +18,9 @@ use crate::application::usecases::daily_report::get::{
 };
 use crate::application::usecases::labels::Labels;
 use crate::enterprise::entities::observation::Observation;
+use crate::enterprise::entities::routine_run::RoutineRun;
 use crate::enterprise::value_objects::record_of::RecordOf;
+use crate::enterprise::value_objects::run_situation::RunSituation;
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ReportRecordData {
@@ -58,6 +60,12 @@ impl ReportObservationData {
                 id: Some(task_id),
                 task_number: labels.task(task_id).map(|task| task.number()),
                 routine_title: None,
+            },
+            RecordOf::RoutineRun(run_id) => ReportRecordData {
+                kind: RecordKindData::RoutineRun,
+                id: Some(run_id),
+                task_number: None,
+                routine_title: labels.run(run_id).map(|run| run.title.clone()),
             },
         };
         Self {
@@ -164,7 +172,6 @@ impl NotVisitedData {
     }
 }
 
-#[allow(dead_code)]
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ReportRoutineData {
     run_id: Uuid,
@@ -180,6 +187,30 @@ pub struct ReportRoutineData {
     concluded_at: Option<DateTime<Utc>>,
     /// The items left unchecked when it was concluded; empty while it is pending.
     unchecked_items: Vec<String>,
+}
+
+impl ReportRoutineData {
+    fn new(run: &RoutineRun, labels: &Labels) -> Self {
+        Self {
+            run_id: run.id,
+            title: run.title.clone(),
+            responsibles: labels
+                .people_of(&run.responsibles)
+                .iter()
+                .map(ResponsibleData::new)
+                .collect(),
+            status: RunStatusData::of(run),
+            not_done: run.situation(labels.today()) == RunSituation::NotDone,
+            late: run.is_late(),
+            concluded_at: run.conclusion.map(|conclusion| conclusion.at),
+            unchecked_items: run
+                .items
+                .iter()
+                .filter(|item| run.conclusion.is_some() && !item.checked)
+                .map(|item| item.text.clone())
+                .collect(),
+        }
+    }
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -207,7 +238,11 @@ impl DailyReportData {
                 .iter()
                 .map(|item| NotVisitedData::new(item, labels))
                 .collect(),
-            routines: Vec::new(),
+            routines: report
+                .routines
+                .iter()
+                .map(|run| ReportRoutineData::new(run, labels))
+                .collect(),
         }
     }
 }

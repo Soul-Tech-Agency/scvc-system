@@ -324,6 +324,26 @@ impl World {
         observation
     }
 
+    /// Recorded today by Ana.
+    pub fn observation_on(&self, record_of: RecordOf, sector: &Sector) -> Observation {
+        let observation = Observation::new(
+            NewObservation {
+                company_id: self.company_id,
+                date: None,
+                record_of,
+                sector_id: Some(sector.id()),
+                point: None,
+                text: "Limpo",
+                situation: ObservationSituation::Done,
+                author_id: self.ana,
+            },
+            today(),
+        )
+        .unwrap();
+        self.store.add_observation(observation.clone());
+        observation
+    }
+
     pub fn attachment(&self, observation: &Observation, media: MediaType, by: Uuid) -> Attachment {
         let upload = AttachmentUpload::new(self.company_id, observation.id(), media, by).unwrap();
         let attachment = upload

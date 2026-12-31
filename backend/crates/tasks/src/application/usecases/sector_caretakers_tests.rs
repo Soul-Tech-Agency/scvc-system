@@ -69,6 +69,7 @@ fn finding(sector: &Sector) -> RegisterObservationRequest {
     RegisterObservationRequest {
         date: None,
         task_id: None,
+        routine_run_id: None,
         sector_id: Some(sector.id()),
         point: None,
         text: "Correia solta".to_string(),
