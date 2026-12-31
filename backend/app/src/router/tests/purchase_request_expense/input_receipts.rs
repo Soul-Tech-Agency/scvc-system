@@ -155,10 +155,10 @@ impl Waiting {
     }
 
     /// The bill of the supplier, the one of the carrier, whether the freight stands, and whether
-    /// the purchase request has its expense.
+    /// the purchase request has its expense. The amounts of the bills never change.
     async fn bills(&self) -> (Value, Value, bool, Value) {
         let mut status = Vec::new();
-        for origin in ["input_purchase", "freight"] {
+        for (origin, amount) in [("input_purchase", TOTAL), ("freight", FREIGHT)] {
             let title: Uuid = sqlx::query_scalar("SELECT id FROM finance.titles WHERE origin = $1")
                 .bind(origin)
                 .fetch_one(&self.world.api.pool)
@@ -168,6 +168,7 @@ impl Waiting {
                 .world
                 .ok("GET", &format!("/titles/{title}"), None)
                 .await;
+            assert_eq!(title["amount"], amount, "{origin}");
             status.push(title["status"].clone());
         }
         let freight: bool = sqlx::query_scalar("SELECT deleted_at IS NULL FROM finance.freights")

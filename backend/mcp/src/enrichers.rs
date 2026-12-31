@@ -1665,10 +1665,18 @@ impl Assistant {
             .await
             .ok()
             .and_then(|settings| settings["data"]["input_receipts_active"].as_bool());
+        let awaits = body["awaits_delivery"].as_bool();
         if active == Some(false) {
+            if awaits == Some(true) {
+                enriched.blocked = Some(json!({
+                    "code": "input_receipt_unavailable",
+                    "message": "Ainda não é possível registrar uma compra que não chegou.",
+                    "hint": null,
+                }));
+            }
             return;
         }
-        match body["awaits_delivery"].as_bool() {
+        match awaits {
             None if active == Some(true) => {
                 enriched.blocked = Some(json!({
                     "code": "arrival_required",
