@@ -425,6 +425,11 @@ describe("AssistantConsentPage", { timeout: 30_000 }, () => {
     expect(screen.getByRole("button", { name: "Dar acesso completo" })).toBeInTheDocument();
     expect(screen.getByText(employees)).toBeInTheDocument();
     expect(
+      screen.getByText(
+        "Nada é apagado de forma definitiva: o assistente nunca exclui para sempre, nem apaga a empresa nem purga um registro. Um registro removido fica registrado, e só alguns, como contratos e contas bancárias, podem voltar para as telas.",
+      ),
+    ).toBeInTheDocument();
+    expect(
       screen.getByText(/Fica de fora: funcionários e ponto, apagar de forma definitiva, criar companhia, mudar seu contato de login/),
     ).toBeInTheDocument();
     expect(screen.getByText(/Você pode revogar este acesso, ou tirar uma empresa dele, a qualquer momento\./)).toBeInTheDocument();

@@ -24,7 +24,7 @@ const UNKNOWN: &str = "Operação não disponível para o assistente.";
 const ALONE: &str = "Operações sensíveis vão sozinhas na confirmação. Envie uma por vez.";
 const SAME_REQUEST: &str =
     "Um pedido de compra por vez neste lote. Separe as mudanças do mesmo pedido.";
-const SOFT_REMOVED: &str = "fica registrado, mas não volta para as telas";
+const SOFT_REMOVED: &str = "fica registrado, e só alguns registros, como contratos e contas bancárias, podem voltar para as telas";
 const PHYSICAL_REMOVED: &str = "Este registro não poderá ser recuperado.";
 /// The most pages of a list read to find the record a write starts from.
 const RECORD_PAGES: usize = 10;
