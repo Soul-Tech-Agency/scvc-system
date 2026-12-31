@@ -14,7 +14,7 @@ API: `GET /tickets/refused?page=&per_page=`, `POST /tickets/{id}/repost` with `{
 | Tickets page header | `outline` button "Recusados pelo estoque ({n})", with `rejected` + `months_closed` of `GET /scale-reviews/summary`, while it is above 0 |
 | Tickets filtered by "Recusado pelo estoque" | "Para ver por que o estoque recusou cada carga, abra as cargas recusadas." with a link |
 
-The bell's card counts only `rejected`: the closed months, which this page and the button also count, have a card of their own, which keeps its destination. Until the server stops counting them, both numbers include the tickets whose deletion at the scale was accepted, which this page leaves out.
+The bell's card counts only `rejected`: the closed months, which this page and the button also count, have a card of their own, which keeps its destination. All of them leave out the tickets whose deletion at the scale was accepted.
 
 ## Layout
 
