@@ -83,7 +83,7 @@ describe("ticket view", () => {
       expect(partnerCause.fix).toBeNull();
     }
     expect(refusedBeforeText("insufficient_stock", aTicket({ product: grain, participants: [own] }))).toBe(
-      "O estoque recusou este ticket antes: o estoque da companhia não tem essa quantidade.",
+      "O estoque recusou este ticket antes: o estoque da companhia não tinha essa quantidade.",
     );
   });
 
@@ -91,7 +91,7 @@ describe("ticket view", () => {
     expect(rejectionCause("product_unit_not_kilogram").fix).toBe("product");
     expect(rejectionCause("anything")).toMatchObject({ code: "anything", fix: null });
     expect(refusedBeforeText("insufficient_stock")).toBe(
-      "O estoque recusou este ticket antes: recusado pela regra antiga de saldo; relance o ticket.",
+      "O estoque recusou este ticket antes: o saldo do parceiro não podia ficar negativo (regra antiga).",
     );
     expect(refusedBeforeText("anything")).toBe("O estoque recusou este ticket antes.");
     expect(reversalRejection("movement_not_found").code).toBeNull();

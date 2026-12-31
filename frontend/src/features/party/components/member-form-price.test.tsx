@@ -15,7 +15,7 @@ vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextN
 
 const NEGOTIATE = { name: "Negociar preço" };
 const HELP =
-  "Dê a quem vai poder usar um preço acima ou abaixo da lousa nas compras, nas fixações de compra e no fechamento de safra. Por enquanto, o sistema ainda não bloqueia quem não tem esta permissão.";
+  "Dê a quem vai poder usar um preço diferente do sugerido nas compras, nas fixações de compra, nas sacas acima de um contrato de compra e na venda de grão a produtor. Por enquanto, o sistema ainda não bloqueia quem não tem esta permissão.";
 
 const record = {
   id: "m9",

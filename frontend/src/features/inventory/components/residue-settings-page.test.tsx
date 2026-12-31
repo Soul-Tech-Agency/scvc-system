@@ -155,7 +155,7 @@ describe("ResidueSettingsPage", () => {
 
     expect(
       screen.getByText(/^Escolha o produto que recebe o resíduo da limpeza \(quirera\) de cada grão\./),
-    ).toBeInTheDocument();
+    ).toHaveTextContent("Escolha um produto só para o resíduo e não troque no meio da safra.");
     expect(screen.getAllByRole("combobox")).toEqual([picker("Milho"), picker("Soja")]);
     expect(picker("Soja")).toHaveAccessibleDescription(NO_PRODUCT);
     expect(save()).toBeDisabled();

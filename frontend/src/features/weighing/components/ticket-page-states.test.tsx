@@ -300,8 +300,19 @@ describe("TicketPage status block by situation", () => {
       movement_id: "01960000-0000-7000-8000-0000000000f9",
     };
     const recorded = show(aTicket({ residue }));
-    expect(await findStatus("No estoque")).toHaveTextContent("Resíduo gerado: 600,5 kg de Resíduo de Milho");
+    const block = await findStatus("No estoque");
+    expect(block).toHaveTextContent("Resíduo gerado: 600,5 kg de Resíduo de Milho");
+    expect(within(block).getByRole("link", { name: "Ver o movimento do resíduo" })).toHaveAttribute(
+      "href",
+      `/estoque/movimentos/${residue.movement_id}`,
+    );
     recorded.unmount();
+
+    const reader = show(aTicket({ residue }), { membership: restrictedTo("ticket:read") });
+    const withoutLink = await findStatus("No estoque");
+    expect(withoutLink).toHaveTextContent("Resíduo gerado: 600,5 kg de Resíduo de Milho");
+    expect(within(withoutLink).queryByRole("link", { name: "Ver o movimento do resíduo" })).not.toBeInTheDocument();
+    reader.unmount();
 
     show(aTicket());
     expect(await findStatus("No estoque")).not.toHaveTextContent("Resíduo");

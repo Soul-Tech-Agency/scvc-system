@@ -25,12 +25,15 @@ import { Button } from "@/components/ui/button";
 import { useCan } from "@/lib/account/active-company-context";
 import { periodChipValue, phoneChips } from "@/lib/filter-chip-sources";
 import { focusPageHeading } from "@/lib/focus-page-heading";
+import { formatCount } from "@/lib/formatters";
 import { searchParser, useListFilters, usePaginationParams } from "@/lib/list-params";
 import { notify } from "@/lib/notify";
 import { usePageError } from "@/lib/page-hold";
 import { todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
 import { PARTNER_TYPES, partnerQueryOptions } from "@/lib/records/partners";
 import { productQueryOptions } from "@/lib/records/products";
+import { scaleReviewSummaryQueryOptions } from "@/lib/records/scale-review-summary";
+import { REFUSED_LOADS_PATH } from "@/lib/routes";
 
 import { participantAliasQueryOptions, productAliasQueryOptions } from "../api/aliases";
 import { MANUAL_APPROVAL_OFFERED, isManualTicket, manualOf } from "../lib/manual-ticket";
@@ -336,6 +339,7 @@ function TicketsList() {
   const [today] = useState(() => todayInBrasilia());
   const scales = useScales(1, { enabled: canReadScales });
   const duplicates = useTicketCount("conferir_duplicado");
+  const refused = useQuery(scaleReviewSummaryQueryOptions()).data?.rejected ?? 0;
   const entriesFor = useTicketListEntries();
   const chips = useChipNames(filters.participante, filters.produto_balanca);
   const names = useFilterNames(filters.produto, filters.parceiro);
@@ -705,6 +709,11 @@ function TicketsList() {
             </Button>
           ) : null
         }
+        links={
+          refused > 0
+            ? [{ label: `Recusados pelo estoque (${formatCount(refused)})`, href: REFUSED_LOADS_PATH }]
+            : undefined
+        }
       />
       <FoundAnnouncement text={isFiltered && total !== undefined && !tickets.isFetching ? ticketsFoundText(total) : ""} />
       {countsSettled ? (
@@ -884,6 +893,15 @@ function TicketsList() {
           onClear={clearAll}
         />
       </div>
+      {filters.situacao === "rejected" ? (
+        <p className="mb-4 text-sm">
+          {"Para ver por que o estoque recusou cada carga, abra as "}
+          <TextLink href={REFUSED_LOADS_PATH} className="max-md:py-2">
+            cargas recusadas
+          </TextLink>
+          .
+        </p>
+      ) : null}
       {countsSettled ? <WithoutHarvestBar selection={selection} /> : null}
       {!countsSettled ? (
         <LoadingState />

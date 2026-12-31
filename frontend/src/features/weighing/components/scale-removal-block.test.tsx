@@ -17,6 +17,9 @@ vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextN
 vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 8_000 });
 
+const GUIDE =
+  "Use «Manter como está», espere as outras cargas entrarem no estoque (a refeita também) e depois use «Desfazer lançamento» neste ticket.";
+
 async function scaleBlock() {
   const heading = await screen.findByRole("heading", { level: 2, name: /^Situação na balança:/ });
   const block = heading.closest("[data-slot='alert']");
@@ -104,6 +107,19 @@ describe("TicketPage, the scale block", () => {
     const block = await scaleBlock();
     expect(within(block).queryByRole("button")).not.toBeInTheDocument();
     expect(within(block).getByText("Peça a quem corrige tickets para decidir.")).toBeInTheDocument();
+  });
+
+  it("tells only who decides how to get out of grain already consumed", async () => {
+    const ticket = aTicket({ scale_removal: aScaleRemoval({ reasons: ["insufficient_stock"] }) });
+    serveTicket(ticket);
+    const clerk = renderPage(<TicketPage id={ticket.id} />);
+    expect(within(await scaleBlock()).getByText(GUIDE)).toBeInTheDocument();
+    clerk.unmount();
+
+    renderPage(<TicketPage id={ticket.id} />, { membership: restrictedTo("ticket:read") });
+    const block = await scaleBlock();
+    expect(within(block).getByText("Grão já consumido")).toBeInTheDocument();
+    expect(within(block).queryByText(GUIDE)).not.toBeInTheDocument();
   });
 
   it("sets the reason from the block", async () => {

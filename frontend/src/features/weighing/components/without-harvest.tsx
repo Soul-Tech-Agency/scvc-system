@@ -27,12 +27,12 @@ function codes(tickets: readonly { scale_code: string | null }[]): string {
   return tickets.map((ticket) => ticket.scale_code ?? "ticket removido").join(", ");
 }
 
-export function useTicketSelection(rows: readonly Ticket[]) {
+export function useTicketSelection(rows: readonly Ticket[], offered = WITHOUT_HARVEST_ACTIVE) {
   const canUpdate = useCan("ticket:update");
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const selectable = rows.filter((ticket) => !ticket.removal);
   return {
-    active: WITHOUT_HARVEST_ACTIVE && canUpdate,
+    active: offered && canUpdate,
     selectable,
     chosen: selectable.filter((ticket) => selected.has(ticket.id)),
     toggle: (id: string, checked: boolean) =>

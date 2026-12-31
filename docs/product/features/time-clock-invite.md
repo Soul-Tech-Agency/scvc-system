@@ -117,7 +117,7 @@ Shown in "Acesso ao sistema" on the employee's page, computed on each read and n
 
 **The table:** `employee_id` is the primary key, and `company_id` is required and part of every query. A daily routine deletes the rows older than 30 days.
 
-**The audit:** `staff.employee.invite` keeps only the last 4 digits of the phone (`/phone_ending`, in the personal fields), the partner in `subject_ids`, and `employee:read` as its read permission.
+**The audit:** `staff.employee.invite` keeps only the last 4 digits of the phone (`/phone_ending`, in the personal fields), the partner in `subject_ids`, and `employee:read` as its read permission. Showing the name has the partner and the account in `subject_ids`.
 
 **Tests the code brings**
 

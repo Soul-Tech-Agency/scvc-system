@@ -7,6 +7,8 @@ import { setViewportWidth } from "@/test/match-media";
 import { resetNavigation, setLocation } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
 
+import { aMonthSummary } from "../period-close/test/factories";
+import { serveMonths } from "../period-close/test/serve";
 import { lastQuery, renderPage } from "../test/helpers";
 import {
   MONTH_TITLE_ID,
@@ -141,11 +143,40 @@ describe("WithholdingsPage: competence and due date", () => {
     expect(
       (
         await screen.findAllByText(
-          "O imposto desta compra continua em 11/2026, porque a guia desse mês já tem pagamento. Pela nota, o mês seria 12/2026.",
+          "O imposto desta compra continua em 11/2026, porque a guia desse mês já tinha pagamento. Pela nota, o mês seria 12/2026.",
         )
       ).length,
     ).toBeGreaterThan(0);
     expect(screen.queryByText(/Passa para/)).not.toBeInTheDocument();
+  });
+
+  it("reads once per year whether the month is still closed, and stops saying so after the reopening", async () => {
+    const reopened = aWithheldAmount({
+      ...november,
+      competence_pending: "2026-12-01",
+      competence_pending_reason: "held_period_closed",
+    });
+    const closed = aWithheldAmount({
+      ...november,
+      purchase_id: "01960000-0000-7000-8000-0000000002e6",
+      competence: "2026-12-01",
+      competence_pending: "2027-01-01",
+      competence_pending_reason: "held_period_closed",
+    });
+    const months = serveMonths((year) =>
+      year === 2026
+        ? [aMonthSummary({ month: "2026-12" }), aMonthSummary({ month: "2026-11", state: "reopened" })]
+        : [aMonthSummary({ month: "2027-01", state: "closed" })],
+    );
+    servePurchaseWithholdings(() => [reopened, closed], [aTotal()]);
+    renderPage(<WithholdingsPage />);
+    const rows = await firstRows();
+    expect((await within(rows[1]).findAllByText("Passa para 12/2026"))[0]).toBeInTheDocument();
+    expect((await within(rows[2]).findAllByText("Mês fechado"))[0]).toBeInTheDocument();
+    expect(
+      screen.getByText("Passa para 12/2026: a nota fiscal indica outro mês, mas o valor ainda não foi movido para ele."),
+    ).toBeInTheDocument();
+    expect(months.queries.map((query) => query.get("year")).sort()).toEqual(["2026", "2027"]);
   });
 
   it("keeps the sentence as plain text for a member who cannot read the contas", async () => {

@@ -18,8 +18,8 @@ configure({ asyncUtilTimeout: 8_000 });
 const OWN = "O estoque da companhia não tem essa quantidade. Se o grão saiu mesmo, escolha no fechamento da safra: sobra técnica ou a entrada que faltou lançar.";
 const STALE =
   "O estoque recusou este ticket pela regra antiga, quando o saldo do parceiro não podia ficar negativo. Relance o ticket: ele entra no estoque e, se faltar saldo, o saldo fica negativo com um aviso em Estoque.";
-const STALE_SHORT = "recusado pela regra antiga de saldo; relance o ticket.";
-const OWN_SHORT = "o estoque da companhia não tem essa quantidade.";
+const STALE_SHORT = "o saldo do parceiro não podia ficar negativo (regra antiga).";
+const OWN_SHORT = "o estoque da companhia não tinha essa quantidade.";
 
 const own = aTicketParticipant({ partner_id: null, partner_name: null, own_stock: true });
 const partner = aTicketParticipant({ own_stock: false });

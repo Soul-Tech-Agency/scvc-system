@@ -43071,7 +43071,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The employee is linked to an account or terminated (`conflict`) */
+            /** @description The employee is linked to an account, terminated, or without a partner, removed or purged (`conflict`) */
             409: {
                 headers: {
                     [name: string]: unknown;

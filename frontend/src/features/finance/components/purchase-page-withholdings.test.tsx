@@ -54,7 +54,7 @@ describe("PurchasePage: taxes withheld", () => {
     expect(plain(section)).toContain("Impostos retidosR$ 489,00");
     expect(plain(section)).toContain("A pagar ao produtorR$ 29.511,00");
     expect(plain(section)).toContain("Mês do imposto03/2026");
-    expect(within(section).queryByRole("status")).not.toBeInTheDocument();
+    expect(within(section).queryByRole("button", { name: "Simular a mudança" })).not.toBeInTheDocument();
     const table = within(section).getByRole("table", { name: "Impostos retidos da compra" });
     const rows = within(table).getAllByRole("row");
     expect(rows.map((row) => plain(row))).toEqual(["ImpostoPercentualValorSituação", "Funrural1,63%R$ 489,00Retido"]);
@@ -95,11 +95,12 @@ describe("PurchasePage: taxes withheld", () => {
     const section = (await screen.findByRole("heading", { level: 2, name: "Impostos retidos" })).closest("section");
     if (!section) throw new Error("no section");
     expect(plain(section)).toContain("Mês do imposto02/2026");
-    const notice = within(section).getByRole("status");
-    expect(within(notice).getByText("Mantida no mês já pago")).toBeInTheDocument();
-    expect(notice).toHaveTextContent(
-      "O imposto desta compra continua em 02/2026, porque a guia desse mês já tem pagamento. Pela nota, o mês seria 03/2026.",
-    );
+    expect(within(section).getByText("Mantida no mês já pago")).toBeInTheDocument();
+    expect(
+      within(section).getByText(
+        "O imposto desta compra continua em 02/2026, porque a guia desse mês já tinha pagamento. Pela nota, o mês seria 03/2026.",
+      ),
+    ).toBeInTheDocument();
     const month = "/financeiro/impostos-retidos?periodo=personalizado&de=2026-02-01&ate=2026-02-28";
     expect(within(section).getByRole("link", { name: "Ver os impostos retidos de 02/2026" })).toHaveAttribute("href", month);
     await userEvent.click(screen.getByRole("button", { name: "Mais ações" }));

@@ -47,7 +47,7 @@ const LIST_PATH = "/estoque/produtos";
 const TEXTS = {
   title: "Resíduo da limpeza",
   description:
-    "Escolha o produto que recebe o resíduo da limpeza (quirera) de cada grão. O resíduo é o desconto de impureza inteiro e fica no estoque da companhia, mesmo quando o grão é de um parceiro. Trocar o produto não move estoque: o saldo antigo continua no produto anterior.",
+    "Escolha o produto que recebe o resíduo da limpeza (quirera) de cada grão. O resíduo é o desconto de impureza inteiro e fica no estoque da companhia, mesmo quando o grão é de um parceiro. Escolha um produto só para o resíduo e não troque no meio da safra. Trocar o produto não move estoque: o saldo antigo continua no produto anterior.",
   noProduct: "Sem produto, o resíduo deste grão não é lançado.",
   readOnly: "Você pode ver estes dados, mas não pode alterá-los. Só o dono da companhia pode alterar.",
   readOnlyNoProduct: "Nenhum: o resíduo deste grão não é lançado.",

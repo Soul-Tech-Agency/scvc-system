@@ -92,7 +92,7 @@ Phone (360 px): one column, the same items, the facts stacked; the two decision 
 
 ### The "Mês fechado" tab (user, 2026-12-26)
 
-"Mês fechado ({n})" lists, oldest weighing first, the tickets the stock refused because their month is closed (`scale_review=month_closed`, count `months_closed`). They ask for no decision: "Este ticket é de {mm/aaaa}, que está fechado. Nada foi lançado no estoque nem na venda. Quando o mês for reaberto, ele entra sozinho.", then "Reabra o mês para lançar." for an owner and "Só um dono pode reabrir o mês." for anyone else. The same notice shows on the ticket's page. Once the month no longer holds it and until the ticket enters: "Este ticket entra no estoque em instantes. Se ele pode ser o refeito de um ticket excluído na balança, entra depois que o antigo for revisado."
+"Mês fechado ({n})" lists, oldest weighing first, the tickets the stock refused because their month is closed (`scale_review=month_closed`, count `months_closed`). They ask for no decision: "Este ticket é de {mm/aaaa}, que está fechado. Nada foi lançado no estoque nem na venda. Quando o mês for reaberto, ele entra sozinho.", then "Reabra o mês para lançar." for an owner and "Só um dono pode reabrir o mês." for anyone else. A ticket that may be the redo of one deleted at the scale and not reviewed (`old_ticket_in_review`) says instead "Este ticket pode ser o refeito do ticket {código}, excluído na balança. Enquanto ninguém decidir o {código} em «Exclusões», este não entra no estoque.", with "O mês {mm/aaaa} também está fechado." while it is, and the link "Abrir Exclusões". The same notice shows on the ticket's page. Once the month no longer holds it and until the ticket enters: "Este ticket entra no estoque em instantes. Se ele pode ser o refeito de um ticket excluído na balança, entra depois que o antigo for revisado."
 
 In "Alterações", a correction held by a closed month reads "A balança corrigiu o peso deste ticket de {antes} para {depois}, mas o mês {mm/aaaa} está fechado. Nada mudou no estoque nem na venda." (net weights; "A balança corrigiu este ticket, mas…" when the weight is the same), with "Reabra o mês para aplicar a correção." or "Um dono precisa reabrir o mês para aplicar a correção."; "Aceitar" is not offered while the month is closed. After it: "Já dá para aplicar a correção."
 
@@ -126,7 +126,7 @@ The reasons the system stopped (`reasons[]`) as one sentence per reason, in `tex
 | `auto_off` | "O sistema não estorna sozinho: uma pessoa precisa decidir." (user, 2026-12-29; the link "Ligar em Balanças" is gone with the switch) | none |
 | `daily_cap` | "Limite diário de estornos automáticos atingido." (old tickets only) | none |
 | `month_closed` | Exclusões: "O mês deste ticket estava fechado, então o sistema não desfez nada sozinho." Alterações: the notice of "Mês fechado", below | none |
-| `insufficient_stock` | "Grão já consumido: vendido, comprado ou retirado." | none |
+| `insufficient_stock` | "Grão já consumido: vendido, comprado ou retirado." | in Exclusões, for who decides: "Use «Manter como está», espere as outras cargas entrarem no estoque (a refeita também) e depois use «Desfazer lançamento» neste ticket." |
 | `stock_rejected` | "O estoque recusou o estorno: {motivo}." (`{motivo}` is the API's code message) | none |
 | `linked_after_reversal` | "Lançamento ligado depois do estorno. O estoque já foi estornado." | the chips |
 | `producer_change` | "Troca de produtor." | none |

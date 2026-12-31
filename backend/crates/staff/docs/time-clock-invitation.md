@@ -31,8 +31,8 @@ No state carries the account's name or its `user_id`.
 | Usecase | Route | Rule |
 |---|---|---|
 | `GetTimeClockAccessUseCase` | `GET /employees/{id}/time-clock` | the state |
-| `InviteToTimeClockUseCase` | `POST /employees/{id}/time-clock/invitation` | `phone` in the body; 409 `conflict` when linked or terminated; audited as `staff.employee.invite`, with only the last 4 digits of the phone (`phone_ending`, a personal field) |
-| `ShowAccountNameUseCase` | `POST /employees/{id}/time-clock/account-name` | the first name (at most 30 characters) and the initials of the surnames (`short_name`), the phone, and a `reference`; audited as `staff.employee.show_account_name`, without the name |
+| `InviteToTimeClockUseCase` | `POST /employees/{id}/time-clock/invitation` | `phone` in the body; 409 `conflict` when linked, terminated, or without a partner (removed or purged); audited as `staff.employee.invite`, with only the last 4 digits of the phone (`phone_ending`, a personal field) |
+| `ShowAccountNameUseCase` | `POST /employees/{id}/time-clock/account-name` | the first name (at most 30 characters) and the initials of the surnames (`short_name`), the phone, and a `reference`; audited as `staff.employee.show_account_name`, without the name; the account is in `subject_ids`, which no screen or export shows, so the person can be told who saw his name |
 | `ReleaseTimeClockUseCase` | `POST /employees/{id}/time-clock/release` | takes the `reference`; links the account, audited as `staff.employee.update`, and publishes `TimeClockReleased` |
 
 - **Who:** an owner, or a member with `employee:read`, `employee:update`, `time_punch:update`, and `member:create`. An integration key and the assistant get 403, and the assistant has the four operations closed.

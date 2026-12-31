@@ -52,6 +52,7 @@ The scale (backlog #6, #7, #8), grain merchants only:
 |---|---|---|
 | Tickets | `/balanca/tickets` | `screens/weighing/tickets.md` |
 | Um ticket (com o relançamento, o desfazer e a remoção) | `/balanca/tickets/{id}` | `screens/weighing/ticket.md` |
+| Cargas recusadas pelo estoque | `/balanca/tickets/recusados` | `screens/weighing/refused-loads.md` |
 | "Não lançar" (dialogs, the mark, the waiting ticket, the filter) | `/balanca/tickets`, `/balanca/tickets/{id}` | `screens/weighing/ticket-do-not-post.md` |
 | Corrigir ticket | `/balanca/tickets/{id}/corrigir` | `screens/weighing/ticket-correction.md` |
 | Marcar ou desmarcar pesagem avulsa (a dialog opened from the list and the detail) | none | `screens/weighing/third-party-dialog.md` |

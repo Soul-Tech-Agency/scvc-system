@@ -240,6 +240,25 @@ describe("Aprovar ticket manual", () => {
   });
 });
 
+describe("Desfazer ticket ligado a nota, contrato ou conta (#173)", () => {
+  const code = "linked_ticket:manage";
+
+  it("is owner-granted, with its own label, and its line comes after Aprovar ticket manual", () => {
+    expect(isOwnerGrantedPermission(code)).toBe(true);
+    expect(permissionLabel(code)).toBe("Desfazer ticket ligado a nota, contrato ou conta");
+    expect(permissionLines(["payroll_guide:manage", code, "manual_ticket:manage"])).toEqual([
+      "Aprovar ticket manual",
+      "Desfazer ticket ligado a nota, contrato ou conta",
+      "Registrar as guias de encargos da folha",
+    ]);
+  });
+
+  it("is kept only for a grain merchant, whose kind the scale serves", () => {
+    expect(permissionsForKind([code], "grain_merchant")).toEqual([code]);
+    expect(permissionsForKind([code], "farm")).toEqual([]);
+  });
+});
+
 describe("Registrar as guias de encargos da folha", () => {
   it("is owner-granted, with its own label and line", () => {
     expect(isOwnerGrantedPermission("payroll_guide:manage")).toBe(true);

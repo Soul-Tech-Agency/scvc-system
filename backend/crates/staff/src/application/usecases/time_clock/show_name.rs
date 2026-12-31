@@ -67,7 +67,7 @@ impl ShowAccountNameUseCase {
             "employee",
             employee.id(),
         )
-        .subject_ids(subjects(&employee))
+        .subject_ids(subjects(&employee).into_iter().chain([account.user_id]))
         .read_permission("employee:read");
         self.ports.invitations.record(&action).await?;
 

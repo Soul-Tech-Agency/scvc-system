@@ -132,6 +132,7 @@ pub fn router_with_finance(
     let time_clock = TimeClockPorts {
         employees: employees.clone(),
         invitations: Arc::new(PgTimeClockInvitationRepository::new(pool)),
+        partners: partners.clone(),
         memberships: memberships.clone(),
         limits: time_clock_limits.clone(),
         shown: Arc::new(ShownAccounts::default()),

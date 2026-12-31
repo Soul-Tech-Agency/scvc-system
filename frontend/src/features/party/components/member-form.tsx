@@ -39,6 +39,7 @@ import {
   ACCOUNTANT_PERMISSIONS,
   BANK_STATEMENT_PERMISSIONS,
   FISCAL_OWNER_GRANTED,
+  LINKED_TICKET_UNDO_PERMISSION,
   MANUAL_TICKET_APPROVE_PERMISSION,
   MANUAL_TICKET_PERMISSION,
   PAYROLL_GUIDE_PERMISSION,
@@ -175,8 +176,12 @@ function MemberForm({ member }: { member: Member | null }) {
   const ownerOnlyPermissions = [
     MANUAL_TICKET_PERMISSION,
     MANUAL_TICKET_APPROVE_PERMISSION,
+    LINKED_TICKET_UNDO_PERMISSION,
     PAYROLL_GUIDE_PERMISSION,
-  ].filter((permission) => isOwner && permissionCatalog?.includes(permission.code));
+  ].filter(
+    (permission) =>
+      (isOwner || permission === LINKED_TICKET_UNDO_PERMISSION) && permissionCatalog?.includes(permission.code),
+  );
   const ownerGrantedPermissions = [
     ...shareholderPermissions,
     ...BANK_STATEMENT_PERMISSIONS.filter((permission) => permissionCatalog?.includes(permission.code)),

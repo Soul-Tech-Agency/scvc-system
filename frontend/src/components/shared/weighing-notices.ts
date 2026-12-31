@@ -9,7 +9,7 @@ import {
   useScaleReviewSummaryQuery,
   type ScaleReviewSummary,
 } from "@/lib/records/scale-review-summary";
-import { PARTICIPANT_CODES_PATH, PRODUCT_CODES_PATH, TICKETS_PATH } from "@/lib/routes";
+import { PARTICIPANT_CODES_PATH, PRODUCT_CODES_PATH, REFUSED_LOADS_PATH, TICKETS_PATH } from "@/lib/routes";
 
 export const LINK_CODES_LABEL = "Vincular códigos";
 const REVIEW_NOTICE = "scale-review";
@@ -93,7 +93,7 @@ function ticketNotices(summary: ScaleReviewSummary, membership: Membership): App
       title: rejected === 1 ? "Recusado pelo estoque" : "Recusados pelo estoque",
       detail: rejected === 1 ? "Precisa de correção" : "Precisam de correção",
       count: rejected,
-      href: `${TICKETS_PATH}?situacao=rejected&periodo=todos`,
+      href: REFUSED_LOADS_PATH,
     });
   }
   if (waitingMonth > 0) {
@@ -101,7 +101,7 @@ function ticketNotices(summary: ScaleReviewSummary, membership: Membership): App
       id: MONTH_NOTICE,
       category: "tickets",
       title: "Esperando o mês reabrir",
-      detail: counted(waitingMonth, "ticket entra sozinho depois", "tickets entram sozinhos depois"),
+      detail: waitingMonth === 1 ? "Veja o que ele espera" : "Veja o que cada um espera",
       count: waitingMonth,
       href: `${SCALE_REVIEW_HREF}?aba=mes-fechado`,
     });

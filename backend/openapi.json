@@ -22107,7 +22107,7 @@
             }
           },
           "409": {
-            "description": "The employee is linked to an account or terminated (`conflict`)",
+            "description": "The employee is linked to an account, terminated, or without a partner, removed or purged (`conflict`)",
             "content": {
               "application/json": {
                 "schema": {

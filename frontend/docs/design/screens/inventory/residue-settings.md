@@ -22,8 +22,9 @@ For each grain product (Milho, Soja), say which existing product receives the re
 | Escolha o produto que recebe o resíduo da limpeza (quirera) de   |
 | cada grão. O resíduo é o desconto de impureza inteiro e fica no  |
 | estoque da companhia, mesmo quando o grão é de um parceiro.      |
-| Trocar o produto não move estoque: o saldo antigo continua no    |
-| produto anterior.                                                |
+| Escolha um produto só para o resíduo e não troque no meio da     |
+| safra. Trocar o produto não move estoque: o saldo antigo         |
+| continua no produto anterior.                                    |
 |                                                                  |
 | Produto do resíduo de Milho                                      |
 | [ Resíduo de Milho                              v ] (x)          |

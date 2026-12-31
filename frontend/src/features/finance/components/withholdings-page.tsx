@@ -27,7 +27,13 @@ import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { periodDateParams, periodLabel, todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
 import { useMediaQuery } from "@/lib/use-media-query";
 
-import { usePurchaseWithholdings, useWithholdingTaxes, type WithheldAmount, type WithheldTotal } from "../api/withholdings";
+import {
+  usePurchaseWithholdings,
+  useTaxMonthNotices,
+  useWithholdingTaxes,
+  type WithheldAmount,
+  type WithheldTotal,
+} from "../api/withholdings";
 import { producerName } from "../lib/commercial";
 import { MISSING_PARTNER_LABEL, useMissingPartner } from "../lib/missing-records";
 import { usePartnerChipName } from "../lib/filter-names";
@@ -38,7 +44,6 @@ import { WITHHOLDING_PATHS, purchasePath, titleHref } from "../lib/paths";
 import {
   competenceText,
   monthText,
-  taxMonthNotice,
   withholdingCountText,
   withholdingLabel,
   type TaxMonthNotice,
@@ -132,10 +137,19 @@ function PendingMark({ notice, phone }: { notice: TaxMonthNotice; phone: boolean
   );
 }
 
-function MonthGuide({ row, today, phone = false }: { row: WithheldAmount; today: string; phone?: boolean }) {
+function MonthGuide({
+  row,
+  notice,
+  today,
+  phone = false,
+}: {
+  row: WithheldAmount;
+  notice: TaxMonthNotice | null;
+  today: string;
+  phone?: boolean;
+}) {
   const canRead = useCan("title:read");
   const competence = competenceText(row.competence);
-  const notice = taxMonthNotice(row);
   const sentence =
     row.due_on === null ? (
       <span className="whitespace-nowrap">{competence}</span>
@@ -313,6 +327,7 @@ function WithholdingsList() {
   const taxes = useWithholdingTaxes(undefined, { enabled: canReadTaxes });
   const partnerMissing = useMissingPartner(filters.produtor);
   const partnerChipName = usePartnerChipName(filters.produtor);
+  const noticeOf = useTaxMonthNotices(withholdings.data?.data ?? []);
   const taxMissing =
     filters.imposto !== null && taxes.data !== undefined && !taxes.data.data.some((tax) => tax.id === filters.imposto);
 
@@ -499,7 +514,7 @@ function WithholdingsList() {
         <span className="flex flex-col items-start gap-2">
           <StatusCell row={info.row.original} />
           <span className="lg:hidden">
-            <MonthGuide row={info.row.original} today={today} />
+            <MonthGuide row={info.row.original} notice={noticeOf(info.row.original)} today={today} />
           </span>
         </span>
       ),
@@ -508,7 +523,7 @@ function WithholdingsList() {
       id: "title",
       header: WITHHOLDINGS_TEXTS.monthColumn,
       meta: { className: "max-lg:hidden" },
-      cell: (info) => <MonthGuide row={info.row.original} today={today} />,
+      cell: (info) => <MonthGuide row={info.row.original} notice={noticeOf(info.row.original)} today={today} />,
     }),
     helper.display({
       id: "actions",
@@ -522,7 +537,7 @@ function WithholdingsList() {
   const total = data?.meta.total;
   const totals = data?.meta.totals ?? [];
   const reverted = totals.some((line) => line.reverted > 0);
-  const pendingMonths = [...new Set((data?.data ?? []).flatMap((row) => taxMonthNotice(row)?.movesTo ?? []))];
+  const pendingMonths = [...new Set((data?.data ?? []).flatMap((row) => noticeOf(row)?.movesTo ?? []))];
   const status =
     announce && data && !withholdings.isFetching && total !== undefined ? withholdingCountText(total) : "";
 
@@ -591,7 +606,7 @@ function WithholdingsList() {
               <Money value={row.amount} />
               <StatusCell row={row} />
             </span>
-            <MonthGuide row={row} today={today} phone />
+            <MonthGuide row={row} notice={noticeOf(row)} today={today} phone />
           </div>
         )}
       />

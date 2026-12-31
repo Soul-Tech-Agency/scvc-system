@@ -87,7 +87,13 @@ A purchase with a tax withheld (the Funrural at 1,63%) adds the status block's n
 | +--------------------------------------------------------------------------+ |
 | (i) Mantida no mês já pago                                                   |
 |     O imposto desta compra continua em 03/2026, porque a guia desse mês já   |
-|     tem pagamento. Pela nota, o mês seria 04/2026.                           |
+|     tinha pagamento. Pela nota, o mês seria 04/2026.                         |
+|     [ Simular a mudança ]                                                    |
+| Guias que mudam                                                              |
+| | Guia                 | Antes      | Depois     | Diferença  |              |
+| | Funrural de 03/2026  | R$ 720,46  | R$ 326,00  | -R$ 394,46 |              |
+| | Funrural de 04/2026  | R$ 326,00  | R$ 720,46  | R$ 394,46  |              |
+| [ Aplicar a mudança ]                                                        |
 | O imposto vai para a conta do governo do mês. A companhia retém e paga.      |
 | Ver os impostos retidos de 03/2026                                           |
 ```
@@ -194,14 +200,25 @@ Under the table: "O imposto vai para a conta do governo do mês. A companhia ret
 
 | `competence_pending_reason` | Mark | Sentence |
 |---|---|---|
-| `held_leaving_settled`, `emptying_settled_month` | Mantida no mês já pago | "O imposto desta compra continua em {mes}, porque a guia desse mês já tem pagamento. Pela nota, o mês seria {nota}." |
-| `held_entering_settled` | Não mudou de mês | "O imposto desta compra continua em {mes}, porque a guia de {nota} já tem pagamento. Pela nota, o mês seria {nota}." |
+| `held_leaving_settled`, `emptying_settled_month` | Mantida no mês já pago | "O imposto desta compra continua em {mes}, porque a guia desse mês já tinha pagamento. Pela nota, o mês seria {nota}." |
+| `held_entering_settled` | Não mudou de mês | "O imposto desta compra continua em {mes}, porque a guia de {nota} já tinha pagamento. Pela nota, o mês seria {nota}." |
 | `held_installments` | Não mudou de mês | "O imposto desta compra continua em {mes}, porque as parcelas da conta desse mês não deixam tirar o valor. Acerte as parcelas e simule de novo." |
-| `held_period_closed` | Mês fechado | "O imposto desta compra continua em {mes}, porque um dos dois meses, {mes} ou {nota}, está fechado. O dono precisa reabrir o mês e simular a mudança." |
+| `held_period_closed`, one of the two months closed now | Mês fechado | "O imposto desta compra continua em {mes}, porque um dos dois meses, {mes} ou {nota}, está fechado. O dono precisa reabrir o mês e simular a mudança." |
+| `held_period_closed`, both open now (reopened) | Passa para {nota} | the sentence of `awaiting_recompute` |
+| `held_period_closed`, for who can't read the months (`account:read`) | Não mudou de mês | "O imposto desta compra continua em {mes}, porque um dos dois meses, {mes} ou {nota}, estava fechado. Com os dois abertos, o dono simula a mudança." (*proposed*) |
 | `awaiting_recompute` | Passa para {nota} | "Pela nota, o mês é {nota}. Falta o dono confirmar a mudança." |
 | any other | Passa para {nota} | "As notas fiscais indicam a competência {nota}, mas esta compra ainda não foi movida para lá." |
 
-When `competence_pending` equals `competence` the purchase was undone, checked before the reasons, and the mark is always "Compra desfeita": with the guide paid, "Esta compra foi desfeita, mas a guia de {mes} já foi paga, então o valor continua no mês. Confira com o contador."; with `held_installments`, "Esta compra foi desfeita, mas as parcelas da conta de {mes} não permitem tirar o valor. Acerte as parcelas e simule de novo." (*proposed*); any other, "Esta compra foi desfeita depois que o mês {mes} fechou, e o valor continua na conta do mês. O dono precisa reabrir o mês e simular a mudança." (*proposed*).
+When `competence_pending` equals `competence` the purchase was undone, checked before the reasons, and the mark is always "Compra desfeita": with the guide paid, "Esta compra foi desfeita, mas a guia de {mes} já foi paga, então o valor continua no mês. Confira com o contador."; with `held_installments`, "Esta compra foi desfeita, mas as parcelas da conta de {mes} não permitem tirar o valor. Acerte as parcelas e simule de novo." (*proposed*); any other, "Esta compra foi desfeita depois que o mês {mes} fechou, e o valor continua na conta do mês." and what is left: closed now, "O dono precisa reabrir o mês e simular a mudança."; reopened, "O mês já foi reaberto: falta o dono confirmar a mudança."; not known, "Com o mês aberto, o dono simula a mudança." (*proposed*).
+
+The server keeps the reason until the owner applies the change: reopening a month or undoing a payment does not erase it. So whether a month is closed is read now, from `GET /period-closes/months?year={aaaa}` (one read per year, only when a purchase on the screen has `held_period_closed`), and the payment is told in the past ("já tinha pagamento"): the simulation says what holds today.
+
+**Correcting the month** (#172, slice 2). While the mark shows, the owner has "Simular a mudança" (`outline`) under the sentence; anyone else reads "Só o dono pode corrigir o mês do imposto.", with no button. It is the simulation of "Funrural deste mês" (`period-close-month.md`) for this purchase alone: one call, nothing saved. Under the alert, `role="status"`:
+
+- "Guias que mudam" (Guia, Antes, Depois, Diferença) and "Guias que não serão alteradas" (Guia, Hoje, Pelo recálculo, Diferença, Motivo), with the texts of that page; a closed month says "Há um mês fechado nesta mudança. Reabra-o e simule de novo." (*proposed*). Below 768 px each guide is a list item with its values as pairs.
+- No guide changes: "Nenhuma guia muda. Não há o que corrigir nesta compra."; only the month written in the purchase: "Nenhuma guia muda de valor. Só o mês registrado na compra é acertado."
+- "Aplicar a mudança", only when there is something to apply, opens a `ConfirmDialog`: "Aplicar a mudança do mês?", with the text of that page. It sends exactly what was simulated. Success: toast "Mês do imposto corrigido.", the purchase is read again, the alert goes away, and the focus goes to the heading "Impostos retidos". A refusal (`recompute_plan_changed` when something was saved after the simulation) stays in the dialog, and nothing changes.
+- The simulation failed: `ErrorAlert` with the API's message and "Tentar de novo".
 
 The button "Mudar os impostos retidos" (`outline` `sm`, owner or `purchase:update` and `withholding_tax:read`) sits in the section's header and goes to `purchase-withholding-form.md`. It is disabled with the reason "A conta a pagar desta compra já tem baixa. Estorne as baixas para mudar os impostos." when `title_has_settlements` is true, and absent on a Cancelada or Desfeita purchase. A purchase with **no** withholdings shows no section; the same button is in the menu "Mais ações" for the cases where a tax should be added.
 
@@ -267,6 +284,7 @@ Opens the `ReverseMovementDialog` (kind "purchase") of `screens/inventory/moveme
 | Open the page | loads the purchase with its item, the lousa entry, the contract, the conta, and the movement | `GET /purchases/{id}` (`finance_purchase_get`) |
 | Definir preço | the dialog above | `PATCH /purchases/{id}` |
 | Estornar compra | the dialog above | `POST /movements/{id}/reverse` |
+| Simular a mudança; Aplicar a mudança (owner) | the month of the tax, in "Impostos retidos" | `POST /purchase-withholdings/recompute-competence` with `purchase_ids: [id]`: `mode: "dry_run"`, then `mode: "apply"` with the simulation's `plan_digest` |
 | Atualizar (after the wait ran out) | asks the purchase again | `GET /purchases/{id}` |
 | Ver o movimento; Ver a conta a pagar; Ver histórico | navigate | none |
 | Anexar nota; ver as notas da compra | the block "Notas fiscais" | `GET /invoices?operation=purchase&operation_id={id}&direction=received`; the attach form (fiscal) |
