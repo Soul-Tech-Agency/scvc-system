@@ -4,6 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useEffect, useId, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 
+import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { DateInput } from "@/components/shared/date-input";
 import { FormField } from "@/components/shared/form-field";
 import { PendingButton } from "@/components/shared/pending-button";
@@ -15,9 +16,9 @@ import { isLostAnswer } from "@/lib/api/register-key";
 import { notify } from "@/lib/notify";
 import { isCalendarDate } from "@/lib/validators";
 
-import { useRegisterAbsence } from "../api/time-clock";
-import { ABSENCE_KINDS, ABSENCE_LABELS } from "../lib/expected-hours";
-import { hasCode } from "../lib/page-errors";
+import { useRegisterAbsence, useRemoveAbsence, type Absence } from "../api/time-clock";
+import { ABSENCE_KINDS, ABSENCE_LABELS, removalText } from "../lib/expected-hours";
+import { hasCode, isNotFound } from "../lib/page-errors";
 import { daysBetween } from "../lib/salary";
 import { absenceSchema, type AbsenceInput, type AbsenceValues } from "../schemas/staff-schemas";
 import { InfoLine, ProblemAlert, problemOf, type Problem } from "./dialog-parts";
@@ -26,11 +27,13 @@ const FORM = "absence";
 const MAYBE_SAVED = "Pode ser a que você acabou de registrar: confira no ponto do mês.";
 const FIELDS = ["kind", "starts_on", "ends_on"] as const satisfies readonly (keyof AbsenceInput)[];
 const KIND_OPTIONS = ABSENCE_KINDS.map((kind) => ({ value: kind, label: ABSENCE_LABELS[kind] }));
+const NOT_COUNTED = "Dia com previsto 0h00, como domingo ou feriado, não conta como falta.";
 
-function daysText(startsOn: string, endsOn: string): string {
+function daysText(kind: string, startsOn: string, endsOn: string): string {
   if (!isCalendarDate(startsOn) || !isCalendarDate(endsOn) || endsOn < startsOn) return "";
   const days = daysBetween(startsOn, endsOn) + 1;
-  return days === 1 ? "1 dia." : `${days} dias.`;
+  const count = days === 1 ? "1 dia." : `${days} dias.`;
+  return kind === "absence" || kind === "justified_absence" ? `${count} ${NOT_COUNTED}` : count;
 }
 
 export function AbsenceDialog({
@@ -57,7 +60,7 @@ export function AbsenceDialog({
     defaultValues: { kind: "", starts_on: date, ends_on: date },
   });
   const lastDayError = form.formState.errors.ends_on;
-  const [startsOn, endsOn] = useWatch({ control: form.control, name: ["starts_on", "ends_on"] });
+  const [kind, startsOn, endsOn] = useWatch({ control: form.control, name: ["kind", "starts_on", "ends_on"] });
 
   useEffect(() => {
     if (problem) body.current?.querySelector<HTMLElement>("[data-form-alert]")?.focus();
@@ -168,12 +171,39 @@ export function AbsenceDialog({
               />
             </div>
             <p aria-live="polite" className="text-muted-foreground empty:sr-only">
-              {daysText(startsOn, endsOn)}
+              {daysText(kind, startsOn, endsOn)}
             </p>
           </div>
         </fieldset>
         <InfoLine id={lineId}>Não informe o motivo aqui, e guarde atestados fora do sistema.</InfoLine>
       </form>
     </TwoStepDialog>
+  );
+}
+
+export function RemoveAbsenceDialog({ absence, onClose }: { absence: Absence; onClose: () => void }) {
+  const remove = useRemoveAbsence();
+
+  const confirm = async () => {
+    try {
+      await remove.mutateAsync(absence.id);
+      notify.success("Ausência removida.");
+    } catch (error) {
+      if (!isNotFound(error)) throw error;
+      notify.info("Essa ausência já tinha sido removida.");
+    }
+  };
+
+  return (
+    <ConfirmDialog
+      open
+      onOpenChange={onClose}
+      title="Remover a ausência?"
+      description={removalText(absence)}
+      confirmLabel="Remover"
+      pendingLabel="Removendo…"
+      codes={["month_closed", "conflict"]}
+      onConfirm={confirm}
+    />
   );
 }

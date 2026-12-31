@@ -901,6 +901,7 @@ function EmployeeEditForm({ employee }: { employee: Employee }) {
         apiErrors={{
           codes: {
             conflict: "none",
+            month_closed: "alert",
             [LAUNCH_PENDING_CODE]: "none",
             [UNANSWERED_CODE]: "alert",
             [PREVIEW_FAILED_CODE]: "alert",

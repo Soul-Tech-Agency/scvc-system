@@ -388,6 +388,18 @@ describe("EmployeeEditPage", () => {
     act(() => setActiveCompanyId("c1"));
   });
 
+  it("keeps the refusal of a closed month on the page", async () => {
+    const message =
+      "O ponto de 09/2026 já está fechado, e esta alteração mudaria o que ele mostra. Escolha outra data ou peça ao dono para reabrir o mês.";
+    serveEmployee(anEmployee());
+    server.use(http.patch("/employees/{id}", ({ response }) => response(422).json(errorBody("month_closed", message))));
+    renderPage(<EmployeeEditPage id={anEmployee().id} />);
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText("Função"), " chefe");
+    await user.click(screen.getByRole("button", { name: "Salvar" }));
+    expect(await screen.findByText(message)).toBeInTheDocument();
+  });
+
   it("shows the conflict with a refresh", async () => {
     serveEmployee(anEmployee());
     server.use(

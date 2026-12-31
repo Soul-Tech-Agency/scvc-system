@@ -237,9 +237,16 @@ describe("EmployeePage", () => {
       expect(dialog).toHaveAccessibleDescription("Ele volta a aparecer como Ativo.");
     });
 
-    it("keeps the undo open with the API's message when the person has another active record", async () => {
-      const message = "Esta pessoa já é funcionário ativo desta companhia.";
-      server.use(http.patch("/employees/{id}", ({ response }) => response(409).json(errorBody("employee_exists", message))));
+    it.each([
+      ["the person has another active record", 409, "employee_exists", "Esta pessoa já é funcionário ativo desta companhia."],
+      [
+        "it would change a closed month",
+        422,
+        "month_closed",
+        "O ponto de 10/2026 já está fechado, e esta alteração mudaria o que ele mostra. Escolha outra data ou peça ao dono para reabrir o mês.",
+      ],
+    ] as const)("keeps the undo open with the API's message when %s", async (_, status, code, message) => {
+      server.use(http.patch("/employees/{id}", ({ response }) => response(status).json(errorBody(code, message))));
       await show({ user_is_member: false, user_member_since: null });
       const { user, dialog } = await openUndo();
       await user.click(within(dialog).getByRole("button", { name: "Desfazer o desligamento" }));

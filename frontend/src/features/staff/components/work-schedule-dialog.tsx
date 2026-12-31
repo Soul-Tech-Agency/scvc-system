@@ -23,12 +23,14 @@ import { isCalendarDate } from "@/lib/validators";
 
 import { useRemoveWorkSchedule, useSetWorkSchedule, useWorkSchedules, type WorkSchedule } from "../api/time-clock";
 import { WEEKDAYS, parseHours } from "../lib/expected-hours";
-import { hasCode, isNotFound } from "../lib/page-errors";
+import { isNotFound } from "../lib/page-errors";
 import { todayIn } from "../lib/time";
 import { workScheduleSchema, type WorkScheduleInput, type WorkScheduleValues } from "../schemas/staff-schemas";
 import { ProblemAlert, problemOf, type Problem } from "./dialog-parts";
 
 const FORM = "work-schedule";
+
+type Draft = { values: WorkScheduleInput; correcting: string | null };
 
 function valuesOf({ starts_on, minutes }: WorkSchedule): WorkScheduleInput {
   return { starts_on, hours: minutes.map((day) => formatDuration(day)) };
@@ -42,9 +44,10 @@ function nextSchedule(schedules: readonly WorkSchedule[]): WorkScheduleInput {
 function dateNotes(startsOn: string, schedules: readonly WorkSchedule[], correcting: string | null): string {
   if (!isCalendarDate(startsOn)) return "";
   const date = formatCalendarDate(startsOn);
+  const exists = (day: string) => schedules.some((schedule) => schedule.starts_on === day);
   return [
-    schedules.some((schedule) => schedule.starts_on === startsOn) ? `Já existe um horário desde ${date}. Salvar substitui esse.` : "",
-    correcting && correcting !== startsOn
+    exists(startsOn) ? `Já existe um horário desde ${date}. Salvar substitui esse.` : "",
+    correcting && correcting !== startsOn && exists(correcting)
       ? `O horário desde ${formatCalendarDate(correcting)} continua cadastrado. Para tirar, use Remover.`
       : "",
     startsOn > todayIn() ? `Começa a valer em ${date}.` : "",
@@ -73,23 +76,27 @@ function HoursInput({ value, onChange, onBlur, ...props }: Omit<NumberTextInputP
 
 function ScheduleForm({
   schedules,
-  initial,
+  draft,
   pending,
   onSave,
   onRemove,
 }: {
   schedules: readonly WorkSchedule[];
-  initial: WorkScheduleInput;
+  draft: Draft | null;
   pending: boolean;
   onSave: (values: WorkScheduleValues) => Promise<void>;
-  onRemove: (schedule: WorkSchedule, typed: WorkScheduleInput | null) => void;
+  onRemove: (schedule: WorkSchedule, draft: Draft | null) => void;
 }) {
   const id = useId();
-  const [correcting, setCorrecting] = useState<string | null>(null);
+  const [correcting, setCorrecting] = useState(draft?.correcting ?? null);
+  const corrected = schedules.find((schedule) => schedule.starts_on === correcting);
+  const latest = corrected ? valuesOf(corrected) : nextSchedule(schedules);
   const form = useForm<WorkScheduleInput, unknown, WorkScheduleValues>({
     resolver: zodResolver(workScheduleSchema),
     mode: "onTouched",
-    defaultValues: initial,
+    defaultValues: draft?.values ?? latest,
+    values: draft || (correcting && !corrected) ? undefined : latest,
+    resetOptions: { keepDirtyValues: true },
   });
   const { isDirty } = form.formState;
   const [startsOn, hours] = useWatch({ control: form.control, name: ["starts_on", "hours"] });
@@ -105,9 +112,7 @@ function ScheduleForm({
     for (const day of [1, 2, 3, 4]) form.setValue(`hours.${day}`, monday, { shouldDirty: true, shouldValidate: true });
   };
   const correct = (schedule: WorkSchedule) => {
-    const values = valuesOf(schedule);
-    form.setValue("starts_on", values.starts_on, { shouldValidate: true });
-    values.hours.forEach((hour, day) => form.setValue(`hours.${day}`, hour, { shouldValidate: true }));
+    form.reset(valuesOf(schedule), { keepDirtyValues: false, keepFieldsRef: true });
     setCorrecting(schedule.starts_on);
     form.setFocus("hours.0");
   };
@@ -193,7 +198,7 @@ function ScheduleForm({
                         size="sm"
                         className="max-md:h-11"
                         aria-label={`Remover o horário desde ${date}`}
-                        onClick={() => onRemove(schedule, isDirty || correcting ? form.getValues() : null)}
+                        onClick={() => onRemove(schedule, isDirty || correcting ? { values: form.getValues(), correcting } : null)}
                       >
                         Remover
                       </Button>
@@ -233,7 +238,7 @@ export function WorkScheduleDialog({
   const remove = useRemoveWorkSchedule(employeeId);
   const body = useRef<HTMLDivElement>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
-  const [typed, setTyped] = useState<WorkScheduleInput | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
   const [removing, setRemoving] = useState<WorkSchedule | null>(null);
   const schedules = list.data;
   const pending = save.isPending || remove.isPending;
@@ -252,7 +257,6 @@ export function WorkScheduleDialog({
   };
   const refuse = (error: unknown) => {
     if (isApiError(error) && isHandledByTheShell(error)) return;
-    if (hasCode(error, "conflict")) void list.refetch();
     setProblem(problemOf(error));
   };
 
@@ -281,7 +285,7 @@ export function WorkScheduleDialog({
       await list.refetch();
       notify.info("Esse horário já tinha sido removido.");
     }
-    if (typed?.starts_on === schedule.starts_on) setTyped(null);
+    if (draft?.values.starts_on === schedule.starts_on) setDraft(null);
     goTo(null);
   };
 
@@ -341,11 +345,11 @@ export function WorkScheduleDialog({
         {removing ? null : schedules ? (
           <ScheduleForm
             schedules={schedules}
-            initial={typed ?? nextSchedule(schedules)}
+            draft={draft}
             pending={save.isPending}
             onSave={saveSchedule}
-            onRemove={(schedule, values) => {
-              if (values) setTyped(values);
+            onRemove={(schedule, typed) => {
+              if (typed) setDraft(typed);
               goTo(schedule);
             }}
           />

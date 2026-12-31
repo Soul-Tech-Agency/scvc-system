@@ -1,6 +1,6 @@
 # Horário previsto e ausências de um funcionário
 
-**Route:** none of its own: two `Dialog`s opened from `/funcionarios/{id}` ("Mais ações") · **Layout:** App · **Users:** the owner and the manager (gestor) · **Permission:** owner or `time_punch:update`; "Horário previsto" also needs `time_punch:read`, because it lists the schedules already registered · **Company kinds:** farm and grain merchant · **Employees:** only a Registrado; a Diarista and a PJ have neither item
+**Route:** none of its own: two `Dialog`s opened from "Mais ações" of `/funcionarios/{id}` and of `/funcionarios/{id}/ponto` (`employee-time-sheet.md`), where a day's menu registers an absence too · **Layout:** App · **Users:** the owner and the manager (gestor) · **Permission:** owner or `time_punch:update`; "Horário previsto" also needs `time_punch:read`, because it lists the schedules already registered · **Company kinds:** farm and grain merchant · **Employees:** only a Registrado; a Diarista and a PJ have neither item
 
 Rules: `backend/crates/staff/docs/expected-hours.md`. Feature: `docs/product/features/expected-hours.md` (#170). Patterns: `design-system.md` 6.5, 7.5, 9.
 
@@ -39,6 +39,7 @@ Say how many hours are expected on each weekday from a date on, and register the
 - **Under the date**, in a polite region, the lines that apply: "Já existe um horário desde {data}. Salvar substitui esse." · "O horário desde {data} continua cadastrado. Para tirar, use Remover." (after "Corrigir", with another date) · "Começa a valer em {data}." (a future date) · "Meses antes dessa data não mostram previsto." (no schedule yet).
 - **Every day in 0h00:** "Com tudo em 0h00, o previsto deixa de aparecer a partir dessa data."
 - **Corrigir** puts that schedule in the fields, with the focus on Segunda.
+- **When the list is read again** (after a refusal or a lost answer), the fields nobody typed in show what is registered now, and what was typed stays.
 - **Remover** is the second step of the same dialog (a dialog never opens another): "Remover o horário desde {data}?", with "Os dias voltam a usar o horário anterior." or, without an earlier one that expects hours, "Os dias ficam sem previsto."; "Voltar", with the focus, and "Remover". What was typed is there again after it, except when it was for the removed date.
 
 | Action | Call | After |
@@ -52,10 +53,10 @@ Say how many hours are expected on each weekday from a date on, and register the
 | Label | Component | Default | Messages | API |
 |---|---|---|---|---|
 | Tipo | `RadioField`: Férias, Folga, Falta justificada, Falta | none | "Escolha o tipo." | `kind`: `vacation`, `day_off`, `justified_absence`, `absence` |
-| Primeiro dia | `DateInput` | today | "Informe o primeiro dia." | `starts_on` |
+| Primeiro dia | `DateInput` | today; from the month's sheet, the day of the row, or the 1st of a month that is over | "Informe o primeiro dia." | `starts_on` |
 | Último dia | `DateInput` | follows the first day until it is changed | "Informe o último dia." · "O último dia não pode ser antes do primeiro." | `ends_on` |
 
-Title "Registrar ausência de {nome}", description "O tipo e os dias aparecem na folha do ponto, e o funcionário também vê." Under the dates, in a polite region, "{n} dias." Above the buttons, and read with "Registrar", the `Alert` `info`: "Não informe o motivo aqui, e guarde atestados fora do sistema." **There is no field for a reason, a note, or a file** (LGPD: health data stays out of the system).
+Title "Registrar ausência de {nome}", description "O tipo e os dias aparecem na folha do ponto, e o funcionário também vê." Under the dates, in a polite region, "{n} dias.", and, for a "Falta" or a "Falta justificada", "Dia com previsto 0h00, como domingo ou feriado, não conta como falta." Above the buttons, and read with "Registrar", the `Alert` `info`: "Não informe o motivo aqui, e guarde atestados fora do sistema." **There is no field for a reason, a note, or a file** (LGPD: health data stays out of the system).
 
 "Registrar" calls `POST /employees/{id}/absences` (`staff_absence_register`): the toast "Ausência registrada." and the dialog closes. An absence is removed on the month's sheet, where its days are.
 
@@ -79,4 +80,4 @@ Title "Registrar ausência de {nome}", description "O tipo e os dias aparecem na
 ## Open points
 
 - The texts that the drawing didn't have, to approve: the example under "Horas por dia", "Use horas e minutos, como 7h30.", "Informe o último dia.", the line after "Corrigir" with another date, the description of "Registrar ausência", and the sentence after a lost answer.
-- The drawing had the hours in 2 columns on a phone. `patterns-forms.md` lets only the drying log do it without the user's approval, so here they are one per line until he answers.
+- A schedule has no version in the API, so one saved by somebody else while the dialog was open is replaced without a warning; the audit keeps both. The answer needs an `updated_at` or a `version`, and `PUT` and `DELETE` must say which one they saw.

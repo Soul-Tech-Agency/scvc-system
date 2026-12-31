@@ -529,7 +529,7 @@ function EmployeeDetails({ employee, onRefetch }: { employee: Employee; onRefetc
         cancelLabel="Voltar"
         confirmLabel="Desfazer o desligamento"
         variant="default"
-        codes={["employee_exists"]}
+        codes={["employee_exists", "month_closed"]}
         onConfirm={async () => {
           await update.mutateAsync({ terminated_on: null, version: employee.version });
           notify.success("Desligamento desfeito.");

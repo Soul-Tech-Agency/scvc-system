@@ -27,6 +27,7 @@ import { currentMonthInBrasilia, isYearMonth, monthTitle, spokenMonth } from "@/
 import { useOwnEmployee } from "../api/employees";
 import { useOwnDayPunches, useOwnTimeSheet, type SheetDay, type TimeSheet } from "../api/time-clock";
 import { disregardOf, employeeLines } from "../lib/adjustments";
+import { SITUATION_LABELS, spokenDifference, spokenTotals } from "../lib/expected-hours";
 import { HOME_PATH } from "../lib/labels";
 import {
   dayLabel,
@@ -41,6 +42,7 @@ import {
   todayIn,
 } from "../lib/time";
 import { NotAdmittedYet, NotEmployee, isNotAdmittedYet, isNotEmployee } from "./employee-home";
+import { DayFigures, DaySituationBadge, Difference, MonthTotals } from "./expected-hours";
 import { MonthNav } from "./month-nav";
 import { ClosedMonthBadge, MARKS, MarkBadge, MarkBadges } from "./staff-badges";
 
@@ -71,6 +73,12 @@ function DayDetail({ day, open, onOpenChange }: { day: SheetDay | null; open: bo
         {day ? (
           <div className="flex flex-col gap-4 px-4">
             <p>{`Trabalhado: ${formatDuration(day.minutes)}`}</p>
+            {day.expected_minutes != null ? (
+              <p>
+                {`Previsto: ${formatDuration(day.expected_minutes)} · Diferença: `}
+                <Difference minutes={day.difference_minutes} />
+              </p>
+            ) : null}
             {day.pairs.some((pair) => pair.long) ? <p>{LONG_LINE}</p> : null}
             {punches.isPending ? (
               <div role="status" aria-busy="true" className="flex flex-col gap-2">
@@ -136,9 +144,12 @@ function DayItem({ date, day, onOpen }: { date: string; day: SheetDay | undefine
       <span className="flex items-start justify-between gap-3">
         <span className="flex flex-col gap-1">
           <span className="font-medium">{dayLabel(date)}</span>
+          {day?.situation ? <DaySituationBadge situation={day.situation} /> : null}
           <MarkBadges marks={marks} />
         </span>
-        {day && day.pairs.length > 0 ? <Duration minutes={day.minutes} className="text-lg tabular-nums" /> : null}
+        {day && day.pairs.length > 0 && day.expected_minutes == null ? (
+          <Duration minutes={day.minutes} className="text-lg tabular-nums" />
+        ) : null}
       </span>
       {day && hasPunches(day) ? (
         <span className="flex flex-col text-base tabular-nums">
@@ -146,13 +157,21 @@ function DayItem({ date, day, onOpen }: { date: string; day: SheetDay | undefine
             <span key={pair.entrada.punch_id}>{pairText(pair)}</span>
           ))}
         </span>
-      ) : (
+      ) : day?.situation ? null : (
         <span className="text-muted-foreground">Sem marcação</span>
       )}
+      {day && day.expected_minutes != null ? <DayFigures day={day} /> : null}
     </>
   );
   if (!day || !hasPunches(day)) return <div className="flex min-h-16 flex-col gap-1 border-b px-1 py-3">{content}</div>;
-  const spoken = [spokenDay(date), `${formatDuration(day.minutes)} trabalhadas`, ...marks.map((mark) => MARKS[mark].label.toLowerCase())].join(", ");
+  const spoken = [
+    spokenDay(date),
+    `${formatDuration(day.minutes)} trabalhadas`,
+    ...(day.expected_minutes != null ? [`previsto ${formatDuration(day.expected_minutes)}`] : []),
+    ...(day.difference_minutes != null ? [`diferença: ${spokenDifference(day.difference_minutes)}`] : []),
+    ...(day.situation ? [SITUATION_LABELS[day.situation].toLowerCase()] : []),
+    ...marks.map((mark) => MARKS[mark].label.toLowerCase()),
+  ].join(", ");
   return (
     <button
       type="button"
@@ -235,14 +254,14 @@ function MyTime() {
   const serverTime = sheet.data?.meta.server_time;
   const days = new Map((data?.days ?? []).map((day) => [day.date, day]));
   const dates = serverTime ? visibleDays(month, todayIn(serverTime)) : [];
-  const empty = data !== undefined && data.days.every((day) => !hasPunches(day));
+  const empty = data !== undefined && dates.every((date) => !hasPunches(days.get(date)) && !days.get(date)?.situation);
 
   return (
     <div className="mx-auto flex w-full max-w-lg flex-col gap-4">
       {header}
       <MonthNav month={month} min={minMonth} max={current} onChange={(next) => void setParam(next === current ? null : next)} />
       <p aria-live="polite" className="sr-only">
-        {data ? `${monthTitle(month)}: ${data.days_with_punches} dias, ${formatDuration(data.total_minutes)}.` : ""}
+        {data ? `${monthTitle(month)}: ${data.days_with_punches} dias, ${formatDuration(data.total_minutes)}${spokenTotals(data)}.` : ""}
       </p>
       {sheet.isPending || employee.isPending ? (
         <div role="status" aria-busy="true" className="flex flex-col gap-2">
@@ -256,6 +275,7 @@ function MyTime() {
       ) : (
         <div className={sheet.isFetching ? "opacity-60" : undefined} aria-busy={sheet.isFetching || undefined}>
           <MonthSummary sheet={data} />
+          <MonthTotals sheet={data} className="mt-4" />
           {data.closing && data.closing.reopened_at === null ? (
             <p className="mt-2 flex flex-wrap items-center gap-2">
               <ClosedMonthBadge />

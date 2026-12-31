@@ -2,7 +2,7 @@
 
 **Route:** none of its own: two `Dialog`s opened from `/funcionarios/{id}/ponto` (`employee-time-sheet.md`) · **Layout:** App · **Users:** the manager (gestor) and the owner · **Permission:** closing, owner or `time_punch:update`; reopening, only the owner · **Company kinds:** farm and grain merchant · Desktop first
 
-Rules: `backend/crates/staff/docs/time-clock.md` (TimeSheetClosing, The monthly sheet: Closing, Usecases: `close`, `reopen`, Routes, Errors, Audit). Feature: `docs/product/features/time-clock.md` (AC-12, AC-15). Patterns: `design-system.md` 6.4, 6.5, 7.5, 9.
+Rules: `backend/crates/staff/docs/time-clock.md` (TimeSheetClosing, The monthly sheet: Closing, Usecases: `close`, `reopen`, Routes, Errors, Audit). Features: `docs/product/features/time-clock.md` (AC-12, AC-15), `docs/product/features/expected-hours.md` (AC-11). Patterns: `design-system.md` 6.4, 6.5, 7.5, 9.
 
 ## Purpose
 
@@ -42,6 +42,8 @@ Close a month once the employee has signed the printed sheet, so the paper and t
 | any other pair over 12 hours | one required `Checkbox`, "Conferi a jornada com mais de 12 horas em: 13/10/2026."; unchecked: "Confira essas jornadas e marque para fechar o mês." |
 | a role the employee picked, not checked | no form (user, 2026-12-30): the same `Alert` as a missing Saída, "Falta conferir a Entrada ou Saída escolhida nestes dias. Confira e feche o mês de novo:", with the dates, and only "Voltar"; the dialog's description says where to check: "O mês só fecha depois de conferir as escolhas do funcionário. Toque em “Voltar” e em “Ver o dia”, na lista de dias para conferir." Only with `roles_to_check_refuse` false in the sheet, a server from before the rule: one required `Checkbox` with the count, "2 marcações têm Entrada ou Saída escolhida pelo funcionário sem conferir. Fechar o mês assim mesmo."; unchecked: "Confira as escolhas ou marque para fechar assim mesmo." |
 
+**Days without a punch and without an absence** (`expected-hours.md` AC-11), only when the sheet has expected hours: an `Alert` (`info`) above "Data da assinatura", "Sem marcação e sem ausência registrada: 13/10. A folha fecha assim.", with up to 8 dates and then "e mais {n}". It holds nothing.
+
 The screen does not check the lower bound itself: the API's message is the one the person reads.
 
 Call: `POST /employees/{id}/time-sheets/{yyyy-mm}/close` `{ signed_on, confirm_long_days, confirm_roles_to_check, long_nights }` (`staff_time_sheet_close`) → 200/201 with the closing. Pending "Fechando…"; toast "Mês fechado."; the page reads the sheet again and its block turns into "mês fechado".
@@ -50,7 +52,7 @@ Call: `POST /employees/{id}/time-sheets/{yyyy-mm}/close` `{ signed_on, confirm_l
 |---|---|
 | 422 `invalid` on `signed_on` | `FieldError` under the date with the API's message; focus on it |
 | 422 `month_not_ended` | `Alert` destructive in the dialog with the API's message, "O mês ainda não terminou." (the button is not offered for the current month, so this is the net for a month that changed under the person) |
-| 422 `month_incomplete`, `long_nights_unconfirmed`, `long_days_unconfirmed`, `roles_to_check_unconfirmed` (the punches changed since the page was read) | `Alert` destructive with the API's message; the page reads the sheet again and the dialog shows the days above, keeping the warning, the date, and the reasons already typed |
+| 422 `month_incomplete`, `long_nights_unconfirmed`, `long_days_unconfirmed`, `roles_to_check_unconfirmed` (the punches changed since the page was read), 409 `conflict` (a punch, a schedule, or an absence changed while it closed) | `Alert` destructive with the API's message; the page reads the sheet again and the dialog shows the days above, keeping the warning, the date, and the reasons already typed |
 | 409 `month_already_closed` | `Alert` destructive with the API's message, "Este mês já foi fechado."; the page reads the sheet again and the dialog's button becomes "Fechar" |
 | 403 / 404 | `Alert` destructive with the API's message |
 | Network failure | `Alert` destructive: "Sem conexão com o servidor. Confira a internet e tente de novo."; the date stays |

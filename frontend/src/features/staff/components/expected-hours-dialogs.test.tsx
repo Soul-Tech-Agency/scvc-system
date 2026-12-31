@@ -27,6 +27,7 @@ const MONTH_CLOSED =
   "O ponto de 09/2026 já está fechado, e este horário mudaria esse mês. Comece em 01/10/2026 ou peça ao dono para reabrir o mês.";
 const EMPTY_DAY = "Informe as horas (use 0h00 para o dia sem trabalho).";
 const OVERLAPS = "Já existe uma ausência em 19/10/2026. Remova a outra antes.";
+const CONFLICT = "Este registro já existe ou foi alterado por outra pessoa. Atualize e tente novamente.";
 
 function serveSchedules(initial: WorkSchedule[]) {
   const state = { schedules: initial, saved: [] as WorkSchedule[], removed: [] as string[] };
@@ -224,6 +225,47 @@ describe("WorkScheduleDialog", () => {
     expect(dialog.queryByText("Desde 01/03/2026 · 44h00 por semana")).not.toBeInTheDocument();
   });
 
+  it("still says, after “Voltar”, that the schedule being corrected stays, until it is removed", async () => {
+    serveSchedules([SINCE_OCTOBER, SINCE_MARCH]);
+    const opened = await open("Horário previsto");
+    const { user, dialog } = opened;
+    const stays = "O horário desde 01/03/2026 continua cadastrado. Para tirar, use Remover.";
+    await user.click(await dialog.findByRole("button", { name: "Corrigir o horário desde 01/03/2026" }));
+    await setDate(opened, "Vale a partir de", "01042026");
+    expect(dialog.getByText(stays)).toBeInTheDocument();
+
+    await user.click(dialog.getByRole("button", { name: "Remover o horário desde 01/03/2026" }));
+    await user.click(dialog.getByRole("button", { name: "Voltar" }));
+    expect(dialog.getByLabelText("Vale a partir de")).toHaveValue("01/04/2026");
+    expect(dialog.getByText(stays)).toBeInTheDocument();
+
+    await user.click(dialog.getByRole("button", { name: "Remover o horário desde 01/03/2026" }));
+    await user.click(dialog.getByRole("button", { name: "Remover" }));
+    expect(await dialog.findByLabelText("Segunda")).toHaveValue("9h00");
+    expect(dialog.queryByText(stays)).not.toBeInTheDocument();
+  });
+
+  it("shows the hours that somebody else saved in the fields nobody typed in", async () => {
+    const state = serveSchedules([SINCE_OCTOBER]);
+    server.use(
+      http.put("/employees/{id}/work-schedules/{starts_on}", ({ response }) => {
+        state.schedules = [{ starts_on: "2026-10-01", minutes: [360, 360, 360, 360, 360, 0, 0] }];
+        return response(409).json(errorBody("conflict", CONFLICT));
+      }),
+    );
+    const { user, dialog } = await open("Horário previsto");
+    const monday = await dialog.findByLabelText("Segunda");
+    await user.clear(monday);
+    await user.type(monday, "7");
+    await user.click(dialog.getByRole("button", { name: "Salvar" }));
+
+    expect(await dialog.findByText(CONFLICT)).toBeInTheDocument();
+    await waitFor(() => expect(dialog.getByLabelText("Terça")).toHaveValue("6h00"));
+    expect(dialog.getByLabelText("Sábado")).toHaveValue("0h00");
+    expect(dialog.getByLabelText("Segunda")).toHaveValue("7h00");
+    expect(dialog.getByText("Desde 01/10/2026 · 30h00 por semana")).toBeInTheDocument();
+  });
+
   it("fills the fields again from the list when the schedule being corrected is removed", async () => {
     serveSchedules([SINCE_OCTOBER, SINCE_MARCH]);
     const { user, dialog } = await open("Horário previsto");
@@ -317,7 +359,12 @@ describe("AbsenceDialog", () => {
     await setDate(opened, "Primeiro dia", "20102026");
     expect(last).toHaveValue("30/10/2026");
     expect(dialog.getByText("11 dias.")).toBeInTheDocument();
+    await user.click(dialog.getByRole("radio", { name: "Falta justificada" }));
+    expect(
+      dialog.getByText("11 dias. Dia com previsto 0h00, como domingo ou feriado, não conta como falta."),
+    ).toBeInTheDocument();
     await user.click(dialog.getByRole("radio", { name: "Férias" }));
+    expect(dialog.getByText("11 dias.")).toBeInTheDocument();
     await user.click(dialog.getByRole("button", { name: "Registrar" }));
 
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
