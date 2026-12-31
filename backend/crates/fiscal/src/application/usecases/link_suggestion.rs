@@ -1,6 +1,8 @@
 use std::collections::HashMap;
+use std::time::Duration;
 
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, RepositoryError, UseCaseError};
+use uuid::Uuid;
 
 use crate::application::ports::finance_directory::{
     FinanceDirectory, MAX_MATCHES, MatchQuery, OperationRef, Visibility,
@@ -9,6 +11,7 @@ use crate::application::repositories::traits::invoice_repository::InvoiceReposit
 use crate::enterprise::value_objects::invoice::OperationKind;
 
 const MAX_DAYS_APART: i64 = 30;
+const SEARCH_AT_MOST: Duration = Duration::from_secs(3);
 
 /// A note can't be linked to a bill, so none is asked for.
 const NO_BILLS: Visibility = Visibility {
@@ -24,6 +27,24 @@ fn read_permission(kind: OperationKind) -> Option<&'static str> {
         OperationKind::Freight => Some("freight:read"),
         OperationKind::Title => None,
     }
+}
+
+/// What `search` finds, or nothing when it fails or takes too long, with the reason in the log: a
+/// suggestion never stops the note's page nor an import.
+pub async fn or_nothing<T: Default>(
+    company_id: Uuid,
+    search: impl Future<Output = Result<T, UseCaseError>>,
+) -> T {
+    let reason = match tokio::time::timeout(SEARCH_AT_MOST, search).await {
+        Ok(Ok(found)) => return found,
+        Ok(Err(UseCaseError::Repository(RepositoryError::Unexpected(source)))) => {
+            source.to_string()
+        }
+        Ok(Err(error)) => error.to_string(),
+        Err(late) => late.to_string(),
+    };
+    tracing::warn!(%company_id, error = %reason, "the search of link suggestions failed");
+    T::default()
 }
 
 /// What each note seems to belong to, by its index in `notes` (ADR 0018 Decision 7): the only
@@ -72,7 +93,6 @@ pub async fn link_suggestions(
 #[cfg(test)]
 mod tests {
     use shared_kernel::nfe::CompanyRole;
-    use uuid::Uuid;
 
     use super::*;
     use crate::application::ports::fakes::finance_directory::FakeFinanceDirectory;
@@ -210,5 +230,19 @@ mod tests {
 
         assert_eq!(full, None);
         assert_eq!(one_less, Some(trips[0].clone()));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_search_that_fails_or_never_ends_finds_nothing() {
+        let company_id = Uuid::now_v7();
+        let out = UseCaseError::from(RepositoryError::Unexpected("finance is out".into()));
+
+        let found = or_nothing(company_id, async { Ok(vec![1]) }).await;
+        let failed = or_nothing(company_id, async { Err::<Vec<i32>, _>(out) }).await;
+        let endless = or_nothing(company_id, std::future::pending::<Result<Vec<i32>, _>>()).await;
+
+        assert_eq!(found, vec![1]);
+        assert!(failed.is_empty());
+        assert!(endless.is_empty());
     }
 }

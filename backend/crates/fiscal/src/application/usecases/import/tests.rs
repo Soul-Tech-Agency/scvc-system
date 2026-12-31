@@ -1573,15 +1573,19 @@ async fn world_with_a_match(pool: &PgPool) -> (World, OperationRef) {
     (matched_by(world, &purchase, None), purchase)
 }
 
-/// The same world, where `purchase` matches the notes and `billed` is the note that made a bill.
-fn matched_by(world: World, purchase: &OperationRef, billed: Option<Uuid>) -> World {
-    let company_id = world.company_id;
-    let supplier = PartnerRef {
+fn supplier() -> PartnerRef {
+    PartnerRef {
         id: Uuid::now_v7(),
         name: "Fornecedor Exemplo".to_string(),
         document: Document::new(SUPPLIER_CNPJ).unwrap(),
         removed: false,
-    };
+    }
+}
+
+/// The same world, where `purchase` matches the notes and `billed` is the note that made a bill.
+fn matched_by(world: World, purchase: &OperationRef, billed: Option<Uuid>) -> World {
+    let company_id = world.company_id;
+    let supplier = supplier();
     let mut finance = FakeFinanceDirectory::default().with_candidate(
         company_id,
         supplier.id,
@@ -1598,13 +1602,17 @@ fn matched_by(world: World, purchase: &OperationRef, billed: Option<Uuid>) -> Wo
         };
         finance = finance.with_title_from_note(company_id, note, bill);
     }
+    with_finance(world, supplier, finance)
+}
+
+fn with_finance(world: World, supplier: PartnerRef, finance: FakeFinanceDirectory) -> World {
     let deps = Arc::new(ImportDeps {
         imports: world.deps.imports.clone(),
         invoices: world.deps.invoices.clone(),
         storage: world.deps.storage.clone(),
         reader: world.deps.reader.clone(),
         companies: world.deps.companies.clone(),
-        partners: Arc::new(FakePartnerDirectory::default().with_ref(company_id, supplier)),
+        partners: Arc::new(FakePartnerDirectory::default().with_ref(world.company_id, supplier)),
         finance: Arc::new(finance),
         documents: world.deps.documents.clone(),
         keys: world.deps.keys.clone(),
@@ -1724,6 +1732,75 @@ async fn the_xml_of_a_typed_note_suggests_nothing_once_that_note_is_linked(pool:
     assert_eq!(row["result_code"], "upgrade_available");
     assert_eq!(row["link_suggestion"]["id"], purchase.id.to_string());
     assert_eq!(linked, Value::Null);
+}
+
+#[sqlx::test(migrations = false)]
+async fn two_rows_that_match_the_same_operation_suggest_it_only_when_one_is_left(pool: PgPool) {
+    let (world, purchase) = world_with_a_match(&pool).await;
+    let id = world.batch().await;
+    let (_, one) = world.upload(id, "a.xml", received_xml(85).1).await.unwrap();
+    let (_, other) = world.upload(id, "b.xml", received_xml(86).1).await.unwrap();
+    let mut left_out = import(&other["id"]);
+    left_out.action = "skip".to_string();
+
+    let both = world.get(id).await;
+    let summary = world
+        .confirm(id, vec![import(&one["id"]), left_out])
+        .await
+        .unwrap();
+
+    let rows = both["files"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert!(
+        rows.iter().all(|row| row["link_suggestion"].is_null()),
+        "{both}"
+    );
+    let left = summary.iter().find(|row| row["id"] == one["id"]).unwrap();
+    assert_eq!(left["link_suggestion"]["id"], purchase.id.to_string());
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_row_alone_in_its_page_is_compared_with_the_whole_batch(pool: PgPool) {
+    let (world, _) = world_with_a_match(&pool).await;
+    let id = world.batch().await;
+    let names: Vec<String> = (1..=100).map(|number| format!("{number}.xml")).collect();
+    let notes: Vec<(&str, Vec<u8>)> = names
+        .iter()
+        .zip(1..)
+        .map(|(name, number)| (name.as_str(), received_xml(number).1))
+        .collect();
+    world.upload(id, "notas.zip", zip_of(&notes)).await.unwrap();
+    expand_zips(&world.deps).await.unwrap();
+
+    let last = GetImportUseCase::new(world.deps.clone())
+        .handle(&world.actor, GetImportRequest { id, page: 2 })
+        .await
+        .unwrap()
+        .data;
+
+    let files = last["files"].as_array().unwrap();
+    assert_eq!(files.len(), 1, "the zip takes a place in the first page");
+    assert_eq!(files[0]["partner"]["name"], "Fornecedor Exemplo");
+    assert_eq!(files[0]["link_suggestion"], Value::Null);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_failed_search_of_suggestions_stops_neither_the_batch_nor_the_import(pool: PgPool) {
+    let world = with_finance(
+        world(&pool).await,
+        supplier(),
+        FakeFinanceDirectory::failing_to_match(),
+    );
+    let id = world.batch().await;
+
+    let (_, row) = world.upload(id, "n.xml", received_xml(87).1).await.unwrap();
+    let shown = suggestion_in(&world, id).await;
+    let summary = world.confirm(id, vec![import(&row["id"])]).await.unwrap();
+
+    assert_eq!(row["partner"]["name"], "Fornecedor Exemplo");
+    assert_eq!(shown, Value::Null);
+    assert_eq!(summary[0]["status"], "imported");
+    assert_eq!(summary[0]["link_suggestion"], Value::Null);
 }
 
 fn attach_usecase(world: &World) -> AttachInvoiceUseCase {

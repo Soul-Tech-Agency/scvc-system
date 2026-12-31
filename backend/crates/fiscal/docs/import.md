@@ -61,7 +61,8 @@ The upload and the zip job store an object before its row. When the save answers
 
 - **Which:** of the note's partner (registered, not removed), for exactly its total, up to 30 days before or after its date, not canceled or undone, and with no live note. Exactly one, or none. An account is neither suggested nor counted: a note can't be linked to one.
 - **To whom:** whoever may read that kind (`purchase:read`, `input_purchase:read`, `freight:read`, `sale:read`), a member or an integration key. It is asked after counting: two that match are two, also when he may read only one of them.
-- **None** when the note is linked, removed, or already made an account from its duplicatas; on a row that was not imported; and when 20 operations are that near, the most `finance` answers, because there may be others.
+- **None** when the note is linked, removed, or already made an account from its duplicatas; on a row that was not imported; on every row of a batch that would get the same operation (two equal notes, one purchase: the person chooses which one is its); and when 20 operations are that near, the most `finance` answers, because there may be others. The answer to one upload or to one `PATCH` of a file doesn't look at the other rows; the batch does.
+- **Never in the way:** when the search fails, or takes more than 3 seconds, the reason goes to the log and nothing is suggested. The note's page, the batch and the confirm answer as usual.
 
 ## The account from the duplicatas
 
