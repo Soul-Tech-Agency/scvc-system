@@ -52,6 +52,7 @@ struct ProductRow {
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
     residue_product_id: Option<Uuid>,
+    package_grams: Option<i64>,
 }
 
 async fn products(
@@ -59,7 +60,8 @@ async fn products(
     company_id: Uuid,
 ) -> Result<ExportEntry, RepositoryError> {
     let rows: Vec<ProductRow> = sqlx::query_as(
-        "SELECT id, name, category, subcategory, unit, created_at, deleted_at, residue_product_id
+        "SELECT id, name, category, subcategory, unit, created_at, deleted_at, residue_product_id,
+                package_grams
          FROM inventory.products
          WHERE company_id = $1
          ORDER BY created_at, id",
@@ -77,6 +79,7 @@ async fn products(
         "Criado em",
         "Removido em",
         "Id do produto do resíduo",
+        "Quilos por embalagem",
     ]);
     for row in rows {
         let category =
@@ -94,6 +97,9 @@ async fn products(
             row.deleted_at.map(CsvField::date_time).unwrap_or_default(),
             row.residue_product_id
                 .map(CsvField::uuid)
+                .unwrap_or_default(),
+            row.package_grams
+                .map(|grams| CsvField::quantity(grams, 3))
                 .unwrap_or_default(),
         ]);
     }
@@ -997,25 +1003,41 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
+        let seed = Seed { pool: &pool }
+            .product(
+                s.company,
+                "Semente Exemplo",
+                ("seed", Some("corn"), "kilogram"),
+                "2026-03-01T12:04:00Z",
+                None,
+            )
+            .await;
+        sqlx::query("UPDATE inventory.products SET package_grams = 20500 WHERE id = $1")
+            .bind(seed)
+            .execute(&pool)
+            .await
+            .unwrap();
 
         let files = export_company(&pool, s.company).await.unwrap();
 
         assert_eq!(
             file(&files, "estoque/produtos.csv"),
             csv(&[
-                "Id;Nome;Categoria;Tipo;Unidade;Criado em;Removido em;Id do produto do resíduo"
+                "Id;Nome;Categoria;Tipo;Unidade;Criado em;Removido em;Id do produto do resíduo;\
+                 Quilos por embalagem"
                     .to_string(),
-                format!("{};Soja;Grãos;Soja;kg;01/03/2026 09:00;;{}", s.soy, s.tarp),
+                format!("{};Soja;Grãos;Soja;kg;01/03/2026 09:00;;{};", s.soy, s.tarp),
                 format!(
-                    "{};Diesel S10;Combustíveis;Diesel S10;L;01/03/2026 09:01;;",
+                    "{};Diesel S10;Combustíveis;Diesel S10;L;01/03/2026 09:01;;;",
                     s.diesel
                 ),
                 format!(
                     "{};Parafuso 10mm;Peças e manutenção;Parafusos e fixadores;un;\
-                     01/03/2026 09:02;12/03/2026 12:30;",
+                     01/03/2026 09:02;12/03/2026 12:30;;",
                     s.bolt
                 ),
-                format!("{};'=Lona velha;Outros;;un;01/03/2026 09:03;;", s.tarp),
+                format!("{};'=Lona velha;Outros;;un;01/03/2026 09:03;;;", s.tarp),
+                format!("{seed};Semente Exemplo;Sementes;Milho;kg;01/03/2026 09:04;;;20,5"),
             ])
         );
     }
@@ -1308,7 +1330,8 @@ mod tests {
             [
                 (
                     "estoque/produtos.csv",
-                    "Id;Nome;Categoria;Tipo;Unidade;Criado em;Removido em;Id do produto do resíduo",
+                    "Id;Nome;Categoria;Tipo;Unidade;Criado em;Removido em;\
+                     Id do produto do resíduo;Quilos por embalagem",
                 ),
                 (
                     "estoque/safras.csv",
@@ -1574,14 +1597,15 @@ mod tests {
         let files = export_company(&pool, company).await.unwrap();
 
         let mut expected_products = vec![
-            "Id;Nome;Categoria;Tipo;Unidade;Criado em;Removido em;Id do produto do resíduo"
+            "Id;Nome;Categoria;Tipo;Unidade;Criado em;Removido em;Id do produto do resíduo;\
+             Quilos por embalagem"
                 .to_string(),
         ];
         let mut expected_harvests =
             vec!["Id;Nome;Cultura;Tipo;Início;Fim;Criada em;Removida em".to_string()];
         for (index, (_, written)) in names.iter().enumerate() {
             expected_products.push(format!(
-                "{};{written};Outros;;un;01/03/2026 09:0{index};;",
+                "{};{written};Outros;;un;01/03/2026 09:0{index};;;",
                 products[index]
             ));
             let year = 2000 + index;

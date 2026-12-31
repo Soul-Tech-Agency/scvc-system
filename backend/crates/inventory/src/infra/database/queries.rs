@@ -15,6 +15,7 @@ use crate::application::queries::manual_exit::ManualExitSummary;
 use crate::application::queries::product::ProductSummary;
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
 use crate::application::repositories::traits::product_repository::ProductRepository;
+use crate::infra::database::dashboard_queries::{ProductRow, product_summary};
 use crate::infra::database::harvest_repository::PgHarvestRepository;
 use crate::infra::database::product_repository::PgProductRepository;
 
@@ -23,8 +24,8 @@ pub async fn find_products(
     company_id: Uuid,
     ids: &[Uuid],
 ) -> Result<Vec<ProductSummary>, RepositoryError> {
-    let rows: Vec<(Uuid, String, String, Option<String>, String)> = sqlx::query_as(
-        "SELECT id, name, category, subcategory, unit FROM inventory.products
+    let rows: Vec<ProductRow> = sqlx::query_as(
+        "SELECT id, name, category, subcategory, unit, package_grams FROM inventory.products
          WHERE company_id = $1 AND id = ANY($2) AND deleted_at IS NULL",
     )
     .bind(company_id)
@@ -32,16 +33,7 @@ pub async fn find_products(
     .fetch_all(executor)
     .await?;
 
-    Ok(rows
-        .into_iter()
-        .map(|(id, name, category, subcategory, unit)| ProductSummary {
-            id,
-            name,
-            category,
-            subcategory,
-            unit,
-        })
-        .collect())
+    Ok(rows.into_iter().map(product_summary).collect())
 }
 
 pub async fn find_harvests(

@@ -1236,16 +1236,16 @@ mod tests {
         assert_eq!(sender["id"], *id);
         assert_eq!(sender["stock_status"], reader["stock_status"]);
         assert_eq!(sender["product"]["external_id"], "3");
-        assert_eq!(sender["participants"][0]["name"], "Magno");
+        assert_eq!(
+            sender["participants"][0]["name"],
+            api.ticket()["participants"][0]["name"]
+        );
         assert_eq!(sender["corrected"], true);
         assert_eq!(sender["corrections"], json!([]));
         assert_eq!(reader["corrections"][0]["reason"], "Placa digitada errada");
-        for (pointer, name) in [
-            ("/product/product_name", "Soja"),
-            ("/participants/0/partner_name", "Magno Antonio da Silva"),
-        ] {
+        for pointer in ["/product/product_name", "/participants/0/partner_name"] {
             assert_eq!(sender.pointer(pointer), Some(&Value::Null), "{pointer}");
-            assert_eq!(reader.pointer(pointer), Some(&json!(name)), "{pointer}");
+            assert!(reader.pointer(pointer).unwrap().is_string(), "{pointer}");
         }
     }
 

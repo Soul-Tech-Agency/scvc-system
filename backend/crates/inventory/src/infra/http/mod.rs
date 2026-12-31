@@ -1248,6 +1248,39 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn a_seed_answers_the_weight_of_its_package_and_only_null_clears_it(pool: PgPool) {
+        let api = api(&pool).await;
+        let seed = api
+            .created("/products", json!({ "name": "Semente Exemplo", "category": "seed", "subcategory": "soybean", "unit": "kilogram", "package_grams": 20_000 }))
+            .await;
+        let grain = api
+            .created("/products", json!({ "name": "Soja", "category": "grain", "subcategory": "soybean", "unit": "kilogram" }))
+            .await;
+        let path = |product: &Value| format!("/products/{}", product["id"].as_str().unwrap());
+        let change = async |product: &Value, body: Value| {
+            api.owner(Method::PATCH, &path(product), Some(body)).await
+        };
+
+        assert_eq!(seed["package_grams"], 20_000);
+        assert_eq!(grain.get("package_grams"), Some(&Value::Null));
+        let (status, renamed) = change(&seed, json!({ "name": "Semente Nova" })).await;
+        assert_eq!(status, StatusCode::OK, "{renamed}");
+        assert_eq!(renamed["data"]["package_grams"], 20_000);
+        for (product, grams) in [(&seed, 0), (&seed, -1), (&grain, 20_000)] {
+            let (status, refused) = change(product, json!({ "package_grams": grams })).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+            assert_eq!(refused["error"]["code"], "invalid");
+            assert_eq!(refused["error"]["field"], "package_grams");
+        }
+        let (_, read) = api.owner(Method::GET, &path(&seed), None).await;
+        assert_eq!(read["data"]["package_grams"], 20_000);
+        let (status, cleared) = change(&seed, json!({ "package_grams": null })).await;
+        assert_eq!(status, StatusCode::OK, "{cleared}");
+        assert_eq!(cleared["data"]["package_grams"], Value::Null);
+        assert_eq!(cleared["data"]["name"], "Semente Nova");
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn a_member_without_the_permission_is_forbidden(pool: PgPool) {
         let api = api(&pool).await;
 

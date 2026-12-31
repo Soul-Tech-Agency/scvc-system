@@ -17,6 +17,7 @@ fn product_json(product: &Product) -> serde_json::Value {
         "category": product.category().category(),
         "subcategory": product.category().subcategory(),
         "unit": product.unit().as_str(),
+        "package_grams": product.package_grams(),
         "created_at": product.created_at(),
         "deleted_at": product.deleted_at(),
     })

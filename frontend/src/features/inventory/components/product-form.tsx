@@ -11,12 +11,14 @@ import { ErrorAlert } from "@/components/shared/error-state";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { Form } from "@/components/shared/form";
 import { FormActions } from "@/components/shared/form-actions";
-import { FormField } from "@/components/shared/form-field";
+import { FormField, type FormFieldRenderProps } from "@/components/shared/form-field";
+import { Quantity } from "@/components/shared/formatted-values";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
 import { NotFoundState } from "@/components/shared/not-found-state";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
 import { OptionCombobox } from "@/components/shared/option-combobox";
+import { QuantityInput } from "@/components/shared/quantity-input";
 import { Button } from "@/components/ui/button";
 import { FieldDescription, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -42,6 +44,7 @@ import { optionCountText } from "../lib/labels";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { suggestedName } from "../lib/stock-math";
 import {
+  hasPackage,
   hasSubcategories,
   productCreateSchema,
   productRenameSchema,
@@ -57,6 +60,9 @@ import { RemoveProductDialog } from "./remove-dialogs";
 const LIST_PATH = "/estoque/produtos";
 const TRAIL = [{ label: "Produtos", href: LIST_PATH }] as const;
 const NAME_HELP = "Como o produto aparece nas listas e nos movimentos.";
+const PACKAGE_LABEL = "Quilos por embalagem (saco ou big bag)";
+const PACKAGE_HELP = "Serve para digitar a compra em embalagens. O estoque continua em quilos.";
+const PACKAGE_EDIT_HELP = `${PACKAGE_HELP} Mudar este peso não altera saldos, compras nem recebimentos já salvos.`;
 
 export const UNIT_LABELS: Readonly<Record<ProductUnit, string>> = {
   kilogram: "Quilograma (kg)",
@@ -94,6 +100,25 @@ const CREATE_ERRORS: ApiErrorOptions<ProductCreateInput> = {
 const RENAME_ERRORS: ApiErrorOptions<ProductRenameInput> = {
   codes: { product_name_in_use: "name", conflict: "none" },
 };
+
+function packageInput({
+  field,
+  controlProps,
+}:
+  | FormFieldRenderProps<ProductCreateInput, "package_grams">
+  | FormFieldRenderProps<ProductRenameInput, "package_grams">) {
+  return (
+    <QuantityInput
+      {...controlProps}
+      ref={field.ref}
+      name={field.name}
+      value={field.value}
+      onChange={field.onChange}
+      onBlur={field.onBlur}
+      unit="kg"
+    />
+  );
+}
 
 function unitText(unit: string): string {
   return isProductUnit(unit) ? UNIT_LABELS[unit] : unit;
@@ -168,9 +193,11 @@ function ProductCreateForm() {
   const form = useForm<ProductCreateInput, unknown, ProductCreateValues>({
     resolver: zodResolver(productCreateSchema),
     mode: "onTouched",
-    defaultValues: { category: null, subcategory: null, unit: null, name: "" },
+    defaultValues: { category: null, subcategory: null, unit: null, package_grams: null, name: "" },
   });
   const category = useWatch({ control: form.control, name: "category" });
+  const unit = useWatch({ control: form.control, name: "unit" });
+  const packaged = hasPackage(category, unit);
   const { isSubmitting } = useFormState({ control: form.control });
   const typeLabel = typeLabelOf(category);
 
@@ -201,10 +228,21 @@ function ProductCreateForm() {
     form.setValue("name", nameFor(nextCategory, nextSubcategory), { shouldDirty: true });
   };
 
+  const announcePackage = () => {
+    const next = hasPackage(form.getValues("category"), form.getValues("unit"));
+    if (next !== packaged) setStatus(next ? "Campos da embalagem mostrados" : "Campos da embalagem ocultos");
+  };
+
   const chooseCategory = (next: string | null) => {
     form.setValue("subcategory", null, { shouldDirty: true });
     fitUnit(next, null);
     suggestName(next, null);
+    announcePackage();
+  };
+
+  const chooseUnit = () => {
+    unitChosen.current = true;
+    announcePackage();
   };
 
   const chooseSubcategory = (next: string | null) => {
@@ -219,6 +257,7 @@ function ProductCreateForm() {
       category: values.category,
       unit: values.unit,
       ...(values.subcategory ? { subcategory: values.subcategory } : {}),
+      ...(values.package_grams === null ? {} : { package_grams: values.package_grams }),
     });
     notify.success("Produto cadastrado.");
     if (!another.current) {
@@ -233,6 +272,7 @@ function ProductCreateForm() {
       category: values.category,
       subcategory: null,
       unit: units.length === 1 ? units[0] : null,
+      package_grams: null,
       name: "",
     });
     focusAfterSave.current = true;
@@ -321,7 +361,17 @@ function ProductCreateForm() {
             )}
           />
         ) : null}
-        <UnitField form={form} onChosen={() => (unitChosen.current = true)} />
+        <UnitField form={form} onChosen={chooseUnit} />
+        {packaged ? (
+          <FormField
+            control={form.control}
+            name="package_grams"
+            label={PACKAGE_LABEL}
+            optional
+            description={PACKAGE_HELP}
+            render={packageInput}
+          />
+        ) : null}
         <FormField
           control={form.control}
           name="name"
@@ -380,13 +430,17 @@ function ProductRenameForm({ product }: { product: Product }) {
   const form = useForm<ProductRenameInput, unknown, ProductRenameValues>({
     resolver: zodResolver(productRenameSchema),
     mode: "onTouched",
-    defaultValues: { name: product.name },
+    defaultValues: { name: product.name, package_grams: product.package_grams ?? null },
   });
+  const { dirtyFields } = useFormState({ control: form.control });
 
   const onSubmit = async (values: ProductRenameValues) => {
     setConflict(null);
     try {
-      await update.mutateAsync({ name: values.name });
+      await update.mutateAsync({
+        ...(dirtyFields.name ? { name: values.name } : {}),
+        ...(dirtyFields.package_grams ? { package_grams: values.package_grams } : {}),
+      });
     } catch (error) {
       if (isApiError(error) && error.code === "conflict") setConflict(error.message);
       throw error;
@@ -398,7 +452,7 @@ function ProductRenameForm({ product }: { product: Product }) {
   const refresh = async () => {
     const fresh = await queryClient.fetchQuery({ ...productQueryOptions(product.id), staleTime: 0 }).catch(sayReadError);
     if (!fresh) return;
-    form.reset({ name: fresh.name });
+    form.reset({ name: fresh.name, package_grams: fresh.package_grams ?? null });
     setConflict(null);
   };
 
@@ -418,6 +472,16 @@ function ProductRenameForm({ product }: { product: Product }) {
           <Input {...controlProps} {...field} autoComplete="off" />
         )}
       />
+      {hasPackage(product.category, product.unit) ? (
+        <FormField
+          control={form.control}
+          name="package_grams"
+          label={PACKAGE_LABEL}
+          optional
+          description={PACKAGE_EDIT_HELP}
+          render={packageInput}
+        />
+      ) : null}
       <FormActions
         submitLabel="Salvar"
         pendingLabel="Salvando…"
@@ -434,6 +498,12 @@ function ProductReadOnly({ product }: { product: Product }) {
       <ReadOnlyNotice />
       <LabeledValueList>
         <LabeledValue label="Nome" value={product.name} />
+        {hasPackage(product.category, product.unit) ? (
+          <LabeledValue
+            label="Quilos por embalagem"
+            value={<Quantity value={product.package_grams} unit="kg" />}
+          />
+        ) : null}
       </LabeledValueList>
       <ProductValues product={product} />
       <div className="flex md:justify-end">

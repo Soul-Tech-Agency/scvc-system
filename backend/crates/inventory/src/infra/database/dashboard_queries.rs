@@ -40,12 +40,13 @@ type GrainStockRow = (Uuid, String, Option<Uuid>, Option<String>, i64);
 
 type HarvestRow = (Uuid, String, String, Option<String>, NaiveDate, NaiveDate);
 
-type ProductRow = (Uuid, String, String, Option<String>, String);
+pub(super) type ProductRow = (Uuid, String, String, Option<String>, String, Option<i64>);
 
 macro_rules! company_products {
     ($category:literal) => {
         concat!(
-            "SELECT id, name, category, subcategory, unit FROM inventory.products
+            "SELECT id, name, category, subcategory, unit, package_grams
+             FROM inventory.products
              WHERE company_id = $1 AND deleted_at IS NULL",
             $category,
             " ORDER BY name, id"
@@ -401,13 +402,16 @@ pub async fn find_current_harvests(
     Ok(rows.into_iter().map(harvest_summary).collect())
 }
 
-fn product_summary((id, name, category, subcategory, unit): ProductRow) -> ProductSummary {
+pub(super) fn product_summary(
+    (id, name, category, subcategory, unit, package_grams): ProductRow,
+) -> ProductSummary {
     ProductSummary {
         id,
         name,
         category,
         subcategory,
         unit,
+        package_grams,
     }
 }
 

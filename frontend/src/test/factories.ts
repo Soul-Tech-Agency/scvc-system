@@ -150,6 +150,7 @@ export function aProduct(overrides: Partial<ProductData> = {}): ProductData {
     category: "grain",
     subcategory: "soybean",
     unit: "kilogram",
+    package_grams: null,
     created_at: "2026-10-10T12:00:00Z",
     deleted_at: null,
     ...overrides,
