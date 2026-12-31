@@ -265,6 +265,7 @@ mod tests {
                     additional_info: None,
                     document_sha256: None,
                     vehicles: Vec::new(),
+                    confirm_second_note: false,
                 },
             )
             .await
@@ -489,6 +490,7 @@ mod tests {
                     additional_info: None,
                     document_sha256: None,
                     vehicles: Vec::new(),
+                    confirm_second_note: false,
                 },
             )
             .await;
@@ -664,6 +666,7 @@ mod tests {
                     additional_info: Some("Pedido 123".to_string()),
                     document_sha256: None,
                     vehicles: Vec::new(),
+                    confirm_second_note: false,
                 },
             )
             .await

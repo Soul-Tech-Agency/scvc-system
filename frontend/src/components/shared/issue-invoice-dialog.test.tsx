@@ -47,6 +47,7 @@ function Host({
         open={open}
         onOpenChange={setOpen}
         sale={value}
+        secondNoteConfirmed={false}
         onIssued={onIssued}
         onCheckNotes={onCheckNotes}
         onSaleOutdated={onSaleOutdated}
@@ -451,6 +452,45 @@ describe("IssueInvoiceDialog", () => {
     expect(within(alert).getAllByRole("listitem").map((item) => item.textContent)).toEqual(lines);
     expect(within(alert).getAllByRole("link", { name: "Abrir o perfil fiscal" })).toHaveLength(1);
     expect(alert).not.toHaveTextContent("contador");
+  });
+
+  it.each([
+    ["by the plates", ticketSale],
+    ["by the issue", sale],
+  ])("asks in the window about a second note refused %s, and only then sends the yes", async (_where, value) => {
+    const message = "Esta venda já tem a nota 1203, emitida fora do sistema. Confirme para emitir outra.";
+    const sent: unknown[] = [];
+    const answer = async (request: Request, data: unknown) => {
+      const body = (await request.json()) as { confirm_second_note?: boolean };
+      if (!body.confirm_second_note) {
+        return Response.json(errorBody("sale_has_outside_note", message), { status: 422 });
+      }
+      sent.push(body);
+      return Response.json({ data }, { status: 201 });
+    };
+    environment("production");
+    server.use(
+      http.post("/invoices/issue/preview", ({ request }) => answer(request, anInvoicePreview({ vehicles: [] }))),
+      http.post("/invoices/issue", ({ request }) => answer(request, anInvoice())),
+    );
+    renderInCompany(<Host value={value} />);
+
+    const dialog = await open();
+    const submit = within(dialog).getByRole("button", { name: "Emitir nota" });
+    if (!value.fromTicket) await userEvent.click(submit);
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent(message);
+    expect(within(alert).queryByRole("button", { name: "Tentar de novo" })).not.toBeInTheDocument();
+    expect(sent).toEqual([]);
+
+    await userEvent.click(within(alert).getByRole("button", { name: "Emitir outra nota" }));
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+    await waitFor(() => expect(within(dialog).getByRole("textbox")).toHaveFocus());
+    await waitFor(() => expect(submit).toBeEnabled());
+    await userEvent.click(submit);
+
+    expect(await screen.findByText("Nota autorizada.")).toBeInTheDocument();
+    expect(sent.at(-1)).toEqual({ sale_id: "s1", additional_info: null, confirm_second_note: true });
   });
 
   it("closes to read the sale again when it is not priced anymore", async () => {

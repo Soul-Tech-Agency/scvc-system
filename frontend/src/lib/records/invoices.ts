@@ -50,12 +50,17 @@ export async function issueInvoice(body: IssueInvoiceBody): Promise<Invoice> {
   return dataOf(await api.POST("/invoices/issue", { body })).data;
 }
 
-export function issuePreviewKey(saleId: string) {
-  return ["invoice-issue-preview", saleId] as const;
+export function issuePreviewKey(saleId: string, secondNote: boolean) {
+  return ["invoice-issue-preview", saleId, secondNote] as const;
 }
 
-export async function previewIssue(saleId: string, signal?: AbortSignal): Promise<InvoicePreview> {
-  return dataOf(await api.POST("/invoices/issue/preview", { body: { sale_id: saleId }, signal })).data;
+export async function previewIssue(
+  saleId: string,
+  secondNote: boolean,
+  signal?: AbortSignal,
+): Promise<InvoicePreview> {
+  const body = { sale_id: saleId, ...(secondNote ? { confirm_second_note: true } : {}) };
+  return dataOf(await api.POST("/invoices/issue/preview", { body, signal })).data;
 }
 
 export type DownloadedFile = { blob: Blob; fileName: string };

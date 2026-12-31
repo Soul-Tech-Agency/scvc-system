@@ -74,9 +74,12 @@ export const ISSUE_TEXTS = {
   saleChanged: "Confira a venda e emita de novo. O que você digitou foi mantido.",
   close: "Fechar",
   seeNote: "Ver nota",
+  another: "Emitir outra nota",
 } as const;
 
 export const ADDITIONAL_INFO_MAX_LENGTH = 5_000;
+
+const SECOND_NOTE_CODE = "sale_has_outside_note";
 
 const issueInvoiceSchema = z.object({ additional_info: z.string() });
 
@@ -154,6 +157,7 @@ export type IssueInvoiceDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   sale: IssueInvoiceSale;
+  secondNoteConfirmed: boolean;
   onIssued: (invoice: Invoice) => void;
   onCheckNotes: () => void;
   onSaleOutdated: () => void;
@@ -164,6 +168,7 @@ export function IssueInvoiceDialog({
   open,
   onOpenChange,
   sale,
+  secondNoteConfirmed,
   onIssued,
   onCheckNotes,
   onSaleOutdated,
@@ -179,6 +184,7 @@ export function IssueInvoiceDialog({
   const [result, setResult] = useState<Result | null>(null);
   const [ufs, setUfs] = useState<Readonly<Record<string, string>>>({});
   const [showUfErrors, setShowUfErrors] = useState(false);
+  const [secondNote, setSecondNote] = useState(secondNoteConfirmed);
   const [wasOpen, setWasOpen] = useState(open);
   const returnFocus = useReturnFocus(onCloseAutoFocus);
   const form = useForm<IssueInvoiceValues>({
@@ -196,8 +202,8 @@ export function IssueInvoiceDialog({
   });
 
   const preview = useQuery({
-    queryKey: issuePreviewKey(sale.id),
-    queryFn: ({ signal }) => previewIssue(sale.id, signal),
+    queryKey: issuePreviewKey(sale.id, secondNote),
+    queryFn: ({ signal }) => previewIssue(sale.id, secondNote, signal),
     staleTime: 0,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
@@ -217,6 +223,7 @@ export function IssueInvoiceDialog({
       setResult(null);
       setUfs({});
       setShowUfErrors(false);
+      setSecondNote(secondNoteConfirmed);
       form.reset({ additional_info: "" });
     }
   }
@@ -269,6 +276,25 @@ export function IssueInvoiceDialog({
             </Button>
           ),
         };
+      case SECOND_NOTE_CODE:
+        return {
+          message,
+          extra: (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="text-foreground max-sm:h-11"
+              onClick={() => {
+                setRefusal(null);
+                setSecondNote(true);
+                form.setFocus("additional_info");
+              }}
+            >
+              {ISSUE_TEXTS.another}
+            </Button>
+          ),
+        };
       case "vehicle_plate_invalid":
         return {
           message,
@@ -300,6 +326,7 @@ export function IssueInvoiceDialog({
         sale_id: sale.id,
         additional_info: additional_info.trim() === "" ? null : additional_info,
         ...(rows.length > 0 ? { vehicles: rows.map((row) => ({ plate: row.plate, uf: row.chosen })) } : {}),
+        ...(secondNote ? { confirm_second_note: true } : {}),
       });
       const status = issueStatusOf(invoice);
       if (status === "rejected" || status === "denied") {
@@ -462,7 +489,7 @@ export function IssueInvoiceDialog({
                   <AlertDescription className="flex flex-col items-start gap-2">
                     <RefusalMessage code={previewCode} message={previewRefusal.message} />
                     {previewRefusal.extra}
-                    {previewCode === "vehicle_plate_invalid" ? null : (
+                    {previewCode === "vehicle_plate_invalid" || previewCode === SECOND_NOTE_CODE ? null : (
                       <Button
                         type="button"
                         variant="outline"
