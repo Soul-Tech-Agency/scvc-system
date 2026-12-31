@@ -500,6 +500,35 @@ describe("NewObservationPage", () => {
     ]);
   });
 
+  it.each([`?setor=${SECTOR_ID}`, `?setor=${SECTOR_ID}&ver=todos`])(
+    "takes the round of “%s” along to the observation's page, which sends the files",
+    async (round) => {
+      serveRegister();
+      await openFiles(`${round}&situacao=ok`);
+      await choose(video());
+      await rowOf("Vídeo 1");
+      await register();
+      await waitFor(() =>
+        expect(router.push).toHaveBeenCalledExactlyOnceWith(`/tarefas/observacoes/${OBSERVATION_ID}${round}`),
+      );
+    },
+  );
+
+  it("takes no round along when the form wasn't opened from it", async () => {
+    serveRegister();
+    renderPage(<NewObservationPage />, { searchParams: "?situacao=ok" });
+    await userEvent.click(await screen.findByRole("combobox", { name: "Setor" }));
+    await userEvent.click(await screen.findByRole("option", { name: /^Moega/ }));
+    await userEvent.type(screen.getByLabelText("O que você viu ou fez"), "Tudo em ordem");
+    await goToFiles();
+    await choose(video());
+    await rowOf("Vídeo 1");
+    await register();
+    await waitFor(() =>
+      expect(router.push).toHaveBeenCalledExactlyOnceWith(`/tarefas/observacoes/${OBSERVATION_ID}`),
+    );
+  });
+
   it("goes back to the routine when the only file was refused", async () => {
     serveRegister();
     serveRun({ sector: { id: SECTOR_ID, name: "Moega" } });
@@ -563,7 +592,7 @@ describe("NewObservationPage", () => {
     expect(router.push).not.toHaveBeenCalled();
     expect(filesToSend(OBSERVATION_ID)).toHaveLength(1);
     error.mock.calls[0][1]?.action?.onClick();
-    expect(router.push).toHaveBeenCalledWith(`/tarefas/observacoes/${OBSERVATION_ID}`);
+    expect(router.push).toHaveBeenCalledWith(`/tarefas/observacoes/${OBSERVATION_ID}?setor=${SECTOR_ID}`);
   });
 
   it("is forbidden without observation:create", async () => {

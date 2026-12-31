@@ -613,6 +613,58 @@ async fn whoever_left_a_contract_is_still_of_it_and_takes_its_texts_with_him(poo
     }
 }
 
+/// What is typed after he is forgotten is not about him, also when the event comes again.
+#[sqlx::test(migrations = false)]
+async fn a_forgotten_partner_who_had_left_is_no_longer_of_the_contract(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let kit = &pg.kit;
+    let contract = pg.contract(ContractKind::Sale, None).await;
+    let foreign = pg.contract(ContractKind::Sale, None).await;
+    remove_contract(&pg, &kit.owner(), &contract).await;
+    sqlx::query(
+        "UPDATE finance.contracts
+         SET former_partner_ids = ARRAY[$1, $2, $1]::uuid[],
+             company_id = CASE WHEN id = $3 THEN gen_random_uuid() ELSE company_id END",
+    )
+    .bind(kit.supplier)
+    .bind(kit.broker)
+    .bind(foreign.id())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let forget = async |partner_id: Uuid| {
+        ForgetEncontroReasonsUseCase::new(pg.repositories.clone())
+            .handle(&kit.system(), partner_id, inbox("finance.PartnerPurged"))
+            .await
+            .unwrap();
+    };
+    let left = async |id: Uuid| {
+        let ids: Option<Vec<Uuid>> =
+            sqlx::query_scalar("SELECT former_partner_ids FROM finance.contracts WHERE id = $1")
+                .bind(id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        ids
+    };
+
+    forget(kit.supplier).await;
+    assert_eq!(left(contract.id()).await, Some(vec![kit.broker]));
+    assert_eq!(left(foreign.id()).await.unwrap().len(), 3);
+
+    sqlx::query("UPDATE finance.contracts SET removal_reason = 'Digitado depois' WHERE id = $1")
+        .bind(contract.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+    forget(kit.supplier).await;
+    let (_, reason, _) = removal_of(&pg, &contract).await;
+    assert_eq!(reason.as_deref(), Some("Digitado depois"));
+
+    forget(kit.broker).await;
+    assert_eq!(left(contract.id()).await, None);
+}
+
 #[sqlx::test(migrations = false)]
 async fn the_removed_contracts_are_listed_alone_the_latest_removal_first(pool: PgPool) {
     let pg = Pg::new(&pool).await;

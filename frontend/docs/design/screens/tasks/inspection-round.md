@@ -91,7 +91,7 @@ When nothing is missing an `Alert` (success) sits above the list of both tabs: "
 
 ## The button
 
-Every row has one full-width `outline` button of the standard height: **"Registrar observação"**, or **"Registrar outra observação"** on a sector already visited today. It goes to `/tarefas/observacoes/nova?setor={id}` (`observation-form.md`), with the `ver` of the URL, and the person returns to `/tarefas/vistoria?setor={id}`, in the same view, when he saves or cancels. With photos or videos he goes to the observation's page, which sends them. There is no other control on the row: the sector's page, the history, and the editing are for the manager (`areas-and-sectors.md`, `daily-report.md`).
+Every row has one full-width `outline` button of the standard height: **"Registrar observação"**, or **"Registrar outra observação"** on a sector already visited today. It goes to `/tarefas/observacoes/nova?setor={id}` (`observation-form.md`), with the `ver` of the URL, and the person returns to `/tarefas/vistoria?setor={id}`, in the same view, when he saves or cancels. With photos or videos he goes to the observation's page, which sends them and has the link "Voltar para a vistoria" to the same sector and view (`observation.md`). There is no other control on the row: the sector's page, the history, and the editing are for the manager (`areas-and-sectors.md`, `daily-report.md`).
 
 ## Actions
 
@@ -110,11 +110,12 @@ Decided: the owner gives the people who do the round both `observation:create` a
 | State | What the user sees |
 |---|---|
 | Loading, first | the real title and date; 3 skeleton cards |
+| The day turns with the page open | the new date and the skeleton cards: yesterday's states never show under today's date |
 | Loading, again | cards at `opacity-60`, `aria-busy` |
 | No sector in the company | `Empty` with icon `Footprints`, title "Nenhum setor cadastrado", text "A vistoria passa por cada setor da companhia. Cadastre os setores para começar.", button "Cadastrar setor" (with `sector:create`); without it, "A vistoria passa por cada setor da companhia. Peça a um dono para cadastrar os setores." and no button |
 | Nothing missing | the `Alert` above and the tab "Todos" |
-| Report could not be read | `Alert` (destructive) "Não foi possível ver o que já foi visitado hoje." with "Tentar de novo"; the list of sectors (all, no badges) stays usable |
-| Report could not be read again | the states of the last reading stay, under an `Alert` with the API's message and "Tentar de novo" |
+| Report could not be read | `Alert` (destructive) "Não foi possível ver o que já foi visitado hoje." with "Tentar de novo"; the list of sectors (all, no badges) stays usable. The same without signal, until the connection is back |
+| Report could not be read again | the states of the last reading of the day stay, under an `Alert` with the API's message and "Tentar de novo"; the status announces no count |
 | Error loading the sectors | `Alert` (destructive) with the API's message and "Tentar de novo" |
 | Offline | the shell's banner; the form needs the signal (online only) |
 | No permission | `ForbiddenState` (no `observation:create`) |
@@ -132,7 +133,7 @@ The summary under the title: "Faltam 3 setores · 5 visitados" ("Falta 1 setor �
 - The state is the badge's word; "Última visita 14/10/2026" is text.
 - The "O que olhar" disclosure is a button with `aria-expanded`.
 - The button names the sector: "Registrar observação em Galinheiro" (the visible words start the name).
-- On return from the form, once the data was read again, focus goes one time to the title of the sector's card. When it left the tab, focus goes to the next sector shown in the list (the first one after the last), and to the `h1` when the tab has none. A polite status announces the update.
+- On return from the form, once the data was read again, focus goes one time to the title of the sector's card. When it left the tab, focus goes to the next sector shown in the list (the first one after the last), and to the `h1` when the tab has none. A polite status announces the update. It happens on each return by the form's buttons or by "Voltar para a vistoria"; the browser's own Back shows the page as it was left.
 
 ## Acceptance criteria covered
 

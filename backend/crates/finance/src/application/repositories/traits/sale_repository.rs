@@ -84,4 +84,13 @@ pub trait SaleRepository: Send + Sync {
         company_id: Uuid,
         allocation_ids: &[Uuid],
     ) -> Result<HashMap<Uuid, Uuid>, RepositoryError>;
+
+    /// Whether someone already decided on another load of this ticket to this buyer: divided it,
+    /// took it out of a contract, typed its price, or canceled the sale.
+    async fn decided_on_ticket(
+        &self,
+        company_id: Uuid,
+        ticket_id: Uuid,
+        buyer_id: Uuid,
+    ) -> Result<bool, RepositoryError>;
 }

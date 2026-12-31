@@ -1,3 +1,4 @@
+pub mod automatic;
 pub mod cancel;
 pub mod get;
 #[cfg(test)]

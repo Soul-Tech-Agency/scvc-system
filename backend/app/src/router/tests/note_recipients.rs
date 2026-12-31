@@ -1,5 +1,6 @@
 //! The note of a sale whose buyer has several CNPJs goes to the one chosen, with the data of that
-//! branch, through the real router and the real registry (#139, AC-6, AC-7 and AC-10).
+//! branch, through the real router and the real registry (#139, AC-6, AC-7 and AC-10). The one of a
+//! buyer with a single document has what his registration shows.
 #![allow(clippy::unwrap_used)]
 
 use super::e2e_nfe_approval::{Journey, journey, session_call};
@@ -126,6 +127,44 @@ async fn a_note_goes_to_the_branch_chosen_among_the_buyers(pool: PgPool) {
     let (status, shown) = session_call(&journey, "GET", &page, None).await;
     assert_eq!(status, StatusCode::OK, "{shown}");
     assert_eq!(shown["data"]["recipient_unit_name"], "Filial Sul");
+}
+
+#[sqlx::test]
+async fn the_note_of_a_buyer_with_one_document_changes_only_with_his_registration(pool: PgPool) {
+    let journey = journey(pool, "homologation").await;
+    let buyer = format!("/partners/{}", journey.customer);
+    let changed = async |changes: Value| {
+        let (status, answer) = session_call(&journey, "PATCH", &buyer, Some(changes)).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+    };
+    let previewed = async || {
+        let sale = json!({ "sale_id": journey.sale });
+        let (status, preview) =
+            session_call(&journey, "POST", "/invoices/issue/preview", Some(sale)).await;
+        assert_eq!(status, StatusCode::OK, "{preview}");
+        let (status, shown) = session_call(&journey, "GET", &buyer, None).await;
+        assert_eq!(status, StatusCode::OK, "{shown}");
+        let mut note = preview["data"]["document"].clone();
+        let recipient = note["recipient"].take();
+        for field in ["document", "state_registration", "address"] {
+            assert_eq!(recipient[field], shown["data"][field], "{field}");
+        }
+        (note, preview["data"]["document_sha256"].clone())
+    };
+
+    let (before, _) = previewed().await;
+    changed(json!({ "document": NORTH, "state_registration": "9012345678" })).await;
+    let (corrected, _) = previewed().await;
+    changed(json!({ "document": null })).await;
+    changed(json!({ "document": SOUTH })).await;
+    let (typed_again, document_sha256) = previewed().await;
+
+    assert_eq!(corrected, before);
+    assert_eq!(typed_again, before);
+    let body = json!({ "sale_id": journey.sale, "document_sha256": document_sha256 });
+    let (status, issued) = session_call(&journey, "POST", "/invoices/issue", Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{issued}");
+    assert_eq!(issued["data"]["recipient_document"], SOUTH);
 }
 
 #[sqlx::test]

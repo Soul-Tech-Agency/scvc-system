@@ -1,16 +1,17 @@
-import { focusManager, type QueryClient } from "@tanstack/react-query";
+import { focusManager, onlineManager, type QueryClient } from "@tanstack/react-query";
 import { act, configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
 import { NuqsTestingAdapter, type OnUrlUpdateFunction } from "nuqs/adapters/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { FreshPage } from "@/components/shared/fresh-page";
 import type { ActiveCompany } from "@/lib/account/active-company-context";
 import type { components } from "@/lib/api/schema";
 import { seriousAxeViolations } from "@/test/axe";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
-import { resetNavigation } from "@/test/navigation";
+import { resetNavigation, setLocation } from "@/test/navigation";
 import { createTestQueryClient, renderInCompany, restrictedTo } from "@/test/render";
 import { failTheReread } from "@/test/reread";
 import { gate } from "@/test/uploads";
@@ -21,7 +22,14 @@ import { ANA, AREA_ID, JOAO, PEDRO, aSector } from "../test/factories";
 import { errorJson, pageMeta, serveSectors, wire } from "../test/helpers";
 import { InspectionRoundPage } from "./inspection-round-page";
 
-vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
+const visit = vi.hoisted(() => ({ id: "" }));
+vi.mock("next/navigation", async () => {
+  const { nextNavigationMock } = await import("@/test/navigation");
+  return {
+    ...nextNavigationMock,
+    useRouter: () => ({ ...nextNavigationMock.useRouter(), bfcacheId: visit.id }),
+  };
+});
 
 vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 5_000 });
@@ -29,6 +37,7 @@ configure({ asyncUtilTimeout: 5_000 });
 type ReportData = components["schemas"]["DailyReportData"];
 
 const TODAY = "2026-10-17";
+const TOMORROW = "2026-10-18";
 const UNREAD = "Não foi possível ver o que já foi visitado hoje.";
 const UNSEEN = "Você não vê o que já foi registrado hoje. Registre em cada setor por onde passar.";
 const ALL_VISITED = "Todos os setores que pedem visita hoje já foram visitados.";
@@ -136,13 +145,22 @@ const title = (name: string) => screen.findByRole("heading", { level: 3, name })
 const card = (name: string) => screen.getByRole("heading", { level: 3, name }).closest("li") as HTMLElement;
 const headings = (level: number) => screen.queryAllByRole("heading", { level }).map((heading) => heading.textContent);
 
+function comeBackToTheTab() {
+  act(() => {
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+  });
+}
+
 beforeEach(() => {
+  visit.id = "_b_1_";
   resetNavigation();
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-10-17T15:00:00Z"));
 });
 
 afterEach(() => {
+  onlineManager.setOnline(true);
   focusManager.setFocused(undefined);
   vi.useRealTimers();
 });
@@ -276,11 +294,49 @@ describe("InspectionRoundPage", () => {
     const days = serveReport(HALFWAY);
     open();
     await title("Galinheiro");
-    act(() => {
-      focusManager.setFocused(false);
-      focusManager.setFocused(true);
-    });
+    comeBackToTheTab();
     await waitFor(() => expect([queries.length, days.length]).toEqual([2, 2]));
+  });
+
+  it("never shows yesterday's visits under today's date when the day turns with the page open", async () => {
+    const held = gate();
+    serveSectors(EVERY);
+    serveReport(HALFWAY);
+    open({ url: "?ver=todos" });
+    await title("Garagem");
+    expect(card("Garagem")).toHaveTextContent("Visitado hoje");
+
+    vi.setSystemTime(new Date(`${TOMORROW}T10:00:00Z`));
+    const days = serveReport({ date: TOMORROW, not_visited: [toVisit(GARAGE, TODAY)] }, held);
+    comeBackToTheTab();
+    expect(await screen.findByText("Domingo, 18/10/2026")).toBeInTheDocument();
+    expect(screen.getByText("Carregando…")).toBeInTheDocument();
+    expect(screen.queryByText("Visitado hoje")).not.toBeInTheDocument();
+    expect(screen.queryByText("Faltam 2 setores · 1 visitado")).not.toBeInTheDocument();
+
+    held.open();
+    expect(await screen.findByText("Falta 1 setor · nenhum visitado")).toBeInTheDocument();
+    expect(card("Garagem")).toHaveTextContent("Última visita 17/10/2026");
+    expect(days.at(-1)).toBe(TOMORROW);
+  });
+
+  it("keeps the sectors usable and says what it can't see when the day turns without signal", async () => {
+    serveSectors(EVERY);
+    serveReport(HALFWAY);
+    open();
+    const every = await screen.findByRole("tab", { name: "Todos, 4" });
+    act(() => onlineManager.setOnline(false));
+    vi.setSystemTime(new Date(`${TOMORROW}T10:00:00Z`));
+    await userEvent.click(every);
+    expect(await screen.findByText(UNREAD)).toBeInTheDocument();
+    expect(headings(3)).toEqual(["Galinheiro", "Oficina", "Garagem", "Horta"]);
+    expect(screen.queryByText("Visitado hoje")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Registrar observação em Garagem" })).toBeInTheDocument();
+
+    serveReport({ date: TOMORROW, not_visited: [toVisit(COOP)] });
+    act(() => onlineManager.setOnline(true));
+    expect(await screen.findByText("Falta 1 setor · nenhum visitado")).toBeInTheDocument();
+    expect(screen.queryByText(UNREAD)).not.toBeInTheDocument();
   });
 });
 
@@ -352,6 +408,42 @@ describe("coming back from the form", () => {
     open({ url });
     await waitFor(async () => expect(await title(focused)).toHaveFocus());
     expect(screen.getByText(status)).toHaveAttribute("role", "status");
+  });
+
+  it("puts the focus on the sector again on a second return to the same address", async () => {
+    setLocation("/tarefas/vistoria");
+    serveSectors([COOP]);
+    serveReport({ not_visited: [toVisit(COOP)] });
+    const round = () => (
+      <NuqsTestingAdapter searchParams="?setor=coop" hasMemory>
+        <FreshPage>
+          <InspectionRoundPage />
+        </FreshPage>
+      </NuqsTestingAdapter>
+    );
+    const { rerender } = renderInCompany(round());
+    await waitFor(async () => expect(await title("Galinheiro")).toHaveFocus());
+    act(() => screen.getByRole("link", { name: "Registrar observação em Galinheiro" }).focus());
+
+    visit.id = "_b_2_";
+    rerender(round());
+    await waitFor(async () => expect(await title("Galinheiro")).toHaveFocus());
+  });
+
+  it("goes to the sector without telling the old count when reading again fails", async () => {
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(sectorKeys.every(), EVERY);
+    queryClient.setQueryData(dailyReportKeys.detail(TODAY), aReport({ not_visited: [toVisit(COOP), toVisit(SHOP)] }));
+    serveSectors(EVERY);
+    refuseReport(500);
+    open({ url: "?setor=shop", queryClient });
+    await waitFor(async () => expect(await title("Oficina")).toHaveFocus());
+    expect(screen.getByText("Erro no servidor.")).toBeInTheDocument();
+    expect(screen.queryByText("Faltam 2 setores.")).not.toBeInTheDocument();
+
+    serveReport({ areas: [seen(SHOP)], not_visited: [toVisit(COOP)] });
+    await userEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
+    expect(await screen.findByText("Oficina visitado. Falta 1 setor.")).toHaveAttribute("role", "status");
   });
 
   it("goes to the page's title when no sector is left to show", async () => {

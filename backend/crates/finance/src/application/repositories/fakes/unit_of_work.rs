@@ -2019,6 +2019,9 @@ impl UnitOfWork for FakeFinance {
                     }
                 }
             }
+            state
+                .former_partners
+                .retain(|(id, former)| *former != partner_id || !contracts.contains(id));
             for id in contracts {
                 if let Some(reason) = state
                     .contract_marks

@@ -238,4 +238,30 @@ impl SaleRepository for FakeFinance {
         });
         Ok(found)
     }
+
+    async fn decided_on_ticket(
+        &self,
+        company_id: Uuid,
+        ticket_id: Uuid,
+        buyer_id: Uuid,
+    ) -> Result<bool, RepositoryError> {
+        let state = self.state();
+        Ok(state.sales.iter().any(|sale| {
+            let shares = sale.allocations().active();
+            sale.company_id() == company_id
+                && sale.ticket_id() == Some(ticket_id)
+                && sale.buyer_id() == Some(buyer_id)
+                && (sale.price_per_sack().is_some()
+                    || shares
+                        .iter()
+                        .any(|share| share.quantity() < sale.quantity())
+                    || state.allocation_sales.iter().any(|(id, sale_id)| {
+                        *sale_id == sale.id() && !shares.iter().any(|share| share.id() == *id)
+                    })
+                    || state.company_withdrawals.iter().any(|withdrawal| {
+                        withdrawal.company_id == company_id
+                            && withdrawal.movement_id == sale.movement_id()
+                    }))
+        }))
+    }
 }

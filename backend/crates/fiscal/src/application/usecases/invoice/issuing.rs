@@ -148,7 +148,7 @@ pub enum RecipientSource {
     Chosen(Option<Uuid>),
     /// The one a rejected note went to.
     Retried(Option<Document>),
-    /// The one of a note whose answer was lost, even when it was removed since.
+    /// The one of a note whose answer was lost, even when it is of a branch removed since.
     Stored(Option<Document>),
 }
 
@@ -189,9 +189,9 @@ fn recipient_of(
         RecipientSource::Retried(sent) => document_sent_to(documents, buyer.id, sent.as_ref())
             .filter(|document| !document.removed)
             .or(only),
-        RecipientSource::Stored(sent) => {
-            document_sent_to(documents, buyer.id, sent.as_ref()).or(only)
-        }
+        RecipientSource::Stored(sent) => document_sent_to(documents, buyer.id, sent.as_ref())
+            .filter(|document| !document.removed || document.unit_name.is_some())
+            .or(only),
     };
     found.cloned().ok_or_else(|| match source {
         RecipientSource::Chosen(Some(_)) => Detailed::new(

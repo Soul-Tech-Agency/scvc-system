@@ -63,6 +63,7 @@ A grave observation with no `opened_task` (an observation that was Leve and beca
 | Editar (owner or `observation:update`) | goes to `/tarefas/observacoes/{id}/editar` | none |
 | Add photos and videos (the author, an owner, or `observation:update`) | the choice under the gallery; each file goes as soon as it is chosen (`attachments.md`) | `POST /observations/{id}/attachments` per file |
 | Open / remove a file | the viewer and the removal of `attachments.md` | `GET .../attachments/{attachment_id}`, `DELETE ...` |
+| Voltar para a vistoria (`observation:create`, only for who came from the round: the address has `setor`) | an `outline` button under "Fotos e vídeos", to `/tarefas/vistoria` with the `setor` and the `ver` of the address; while files are being sent it asks before leaving (`attachments.md`) | none |
 
 ## States and texts
 

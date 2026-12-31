@@ -1,6 +1,6 @@
 # A load goes by itself to the customer's only sale contract (backlog #159, number proposed)
 
-**Status:** slices 1 (the list, `awaiting_contract` of `GET /sales`) and 2 (its screens) built in code, not verified (2026-12-31), in the same version; next: slice 3; Q1 open, it doesn't block it · **Track:** Full (money) · **Modules:** `finance` (owner), frontend (`finance`, bell) · **Company kinds:** both, as sales · **Input:** user, 2026-12-29 (BAL-54, CON-P1, CON-23) · **Replaces:** "No automatic path puts a load on a contract" ([Allocations of a sale](../../../backend/crates/finance/docs/purchases-sales-withdrawals.md)) and "never by a contract" ([Barter, One hook](../../../backend/crates/finance/docs/contracts.md)) · **Rules:** those two files and [Closed month](../../../backend/crates/finance/docs/period-close.md)
+**Status:** slices 1 (the list, `awaiting_contract` of `GET /sales`) and 2 (its screens) built in code, not verified (2026-12-31), in the same version; slice 3 (the rule) built in code, not verified (2026-12-31), off until the user chooses the day (`LOAD_TO_CONTRACT_ACTIVE`); Q1 open, only slice 4 waits for it · **Track:** Full (money) · **Modules:** `finance` (owner), frontend (`finance`, bell) · **Company kinds:** both, as sales · **Input:** user, 2026-12-29 (BAL-54, CON-P1, CON-23) · **Replaces:** "No automatic path puts a load on a contract" ([Allocations of a sale](../../../backend/crates/finance/docs/purchases-sales-withdrawals.md)) and "never by a contract" ([Barter, One hook](../../../backend/crates/finance/docs/contracts.md)) · **Rules:** those two files and [Closed month](../../../backend/crates/finance/docs/period-close.md)
 
 ## Problem
 
@@ -39,7 +39,7 @@ Comprador Exemplo; 500 sc of Soja 2026/27 leave on 10/01/2027, unless the case s
 | A contract by value, alone or with others | waits: the split leaves it out, and it has no quantity to compare |
 | 901 is "a fixar" | goes: takes the free fixações, oldest first; the rest waits for its price, as by hand |
 | Ticket undone | the sale leaves the contract, as today |
-| Ticket corrected and posted again (a new sale) | the rule runs again, unless a person had divided the earlier sale to this buyer, taken it out of the contract, or typed its price: then it waits |
+| Ticket corrected and posted again (a new sale) | the rule runs again, unless a person had divided the earlier sale to this buyer, taken it out of the contract, typed its price, or canceled it: then it waits |
 | Load taken from two harvests | two sales; each follows its own harvest |
 | Day of the load in a closed month | waits |
 | No buyer or no harvest, sale to a producer, or a buyer without an open contract | as today, no notice |
