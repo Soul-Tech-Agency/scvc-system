@@ -25,7 +25,7 @@ use crate::application::usecases::time_sheet::notices::TimeSheetNotices;
 use crate::application::usecases::time_sheet::reopen::ReopenTimeSheetRequest;
 use crate::enterprise::entities::time_sheet_closing::TimeSheetClosing;
 use crate::enterprise::value_objects::pairing::{Pair, PunchMark};
-use crate::enterprise::value_objects::time_sheet::SheetDay;
+use crate::enterprise::value_objects::time_sheet::{DaySituation, SheetDay, SheetTotals};
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct PunchMarkData {
@@ -106,6 +106,81 @@ pub struct SheetDayData {
     disregarded: Vec<DisregardedPunchData>,
     minutes: i64,
     incomplete: bool,
+    /// `null` when nothing is compared: not registered, no schedule in force, or out of his employment
+    #[schema(required = true)]
+    expected_minutes: Option<i64>,
+    /// `minutes` less `expected_minutes`; `null` too while the day isn't over: today, a coming day, or an Entrada in progress
+    #[schema(required = true)]
+    difference_minutes: Option<i64>,
+    /// `missing`: hours expected and no punch, on a day already over
+    #[schema(required = true)]
+    situation: Option<DaySituationData>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DaySituationData {
+    Holiday,
+    Missing,
+}
+
+impl From<DaySituation> for DaySituationData {
+    fn from(situation: DaySituation) -> Self {
+        match situation {
+            DaySituation::Holiday => Self::Holiday,
+            DaySituation::Missing => Self::Missing,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SheetHoursData {
+    /// The first day with expected hours
+    from: NaiveDate,
+    expected_minutes: i64,
+    /// Of the days with expected hours only
+    worked_minutes: i64,
+    difference_minutes: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SituationDaysData {
+    situation: DaySituationData,
+    days: usize,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SheetTotalsData {
+    /// The last day counted: the month's last, or the last one already over
+    until: NaiveDate,
+    /// `null` when no day until then has expected hours
+    #[schema(required = true)]
+    hours: Option<SheetHoursData>,
+    /// How many days of each situation until then, without the ones with none
+    situations: Vec<SituationDaysData>,
+}
+
+impl SheetTotalsData {
+    fn new(totals: SheetTotals) -> Self {
+        let hours = totals.hours;
+        Self {
+            until: totals.until,
+            hours: Some(SheetHoursData {
+                from: hours.from,
+                expected_minutes: hours.expected_minutes,
+                worked_minutes: hours.worked_minutes,
+                difference_minutes: hours.worked_minutes - hours.expected_minutes,
+            }),
+            situations: totals
+                .situations
+                .into_iter()
+                .map(|(situation, days)| SituationDaysData {
+                    situation: situation.into(),
+                    days,
+                })
+                .collect(),
+        }
+    }
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -195,6 +270,9 @@ pub struct TimeSheetData {
     roles_to_check_refuse: bool,
     #[schema(required = true)]
     closing: Option<ClosingData>,
+    /// Up to the last day already over; `null` without expected hours, and before the month's first day is over
+    #[schema(required = true)]
+    totals: Option<SheetTotalsData>,
 }
 
 impl TimeSheetData {
@@ -219,6 +297,9 @@ impl TimeSheetData {
                     disregarded: disregarded(day),
                     minutes: day.minutes(),
                     incomplete: day.incomplete(),
+                    expected_minutes: day.expected_minutes(),
+                    difference_minutes: day.difference_minutes(),
+                    situation: day.situation().map(Into::into),
                 })
                 .collect(),
             total_minutes: view.sheet.total_minutes(),
@@ -228,6 +309,7 @@ impl TimeSheetData {
                 .closing
                 .as_ref()
                 .map(|closing| ClosingData::new(closing, &view.names)),
+            totals: view.sheet.totals().map(SheetTotalsData::new),
         }
     }
 }
@@ -458,7 +540,7 @@ pub struct ReopenTimeSheetBody {
         ("month" = String, Path, description = "The month, `yyyy-mm`", example = "2026-10"),
     ),
     responses(
-        (status = 200, description = "The employee's monthly sheet: the header, one line per day with its pairs (each on the Brasília day of its Entrada) and disregarded punches, the totals, and the closing; a punch recorded after the closing of its open Entrada's month starts a new pair; `employee_document` and `company_document` are `null` unless the caller is the employee himself, an owner, or a member with `employee:read`; `meta.server_time` tells whether the month has ended", body = TimeSheetBody),
+        (status = 200, description = "The employee's monthly sheet: the header, one line per day with its pairs (each on the Brasília day of its Entrada) and disregarded punches, the totals, and the closing; with a schedule, also the hours expected of a registered employee, their difference, and the situation of each day; a punch recorded after the closing of its open Entrada's month starts a new pair; `employee_document` and `company_document` are `null` unless the caller is the employee himself, an owner, or a member with `employee:read`; `meta.server_time` tells whether the month has ended", body = TimeSheetBody),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `time_punch:read` (`forbidden`)", body = ErrorBody),

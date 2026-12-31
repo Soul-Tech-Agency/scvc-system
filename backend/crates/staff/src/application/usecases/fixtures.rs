@@ -21,6 +21,7 @@ use crate::enterprise::entities::time_punch::{TimePunch, TimePunchRecord};
 use crate::enterprise::entities::time_sheet_closing::{
     NewClosing, TimeSheetClosing, TimeSheetClosingRecord,
 };
+use crate::enterprise::entities::work_schedule::WorkSchedule;
 use crate::enterprise::value_objects::calendar::date_of;
 use crate::enterprise::value_objects::month::Month;
 use crate::enterprise::value_objects::pairing::PunchRole;
@@ -118,6 +119,9 @@ pub fn conflict_code<T>(result: Result<T, UseCaseError>) -> &'static str {
         other => panic!("expected a conflict, got {other:?}"),
     }
 }
+
+/// 8h00 from Monday to Friday and 4h00 on Saturdays.
+pub const FULL_WEEK: [i32; 7] = [480, 480, 480, 480, 480, 240, 0];
 
 pub struct World {
     pub company_id: Uuid,
@@ -305,6 +309,7 @@ impl World {
         SheetSources {
             punches: self.store.clone(),
             closings: self.store.clone(),
+            schedules: self.store.clone(),
             partners: Arc::new(self.partners()),
             memberships: Arc::new(self.memberships()),
             companies: Arc::new(self.companies()),
@@ -367,6 +372,23 @@ impl World {
             .iter()
             .map(|time| self.punch(employee, at(day, time)))
             .collect()
+    }
+
+    pub fn schedule(
+        &self,
+        employee: &Employee,
+        starts_on: &str,
+        minutes: [i32; 7],
+    ) -> WorkSchedule {
+        let schedule = WorkSchedule::new(
+            employee.company_id(),
+            employee.id(),
+            date(starts_on),
+            &minutes,
+        )
+        .unwrap();
+        self.store.add_schedule(schedule.clone());
+        schedule
     }
 
     pub fn close_month(&self, employee: &Employee, month: &str) {

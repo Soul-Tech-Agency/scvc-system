@@ -18,6 +18,7 @@ This file is the module's index: the rules every task here needs are below, and 
 | `docs/employees.md` | `Employee`, current employees, terminating, linking an account, the usecases, routes, errors, and table | registering, changing, terminating, or removing employees, linking an account, or the employee's own record |
 | `docs/salary.md` | The salary terms, which months are launched, the ledger and its statuses, the lock order, purge, permissions, routes, and audit | the salary of a Registrado or PJ, the launched months, the daily launcher, finance's answers |
 | `docs/time-clock.md` | The legal frame, `TimePunch`, `TimePunchAdjustment`, pairs and hours, the monthly sheet, `TimeSheetClosing`, the usecases, routes (the answers' shapes, `meta.server_time`), the day view, errors, and tables | punches, adjustments, hours, the sheet, the manager's day view, closing or reopening a month |
+| `docs/expected-hours.md` | `WorkSchedule`, what each day expects, the difference and the sheet's totals | the expected hours or the difference |
 | `docs/time-clock-invitation.md` | `TimeClockInvitation`, the states, inviting, showing the name, releasing, the reference, and the limits | inviting an employee to punch on his phone, or releasing his account |
 | `docs/face-check.md` | Second slice, in Pending: consent, the reference photo, the check at each punch, the review, when photos are deleted, the gateway | anything about photos or the face check |
 | `docs/integration.md` | Ports, gateways, public queries (`export_company`, `find_employee_partner_ids`, `find_employee_people`), events, the inbox, jobs, concurrency, audit | wiring the module, what other modules read or send, the export, the purges |
@@ -45,6 +46,7 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Ajustado / Desconsiderado | a punch with an `Add` or `Change` / with a `Disregard` |
 | Espelho de ponto (folha mensal) | `TimeSheet` (computed) |
 | Mês fechado (folha assinada) / Reabrir | `TimeSheetClosing` / `reopen` |
+| Horário previsto / Sem marcação | `WorkSchedule` / `DaySituation::Missing` |
 | Consentimento | `FaceConsent` |
 | Foto de referência | `ReferencePhoto` |
 | Conferência facial: Conferido, Conferência pendente, Sem foto | `FaceCheckStatus` |
@@ -75,7 +77,7 @@ face_check:read  face_check:update
 
 - The salary also needs `finance`'s `employee_payment:read` (to see it) and `employee_payment:create` (to set it); see Permissions in `docs/salary.md`, the module's one exception to "modules check only their own permissions".
 - `employee:update` also covers terminating, and linking or unlinking an account, which also needs `time_punch:update` (see Employee in `docs/employees.md`). Adding the member itself is `party`'s `member:create`.
-- `time_punch:read`: every employee's punches and sheets; `time_punch:update`: adjusting punches and closing months; only an owner reopens one. An employee never adjusts a punch, not even his own.
+- `time_punch:read`: every employee's punches and sheets; `time_punch:update`: adjusting punches, setting work schedules, and closing months; only an owner reopens one. An employee never adjusts a punch, not even his own.
 - `face_check:*` belong to the second slice (`docs/face-check.md`): seeing the photos of failed checks and reviewing them, recording consents and reference photos.
 
 ## To confirm with the accountant or a labor lawyer (doesn't block)

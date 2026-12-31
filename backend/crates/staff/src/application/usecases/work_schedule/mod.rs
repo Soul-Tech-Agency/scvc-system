@@ -1,0 +1,87 @@
+pub mod list;
+pub mod remove;
+pub mod set;
+
+use serde_json::{Value, json};
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
+
+use super::{closed_months_of, rule, subjects};
+use crate::application::repositories::traits::employee_repository::EmployeeRepository;
+use crate::application::repositories::traits::time_sheet_closing_repository::TimeSheetClosingRepository;
+use crate::application::repositories::traits::work_schedule_repository::{
+    SchedulesRead, WorkScheduleRepository,
+};
+use crate::enterprise::entities::employee::Employee;
+use crate::enterprise::entities::work_schedule::WorkSchedule;
+use crate::enterprise::value_objects::expected_hours::ExpectedHours;
+
+async fn read_for_change(
+    actor: &Actor,
+    employees: &dyn EmployeeRepository,
+    schedules: &dyn WorkScheduleRepository,
+    closings: &dyn TimeSheetClosingRepository,
+    employee_id: Uuid,
+) -> Result<(Employee, SchedulesRead), UseCaseError> {
+    let company_id = actor.company_id();
+    let employee = employees
+        .find_by_id(company_id, employee_id)
+        .await?
+        .ok_or(UseCaseError::NotFound("employee"))?;
+    let schedules = schedules.of_employees(company_id, &[employee_id]).await?;
+    let closed_months = closed_months_of(closings, company_id, &[employee_id])
+        .await?
+        .remove(&employee_id)
+        .unwrap_or_default()
+        .months();
+    Ok((
+        employee,
+        SchedulesRead {
+            schedules,
+            closed_months,
+        },
+    ))
+}
+
+/// A closed month keeps its numbers: refuses `after` when one of them would expect something
+/// else.
+fn keep_closed_months(
+    employee: &Employee,
+    read: &SchedulesRead,
+    after: Vec<WorkSchedule>,
+) -> Result<(), UseCaseError> {
+    let before = ExpectedHours::new(employee, read.schedules.clone());
+    let after = ExpectedHours::new(employee, after);
+    let closed = || read.closed_months.iter().copied();
+    let changed = closed()
+        .filter(|month| before.of_month(*month) != after.of_month(*month))
+        .max();
+    let (Some(changed), Some(last)) = (changed, closed().max()) else {
+        return Ok(());
+    };
+    Err(rule(
+        "month_closed",
+        &format!(
+            "O ponto de {} já está fechado, e este horário mudaria esse mês. \
+             Comece em {} ou peça ao dono para reabrir o mês.",
+            changed.first_day().format("%m/%Y"),
+            last.next().first_day().format("%d/%m/%Y")
+        ),
+    ))
+}
+
+fn schedule_json(schedule: &WorkSchedule) -> Value {
+    json!({
+        "employee_id": schedule.employee_id(),
+        "starts_on": schedule.starts_on(),
+        "minutes": schedule.minutes(),
+    })
+}
+
+fn schedule_action(actor: &Actor, name: &str, employee: &Employee) -> ActionPerformed {
+    ActionPerformed::new(actor, name, "employee", employee.id())
+        .personal_fields(["/starts_on", "/minutes"])
+        .read_permission("time_punch:read")
+        .subject_ids(subjects(employee))
+}

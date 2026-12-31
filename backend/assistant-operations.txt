@@ -631,6 +631,9 @@ staff_time_sheet_get                       closed     -        Consultar folha d
 staff_time_sheet_get_own                   closed     -        -
 staff_time_sheet_notices                   closed     -        -
 staff_time_sheet_reopen                    closed     -        Reabrir folha de ponto
+staff_work_schedule_list                   closed     -        -
+staff_work_schedule_remove                 closed     soft     -
+staff_work_schedule_set                    closed     -        -
 tasks_area_get                             read       -        Consultar área
 tasks_area_list                            read       -        Listar áreas
 tasks_area_register                        write      -        Cadastrar área

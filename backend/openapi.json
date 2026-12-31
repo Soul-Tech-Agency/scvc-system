@@ -22459,7 +22459,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The employee's monthly sheet: the header, one line per day with its pairs (each on the Brasília day of its Entrada) and disregarded punches, the totals, and the closing; a punch recorded after the closing of its open Entrada's month starts a new pair; `employee_document` and `company_document` are `null` unless the caller is the employee himself, an owner, or a member with `employee:read`; `meta.server_time` tells whether the month has ended",
+            "description": "The employee's monthly sheet: the header, one line per day with its pairs (each on the Brasília day of its Entrada) and disregarded punches, the totals, and the closing; with a schedule, also the hours expected of a registered employee, their difference, and the situation of each day; a punch recorded after the closing of its open Entrada's month starts a new pair; `employee_document` and `company_document` are `null` unless the caller is the employee himself, an owner, or a member with `employee:read`; `meta.server_time` tells whether the month has ended",
             "content": {
               "application/json": {
                 "schema": {
@@ -22779,6 +22779,351 @@
           },
           "422": {
             "description": "Invalid data (`invalid`, with `field`: `month`, `reason`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/employees/{id}/work-schedules": {
+      "get": {
+        "tags": [
+          "staff"
+        ],
+        "operationId": "staff_work_schedule_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The employee's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The hours expected of a registered employee on each weekday, newest first; not paginated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkScheduleListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `time_punch:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such employee in the company, or removed; also to an employee without `time_punch:read` (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/employees/{id}/work-schedules/{starts_on}": {
+      "put": {
+        "tags": [
+          "staff"
+        ],
+        "operationId": "staff_work_schedule_set",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The employee's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "starts_on",
+            "in": "path",
+            "description": "The first day of the schedule, `yyyy-mm-dd`",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-10-01"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetWorkScheduleBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The schedule in force from `starts_on`, in place of one with the same day; it only shows the difference, and changes no payment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkScheduleBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `time_punch:update`, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such employee in the company, or removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A month was closed or reopened, or his schedules or absences changed, at the same time (`conflict`); try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not a registered employee (`only_registered`), a closed month would change (`month_closed`, its message has the month and the first day allowed), or not 7 amounts of 0 to 1440 (`invalid`, with `field` `minutes`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "staff"
+        ],
+        "operationId": "staff_work_schedule_remove",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The employee's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "starts_on",
+            "in": "path",
+            "description": "The first day of the schedule, `yyyy-mm-dd`",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-10-01"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed: its days go back to the schedule before it, or to none"
+          },
+          "400": {
+            "description": "Malformed id or date (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `time_punch:update`, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such employee in the company, or schedule of his from that day (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A month was closed or reopened, or his schedules or absences changed, at the same time (`conflict`); try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A closed month would change (`month_closed`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -95623,6 +95968,13 @@
           }
         }
       },
+      "DaySituationData": {
+        "type": "string",
+        "enum": [
+          "holiday",
+          "missing"
+        ]
+      },
       "DayToCheckData": {
         "type": "object",
         "required": [
@@ -123909,6 +124261,34 @@
         },
         "additionalProperties": false
       },
+      "SetWorkScheduleBody": {
+        "type": "object",
+        "required": [
+          "minutes"
+        ],
+        "properties": {
+          "minutes": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "description": "The minutes expected from Monday to Sunday, 0 to 1440 each; all 0 ends the expected hours",
+            "example": [
+              480,
+              480,
+              480,
+              480,
+              480,
+              240,
+              0
+            ],
+            "maxItems": 7,
+            "minItems": 7
+          }
+        },
+        "additionalProperties": false
+      },
       "SettingsBody": {
         "type": "object",
         "required": [
@@ -124839,18 +125219,37 @@
           "pairs",
           "disregarded",
           "minutes",
-          "incomplete"
+          "incomplete",
+          "expected_minutes",
+          "difference_minutes",
+          "situation"
         ],
         "properties": {
           "date": {
             "type": "string",
             "format": "date"
           },
+          "difference_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "`minutes` less `expected_minutes`; `null` too while the day isn't over: today, a coming day, or an Entrada in progress"
+          },
           "disregarded": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/DisregardedPunchData"
             }
+          },
+          "expected_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "`null` when nothing is compared: not registered, no schedule in force, or out of his employment"
           },
           "incomplete": {
             "type": "boolean"
@@ -124864,6 +125263,79 @@
             "items": {
               "$ref": "#/components/schemas/PairData"
             }
+          },
+          "situation": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DaySituationData",
+                "description": "`missing`: hours expected and no punch, on a day already over"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "SheetHoursData": {
+        "type": "object",
+        "required": [
+          "from",
+          "expected_minutes",
+          "worked_minutes",
+          "difference_minutes"
+        ],
+        "properties": {
+          "difference_minutes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "expected_minutes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "from": {
+            "type": "string",
+            "format": "date",
+            "description": "The first day with expected hours"
+          },
+          "worked_minutes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Of the days with expected hours only"
+          }
+        }
+      },
+      "SheetTotalsData": {
+        "type": "object",
+        "required": [
+          "until",
+          "hours",
+          "situations"
+        ],
+        "properties": {
+          "hours": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SheetHoursData",
+                "description": "`null` when no day until then has expected hours"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "situations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SituationDaysData"
+            },
+            "description": "How many days of each situation until then, without the ones with none"
+          },
+          "until": {
+            "type": "string",
+            "format": "date",
+            "description": "The last day counted: the month's last, or the last one already over"
           }
         }
       },
@@ -125444,6 +125916,22 @@
           },
           "meta": {
             "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "SituationDaysData": {
+        "type": "object",
+        "required": [
+          "situation",
+          "days"
+        ],
+        "properties": {
+          "days": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "situation": {
+            "$ref": "#/components/schemas/DaySituationData"
           }
         }
       },
@@ -129324,7 +129812,8 @@
           "total_minutes",
           "days_with_punches",
           "roles_to_check_refuse",
-          "closing"
+          "closing",
+          "totals"
         ],
         "properties": {
           "admitted_on": {
@@ -129397,6 +129886,17 @@
           "total_minutes": {
             "type": "integer",
             "format": "int64"
+          },
+          "totals": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SheetTotalsData",
+                "description": "Up to the last day already over; `null` without expected hours, and before the month's first day is over"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -136665,6 +137165,63 @@
           }
         },
         "additionalProperties": false
+      },
+      "WorkScheduleBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/WorkScheduleData"
+          }
+        }
+      },
+      "WorkScheduleData": {
+        "type": "object",
+        "required": [
+          "starts_on",
+          "minutes"
+        ],
+        "properties": {
+          "minutes": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "description": "The minutes expected from Monday to Sunday; all 0 ends the expected hours",
+            "example": [
+              480,
+              480,
+              480,
+              480,
+              480,
+              240,
+              0
+            ]
+          },
+          "starts_on": {
+            "type": "string",
+            "format": "date",
+            "description": "In force from this day until the next schedule's",
+            "example": "2026-10-01"
+          }
+        }
+      },
+      "WorkScheduleListBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkScheduleData"
+            }
+          }
+        }
       },
       "XmlPreviewBody": {
         "type": "object",

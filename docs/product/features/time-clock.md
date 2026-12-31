@@ -97,7 +97,7 @@ Rules in [staff, face check](../../../backend/crates/staff/docs/face-check.md).
 
 ## Out of scope
 
-- The work schedule (jornada), overtime, night hours (rural night work has its own hours, Lei 5.889/1973), the hour bank, tolerances: later, with the payroll.
+- Overtime, night hours (rural night work has its own hours, Lei 5.889/1973), the hour bank, tolerances: later, with the payroll. The work schedule: [expected hours](expected-hours.md) (#170).
 - The employee asking for an adjustment in the app; his signature or agreement in the app.
 - An offline punch; location (GPS) at the punch; a shared device (a tablet at the office).
 - A REP-P (Portaria 671's files and INPI registration), unless the accountant or lawyer says otherwise.

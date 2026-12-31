@@ -6,6 +6,7 @@ pub mod salary;
 pub mod time_clock;
 pub mod time_punch;
 pub mod time_sheet;
+pub mod work_schedule;
 
 use std::collections::HashMap;
 

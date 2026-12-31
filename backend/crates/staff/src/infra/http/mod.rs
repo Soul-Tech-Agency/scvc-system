@@ -4,6 +4,7 @@ mod salary;
 mod time_clock;
 mod time_punch;
 mod time_sheet;
+mod work_schedule;
 
 use std::sync::Arc;
 
@@ -24,6 +25,7 @@ use crate::application::repositories::traits::employee_repository::EmployeeRepos
 use crate::application::repositories::traits::salary_ledger_repository::SalaryLedgerRepository;
 use crate::application::repositories::traits::time_punch_repository::TimePunchRepository;
 use crate::application::repositories::traits::time_sheet_closing_repository::TimeSheetClosingRepository;
+use crate::application::repositories::traits::work_schedule_repository::WorkScheduleRepository;
 use crate::application::usecases::employee::SalaryPorts;
 use crate::application::usecases::employee::change_kind::ChangeEmployeeKindUseCase;
 use crate::application::usecases::employee::get::GetEmployeeUseCase;
@@ -58,12 +60,16 @@ use crate::application::usecases::time_sheet::get::GetTimeSheetUseCase;
 use crate::application::usecases::time_sheet::get_own::GetOwnTimeSheetUseCase;
 use crate::application::usecases::time_sheet::notices::ListTimeSheetNoticesUseCase;
 use crate::application::usecases::time_sheet::reopen::ReopenTimeSheetUseCase;
+use crate::application::usecases::work_schedule::list::ListWorkSchedulesUseCase;
+use crate::application::usecases::work_schedule::remove::RemoveWorkScheduleUseCase;
+use crate::application::usecases::work_schedule::set::SetWorkScheduleUseCase;
 use crate::infra::clock::SystemClock;
 use crate::infra::database::employee_repository::PgEmployeeRepository;
 use crate::infra::database::salary_ledger_repository::PgSalaryLedgerRepository;
 use crate::infra::database::time_clock_invitation_repository::PgTimeClockInvitationRepository;
 use crate::infra::database::time_punch_repository::PgTimePunchRepository;
 use crate::infra::database::time_sheet_closing_repository::PgTimeSheetClosingRepository;
+use crate::infra::database::work_schedule_repository::PgWorkScheduleRepository;
 
 struct UseCases {
     register_employee: RegisterEmployeeUseCase,
@@ -97,6 +103,9 @@ struct UseCases {
     list_time_sheet_notices: ListTimeSheetNoticesUseCase,
     close_time_sheet: CloseTimeSheetUseCase,
     reopen_time_sheet: ReopenTimeSheetUseCase,
+    list_work_schedules: ListWorkSchedulesUseCase,
+    set_work_schedule: SetWorkScheduleUseCase,
+    remove_work_schedule: RemoveWorkScheduleUseCase,
 }
 
 type StaffState = axum::extract::State<Arc<UseCases>>;
@@ -129,6 +138,8 @@ pub fn router_with_finance(
     let punches: Arc<dyn TimePunchRepository> = Arc::new(PgTimePunchRepository::new(pool.clone()));
     let closings: Arc<dyn TimeSheetClosingRepository> =
         Arc::new(PgTimeSheetClosingRepository::new(pool.clone()));
+    let schedules: Arc<dyn WorkScheduleRepository> =
+        Arc::new(PgWorkScheduleRepository::new(pool.clone()));
     let time_clock = TimeClockPorts {
         employees: employees.clone(),
         invitations: Arc::new(PgTimeClockInvitationRepository::new(pool)),
@@ -141,6 +152,7 @@ pub fn router_with_finance(
     let sources = SheetSources {
         punches: punches.clone(),
         closings: closings.clone(),
+        schedules: schedules.clone(),
         partners: partners.clone(),
         memberships: memberships.clone(),
         companies,
@@ -270,7 +282,18 @@ pub fn router_with_finance(
             sources.clone(),
         ),
         close_time_sheet: CloseTimeSheetUseCase::new(employees.clone(), sources),
-        reopen_time_sheet: ReopenTimeSheetUseCase::new(employees, closings, memberships),
+        reopen_time_sheet: ReopenTimeSheetUseCase::new(
+            employees.clone(),
+            closings.clone(),
+            memberships,
+        ),
+        list_work_schedules: ListWorkSchedulesUseCase::new(employees.clone(), schedules.clone()),
+        set_work_schedule: SetWorkScheduleUseCase::new(
+            employees.clone(),
+            schedules.clone(),
+            closings.clone(),
+        ),
+        remove_work_schedule: RemoveWorkScheduleUseCase::new(employees, schedules, closings),
     };
 
     Router::new()
@@ -324,6 +347,11 @@ pub fn router_with_finance(
             "/employees/{id}/time-sheets/{month}/reopen",
             post(time_sheet::reopen),
         )
+        .route("/employees/{id}/work-schedules", get(work_schedule::list))
+        .route(
+            "/employees/{id}/work-schedules/{starts_on}",
+            put(work_schedule::set).delete(work_schedule::remove),
+        )
         .route(
             "/time-punches",
             post(time_punch::register_own).get(time_punch::list),
@@ -376,6 +404,9 @@ pub fn router_with_finance(
         time_sheet::notices,
         time_sheet::close,
         time_sheet::reopen,
+        work_schedule::list,
+        work_schedule::set,
+        work_schedule::remove,
     ),
     components(schemas(
         employee::EmploymentKindData,
@@ -428,7 +459,11 @@ pub fn router_with_finance(
         time_sheet::PunchMarkData,
         time_sheet::PairData,
         time_sheet::DisregardedPunchData,
+        time_sheet::DaySituationData,
         time_sheet::SheetDayData,
+        time_sheet::SheetHoursData,
+        time_sheet::SituationDaysData,
+        time_sheet::SheetTotalsData,
         time_sheet::ClosingData,
         time_sheet::ClosingBody,
         time_sheet::ServerMeta,
@@ -442,6 +477,10 @@ pub fn router_with_finance(
         time_sheet::CloseTimeSheetBody,
         time_sheet::LongNightBody,
         time_sheet::ReopenTimeSheetBody,
+        work_schedule::WorkScheduleData,
+        work_schedule::WorkScheduleBody,
+        work_schedule::WorkScheduleListBody,
+        work_schedule::SetWorkScheduleBody,
     )),
     modifiers(&ActiveCompanyHeader),
     tags((name = "staff", description = "Employees, their time punches, the monthly time sheet, and closed months"))

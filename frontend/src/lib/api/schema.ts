@@ -2400,6 +2400,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/employees/{id}/work-schedules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["staff_work_schedule_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/employees/{id}/work-schedules/{starts_on}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["staff_work_schedule_set"];
+        post?: never;
+        delete: operations["staff_work_schedule_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/farming/reports/harvest": {
         parameters: {
             query?: never;
@@ -12505,6 +12537,8 @@ export interface components {
             minutes: number;
             pairs: components["schemas"]["PairData"][];
         };
+        /** @enum {string} */
+        DaySituationData: "holiday" | "missing";
         DayToCheckData: {
             /** Format: date */
             date: string;
@@ -22390,6 +22424,21 @@ export interface components {
              */
             version: number;
         };
+        SetWorkScheduleBody: {
+            /**
+             * @description The minutes expected from Monday to Sunday, 0 to 1440 each; all 0 ends the expected hours
+             * @example [
+             *       480,
+             *       480,
+             *       480,
+             *       480,
+             *       480,
+             *       240,
+             *       0
+             *     ]
+             */
+            minutes: number[];
+        };
         SettingsBody: {
             data: components["schemas"]["SettingsData"];
         };
@@ -22758,11 +22807,48 @@ export interface components {
         SheetDayData: {
             /** Format: date */
             date: string;
+            /**
+             * Format: int64
+             * @description `minutes` less `expected_minutes`; `null` too while the day isn't over: today, a coming day, or an Entrada in progress
+             */
+            difference_minutes: number | null;
             disregarded: components["schemas"]["DisregardedPunchData"][];
+            /**
+             * Format: int64
+             * @description `null` when nothing is compared: not registered, no schedule in force, or out of his employment
+             */
+            expected_minutes: number | null;
             incomplete: boolean;
             /** Format: int64 */
             minutes: number;
             pairs: components["schemas"]["PairData"][];
+            situation: components["schemas"]["DaySituationData"] | null;
+        };
+        SheetHoursData: {
+            /** Format: int64 */
+            difference_minutes: number;
+            /** Format: int64 */
+            expected_minutes: number;
+            /**
+             * Format: date
+             * @description The first day with expected hours
+             */
+            from: string;
+            /**
+             * Format: int64
+             * @description Of the days with expected hours only
+             */
+            worked_minutes: number;
+        };
+        SheetTotalsData: {
+            hours: components["schemas"]["SheetHoursData"] | null;
+            /** @description How many days of each situation until then, without the ones with none */
+            situations: components["schemas"]["SituationDaysData"][];
+            /**
+             * Format: date
+             * @description The last day counted: the month's last, or the last one already over
+             */
+            until: string;
         };
         ShiftBody: {
             data: components["schemas"]["ShiftData"];
@@ -22984,6 +23070,10 @@ export interface components {
         SiloListBody: {
             data: components["schemas"]["SiloData"][];
             meta: components["schemas"]["PageMeta"];
+        };
+        SituationDaysData: {
+            days: number;
+            situation: components["schemas"]["DaySituationData"];
         };
         SocialSecurityData: components["schemas"]["ChargeGroupData"] & {
             employee_inss: components["schemas"]["WithholdingData"];
@@ -24183,6 +24273,7 @@ export interface components {
             roles_to_check_refuse: boolean;
             /** Format: int64 */
             total_minutes: number;
+            totals: components["schemas"]["SheetTotalsData"] | null;
         };
         TimeSheetDayBody: {
             data: components["schemas"]["TimeSheetDayData"];
@@ -26678,6 +26769,33 @@ export interface components {
         WithoutHarvestBody: {
             ticket_ids: string[];
             without_harvest: boolean;
+        };
+        WorkScheduleBody: {
+            data: components["schemas"]["WorkScheduleData"];
+        };
+        WorkScheduleData: {
+            /**
+             * @description The minutes expected from Monday to Sunday; all 0 ends the expected hours
+             * @example [
+             *       480,
+             *       480,
+             *       480,
+             *       480,
+             *       480,
+             *       240,
+             *       0
+             *     ]
+             */
+            minutes: number[];
+            /**
+             * Format: date
+             * @description In force from this day until the next schedule's
+             * @example 2026-10-01
+             */
+            starts_on: string;
+        };
+        WorkScheduleListBody: {
+            data: components["schemas"]["WorkScheduleData"][];
         };
         XmlPreviewBody: {
             data: components["schemas"]["XmlPreviewData"];
@@ -43335,7 +43453,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The employee's monthly sheet: the header, one line per day with its pairs (each on the Brasília day of its Entrada) and disregarded punches, the totals, and the closing; a punch recorded after the closing of its open Entrada's month starts a new pair; `employee_document` and `company_document` are `null` unless the caller is the employee himself, an owner, or a member with `employee:read`; `meta.server_time` tells whether the month has ended */
+            /** @description The employee's monthly sheet: the header, one line per day with its pairs (each on the Brasília day of its Entrada) and disregarded punches, the totals, and the closing; with a schedule, also the hours expected of a registered employee, their difference, and the situation of each day; a punch recorded after the closing of its open Entrada's month starts a new pair; `employee_document` and `company_document` are `null` unless the caller is the employee himself, an owner, or a member with `employee:read`; `meta.server_time` tells whether the month has ended */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -43579,6 +43697,270 @@ export interface operations {
                 };
             };
             /** @description Invalid data (`invalid`, with `field`: `month`, `reason`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    staff_work_schedule_list: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The employee's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The hours expected of a registered employee on each weekday, newest first; not paginated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkScheduleListBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `time_punch:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such employee in the company, or removed; also to an employee without `time_punch:read` (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    staff_work_schedule_set: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The employee's id */
+                id: string;
+                /**
+                 * @description The first day of the schedule, `yyyy-mm-dd`
+                 * @example 2026-10-01
+                 */
+                starts_on: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetWorkScheduleBody"];
+            };
+        };
+        responses: {
+            /** @description The schedule in force from `starts_on`, in place of one with the same day; it only shows the difference, and changes no payment */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkScheduleBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `time_punch:update`, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such employee in the company, or removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A month was closed or reopened, or his schedules or absences changed, at the same time (`conflict`); try again */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not a registered employee (`only_registered`), a closed month would change (`month_closed`, its message has the month and the first day allowed), or not 7 amounts of 0 to 1440 (`invalid`, with `field` `minutes`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    staff_work_schedule_remove: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The employee's id */
+                id: string;
+                /**
+                 * @description The first day of the schedule, `yyyy-mm-dd`
+                 * @example 2026-10-01
+                 */
+                starts_on: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed: its days go back to the schedule before it, or to none */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Malformed id or date (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `time_punch:update`, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such employee in the company, or schedule of his from that day (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A month was closed or reopened, or his schedules or absences changed, at the same time (`conflict`); try again */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A closed month would change (`month_closed`) */
             422: {
                 headers: {
                     [name: string]: unknown;

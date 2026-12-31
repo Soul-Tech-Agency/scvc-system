@@ -46,7 +46,16 @@ export function sheetName(sheet: Pick<TimeSheet, "employee_name">): string {
 }
 
 function emptyDay(date: string): SheetDay {
-  return { date, pairs: [], disregarded: [], minutes: 0, incomplete: false };
+  return {
+    date,
+    pairs: [],
+    disregarded: [],
+    minutes: 0,
+    incomplete: false,
+    expected_minutes: null,
+    difference_minutes: null,
+    situation: null,
+  };
 }
 
 export function daysOf(sheet: TimeSheet): SheetDay[] {

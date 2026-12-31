@@ -12,6 +12,7 @@ use uuid::Uuid;
 use super::*;
 
 mod time_clock;
+mod work_schedule;
 use crate::application::ports::fakes::cost_center_directory::FakeCostCenterDirectory;
 use crate::application::ports::fakes::time_clock_limits::FakeTimeClockLimits;
 use crate::application::ports::finance_directory::{
@@ -1690,13 +1691,13 @@ fn every_operation_has_a_unique_staff_id_and_the_company_header() {
             assert!(operation["responses"]["500"].is_object(), "{method} {path}");
         }
     }
-    assert_eq!(ids.len(), 31);
+    assert_eq!(ids.len(), 34);
 }
 
 #[test]
 fn always_present_nullable_fields_are_required_and_nullable() {
     let spec = spec();
-    let expected: [(&str, &[&str]); 5] = [
+    let expected: [(&str, &[&str]); 7] = [
         (
             "EmployeeData",
             &[
@@ -1725,8 +1726,14 @@ fn always_present_nullable_fields_are_required_and_nullable() {
                 "employee_name",
                 "employee_document",
                 "closing",
+                "totals",
             ],
         ),
+        (
+            "SheetDayData",
+            &["expected_minutes", "difference_minutes", "situation"],
+        ),
+        ("SheetTotalsData", &["hours"]),
         (
             "ClosingData",
             &[
@@ -1769,6 +1776,8 @@ fn own_routes_adjustments_and_closings_need_a_session() {
         ("/time-punches/{id}/check-role", "post"),
         ("/employees/{id}/time-sheets/{month}/close", "post"),
         ("/employees/{id}/time-sheets/{month}/reopen", "post"),
+        ("/employees/{id}/work-schedules/{starts_on}", "put"),
+        ("/employees/{id}/work-schedules/{starts_on}", "delete"),
         ("/employees/{id}/purge", "post"),
     ] {
         assert_eq!(
