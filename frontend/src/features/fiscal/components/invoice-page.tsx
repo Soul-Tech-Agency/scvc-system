@@ -85,7 +85,6 @@ import {
   canCreateFromDuplicatas,
   useCanCreateTitle,
 } from "./duplicatas-section";
-import { LinkSuggestionAlert } from "./link-suggestion-alert";
 import { LinkTicketDialog } from "./link-ticket-dialog";
 import { useInvoiceDownloads } from "./invoice-actions";
 import { VOIDINGS_PATH } from "./fiscal-section-nav";
@@ -93,6 +92,7 @@ import { InvoiceCorrections } from "./invoice-corrections";
 import { InvoiceFacts, InvoiceFiles, LINK_VALUE_ID, SefazAnswers } from "./invoice-details";
 import { useOperationTarget } from "./operation-link";
 import { AlertButton, ErrorNotice, FilesDoNotChangeText, REFRESH_LABEL, SectionHeading } from "./page-parts";
+import { ReceivedNoteNotices } from "./received-note-notices";
 import { RemoveInvoiceDialog } from "./remove-invoice-dialog";
 import { StatusBlock } from "./status-block";
 import { TIE_TICKET_TEXTS, TieTicketDialog, UntieTicketDialog } from "./tie-ticket-dialog";
@@ -821,14 +821,12 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
       ) : (
         <div className="flex flex-col gap-3">
           <p className="text-muted-foreground">{INVOICE_TEXTS.received}</p>
-          {suggestion && !invoice.operation_id ? (
-            <LinkSuggestionAlert
-              invoice={invoice}
-              suggestion={suggestion}
-              onLinked={() => pendingFocus.current = LINK_VALUE_ID}
-              onRefresh={refreshLink}
-            />
-          ) : null}
+          <ReceivedNoteNotices
+            invoice={invoice}
+            byValue={suggestion}
+            onLinked={() => pendingFocus.current = LINK_VALUE_ID}
+            onRefresh={refreshLink}
+          />
         </div>
       )}
       <section aria-labelledby="a-nota" className="flex flex-col gap-4">

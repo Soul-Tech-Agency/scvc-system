@@ -33,8 +33,9 @@ function removalText(invoice: Invoice, hasPurchase: boolean, erasesFiles: boolea
   if (!invoice.retention_ended) {
     const kept = `${leaves} Os arquivos ficam guardados até ${end}.`;
     if (!invoice.access_key) return `${kept} ${REMOVE_INVOICE_TEXTS.withoutKey}`;
+    const again = invoice.kind === "nfe" ? "importar ou anexar" : "anexar";
     const link = hasPurchase ? "ligada à compra, se a compra ainda valer" : "sem vínculo";
-    return `${kept} Até lá, importar ou anexar a nota de novo a traz de volta com os arquivos que já tinha, ${link}.`;
+    return `${kept} Até lá, ${again} a nota de novo a traz de volta com os arquivos que já tinha, ${link}.`;
   }
   const ended = `${leaves} O prazo de guarda desta nota terminou em ${end}`;
   if (erasesFiles === undefined) return `${ended}. Se ainda precisa dos arquivos, baixe-os antes.`;

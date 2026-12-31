@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Request } from "@playwright/test";
 
+import { anInputPurchase } from "@/features/finance/test/factories";
 import {
   BUYER_ID,
   aFiscalProfile,
@@ -26,6 +27,7 @@ test.setTimeout(120_000);
 
 const ID = "01960000-0000-7000-8000-0000000000e1";
 const OP = "01960000-0000-7000-8000-0000000000f1";
+const SALE_NOTE = "01960000-0000-7000-8000-0000000000e2";
 
 const base = anInvoice({
   id: ID,
@@ -184,6 +186,63 @@ test.describe("Invoice import S7: notes", () => {
     await expect(
       page.getByText("Esta nota já tem uma compra. Para usar a nota de novo, estorne a compra."),
     ).toBeVisible();
+    await expectAccessible(page);
+  });
+
+  test("the note of a delivery leads to its sale and joins the same purchase", { tag: "@visual" }, async ({ page }) => {
+    const delivery = { number: "1301", issuer_name: "Fornecedor Exemplo", source: "xml", signature: "valid" };
+    const sent: unknown[] = [];
+    let link: object = {};
+    await open(page, `/fiscal/notas/${ID}`, delivery, {
+      "GET /invoices/*": () => ({ status: 200, body: { data: { ...base, ...delivery, ...link } } }),
+      "GET /invoices/*/future-delivery": () => ({
+        status: 200,
+        body: {
+          data: {
+            kind: "trip",
+            invoice_note: { id: SALE_NOTE, number: "1234" },
+            link_suggestion: { kind: "input_purchase", id: OP },
+            another_input_purchase: false,
+          },
+        },
+      }),
+      "GET /input-purchases/*": () => ({ status: 200, body: { data: anInputPurchase({ id: OP }) } }),
+      "PATCH /invoices/*": (request) => {
+        sent.push(request.postDataJSON());
+        link = { operation: "input_purchase", operation_id: OP };
+        return { status: 200, body: { data: { ...base, ...delivery, ...link } } };
+      },
+    });
+    await expect(page.getByRole("link", { name: "nota 1234" })).toHaveAttribute("href", `/fiscal/notas/${SALE_NOTE}`);
+    await expect(
+      page.getByText("A nota 1234, desta mesma venda, já está em uma compra. Vincule esta nota à mesma compra."),
+    ).toBeVisible();
+    await expectAccessible(page);
+
+    await page.getByRole("button", { name: "Vincular" }).click();
+    await expect(page.getByText("Nota vinculada.")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Compra de insumos", exact: true })).toBeFocused();
+    expect(sent).toEqual([{ operation: "input_purchase", operation_id: OP, expected_operation_id: null }]);
+    await expectAccessible(page);
+  });
+
+  test("a sale for future delivery says so, and its second purchase is warned", { tag: "@visual" }, async ({ page }) => {
+    let sale: object = { kind: "invoice", invoice_note: null, link_suggestion: null, another_input_purchase: false };
+    await open(page, `/fiscal/notas/${ID}`, { operation: "input_purchase", operation_id: OP }, {
+      "GET /invoices/*/future-delivery": () => ({ status: 200, body: { data: sale } }),
+    });
+    await expect(page.getByText("Venda para entrega futura: a mercadoria vem em outras notas.")).toBeVisible();
+    await expectAccessible(page);
+
+    sale = {
+      kind: "trip",
+      invoice_note: { id: SALE_NOTE, number: "1234" },
+      link_suggestion: null,
+      another_input_purchase: true,
+    };
+    await page.reload();
+    await waitForHydration(page);
+    await expect(page.getByText(/^A nota 1234, desta mesma venda, está em outra compra de insumos\./)).toBeVisible();
     await expectAccessible(page);
   });
 

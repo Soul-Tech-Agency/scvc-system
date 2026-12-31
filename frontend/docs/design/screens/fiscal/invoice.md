@@ -111,7 +111,21 @@ The protocol shown is the `reference` of the latest answer that authorized or ca
 
 ## The status line (received notes)
 
-A received note has no situation at SEFAZ for the company. The block is replaced by a plain line under the header: "Nota recebida: a companhia guarda os arquivos e os dados." The only thing that may follow it is the "Sugestão de vínculo" `Alert` (`import.md` 11.2).
+A received note has no situation at SEFAZ for the company. The block is replaced by a plain line under the header: "Nota recebida: a companhia guarda os arquivos e os dados." Only what is below and the "Sugestão de vínculo" `Alert` (`import.md` 11.2) may follow it, in this order: the line of the sale, the warning, the suggestion.
+
+### A sale for future delivery (received notes)
+
+Spec: `docs/product/features/future-delivery-note.md` (#109), AC-9, AC-11 and AC-12. The page asks `GET /invoices/{id}/future-delivery` each time it opens, on a received note only.
+
+| The answer | What the page shows |
+|---|---|
+| `kind: "invoice"` (the note of the whole value) | the line "Venda para entrega futura: a mercadoria vem em outras notas."; when the company is who sells (`company_role: "issuer"`), "Venda para entrega futura: a mercadoria sai em outras notas." |
+| `kind: "trip"` (a delivery), `invoice_note.id` | the line "Entrega da nota 1234", with "nota 1234" as the link to `/fiscal/notas/{id}` |
+| `kind: "trip"`, `invoice_note.id` null | "Entrega da nota 1234, que ainda não está no sistema." |
+| `kind: "trip"`, `invoice_note` null | "Entrega de uma venda para entrega futura." |
+| `another_input_purchase` | `Alert` `warning` (`role="status"`): "A nota 1234, desta mesma venda, está em outra compra de insumos. Confira se a compra não foi registrada duas vezes." |
+| `link_suggestion`, on a note without a link | the `Alert` "Sugestão de vínculo" with "A nota 1234, desta mesma venda, já está em uma compra. Vincule esta nota à mesma compra.", in place of the one by value, with the same buttons, request and errors. The page reads that purchase first (`GET /purchases/{id}` or `GET /input-purchases/{id}`): one canceled or undone, or that can't be read, isn't offered, and the one by value shows, if there is one |
+| All empty, still loading, or any error | nothing, and no message: the page is the one of any other note |
 
 ## Content below the block
 
@@ -323,7 +337,7 @@ Rules: `backend/crates/fiscal/docs/issuing.md` (The correction letter), spec `do
 | Ligar a um ticket (own note issued elsewhere) | the dialog above | `PATCH /invoices/{id}` (`fiscal_invoice_update`) |
 | Ligar a um ticket, Trocar ticket (note received from somebody else) | the dialog above, with the entry tickets | `PUT /invoices/{id}/ticket` (`fiscal_invoice_ticket_set`) |
 | Desligar do ticket | asks first, then unties | `DELETE /invoices/{id}/ticket` (`fiscal_invoice_ticket_remove`) |
-| Remover nota (received) | the `simple` `ConfirmDialog` of `invoices.md`, with the title "Remover a nota {número}?" and its text about the files (AC-36, the table of `import.md` 11.5). A note without an access key doesn't come back, and the text says so: "Esta nota não tem chave de acesso: se for anexada de novo, entra como outra nota, sem os arquivos de hoje. Se ainda precisa deles, baixe-os antes." While the note has a purchase that isn't canceled, the question adds "A compra desta nota continua valendo: o grão e a conta não mudam. Se ela não vale mais, estorne a compra." and "Ver a compra" (with `purchase:read`). Success: toast "Nota removida." and back to `/fiscal/notas` | `DELETE /invoices/{id}` (`fiscal_invoice_remove`) |
+| Remover nota (received) | the `simple` `ConfirmDialog` of `invoices.md`, with the title "Remover a nota {número}?" and its text about the files (AC-36, the table of `import.md` 11.5). A CT-e comes back only by attaching it. A note without an access key doesn't come back, and the text says so: "Esta nota não tem chave de acesso: se for anexada de novo, entra como outra nota, sem os arquivos de hoje. Se ainda precisa deles, baixe-os antes." While the note has a purchase that isn't canceled, the question adds "A compra desta nota continua valendo: o grão e a conta não mudam. Se ela não vale mais, estorne a compra." and "Ver a compra" (with `purchase:read`). Success: toast "Nota removida." and back to `/fiscal/notas` | `DELETE /invoices/{id}` (`fiscal_invoice_remove`) |
 
 **Refusals of "Reenviar nota"** (all 422, no number is lost: the note keeps its own). They are shown as an `Alert` (destructive, `role="alert"`) inside the status block, under the sentence, with the API's message and the same fix links as the issue (`issue-invoice-dialog.md`, "Refusals before a number is taken"): `fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete`, `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending` (one sentence per missing item, with the approved wording of `issue-invoice-dialog.md`; none of them says "definir com o contador" any more), `nfe_not_buildable`. Plus `invoice_not_rejected` ("Só uma nota rejeitada pela SEFAZ pode ser enviada de novo. Uma nota denegada mantém o número e não é reenviada."), which means the note changed since the page loaded: the `Alert` has "Atualizar". `sale_has_outside_note` (a note issued outside the system is linked to the sale) shows the API's message with "Emitir outra nota", which sends the note again with the yes: the alert leaves and the focus goes to the block's heading. The page asks each time, because the yes isn't kept with the note. A 404 (the sale, the product, or the profile no longer exists) is the same `Alert` with the API's message; a 502 `gateway_error` is the network-failure case of the states table.
 | Copiar | copies the access key | none |
@@ -357,7 +371,7 @@ Rules: `backend/crates/fiscal/docs/issuing.md` (The correction letter), spec `do
 
 ## Acceptance criteria covered
 
-#176 AC-6 (the note's half), AC-9, AC-10 and AC-12 (`docs/product/features/note-on-ticket.md`); #154 AC-6, AC-7, AC-21 to AC-24, AC-27, AC-42, AC-43 and AC-46 (`docs/product/features/note-to-purchase.md`). The rest has no feature spec and derives from the module: an issued note keeps every answer of SEFAZ in order; a Rejeitada note is sent again with the same number and chooses its rule again; a Denegada note keeps its number and is not sent again; a Processando note is resolved by the 5-minute check; cancel needs a reason of 15 to 255 characters, and a refusal leaves the note Autorizada with `cancel_rejected` and SEFAZ's message; a received note is edited only in its link and typed fields, and removed softly.
+#109 AC-9, AC-11 and AC-12 (`docs/product/features/future-delivery-note.md`); #176 AC-6 (the note's half), AC-9, AC-10 and AC-12 (`docs/product/features/note-on-ticket.md`); #154 AC-6, AC-7, AC-21 to AC-24, AC-27, AC-42, AC-43 and AC-46 (`docs/product/features/note-to-purchase.md`). The rest has no feature spec and derives from the module: an issued note keeps every answer of SEFAZ in order; a Rejeitada note is sent again with the same number and chooses its rule again; a Denegada note keeps its number and is not sent again; a Processando note is resolved by the 5-minute check; cancel needs a reason of 15 to 255 characters, and a refusal leaves the note Autorizada with `cancel_rejected` and SEFAZ's message; a received note is edited only in its link and typed fields, and removed softly.
 
 ## Open points
 

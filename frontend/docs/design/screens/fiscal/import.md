@@ -609,6 +609,7 @@ An `Alert` (`info`, `Link2`), after the status line, only on a note with `link_s
 > [ Vincular ] [ Escolher outro ]
 
 - **"Vincular"** (`outline`): `PATCH /invoices/{id}` `{ operation, operation_id, expected_operation_id: null }`, "Vinculando…". Success: toast "Nota vinculada." and the alert disappears; focus on the "Vínculo" value (the link; plain text gets `tabIndex=-1` and takes the focus), not on the "A nota" heading. The press is the confirmation (AC-27); never applied alone.
+- **The note of a delivery** (a sale for future delivery, #109): the purchase of its sale takes the place of the one by value, with its own sentence (`invoice.md`, "A sale for future delivery"). The one by value waits for that answer, so that one never takes the place of the other under the finger.
 - **"Escolher outro":** `/fiscal/notas/{id}/editar` at the link. `OperationPicker` gains "Conta" for `operation = title` (a conta a pagar on a received note, a receber on an own note).
 - The alert has no dismiss: with no storage for it, a dismissal would be a lie on reload. It goes away when the note is linked.
 - A link to a title goes to `/financeiro/contas-a-pagar/{id}` or `/financeiro/contas-a-receber/{id}` by `company_role`. The label "Conta" is added to `invoices.md`'s Vínculo values.
@@ -706,6 +707,7 @@ The sentence of the stock ("Se o item entra no estoque…") shows only on a cont
 |---|---|
 | Period still running | "Ela sai da lista e fica sem vínculo. Os arquivos ficam guardados até {data}. Até lá, importar ou anexar a nota de novo a traz de volta com os arquivos que já tinha, sem vínculo." |
 | Period still running, with a purchase that isn't canceled (AC-47) | "Ela sai da lista. Os arquivos ficam guardados até {data}. Até lá, importar ou anexar a nota de novo a traz de volta com os arquivos que já tinha, ligada à compra, se a compra ainda valer." |
+| Period still running, not an NF-e, with an `access_key` (a CT-e, which the import refuses) | the two texts above with "Até lá, anexar a nota de novo a traz de volta…" |
 | Period still running, `access_key` null (kind "Outra") | "Ela sai da lista e fica sem vínculo. Os arquivos ficam guardados até {data}. Esta nota não tem chave de acesso: se for anexada de novo, entra como outra nota, sem os arquivos de hoje. Se ainda precisa deles, baixe-os antes." |
 | Period already over, `purge_on_removal` true | "Ela sai da lista e fica sem vínculo. O prazo de guarda desta nota terminou em {data}: os arquivos serão apagados em definitivo em até um dia. Esta ação não pode ser desfeita." |
 | Period already over, `purge_on_removal` false | "Ela sai da lista e fica sem vínculo. O prazo de guarda desta nota terminou em {data}; os arquivos continuam guardados." |
