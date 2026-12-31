@@ -1,6 +1,6 @@
 # A permission to see each person's pay ("Ver o salário de cada pessoa") (backlog #158, number proposed)
 
-**Status:** slice 1 built (2026-12-31: the two codes, who has them and who can give them; nothing hides the pay yet); slices 2 to 4 can start; Q1 and Q2 open, neither blocks them; slice 5 exists only if Q2 is (b) · **Track:** Full (permissions, personal data) · **Modules:** `finance` (owns the data), `shared_kernel`, `party`, `auth`, `audit`, `app`, frontend · **Company kinds:** farm and grain merchant · **Input:** user, 2026-12-29 (FOL-P2, "pode sim"; FOL-C2, "Precisa haver essa permissão") and 2026-12-30 (question 7) · **Replaces:** "Nothing is hidden from them" in [employee payments](../../../backend/crates/finance/docs/employee-payments.md), AC-8 of [employee-pay](employee-pay.md), and the residual accepted in [ADR 0017](../../adr/0017-payroll-and-employer-charges.md), Decision 12 · **Rules:** [Authorization](../../../backend/docs/authorization.md), [audit, Protected values](../../../backend/crates/audit/CLAUDE.md)
+**Status:** slice 1 built (2026-12-31: the two codes, who has them and who can give them; the narrow code opens nothing until slices 2 to 4 hide the pay); slices 2 to 4 can start; Q1 and Q2 open, neither blocks them; slice 5 exists only if Q2 is (b) · **Track:** Full (permissions, personal data) · **Modules:** `finance` (owns the data), `shared_kernel`, `party`, `auth`, `audit`, `app`, frontend · **Company kinds:** farm and grain merchant · **Input:** user, 2026-12-29 (FOL-P2, "pode sim"; FOL-C2, "Precisa haver essa permissão") and 2026-12-30 (question 7) · **Replaces:** "Nothing is hidden from them" in [employee payments](../../../backend/crates/finance/docs/employee-payments.md), AC-8 of [employee-pay](employee-pay.md), and the residual accepted in [ADR 0017](../../adr/0017-payroll-and-employer-charges.md), Decision 12 · **Rules:** [Authorization](../../../backend/docs/authorization.md), [audit, Protected values](../../../backend/crates/audit/CLAUDE.md)
 
 All names and figures here are invented.
 
@@ -32,6 +32,8 @@ Saved permissions don't change. "Ver" in "Contas a pagar e a receber" (`title:re
 | `salary:read`, new | not by the screens; it comes with `title:read`, `employee_payment:read` or `payroll:read` | the pay |
 
 `title:read` also brings `title_without_salary:read`, and `title_without_salary:read` brings `title:read`. The list is applied once and never in a chain, so the narrow code opens Contas a pagar but doesn't bring `salary:read`, and no place that checks `title:read` changes.
+
+**Until the last of slices 2 to 4, the narrow code opens nothing.** Who ends with it and without `salary:read` ends without `title:read` and without Lançamentos, Baixas, Auditoria and the changes that answer a bill, an entry or a baixa, even when they were given (`effective_codes`, one place for people, keys and the assistant). Nobody changes: `title:read` brings `salary:read`. That slice takes the rule out, with its tests.
 
 **The rule: the pay is hidden from who has `title:read` and not `salary:read`**, person or key. The assistant is left out of it and keeps its own filter (Notes). It is how "Entradas e saídas de estoque" was split from "Movimentos" (EST-P2), when nobody lost access and nothing saved changed.
 
@@ -114,7 +116,7 @@ Maria Souza has a salary of R$ 3.000,00 to pay, and there is a power bill of R$ 
 
 ## What an older version does with the new data
 
-There is no migration, so any version starts normally. The switch goes live after slices 1 to 4, so going back one release finds a version that knows the code and already hides the pay.
+There is no migration, so any version starts normally. The switch goes live after slices 1 to 4, so going back one release finds a version that knows the code and already hides the pay. A version with slice 1 and without slices 2 to 4 opens nothing to who has the narrow code (above).
 
 A version from before slice 1 ignores `title_without_salary:read`. Carla doesn't open Contas a pagar until the new version is back, but Lançamentos, Baixas and Auditoria, if she has them, show what they show today. Saving her permissions there answers "Permissão desconhecida." and changes nothing.
 
@@ -135,7 +137,7 @@ Each is at most a day and can go live alone. None has a migration. The switch is
 
 | # | What goes live | Module | Depends on | With the others |
 |---|---|---|---|---|
-| 1 | The two codes, what they imply, who can give them (AC-1, AC-6). Nobody notices. **Built** | `shared_kernel`, `party`, `auth`, `finance` (its list of permissions), `app`, one line in the frontend | nothing | integration task, alone |
+| 1 | The two codes, what they imply, who can give them (AC-1, AC-6). Nobody notices. **Built**, with the narrow code opening nothing until the last of 2 to 4 | `shared_kernel`, `party`, `auth`, `finance` (its list of permissions), `app`, one line in the frontend | nothing | integration task, alone |
 | 2 | Contas a pagar, the bill, the categories (AC-7, AC-8, AC-11, AC-15) | `finance` | 1 | yes, except with `finance` |
 | 3 | Baixas, Lançamentos, between companies, bank matching (AC-9, AC-10, AC-14, AC-15) | `finance` | 1 | yes, except with `finance` |
 | 4 | Auditoria (AC-12, AC-14, AC-15) | `audit`, `app` | 1 | yes |

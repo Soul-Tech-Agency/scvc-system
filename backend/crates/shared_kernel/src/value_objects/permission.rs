@@ -84,7 +84,7 @@ pub fn key_forbidden_message(permission: &str) -> Option<&'static str> {
 }
 
 /// What each permission brings besides itself. `effective_codes` goes over what was granted once,
-/// never over its own answer: twice, the bills without the pay would bring the pay (#158).
+/// never over its own answer: twice, the bills without the pay, once open, would bring it (#158).
 pub const IMPLIED_PERMISSIONS: &[(&str, &[&str])] = &[
     ("camera:watch", &["camera:read"]),
     ("movement:create", &["stock_entry_exit:create"]),
@@ -92,6 +92,20 @@ pub const IMPLIED_PERMISSIONS: &[(&str, &[&str])] = &[
     ("title_without_salary:read", &["title:read"]),
     ("employee_payment:read", &["salary:read"]),
     ("payroll:read", &["salary:read"]),
+];
+
+/// Where each person's pay shows to who doesn't see the bills, since `Actor::hides_pay` hides it
+/// only from who does (#158): the entries, the settlements, the history, and the changes that
+/// answer the saved bill, entry or settlement. Changing a settlement only refuses.
+pub(crate) const PAY_BESIDE_THE_BILLS: [&str; 8] = [
+    "transaction:read",
+    "transaction:update",
+    "transaction:delete",
+    "settlement:read",
+    "settlement:delete",
+    "title:update",
+    "title:delete",
+    "change_record:read",
 ];
 
 pub const PAYROLL_READ: &str = "payroll:read";
@@ -126,6 +140,9 @@ pub fn effective_permissions(granted: &[Permission]) -> Vec<Permission> {
         .collect()
 }
 
+/// What was granted and what it brings. The bills without the pay open when the lists leave the
+/// pay out (#158, slices 2 to 4). Until then, who ends with `title_without_salary:read` and without
+/// `salary:read` ends without `title:read` and `PAY_BESIDE_THE_BILLS`, the granted ones too.
 pub fn effective_codes<S: AsRef<str>>(
     granted: &[S],
     implications: &[(&str, &[&str])],
@@ -140,6 +157,10 @@ pub fn effective_codes<S: AsRef<str>>(
                 effective.extend(implied.iter().map(|value| value.to_string()));
             }
         }
+    }
+    if effective.contains("title_without_salary:read") && !effective.contains("salary:read") {
+        effective
+            .retain(|code| code != "title:read" && !PAY_BESIDE_THE_BILLS.contains(&code.as_str()));
     }
     effective
 }
@@ -528,10 +549,7 @@ mod tests {
                 "title:read",
                 &["salary:read", "title:read", "title_without_salary:read"],
             ),
-            (
-                "title_without_salary:read",
-                &["title:read", "title_without_salary:read"],
-            ),
+            ("title_without_salary:read", &["title_without_salary:read"]),
             (
                 "employee_payment:read",
                 &["employee_payment:read", "salary:read"],
@@ -549,11 +567,28 @@ mod tests {
     }
 
     #[test]
-    fn going_over_an_effective_list_again_would_give_the_pay_back() {
-        let once = effective_permissions(&granted(&["title_without_salary:read"]));
+    fn the_bills_without_the_pay_open_nothing_until_the_pay_comes_with_them() {
+        let given = [
+            &["partner:read", "title_without_salary:read"][..],
+            &PAY_BESIDE_THE_BILLS,
+        ]
+        .concat();
 
-        assert!(!codes(&once).contains(&"salary:read"));
-        assert!(codes(&effective_permissions(&once)).contains(&"salary:read"));
+        assert_eq!(
+            codes(&effective_permissions(&granted(&given))),
+            ["partner:read", "title_without_salary:read"]
+        );
+        for pay in [
+            "title:read",
+            "employee_payment:read",
+            "payroll:read",
+            "salary:read",
+        ] {
+            let effective = effective_permissions(&granted(&[&given[..], &[pay]].concat()));
+            for code in given.iter().chain(&["title:read", "salary:read"]) {
+                assert!(codes(&effective).contains(code), "{pay}: {code}");
+            }
+        }
     }
 
     #[test]
