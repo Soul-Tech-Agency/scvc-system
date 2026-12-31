@@ -216,7 +216,9 @@ describe("offering the advance after the load is saved", () => {
     await waitFor(() =>
       expect(screen.getByRole("dialog")).toHaveAccessibleDescription("Conta da carga · contrato 038/2026"),
     );
-    await waitFor(() => expect(within(screen.getByRole("dialog")).getByRole("textbox")).toHaveFocus());
+    await waitFor(() =>
+      expect(within(screen.getByRole("dialog")).getByRole("heading", { name: "Abater adiantamento" })).toHaveFocus(),
+    );
     await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Agora não" }));
     await waitFor(noDialog);
     expect(sent).toEqual([TITLE_ID]);
