@@ -3417,8 +3417,8 @@ async fn insert_broker_debit_event(
 ) -> Result<(), RepositoryError> {
     sqlx::query(
         "INSERT INTO finance.broker_debit_events
-           (id, company_id, proposal_id, seq, kind, cause, amount, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+           (id, company_id, proposal_id, seq, kind, cause, amount, reason, created_by, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
     )
     .bind(event.id)
     .bind(event.company_id)
@@ -3427,6 +3427,8 @@ async fn insert_broker_debit_event(
     .bind(event.kind.as_str())
     .bind(event.cause.map(|cause| cause.as_str()))
     .bind(event.amount)
+    .bind(&event.reason)
+    .bind(event.created_by)
     .bind(event.created_at)
     .execute(&mut *conn)
     .await

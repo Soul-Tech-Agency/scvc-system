@@ -3808,7 +3808,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 242);
+    assert_eq!(total, 244);
 }
 
 impl Api {
@@ -7331,6 +7331,33 @@ async fn a_paid_per_sack_broker_who_is_replaced_passes_on_what_he_does_not_keep(
     let old = api.ok(Method::GET, &format!("/titles/{bill}"), None).await;
     assert_eq!(old["data"]["amount"], 2_000);
     assert_eq!(old["data"]["status"], "settled");
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_brokers_debits_are_empty_while_off_and_only_for_who_reads_them(pool: PgPool) {
+    let api = api(&pool).await;
+    let one = format!("/broker-debits/{}", Uuid::now_v7());
+
+    let empty = api.ok(Method::GET, "/broker-debits", None).await;
+    assert_eq!(empty["data"], json!([]));
+    assert_eq!(empty["meta"]["total"], 0);
+    let (status, code) = api.error(Method::GET, &one, None).await;
+    assert_eq!(
+        (status, code.as_str()),
+        (StatusCode::NOT_FOUND, "not_found")
+    );
+    let unknown = "/broker-debits?status=paid";
+    let (status, code) = api.error(Method::GET, unknown, None).await;
+    assert_eq!(
+        (status, code.as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, "invalid")
+    );
+    for uri in ["/broker-debits", one.as_str()] {
+        for lacking in [["commission:read"], ["title:read"]] {
+            let (status, _) = api.call(Some(&lacking), Method::GET, uri, None).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{uri} {lacking:?}");
+        }
+    }
 }
 
 #[sqlx::test(migrations = false)]

@@ -5704,6 +5704,224 @@
         ]
       }
     },
+    "/broker-debits": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_broker_debit_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            },
+            "example": 1
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            },
+            "example": 20
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "`waiting`, `confirmed`, `declined`, `canceled` or `to_check`, the confirmed ones to be checked",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "waiting"
+          },
+          {
+            "name": "broker_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What brokers have to give back of commissions already paid of loads undone, newest first; empty while the feature is off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrokerDebitListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `commission:read` or `title:read`, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An unknown `status` or a page out of range (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/broker-debits/{id}": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_broker_debit_get",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The proposal's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The proposal, with everything that happened to it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrokerDebitBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `commission:read` or `title:read`, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such proposal in the company, or the feature is off (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/cameras": {
       "get": {
         "tags": [
@@ -92263,6 +92481,334 @@
           "bought_on": {
             "type": "string",
             "format": "date"
+          }
+        }
+      },
+      "BrokerDebitBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/BrokerDebitDetailData"
+          }
+        }
+      },
+      "BrokerDebitChangeData": {
+        "type": "object",
+        "required": [
+          "kind",
+          "cause",
+          "amount_before",
+          "amount_after",
+          "at"
+        ],
+        "properties": {
+          "amount_after": {
+            "type": "integer",
+            "format": "int64",
+            "example": 3000
+          },
+          "amount_before": {
+            "type": "integer",
+            "format": "int64",
+            "example": 4000
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "cause": {
+            "type": "string",
+            "description": "`payment_undone` or `load_back`",
+            "example": "payment_undone"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`reduced`, `canceled` or `to_check`",
+            "example": "reduced"
+          }
+        }
+      },
+      "BrokerDebitData": {
+        "type": "object",
+        "required": [
+          "id",
+          "version",
+          "status",
+          "broker_id",
+          "broker_name",
+          "contract_id",
+          "contract_number",
+          "contract_kind",
+          "contract_partner_name",
+          "product_name",
+          "harvest_name",
+          "sale_id",
+          "sold_on",
+          "quantity",
+          "undone_on",
+          "undone_reason",
+          "commission_amount",
+          "proposed_amount",
+          "amount",
+          "last_change",
+          "decided_at",
+          "decided_by_name",
+          "decline_reason",
+          "title_id",
+          "title_amount",
+          "title_open_amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Cents he has to give back now; 0 once it left by itself",
+            "example": 3000
+          },
+          "broker_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "broker_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` when the broker was removed: it can only be declined",
+            "example": "João"
+          },
+          "commission_amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Cents of the load's commission, before it was undone",
+            "example": 5000
+          },
+          "contract_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "contract_kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "sale"
+          },
+          "contract_number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "004/2026"
+          },
+          "contract_partner_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Empresa B"
+          },
+          "decided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "decided_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "decline_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` too for a caller who may not read reasons"
+          },
+          "harvest_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Soja 2025/26"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The `origin_id` of its receivable"
+          },
+          "last_change": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BrokerDebitChangeData",
+                "description": "The last change the system made by itself"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "product_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Soja"
+          },
+          "proposed_amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Cents of that commission already paid to him when the load was undone",
+            "example": 4000
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Grams of the load, only what was under this contract",
+            "example": 30000000
+          },
+          "sale_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sold_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "status": {
+            "type": "string",
+            "description": "`waiting`, `confirmed`, `declined` or `canceled`",
+            "example": "waiting"
+          },
+          "title_amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Cents of its receivable, as it is now",
+            "example": 3000
+          },
+          "title_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Its receivable; `null` until it is confirmed"
+          },
+          "title_open_amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 3000
+          },
+          "undone_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "undone_reason": {
+            "type": "string",
+            "description": "`ticket_reversed`, `sale_canceled`, `allocation_ended`, `fixation_released` or `not_charged`",
+            "example": "sale_canceled"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "BrokerDebitDetailData": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/BrokerDebitData"
+          },
+          {
+            "type": "object",
+            "required": [
+              "events"
+            ],
+            "properties": {
+              "events": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/BrokerDebitEventData"
+                },
+                "description": "Everything that happened to it, oldest first"
+              }
+            }
+          }
+        ]
+      },
+      "BrokerDebitEventData": {
+        "type": "object",
+        "required": [
+          "kind",
+          "cause",
+          "amount_before",
+          "amount_after",
+          "by_name",
+          "at"
+        ],
+        "properties": {
+          "amount_after": {
+            "type": "integer",
+            "format": "int64",
+            "example": 4000
+          },
+          "amount_before": {
+            "type": "integer",
+            "format": "int64",
+            "example": 0
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "by_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` when the system did it"
+          },
+          "cause": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`payment_undone` or `load_back`, only of what the system changed"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`proposed`, `reduced`, `canceled`, `to_check`, `confirmed` or `declined`",
+            "example": "proposed"
+          }
+        }
+      },
+      "BrokerDebitListBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BrokerDebitData"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
           }
         }
       },
