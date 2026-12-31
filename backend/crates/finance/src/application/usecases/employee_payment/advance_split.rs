@@ -1,9 +1,12 @@
+use std::sync::Arc;
+
 use chrono::NaiveDate;
 use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::advance_carry::{ADVANCE_CARRY_ACTIVE, count_again, saved};
+use crate::application::ports::salary_launch_directory::SalaryLaunchDirectory;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::period_lock::{closed_months, due_months};
 use crate::application::usecases::{Repositories, invalid};
@@ -28,8 +31,7 @@ pub enum NoDeduction {
     /// Its own month or the due one.
     MonthClosed,
     SalaryNotLaunched,
-    /// The employee has no automatic salary yet: the advance goes on only when the first one is of
-    /// its month.
+    /// The employee has no automatic salary yet, and the first one will be of its month.
     FirstSalaryNotLaunched,
     /// The other advances and discounts took all it could give.
     SalaryUsedUp,
@@ -40,12 +42,14 @@ pub struct AdvanceSplit {
     /// What each salary launched already would take, by month.
     pub deductions: Vec<(NaiveDate, i64)>,
     pub waiting_amount: i64,
-    /// `None` when the salary of its own month takes a part.
+    /// `None` when the salary of its own month takes a part, or that salary isn't there and a later
+    /// one takes it.
     pub no_deduction: Option<NoDeduction>,
 }
 
 pub struct AdvanceSplitResponse {
-    /// `None` when an advance of that month does not go on to another one.
+    /// `None` when an advance of that month does not go on to another one, or no automatic salary was
+    /// launched for the employee and none of that month will be.
     pub data: Option<AdvanceSplit>,
 }
 
@@ -53,13 +57,19 @@ pub struct AdvanceSplitResponse {
 /// `register` does and saves nothing.
 pub struct AdvanceSplitUseCase {
     repositories: Repositories,
+    launches: Option<Arc<dyn SalaryLaunchDirectory>>,
     carry_advances: bool,
 }
 
 impl AdvanceSplitUseCase {
-    pub fn new(repositories: Repositories) -> Self {
+    /// Without `launches` no salary still to come is promised.
+    pub fn new(
+        repositories: Repositories,
+        launches: Option<Arc<dyn SalaryLaunchDirectory>>,
+    ) -> Self {
         Self {
             repositories,
+            launches,
             carry_advances: ADVANCE_CARRY_ACTIVE,
         }
     }
@@ -105,6 +115,9 @@ impl AdvanceSplitUseCase {
             .salary_history(actor.company_id(), advance.employee_id())
             .await?;
         if !self.carry_advances || history.first_launched.is_some_and(|first| month < first) {
+            return Ok(AdvanceSplitResponse { data: None });
+        }
+        if history.first_launched.is_none() && !self.will_launch(&advance).await? {
             return Ok(AdvanceSplitResponse { data: None });
         }
 
@@ -154,7 +167,11 @@ impl AdvanceSplitUseCase {
             let salary = history.registered.iter().find(|payment| {
                 payment.is_scheduled_salary() && payment.reference_month() == month
             });
-            Some(self.why_nothing(salary).await?)
+            if salary.is_none() && !deductions.is_empty() {
+                None
+            } else {
+                Some(self.why_nothing(salary).await?)
+            }
         };
         Ok(AdvanceSplitResponse {
             data: Some(AdvanceSplit {
@@ -163,6 +180,19 @@ impl AdvanceSplitUseCase {
                 no_deduction,
             }),
         })
+    }
+
+    async fn will_launch(&self, advance: &EmployeePayment) -> Result<bool, UseCaseError> {
+        let Some(launches) = &self.launches else {
+            return Ok(false);
+        };
+        launches
+            .will_launch(
+                advance.company_id(),
+                advance.employee_id(),
+                advance.reference_month(),
+            )
+            .await
     }
 
     async fn why_nothing(

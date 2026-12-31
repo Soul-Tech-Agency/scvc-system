@@ -1,9 +1,10 @@
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
-use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
+use axum::{Extension, Json, Router};
 use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
@@ -15,6 +16,7 @@ use uuid::Uuid;
 
 use super::common::{FinanceState, TitleSummaryData};
 use super::input_purchase::PaidFromBody;
+use crate::application::ports::salary_launch_directory::SalaryLaunchDirectory;
 use crate::application::usecases::Labels;
 use crate::application::usecases::employee_payment::advance_carries::{
     AdvanceCarries, AdvanceCarry, AdvancePart, OtherMonthAdvance,
@@ -47,6 +49,15 @@ use crate::application::usecases::employee_payment::summary::{
 use crate::enterprise::entities::employee_payment::EmployeePayment;
 use crate::enterprise::value_objects::calendar::{first_of_month, parse_month};
 use crate::enterprise::value_objects::salary_line::SalaryLine;
+
+#[derive(Clone)]
+pub struct SalaryLaunchHandle(Arc<dyn SalaryLaunchDirectory>);
+
+/// Lets `advance-split` of a finance router tell who will have an automatic salary. Until `app` calls
+/// it, only who had one launched is told that an advance goes on.
+pub fn with_salary_launches(router: Router, launches: Arc<dyn SalaryLaunchDirectory>) -> Router {
+    router.layer(Extension(SalaryLaunchHandle(launches)))
+}
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct RegisterEmployeePaymentBody {
@@ -128,6 +139,10 @@ pub struct EmployeePaymentData {
     /// after it, for the next salaries
     #[schema(required = false, example = 80_001)]
     advances_left: i64,
+    /// Of `advances_left`, what no salary took yet: without what later salaries, launched already,
+    /// took
+    #[schema(required = false, example = 80_001)]
+    advances_waiting: i64,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -153,6 +168,10 @@ pub struct AdvanceDeductionData {
     amount: i64,
     /// The salary has a payment, so it doesn't change
     paid: bool,
+    /// Nobody paid the salary, but its month, or the one it is due in, is closed: it doesn't change
+    /// either
+    #[schema(required = false)]
+    month_closed: bool,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -185,6 +204,7 @@ impl From<AdvancePart> for AdvanceDeductionData {
             month: part.month.format("%Y-%m").to_string(),
             amount: part.amount,
             paid: part.paid,
+            month_closed: part.month_closed,
         }
     }
 }
@@ -289,6 +309,7 @@ impl EmployeePaymentData {
             advance_carry: None,
             advances_from_other_months: Vec::new(),
             advances_left: 0,
+            advances_waiting: 0,
         }
     }
 
@@ -301,6 +322,7 @@ impl EmployeePaymentData {
             .map(Into::into)
             .collect();
         self.advances_left = salary.left;
+        self.advances_waiting = salary.waiting;
         self
     }
 }
@@ -682,9 +704,10 @@ pub struct AdvanceSplitData {
     waiting_amount: i64,
     /// Why the salary of the advance's own month takes nothing; `null` when it takes a part.
     /// `salary_paid`: it has a payment; `month_closed`: its month, or the one it is due in, is
-    /// closed; `salary_not_launched`: the automatic one isn't there; `first_salary_not_launched`: the
-    /// employee has none yet, and what doesn't fit goes on when the first one is of this month;
-    /// `salary_used_up`: other advances and discounts took all it could give
+    /// closed; `salary_not_launched`: the automatic one isn't there, and no later one takes it now
+    /// (`null` when one does); `first_salary_not_launched`: the employee has none yet, and the first
+    /// one will be of this month; `salary_used_up`: other advances and discounts took all it could
+    /// give
     #[schema(required = true)]
     no_deduction_reason: Option<NoDeductionReasonData>,
 }
@@ -742,7 +765,7 @@ pub struct AdvanceSplitBody {
     security(("session" = []), ("integration_key" = [])),
     params(AdvanceSplitQuery),
     responses(
-        (status = 200, description = "What an `advance` of this employee, `reference_month` (`yyyy-mm`) and `amount` would take off each automatic salary if it were recorded now; nothing is saved. `data` is `null` when an advance of that month does not go on to another one: it only comes off the salary of its own month", body = AdvanceSplitBody),
+        (status = 200, description = "What an `advance` of this employee, `reference_month` (`yyyy-mm`) and `amount` would take off each automatic salary if it were recorded now; nothing is saved. `data` is `null` when an advance of that month does not go on to another one: it only comes off the salary of its own month, or the employee has no automatic salary", body = AdvanceSplitBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `employee_payment:create` or `employee_payment:read` (`forbidden`)", body = ErrorBody),
@@ -752,10 +775,12 @@ pub struct AdvanceSplitBody {
 )]
 pub async fn advance_split(
     State(finance): FinanceState,
+    launches: Option<Extension<SalaryLaunchHandle>>,
     actor: Actor,
     ApiQuery(query): ApiQuery<AdvanceSplitQuery>,
 ) -> Result<Json<AdvanceSplitBody>, UseCaseError> {
-    let response = AdvanceSplitUseCase::new(finance.repositories.clone())
+    let launches = launches.map(|Extension(SalaryLaunchHandle(launches))| launches);
+    let response = AdvanceSplitUseCase::new(finance.repositories.clone(), launches)
         .handle(
             &actor,
             AdvanceSplitRequest {

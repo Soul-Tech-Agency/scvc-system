@@ -292,7 +292,8 @@ pub struct GiveBackContractAdvanceBody {
     /// Cents, above 0, at most what is left of the oldest advance with a balance
     #[schema(example = 300_000, minimum = 1)]
     amount: i64,
-    /// The day the money moved: not after today, nor before the account's opening
+    /// The day the money moved: not after today, nor before the account's opening or the advance it
+    /// gives back
     returned_on: NaiveDate,
     /// An own bank or cash account
     account_id: Uuid,
@@ -519,7 +520,7 @@ pub async fn linkable(
         (status = 403, description = "Missing `settlement:create`, `transaction:read`, `contract:read` or `title:read`, or not a person on screen (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such contract or entry in the company, or an entry of payroll the person may not see (`not_found`)", body = ErrorBody),
         (status = 409, description = "The contract or the entry changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "`contract_advance_unavailable`; `contract_closed`; `transaction_not_linkable`: not one of the entries `linkable-transactions` answers; `advance_above_contract`: above what the contract is still worth, sent again with `confirm_above_contract`; `idempotency_key_reused`", body = ErrorBody),
+        (status = 422, description = "`contract_advance_unavailable`; `contract_closed`; `transaction_not_linkable`: not one of the entries `linkable-transactions` answers, or one of a plantio; `advance_above_contract`: above what the contract is still worth, sent again with `confirm_above_contract`; `idempotency_key_reused`", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -661,7 +662,7 @@ pub async fn reverse(
         (status = 403, description = "Missing `settlement:create`, `contract:read` or `title:read`, or not a person on screen (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such contract or account in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The advance was used or reversed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "`contract_advance_unavailable`; `invalid` on `amount` (0 or less, above the balance, or above what is left of the oldest advance), `returned_on` or `account_id` (a card); in a closed month (`period_closed`); `idempotency_key_reused`", body = ErrorBody),
+        (status = 422, description = "`contract_advance_unavailable`; `invalid` on `amount` (0 or less, above the balance, or above what is left of the oldest advance), `returned_on` (before that advance too) or `account_id` (a card); in a closed month (`period_closed`); `idempotency_key_reused`", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

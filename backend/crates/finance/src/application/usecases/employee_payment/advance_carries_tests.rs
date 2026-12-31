@@ -72,12 +72,14 @@ async fn each_salary_and_the_advance_say_what_was_taken_and_what_waits() {
                 month: date("2026-12-01"),
                 amount: 299_999,
                 paid: true,
+                month_closed: false,
             },
             AdvancePart {
                 salary_id: january.salary,
                 month: date("2027-01-01"),
                 amount: 299_999,
                 paid: false,
+                month_closed: false,
             },
         ]
     );
@@ -90,6 +92,7 @@ async fn each_salary_and_the_advance_say_what_was_taken_and_what_waits() {
         SalaryAdvances {
             from_other_months: Vec::new(),
             left: 400_001,
+            waiting: 100_002,
         }
     );
     assert_eq!(
@@ -101,6 +104,7 @@ async fn each_salary_and_the_advance_say_what_was_taken_and_what_waits() {
                 amount: 299_999,
             }],
             left: 100_002,
+            waiting: 100_002,
         }
     );
 }
@@ -149,6 +153,7 @@ async fn a_canceled_advance_names_only_the_salary_already_paid() {
             month: date("2026-12-01"),
             amount: 299_999,
             paid: true,
+            month_closed: false,
         }]
     );
     assert_eq!(carry.waiting_amount, 0);
@@ -156,6 +161,26 @@ async fn a_canceled_advance_names_only_the_salary_already_paid() {
         of_salary(&case.kit, case.january.salary).await,
         SalaryAdvances::default()
     );
+}
+
+#[tokio::test]
+async fn a_part_on_an_unpaid_salary_of_a_closed_month_says_that_it_stays() {
+    for month in ["2026-12-01", "2027-01-01"] {
+        let kit = Kit::new();
+        let jose = kit.employee("José");
+        december(&kit, jose).await;
+        let vale = vale(&kit, jose, "2026-12", 380_000).await;
+        kit.store.close_month(kit.company_id, date(month));
+
+        let advance = read(&kit, vale).await;
+        let carry = advance.carries.of_advance(&advance.data).unwrap();
+        let marks: Vec<_> = carry
+            .deductions
+            .iter()
+            .map(|part| (part.month, part.paid, part.month_closed))
+            .collect();
+        assert_eq!(marks, [(date("2026-12-01"), false, true)]);
+    }
 }
 
 #[tokio::test]
@@ -180,6 +205,7 @@ async fn a_canceled_advance_kept_by_two_paid_salaries_leaves_nothing_for_later()
                 amount: 80_001,
             }],
             left: 0,
+            waiting: 0,
         }
     );
 }
