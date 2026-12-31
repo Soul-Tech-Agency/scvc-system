@@ -19,8 +19,8 @@ Phone (360 px):
 | (=)  Fazenda Santa Luzia   (JD)|
 |--------------------------------|
 | Vistoria de hoje               |
-| Sábado, 17/10/2026             |
 | Faltam 3 setores · 5 visitados |
+| Sábado, 17/10/2026             |
 | Ver o relatório do dia         |  link (observation:read)
 |                                |
 | [ Faltam (3) ] [ Todos (8)  ]  |  Tabs
@@ -59,13 +59,13 @@ Desktop: the same column, `max-w-2xl`, centered; the screen is made for the phon
 
 ## Components
 
-`PageHeader` (title, the date as the description), `Tabs` (two panels of one page, URL `ver`), `WorkItemCard` (6.22), `StatusBadge`, `Collapsible` ("O que olhar"), `Button`, `Empty`, `Alert`, `Skeleton`, `RequirePermission`.
+`PageHeader` (title, the summary as the count, the date as the description), `Tabs` (two panels of one page, URL `ver`), `StatusBadge`, `Collapsible` ("O que olhar"), `Button`, `TextLink`, `EmptyState`, `Alert`, `ErrorAlert`, `CardsSkeleton`, `ForbiddenState`. The sector's card is the page's own (`surface`, 16 px): `WorkItemCard` (6.22) has the title as a link, and here the title is text.
 
 ## The data
 
 | What | Call |
 |---|---|
-| The sectors (name, área, caretakers, what to look at, frequency) | `GET /sectors?per_page=100` (`tasks_sector_list`), grouped by área on the screen |
+| The sectors (name, área, caretakers, what to look at, frequency) | `GET /sectors?per_page=100` (`tasks_sector_list`), page after page until the last one, grouped by área on the screen |
 | The state of today | `GET /daily-reports/{hoje}` (`tasks_daily_report_get`, needs `observation:read`): `areas[].sectors[]` with `score` and the observations of the day, and `not_visited[]` with each sector's last observation date |
 
 The screen decides each sector's state from those two:
@@ -82,14 +82,16 @@ The badge is a word with an icon. The row's other lines: the caretakers' names a
 
 | Tab | Shows | URL |
 |---|---|---|
-| Faltam ({n}) | the sectors falta visitar, grouped by área, the default while n > 0 | `ver=faltam` (the default, omitted) |
-| Todos ({m}) | every sector, grouped by área, in the area's and the sector's name order | `ver=todos` |
+| Faltam ({n}) | the sectors falta visitar, grouped by área, the default while n > 0 | `ver=faltam` |
+| Todos ({m}) | every sector, grouped by área, in the area's and the sector's name order; the default when n is 0 | `ver=todos` |
 
-When nothing is missing the default is "Todos" and an `Alert` (success) sits above the list: "Todos os setores que pedem visita hoje já foram visitados." Visiting a sector from the "Faltam" tab makes it leave that tab when the person comes back (the data is read again on return), and a polite status says "Galinheiro visitado. Faltam 2 setores."
+The URL has `ver` only when the person chose the view that is not the default.
+
+When nothing is missing an `Alert` (success) sits above the list of both tabs: "Todos os setores que pedem visita hoje já foram visitados." Visiting a sector from the "Faltam" tab makes it leave that tab when the person comes back (the data is read again on return), and a polite status says "Galinheiro visitado. Faltam 2 setores." It names the sector only when the new reading has it as visited today: who gave up, or recorded for another day, hears only "Faltam 3 setores."
 
 ## The button
 
-Every row has one full-width `outline` button, 44 px: **"Registrar observação"**, or **"Registrar outra observação"** on a sector already visited today. It goes to `/tarefas/observacoes/nova?setor={id}` (`observation-form.md`), and the person returns here when he saves. There is no other control on the row: the sector's page, the history, and the editing are for the manager (`areas-and-sectors.md`, `daily-report.md`).
+Every row has one full-width `outline` button of the standard height: **"Registrar observação"**, or **"Registrar outra observação"** on a sector already visited today. It goes to `/tarefas/observacoes/nova?setor={id}` (`observation-form.md`), with the `ver` of the URL, and the person returns to `/tarefas/vistoria?setor={id}`, in the same view, when he saves or cancels. With photos or videos he goes to the observation's page, which sends them. There is no other control on the row: the sector's page, the history, and the editing are for the manager (`areas-and-sectors.md`, `daily-report.md`).
 
 ## Actions
 
@@ -101,7 +103,7 @@ Every row has one full-width `outline` button, 44 px: **"Registrar observação"
 
 ## Without `observation:read` (a fallback; Q125, 14.1)
 
-Decided: the owner gives the people who do the round both `observation:create` and `observation:read`, in the member's permissions (no backend change). A person who still holds only `observation:create` gets this fallback: the report cannot be read, so the screen cannot know the states. It shows a single list of every sector (the "Todos" view, no tabs, no badges), the header line "Setores: {m}", and an `Alert` (info) "Você não vê o que já foi registrado hoje. Registre em cada setor por onde passar." The button is the same.
+Decided: the owner gives the people who do the round both `observation:create` and `observation:read`, in the member's permissions (no backend change). A person who still holds only `observation:create` gets this fallback: the report cannot be read, so the screen cannot know the states. It shows a single list of every sector (the "Todos" view, no tabs, no badges), the header line "Setores: {m}", and an `Alert` (info) "Você não vê o que já foi registrado hoje. Registre em cada setor por onde passar." The button is the same, and the link to the report is hidden. The same shows when the API answers 403 to the report.
 
 ## States and texts
 
@@ -109,19 +111,20 @@ Decided: the owner gives the people who do the round both `observation:create` a
 |---|---|
 | Loading, first | the real title and date; 3 skeleton cards |
 | Loading, again | cards at `opacity-60`, `aria-busy` |
-| No sector in the company | `Empty` with icon `Footprints`, title "Nenhum setor cadastrado", text "A vistoria passa por cada setor da companhia. Cadastre os setores para começar.", button "Cadastrar setor" (with `sector:create`; otherwise the line "Peça a um dono para cadastrar os setores.") |
+| No sector in the company | `Empty` with icon `Footprints`, title "Nenhum setor cadastrado", text "A vistoria passa por cada setor da companhia. Cadastre os setores para começar.", button "Cadastrar setor" (with `sector:create`); without it, "A vistoria passa por cada setor da companhia. Peça a um dono para cadastrar os setores." and no button |
 | Nothing missing | the `Alert` above and the tab "Todos" |
 | Report could not be read | `Alert` (destructive) "Não foi possível ver o que já foi visitado hoje." with "Tentar de novo"; the list of sectors (all, no badges) stays usable |
+| Report could not be read again | the states of the last reading stay, under an `Alert` with the API's message and "Tentar de novo" |
 | Error loading the sectors | `Alert` (destructive) with the API's message and "Tentar de novo" |
 | Offline | the shell's banner; the form needs the signal (online only) |
 | No permission | `ForbiddenState` (no `observation:create`) |
 | Success | the toast of the form, "Observação registrada.", seen on return |
 
-The summary under the title: "Faltam 3 setores · 5 visitados" ("Falta 1 setor · 7 visitados"; "Nenhum setor falta · 8 visitados").
+The summary under the title: "Faltam 3 setores · 5 visitados" ("Falta 1 setor · 7 visitados"; "Nenhum setor falta · 8 visitados"; "Faltam 2 setores · nenhum visitado").
 
 ## Responsive
 
-360 px is the design: cards full width, 16 px padding, `gap-3`; the tabs fill the width (two buttons of 44 px). The page has no sticky bar. From 768 px the column is `max-w-2xl`.
+360 px is the design: cards full width, 16 px padding, `gap-3`; the tabs fill the width (two buttons of 44 px). The page has no sticky bar. From 768 px the column is `max-w-2xl` and the tabs have their own width.
 
 ## Accessibility
 
@@ -129,7 +132,7 @@ The summary under the title: "Faltam 3 setores · 5 visitados" ("Falta 1 setor �
 - The state is the badge's word; "Última visita 14/10/2026" is text.
 - The "O que olhar" disclosure is a button with `aria-expanded`.
 - The button names the sector: "Registrar observação em Galinheiro" (the visible words start the name).
-- On return from the form, focus goes to the sector's row title; a polite status announces the update.
+- On return from the form, once the data was read again, focus goes one time to the title of the sector's card. When it left the tab, focus goes to the next sector shown in the list (the first one after the last), and to the `h1` when the tab has none. A polite status announces the update.
 
 ## Acceptance criteria covered
 

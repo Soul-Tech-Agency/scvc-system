@@ -24,6 +24,7 @@ describe("tasks and staff entries", () => {
     expect(section(sections, "tasks")).toEqual([
       "Hoje",
       "Minhas tarefas",
+      "Vistoria",
       "Tarefas",
       "Observações",
       "Relatório do dia",
@@ -76,8 +77,14 @@ describe("tasks and staff entries", () => {
     },
   );
 
-  it("does not draw Vistoria", () => {
-    expect(NAV_ITEMS.map((item) => item.label)).not.toContain("Vistoria");
+  it("shows Vistoria to who records observations, and opens on it when there is no other work", () => {
+    expect(section(visibleNavigation("farm", restricted("observation:create")), "tasks")).toEqual([
+      "Hoje",
+      "Minhas tarefas",
+      "Vistoria",
+    ]);
+    expect(homeHref("farm", restricted("observation:create"))).toBe("/tarefas/vistoria");
+    expect(homeHref("farm", restricted("observation:create", "field:read"))).toBe("/lavoura/talhoes");
   });
 
   it.each([
@@ -88,6 +95,7 @@ describe("tasks and staff entries", () => {
     ["/tarefas/7f0c/editar", "/tarefas"],
     ["/tarefas/hoje", "/tarefas/hoje"],
     ["/tarefas/minhas", "/tarefas/minhas"],
+    ["/tarefas/vistoria", "/tarefas/vistoria"],
     ["/tarefas/observacoes/7f0c", "/tarefas/observacoes"],
     ["/tarefas/relatorio", "/tarefas/relatorio"],
     ["/tarefas/rotinas", "/tarefas/rotinas"],

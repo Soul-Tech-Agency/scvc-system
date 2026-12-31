@@ -10,7 +10,7 @@ import { resetNavigation } from "@/test/navigation";
 import { describeRegisterRetries, formAlert, lose, open, press, serveRegister, type } from "@/test/register-retries";
 
 import { tasksKeys } from "../api/keys";
-import { OBSERVATION_ID, RUN_ID, SECTOR_ID, TASK_ID, aRoutine, aRoutineRun, aSector, aTask, anArea, anObservation } from "../test/factories";
+import { RUN_ID, SECTOR_ID, TASK_ID, aRoutine, aRoutineRun, aSector, aTask, anArea, anObservation } from "../test/factories";
 import { serveAreas, serveMe, serveMemberNames, servePeople, serveSectors, wire } from "../test/helpers";
 import { serveTask } from "../test/render-page";
 import { NewObservationPage } from "./observation-form";
@@ -127,7 +127,7 @@ describeRegisterRetries([
     submit: "Registrar observação",
     done: "Observação registrada.",
     link: { name: "Ver observações (abre em outra aba)", href: "/tarefas/observacoes" },
-    detail: `/tarefas/observacoes/${OBSERVATION_ID}`,
+    detail: `/tarefas/vistoria?setor=${SECTOR_ID}`,
     list: "/tarefas/observacoes",
     another: null,
     steps: true,

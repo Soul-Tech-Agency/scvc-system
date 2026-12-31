@@ -11,10 +11,11 @@ export async function fetchDailyReport(date: string, signal?: AbortSignal): Prom
   return toDailyReport(dataOf(await api.GET("/daily-reports/{date}", { params: { path: { date } }, signal })).data);
 }
 
-export function useDailyReport(date: string) {
+export function useDailyReport(date: string, { enabled = true }: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: dailyReportKeys.detail(date),
     queryFn: ({ signal }) => fetchDailyReport(date, signal),
+    enabled,
     staleTime: 0,
     placeholderData: keepPreviousData,
   });

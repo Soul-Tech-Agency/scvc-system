@@ -36,6 +36,15 @@ export async function fetchSectors(params: SectorListParams, signal?: AbortSigna
   return toSectorPage(dataOf(await api.GET("/sectors", { params: { query: params }, signal })));
 }
 
+async function fetchEverySector(signal?: AbortSignal): Promise<Sector[]> {
+  const all: Sector[] = [];
+  for (let page = 1; ; page += 1) {
+    const { data, meta } = await fetchSectors({ page, per_page: SECTORS_PAGE_SIZE }, signal);
+    all.push(...data);
+    if (data.length < SECTORS_PAGE_SIZE || all.length >= meta.total) return all;
+  }
+}
+
 export async function fetchSector(id: string, signal?: AbortSignal): Promise<Sector> {
   return toSector(dataOf(await api.GET("/sectors/{id}", { params: { path: { id } }, signal })).data);
 }
@@ -74,6 +83,14 @@ export function useAreas({ includeRemoved = false }: { includeRemoved?: boolean 
 
 export function useSectors(params: SectorListParams = {}) {
   return useQuery(sectorListQueryOptions({ per_page: SECTORS_PAGE_SIZE, ...params }));
+}
+
+export function useEverySector() {
+  return useQuery({
+    queryKey: sectorKeys.every(),
+    queryFn: ({ signal }) => fetchEverySector(signal),
+    staleTime: 0,
+  });
 }
 
 export function useSector(id: string) {

@@ -66,7 +66,9 @@ import { routineRunQueryOptions, type RoutineRun } from "../api/routine-runs";
 import { taskQueryOptions, type Task } from "../api/tasks";
 import { chosenMedia, mediaName, useReducedPhotos, type ChosenMedia } from "../lib/chosen-media";
 import { keepFilesToSend } from "../lib/files-to-send";
+import { roundParams, roundUrl, type RoundView } from "../lib/inspection-round";
 import {
+  INSPECTION_PATH,
   OBSERVATIONS_PATH,
   OBSERVATION_SITUATION_LABELS,
   PRIORITY_LABELS,
@@ -95,7 +97,6 @@ import { MediaChooser } from "./media-chooser";
 import { ResponsibleCombobox } from "./responsible-combobox";
 import { TextLink } from "@/components/shared/text-link";
 
-export const INSPECTION_RETURN_PATH = "/tarefas/vistoria";
 export const NEW_TITLE = "Nova observação";
 export const EDIT_TITLE = "Editar observação";
 export const INSPECTION_LINE = "Na vistoria de hoje";
@@ -543,7 +544,7 @@ function emptyAction(): ObservationFormInput["action"] {
 }
 
 const urlParsers = {
-  setor: parseAsString,
+  ...roundParams,
   tarefa: parseAsString,
   execucao: parseAsString,
   fiz: parseAsArrayOf(parseAsString),
@@ -611,7 +612,11 @@ function NewObservation() {
   const record = url.tarefa ? task : run;
 
   if (!url.tarefa && !url.execucao) {
-    return canCreate ? <NewObservationForm parent={null} sectorPreset={url.setor} situationPreset={url.situacao} /> : <ForbiddenState />;
+    return canCreate ? (
+      <NewObservationForm parent={null} sectorPreset={url.setor} situationPreset={url.situacao} roundView={url.ver} />
+    ) : (
+      <ForbiddenState />
+    );
   }
   if (record.isLoadingError && isApiError(record.error) && record.error.status === 403) return <ForbiddenState />;
   if (record.isLoadingError && isApiError(record.error) && record.error.status === 404) {
@@ -639,7 +644,9 @@ function NewObservation() {
   }
   if (!canCreate && !record.data.caller_is_responsible) return <ForbiddenState />;
   const parent = task.data ? onTask(task.data) : run.data ? onRun(run.data, sectors.data, url.fiz ?? []) : null;
-  return <NewObservationForm parent={parent} sectorPreset={url.setor} situationPreset={url.situacao} />;
+  return (
+    <NewObservationForm parent={parent} sectorPreset={url.setor} situationPreset={url.situacao} roundView={url.ver} />
+  );
 }
 
 const LEAVE_UNSAVED = {
@@ -683,10 +690,12 @@ function NewObservationForm({
   parent,
   sectorPreset,
   situationPreset,
+  roundView,
 }: {
   parent: RecordedOn | null;
   sectorPreset: string | null;
   situationPreset: ObservationSituation | null;
+  roundView: RoundView | null;
 }) {
   const router = useFormRouter();
   const { push } = useRouter();
@@ -707,7 +716,8 @@ function NewObservationForm({
   });
   const sectors = useSectors();
   const sectorRequired = parent?.sectorRequired ?? true;
-  const cancelPath = parent?.href ?? OBSERVATIONS_PATH;
+  const backHref = (sectorId: string | null) =>
+    parent?.href ?? roundUrl(INSPECTION_PATH, { setor: sectorId, ver: roundView });
   const hasPreset = sectorPreset !== null || parent !== null || situationPreset !== null;
   const form = useForm<ObservationFormInput>({
     resolver: zodResolver(observationSchema({ today, sectorRequired })),
@@ -740,7 +750,7 @@ function NewObservationForm({
   }, [current, finding]);
 
   if (locked && lockedSector.isLoadingError && isApiError(lockedSector.error) && lockedSector.error.status === 404) {
-    return <NotFoundState listName="Observações" listHref={OBSERVATIONS_PATH} />;
+    return <NotFoundState listName="Vistoria" listHref={INSPECTION_PATH} />;
   }
 
   const onSubmit = async (values: ObservationFormInput) => {
@@ -772,7 +782,7 @@ function NewObservationForm({
         router.push(OBSERVATIONS_PATH);
         return;
       }
-      router.push(toSend.length > 0 ? href : (parent?.href ?? href));
+      router.push(toSend.length > 0 ? href : backHref(observation.sector?.id ?? null));
     } catch (error) {
       if (isFirstAnswerLost(error)) answerLost.current = true;
       if (isApiError(error) && error.status === 404) setTop({ message: error.message, refresh: true });
@@ -908,7 +918,7 @@ function NewObservationForm({
         submitLabel="Registrar observação"
         pendingLabel="Registrando…"
         onSubmit={onSubmit}
-        onCancel={() => router.push(cancelPath)}
+        onCancel={() => router.push(backHref(sectorPreset))}
         apiErrors={API_ERRORS}
         hasPreset={hasPreset}
         filledByForm={["action.responsibles", "action.priority"]}
