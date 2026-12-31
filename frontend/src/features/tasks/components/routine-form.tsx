@@ -3,6 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { Info } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { useForm, useWatch, type UseFormReturn } from "react-hook-form";
@@ -96,10 +97,11 @@ const FORM_ID = "rotina";
 const DRAFT_VERSION = 1;
 const TRAIL = [{ label: "Rotinas", href: ROUTINES_PATH }] as const;
 const API_FIELDS = { recurrence: "kind" } as const;
+const LIMIT_CODE = "routine_limit";
 
 const API_ERRORS: ApiErrorOptions<RoutineInput> = {
   fields: API_FIELDS,
-  codes: { forbidden: "alert", ...REGISTER_KEY_ERRORS },
+  codes: { forbidden: "alert", [LIMIT_CODE]: "alert", ...REGISTER_KEY_ERRORS },
 };
 
 const EDIT_API_ERRORS: ApiErrorOptions<RoutineInput> = {
@@ -281,6 +283,7 @@ function RoutineCreateForm() {
     router.push(listPath);
   };
 
+  const atLimit = form.formState.errors.root?.api?.type === LIMIT_CODE;
   const [routine, who, items] = stepsOf(form, null);
   const lastStep: StepDefinition<RoutineInput> = {
     ...items,
@@ -294,6 +297,13 @@ function RoutineCreateForm() {
             answerLost.current = false;
           }}
         />
+        {atLimit && canRead ? (
+          <Button asChild variant="outline" className="self-start">
+            <Link href={ROUTINES_PATH} target="_blank" rel="noopener">
+              Ver rotinas <span className="sr-only">(abre em outra aba)</span>
+            </Link>
+          </Button>
+        ) : null}
         {items.render(context)}
         <p className="text-sm text-muted-foreground">{ROUTINE_FORM_TEXTS.consequence}</p>
       </>

@@ -2,7 +2,7 @@
 
 **Route:** `/tarefas/execucoes/{id}` · **Layout:** App · **Phone-first** (6.22) · **Users:** the responsible of the run (the farm hand who checks the items), the manager · **Permission to open:** owner, `routine:read`, or a responsible of the run. Concluding needs owner, `routine:update`, or being a responsible
 
-Rules: `backend/crates/tasks/docs/routines.md` (RoutineRun, Concluding a run, Usecases: run get and conclude, Errors), tasks-and-routines **AC-25**, **AC-27**, **AC-28**. Patterns: `design-system.md` 6.5, 6.9 (routines), 6.22, 7.4, 8, 9.
+Rules: `backend/crates/tasks/docs/routines.md` (RoutineRun, Concluding a run, Usecases: run get and conclude, Errors), `backend/crates/tasks/docs/observations.md` (Usecases), tasks-and-routines **AC-25**, **AC-27**, **AC-28**. Patterns: `design-system.md` 6.5, 6.9 (routines), 6.22, 7.4, 8, 9.
 
 ## Purpose
 
@@ -50,6 +50,13 @@ A concluded run:
 | Ração             ✓ Marcado    |
 | Água              ✓ Marcado    |
 | Ovos              ✗ Não marcado|
+|                                |
+| Observações desta rotina       |  h2
+| João Silva 17/10/2026 às 08:15 |
+| [Feito] Galinheiro             |
+| Ovos recolhidos à tarde.       |
+| Ver                            |
+| [    Registrar observação    ] |
 ```
 
 A run of a past day not concluded shows the badge **Não feita** (`destructive`) and the line "Esta rotina era de 16/10/2026. Você ainda pode concluir.", and the same checklist and button. A run concluded after its day shows **"Feita em 18/10/2026 (atrasada)"** (`warning`, `Clock`).
@@ -93,7 +100,11 @@ The items are the copy made with the run: a change to the routine does not touch
 
 ## Observations on the run
 
-Not on the screen yet: the server refuses an observation on a run until its part arrives. The design: a section "Observações desta rotina" (`h2`) with the observations recorded on the run (`GET /observations?routine_run_id={id}`), as the rows of `task.md`, for who may read them; and "Registrar observação" in it, for a responsible of the run, the owner or `observation:create`, which opens `/tarefas/observacoes/nova?execucao={id}`: the form comes with the situation **Feito**, the run's sector, and the steps of `observation-form.md`. After saving, the person returns here. An observation about a run is the way to show a photo of the work done ("Feito" + photo).
+The section "Observações desta rotina" (`h2`) comes after the items and the button, on a pending and on a concluded run.
+
+- **The list**, for who has `observation:read` and for a responsible of the run: `GET /observations?routine_run_id={id}&per_page=100`, newest first. Each row has the author, the date and time, and the same content as an observation in the history of a task (`task.md`): the situation, the sector and point, the text in 3 lines, "Fotos e vídeos (n)" (without the removed ones), "Abriu a tarefa nº 13" (a link only for who can open that task) and "Ver". With none: "Nenhuma ainda.".
+- **"Registrar observação"** (`outline`, full width on a phone, under the list), for who has `observation:create` and for a responsible of the run, opens `/tarefas/observacoes/nova?execucao={id}` (`observation-form.md`): it comes as **Feito**, in the run's sector, and returns here after saving. The marks not yet concluded stay.
+- Who has neither does not see the section, and nothing is asked of the API.
 
 ## States and texts
 
@@ -106,6 +117,7 @@ Not on the screen yet: the server refuses an observation on a run until its part
 | 403 | `ForbiddenState` |
 | 404 | `Not found` with "Voltar para Execuções", or "Voltar para Hoje" for who has no `routine:read` |
 | Error | `Alert` (destructive) with the API's message and "Tentar de novo" |
+| Observations loading, or with an error | one skeleton row; `Alert` (destructive) with the API's message and "Tentar de novo", with the rest of the page in use |
 | Offline | the shell's banner; concluding needs the signal |
 
 ## Responsive
@@ -117,7 +129,7 @@ Not on the screen yet: the server refuses an observation on a run until its part
 - The checklist is a group named by its heading, "Marque o que você fez"; each `Checkbox` is labelled by its item; the count is a polite status.
 - The state of a concluded item is a word and an icon ("Marcado", "Não marcado"), not only a color or a tick.
 - The dialog says how many items are unmarked in its description, and the list of them is a real list; focus starts on "Cancelar", returns to "Concluir rotina" on closing, and goes to the title once the run is concluded.
-- `h1` the title; `h2` "Marque o que você fez" or "Itens".
+- `h1` the title; `h2` "Marque o que você fez" or "Itens", and "Observações desta rotina".
 
 ## Acceptance criteria covered
 

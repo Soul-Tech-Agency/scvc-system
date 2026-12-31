@@ -10,8 +10,8 @@ use shared_kernel::events::{
 use shared_kernel::{Actor, outbox};
 use sqlx::PgPool;
 
-/// What still counts after the purge, so a failed one goes back to the queue: the history, whose
-/// content `audit` clears on arrival, and the notice that the company's file is ready.
+/// What still counts after the purge, so a failed one goes back to the queue: the history and the
+/// notice that the company's file is ready.
 const KEPT_TYPES: [&str; 3] = [
     ActionPerformed::TYPE,
     RequestHandled::TYPE,
