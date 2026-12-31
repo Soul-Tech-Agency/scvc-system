@@ -30,7 +30,8 @@ pub struct UndoneInputPurchase {
 pub struct UndoAccounts {
     /// The accounts of the operations by id, each with its version.
     pub titles: BTreeMap<Uuid, i64>,
-    /// `None` while the finance keeps nothing of the undo; the reversals then keep the reason.
+    /// `None` while the finance keeps nothing of the undo; the reversals then keep the reason, and
+    /// one receipt isn't undone.
     pub input_purchase: Option<InputPurchaseHold>,
 }
 

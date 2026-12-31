@@ -281,7 +281,7 @@ Each is one branch of at most one day, in this order (12 and 13 are two: the ser
 | 13 | Typing by the package in the purchase and in "Receber", and its column in the export | `finance`, frontend | 43, 44, 52 | 7b, 12; the designer | yes; on the purchase form it is useful before part 11 |
 | 14 | What was paid and never came, in the farm's general expenses (until the user answers Q1) | `finance`, `farming` | the example of Q1 | 11 | yes |
 
-Part 2 may run beside 1a, 1b, and 3. Part 12 may run beside any but 2: both change `inventory`. `shared_kernel`, `app`, `openapi.json`, `schema.ts`, and `src/lib/permissions.ts` are shared files: one integration task at a time.
+Part 2 may run beside 1a, 1b, and 3; until 3 is in the same version, the stock refuses the undo of one receipt (`input_receipt_reversal_unavailable`), going back to an older version included. Part 12 may run beside any but 2: both change `inventory`. `shared_kernel`, `app`, `openapi.json`, `schema.ts`, and `src/lib/permissions.ts` are shared files: one integration task at a time.
 
 ## Out of scope
 

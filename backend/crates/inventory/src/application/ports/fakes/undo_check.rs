@@ -3,11 +3,13 @@ use std::sync::Mutex;
 
 use async_trait::async_trait;
 use chrono::NaiveDate;
+use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, Detailed, DetailedStatus, PathMessage, PeriodScope, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::ports::undo_check::{
-    InputPurchaseHold, UnappliedCharge, UndoAccounts, UndoCheck, UndoneOperations,
+    InputPurchaseHold, UnappliedCharge, UndoAccounts, UndoCheck, UndoneInputPurchase,
+    UndoneOperations,
 };
 
 #[derive(Default)]
@@ -26,10 +28,23 @@ impl FakeUndoCheck {
         self
     }
 
-    /// The finance keeps the undo of this input purchase, its reason included.
-    pub fn with_input_purchase(mut self, hold: InputPurchaseHold) -> Self {
-        self.accounts.input_purchase = Some(hold);
-        self
+    /// The finance keeps this undo of an input purchase, its reason included.
+    pub fn keeping(actor: &Actor, undone: UndoneInputPurchase) -> Self {
+        let mut fake = Self::default();
+        fake.accounts.input_purchase = Some(InputPurchaseHold {
+            id: undone.id,
+            version: 3,
+            receipt_ids: undone.receipt_ids,
+            whole: undone.whole,
+            reason: undone.reason,
+            action: ActionPerformed::new(
+                actor,
+                "finance.input_purchase.undo",
+                "input_purchase",
+                undone.id,
+            ),
+        });
+        fake
     }
 
     pub fn paid(id: Uuid) -> Self {
