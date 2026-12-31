@@ -158,7 +158,7 @@ Phone (360 px): the pairs stack and each "Copiar" is a full-width 44 px button u
 
 ### Baixas
 
-One row per baixa not removed, in the order the API sends (`settlements` of `GET /titles/{id}`: by date), **leaving out every row with `not_charged: true`** (a Não cobrado is not a baixa: its own section lists it). A baixa that was estornada is not listed; the audit has it ("Ver o histórico desta conta"). With none, the section shows the line "Nenhuma baixa nesta conta." in `text-muted-foreground` instead of an empty table.
+One row per baixa not removed, in the order the API sends (`settlements` of `GET /titles/{id}`: by date), **leaving out every row with `not_charged: true`** (a Não cobrado is not a baixa: its own section lists it). A baixa that was estornada is not in the table: it is in "Baixas estornadas", below. With none, the section shows the line "Nenhuma baixa nesta conta." in `text-muted-foreground` instead of an empty table.
 
 | Column | Content | Alignment | API field |
 |---|---|---|---|
@@ -174,6 +174,8 @@ One row per baixa not removed, in the order the API sends (`settlements` of `GET
 **Comprovante:** not a column. Under each row, a second row with one full-width cell, "Comprovante:" plus "Ver ({n})" or "Sem comprovante" and "Anexar comprovante" (`document-attachments.md` 4.1); none for a compensation, for the line that undid the conta, or for a payroll conta without Folha, in the table or in the blocks below 1280 px (no label, no "—", no screen-reader text). The "Conta" cell wraps only between words. Cells and headers use `px-2`, so "Editar" and "Estornar" are not cut at 1280 and 1440 (`document-attachments.md` 4.1); if both do not fit at 1280 px, the table starts at 1440 px and below that each baixa is a block. The table's scroll container is focusable (`tabIndex={0}`, `role="region"`, named "Baixas da conta").
 
 Under the table: "O que sai da conta é o valor, mais juros e multa, menos o desconto." (a receber: "O que entra na conta…").
+
+**Baixas estornadas (user, 2026-12-29):** the last thing of the section, an `h3` and a list, only when the API sends `reversed_payments`, in its order. Each item: "{data} · Parcela {n} · {valor} · {conta}" struck through (`settled_on`, `installment_number`, `net`, `account_name`; "conta de outra companhia" when the name is `null`), then the badge "Estornada" with "em {data}. Digitada por engano: nenhum dinheiro saiu nem entrou. Motivo: {motivo}" (`reversed_at`, `no_money_moved`, `reason`); the parts the API doesn't send are left out. No action. An estornada compensation isn't here.
 
 **Conta de outra companhia (#78):** a baixa of kind `intercompany` reads "Paga com a conta {conta} da {companhia}" (no link), its estorno goes through the payment, and an inter-company conta (origin `intercompany_payable` / `intercompany_receivable`) shows the other company's name instead of a parceiro, its origin "Acerto entre companhias", and no "Como pagar": `intercompany-payment.md` sections 3 and 4.
 

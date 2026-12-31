@@ -367,3 +367,67 @@ test("refuses a purchase above what the producer has and accepts what he has", a
   await expect(page).toHaveURL(/\/comercial\/compras\/[0-9a-f-]{36}$/);
   expect(await purchases()).toEqual([expect.objectContaining({ quantity: sacks(100) })]);
 });
+
+test("reverses an entry and a payment with their reasons: the balance goes back and both stay, marked", async ({ page }) => {
+  test.setTimeout(150_000);
+  const world = await newWorld(page, "estorno");
+  const today = dayInBrasilia();
+  const account = await api<{ id: string }>(world, "post", "/accounts", {
+    name: "Caixa E2E",
+    kind: "cash",
+    opening_balance: 100_000,
+    opening_on: dayInBrasilia(-30),
+  });
+  const categories = await api<{ id: string; name: string }[]>(world, "get", "/categories?per_page=100");
+  const category_id = categories.find((category) => category.name === "Energia")?.id;
+  await api(world, "post", "/transactions", {
+    account_id: account.id,
+    direction: "out",
+    amount: 3_800,
+    occurred_on: today,
+    description: "Tarifa bancária",
+    category_id,
+  });
+  const title = await api<{ id: string }>(world, "post", "/titles", {
+    kind: "payable",
+    description: "Energia da oficina",
+    category_id,
+    installments: [{ due_on: today, amount: 7_000 }],
+  });
+  await api(world, "post", "/settlements", {
+    title_id: title.id,
+    installment_number: 1,
+    account_id: account.id,
+    amount: 7_000,
+    settled_on: today,
+  });
+  const balance = async () => (await api<{ balance: number }>(world, "get", `/accounts/${account.id}`)).balance;
+  expect(await balance()).toBe(89_200);
+
+  const shownDay = today.split("-").reverse().join("/");
+  const why = `em ${shownDay}. Motivo: Digitado duas vezes.`;
+  const confirmReversal = async (label: string) => {
+    const dialog = page.getByRole("alertdialog");
+    await dialog.getByRole("textbox", { name: "Motivo do estorno" }).fill("Digitado duas vezes.");
+    await checkAccessible(page);
+    await dialog.getByRole("button", { name: label }).click();
+    await expect(dialog).toHaveCount(0);
+  };
+
+  await open(page, `/financeiro/lancamentos?conta=${account.id}`);
+  await page.getByRole("button", { name: "Ações do lançamento Tarifa bancária" }).click();
+  await page.getByRole("menuitem", { name: "Estornar", exact: true }).click();
+  await confirmReversal("Estornar");
+  await expect(page.getByText(why)).toBeVisible();
+  expect(await balance()).toBe(93_000);
+  await checkAccessible(page);
+  await picture(page, "lancamento-estornado");
+
+  await open(page, `/financeiro/contas-a-pagar/${title.id}`);
+  await page.getByRole("button", { name: `Estornar a baixa de ${shownDay}` }).click();
+  await confirmReversal("Estornar baixa");
+  await expect(page.getByRole("list", { name: "Baixas estornadas" })).toContainText(why);
+  expect(await balance()).toBe(100_000);
+  await checkAccessible(page);
+  await picture(page, "baixa-estornada");
+});

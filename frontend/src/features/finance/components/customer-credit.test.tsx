@@ -72,11 +72,19 @@ beforeEach(() => {
   );
 });
 
-function Reverser({ allowed = true, again = false }: { allowed?: boolean; again?: boolean }) {
+function Reverser({
+  allowed = true,
+  again = false,
+  proof = true,
+}: {
+  allowed?: boolean;
+  again?: boolean;
+  proof?: boolean;
+}) {
   const [open, setOpen] = useState(true);
   return (
     <ReverseSettlementDialog
-      settlement={{ ...paid, refund_proof_required: true, can_keep_as_credit: allowed || undefined }}
+      settlement={{ ...paid, refund_proof_required: proof || undefined, can_keep_as_credit: allowed || undefined }}
       receivable
       again={again}
       open={open}
@@ -93,13 +101,16 @@ async function show(props: Parameters<typeof Reverser>[0] = {}) {
   return screen.findByRole("alertdialog");
 }
 
-const keepOption = (dialog: HTMLElement) => within(dialog).getByRole("radio", { name: "Deixar como crédito do cliente" });
+const KEEP = "Deixar como crédito do cliente";
+const GIVEN_BACK = "O dinheiro foi devolvido";
+const MISTAKE = "Foi digitado por engano: nenhum dinheiro saiu nem entrou";
+const keepOption = (dialog: HTMLElement) => within(dialog).getByRole("radio", { name: KEEP });
 const confirm = (dialog: HTMLElement) => userEvent.click(within(dialog).getByRole("button", { name: "Estornar baixa" }));
 
 describe("the money of a sale kept as the customer's credit", () => {
   it("starts on giving the money back, with its proof", async () => {
     const dialog = await show();
-    expect(within(dialog).getByRole("radio", { name: "Devolver o dinheiro" })).toBeChecked();
+    expect(within(dialog).getByRole("radio", { name: GIVEN_BACK })).toBeChecked();
     expect(within(dialog).getByLabelText("Comprovante da devolução")).toBeInTheDocument();
     await giveReason();
     await confirm(dialog);
@@ -109,7 +120,7 @@ describe("the money of a sale kept as the customer's credit", () => {
 
   it("is chosen by keyboard, asks for no proof and says what stays where", async () => {
     const dialog = await show();
-    within(dialog).getByRole("radio", { name: "Devolver o dinheiro" }).focus();
+    within(dialog).getByRole("radio", { name: GIVEN_BACK }).focus();
     await userEvent.keyboard("{ArrowDown}");
     await waitFor(() => expect(keepOption(dialog)).toBeChecked());
     expect(within(dialog).queryByLabelText("Comprovante da devolução")).not.toBeInTheDocument();
@@ -134,9 +145,15 @@ describe("the money of a sale kept as the customer's credit", () => {
     expect(await within(dialog).findByText("Só o valor recebido de uma venda.")).toBeInTheDocument();
   });
 
-  it.each([{ allowed: false }, { again: true }])("is not offered with %o", async (props) => {
+  it.each<[Parameters<typeof Reverser>[0], string[]]>([
+    [{}, [GIVEN_BACK, KEEP, MISTAKE]],
+    [{ proof: false }, ["Devolver o dinheiro", KEEP]],
+    [{ allowed: false }, [GIVEN_BACK, MISTAKE]],
+    [{ again: true }, [GIVEN_BACK, MISTAKE]],
+    [{ allowed: false, proof: false }, []],
+  ])("offers with %o only %o", async (props, labels) => {
     const dialog = await show(props);
-    expect(within(dialog).queryByRole("radio")).not.toBeInTheDocument();
+    expect(within(dialog).queryAllByRole("radio").map((radio) => radio.closest("label")?.textContent)).toEqual(labels);
   });
 });
 

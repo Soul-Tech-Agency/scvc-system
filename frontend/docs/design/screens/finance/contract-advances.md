@@ -305,12 +305,12 @@ Same line in the phone item. No new column. Above the list, the attention strip 
 
 ## 10. Lançamentos (slice 3)
 
-For an entry of a live advance (`contract_advance: { contract_id, linked }`), "Remover" is disabled with the reason visible, as the intercompany hints do; in "Editar lançamento" the category is text with the same reason under it, and the description is still corrected. Both have the link "Ver o contrato" (`contract:read`):
+For an entry of a live advance (`contract_advance: { contract_id, linked }`), "Estornar" is disabled with the reason visible, as the intercompany hints do; in "Editar lançamento" the category is text with the same reason under it, and the description is still corrected. Both have the link "Ver o contrato" (`contract:read`):
 
 - registered here: "Este lançamento é de um adiantamento. Estorne o adiantamento no contrato."
 - linked: "Este lançamento é de um adiantamento. Desligue o lançamento do contrato antes."
 
-**The API doesn't send `contract_advance` yet** (proposal: in `GET /transactions` and `GET /transactions/{id}`, only with `contract:read` and `title:read`). Until it does, and on a stale screen, "Remover" and the category are offered and the API's `422` `transaction_of_contract_advance` shows its message: in the confirmation of "Remover", and under "Categoria".
+**The API doesn't send `contract_advance` yet** (proposal: in `GET /transactions` and `GET /transactions/{id}`, only with `contract:read` and `title:read`). Until it does, and on a stale screen, "Estornar" and the category are offered and the API's `422` `transaction_of_contract_advance` shows its message: in the confirmation of "Estornar", and under "Categoria".
 
 Broker (AC-42): adding one to a contract with a live advance shows the API's refusal in the form. No new text.
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { BookText } from "lucide-react";
+import { BookText, Undo2 } from "lucide-react";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useRef, useState, type ReactNode } from "react";
 
@@ -16,6 +16,7 @@ import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { DateTime, EmptyValue, Money } from "@/components/shared/formatted-values";
 import { PageHeader } from "@/components/shared/page-header";
 import { PeriodFilter } from "@/components/shared/period-filter";
+import { StatusBadge } from "@/components/shared/status-badge";
 import { FilterField } from "@/components/shared/filter-field";
 import { openPeriodControl } from "../lib/open-period";
 import { Button } from "@/components/ui/button";
@@ -25,6 +26,7 @@ import { focusPageHeading } from "@/lib/focus-page-heading";
 import { MINUS_SIGN, formatMoney, isBeyondSafeInteger } from "@/lib/formatters";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { periodDateParams, periodLabel, type PeriodValue, todayInBrasilia, usePeriodParams } from "@/lib/period";
+import { cn } from "@/lib/utils";
 
 import { payableFrom, useAccount, useAccounts } from "../api/accounts";
 import type { TransactionListParams } from "../api/keys";
@@ -47,6 +49,7 @@ import { useCategoryChipName, usePlantingChipName } from "../lib/filter-names";
 import { hiddenChips, phoneChips } from "../lib/phone-chips";
 import { isForbidden } from "../lib/page-errors";
 import { FINANCE_PATHS, cardBillsPath, contractPath, historyPath, titlePath, transactionEditPath } from "../lib/paths";
+import { reversedOnText } from "../lib/reversal-reason";
 import { REDO_TEXTS } from "../lib/settlement-redo";
 import { usePathname, useSearchParams } from "next/navigation";
 import { AccountSelect } from "./account-select";
@@ -91,7 +94,11 @@ export const TRANSACTIONS_TEXTS = {
   receivableSettlement: "Baixa de conta a receber",
   customerCredit: " · ficou como crédito do cliente",
   removedAccountInText: "uma conta removida",
+  reverse: "Estornar",
+  reversedBadge: "Estornado",
 };
+
+const REVERSED_AMOUNT = "text-muted-foreground line-through";
 
 const DIRECTION_OPTIONS = [
   { value: "in", label: "Entradas" },
@@ -206,20 +213,40 @@ function OriginLine({
   return <>{`Manual · ${transaction.category_name ?? REMOVED_CATEGORY_LABEL}${planting}`}</>;
 }
 
+function ReversedLine({ transaction }: { transaction: Transaction }) {
+  if (!transaction.deleted_at) return null;
+  return (
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-1 text-sm">
+      <StatusBadge variant="secondary" icon={Undo2} label={TRANSACTIONS_TEXTS.reversedBadge} />
+      <span className="whitespace-pre-line text-muted-foreground wrap-anywhere">
+        {reversedOnText(transaction.deleted_at, transaction.reversal_reason)}
+      </span>
+    </span>
+  );
+}
+
+function Amount({ transaction }: { transaction: Transaction }) {
+  return <Money value={transaction.amount} className={cn(transaction.deleted_at && REVERSED_AMOUNT)} />;
+}
+
 function AmountIn({ transaction }: { transaction: Transaction }) {
   if (directionOf(transaction) !== "in") return <EmptyValue hiddenText={NOT_APPLICABLE_TEXT} />;
-  return <Money value={transaction.amount} />;
+  return <Amount transaction={transaction} />;
 }
 
 function AmountOut({ transaction }: { transaction: Transaction }) {
   if (directionOf(transaction) !== "out") return <EmptyValue hiddenText={NOT_APPLICABLE_TEXT} />;
-  return <Money value={transaction.amount} />;
+  return <Amount transaction={transaction} />;
 }
 
 export function SignedAmount({ transaction }: { transaction: Transaction }) {
-  if (isBeyondSafeInteger(transaction.amount)) return <Money value={transaction.amount} />;
+  if (isBeyondSafeInteger(transaction.amount)) return <Amount transaction={transaction} />;
   const sign = directionOf(transaction) === "in" ? "+" : MINUS_SIGN;
-  return <span className="tabular-nums">{`${sign}${formatMoney(transaction.amount)}`}</span>;
+  return (
+    <span className={cn("tabular-nums", transaction.deleted_at && REVERSED_AMOUNT)}>
+      {`${sign}${formatMoney(transaction.amount)}`}
+    </span>
+  );
 }
 
 function AccountLine({ accountId }: { accountId: string }) {
@@ -260,8 +287,9 @@ function useTransactionActions(selectAccount: (id: string) => void) {
     const billsCard = isCharge || fromCard ? (cardOf(transaction.account_id) ?? cardOf(counterpart)) : undefined;
     const intercompany = intercompanyTransactionOf(transaction);
     const advance = advanceOfEntry(transaction);
+    const isLive = !transaction.deleted_at;
     return [
-      ...(!fromSettlement && !fromCard && !fromCredit && !isCharge && !intercompany && canEditTransactions
+      ...(isLive && !fromSettlement && !fromCard && !fromCredit && !isCharge && !intercompany && canEditTransactions
         ? [{ kind: "link" as const, label: TRANSACTIONS_TEXTS.edit, href: transactionEditPath(transaction.id, here) }]
         : []),
       ...(billsCard && canSeeTitles
@@ -310,11 +338,11 @@ function useTransactionActions(selectAccount: (id: string) => void) {
             },
           ]
         : []),
-      ...(canDelete && !isCharge
+      ...(isLive && canDelete && !isCharge
         ? [
             {
               kind: "destructive" as const,
-              label: "Remover",
+              label: TRANSACTIONS_TEXTS.reverse,
               onSelect: onRemove,
               disabledHint: intercompany
                 ? isOwner
@@ -360,6 +388,7 @@ function TransactionsList() {
   const accountCount = accounts.data?.meta.total;
   const params: TransactionListParams = {
     ...pagination.apiParams,
+    include_reversed: true,
     ...periodDateParams(period.value, today),
     ...(filters.conta ? { account_id: filters.conta } : {}),
     ...(filters.sentido ? { direction: filters.sentido } : {}),
@@ -433,6 +462,7 @@ function TransactionsList() {
           <span className="text-sm text-muted-foreground">
             <OriginLine transaction={info.row.original} period={period.value} />
           </span>
+          <ReversedLine transaction={info.row.original} />
         </span>
       ),
     }),
@@ -667,6 +697,7 @@ function TransactionsList() {
             <span className="text-sm">
               <OriginLine transaction={transaction} period={period.value} />
             </span>
+            <ReversedLine transaction={transaction} />
             {withBalance ? (
               <span className="text-sm">
                 {"Saldo "}

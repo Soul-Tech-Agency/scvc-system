@@ -6,7 +6,7 @@ Feature: `docs/product/features/finance-entry-correction.md`, S1 (AC-1 to AC-11)
 
 ## Purpose
 
-Fix the description, the category or the plantio of a manual lançamento, or the description of a transfer, in place. For another account, value, date or kind, the person removes it and registers it again. The audit keeps before and after (decision 6: no reason is asked, no "corrigido" mark is shown).
+Fix the description, the category or the plantio of a manual lançamento, or the description of a transfer, in place. For another account, value, date or kind, the person reverses it and registers it again. The audit keeps before and after (decision 6: no reason is asked, no "corrigido" mark is shown).
 
 A baixa's lançamento is not edited here: the baixa is reversed and registered again, on the conta (`settlement-edit-dialog.md`, AC-6).
 
@@ -15,7 +15,7 @@ A baixa's lançamento is not edited here: the baixa is reversed and registered a
 | Where | What | Visible when |
 |---|---|---|
 | Extrato (`transactions.md`), row menu | "Editar", first item of the menu | owner or `transaction:update`, and the origin is manual or transfer |
-| Extrato, row menu of a baixa's lançamento | "Editar" disabled, with the second line "Vem de uma baixa: corrija a baixa na conta." (the same shape as "Remover"); "Ver a conta" is right above it | owner or `transaction:update` |
+| Extrato, row menu of a baixa's lançamento | "Editar" disabled, with the second line "Vem de uma baixa: corrija a baixa na conta." (the same shape as "Estornar"); "Ver a conta" is right above it | owner or `transaction:update` |
 | A link or a typed URL | the page itself | — (see States for a baixa's lançamento, a removed one, and no permission) |
 
 A transfer can be edited from either side (AC-5): both rows of the transfer open the same form, always shown in the transfer's direction (origin → destination), never in the direction of the side clicked.
@@ -25,7 +25,7 @@ A transfer can be edited from either side (AC-5): both rows of the transfer open
 ```
 | Tipo de lançamento                                               |
 | Saída                                                            |
-| Conta, valor, data e tipo não mudam. Para corrigir, remova o     |
+| Conta, valor, data e tipo não mudam. Para corrigir, estorne o    |
 | lançamento e lance de novo.                                      |
 | Conta                                   Caixa                    |
 | Valor                                   R$ 580,00                |
@@ -48,7 +48,7 @@ A transfer shows "Sai da conta" and "Entra na conta" in place of "Conta", and ha
 
 | Label | Kinds | Behavior | API field |
 |---|---|---|---|
-| Tipo de lançamento, Conta (a transfer: Sai da conta, Entra na conta), Valor, Data | all | **Shown, never edited.** Under the kind: "Conta, valor, data e tipo não mudam. Para corrigir, remova o lançamento e lance de novo." (a transfer: "Contas, valor e data não mudam. Para corrigir, remova a transferência e lance de novo. A descrição muda nos dois lados."). An account without a name shows "Conta removida" | not sent |
+| Tipo de lançamento, Conta (a transfer: Sai da conta, Entra na conta), Valor, Data | all | **Shown, never edited.** Under the kind: "Conta, valor, data e tipo não mudam. Para corrigir, estorne o lançamento e lance de novo." (a transfer: "Contas, valor e data não mudam. Para corrigir, estorne a transferência e lance de novo. A descrição muda nos dois lados."). An account without a name shows "Conta removida" | not sent |
 | Descrição | all | required, max 200 characters | `description` |
 | Categoria | entrada, saída | only categories of the lançamento's kind; of a contract's advance, only text (`contract-advances.md`, section 10) | `category_id` |
 | Safra, Talhão (opcional) | saída, inside "Mais detalhes (opcional)" | set, change, or clear with "Limpar talhão" (sends `null`). The `Collapsible` opens by itself when a plantio is set | `planting_id` |

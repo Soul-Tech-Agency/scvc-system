@@ -29,7 +29,6 @@ import {
 } from "@/components/ui/dialog";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Label } from "@/components/ui/label";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useCan } from "@/lib/account/active-company-context";
 import { ApiError, isApiError } from "@/lib/api/api-error";
@@ -78,7 +77,7 @@ import { pendingReimbursementOf } from "../lib/paid-by-other";
 import { toReimburseText } from "../lib/paid-by-other-texts";
 import { titleHref } from "../lib/paths";
 import { usePoliteText } from "../lib/use-polite-text";
-import { REVERSAL_REASON } from "../lib/reversal-reason";
+import { EXPLAINED_REVERSAL_REASON, REVERSAL_REASON } from "../lib/reversal-reason";
 import { REDO_TEXTS, keepProofsLabel, redoNotice, redoTitle } from "../lib/settlement-redo";
 import {
   cardInstallmentsOf,
@@ -100,7 +99,14 @@ import {
   receiptSignature,
   type ReceiptFailure,
 } from "../documents/components/receipt-part";
-import { REFUND_PROOF_CODES, useRefundConfirmation, useRefundProof } from "../documents/components/refund-proof";
+import {
+  MoneyChoice,
+  REFUND_CHOICE_TEXTS,
+  REFUND_PROOF_CODES,
+  useRefundConfirmation,
+  useRefundProof,
+  type MoneyOutcome,
+} from "../documents/components/refund-proof";
 import {
   OFFERED_KEY,
   useIntercompanyPayment,
@@ -1080,13 +1086,15 @@ export function ReverseSettlementDialog({
   const proof = useRefundProof(settlement?.refund_proof_required ? settlement.id : null, companyId);
   const confirmation = useRefundConfirmation(proof);
   const load = usePaymentLoad(again ? undefined : loads);
-  const [keep, setKeep] = useState(false);
+  const [money, setMoney] = useState<MoneyOutcome>("given_back");
   const offersCredit = settlement?.can_keep_as_credit === true && settlement.card?.kind !== "credit" && !again;
-  const keeps = offersCredit && keep;
+  const asksProof = proof.field !== null;
+  const keeps = offersCredit && money === "kept";
+  const mistake = asksProof && money === "mistake";
   const onOpenChange = (next: boolean) => {
     if (!next) {
       confirmation.reset();
-      setKeep(false);
+      setMoney("given_back");
       load.reset();
     }
     changeOpen(next);
@@ -1125,8 +1133,8 @@ export function ReverseSettlementDialog({
               ? REVERSE_TEXTS.loading
               : describe(intercompany.account_name, intercompany.company_name, settlement.installment_number)
         }
-        notice={failed ? <ErrorAlert message={REVERSE_TEXTS.loadError} onRetry={() => void payment.refetch()} /> : proof.field}
-        confirmDisabled={unread || proof.preparing}
+        notice={failed ? <ErrorAlert message={REVERSE_TEXTS.loadError} onRetry={() => void payment.refetch()} /> : null}
+        confirmDisabled={unread}
         proof={proof}
         open={open}
         onOpenChange={onOpenChange}
@@ -1156,33 +1164,25 @@ export function ReverseSettlementDialog({
       pendingLabel={SETTLEMENT_TEXTS.reversePending}
       codes={["conflict", "card_bill_has_payment", "card_purchase_has_refund", "installment_marked_for_reimbursement", "customer_credit_not_allowed", "customer_credit_unavailable", "correction_of_undone_operation", "invalid", PERIOD_CLOSED, ...REFUND_PROOF_CODES]}
       notice={
-        offersCredit ? (
-          <div className="flex flex-col gap-3">
-            {load.field}
-            <RadioGroup
-              aria-label={CREDIT_TEXTS.legend}
-              value={keep ? "keep" : "give_back"}
-              onValueChange={(value) => setKeep(value === "keep")}
+        <>
+          {load.field}
+          {offersCredit || asksProof ? (
+            <MoneyChoice
+              legend={offersCredit ? CREDIT_TEXTS.legend : REFUND_CHOICE_TEXTS.legend}
+              options={[
+                { value: "given_back", label: asksProof ? REFUND_CHOICE_TEXTS.givenBack : CREDIT_TEXTS.giveBack },
+                ...(offersCredit ? [{ value: "kept" as const, label: CREDIT_TEXTS.keep }] : []),
+                ...(asksProof ? [{ value: "mistake" as const, label: REFUND_CHOICE_TEXTS.mistake }] : []),
+              ]}
+              value={keeps || mistake ? money : "given_back"}
+              onChange={setMoney}
             >
-              <label className="flex min-h-11 items-center gap-2 text-sm">
-                <RadioGroupItem value="give_back" />
-                {CREDIT_TEXTS.giveBack}
-              </label>
-              <label className="flex min-h-11 items-center gap-2 text-sm">
-                <RadioGroupItem value="keep" />
-                {CREDIT_TEXTS.keep}
-              </label>
-            </RadioGroup>
-            {keep ? null : proof.field}
-          </div>
-        ) : (
-          <>
-            {load.field}
-            {proof.field}
-          </>
-        )
+              {keeps || mistake ? null : proof.field}
+            </MoneyChoice>
+          ) : null}
+        </>
       }
-      confirmDisabled={load.missing || (!keeps && proof.preparing)}
+      confirmDisabled={load.missing || (!keeps && !mistake && proof.preparing)}
       codeHints={{
         conflict: (
           <Button
@@ -1198,11 +1198,12 @@ export function ReverseSettlementDialog({
           </Button>
         ),
       }}
-      reason={REVERSAL_REASON}
+      reason={mistake ? EXPLAINED_REVERSAL_REASON : REVERSAL_REASON}
       onConfirm={async (reason) => {
         if (!settlement) return;
         try {
           if (keeps) await remove.mutateAsync({ id: settlement.id, reason, to_correct: false, keep_as_credit: true, ...load.body });
+          else if (mistake) await remove.mutateAsync({ id: settlement.id, reason, to_correct: again, no_money_moved: true, ...load.body });
           else await confirmation.reverse((flag) => remove.mutateAsync({ id: settlement.id, reason, to_correct: again, ...load.body, ...flag }));
         } catch (error) {
           if (!isNotFound(error)) throw error;

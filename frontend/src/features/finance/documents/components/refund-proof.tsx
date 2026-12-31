@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { FileInput } from "@/components/shared/file-input";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { ApiError, isApiError } from "@/lib/api/api-error";
 import type { FileFieldValue } from "@/lib/form-schemas";
 import { useFileUpload } from "@/lib/use-file-upload";
@@ -26,10 +27,46 @@ export const REFUND_PROOF_TEXTS = {
   notReversed: "A baixa não foi estornada.",
 } as const;
 
+export const REFUND_CHOICE_TEXTS = {
+  legend: "O que aconteceu com o dinheiro",
+  givenBack: "O dinheiro foi devolvido",
+  mistake: "Foi digitado por engano: nenhum dinheiro saiu nem entrou",
+} as const;
+
 export const REFUND_PROOF_NOT_SENT = "refund_proof_not_sent";
-const REQUIRED = "refund_proof_required";
+export const REFUND_PROOF_REQUIRED = "refund_proof_required";
 const AMOUNT_DIFFERS = "refund_proof_amount_differs";
-export const REFUND_PROOF_CODES = [REFUND_PROOF_NOT_SENT, REQUIRED, AMOUNT_DIFFERS, "refund_proof_is_payment_proof"] as const;
+export const REFUND_PROOF_CODES = [REFUND_PROOF_NOT_SENT, REFUND_PROOF_REQUIRED, AMOUNT_DIFFERS, "refund_proof_is_payment_proof"] as const;
+
+export type MoneyOutcome = "given_back" | "kept" | "mistake";
+
+export function MoneyChoice({
+  legend,
+  options,
+  value,
+  onChange,
+  children,
+}: {
+  legend: string;
+  options: readonly { value: MoneyOutcome; label: string }[];
+  value: MoneyOutcome;
+  onChange: (value: MoneyOutcome) => void;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="flex flex-col gap-3">
+      <RadioGroup aria-label={legend} value={value} onValueChange={(next) => onChange(next as MoneyOutcome)}>
+        {options.map((option) => (
+          <label key={option.value} className="flex min-h-11 items-center gap-2 text-sm">
+            <RadioGroupItem value={option.value} />
+            {option.label}
+          </label>
+        ))}
+      </RadioGroup>
+      {children}
+    </div>
+  );
+}
 
 export type RefundProof = {
   field: ReactNode;
@@ -108,7 +145,7 @@ export function useRefundProof(
   };
 
   const refused = (error: unknown) => {
-    if (!isApiError(error) || error.code !== REQUIRED) return;
+    if (!isApiError(error) || error.code !== REFUND_PROOF_REQUIRED) return;
     setSent(null);
     draft.ring.reset();
   };

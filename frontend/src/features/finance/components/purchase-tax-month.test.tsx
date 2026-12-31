@@ -166,7 +166,6 @@ describe("the month of a purchase's tax, corrected from the purchase (#172)", ()
     servePurchase(() => (saved ? moved : held));
     serveNoInvoices();
     serveRecompute(() => move);
-    const error = vi.spyOn(notify, "error").mockImplementation(() => 1);
     const user = userEvent.setup();
     renderPage(<PurchasePage id={PURCHASE_ID} />);
     await user.click(await screen.findByRole("button", { name: "Simular a mudança" }));
@@ -180,7 +179,9 @@ describe("the month of a purchase's tax, corrected from the purchase (#172)", ()
     const dialog = await screen.findByRole("alertdialog", { name: "Aplicar a mudança do mês?" });
     await user.click(within(dialog).getByRole("button", { name: "Aplicar a mudança" }));
 
-    await waitFor(() => expect(error).toHaveBeenCalled());
+    expect(
+      await within(dialog).findByText("Sem conexão com o servidor. Confira a internet e tente de novo."),
+    ).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByText("Mantida no mês já pago")).not.toBeInTheDocument());
     await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
     await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: "Impostos retidos" })).toHaveFocus());

@@ -1,7 +1,7 @@
 "use client";
 
 import { useQueries } from "@tanstack/react-query";
-import { Building2, Info, TriangleAlert } from "lucide-react";
+import { Building2, Info, TriangleAlert, Undo2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { parseAsString, useQueryState } from "nuqs";
@@ -16,6 +16,7 @@ import { NotFoundState } from "@/components/shared/not-found-state";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
 import { PaymentAccountSummary } from "@/components/shared/payment-account-summary";
+import { StatusBadge } from "@/components/shared/status-badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -23,7 +24,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useCan } from "@/lib/account/active-company-context";
 import { useActiveCompanyId, useCompanyWhileOpen } from "@/lib/active-company";
 import { errorMessage } from "@/lib/api/api-error";
-import { formatMoney } from "@/lib/formatters";
+import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { usePageError } from "@/lib/page-hold";
 import { useMediaQuery } from "@/lib/use-media-query";
@@ -94,6 +95,7 @@ import { PLANTING_TEXTS, PlantingValue } from "./planting-field";
 import { RemoveTitleDialog } from "./remove-title-dialog";
 import { RowActions, type RowAction } from "./row-actions";
 import { ReverseSettlementDialog, SettlementDialog } from "./settlement-dialog";
+import { reversedOnText } from "../lib/reversal-reason";
 import { TITLE_REVERSAL, movesNoMoney, reversalLabel, reversalText } from "../lib/settlement-lines";
 import { REDO_TEXTS, canRedoSettlement, closesWhenReversed, settlementActionName } from "../lib/settlement-redo";
 import { TextLink } from "@/components/shared/text-link";
@@ -155,6 +157,10 @@ export const TITLE_PAGE_TEXTS = {
   noMove: "não movimenta conta",
   offsetExplained:
     "Compensado na troca: a conta a receber da venda e a conta a pagar dos insumos se quitam uma com a outra, sem movimentar conta.",
+  reversedPayments: "Baixas estornadas",
+  reversedBadge: "Estornada",
+  otherCompanyAccount: "conta de outra companhia",
+  mistake: "Digitada por engano: nenhum dinheiro saiu nem entrou",
 };
 
 const NET_EXPLAINED: Readonly<Record<TitleKind, string>> = {
@@ -674,6 +680,40 @@ function MovedValue({ settlement }: { settlement: Settlement }) {
   );
 }
 
+function ReversedPayments({ payments }: { payments: NonNullable<TitleDetail["reversed_payments"]> }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <h3 id="baixas-estornadas" className="font-medium">
+        {TITLE_PAGE_TEXTS.reversedPayments}
+      </h3>
+      <ul aria-labelledby="baixas-estornadas" className="flex flex-col gap-3 text-sm">
+        {payments.map((payment) => (
+          <li key={payment.id} className="flex flex-col gap-1 wrap-anywhere">
+            <span className="text-muted-foreground tabular-nums line-through">
+              {[
+                formatCalendarDate(payment.settled_on),
+                `Parcela ${payment.installment_number}`,
+                formatMoney(payment.net),
+                payment.account_name ?? TITLE_PAGE_TEXTS.otherCompanyAccount,
+              ].join(" · ")}
+            </span>
+            <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <StatusBadge variant="secondary" icon={Undo2} label={TITLE_PAGE_TEXTS.reversedBadge} />
+              <span className="whitespace-pre-line text-muted-foreground">
+                {reversedOnText(
+                  payment.reversed_at,
+                  payment.reason,
+                  payment.no_money_moved ? TITLE_PAGE_TEXTS.mistake : undefined,
+                )}
+              </span>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function SettlementsSection({
   title,
   kind,
@@ -955,6 +995,7 @@ function SettlementsSection({
           onReverse={canReverse && canUseShared ? onReverseRefund : null}
         />
       ) : null}
+      {title.reversed_payments?.length ? <ReversedPayments payments={title.reversed_payments} /> : null}
     </section>
   );
 }

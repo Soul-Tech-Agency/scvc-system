@@ -133,7 +133,7 @@ describe("Editar lançamento (finance-entry-correction S1)", () => {
     expect(description).toHaveFocus();
     expect(screen.getByText("Saída")).toBeInTheDocument();
     expect(
-      screen.getByText("Conta, valor, data e tipo não mudam. Para corrigir, remova o lançamento e lance de novo."),
+      screen.getByText("Conta, valor, data e tipo não mudam. Para corrigir, estorne o lançamento e lance de novo."),
     ).toBeInTheDocument();
     expect(screen.getByText("10/10/2026")).toBeInTheDocument();
     expect(screen.getByText(/850,00/)).toBeInTheDocument();
@@ -277,7 +277,7 @@ describe("Editar lançamento (finance-entry-correction S1)", () => {
     expect(screen.getByText("Transferência entre contas")).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Contas, valor e data não mudam. Para corrigir, remova a transferência e lance de novo. A descrição muda nos dois lados.",
+        "Contas, valor e data não mudam. Para corrigir, estorne a transferência e lance de novo. A descrição muda nos dois lados.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByText("Caixa")).toBeInTheDocument();

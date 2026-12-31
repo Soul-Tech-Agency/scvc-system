@@ -71,6 +71,7 @@ describe("TitlePage", () => {
       "/financeiro/lancamentos?conta=01960000-0000-7000-8000-0000000000f1",
     );
     expect(screen.getByText("O que sai da conta é o valor, mais juros e multa, menos o desconto.")).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Baixas estornadas" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ver o histórico desta conta" })).toHaveAttribute(
       "href",
       `/auditoria/alteracoes?entidade=title&registro=${TITLE_ID}`,

@@ -64,9 +64,9 @@ export const TRANSACTION_EDIT_TEXTS = {
   kindLabel: "Tipo de lançamento",
   kinds: { entrada: "Entrada", saida: "Saída", transferencia: "Transferência entre contas" } as Record<EditKind, string>,
   kindHelp: {
-    entrada: "Conta, valor, data e tipo não mudam. Para corrigir, remova o lançamento e lance de novo.",
-    saida: "Conta, valor, data e tipo não mudam. Para corrigir, remova o lançamento e lance de novo.",
-    transferencia: "Contas, valor e data não mudam. Para corrigir, remova a transferência e lance de novo. A descrição muda nos dois lados.",
+    entrada: "Conta, valor, data e tipo não mudam. Para corrigir, estorne o lançamento e lance de novo.",
+    saida: "Conta, valor, data e tipo não mudam. Para corrigir, estorne o lançamento e lance de novo.",
+    transferencia: "Contas, valor e data não mudam. Para corrigir, estorne a transferência e lance de novo. A descrição muda nos dois lados.",
   } as Record<EditKind, string>,
   submit: "Salvar",
   pending: "Salvando…",
