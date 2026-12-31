@@ -566,7 +566,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_change_of_what_makes_the_sheet_while_the_month_is_closing_makes_the_closing_retry() {
-        let changes: [(&str, fn(&World)); 3] = [
+        type Change = (&'static str, fn(&World));
+        let changes: [Change; 3] = [
             ("a punch", |world| {
                 world.punch(&world.jose, at(days_ago(0), "12:00"));
             }),
