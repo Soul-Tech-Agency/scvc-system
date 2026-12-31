@@ -179,6 +179,61 @@ describe("the time clock invitation on the employee's page", () => {
     expect(tab.location.replace).not.toHaveBeenCalled();
   });
 
+  it("gives the focus back to the button when reading the name or saving the invitation fails", async () => {
+    serveEmployee(anEmployee());
+    serveAccess(REGISTERED);
+    const refused = errorBody("too_many_requests", "Muitas tentativas. Tente novamente mais tarde.");
+    let answer = Promise.withResolvers<void>();
+    server.use(
+      http.post("/employees/{id}/time-clock/account-name", async ({ response }) => {
+        await answer.promise;
+        return response(429).json(refused);
+      }),
+      http.post("/employees/{id}/time-clock/invitation", async ({ response }) => {
+        await answer.promise;
+        return response(429).json(refused);
+      }),
+    );
+    openTabs(aTab());
+    const user = userEvent.setup();
+    renderPage(<EmployeePage id={anEmployee().id} />);
+    const failWithTheFocusOn = async (elsewhere: HTMLElement, button: HTMLElement) => {
+      answer = Promise.withResolvers<void>();
+      await user.click(button);
+      await waitFor(() => expect(button).toBeDisabled());
+      act(() => elsewhere.focus());
+      answer.resolve();
+      await waitFor(() => expect(button).toHaveFocus());
+    };
+
+    const release = await screen.findByRole("button", { name: "Liberar o ponto" });
+    await failWithTheFocusOn(screen.getByRole("heading", { name: "Acesso ao sistema" }), release);
+
+    await user.click(screen.getByRole("button", { name: "Convidar de novo" }));
+    const dialog = await screen.findByRole("dialog");
+    await failWithTheFocusOn(dialog, within(dialog).getByRole("button", { name: "Abrir o WhatsApp" }));
+  });
+
+  it("announces the new state with the window still open, and reads it with the button", async () => {
+    serveEmployee(anEmployee());
+    serveInvitation(serveAccess(NOT_INVITED));
+    openTabs(null);
+    const user = userEvent.setup();
+    renderPage(<EmployeePage id={anEmployee().id} />);
+    const section = await screen.findByRole("region", { name: "Acesso ao sistema" });
+    const invite = await within(section).findByRole("button", { name: "Convidar para bater o ponto" });
+    const state = within(section).getByRole("status");
+    expect(state).toBeEmptyDOMElement();
+    await user.click(invite);
+    await waitFor(() => expect(screen.getByLabelText("Celular do funcionário")).toHaveValue("(14) 99999-9999"));
+    await user.click(screen.getByRole("button", { name: "Abrir o WhatsApp" }));
+
+    await waitFor(() => expect(state).toHaveTextContent(/^Convidado em 16\/10\/2026/));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(state.closest("[aria-hidden='true']")).toBeNull();
+    expect(invite).toHaveAccessibleDescription(/^Convidado em 16\/10\/2026/);
+  });
+
   it("offers a link when the browser blocks the new tab", async () => {
     serveEmployee(anEmployee());
     const phones = serveInvitation(serveAccess(NOT_INVITED));
@@ -191,6 +246,7 @@ describe("the time clock invitation on the employee's page", () => {
     const link = await screen.findByRole("link", { name: "Abrir o WhatsApp" });
     expect(link).toHaveAttribute("href", expect.stringContaining("https://wa.me/5514999999999?text="));
     expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    expect(screen.queryByRole("button", { name: "Cancelar" })).toBeNull();
     expect(screen.getByText("O navegador bloqueou o WhatsApp. Toque no botão para abrir.")).toBeInTheDocument();
     await waitFor(() => expect(link).toHaveFocus());
     const field = screen.getByLabelText("Celular do funcionário");
@@ -200,6 +256,9 @@ describe("the time clock invitation on the employee's page", () => {
     await user.type(field, "1{Enter}");
     expect(field).toHaveValue("(14) 99999-9999");
     expect(phones).toEqual([PHONE]);
+    await user.click(within(link.parentElement!).getByRole("button", { name: "Fechar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByText(/^Convidado em 16\/10\/2026/)).toBeInTheDocument();
   });
 
   it("stays open while the invitation is being saved, and gives up after 15 seconds closing the tab", async () => {
@@ -527,6 +586,7 @@ describe("the time clock invitation on the employee's page", () => {
     await user.click(await screen.findByRole("button", { name: "Voltar" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     await waitFor(() => expect(screen.getByRole("button", { name: "Liberar o ponto" })).toHaveFocus());
+    expect(screen.queryByText(/^O tempo para confirmar acabou/)).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "Liberar o ponto" }));
     expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
@@ -536,6 +596,10 @@ describe("the time clock invitation on the employee's page", () => {
     await act(() => vi.advanceTimersByTimeAsync(60_000));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(screen.queryByText(/José S\. P\./)).toBeNull();
+    expect(await screen.findByText("O tempo para confirmar acabou. Toque em «Liberar o ponto» de novo.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Liberar o ponto" }));
+    expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
+    expect(screen.queryByText(/^O tempo para confirmar acabou/)).toBeNull();
   });
 
   it("offers the retry and the old way when the state can't be read", async () => {

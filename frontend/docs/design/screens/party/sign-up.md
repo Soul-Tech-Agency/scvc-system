@@ -106,7 +106,7 @@ The order is the person's: who he is (name, document), the number he has in hand
 - `h1` "Criar conta"; every field has a visible label; the radio group is a `fieldset` with a legend.
 - Masked fields accept paste with or without punctuation; the password manager's autofill fills name, celular, and e-mail through `autocomplete`.
 - Errors are tied with `aria-describedby`; after a failed submit focus goes to the first invalid field.
-- The 409 errors are field errors (`aria-describedby`, `aria-invalid`), read with the field. Under the e-mail and celular ones (not the document one: a CPF held by a pending sign-up is claimed, not refused), a second line with the link "Entrar" says: "Se a conta é sua e ainda não foi confirmada, use Entrar com o contato pelo qual escolheu receber o código." (an unconfirmed account holds its e-mail, celular, and document for 24 hours).
+- The 409 errors are field errors (`aria-describedby`, `aria-invalid`), read with the field. Under the e-mail and celular ones (not the document one: a CPF held by a pending sign-up is claimed, not refused), a second line with the link "Entrar" says: "Se a conta é sua, use Entrar com o contato pelo qual escolheu receber o código." It serves a confirmed account (someone invited to the time clock who already has one) and an unconfirmed one, which holds its e-mail, celular, and document for 24 hours and gets its code only through that contact.
 - The group that appears and disappears is announced politely; focus does not move to it.
 
 ## Acceptance criteria covered

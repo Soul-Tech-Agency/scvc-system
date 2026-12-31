@@ -230,7 +230,7 @@ describe("SignUpForm", () => {
     await waitFor(() => expect(field(label)).toHaveFocus());
     expect(field(label)).toHaveAttribute("aria-invalid", "true");
     expect(field(label)).toHaveAccessibleDescription(
-      `${message} Se a conta é sua e ainda não foi confirmada, use Entrar com o contato pelo qual escolheu receber o código.`,
+      `${message} Se a conta é sua, use Entrar com o contato pelo qual escolheu receber o código.`,
     );
   });
 

@@ -153,6 +153,7 @@ One list, for the user. `{…}` is filled by the system. There is no T-12: an ex
 | T-10 | buttons on the employee's page | "Convidar para bater o ponto" · "Convidar de novo" · "Liberar o ponto" |
 | T-11 | the invitation's window, when the phone differs from the register | "Este celular é diferente do que está no cadastro de {nome}. Confira antes de enviar. O cadastro não muda." |
 | T-13 | a punch sent from a list that is no longer the current one (AC-3) | "Seus pontos mudaram. Confira a lista antes de registrar de novo." |
+| T-14 | "Liberar o ponto", when its 10 minutes end (2026-12-30, not approved yet) | "O tempo para confirmar acabou. Toque em «Liberar o ponto» de novo." |
 
 ## Docs to change with the code
 
