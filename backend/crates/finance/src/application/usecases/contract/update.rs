@@ -401,8 +401,7 @@ impl UpdateContractUseCase {
                 before["tolerated_at"] = json!(stamp.at);
                 after["tolerated_at"] = json!(null);
             }
-            let mut subjects = vec![contract.partner_id()];
-            subjects.extend(added_buyers.iter().copied());
+            let mut subjects = contract.buyer_ids();
             subjects.extend(removed_buyers.iter().copied());
             subjects.extend(before_brokerage.map(Brokerage::broker_id));
             subjects.extend(brokers(&books));

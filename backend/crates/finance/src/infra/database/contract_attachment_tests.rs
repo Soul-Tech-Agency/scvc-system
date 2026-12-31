@@ -394,41 +394,79 @@ async fn a_removed_contract_keeps_its_copies_who_and_why_until_it_comes_back(poo
     assert_eq!(pg.audits("finance.contract.restore").await, 1);
 }
 
+/// The broker's row stays when a commission of his was taken back before the contract was removed.
 #[sqlx::test(migrations = false)]
-async fn a_forgotten_partner_or_buyer_takes_the_reason_of_the_removal_with_him(pool: PgPool) {
+async fn whoever_is_forgotten_takes_why_the_contract_was_removed_and_reopened_with_him(
+    pool: PgPool,
+) {
     let pg = Pg::new(&pool).await;
     let alone = pg.contract(ContractKind::Purchase, None).await;
     let shared = pg.contract(ContractKind::Sale, None).await;
+    let brokered = pg.contract(ContractKind::Sale, None).await;
+    for contract in [&alone, &shared, &brokered] {
+        remove_contract(&pg, &pg.kit.owner(), contract).await;
+    }
+    for (sql, contract, partner_id) in [
+        (
+            "INSERT INTO finance.contract_buyers (contract_id, partner_id, company_id, added_at)
+             VALUES ($1, $2, $3, now())",
+            &shared,
+            pg.kit.supplier,
+        ),
+        (
+            "INSERT INTO finance.brokerages
+               (id, contract_id, broker_id, company_id, rate_kind, rate_value, ended_at, created_at)
+             VALUES (gen_random_uuid(), $1, $2, $3, 'per_sack', 10, now(), now())",
+            &brokered,
+            pg.kit.broker,
+        ),
+    ] {
+        sqlx::query(sql)
+            .bind(contract.id())
+            .bind(partner_id)
+            .bind(pg.kit.company_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
     sqlx::query(
-        "INSERT INTO finance.contract_buyers (contract_id, partner_id, company_id, added_at)
-         VALUES ($1, $2, $3, now())",
+        "UPDATE finance.contracts SET reopened_at = now(), reopened_by = gen_random_uuid(),
+           reopen_reason = 'Pediu mais prazo'",
     )
-    .bind(shared.id())
-    .bind(pg.kit.supplier)
-    .bind(pg.kit.company_id)
     .execute(&pool)
     .await
     .unwrap();
-    for contract in [&alone, &shared] {
-        remove_contract(&pg, &pg.kit.owner(), contract).await;
-    }
     let reasons_without = async |partner_id| {
         ForgetEncontroReasonsUseCase::new(pg.repositories.clone())
             .handle(&pg.kit.system(), partner_id, inbox("finance.PartnerPurged"))
             .await
             .unwrap();
-        let (_, alone, _) = removal_of(&pg, &alone).await;
-        let (_, shared, _) = removal_of(&pg, &shared).await;
-        [alone.unwrap(), shared.unwrap()]
+        let mut left = Vec::new();
+        for contract in [&alone, &shared, &brokered] {
+            let reasons: (String, String) = sqlx::query_as(
+                "SELECT removal_reason, reopen_reason FROM finance.contracts WHERE id = $1",
+            )
+            .bind(contract.id())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            left.push([reasons.0, reasons.1]);
+        }
+        left
     };
-    let (typed, forgotten) = ("Digitado duas vezes", "Removido a pedido do titular");
+    let typed = ["Digitado duas vezes", "Pediu mais prazo"];
+    let forgotten = ["Removido a pedido do titular"; 2];
 
-    assert_eq!(reasons_without(Uuid::now_v7()).await, [typed, typed]);
-    assert_eq!(reasons_without(pg.kit.supplier).await, [typed, forgotten]);
+    assert_eq!(reasons_without(Uuid::now_v7()).await, [typed; 3]);
     assert_eq!(
-        reasons_without(pg.kit.producer).await,
-        [forgotten, forgotten]
+        reasons_without(pg.kit.supplier).await,
+        [typed, forgotten, typed]
     );
+    assert_eq!(
+        reasons_without(pg.kit.broker).await,
+        [typed, forgotten, forgotten]
+    );
+    assert_eq!(reasons_without(pg.kit.producer).await, [forgotten; 3]);
 }
 
 #[sqlx::test(migrations = false)]

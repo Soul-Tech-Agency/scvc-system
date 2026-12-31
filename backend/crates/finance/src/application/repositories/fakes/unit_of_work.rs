@@ -2004,15 +2004,20 @@ impl UnitOfWork for FakeFinance {
                     }
                 }
             }
-            let bought: Vec<Uuid> = state
+            let named: Vec<Uuid> = state
                 .contracts
                 .iter()
+                .filter(|contract| contract.company_id() == company_id)
                 .filter(|contract| {
-                    contract.company_id() == company_id && contract.is_buyer(partner_id)
+                    contract.is_buyer(partner_id)
+                        || state.brokerages.iter().any(|brokerage| {
+                            brokerage.contract_id() == contract.id()
+                                && brokerage.broker_id() == partner_id
+                        })
                 })
                 .map(|contract| contract.id())
                 .collect();
-            for id in bought {
+            for id in named {
                 if let Some(reason) = state
                     .contract_marks
                     .get_mut(&id)
