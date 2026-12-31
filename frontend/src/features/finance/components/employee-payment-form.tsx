@@ -51,6 +51,7 @@ import { CATEGORY_PAGE_SIZE, useCategories } from "../api/categories";
 import {
   REGISTER_EMPLOYEE_PAYMENT_PATH,
   fetchMonthSalary,
+  type MonthSalary,
   isPartlyPaid,
   mayBePart,
   openSalaryOf,
@@ -110,7 +111,7 @@ import { CategorySelect } from "./category-select";
 import { InfoNotice } from "./detail-parts";
 import { useOverContractConfirm } from "./over-contract-confirm";
 import { SALARY_PART_TEXTS, advanceNotTakenText, salaryPartDone, useSalaryPartQuestion } from "./salary-part-dialog";
-import { useSalaryToLaunchQuestion } from "./salary-to-launch-dialog";
+import { coversWhatIsLeft, needsWholeSalaryConfirm, useSalaryToLaunchQuestion } from "./salary-to-launch-dialog";
 import { RadioField } from "@/components/shared/radio-field";
 
 export const EMPLOYEE_PAYMENT_FORM_TEXTS = {
@@ -1021,18 +1022,8 @@ function EmployeePaymentForm() {
     if (changed) dropNote(note);
   };
 
-  const askPurpose = async (valid: EmployeePaymentValues): Promise<Purpose | null> => {
-    if (valid.kind !== "salary") return { kind: "payment" };
+  const askLaunchedPart = async (valid: EmployeePaymentValues): Promise<Purpose | null> => {
     const { employee_id, reference_month: month, amount } = valid;
-    const toLaunch =
-      month > currentMonthInBrasilia()
-        ? await fetchMonthSalary({ employee_id, reference_month: month }).catch(() => null)
-        : null;
-    if (outcome.hasLeft()) return { kind: "payment" };
-    if (toLaunch?.will_launch) {
-      const answer = await toLaunchQuestion.ask({ month, amount, salary: toLaunch });
-      return answer && { kind: answer === "part" ? "advance" : "payment" };
-    }
     const page = canReadPayments
       ? await queryClient
           .fetchQuery({ ...scheduledSalaryQueryOptions(employee_id, month), staleTime: 0 })
@@ -1053,6 +1044,38 @@ function EmployeePaymentForm() {
     if (answer === null) return null;
     if (answer === "part" && salary) return { kind: "part", titleId: salary.title_id };
     return { kind: salary && isPartlyPaid(salary) ? "other" : "whole" };
+  };
+
+  const askPurpose = async (valid: EmployeePaymentValues): Promise<Purpose | null> => {
+    if (valid.kind !== "salary") return { kind: "payment" };
+    const { employee_id, reference_month: month, amount } = valid;
+    if (month <= currentMonthInBrasilia()) return askLaunchedPart(valid);
+    const read = () => fetchMonthSalary({ employee_id, reference_month: month }).catch(() => null);
+    let now = await read();
+    if (outcome.hasLeft()) return { kind: "payment" };
+    let purpose: Purpose = { kind: "payment" };
+    let asked = false;
+    if (now?.will_launch) {
+      if (!coversWhatIsLeft(now, amount)) {
+        const answer = await toLaunchQuestion.ask({ month, salary: now });
+        if (answer !== "whole") return answer && { kind: "advance" };
+        asked = true;
+      }
+    } else if (now === null || canReadPayments) {
+      const answer = await askLaunchedPart(valid);
+      if (answer === null || answer.kind === "part" || answer.kind === "other") return answer;
+      purpose = answer;
+      asked = answer.kind === "whole";
+    }
+    if (asked) now = await read();
+    let told: MonthSalary | null | undefined;
+    while (!outcome.hasLeft() && needsWholeSalaryConfirm(told, now, amount)) {
+      const changed = Boolean(told && now);
+      if (!(await toLaunchQuestion.confirmWhole({ month, amount, salary: now, changed }))) return null;
+      told = now;
+      now = await read();
+    }
+    return purpose;
   };
 
   const payPart = async (
