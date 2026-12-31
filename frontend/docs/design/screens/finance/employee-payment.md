@@ -87,12 +87,24 @@ The due date and the overdue mark come from the conta (`title_next_due_on`, `tit
 | Mês de referência | `mm/aaaa` | `reference_month` |
 | Salário bruto, the salary lines (each by its name, a discount as a negative), Vale | the automatic salary before the vales and what they took off, as a negative; only when something was deducted. The same two lines are on the conta a pagar (`title.md`), above "Total", for who has `employee_payment:read` | `gross_amount`, `amount` |
 | Valor | `Money` | `amount` |
+| Vale de 12/2026 | in the place of "Vale", one line for each month a vale came from, its own month too, when one came from another month; the same on the conta a pagar | `advances_from_other_months` |
 | Descontado do salário | on a vale that came off the salary | `deducted_amount` |
+| Descontado do salário de 12/2026 | in its place on a vale that goes on to other months, one line for each salary, with "Ver o salário de 12/2026" | `advance_carry.deductions` |
 | Categoria | the category's name | `category_id`, `category_name` |
 | Observações | the text, or "—" | `notes` |
 | Registrado em | `DateTime` (date only) | `created_at` |
 
 An alert above it: "Há vale não descontado: R$ 500,00." (never "deste mês": it may come from an earlier one) with the button "Descontar" (`POST /employee-payments/{id}/deduct-advances`, `employee_payment:create`), or, when the salary has a payment, the amount to settle by hand and no button. On a vale that passed the salary: "R$ 500,01 deste vale passaram do salário do mês e não foram descontados. Decida com o funcionário como acertar."
+
+**A vale that goes on to other months** (`advance_carry`, salary-advance-carry AC-10, AC-13, AC-15) has, in the place of the alert about what passed the salary:
+
+| Case | Text |
+|---|---|
+| something waits | "Falta descontar: R$ 800,01, do próximo salário." (`info`) |
+| a Salário typed by hand stopped it | "O salário de 01/2027 foi lançado à mão. Os R$ 800,01 que faltavam não serão descontados de outro mês: confira se já saíram dele." (`info`) |
+| canceled, with salaries already paid | "R$ 2.999,99 foram descontados do salário de 12/2026, que já foi pago e não muda. Acerte esse valor com o funcionário." (`warning`) |
+
+**"Há vale não descontado" while such a vale waits.** `undeducted_advances` comes whole on every open salary that could take it, so the page reads the employee's vales up to that month (`meta.totals.waiting_advances`) and, with something waiting, adds "É um valor só, mesmo que apareça em outro salário deste funcionário: ele sai uma vez, do salário mais antigo que ainda pode mudar." A salary with a payment never counts a vale that goes on, so it keeps "acerte esse valor à mão".
 
 ### A conta a pagar
 
@@ -109,6 +121,8 @@ Shown while the payment is Registered. The situation badge (6.9: Em aberto, Parc
 ## Cancelar pagamento
 
 `simple` `ConfirmDialog`: title "Cancelar o pagamento de {tipo} de {nome}?" (for a Diária, "Cancelar as diárias de {mm/aaaa} de {nome}?"); text "O pagamento fica como Cancelado e a conta a pagar dele é removida. Se o mês estiver fechado, o dono precisa reabrir antes. Depois, se a conta já tem baixa, estorne a baixa e cancele o pagamento."; the dismiss button is "Voltar" and the confirm is "Cancelar pagamento" (`destructive`), so the two words are never side by side (6.5). Pending "Cancelando…". On success: toast "Pagamento cancelado.", and the page reads the payment again.
+
+For a vale that goes on to other months, in the place of the sentence about the salary, the window reads the payment again and lists "Muda" ("01/2027: R$ 800,01 voltam para o salário") and "Não muda" ("12/2026, já pago: R$ 2.999,99 a acertar com o funcionário"); an empty list is not drawn. While it reads: `Skeleton`, confirm disabled. It failed: "Não foi possível ver os meses deste vale." with "Tentar de novo", confirm disabled.
 
 ## Actions
 

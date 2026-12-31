@@ -160,6 +160,49 @@ describe("a part of the automatic salary (#174, slice 3)", () => {
     vi.useRealTimers();
   });
 
+  it("counts in “É o salário inteiro” the vale that a salary typed by hand doesn't take (#183, AC-20)", async () => {
+    setup();
+    const salary = anEmployeePayment({
+      origin: "scheduled_salary",
+      reference_month: "2026-12",
+      amount: 300_000,
+      open_amount: 300_000,
+    });
+    const deduction = { month: "2026-12", amount: 40_000, paid: false };
+    const vale = anEmployeePayment({
+      id: "vale",
+      kind: "advance",
+      advance_carry: {
+        deductions: [
+          { ...deduction, salary_id: salary.id },
+          { salary_id: "november", month: "2026-11", amount: 70_000, paid: true },
+        ],
+        waiting_amount: 10_000,
+        stopped_by_month: null,
+      },
+    });
+    serveEmployeePayments(
+      (query) => {
+        if (query.get("kind") === "advance") return [vale];
+        return query.get("from_month") === "2026-12" ? [salary] : [];
+      },
+      undefined,
+      (query) => (query.get("kind") === "advance" ? 10_000 : 0),
+    );
+    renderPage(<EmployeePaymentFormPage />);
+    await fillPaid("100000");
+    await register();
+
+    await waitFor(async () =>
+      expect(await choice("É o salário inteiro")).toHaveAccessibleDescription(
+        hard(
+          "O salário lançado automaticamente, de R$ 3.000,00, será cancelado e R$ 2.000,00 deixam de aparecer em Contas a pagar. Há R$ 500,00 de vale a descontar, que não sai de um salário lançado à mão. Digite o valor já sem ele.",
+        ),
+      ),
+    );
+    expect(await choice("É uma parte")).toHaveAccessibleDescription(hard("Faltarão R$ 2.000,00."));
+  });
+
   it("asks before sending anything and says what each answer does", async () => {
     const world = setup();
     renderPage(<EmployeePaymentFormPage />);

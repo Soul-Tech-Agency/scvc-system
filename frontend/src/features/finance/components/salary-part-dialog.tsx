@@ -17,7 +17,7 @@ import { formatMoney } from "@/lib/formatters";
 import { formatYearMonth } from "@/lib/month";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
-import { isPartlyPaid, type OpenSalary } from "../api/employee-payments";
+import { isPartlyPaid, useAdvancesStoppedBySalary, type OpenSalary } from "../api/employee-payments";
 
 export const SALARY_PART_TEXTS = {
   part: "É uma parte",
@@ -40,9 +40,14 @@ export function salaryPartDone(month: string, left: number | null): string {
     : `Baixa feita. Faltam ${formatMoney(left)} do salário de ${formatYearMonth(month)}.`;
 }
 
+export function advanceNotTakenText(amount: number): string {
+  return `Há ${formatMoney(amount)} de vale a descontar, que não sai de um salário lançado à mão. Digite o valor já sem ele.`;
+}
+
 export type SalaryPartAnswer = "part" | "whole";
 
 export type SalaryPartQuestion = {
+  employeeId: string;
   month: string;
   amount: number;
   salary: OpenSalary | null;
@@ -53,7 +58,7 @@ export type SalaryPartQuestion = {
 };
 
 function SalaryPartDialog({
-  question: { month, amount, salary, canSettle, paysHere, hasNotes, billHref },
+  question: { employeeId, month, amount, salary, canSettle, paysHere, hasNotes, billHref },
   onAnswer,
 }: {
   question: SalaryPartQuestion;
@@ -63,6 +68,7 @@ function SalaryPartDialog({
   const returnFocus = useReturnFocus();
   const monthText = formatYearMonth(month);
   const shown = canSettle ? salary : null;
+  const stopped = useAdvancesStoppedBySalary(employeeId, month, { enabled: shown !== null });
   const partlyPaid = salary !== null && isPartlyPaid(salary);
   const wholeLabel = partlyPaid ? SALARY_PART_TEXTS.other : SALARY_PART_TEXTS.whole;
   const choices: { answer: SalaryPartAnswer; label: string; text: string }[] = [];
@@ -76,12 +82,13 @@ function SalaryPartDialog({
     });
   }
   if (shown) {
+    const effect = partlyPaid
+      ? `O salário de ${monthText} passa a ter ${formatMoney(amount)} a mais do que os ${formatMoney(shown.amount)} já lançados.`
+      : `O salário lançado automaticamente, de ${formatMoney(shown.amount)}, será cancelado e ${formatMoney(shown.amount - amount)} deixam de aparecer em Contas a pagar.`;
     choices.push({
       answer: "whole",
       label: wholeLabel,
-      text: partlyPaid
-        ? `O salário de ${monthText} passa a ter ${formatMoney(amount)} a mais do que os ${formatMoney(shown.amount)} já lançados.`
-        : `O salário lançado automaticamente, de ${formatMoney(shown.amount)}, será cancelado e ${formatMoney(shown.amount - amount)} deixam de aparecer em Contas a pagar.`,
+      text: stopped.data ? `${effect} ${advanceNotTakenText(stopped.data)}` : effect,
     });
   }
 

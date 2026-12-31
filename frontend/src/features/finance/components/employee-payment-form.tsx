@@ -55,6 +55,7 @@ import {
   openSalaryOf,
   scheduledSalaryQueryOptions,
   useAdvanceSplit,
+  useAdvancesStoppedBySalary,
   useEmploymentKind,
   useOpenScheduledSalary,
   useRegisterEmployeePayment,
@@ -106,7 +107,7 @@ import { AccountSelect } from "./account-select";
 import { CategorySelect } from "./category-select";
 import { InfoNotice } from "./detail-parts";
 import { useOverContractConfirm } from "./over-contract-confirm";
-import { SALARY_PART_TEXTS, salaryPartDone, useSalaryPartQuestion } from "./salary-part-dialog";
+import { SALARY_PART_TEXTS, advanceNotTakenText, salaryPartDone, useSalaryPartQuestion } from "./salary-part-dialog";
 import { RadioField } from "@/components/shared/radio-field";
 
 export const EMPLOYEE_PAYMENT_FORM_TEXTS = {
@@ -121,6 +122,8 @@ export const EMPLOYEE_PAYMENT_FORM_TEXTS = {
   cleared: "Pagamento registrado. Formulário limpo.",
   advanceHelp:
     "Cada vale é um pagamento. Ele é descontado do salário do mês de referência, quando o salário é lançado automaticamente.",
+  advanceGoesOnHelp:
+    "Cada vale é um pagamento. Ele é descontado do salário do mês de referência e, se não couber, dos próximos.",
   correctMonth: "Corrigir o mês",
   daysHelp: "Dias inteiros ou meios dias.",
   payment: "Como foi pago",
@@ -151,10 +154,15 @@ export function advanceDeductedNotice(month: string): string {
   return `Este vale será descontado do salário de ${formatYearMonth(month)}, que ainda não foi pago.`;
 }
 
-export function advanceByHandNotice(month: string, amount: number | null): string {
-  const value = amount !== null && amount > 0 ? formatMoney(amount) : "o valor do vale";
-  return `O salário de ${formatYearMonth(month)} já tem pagamento e não muda. Este vale não será descontado: acerte ${value} à mão.`;
+export function salaryKeptNotice(month: string): string {
+  return `O salário de ${formatYearMonth(month)} já tem pagamento e não muda.`;
 }
+
+export function advanceByHandNotice(month: string, amount: number): string {
+  return `${salaryKeptNotice(month)} Este vale não será descontado: acerte ${formatMoney(amount)} à mão.`;
+}
+
+const SPLIT_UNREAD = "Não foi possível conferir se este vale passa para o próximo salário.";
 
 export function advanceMovedNotice(month: string, refused: string): string {
   return `O vale conta no salário de ${formatYearMonth(month)}, não no de ${formatYearMonth(refused)}. Se você digitar esse salário à mão, desconte o vale nele.`;
@@ -162,17 +170,45 @@ export function advanceMovedNotice(month: string, refused: string): string {
 
 const SPLIT_LIST = new Intl.ListFormat("pt-BR", { type: "conjunction" });
 
-export function advanceSplitNotice({ deductions, waiting_amount: waiting }: AdvanceSplit): string {
-  if (deductions.length === 0) {
-    return "Este vale será descontado a partir do próximo salário lançado automaticamente.";
+const NEXT_SALARY = "Este vale será descontado do próximo salário.";
+
+function whyNotTaken(reason: AdvanceSplit["no_deduction_reason"], month: string): string | null {
+  switch (reason) {
+    case "salary_paid":
+      return salaryKeptNotice(month);
+    case "month_closed":
+      return `O mês está fechado e o salário de ${formatYearMonth(month)} não muda.`;
+    case "salary_used_up":
+      return `O salário de ${formatYearMonth(month)} já foi todo usado por outros descontos.`;
+    default:
+      return null;
   }
-  if (deductions.length === 1 && waiting === 0) return advanceDeductedNotice(deductions[0].month);
-  const parts = deductions.map(({ month, amount }) => `${formatMoney(amount)} do salário de ${formatYearMonth(month)}`);
+}
+
+function nothingTakenNotice(reason: AdvanceSplit["no_deduction_reason"], month: string): string {
+  const why = whyNotTaken(reason, month);
+  if (why) return `${why} ${NEXT_SALARY}`;
+  if (reason === "salary_not_launched") return "Este vale será descontado quando o próximo salário for lançado.";
+  if (reason === "first_salary_not_launched") {
+    return `Este vale será descontado do salário de ${formatYearMonth(month)}, quando ele for lançado. O que passar vai para os próximos salários.`;
+  }
+  return "Este vale será descontado a partir do próximo salário lançado automaticamente.";
+}
+
+export function advanceSplitNotice(
+  { deductions, waiting_amount: waiting, no_deduction_reason: reason }: AdvanceSplit,
+  month: string,
+): string {
+  if (deductions.length === 0) return nothingTakenNotice(reason, month);
+  const why = whyNotTaken(reason, month);
+  const before = why ? `${why} ` : "";
+  if (deductions.length === 1 && waiting === 0) return `${before}${advanceDeductedNotice(deductions[0].month)}`;
+  const parts = deductions.map((part) => `${formatMoney(part.amount)} do salário de ${formatYearMonth(part.month)}`);
   if (waiting > 0) {
     const severalSalaries = waiting > Math.max(...deductions.map(({ amount }) => amount));
     parts.push(`${formatMoney(waiting)} ${severalSalaries ? "dos próximos salários" : "do próximo salário"}`);
   }
-  return `Este vale será descontado em mais de um mês: ${SPLIT_LIST.format(parts)}.`;
+  return `${before}Este vale será descontado em mais de um mês: ${SPLIT_LIST.format(parts)}.`;
 }
 
 export function launchInText(month: string): string {
@@ -417,6 +453,17 @@ function MovedNotice({ text }: { text: string }) {
   );
 }
 
+function usePaymentSplit(form: PaymentForm) {
+  const [kind, employee, month, amount] = useWatch({
+    control: form.control,
+    name: ["kind", "employee", "month", "amount"],
+  });
+  const canReadPayments = useCan("employee_payment:read");
+  return useAdvanceSplit(employee, month, typeof amount === "number" ? amount : null, {
+    enabled: kind === "advance" && canReadPayments,
+  });
+}
+
 function LaunchedNotice({ form, movedFrom }: { form: PaymentForm; movedFrom: string | null }) {
   const [kind, employee, month, amount] = useWatch({
     control: form.control,
@@ -427,21 +474,25 @@ function LaunchedNotice({ form, movedFrom }: { form: PaymentForm; movedFrom: str
     enabled: canReadPayments,
   });
   const asksPart = useAsksPart({ kind, employee, month, amount });
-  const split = useAdvanceSplit(employee, month, typeof amount === "number" ? amount : null, {
-    enabled: kind === "advance" && canReadPayments,
-  });
+  const split = usePaymentSplit(form);
+  const staysInItsMonth = split.data === null && !split.isPlaceholderData;
+  const stopped = useAdvancesStoppedBySalary(employee, month, { enabled: kind === "salary" && canReadPayments });
   const lines: string[] = [];
   if (kind === "advance" && split.data) {
-    if (!split.isPlaceholderData && !split.isFetching) lines.push(advanceSplitNotice(split.data));
+    if (!split.isPlaceholderData && !split.isFetching) lines.push(advanceSplitNotice(split.data, month));
   } else if (kind === "advance") {
     if (launched.data === "canceled") lines.push(advanceDeductedNotice(month));
-    if (launched.data === "warning") lines.push(advanceByHandNotice(month, typeof amount === "number" ? amount : null));
-    else if (movedFrom !== null && !launched.isLoading) lines.push(advanceMovedNotice(month, movedFrom));
+    if (launched.data === "warning") {
+      if (staysInItsMonth && typeof amount === "number") lines.push(advanceByHandNotice(month, amount));
+      else lines.push(salaryKeptNotice(month));
+      if (split.isError) lines.push(SPLIT_UNREAD);
+    } else if (movedFrom !== null && !launched.isLoading) lines.push(advanceMovedNotice(month, movedFrom));
   } else if (asksPart) {
     lines.push(salaryPartNotice(month));
   } else if (launched.data) {
     lines.push(launched.data === "canceled" ? salaryAutoCancelNotice(month) : salarySettledNotice(month));
   }
+  if (kind === "salary" && !asksPart && stopped.data) lines.push(advanceNotTakenText(stopped.data));
   if (lines.length === 0) return null;
   return (
     <Alert variant="warning" role="status">
@@ -480,6 +531,11 @@ function PaymentStep({
   const halves = daily ? parseHalfDays(days) : null;
   const echo = typeof monthValue === "string" ? referenceMonthEcho(kind, monthValue) : null;
 
+  const split = usePaymentSplit(form);
+  const advanceHelp = split.data
+    ? EMPLOYEE_PAYMENT_FORM_TEXTS.advanceGoesOnHelp
+    : EMPLOYEE_PAYMENT_FORM_TEXTS.advanceHelp;
+
   const perDay = halves !== null && typeof amount === "number" && amount > 0 ? perDayAmount(amount, halves) : null;
 
   return (
@@ -507,7 +563,7 @@ function PaymentStep({
         name="kind"
         label="Tipo"
         description={
-          kind === "advance" ? EMPLOYEE_PAYMENT_FORM_TEXTS.advanceHelp : (suggestion ?? undefined)
+          kind === "advance" ? advanceHelp : (suggestion ?? undefined)
         }
         render={({ field, controlProps }) => (
           <Select
@@ -972,6 +1028,7 @@ function EmployeePaymentForm() {
     const salary = page && openSalaryOf(page.data);
     if (outcome.hasLeft() || (canReadPayments && !mayBePart(salary, amount))) return { kind: "payment" };
     const answer = await partQuestion.ask({
+      employeeId: employee_id,
       month,
       amount,
       salary,
