@@ -178,7 +178,7 @@ impl PostStatementLineUseCase {
             }],
             transactions: vec![Pick {
                 id: transaction.id(),
-                amount: transaction.signed_amount(),
+                amount: line.amount,
             }],
         };
         changes.actions.push(
