@@ -41,6 +41,8 @@ import {
   hasSacksWithoutPrice,
   reverseAdvanceDescription,
   reverseAdvanceTitle,
+  unlinkAdvanceDescription,
+  unlinkAdvanceTitle,
 } from "../lib/contract-advances";
 import { contractTitle, kindOfContract } from "../lib/contracts";
 import { isNotFound } from "../lib/page-errors";
@@ -313,12 +315,14 @@ export function ReverseAdvanceDialog({
 }) {
   const reverse = useReverseContractAdvance();
   const linked = target?.linked ?? false;
+  const titleOf = linked ? unlinkAdvanceTitle : reverseAdvanceTitle;
+  const descriptionOf = linked ? unlinkAdvanceDescription : reverseAdvanceDescription;
   return (
     <ConfirmDialog
       open={open && target !== null}
       onOpenChange={onOpenChange}
-      title={linked ? ADVANCE_TEXTS.unlinkTitle : target ? reverseAdvanceTitle(target) : ""}
-      description={linked ? ADVANCE_TEXTS.unlinkDescription : target ? reverseAdvanceDescription(target) : ""}
+      title={target ? titleOf(target) : ""}
+      description={target ? descriptionOf(target) : ""}
       confirmLabel={linked ? ADVANCE_TEXTS.unlink : ADVANCE_TEXTS.reverseConfirm}
       pendingLabel={linked ? ADVANCE_TEXTS.unlinking : ADVANCE_TEXTS.reversing}
       reason={linked ? UNLINK_REASON : EXPLAINED_REVERSAL_REASON}

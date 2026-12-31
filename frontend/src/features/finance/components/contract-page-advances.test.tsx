@@ -274,6 +274,38 @@ describe("the block Adiantamentos", () => {
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["linked", [anAdvance({ linked: true })], "Desligue do contrato o lançamento ligado como adiantamento."],
+    [
+      "of both kinds",
+      [anAdvance(), anAdvance({ id: "a2", linked: true })],
+      "Estorne o adiantamento. Desligue do contrato o lançamento ligado como adiantamento.",
+    ],
+    [
+      "linked, the other already reversed",
+      [anAdvance({ balance: 0, reversal: REVERSAL }), anAdvance({ id: "a2", linked: true })],
+      "Desligue do contrato o lançamento ligado como adiantamento.",
+    ],
+  ])("says how to undo, before removing, an advance %s", async (_, items, text) => {
+    show(aContract(withAdvances(...items)));
+    await userEvent.click(await screen.findByRole("button", { name: "Mais ações" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Remover" }));
+    const steps = await screen.findByRole("alertdialog", { name: "Ainda não dá para remover" });
+    expect(plain(within(steps).getAllByRole("listitem")[1])).toBe(`${text} Ir para Adiantamentos`);
+  });
+
+  it("sends who can't unlink to who can", async () => {
+    show(aContract(withAdvances(anAdvance({ linked: true }))), {
+      membership: restrictedTo("contract:read", "title:read", "contract:delete"),
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Mais ações" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Remover" }));
+    const steps = await screen.findByRole("alertdialog", { name: "Ainda não dá para remover" });
+    expect(within(steps).getAllByRole("listitem")[1]).toHaveTextContent(
+      "Peça a quem pode desligar do contrato o lançamento ligado como adiantamento.",
+    );
+  });
+
   it("shows the server's refusal to remove a contract with an advance", async () => {
     const message = "O contrato tem adiantamento e não pode ser removido. Estorne o adiantamento antes.";
     show(aContract());
@@ -445,7 +477,9 @@ describe("an entry that already existed", () => {
     renderPage(<ContractPage id={CONTRACT_ID} />);
     await userEvent.click(within(await block()).getByRole("button", { name: UNLINK }));
     contract = aContract(withAdvances(anAdvance({ linked: true, balance: 0, reversal: REVERSAL })));
-    return screen.findByRole("alertdialog", { name: "Desligar o lançamento deste contrato?" });
+    return screen.findByRole("alertdialog", {
+      name: /^Desligar o lançamento de R\$\s20\.000,00 deste contrato\?$/,
+    });
   }
 
   it("is unlinked with a reason, and stays in the history as Estornado", async () => {
@@ -461,7 +495,7 @@ describe("an entry that already existed", () => {
     );
     const dialog = await startUnlinking();
     expect(dialog).toHaveAccessibleDescription(
-      "O lançamento continua na conta e pode ser ligado de novo. O banco não muda.",
+      "O lançamento de 05/03/2026 continua na conta Sicredi Principal e pode ser ligado de novo. O banco não muda.",
     );
     const confirm = within(dialog).getByRole("button", { name: "Desligar do contrato" });
     await userEvent.click(confirm);

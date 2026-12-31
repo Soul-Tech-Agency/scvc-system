@@ -1,5 +1,5 @@
 import type { components } from "@/lib/api/schema";
-import { formatDate, formatMoney } from "@/lib/formatters";
+import { formatCount, formatDate, formatMoney } from "@/lib/formatters";
 
 import type { AdvanceReversal, ContractAdvance, LinkableTransaction } from "../api/contract-advances";
 import type { Contract } from "../api/contracts";
@@ -49,8 +49,6 @@ export const ADVANCE_TEXTS = {
   loadMore: "Carregar mais",
   loadingMore: "Carregando…",
   unlink: "Desligar do contrato",
-  unlinkTitle: "Desligar o lançamento deste contrato?",
-  unlinkDescription: "O lançamento continua na conta e pode ser ligado de novo. O banco não muda.",
   unlinking: "Desligando…",
   unlinked: "Lançamento desligado do contrato.",
   alreadyUnlinked: "Esse lançamento já foi desligado do contrato.",
@@ -134,6 +132,19 @@ export function reverseAdvanceName({ paid_on, amount }: Pick<ContractAdvance, "p
 
 export function unlinkAdvanceName({ paid_on, amount }: Pick<ContractAdvance, "paid_on" | "amount">): string {
   return `${ADVANCE_TEXTS.unlink} o lançamento de ${formatDate(paid_on)} de ${formatMoney(amount)}`;
+}
+
+export function unlinkAdvanceTitle({ amount }: Pick<ContractAdvance, "amount">): string {
+  return `Desligar o lançamento de ${formatMoney(amount)} deste contrato?`;
+}
+
+export function unlinkAdvanceDescription({ paid_on, account_name }: Pick<ContractAdvance, "paid_on" | "account_name">): string {
+  return `O lançamento de ${formatDate(paid_on)} continua na conta${account_name ? ` ${account_name}` : ""} e pode ser ligado de novo. O banco não muda.`;
+}
+
+export function loadedEntriesText(loaded: number, total: number): string {
+  if (loaded < total) return `${formatCount(loaded)} de ${formatCount(total)} lançamentos carregados`;
+  return loaded === 1 ? "1 lançamento carregado" : `${formatCount(loaded)} lançamentos carregados`;
 }
 
 export function linkableOption({ id, occurred_on, amount, description, account_name, category_name }: LinkableTransaction) {

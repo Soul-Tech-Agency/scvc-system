@@ -1,4 +1,4 @@
-import { configure, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -21,7 +21,7 @@ import {
 } from "@/test/register-retries";
 
 import type { Contract } from "../api/contracts";
-import { contractKeys, financeAccountKeys, transactionKeys } from "../api/keys";
+import { contractKeys, financeAccountKeys, linkableTransactionKeys, transactionKeys } from "../api/keys";
 import { ADVANCE_ID, ENTRY_ID, aLinkable, serveLinkable } from "../test/contract-advances";
 import { CONTRACT_ID, aContract, aSaleContract } from "../test/factories";
 import { serveContract } from "../test/helpers";
@@ -155,6 +155,48 @@ describe("LinkAdvanceDialog", () => {
     expect(screen.getByRole("radio", { name: /Adiantamento safra/ })).toBeChecked();
     expect(screen.queryByRole("button", { name: "Carregar mais" })).not.toBeInTheDocument();
     expect(asked.map((query) => query.get("page"))).toEqual(["1", "2"]);
+  });
+
+  it("reads aloud how many were loaded, not all there are as if they were on screen", async () => {
+    serveLinkable(() => [aLinkable(), OTHER], 1);
+    open(link.page);
+    expect(await screen.findByText("1 de 2 lançamentos carregados")).toHaveAttribute("role", "status");
+    await userEvent.click(screen.getByRole("button", { name: "Carregar mais" }));
+    expect(await screen.findByText("2 lançamentos carregados")).toBeInTheDocument();
+  });
+
+  it("puts the focus on Tentar de novo when loading more fails, and then on the first new one", async () => {
+    serveLinkable(() => [aLinkable(), OTHER], 1);
+    open(link.page);
+    const more = await screen.findByRole("button", { name: "Carregar mais" });
+    server.use(
+      http.get("/contracts/{id}/advances/linkable-transactions", ({ response }) =>
+        response(500).json(errorBody("internal", "Erro interno.")),
+      ),
+    );
+    await userEvent.click(more);
+    const retry = await screen.findByRole("button", { name: "Tentar de novo" });
+    await waitFor(() => expect(retry).toHaveFocus());
+    expect(screen.getAllByRole("radio")).toHaveLength(1);
+
+    serveLinkable(() => [aLinkable(), OTHER], 1);
+    await userEvent.click(retry);
+    await waitFor(() => expect(screen.getByRole("radio", { name: /Pix Produtor/ })).toHaveFocus());
+  });
+
+  it("keeps showing the date and the amount of a choice that left the list", async () => {
+    let rows = [aLinkable()];
+    serveLinkable(() => rows);
+    const world = serveRegister(link.path, link.data);
+    const { queryClient } = open(link.page);
+    await link.fill();
+    rows = [OTHER];
+    await act(() => queryClient.refetchQueries({ queryKey: linkableTransactionKeys.of(CONTRACT_ID, "") }));
+    expect(await screen.findByRole("radio", { name: /Pix Produtor/ })).not.toBeChecked();
+    expect(screen.getAllByText("Lançamento escolhido: 10/01/2026, R$ 20.000,00")[0]).toBeVisible();
+    await press(SUBMIT);
+    await finished(link);
+    expect(world.sent[0].body).toEqual({ transaction_id: ENTRY_ID });
   });
 
   it("offers to read the list again when it fails", async () => {
