@@ -58,6 +58,7 @@ impl GetPartnerTaxProfileUseCase {
             .await?;
         let resolved = resolve(
             self.tax_profile_repository.as_ref(),
+            self.partner_directory.as_ref(),
             actor.company_id(),
             vec![(request.partner_id, Some(partner), set)],
         )
@@ -75,10 +76,11 @@ impl GetPartnerTaxProfileUseCase {
 mod tests {
     use super::*;
     use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
+    use crate::application::ports::partner_directory::PartnerDocument;
     use crate::application::repositories::fakes::customer_tax_profile_repository::FakeCustomerTaxProfileRepository;
     use crate::application::repositories::fakes::partner_tax_profile_repository::FakePartnerTaxProfileRepository;
     use crate::application::usecases::fixtures::{
-        BUYER_CNPJ, FARMER_CPF, member, partner, tax_profile,
+        BUYER_CNPJ, FARMER_CPF, document, member, partner, tax_profile,
     };
     use crate::application::usecases::partner_tax_profile::ProfileSource;
     use crate::enterprise::entities::partner_tax_profile::PartnerTaxProfile;
@@ -131,6 +133,54 @@ mod tests {
 
             assert_eq!(resolved.source, ProfileSource::Derived);
             assert_eq!(resolved.profile.unwrap().name(), expected);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_partner_with_several_documents_derives_the_profile_they_share() {
+        let (company_id, partner_id) = (Uuid::now_v7(), Uuid::now_v7());
+        let branch = |number: &str, registration: &str, removed| PartnerDocument {
+            id: Uuid::now_v7(),
+            partner_id,
+            unit_name: None,
+            document: document(number),
+            state_registration: Some(registration.to_string()),
+            address: None,
+            removed,
+        };
+        let main = branch(BUYER_CNPJ, "9012345678", false);
+        let taxpayer = Some("Empresa contribuinte do ICMS");
+
+        for (other, expected) in [
+            (branch("11444777000161", "1234567890", false), taxpayer),
+            (branch("11444777000161", "ISENTO", false), None),
+            (branch("11444777000161", "P-0123", false), None),
+            (branch("11444777000161", "ISENTO", true), taxpayer),
+        ] {
+            let mut customer = partner(partner_id, "Cliente", BUYER_CNPJ, None, "PR");
+            customer.document = None;
+            let directory = FakePartnerDirectory::default().with(company_id, customer);
+            directory.set_documents(partner_id, vec![main.clone(), other.clone()]);
+
+            let resolved = GetPartnerTaxProfileUseCase::new(
+                Arc::new(FakePartnerTaxProfileRepository::default()),
+                Arc::new(FakeCustomerTaxProfileRepository::default()),
+                Arc::new(directory),
+            )
+            .handle(
+                &actor(company_id),
+                GetPartnerTaxProfileRequest { partner_id },
+            )
+            .await
+            .unwrap()
+            .data;
+
+            assert_eq!(resolved.source, ProfileSource::Derived);
+            assert_eq!(
+                resolved.profile.as_ref().map(|profile| profile.name()),
+                expected,
+                "{other:?}"
+            );
         }
     }
 
