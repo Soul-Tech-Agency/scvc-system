@@ -26,6 +26,8 @@ Computed on each read (`TimeClockAccess`), never stored:
 
 No state carries the account's name or its `user_id`.
 
+**The ninth digit.** A mobile number is stored with it, even when typed without it. The account is found whichever way the person signed up, also for an invitation stored without the ninth digit, before this rule.
+
 **A phone that isn't the register's.** The server compares the invited phone with the partner's main one: `differs_from_register` is `true` when they differ, and `null` when the register has none. A mobile number written without the ninth digit, as in an old register, is the same number. Each read compares again, so the notice follows a register corrected later; the audit keeps the answer of the moment of the invitation, never the number. It refuses nothing: it lets the window that releases the access, and whoever reads the audit, see that a manager invited another phone, maybe his own.
 
 ## Usecases and routes
