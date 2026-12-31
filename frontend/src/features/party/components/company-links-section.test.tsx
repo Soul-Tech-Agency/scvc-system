@@ -136,7 +136,9 @@ describe("CompanyLinksSection", { timeout: 20_000 }, () => {
     expect(
       screen.getByText("Esta fazenda vê o próprio grão nestas cerealistas: o saldo, os tickets de entrada e as saídas."),
     ).toBeInTheDocument();
-    expect(screen.getByText("Só vê quem também tem acesso à cerealista.")).toBeInTheDocument();
+    expect(
+      screen.getByText(/^Só vê quem também tem acesso à cerealista\. O ticket já escolhido .* mesmo sem esse acesso\.$/),
+    ).toBeInTheDocument();
     expect(
       screen.getByText("Quem cria o vínculo é o dono da cerealista. Ele precisa ser membro desta fazenda, mesmo sem nenhuma permissão."),
     ).toBeInTheDocument();
@@ -181,6 +183,9 @@ describe("CompanyLinksSection", { timeout: 20_000 }, () => {
     const dialog = screen.getByRole("dialog", { name: "Vincular fazenda" });
     expect(await within(dialog).findByText(foundByDocumentText(partner.name))).toBeInTheDocument();
     expect(within(dialog).getByRole("combobox", { name: "Fazenda" })).toHaveTextContent(farm.name);
+    expect(dialog).toHaveAccessibleDescription(
+      /Nada de outro produtor, .* escolhe um ticket numa colheita, .* para quem vê as colheitas dela\.$/,
+    );
     expect(await seriousAxeViolations(document, { modalOpen: true })).toEqual([]);
 
     await userEvent.click(within(dialog).getByRole("button", { name: "Vincular fazenda" }));

@@ -250,7 +250,7 @@ function ContactChangeFlow({
   });
   const requesting = useFormState({ control: requestForm.control }).isSubmitting;
   const confirming = useFormState({ control: confirmForm.control }).isSubmitting;
-  const busy = requesting || confirming;
+  const busy = requesting || confirming || request.isPending;
 
   const close = () => {
     if (!busy) onOpenChange(false);

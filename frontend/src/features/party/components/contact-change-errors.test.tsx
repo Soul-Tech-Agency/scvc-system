@@ -499,6 +499,31 @@ describe("ContactChangeDialog, a code the person already has", { timeout: 30_000
     expect(success).toHaveBeenCalled();
   });
 
+  it("stays open while a new code is asked", async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.post("/me/contact-changes", async ({ response }) => {
+        await gate;
+        return response(202).json({
+          data: { id: "cc1", channel: "email", destination: "nova@fazenda.com.br", created_at: "2026-10-15T10:00:00Z" },
+        });
+      }),
+    );
+    await haveCode();
+
+    await userEvent.type(newEmail(), "nova@fazenda.com.br");
+    await userEvent.click(screen.getByRole("button", { name: "Pedir novo código" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Cancelar" })).toBeDisabled());
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByRole("dialog", { name: "Confirme o novo e-mail" })).toBeInTheDocument();
+    release();
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "Cancelar" })).toBeEnabled());
+  });
+
   it("shows the API's refusal of an e-mail in use when a new code is asked", async () => {
     server.use(
       http.post("/me/contact-changes", ({ response }) =>
