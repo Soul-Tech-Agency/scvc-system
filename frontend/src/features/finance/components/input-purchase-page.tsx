@@ -60,6 +60,7 @@ import {
   titleHref,
 } from "../lib/paths";
 import { unitCost } from "../lib/unit-cost";
+import { useCanAll } from "../lib/use-can-all";
 import { BlocksSkeleton, TitleSkeleton } from "./detail-parts";
 import { InputPurchaseStatusBadge } from "./finance-badges";
 import { InputPurchaseReverse, reversibleEntry } from "./input-purchase-reverse";
