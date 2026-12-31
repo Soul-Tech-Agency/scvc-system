@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Ensaio 9: o 8 mais o que as chaves ligadas na versao grande gravam, a fixacao usada excluida e a pagina da
-fazenda. A imagem que nao baixou tenta de novo. SO NA NUVEM.
+"""Ensaio 9: o 8 mais o que as chaves ligadas na versao grande gravam, a fixacao usada excluida, a pagina da
+fazenda e o que entrou na 46c. A imagem que nao baixou tenta de novo. SO NA NUVEM.
 
   python3 ensaio_publicacao-r9.py --antiga A --nova N --volta V --pasta PASTA_NOVA
   python3 ensaio_publicacao-r9.py --autoteste
@@ -21,8 +21,8 @@ _spec.loader.exec_module(r8)
 r7, r1 = r8.r7, r8.r7.r1
 Parada, T, MOTIVO = r8.Parada, r8.T, r8.MOTIVO
 
-r7.NOVA = "70bbd88b4cb5fe5feeb34e60bb885dbdec0e9d00"
-r7.VOLTA = "2c2849ce73a932b281be64bf51ef539d6dbed483"
+r7.NOVA = "2c61a36697a43a2bd552f7bdff36a7a9639358f7"
+r7.VOLTA = "93b385001ef6bf3978b9cbbcae02f1a3c0fee5c6"
 
 FASES = ("nova", "volta", "ida")
 GRUPOS = {
@@ -58,7 +58,27 @@ FAZENDA = (
     "nova: a fazenda vê a saída do grão dela na cerealista, lançada ainda na antiga",
     "volta: a página da fazenda não existe, e a saída do grão dela é lançada como hoje",
     "ida de novo: a fazenda vê também a saída lançada na volta")
+MES = (
+    "nova: pagamento a funcionário é recusado em mês fechado e aceito em mês aberto",
+    "volta: o pagamento aparece igual, e lá um prêmio em mês fechado entra, como hoje",
+    "ida de novo: os dois aparecem, e o do mês fechado não se cancela")
+GUIAS = (
+    "nova: \"Compras à espera de nota\" soma igual à guia do imposto",
+    "volta: a guia tem o mesmo valor, e uma compra digitada lá entra nela",
+    "ida de novo: a compra da volta também espera a nota, e o bloco soma igual à guia")
+SEMENTE = (
+    "nova: semente cadastrada com o peso da embalagem",
+    "volta: a semente muda de nome, e o peso não aparece",
+    "ida de novo: a semente tem o nome da volta e o peso da nova")
+CHAVE = (
+    "nova: chave de integração com uma permissão que a volta não conhece",
+    "volta: as permissões da chave mudam, e a que ela não conhece fica",
+    "ida de novo: a chave tem a permissão da nova e a da volta")
+DA_46C = {"mes": MES, "guias": GUIAS, "semente": SEMENTE, "chave": CHAVE}
+MARCA_DA_46C = "backend/crates/inventory/migrations/20270310110000_add_products_package_grams.up.sql"
 SAIDAS, CAPACIDADE = "/movements/at-grain-merchants", "/finance/reports/receiving-capacity"
+A_ESPERA, SEM_SALARIO = "/purchase-withholdings/waiting-for-note", "title_without_salary:read"
+PREMIO, RETIDO, EMBALAGEM = 50_000, 3_000, 20_000  # R$ 500,00; 1,5% de uma compra de R$ 2.000,00; 20 kg
 V_PAGINAS = "volta: as páginas e listas do que as chaves gravaram abrem"
 VALOR, SACA_FIXA = 5_000_000, 13_000  # centavos: contrato de R$ 50.000,00 a R$ 130,00 a saca
 A_FIXAR, SACAS = 18 * T, 300  # a carga do contrato a fixar; a comissao e de 1%
@@ -117,6 +137,10 @@ class Estado(r8.Estado):
             self.grupos.append(("fazenda", FAZENDA))
         else:
             self.nota("página das saídas da fazenda: não existe na nova: parte pulada")
+        if r7.git("cat-file", "-e", f"{r1.NOVA}:{MARCA_DA_46C}").returncode == 0:
+            self.grupos += DA_46C.items()
+        else:
+            self.nota(f"o que entrou na 46c não existe na nova: partes puladas: {', '.join(DA_46C)}")
         for chave, (nome, itens) in GRUPOS.items():
             if self.ligada(chave) and (nome != "formulario" or self.ligada("CONTRACTS_BY_VALUE_OPEN")):
                 self.grupos.append((nome, itens))
@@ -234,6 +258,124 @@ class Estado(r8.Estado):
 
     def ida_fazenda(self):
         self.confere(FAZENDA[2], self.confere_saidas(T, 2 * T), "duas saídas, 1 t e 2 t")
+
+    # ---------- pagamento a funcionario, com o mes passado fechado desde a antiga ----------
+
+    def premio(self, mes):
+        e = self.empresas[0]
+        return self.pede(e, "POST", "/employee-payments", {
+            "employee_id": self.premiado, "kind": "bonus", "reference_month": mes, "amount": PREMIO,
+            "category_id": self.alvos[e]["despesa"], "due_on": self.hoje.isoformat()})
+
+    def confere_premios(self, *meses):
+        """{mes: pagamento} do funcionario, e o que nao bate."""
+        lista = self.api("GET", f"/employee-payments?employee_id={self.premiado}&per_page=100",
+                         empresa=self.empresas[0])
+        veio = sorted((p["reference_month"], p["amount"], p["status"]) for p in lista)
+        certo = sorted((mes, PREMIO, "registered") for mes in meses)
+        return {p["reference_month"]: p["id"] for p in lista}, [] if veio == certo else [
+            f"pagamentos: {veio}, e não {certo}"]
+
+    def nova_mes(self):
+        self.este_mes = f"{self.hoje:%Y-%m}"
+        self.premiado = self.pessoa_nova("Funcionário Exemplo Premiado", "employee", self.empresas[0])
+        erros = self.recusado("mês fechado", "period_closed", lambda: self.premio(self.mes))
+        codigo = self.premio(self.este_mes)[0]
+        if codigo != 201:
+            erros.append(f"mês aberto respondeu {codigo}")
+        self.confere(MES[0], erros + self.confere_premios(self.este_mes)[1], "422 period_closed; no mês aberto, 201")
+
+    def volta_mes(self):
+        erros = self.confere_premios(self.este_mes)[1]
+        codigo = self.premio(self.mes)[0]
+        if codigo != 201:
+            erros.append(f"mês fechado respondeu {codigo}")
+        self.confere(MES[1], erros + self.confere_premios(self.mes, self.este_mes)[1], "o da nova; no mês fechado, 201")
+
+    def ida_mes(self):
+        pagos, erros = self.confere_premios(self.mes, self.este_mes)
+        erros += self.recusado("cancelar", "period_closed", lambda: self.pede(
+            self.empresas[0], "POST", f"/employee-payments/{pagos[self.mes]}/cancel"))
+        self.confere(MES[2], erros, "os dois; cancelar o do mês fechado, 422 period_closed")
+
+    # ---------- a guia do imposto e as compras a espera de nota ----------
+
+    def confere_guia(self, compras):
+        """O bloco, as compras dele, o aviso na guia e a guia. A compra do ensaio 7 e a unica com imposto na nova."""
+        bloco = self.pede_ok(self.f, "GET", A_ESPERA)
+        if len(bloco["data"]) != 1:
+            return [f"{len(bloco['data'])} guias no bloco, e não uma"]
+        guia, total = bloco["data"][0], bloco["meta"]
+        self.guia = guia["title_id"]
+        lista = self.api("GET", f"{A_ESPERA}/purchases?title_id={self.guia}&per_page=100", empresa=self.f)
+        self.na_guia = lista[0]["purchase_id"]
+        conta = self.api("GET", f"/titles/{self.guia}", empresa=self.f)
+        aviso = conta.get("waiting_for_note") or {}
+        contagens = [guia["purchases_count"], total["purchases_count"], len(lista), aviso.get("purchases_count")]
+        valores = [guia["amount"], total["amount"], sum(c["amount"] for c in lista), aviso.get("amount"),
+                   conta["open_amount"]]
+        if (contagens, valores) == ([compras] * 4, [compras * RETIDO] * 5):
+            return []
+        return [f"bloco, total, lista e aviso têm {contagens} compras, e não {compras}; com a guia, {valores} centavos"]
+
+    def valor_da_guia(self):
+        return self.api("GET", f"/titles/{self.guia}", empresa=self.f)["open_amount"]
+
+    def nova_guias(self):
+        self.confere(GUIAS[0], self.confere_guia(1), "uma compra, R$ 30,00 em todos")
+
+    def volta_guias(self):
+        veio = self.pede(self.f, "GET", A_ESPERA)[0], self.valor_da_guia()
+        erros = [] if veio == (404, RETIDO) else [f"(endereço do bloco, valor da guia): {veio}"]
+        produtor = self.api("GET", f"/purchases/{self.na_guia}", empresa=self.f)["producer_id"]
+        self.compra(produtor, producer_note="note_to_come")
+        self.espera(120, "a compra da volta na guia", lambda: self.valor_da_guia() == 2 * RETIDO)
+        self.confere(GUIAS[1], erros, "o bloco não existe; guia de R$ 30,00, e R$ 60,00 com a compra de lá")
+
+    def ida_guias(self):
+        self.confere(GUIAS[2], self.confere_guia(2), "duas compras, R$ 60,00 em todos")
+
+    # ---------- peso da embalagem da semente ----------
+
+    def confere_semente(self, nome, peso):
+        s = self.api("GET", f"/products/{self.semente}", empresa=self.f)
+        veio = s["name"], s.get("package_grams")
+        return [] if veio == (nome, peso) else [f"(nome, gramas): {veio}, e não {(nome, peso)}"]
+
+    def nova_semente(self):
+        self.semente = self.api("POST", "/products", {
+            "name": "Semente inventada", "category": "seed", "subcategory": "wheat", "unit": "kilogram",
+            "package_grams": EMBALAGEM}, empresa=self.f)["id"]
+        self.confere(SEMENTE[0], self.confere_semente("Semente inventada", EMBALAGEM), "20 kg")
+
+    def volta_semente(self):
+        erros = self.confere_semente("Semente inventada", None)
+        self.pede_ok(self.f, "PATCH", f"/products/{self.semente}", {"name": "Semente da volta"})
+        self.confere(SEMENTE[1], erros + self.confere_semente("Semente da volta", None), "nome novo, sem o peso")
+
+    def ida_semente(self):
+        self.confere(SEMENTE[2], self.confere_semente("Semente da volta", EMBALAGEM), "nome da volta e 20 kg")
+
+    # ---------- chave de integracao com permissao so da nova ----------
+
+    def confere_chave(self, *certas):
+        veio = sorted(self.api("GET", f"/integration-keys/{self.chave}", empresa=self.f)["permissions"])
+        return [] if veio == sorted(certas) else [f"permissões da chave: {veio}, e não {sorted(certas)}"]
+
+    def nova_chave(self):
+        self.chave = self.api("POST", "/integration-keys", {
+            "name": "Chave inventada", "permissions": ["partner:read", SEM_SALARIO]}, empresa=self.f)["id"]
+        self.confere(CHAVE[0], self.confere_chave("partner:read", SEM_SALARIO), f"partner:read e {SEM_SALARIO}")
+
+    def volta_chave(self):
+        erros = self.confere_chave("partner:read", SEM_SALARIO)
+        self.pede_ok(self.f, "PATCH", f"/integration-keys/{self.chave}", {
+            "permissions": ["partner:read", "partner:create", SEM_SALARIO]})  # a tela manda de volta as que ja tem
+        self.confere(CHAVE[1], erros + self.confere_chave("partner:read", "partner:create", SEM_SALARIO),
+                     "200, com as três")
+
+    def ida_chave(self):
+        self.confere(CHAVE[2], self.confere_chave("partner:read", "partner:create", SEM_SALARIO), "as três")
 
     # ---------- estoque da companhia abaixo de zero ----------
 
@@ -662,14 +804,15 @@ def mais_escritas():
     r7.ESCRITAS["nova"] += (
         rotas("post", "/tickets/{id}/repost", "/manual-tickets/{id}/approve", "/manual-tickets/{id}/refuse",
               "/contracts", "/fixations", "/titles", "/settlements", "/transactions", "/partner-credits/{id}/use",
-              "/partner-credits/{id}/return", modelo, modelo + "/{id}/publish", modelo + "/{id}/issue-preview")
+              "/partner-credits/{id}/return", modelo, modelo + "/{id}/publish", modelo + "/{id}/issue-preview",
+              "/employee-payments", "/employee-payments/{id}/cancel", "/products", "/integration-keys")
         + rotas("put", modelo + "/{id}/draft") + rotas("patch", "/contracts/{id}")
         + rotas("delete", "/fixations/{id}", "/transactions/{id}", "/settlements/{id}",
                 "/partner-credits/{id}/moves/{move_id}"))
     r7.ESCRITAS["volta"] += (
         rotas("post", "/tickets", "/tickets/{id}/repost", "/manual-tickets", "/movements", "/contracts", "/fixations",
-              modelo + "/{id}/issue-preview")
-        + rotas("patch", "/contracts/{id}", "/sales/{id}")
+              modelo + "/{id}/issue-preview", "/employee-payments")
+        + rotas("patch", "/contracts/{id}", "/sales/{id}", "/products/{id}", "/integration-keys/{id}")
         + rotas("delete", "/fixations/{id}", "/transactions/{id}", "/settlements/{id}"))
 
 
@@ -723,9 +866,9 @@ def autoteste_da_rede():
 def autoteste():
     r8.autoteste()
     autoteste_da_rede()
-    grupos = [("fixacao", FIXACAO), ("fazenda", FAZENDA), *GRUPOS.values()]
+    grupos = [("fixacao", FIXACAO), ("fazenda", FAZENDA), *DA_46C.items(), *GRUPOS.values()]
     nomes = [item for _, itens in grupos for item in itens] + [V_PAGINAS]
-    assert len(set(nomes)) == len(nomes) == 24
+    assert len(set(nomes)) == len(nomes) == 36
     assert not set(nomes) & {*r7.ESPERAS, *r7.NOVOS, *r8.ITENS}
     for nome, itens in grupos:
         for fase, _ in zip(FASES, itens):
