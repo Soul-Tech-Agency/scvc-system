@@ -6,7 +6,7 @@ import { Info } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
-import { useForm, useFormState, useWatch, type UseFormReturn } from "react-hook-form";
+import { useForm, useWatch, type UseFormReturn } from "react-hook-form";
 
 import { ActionsMenu } from "@/components/shared/actions-menu";
 import { DateInput } from "@/components/shared/date-input";
@@ -245,18 +245,6 @@ function stepsOf(form: RoutineForm, current: Routine | null): [
   ];
 }
 
-function RoutinesAtLimitLink() {
-  const { errors } = useFormState();
-  if (errors.root?.api?.type !== LIMIT_CODE) return null;
-  return (
-    <Button asChild variant="outline" className="self-start">
-      <Link href={ROUTINES_PATH} target="_blank" rel="noopener">
-        Ver rotinas <span className="sr-only">(abre em outra aba)</span>
-      </Link>
-    </Button>
-  );
-}
-
 function RoutineCreateForm() {
   const router = useFormRouter();
   const canRead = useCan("routine:read");
@@ -271,20 +259,6 @@ function RoutineCreateForm() {
     mode: "onTouched",
     defaultValues: emptyRoutine(todayInBrasilia()),
   });
-  const spied = form.control as unknown as { spied?: boolean; register: (...args: unknown[]) => unknown };
-  if (!spied.spied) {
-    spied.spied = true;
-    const real = spied.register;
-    spied.register = (...args: unknown[]) => {
-      const before = JSON.stringify(form.getValues("items"));
-      const answer = real(...args);
-      const after = JSON.stringify(form.getValues("items"));
-      if (String(args[0]).startsWith("items") && before !== after) {
-        process.stdout.write(`REG ${String(args[0])} ${before} -> ${after} ${new Error("x").stack?.split("\n").slice(1, 14).join(" | ")}\n`);
-      }
-      return answer;
-    };
-  }
 
   const onSubmit = async (values: RoutineValues, { another }: StepSubmitContext) => {
     let alreadySaved: boolean;
@@ -303,17 +277,13 @@ function RoutineCreateForm() {
     const activeCompanyId = getActiveCompanyId();
     if (another && (!activeCompanyId || activeCompanyId === companyId)) {
       cleared.current = `${alreadySaved ? ALREADY_SAVED_MESSAGE : ROUTINE_FORM_TEXTS.registered} Formulário limpo.`;
-      process.stdout.write(`BEFORE RESET ${JSON.stringify(form.getValues("items"))}\n`);
       form.reset(emptyRoutine(todayInBrasilia(), { area_id: values.area_id, responsibles: values.responsibles }));
-      process.stdout.write(`AFTER RESET ${JSON.stringify(form.getValues("items"))}\n`);
-      for (const wait of [0, 1, 5, 20, 60, 200, 600]) {
-        window.setTimeout(() => process.stdout.write(`AT ${wait} ${JSON.stringify(form.getValues("items"))} focus ${document.activeElement?.tagName} ${document.activeElement?.getAttribute("name")}\n`), wait);
-      }
       return;
     }
     router.push(listPath);
   };
 
+  const atLimit = form.formState.errors.root?.api?.type === LIMIT_CODE;
   const [routine, who, items] = stepsOf(form, null);
   const lastStep: StepDefinition<RoutineInput> = {
     ...items,
@@ -327,7 +297,13 @@ function RoutineCreateForm() {
             answerLost.current = false;
           }}
         />
-        {canRead ? <RoutinesAtLimitLink /> : null}
+        {atLimit && canRead ? (
+          <Button asChild variant="outline" className="self-start">
+            <Link href={ROUTINES_PATH} target="_blank" rel="noopener">
+              Ver rotinas <span className="sr-only">(abre em outra aba)</span>
+            </Link>
+          </Button>
+        ) : null}
         {items.render(context)}
         <p className="text-sm text-muted-foreground">{ROUTINE_FORM_TEXTS.consequence}</p>
       </>
