@@ -124,6 +124,15 @@ pub trait PartnerRepository: Send + Sync {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError>;
 
+    /// `save` of an edit. A conflict too when any other data of his isn't as in `previous`, how he was
+    /// read, anymore.
+    async fn update(
+        &self,
+        previous: &Partner,
+        partner: &Partner,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError>;
+
     async fn purge(
         &self,
         partner: &Partner,

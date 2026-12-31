@@ -308,6 +308,7 @@ describe("DocumentIssuePage, when the server asks to wait", () => {
     const alert = (await screen.findByText(message)).closest('[role="alert"]');
     await waitFor(() => expect(alert).toHaveFocus());
     expect(alert?.closest('[role="tabpanel"]')).toBeNull();
+    expect(screen.queryByText(/^Corrija \d/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Emitir" })).toBeEnabled();
     expect(router.push).not.toHaveBeenCalled();
 
@@ -372,6 +373,7 @@ describe("DocumentIssuePage, refused from the phone's Prévia", () => {
 
     expect(await screen.findByText("Escolha o contrato.")).toBeInTheDocument();
     expect(dataTab()).toHaveAttribute("aria-selected", "true");
+    await waitFor(() => expect(document.activeElement).toHaveAccessibleDescription("Escolha o contrato."));
   });
 });
 

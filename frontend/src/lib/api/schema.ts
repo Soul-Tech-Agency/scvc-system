@@ -57014,7 +57014,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The company would have no owner (`last_owner`) */
+            /** @description The company would have no owner (`last_owner`), or it is who created the company, less than 24 hours ago (`company_too_recent`) */
             422: {
                 headers: {
                     [name: string]: unknown;

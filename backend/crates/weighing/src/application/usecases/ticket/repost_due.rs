@@ -104,7 +104,7 @@ fn response(run: Run) -> RepostDueTicketsResponse {
     RepostDueTicketsResponse { data, failures }
 }
 
-fn root_cause(error: &UseCaseError) -> &(dyn Error + 'static) {
+pub(super) fn root_cause(error: &UseCaseError) -> &(dyn Error + 'static) {
     let mut cause: &(dyn Error + 'static) = error;
     while let Some(source) = cause.source() {
         cause = source;

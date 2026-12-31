@@ -6,7 +6,6 @@ const ROOT = ["procurement"] as const;
 
 export const procurementKeys = {
   all: ROOT,
-  settings: () => [...ROOT, "settings"] as const,
   storeNames: (term: string) => [...ROOT, "store-names", term] as const,
   personNames: (term: string) => [...ROOT, "person-names", term] as const,
 };

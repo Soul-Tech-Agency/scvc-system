@@ -16,6 +16,7 @@ use crate::application::usecases::fixtures::{nothing_linked, owner, scale};
 use crate::application::usecases::scale::set_auto_reversal::{
     SetScaleAutoReversalRequest, SetScaleAutoReversalUseCase,
 };
+use crate::application::usecases::ticket::LastTried;
 use crate::application::usecases::ticket::apply_stock_result::{
     ApplyStockResultRequest, ApplyStockResultUseCase, StockResult,
 };
@@ -264,7 +265,12 @@ impl Bench {
             self.pg.sources().aliases,
             self.links.clone(),
         )
-        .handle(&Caller::system(None), ResolveScaleRemovalsRequest)
+        .handle(
+            &Caller::system(None),
+            ResolveScaleRemovalsRequest {
+                last_tried: &LastTried::default(),
+            },
+        )
         .await
         .unwrap()
         .data

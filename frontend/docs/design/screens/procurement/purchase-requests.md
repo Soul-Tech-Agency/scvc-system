@@ -138,7 +138,7 @@ Between the header and the filters (6.16), title "Pedidos que precisam de você"
 | Not approved | owner or `quote:update` | "{n} pedidos não foram aprovados e esperam outra loja." ("1 pedido não foi aprovado e espera outra loja.") | "Ver pedidos" (`situacao=rejected`) |
 | Falta lançar | owner, or `title:create`, or `input_purchase:create` | "Falta lançar a despesa de {n} pedidos comprados." ("Falta lançar a despesa de 1 pedido comprado.") | "Ver pedidos" (`situacao=falta-lancar`) |
 
-Each count is `GET /purchase-requests?status=…&per_page=1` (or `pending_expense=true`) and reads `meta.total`. The strip is what the person finds when he opens the screen; the notices (see Open points) are what tell him to open it. A failed count leaves its line out; the list works. The table waits for the counts before leaving its skeleton, so the page does not move under the finger.
+Each count is `GET /purchase-requests?status=…&per_page=1` (or `pending_expense=true`) and reads `meta.total`. The strip is what the person finds when he opens the screen; the bell (see Open points) is what tells him to open it. A failed count leaves its line out; the list works. The table waits for the counts before leaving its skeleton, so the page does not move under the finger.
 
 ## Columns
 
@@ -242,7 +242,7 @@ The column "Valor", the whole detail page, the dialogs (including the purchase w
 
 ## Open points
 
-- **The notices (the user's decision).** By WhatsApp, and by e-mail to whoever has one: the owners and the members with `purchase_approval:create` are told when a store is chosen (not whoever chose; nothing when nobody is left); whoever chose is told when it is approved or not (`Choice.chosen_by`; not when he decided it himself). The screens only promise that a notice **will be sent**, never that it arrived, as every screen that starts a message does (`design-system.md`, "Modules with no screen: notification"), and they name the recipient only when the response says who it is (`choice.chosen_by_name`). The texts are in `settings.md`, `choose-buy-dialog.md`, and `approval-dialog.md`.
+- **The notices (user, 2026-12-29, BAL-52).** In the bell, with a toast and the sound, never by WhatsApp or e-mail: the requests that wait, the approved ones, and the ones not approved, each card leading to this list filtered by its situation with every period (`system/app-shell.md` 3.3, rows 8a to 8c). The texts of the windows are in `settings.md`, `choose-buy-dialog.md`, and `approval-dialog.md`.
 - **"Meus pedidos"** compares the typed name with the member's name. If the employee types "Zé" on one day and "José" on another, he does not see all of his requests; the suggestions help but do not force. It depends on Pending 1 of the module (the typed names have no subject).
 - The API takes `status` "one or more": the screen sends it comma-separated (`status=waiting,quoting`), and the API splits it on the comma (checked in `procurement/src/infra/http/purchase_request.rs`). The default "Em andamento" (five open statuses) relies on it; this is confirmed, no longer an expectation.
 - The buttons of the strip are `outline` `sm`, so "Novo pedido" stays the one primary button of the page.

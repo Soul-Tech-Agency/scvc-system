@@ -31,7 +31,8 @@ const CHANGES = new RegExp(
   "u",
 );
 
-const OWN_ACCOUNT = ["/perfil", "/perfil/sessoes", "/companhias", "/companhias/nova", "/inicio", "/meu-ponto", "/", "/painel", "/painel/novo"];
+const OWN_ACCOUNT = ["/perfil", "/perfil/sessoes", "/companhias", "/companhias/nova", "/inicio", "/meu-ponto"];
+const OWN_DASHBOARD = ["/", "/painel", "/painel/novo"];
 
 const NOT_THE_MEMBERS: Record<string, string> = {
   "/painel/[card_id]": "each person has their own dashboard",
@@ -84,7 +85,8 @@ async function visit(page: Page, seen: string[], route: string, path: string, ro
     for (const action of await mainActions.all()) {
       if (!(await action.isEnabled())) continue;
       const label = (await action.innerText()).trim();
-      if (CHANGES.test(label) && !OWN_ACCOUNT.includes(route) && !role.may(route, label)) {
+      const ownCard = OWN_DASHBOARD.includes(route) && /\bcard\b/i.test(label);
+      if (CHANGES.test(label) && !OWN_ACCOUNT.includes(route) && !ownCard && !role.may(route, label)) {
         const problem = `offers "${label}" as a main action`;
         if (!found.includes(problem)) found.push(problem);
       }

@@ -240,6 +240,18 @@ impl PartnerRepository for FakePartnerRepository {
         Ok(())
     }
 
+    async fn update(
+        &self,
+        previous: &Partner,
+        partner: &Partner,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        if self.stored(partner.id()).as_ref() != Some(previous) {
+            return Err(RepositoryError::Conflict("party.partners".to_string()));
+        }
+        self.save(partner, previous.document(), action).await
+    }
+
     async fn purge(
         &self,
         partner: &Partner,

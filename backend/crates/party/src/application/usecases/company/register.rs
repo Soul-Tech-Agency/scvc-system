@@ -6,7 +6,8 @@ use shared_kernel::{Caller, DomainError, RepositoryError, UseCaseError};
 
 use super::{PERSONAL_FIELDS, company_json};
 use crate::application::repositories::traits::company_repository::{
-    COMPANIES_A_DAY_CONFLICT, COMPANIES_IN_ALL_CONFLICT, CompanyRepository,
+    COMPANIES_A_DAY_CONFLICT, COMPANIES_IN_ALL_CONFLICT, COMPANY_DOCUMENT_CONFLICT,
+    CompanyRepository,
 };
 use crate::application::repositories::traits::user_repository::UserRepository;
 use crate::application::usecases::conflict;
@@ -47,6 +48,10 @@ fn refusal(error: RepositoryError) -> UseCaseError {
             }
             .into()
         }
+        RepositoryError::Conflict(index) if index == COMPANY_DOCUMENT_CONFLICT => conflict(
+            "company_document_in_use",
+            "Já existe uma companhia com este CPF ou CNPJ.",
+        ),
         error => error.into(),
     }
 }
@@ -80,17 +85,6 @@ impl RegisterCompanyUseCase {
 
         let document = Document::new(&request.document)?;
         let company = Company::new(&request.name, document, request.kind, user_id)?;
-
-        if self
-            .company_repository
-            .document_taken(company.document())
-            .await?
-        {
-            return Err(conflict(
-                "company_document_in_use",
-                "Já existe uma companhia com este CPF ou CNPJ.",
-            ));
-        }
 
         let mut after = company_json(&company);
         after["members"] = company.members().iter().map(member_json).collect();
@@ -266,6 +260,28 @@ mod tests {
         }
         assert!(of_bruno.is_ok());
         assert_eq!(repository.actions().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn the_limit_answers_before_the_document() {
+        let ana = ana();
+        let companies: Vec<Company> = [1, 2, 3, 4, 5]
+            .map(|hours_ago| created_by(ana.id(), hours_ago, false))
+            .into();
+        let in_use = companies[0].document().as_str().to_string();
+        let (_, usecase) = setup(vec![ana.clone()], companies);
+
+        for document in [in_use.as_str(), "52998224725"] {
+            assert!(matches!(
+                usecase
+                    .handle(&user_caller(ana.id()), request(document))
+                    .await,
+                Err(UseCaseError::RateLimited {
+                    code: "company_day_limit",
+                    ..
+                })
+            ));
+        }
     }
 
     #[tokio::test]

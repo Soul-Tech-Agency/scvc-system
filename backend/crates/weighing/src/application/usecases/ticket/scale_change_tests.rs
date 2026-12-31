@@ -8,7 +8,6 @@ use shared_kernel::value_objects::PartnerType;
 use shared_kernel::{DomainError, UseCaseError};
 use uuid::Uuid;
 
-use super::TicketSources;
 use super::apply_stock_result::{ApplyStockResultRequest, ApplyStockResultUseCase, StockResult};
 use super::decide_scale_change::{
     DecideScaleChangeRequest, DecideScaleChangeUseCase, ScaleChangeDecision,
@@ -25,6 +24,7 @@ use super::resolve_scale_changes::{ResolveScaleChangesRequest, ResolveScaleChang
 use super::scale_review_summary::{ScaleReviewSummaryRequest, ScaleReviewSummaryUseCase};
 use super::set_scale_removal_reason::{SetScaleRemovalReasonRequest, SetScaleRemovalReasonUseCase};
 use super::update::{ParticipantChoice, UpdateTicketRequest, UpdateTicketUseCase};
+use super::{LastTried, TicketSources};
 use crate::application::ports::fakes::harvest_catalog::FakeHarvestCatalog;
 use crate::application::ports::fakes::ticket_link_directory::FakeTicketLinkDirectory;
 use crate::application::repositories::traits::scale_repository::ScaleRepository;
@@ -126,7 +126,12 @@ impl Bench {
 
     async fn resolve(&self) -> Vec<Ticket> {
         self.resolver()
-            .handle(&system_caller(), ResolveScaleChangesRequest { after: None })
+            .handle(
+                &system_caller(),
+                ResolveScaleChangesRequest {
+                    last_tried: &LastTried::default(),
+                },
+            )
             .await
             .unwrap()
             .data
@@ -1197,21 +1202,22 @@ async fn a_run_goes_on_from_the_last_change_the_run_before_it_tried() {
         }))
         .await;
     assert_eq!(conflict(refused), "ticket_in_stock");
-    let run = async |after| {
+    let last_tried = LastTried::default();
+    let run = async || {
         let mut resolver = bench.resolver();
         resolver.batch = 1;
         resolver.pages_per_run = 1;
-        let response = resolver
-            .handle(&system_caller(), ResolveScaleChangesRequest { after })
-            .await
-            .unwrap();
+        let request = ResolveScaleChangesRequest {
+            last_tried: &last_tried,
+        };
+        let response = resolver.handle(&system_caller(), request).await.unwrap();
         let resolved: Vec<_> = response.data.iter().map(Ticket::id).collect();
-        (resolved, response.stopped_after)
+        (resolved, last_tried.get())
     };
 
-    let (first, stopped_first) = run(None).await;
-    let (second, stopped_second) = run(stopped_first).await;
-    let (third, stopped_third) = run(stopped_second).await;
+    let (first, stopped_first) = run().await;
+    let (second, stopped_second) = run().await;
+    let (third, stopped_third) = run().await;
 
     assert!(first.is_empty());
     assert_eq!(stopped_first.map(|due| due.key.id), Some(unread.id()));

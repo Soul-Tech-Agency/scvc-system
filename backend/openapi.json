@@ -39160,7 +39160,7 @@
             }
           },
           "422": {
-            "description": "The company would have no owner (`last_owner`)",
+            "description": "The company would have no owner (`last_owner`), or it is who created the company, less than 24 hours ago (`company_too_recent`)",
             "content": {
               "application/json": {
                 "schema": {

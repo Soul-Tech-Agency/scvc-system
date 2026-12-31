@@ -14,7 +14,7 @@ export const PRODUCT_CODES_PATH = "/balanca/codigos/produtos";
 export const LICENSES_PATH = "/licencas";
 export const PAYABLES_PATH = "/financeiro/contas-a-pagar";
 export const WITHHOLDING_TAXES_PATH = "/financeiro/impostos-retidos/impostos";
-export const PENDING_EXPENSES_HREF = "/comercial/compras/pedidos?situacao=falta-lancar&periodo=todos";
+export const PENDING_EXPENSES_HREF = purchaseRequestsHref("falta-lancar");
 
 export const ACCOUNT_SECTION_LABEL = "Minha conta";
 export const ACCOUNT_SECTION_LINKS = [
@@ -33,6 +33,10 @@ export const ALWAYS_BARE_PATHS = [REMOVED_COMPANIES_PATH, COMPANY_EXPORTS_PATH, 
 
 export function producerWithholdingsHref(partnerId: string): string {
   return `/parceiros/${partnerId}/impostos-retidos`;
+}
+
+export function purchaseRequestsHref(situation: string): string {
+  return `/comercial/compras/pedidos?situacao=${situation}&periodo=todos`;
 }
 
 export function purchaseHref(purchaseId: string): string {

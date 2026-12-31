@@ -1,4 +1,4 @@
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
@@ -239,7 +239,8 @@ async fn the_job_starts_where_its_last_run_stopped_and_from_the_oldest_after_the
     let ticket = bench.posted("9001").await;
     in_stock(bench.send(weight("9001", 33_100, "e-2", &bench.pg)).await);
     let due = bench.pg.tickets().scale_changes_due(None, 1).await.unwrap();
-    let cursor = Arc::new(ScaleChangesCursor(Mutex::new(Some(due[0]))));
+    let cursor = Arc::new(ScaleChangesCursor::default());
+    cursor.changes.set(Some(due[0]));
 
     for status in [ScaleChangeStatus::Open, ScaleChangeStatus::InReview] {
         bench.run_jobs_from(cursor.clone()).await;

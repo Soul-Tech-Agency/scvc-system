@@ -7,11 +7,12 @@ import { isLostAnswer, mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKey 
 import type { components } from "@/lib/api/schema";
 import { todayInBrasilia } from "@/lib/period";
 import { FINANCE_SCOPE } from "@/lib/records/finance-keys";
+import { procurementSettingsQueryOptions } from "@/lib/records/purchase-approvals";
 import { useWaitWindow } from "@/lib/wait-window";
 
 import { expenseDescription } from "../lib/expense";
 import type { RequestStatus } from "../lib/labels";
-import { procurementKeys, purchaseRequestKeys, type PurchaseRequestListParams } from "./keys";
+import { purchaseRequestKeys, type PurchaseRequestListParams } from "./keys";
 
 export type PurchaseRequest = components["schemas"]["PurchaseRequestData"];
 export type PurchaseRequestListItem = components["schemas"]["PurchaseRequestListItemData"];
@@ -49,10 +50,6 @@ export async function fetchPurchaseRequests(
 
 export async function fetchPurchaseRequest(id: string, signal?: AbortSignal): Promise<PurchaseRequest> {
   return dataOf(await api.GET("/purchase-requests/{id}", { params: { path: { id } }, signal })).data;
-}
-
-export async function fetchProcurementSettings(signal?: AbortSignal): Promise<ProcurementSettings> {
-  return dataOf(await api.GET("/procurement/settings", { signal })).data;
 }
 
 export async function updateProcurementSettings(settings: ProcurementSettings): Promise<ProcurementSettings> {
@@ -117,18 +114,14 @@ export function useRequestAwaitingExpense(id: string, waiting: boolean) {
 }
 
 export function useProcurementSettings({ enabled = true }: { enabled?: boolean } = {}) {
-  return useQuery({
-    queryKey: procurementKeys.settings(),
-    queryFn: ({ signal }) => fetchProcurementSettings(signal),
-    enabled,
-  });
+  return useQuery({ ...procurementSettingsQueryOptions(), enabled });
 }
 
 export function useUpdateProcurementSettings() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: updateProcurementSettings,
-    onSuccess: (settings) => queryClient.setQueryData(procurementKeys.settings(), settings),
+    onSuccess: (settings) => queryClient.setQueryData(procurementSettingsQueryOptions().queryKey, settings),
   });
 }
 

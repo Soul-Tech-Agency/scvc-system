@@ -43,7 +43,7 @@ impl Member {
             user_id,
             role,
             permissions,
-            created_at: Utc::now(),
+            created_at: shared_kernel::now(),
             deleted_at: None,
         })
     }

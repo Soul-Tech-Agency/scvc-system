@@ -7629,7 +7629,13 @@ async fn any_member_reads_the_default_due_dates_and_bills_without_a_contract_tak
             Some(json!({ "price_per_sack": 6_500 })),
         )
         .await;
-    assert_eq!(due_of(&sold["data"]).await, "2026-03-12");
+    let today = crate::enterprise::value_objects::calendar::today();
+    let uri = format!("/finance/default-due?on={today}");
+    let from_today = api.ok(Method::GET, &uri, None).await;
+    assert_eq!(
+        due_of(&sold["data"]).await,
+        from_today["data"]["sale"]["due_on"]
+    );
 }
 
 #[sqlx::test(migrations = false)]
