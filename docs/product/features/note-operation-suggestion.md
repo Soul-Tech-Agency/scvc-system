@@ -1,6 +1,6 @@
 # Suggesting what a note belongs to (backlog #182, number proposed)
 
-**Status:** specified (2026-12-30), ready to build; no question for the owner · **Track:** Full (one module reads another's records, by permission) · **Modules:** `app`, `fiscal`; no screen · **Company kinds:** farm and grain merchant · **Input:** user, 2026-12-29 (FIS, contradiction 10) and 2026-11-05 (AC-7 and AC-27) · **Completes:** [invoice-import](invoice-import.md) · **Design:** [ADR 0018](../../adr/0018-invoice-import.md), Decision 7
+**Status:** its only slice built in code, not verified (2026-12-31); no question for the owner · **Track:** Full (one module reads another's records, by permission) · **Modules:** `app`, `fiscal`; no screen · **Company kinds:** farm and grain merchant · **Input:** user, 2026-12-29 (FIS, contradiction 10) and 2026-11-05 (AC-7 and AC-27) · **Completes:** [invoice-import](invoice-import.md) · **Design:** [ADR 0018](../../adr/0018-invoice-import.md), Decision 7
 
 All names and figures here are invented. "Note" is the nota fiscal and "bill" the conta a pagar or a receber.
 

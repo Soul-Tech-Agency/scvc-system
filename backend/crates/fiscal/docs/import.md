@@ -19,7 +19,7 @@ Members and integration keys import received NF-e by XML, PDF (DANFE) or `.zip` 
 | `POST /invoice-imports/{id}/files` | upload one file (multipart `file`); same bytes in the batch answer 200 with the existing row; a zip answers 202 |
 | `PATCH` / `DELETE /invoice-imports/{id}/files/{file_id}` | PDF fields or key (A5); discard a row |
 | `POST /invoice-imports/{id}/confirm`, `GET …/summary.csv` | confirm with `analysis_sha256` and one item per row; the per-file summary |
-| `GET /invoices/{id}` | adds the A7 detail: `signature_problem`, `signature_kept_by(_name|_at)`, `protocol`, `duplicatas`, `title` (`{hidden: true}` without `title:read`, or a payroll title without `payroll:read`), `link_suggestion` (owner or `invoice:update`, only on a note with no operation), `purge_on_removal` |
+| `GET /invoices/{id}` | adds the A7 detail: `signature_problem`, `signature_kept_by(_name|_at)`, `protocol`, `duplicatas`, `title` (`{hidden: true}` without `title:read`, or a payroll title without `payroll:read`), `link_suggestion` (owner or `invoice:update`; see Link suggestion), `purge_on_removal` |
 | `GET /invoices/{id}/partner-draft` | the counterpart: the registered partner, or a draft from the stored XML (read again) or from the typed name and document; 422 on an issued note |
 | `POST /invoices` (hand attach) | 201 `{restored: false}`; on a removed key, a member's attach restores it: 200 `{restored: true, ignored}` (A10); a retry with the same `Idempotency-Key`: 200, see Hand attach retries |
 
@@ -55,6 +55,14 @@ The upload and the zip job store an object before its row. When the save answers
 | typed fields | any | `ignored: ["fields"]` |
 | `operation` + `operation_id` | no link | applied with `invoice_has_title`; a refusal restores nothing |
 
+## Link suggestion
+
+`link_suggestion` is the one operation the note seems to belong to: `kind` (`purchase`, `input_purchase`, `freight` or `sale`), `id`, `label` ("Compra", "Compra de insumos", "Frete" or "Venda") and `date`. It is computed at each read, on the note's page and in the rows of an import, before and after the confirm. It is never stored and never applied: a person links the note, with `PATCH /invoices/{id}`.
+
+- **Which:** of the note's partner (registered, not removed), for exactly its total, up to 30 days before or after its date, not canceled or undone, and with no live note. Exactly one, or none. An account is neither suggested nor counted: a note can't be linked to one.
+- **To whom:** whoever may read that kind (`purchase:read`, `input_purchase:read`, `freight:read`, `sale:read`), a member or an integration key. It is asked after counting: two that match are two, also when he may read only one of them.
+- **None** when the note is linked, removed, or already made an account from its duplicatas; on a row that was not imported; and when 20 operations are that near, the most `finance` answers, because there may be others.
+
 ## The account from the duplicatas
 
 Importing or linking a note never creates an account. On the page of a received note whose XML has duplicatas, a person may start one already filled in, "Criar conta a pagar a partir das duplicatas" ("a receber" when the company is the note's issuer). Nothing is saved before the confirmation; then the note has one account, with one installment per duplicata, and confirming again answers that same account.
@@ -72,7 +80,7 @@ Importing or linking a note never creates an account. On the page of a received 
 
 ## Ports wired in `app`
 
-`DocumentDirectory::by_access_key`, `MemberDirectory::names`, `PartnerDirectory::by_documents` and `IntegrationKeyDirectory::is_active` are real adapters. `FinanceDirectory::title_by_fiscal_invoice` and `payroll_titles` read finance's public queries. `FinanceDirectory::matching_operations` answers no suggestion until S5 part 2 (`link_suggestion: null`). `FinanceDirectory::operation_ids(title)` is fail-closed until S5: it answers 500 `internal` (`NotIntegrated` inside `RepositoryError::Unexpected`), never 502, so linking a note to a title refuses instead of guessing.
+`DocumentDirectory::by_access_key`, `MemberDirectory::names`, `PartnerDirectory::by_documents` and `IntegrationKeyDirectory::is_active` are real adapters. `FinanceDirectory::title_by_fiscal_invoice`, `payroll_titles` and `matching_operations` read finance's public queries. `FinanceDirectory::operation_ids(title)` is fail-closed until S5: it answers 500 `internal` (`NotIntegrated` inside `RepositoryError::Unexpected`), never 502, so linking a note to a title refuses instead of guessing.
 
 ## Tables
 

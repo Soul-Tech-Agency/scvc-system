@@ -447,6 +447,16 @@ impl InvoiceRepository for FakeInvoiceRepository {
             .collect())
     }
 
+    async fn unlinked(&self, company_id: Uuid, ids: &[Uuid]) -> Result<Vec<Uuid>, RepositoryError> {
+        Ok(self
+            .all()
+            .iter()
+            .filter(|invoice| invoice.company_id() == company_id && !invoice.is_removed())
+            .filter(|invoice| invoice.operation().is_none() && ids.contains(&invoice.id()))
+            .map(|invoice| invoice.id())
+            .collect())
+    }
+
     async fn unanswered_cancellations(
         &self,
         company_id: Uuid,

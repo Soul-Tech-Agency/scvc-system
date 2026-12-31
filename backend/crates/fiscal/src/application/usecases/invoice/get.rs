@@ -535,8 +535,11 @@ mod tests {
             setup.partners = Partners::default().with_ref(company_id, partner.clone());
             setup.usecase()
         };
-        let updater = member(company_id, &["invoice:read", "invoice:update"]);
-        let reader = member(company_id, &["invoice:read"]);
+        let updater = member(
+            company_id,
+            &["invoice:read", "invoice:update", "purchase:read"],
+        );
+        let reader = member(company_id, &["invoice:read", "purchase:read"]);
         let request = || GetInvoiceRequest { id: note.id() };
 
         let suggested = build(None)
@@ -562,6 +565,50 @@ mod tests {
         assert_eq!(to_reader.link_suggestion, None);
         assert_eq!(two_open.link_suggestion, None);
         assert_eq!(one_open.link_suggestion, Some(purchase));
+    }
+
+    #[tokio::test]
+    async fn a_note_that_made_a_bill_suggests_nothing() {
+        let company_id = Uuid::now_v7();
+        let partner_id = Uuid::now_v7();
+        let note = received(company_id, None);
+        let suggested = async |bill: Option<TitleRef>| {
+            let mut setup = Setup::new(
+                FakeInvoiceRepository::with(vec![note.clone()])
+                    .with_details(note.id(), details(None)),
+            );
+            setup.finance = FakeFinanceDirectory::default().with_candidate(
+                company_id,
+                partner_id,
+                2_196_000,
+                operation(OperationKind::Purchase),
+                false,
+            );
+            if let Some(bill) = bill {
+                setup.finance = setup
+                    .finance
+                    .with_title_from_note(company_id, note.id(), bill);
+            }
+            setup.partners = Partners::default().with_ref(
+                company_id,
+                PartnerRef {
+                    id: partner_id,
+                    name: "João da Silva".to_string(),
+                    document: document(FARMER_CPF),
+                    removed: false,
+                },
+            );
+            setup
+                .usecase()
+                .handle(&owner(company_id), GetInvoiceRequest { id: note.id() })
+                .await
+                .unwrap()
+                .detail
+                .link_suggestion
+        };
+
+        assert!(suggested(None).await.is_some());
+        assert_eq!(suggested(Some(title(false))).await, None);
     }
 
     #[tokio::test]

@@ -158,11 +158,12 @@ pub fn partner_purge_guard(pool: &PgPool) -> party::PartnerPurgeGuard {
 }
 
 /// Fiscal asks finance while a write of its own holds a connection and the note's lock, so both
-/// ports of finance share connections apart from those of `pool` (ADR 0045 R2.3).
+/// ports of finance share connections apart from those of `pool` (ADR 0045 R2.3), except the
+/// search for what a note matches, which no write asks for.
 pub fn fiscal_ports(pool: &PgPool) -> fiscal::FiscalPorts {
     let apart = closed_months::connections_apart(pool);
     fiscal::FiscalPorts {
-        finance: Arc::new(FinanceOperationDirectory::new(apart.clone())),
+        finance: Arc::new(FinanceOperationDirectory::new(apart.clone()).searching_on(pool.clone())),
         partners: Arc::new(PartyPartnerDetails::new(pool.clone())),
         companies: Arc::new(PartyCompanyDirectory::new(pool.clone())),
         products: Arc::new(InventoryProductCatalog::new(pool.clone())),

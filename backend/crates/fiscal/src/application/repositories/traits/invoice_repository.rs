@@ -245,6 +245,9 @@ pub trait InvoiceRepository: Send + Sync {
         operations: &[(OperationKind, Uuid)],
     ) -> Result<Vec<(OperationKind, Uuid)>, RepositoryError>;
 
+    /// The notes of `ids` that are kept and linked to nothing.
+    async fn unlinked(&self, company_id: Uuid, ids: &[Uuid]) -> Result<Vec<Uuid>, RepositoryError>;
+
     async fn files(
         &self,
         company_id: Uuid,

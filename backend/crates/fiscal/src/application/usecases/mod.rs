@@ -4,6 +4,7 @@ pub mod company_fiscal;
 pub(crate) mod fixtures;
 pub mod import;
 pub mod invoice;
+mod link_suggestion;
 pub mod number_voiding;
 pub mod partner_tax_profile;
 pub mod product_tax;
