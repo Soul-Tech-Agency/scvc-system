@@ -1,6 +1,6 @@
 # Expected hours, absences and holidays on the time clock (backlog #170)
 
-**Status:** slices 1 to 4 built (2026-12-30), and the print and the closing's dialog of slice 5; "Ponto do dia" is left · **Track:** Full (new tables, personal data) · **Modules:** `staff` (owner), frontend (`staff`) · **Company kinds:** both · **Input:** user, 2026-12-29 (FOL-13, FOL-P7) · **Replaces:** "The work schedule (jornada)" in the Out of scope of [time-clock](time-clock.md); the rest of that line stays out · **Rules:** [Expected hours](../../../backend/crates/staff/docs/expected-hours.md), [Pairs and hours, The monthly sheet](../../../backend/crates/staff/docs/time-clock.md)
+**Status:** slices 1 to 5 built (2026-12-31) · **Track:** Full (new tables, personal data) · **Modules:** `staff` (owner), frontend (`staff`) · **Company kinds:** both · **Input:** user, 2026-12-29 (FOL-13, FOL-P7) · **Replaces:** "The work schedule (jornada)" in the Out of scope of [time-clock](time-clock.md); the rest of that line stays out · **Rules:** [Expected hours](../../../backend/crates/staff/docs/expected-hours.md), [Pairs and hours, The monthly sheet](../../../backend/crates/staff/docs/time-clock.md)
 
 All names and figures here are invented.
 
@@ -77,7 +77,7 @@ Rita is Registrado. Her schedule, from 01/10/2026: Monday to Friday 8h00, Saturd
 - **AC-16** The assistant reads and writes none of it, not even the owner's (`closed`), as the rest of the time clock (FOL-44).
 - **AC-17** Given any schedule or absence, then no salary, payment, bill, payroll or cost changes.
 - **AC-18** The export brings `funcionarios/horarios_previstos.csv` and `funcionarios/ausencias.csv`; purging the employee or the company takes both away.
-- **AC-19** Given two managers with Rita's schedule open, when one saves or removes it over a change of the other that he hadn't seen, then 409 `conflict`, and nothing is saved. The API compares what the screen sends (`updated_at`), and the screen still has to send it.
+- **AC-19** Given two managers with Rita's schedule open, when one saves or removes it over a change of the other that he hadn't seen, then 409 `conflict`, and nothing is saved. The API compares what the screen sends (`updated_at`), and the window "Horário previsto" sends the one of the day it saves or removes.
 
 ## What exists, and what an older version does
 
