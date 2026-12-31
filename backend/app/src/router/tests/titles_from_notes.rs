@@ -520,7 +520,7 @@ async fn the_closed_month_of_the_note_refuses_the_account_with_open_due_months(p
 
 /// Takes every connection of the pool but one. A route that holds a connection while it asks for
 /// another then waits for itself: many of them at once would leave every company waiting.
-async fn leave_one_connection(pool: &PgPool) -> Vec<PoolConnection<Postgres>> {
+pub(super) async fn leave_one_connection(pool: &PgPool) -> Vec<PoolConnection<Postgres>> {
     let mut taken = Vec::new();
     while taken.len() + 1 < pool.options().get_max_connections() as usize {
         taken.push(pool.acquire().await.unwrap());

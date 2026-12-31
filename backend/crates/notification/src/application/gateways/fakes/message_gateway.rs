@@ -3,21 +3,21 @@ use std::sync::Mutex;
 use async_trait::async_trait;
 use shared_kernel::UseCaseError;
 
-use crate::application::gateways::message_gateway::{Message, MessageGateway};
+use crate::application::gateways::message_gateway::{Message, MessageGateway, SendFailure};
 
 #[derive(Default)]
 pub struct FakeMessageGateway {
     sent: Mutex<Vec<Message>>,
     successes_left: Option<Mutex<usize>>,
     refused: Vec<String>,
+    failure: Option<SendFailure>,
 }
 
 impl FakeMessageGateway {
     pub fn failing_after(successes: usize) -> Self {
         Self {
-            sent: Mutex::default(),
             successes_left: Some(Mutex::new(successes)),
-            refused: Vec::new(),
+            ..Self::default()
         }
     }
 
@@ -25,6 +25,13 @@ impl FakeMessageGateway {
         Self {
             refused: destinations.iter().map(ToString::to_string).collect(),
             ..Self::default()
+        }
+    }
+
+    pub fn failing_with(failure: SendFailure, destinations: &[&str]) -> Self {
+        Self {
+            failure: Some(failure),
+            ..Self::refusing(destinations)
         }
     }
 
@@ -49,7 +56,9 @@ impl MessageGateway for FakeMessageGateway {
         if self.refused.contains(&message.destination) {
             return Err(UseCaseError::Gateway {
                 service: "fake",
-                source: message.destination.clone().into(),
+                source: self
+                    .failure
+                    .map_or_else(|| message.destination.clone().into(), Into::into),
             });
         }
 

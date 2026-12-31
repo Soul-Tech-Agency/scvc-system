@@ -23,7 +23,7 @@ use shared_kernel::value_objects::Channel;
 use shared_kernel::{CallerKind, DomainError, Origin, UseCaseError};
 use uuid::Uuid;
 
-use crate::application::gateways::message_gateway::{Message, MessageGateway};
+use crate::application::gateways::message_gateway::{Message, MessageGateway, SendFailure};
 use crate::application::ports::recipient_directory::{
     MemberRecipient, Recipient, RecipientDirectory,
 };
@@ -33,6 +33,8 @@ use crate::enterprise::value_objects::delivery::content::{Content, Text};
 use crate::enterprise::value_objects::delivery::destination::Destination;
 
 static DAILY_LIMIT_LOGGED: AtomicI64 = AtomicI64::new(0);
+/// The outbox waits at least this long before it tries an event again.
+const FIRST_RETRY: TimeDelta = TimeDelta::seconds(5);
 
 const AN_INTEGRATION: &str = "Uma integração";
 const A_MEMBER: &str = "Um membro";
@@ -187,6 +189,18 @@ async fn within_daily_limits(
     Ok(kept)
 }
 
+/// The message a try starts with: the first one in the first try, and any of them after it, so
+/// that one that always times out doesn't keep the others of its channel waiting every time.
+fn first_of_the_try(event_id: Uuid, now: DateTime<Utc>, messages: usize) -> usize {
+    let created = event_id
+        .get_timestamp()
+        .and_then(|created| DateTime::from_timestamp(created.to_unix().0.try_into().ok()?, 0));
+    if created.is_none_or(|created| now - created <= FIRST_RETRY) {
+        return 0;
+    }
+    now.timestamp_subsec_millis() as usize % messages
+}
+
 async fn deliver(
     origin: &impl Origin,
     delivery_repository: &dyn DeliveryRepository,
@@ -212,19 +226,26 @@ async fn deliver(
             Ok((outgoing, text))
         })
         .collect::<Result<Vec<_>, DomainError>>()?;
-    let pending = within_daily_limits(delivery_repository, pending).await?;
+    let mut pending = within_daily_limits(delivery_repository, pending).await?;
 
     let Some(last) = pending.len().checked_sub(1) else {
         delivery_repository.record_inbox(inbox).await?;
         return Ok(Vec::new());
     };
+    let first = first_of_the_try(inbox.event_id, Utc::now(), pending.len());
+    pending.rotate_left(first);
 
     let mut deliveries = Vec::with_capacity(pending.len());
     let mut failure = None;
+    let mut timed_out = HashSet::new();
     for (index, (outgoing, text)) in pending.into_iter().enumerate() {
+        let channel = outgoing.destination.channel();
+        if timed_out.contains(&channel) {
+            continue;
+        }
         let template = outgoing.content.template();
         let message = Message {
-            channel: outgoing.destination.channel(),
+            channel,
             destination: outgoing.destination.as_str().to_string(),
             template,
             subject: text.subject,
@@ -233,6 +254,9 @@ async fn deliver(
         let provider_message_id = match message_gateway.send(&message).await {
             Ok(provider_message_id) => provider_message_id,
             Err(error) => {
+                if SendFailure::of(&error) == Some(SendFailure::TimedOut) {
+                    timed_out.insert(channel);
+                }
                 failure = failure.or(Some(error));
                 continue;
             }
@@ -596,6 +620,53 @@ mod tests {
 
         assert_eq!(sent(&retry), ["+5514999999999", "bruno@example.com"]);
         assert!(repository.inbox_has(&entry));
+    }
+
+    #[tokio::test]
+    async fn after_a_send_times_out_the_others_of_its_channel_wait_for_the_next_try() {
+        let repository = FakeDeliveryRepository::default();
+        let entry = inbox("notification.MemberAdded");
+        let recipients = [ana(), bruno()];
+        let stopped = FakeMessageGateway::failing_with(SendFailure::TimedOut, &["+5514999999999"]);
+        let working = FakeMessageGateway::default();
+
+        let mut results = Vec::new();
+        for gateway in [&stopped, &working] {
+            let sent = deliver(
+                &Caller::system(None),
+                &repository,
+                gateway,
+                APP_NAME,
+                &entry,
+                outgoing(&recipients),
+            )
+            .await;
+            results.push((sent.is_ok(), repository.inbox_has(&entry)));
+        }
+
+        let sent = |gateway: &FakeMessageGateway| -> Vec<String> {
+            let sent = gateway.sent().into_iter();
+            sent.map(|message| message.destination).collect()
+        };
+        assert_eq!(sent(&stopped), ["ana@example.com", "bruno@example.com"]);
+        assert_eq!(sent(&working), ["+5514999999999", "+5514988888888"]);
+        assert_eq!(results, [(false, false), (true, true)]);
+    }
+
+    #[test]
+    fn a_new_event_starts_at_its_first_message_and_a_later_try_at_any_of_them() {
+        let event_id = Uuid::parse_str("01a3185c-5000-7000-8000-000000000000").unwrap();
+        let first = |event_id: Uuid, millis: i64| {
+            let now = DateTime::from_timestamp_millis(1_800_000_000_000 + millis).unwrap();
+            first_of_the_try(event_id, now, 3)
+        };
+
+        assert_eq!([0, 1, 4_999].map(|millis| first(event_id, millis)), [0; 3]);
+        assert_eq!(
+            [15_000, 15_001, 15_002].map(|millis| first(event_id, millis)),
+            [0, 1, 2]
+        );
+        assert_eq!(first(Uuid::nil(), 15_001), 0);
     }
 
     #[tokio::test]

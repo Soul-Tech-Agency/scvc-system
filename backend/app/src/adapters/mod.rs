@@ -86,7 +86,7 @@ pub use audit_stock_changes::AuditStockChanges;
 pub use audit_tax_rule_history::AuditTaxRuleHistory;
 pub use auth_integration_key_directory::AuthIntegrationKeyDirectory;
 pub use closed_harvests::InventoryFinanceClosedHarvests;
-pub use closed_months::FinanceClosedMonths;
+pub use closed_months::{FinanceClosedMonths, connections_apart};
 pub use dashboard_catalog_options::DashboardCatalogOptions;
 pub use dashboard_company_data::DashboardCompanyData;
 pub use dashboard_evaluation_sources::DashboardEvaluationSources;
@@ -154,6 +154,8 @@ pub use weighing_covered_tickets::WeighingCoveredTickets;
 pub use weighing_ticket_directory::WeighingTicketDirectory;
 pub use weighing_ticket_undo::WeighingTicketUndo;
 
+/// The purge asks inside its transaction, so `pool` is apart from the one it writes on (ADR 0045
+/// R2.3).
 pub fn partner_purge_guard(pool: &PgPool) -> party::PartnerPurgeGuard {
     party::PartnerPurgeGuard::new(
         Arc::new(InventoryStockDirectory::new(pool.clone())),
@@ -161,11 +163,14 @@ pub fn partner_purge_guard(pool: &PgPool) -> party::PartnerPurgeGuard {
     )
 }
 
-/// Fiscal asks finance while a write of its own holds a connection and the note's lock, so both
-/// ports of finance share connections apart from those of `pool` (ADR 0045 R2.3), except the
-/// search for what a note matches, which no write asks for.
 pub fn fiscal_ports(pool: &PgPool) -> fiscal::FiscalPorts {
-    let apart = closed_months::connections_apart(pool);
+    fiscal_ports_with(pool, connections_apart(pool))
+}
+
+/// Fiscal asks finance while a write of its own holds a connection and the note's lock, so both
+/// ports of finance share `apart`, connections apart from those of `pool` (ADR 0045 R2.3), except
+/// the search for what a note matches, which no write asks for.
+pub fn fiscal_ports_with(pool: &PgPool, apart: PgPool) -> fiscal::FiscalPorts {
     fiscal::FiscalPorts {
         finance: Arc::new(FinanceOperationDirectory::new(apart.clone()).searching_on(pool.clone())),
         partners: Arc::new(PartyPartnerDetails::new(pool.clone())),

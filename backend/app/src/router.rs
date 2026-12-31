@@ -32,8 +32,8 @@ use crate::adapters::{
     PartyMembershipDirectory, PartyOwnerCount, PartyOwnerDirectory, PartyPartnerDirectory,
     PartyUserDirectory, PayrollCostCenterDirectory, ProcurementPurchaseRequestDirectory,
     StaffEmployeeDirectory, StaffPayrollEmployeeDirectory, TasksTaskDirectory,
-    WeighingCoveredTickets, WeighingTicketDirectory, WeighingTicketUndo, fiscal_ports,
-    partner_purge_guard, printable_forms_ports,
+    WeighingCoveredTickets, WeighingTicketDirectory, WeighingTicketUndo, connections_apart,
+    fiscal_ports_with, partner_purge_guard, printable_forms_ports,
 };
 use crate::config::{Config, Environment, MediaConfig};
 use crate::gateways::Gateways;
@@ -345,6 +345,7 @@ fn api_routes(
     let harvests = Arc::new(InventoryHarvestCatalog::new(pool.clone()));
     let closed_months = Arc::new(FinanceClosedMonths::new(pool.clone()));
     let closed_months_of_writes = Arc::new(FinanceClosedMonths::apart(&pool));
+    let apart = connections_apart(&pool);
     let closed_harvests = Arc::new(InventoryFinanceClosedHarvests::new(pool.clone()));
     let grain_debt_finance = Arc::new(FinanceGrainDebtDirectory::new(pool.clone()));
     let linked_undo =
@@ -400,7 +401,7 @@ fn api_routes(
             party::router(
                 pool.clone(),
                 catalog.clone(),
-                partner_purge_guard(&pool),
+                partner_purge_guard(&apart),
                 Arc::new(AuditPaymentAccountChanges::new(pool.clone())),
                 Arc::new(PartyEmployeeHistory::new(pool.clone())),
             ),
@@ -784,7 +785,7 @@ fn api_routes(
 
     Ok(match &gateways.fiscal {
         Some(fiscal_gateways) => {
-            let ports = fiscal_ports(&pool);
+            let ports = fiscal_ports_with(&pool, apart);
             routes
                 .merge(company_kind::serving(
                     fiscal::router_with_history(

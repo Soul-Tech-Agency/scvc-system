@@ -13,7 +13,7 @@ const OWN_ACQUIRE_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// For who asks inside a transaction (ADR 0045 R2.3): the answer comes from connections of
 /// its own, so the writes that hold every connection of `pool` never wait for each other.
-pub(super) fn connections_apart(pool: &PgPool) -> PgPool {
+pub fn connections_apart(pool: &PgPool) -> PgPool {
     PgPoolOptions::new()
         .max_connections(OWN_CONNECTIONS)
         .acquire_timeout(OWN_ACQUIRE_TIMEOUT)
