@@ -36,6 +36,15 @@ impl Case {
         title: &Title,
         parcelas: &[(&str, i64)],
     ) -> Result<(), shared_kernel::UseCaseError> {
+        self.change_guide(title, None, Some(parcelas)).await
+    }
+
+    async fn change_guide(
+        &self,
+        title: &Title,
+        category_id: Option<Uuid>,
+        parcelas: Option<&[(&str, i64)]>,
+    ) -> Result<(), shared_kernel::UseCaseError> {
         UpdateTitleUseCase::new(self.docs.repositories.clone(), self.docs.kit.ports.clone())
             .handle(
                 &self.docs.owner(),
@@ -43,16 +52,16 @@ impl Case {
                     id: title.id(),
                     version: None,
                     description: None,
-                    category_id: None,
-                    installments: Some(
+                    category_id,
+                    installments: parcelas.map(|parcelas| {
                         parcelas
                             .iter()
                             .map(|(due_on, amount)| InstallmentInput {
                                 due_on: date(due_on),
                                 amount: *amount,
                             })
-                            .collect(),
-                    ),
+                            .collect()
+                    }),
                     planting_id: None,
                     machine_id: None,
                     partner_id: None,
@@ -550,6 +559,44 @@ async fn a_guide_changes_by_its_competence_month_not_by_its_due_month(pool: PgPo
             .await,
         Err(shared_kernel::UseCaseError::PeriodClosed { .. })
     ));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_guide_with_a_reversal_neither_leaves_nor_enters_a_closed_month(pool: PgPool) {
+    let case = Case::new(&pool).await;
+    case.purchase("2026-09-05").await;
+    let left = case.purchase("2026-09-06").await;
+    case.leave(&left).await.unwrap();
+    let guide = case.month("2026-09-01").await.unwrap();
+    let other = case.docs.expense.id();
+    let on = |due_on: &'static str| [(due_on, 2 * FUNRURAL)];
+    let closed = |result: Result<(), shared_kernel::UseCaseError>| {
+        matches!(
+            result,
+            Err(shared_kernel::UseCaseError::PeriodClosed { .. })
+        )
+    };
+
+    case.close("2026-11-01").await;
+    assert!(closed(case.set_parcelas(&guide, &on("2026-11-10")).await));
+    assert!(closed(
+        case.change_guide(&guide, Some(other), Some(&on("2026-11-10")))
+            .await
+    ));
+    case.set_parcelas(&guide, &on("2026-12-10")).await.unwrap();
+    case.set_parcelas(&guide, &on("2026-10-21")).await.unwrap();
+
+    case.close("2026-10-01").await;
+    assert!(closed(case.set_parcelas(&guide, &on("2026-12-10")).await));
+    assert!(closed(case.change_guide(&guide, Some(other), None).await));
+    assert!(closed(
+        case.change_guide(&guide, Some(other), Some(&on("2026-12-10")))
+            .await
+    ));
+
+    let kept = case.month("2026-09-01").await.unwrap();
+    assert_eq!(kept.installments()[0].due_on(), date("2026-10-21"));
+    assert_eq!(kept.category_id(), guide.category_id());
 }
 
 #[sqlx::test(migrations = false)]
