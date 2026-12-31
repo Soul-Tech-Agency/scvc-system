@@ -51,6 +51,7 @@ async function chooseXml(name = "nf.xml") {
 
 beforeEach(() => {
   resetNavigation();
+  server.use(http.get("/invoices", ({ response }) => response(200).json(pageOf([]))));
   server.use(http.post("/invoices", ({ response }) => response(201).json({ data: attached, ignored: [], restored: false })));
 });
 

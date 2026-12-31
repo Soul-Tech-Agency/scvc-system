@@ -645,6 +645,14 @@ pub fn withholdings_router(
             "/purchase-withholdings/recompute-competence",
             post(withholding::recompute_competence),
         )
+        .route(
+            "/purchase-withholdings/waiting-for-note",
+            get(withholding::guides_waiting),
+        )
+        .route(
+            "/purchase-withholdings/waiting-for-note/purchases",
+            get(withholding::purchases_waiting),
+        )
         .with_state(Arc::new(finance))
 }
 
@@ -1173,6 +1181,8 @@ pub struct StatementsApiDoc;
         withholding::producer_update,
         withholding::purchase_list,
         withholding::recompute_competence,
+        withholding::guides_waiting,
+        withholding::purchases_waiting,
         commission::list,
         commission::get,
         quality_standard::list,
@@ -1330,6 +1340,7 @@ pub struct StatementsApiDoc;
         title::TitlePaymentAccountData,
         title::TitleWithPaymentAccountData,
         title::TitleReversedPaymentData,
+        title::TitleWaitingForNoteData,
         title::TitleWithPaymentAccountBody,
         title::TitleTotalsData,
         title::TitleIndicatorsData,
@@ -1457,6 +1468,9 @@ pub struct StatementsApiDoc;
         purchase::PurchaseWithholdingData,
         purchase::PurchaseItemData,
         purchase::PurchaseOverContractData,
+        purchase::LateNoteCaseData,
+        purchase::LateNoteTaxData,
+        purchase::LateNoteData,
         purchase::PurchaseData,
         purchase::PurchaseBody,
         purchase::PurchaseListBody,
@@ -1594,6 +1608,11 @@ pub struct StatementsApiDoc;
         withholding::RecomputeSummaryData,
         withholding::RecomputeCompetenceData,
         withholding::RecomputeCompetenceResultBody,
+        withholding::GuideWaitingForNoteData,
+        withholding::GuideWaitingForNoteListMeta,
+        withholding::GuideWaitingForNoteListBody,
+        withholding::PurchaseWaitingForNoteData,
+        withholding::PurchaseWaitingForNoteListBody,
         purchase::CompetenceWarningData,
         commission::CommissionData,
         commission::CommissionBody,

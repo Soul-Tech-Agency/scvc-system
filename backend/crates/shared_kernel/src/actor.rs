@@ -179,6 +179,16 @@ impl Actor {
         self.owner || self.permissions.contains(permission)
     }
 
+    /// Each person's pay stays hidden from who sees the bills without "Ver o salário de cada
+    /// pessoa" (#158). Never ask for the narrow code instead: the owner and the system have every
+    /// code. Nothing is hidden from an assistant here: its own filter finds the payroll by the ids
+    /// that a hidden line no longer has.
+    pub fn hides_pay(&self) -> bool {
+        self.caller.assistant_connection_id().is_none()
+            && self.has("title:read")
+            && !self.has("salary:read")
+    }
+
     pub fn scope_allows(&self, permission: &str) -> bool {
         match (&self.reach, self.caller.assistant_connection_id()) {
             _ if self.user_id().is_none() => false,
@@ -567,6 +577,50 @@ mod tests {
             actor.require("camera:watch"),
             Err(UseCaseError::Forbidden("camera:watch"))
         ));
+    }
+
+    #[test]
+    fn the_pay_is_hidden_from_a_person_or_a_key_that_sees_the_bills_without_it() {
+        let hides = |granted: &[&str]| {
+            let (id, company_id) = (Uuid::now_v7(), Uuid::now_v7());
+            [
+                Actor::user(None, id, company_id, false, permissions(granted)),
+                Actor::integration(None, id, company_id, permissions(granted)),
+            ]
+            .map(|actor| actor.hides_pay())
+        };
+
+        assert_eq!(hides(&["title_without_salary:read"]), [true, true]);
+        for pay in [
+            "title:read",
+            "employee_payment:read",
+            "payroll:read",
+            "salary:read",
+        ] {
+            assert_eq!(
+                hides(&["title_without_salary:read", pay]),
+                [false, false],
+                "{pay}"
+            );
+        }
+        assert_eq!(
+            hides(&["settlement:read", "transaction:read"]),
+            [false, false]
+        );
+    }
+
+    #[test]
+    fn the_pay_is_never_hidden_from_an_owner_the_system_or_an_assistant() {
+        let owner = Actor::user(None, Uuid::now_v7(), Uuid::now_v7(), true, BTreeSet::new());
+
+        assert!(!owner.hides_pay());
+        assert!(!Actor::system(None, Uuid::now_v7()).hides_pay());
+        for reach in [
+            AssistantReach::Member,
+            AssistantReach::Only(permissions(&["title:read"])),
+        ] {
+            assert!(!assistant(&["title:read"], reach).hides_pay());
+        }
     }
 
     #[test]

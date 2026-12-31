@@ -77,6 +77,7 @@ import {
 } from "../lib/withholdings";
 import { TitleSkeleton } from "./detail-parts";
 import { CommercialStatusBadge, WithholdingStatusBadge, commercialStatusLabel } from "./finance-badges";
+import { LateNoteAlert } from "./late-note-alert";
 import {
   DetailSection,
   HarvestValue,
@@ -752,6 +753,7 @@ function PurchaseView({
         onDefinePrice={() => setPricing(true)}
         headingRef={statusHeading}
       />
+      <LateNoteAlert purchase={purchase} />
       <DetailSection id="a-compra" title={PURCHASE_TEXTS.about}>
         <LabeledValueList>
           <LabeledValue
@@ -830,6 +832,7 @@ function PurchaseLoader({ id }: { id: string }) {
   const [track, setTrack] = useState<Track>({ waited: false, status: null, movement: null, text: "" });
   const purchase = useQuery({
     ...purchaseQueryOptions(id),
+    staleTime: 0,
     refetchInterval: wait.refetchWhile(
       (data: Purchase) =>
         isWaiting(data) || (reversalAsked && (data.status === "pending" || data.status === "priced")),

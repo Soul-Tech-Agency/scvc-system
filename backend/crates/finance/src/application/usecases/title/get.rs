@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use super::{TitleView, label_ids};
 use crate::application::ports::partner_directory::PartnerPaymentAccount;
 use crate::application::repositories::traits::document_repository::RefundProof;
+use crate::application::repositories::traits::purchase_withholding_repository::WaitingGuide;
 use crate::application::repositories::traits::title_repository::TitleAuthor;
 use crate::application::usecases::commercial::sale_bill_origins;
 use crate::application::usecases::document::sees_payroll;
@@ -60,6 +61,8 @@ pub struct GetTitleResponse {
     pub encontros: Vec<TitleEncontro>,
     /// On a broker's payable of a sale contract, for who reads sales: what the buyers still owe.
     pub contract_sales_open_amount: Option<i64>,
+    /// On a month's withheld-tax payable, its purchases still without the producer's note.
+    pub waiting_for_note: Option<WaitingGuide>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -239,8 +242,19 @@ impl GetTitleUseCase {
             _ => None,
         };
 
+        let waiting_for_note = match title.origin() {
+            TitleOrigin::MonthlyWithholding(_) => self
+                .repositories
+                .purchase_withholdings
+                .guides_waiting_for_note(actor.company_id(), Some(title.id()))
+                .await?
+                .pop(),
+            _ => None,
+        };
+
         Ok(GetTitleResponse {
             contract_sales_open_amount,
+            waiting_for_note,
             can_not_charge,
             can_encontro,
             encontros,

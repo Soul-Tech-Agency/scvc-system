@@ -216,6 +216,7 @@ finance_freight_list                       read       -        Listar fretes
 finance_freight_register                   write      -        Cadastrar frete
 finance_freight_remove                     write      soft     Remover frete
 finance_freight_update                     write      -        Atualizar frete
+finance_guide_waiting_for_note_list        read       -        Listar guias à espera de nota
 finance_harvest_closing_close              write      -        Fechar safra
 finance_harvest_closing_get                read       -        Consultar fechamento de safra
 finance_harvest_closing_list               read       -        Listar fechamentos de safra
@@ -278,6 +279,7 @@ finance_purchase_get                       read       -        Consultar compra
 finance_purchase_list                      read       -        Listar compras
 finance_purchase_register                  write      -        Cadastrar compra
 finance_purchase_update                    write      -        Atualizar compra
+finance_purchase_waiting_for_note_list     read       -        Listar compras à espera de nota
 finance_purchase_withholding_list          read       -        Listar retenções das compras
 finance_purchase_withholding_recompute_competence closed     -        -
 finance_quality_standard_get               read       -        Consultar padrão de qualidade

@@ -108,7 +108,10 @@ async function sendXml(name = "nf.xml") {
   await userEvent.click(screen.getByRole("button", { name: "Anexar nota" }));
 }
 
-beforeEach(() => resetNavigation());
+beforeEach(() => {
+  resetNavigation();
+  server.use(http.get("/invoices", ({ response }) => response(200).json(pageOf([]))));
+});
 
 describe("InvoiceAttachPage files", () => {
   it("refuses an XML over 1 MB and a PDF over 5 MB with their own messages", async () => {
@@ -549,6 +552,7 @@ describe("InvoiceEditPage states", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("A nota mudou ao mesmo tempo.");
+    await waitFor(() => expect(alert.parentElement).toHaveFocus());
     const before = reads.count;
     await userEvent.click(within(alert).getByRole("button", { name: "Atualizar" }));
 

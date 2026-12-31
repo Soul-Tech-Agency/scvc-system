@@ -1,6 +1,7 @@
 import {
   keepPreviousData,
   queryOptions,
+  useInfiniteQuery,
   useMutation,
   useQuery,
   useQueryClient,
@@ -17,7 +18,9 @@ import {
   producerWithholdingKeys,
   purchaseWithholdingKeys,
   titleKeys,
+  waitingForNoteKeys,
   withholdingTaxKeys,
+  type GuidesWaitingForNoteParams,
   type PurchaseWithholdingListParams,
   type WithholdingTaxListParams,
 } from "./keys";
@@ -30,6 +33,8 @@ export type WithholdingTaxUpdate = components["schemas"]["WithholdingTaxUpdateBo
 export type WithheldAmount = components["schemas"]["WithheldAmountData"];
 export type WithheldAmountPage = components["schemas"]["WithheldAmountListBody"];
 export type WithheldTotal = components["schemas"]["WithheldTotalData"];
+export type GuideWaitingForNote = components["schemas"]["GuideWaitingForNoteData"];
+export type PurchaseWaitingForNote = components["schemas"]["PurchaseWaitingForNoteData"];
 export type ProducerWithholdings = components["schemas"]["ProducerWithholdingsData"];
 export type ProducerWithholdingTax = components["schemas"]["ProducerWithholdingTaxData"];
 export type UpdateProducerWithholdingsBody = components["schemas"]["UpdateProducerWithholdingsBody"];
@@ -137,6 +142,32 @@ export function usePurchaseWithholdings(
   { enabled = true }: { enabled?: boolean } = {},
 ) {
   return useQuery({ ...purchaseWithholdingListQueryOptions(params), placeholderData: keepPreviousData, enabled });
+}
+
+export function useGuidesWaitingForNote(params: GuidesWaitingForNoteParams) {
+  return useQuery({
+    queryKey: waitingForNoteKeys.guides(params),
+    queryFn: async ({ signal }) =>
+      dataOf(await api.GET("/purchase-withholdings/waiting-for-note", { params: { query: params }, signal })),
+    placeholderData: keepPreviousData,
+    staleTime: 0,
+  });
+}
+
+export function usePurchasesWaitingForNote(titleId: string) {
+  return useInfiniteQuery({
+    queryKey: waitingForNoteKeys.purchases(titleId),
+    queryFn: async ({ signal, pageParam }) =>
+      dataOf(
+        await api.GET("/purchase-withholdings/waiting-for-note/purchases", {
+          params: { query: { title_id: titleId, page: pageParam, per_page: 20 } },
+          signal,
+        }),
+      ),
+    initialPageParam: 1,
+    getNextPageParam: ({ meta }) => (meta.page * meta.per_page < meta.total ? meta.page + 1 : undefined),
+    staleTime: 0,
+  });
 }
 
 export function useTaxMonthNotices(sources: readonly TaxMonth[]): (source: TaxMonth) => TaxMonthNotice | null {

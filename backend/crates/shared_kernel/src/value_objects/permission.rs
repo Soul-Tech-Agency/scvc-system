@@ -79,9 +79,15 @@ pub fn key_forbidden_message(permission: &str) -> Option<&'static str> {
         .map(|(_, message)| *message)
 }
 
+/// What each permission brings besides itself. `effective_codes` goes over what was granted once,
+/// never over its own answer: twice, the bills without the pay would bring the pay (#158).
 pub const IMPLIED_PERMISSIONS: &[(&str, &[&str])] = &[
     ("camera:watch", &["camera:read"]),
     ("movement:create", &["stock_entry_exit:create"]),
+    ("title:read", &["title_without_salary:read", "salary:read"]),
+    ("title_without_salary:read", &["title:read"]),
+    ("employee_payment:read", &["salary:read"]),
+    ("payroll:read", &["salary:read"]),
 ];
 
 pub const PAYROLL_READ: &str = "payroll:read";
@@ -504,6 +510,41 @@ mod tests {
             codes(&effective_permissions(&granted(&["camera:watch"]))),
             ["camera:read", "camera:watch"]
         );
+    }
+
+    #[test]
+    fn the_bills_the_employee_payments_and_the_payroll_bring_the_pay() {
+        let brought: [(&str, &[&str]); 4] = [
+            (
+                "title:read",
+                &["salary:read", "title:read", "title_without_salary:read"],
+            ),
+            (
+                "title_without_salary:read",
+                &["title:read", "title_without_salary:read"],
+            ),
+            (
+                "employee_payment:read",
+                &["employee_payment:read", "salary:read"],
+            ),
+            ("payroll:read", &["payroll:read", "salary:read"]),
+        ];
+
+        for (code, effective) in brought {
+            assert_eq!(
+                codes(&effective_permissions(&granted(&[code]))),
+                effective,
+                "{code}"
+            );
+        }
+    }
+
+    #[test]
+    fn going_over_an_effective_list_again_would_give_the_pay_back() {
+        let once = effective_permissions(&granted(&["title_without_salary:read"]));
+
+        assert!(!codes(&once).contains(&"salary:read"));
+        assert!(codes(&effective_permissions(&once)).contains(&"salary:read"));
     }
 
     #[test]

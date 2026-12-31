@@ -30,6 +30,7 @@ export type InputPurchaseListParams = ListParams<"finance_input_purchase_list">;
 export type FreightListParams = ListParams<"finance_freight_list">;
 export type WithholdingTaxListParams = ListParams<"finance_withholding_tax_list">;
 export type PurchaseWithholdingListParams = ListParams<"finance_purchase_withholding_list">;
+export type GuidesWaitingForNoteParams = ListParams<"finance_guide_waiting_for_note_list">;
 export type CommissionListParams = ListParams<"finance_commission_list">;
 export type EncontroListParams = ListParams<"finance_offset_list">;
 export type EmployeePaymentListParams = ListParams<"finance_employee_payment_list">;
@@ -97,6 +98,12 @@ export const inputPurchaseKeys = resourceKeys<InputPurchaseListParams>("input-pu
 export const freightKeys = resourceKeys<FreightListParams>("freights");
 export const withholdingTaxKeys = resourceKeys<WithholdingTaxListParams>("withholding-taxes");
 export const purchaseWithholdingKeys = resourceKeys<PurchaseWithholdingListParams>("purchase-withholdings");
+export const waitingForNoteKeys = {
+  guides: (params: GuidesWaitingForNoteParams) =>
+    [...purchaseWithholdingKeys.all, "waiting-for-note", params] as const,
+  purchases: (titleId: string) =>
+    [...purchaseWithholdingKeys.all, "waiting-for-note", "purchases", titleId] as const,
+};
 export const commissionKeys = resourceKeys<CommissionListParams>("commissions");
 export const encontroKeys = resourceKeys<EncontroListParams>("encontros");
 export const employeePaymentKeys = resourceKeys<EmployeePaymentListParams>("employee-payments");

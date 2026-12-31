@@ -836,6 +836,7 @@ mod tests {
     mod qa_partner_incomplete;
     mod qa_s1i_statements;
     mod qa_s2_small_upload;
+    mod salary_visibility;
     mod service_contracts_served;
     mod tasks_purchase_requests;
     mod time_clock_invitation;
@@ -2944,6 +2945,22 @@ mod tests {
             .collect()
     }
 
+    fn implied_besides_the_cameras() -> Value {
+        json!({
+            "employee_payment:read": ["salary:read"],
+            "movement:create": ["stock_entry_exit:create"],
+            "payroll:read": ["salary:read"],
+            "title:read": ["title_without_salary:read", "salary:read"],
+            "title_without_salary:read": ["title:read"]
+        })
+    }
+
+    fn implied_with_the_cameras() -> Value {
+        let mut implied = implied_besides_the_cameras();
+        implied["camera:watch"] = json!(["camera:read"]);
+        implied
+    }
+
     fn assert_every_listed_code_is_served(body: &serde_json::Value) {
         let data: Vec<String> = serde_json::from_value(body["data"].clone()).unwrap();
         let not_configured: Vec<String> =
@@ -2976,10 +2993,7 @@ mod tests {
                 .iter()
                 .any(|code| code.as_str().unwrap().starts_with("camera:"))
         );
-        assert_eq!(
-            body["implied"],
-            json!({ "movement:create": ["stock_entry_exit:create"] })
-        );
+        assert_eq!(body["implied"], implied_besides_the_cameras());
         assert_eq!(body["not_configured"], json!([]));
         assert_every_listed_code_is_served(&body);
     }
@@ -3006,13 +3020,7 @@ mod tests {
             assert!(data.contains(&code), "{code}");
         }
         assert_eq!(body["not_configured"], json!(camera_codes()));
-        assert_eq!(
-            body["implied"],
-            json!({
-                "camera:watch": ["camera:read"],
-                "movement:create": ["stock_entry_exit:create"]
-            })
-        );
+        assert_eq!(body["implied"], implied_with_the_cameras());
         assert_every_listed_code_is_served(&body);
     }
 
@@ -3023,13 +3031,7 @@ mod tests {
         let body = serde_json::to_value(permissions_body(&catalog, true)).unwrap();
 
         assert_eq!(body["not_configured"], json!([]));
-        assert_eq!(
-            body["implied"],
-            json!({
-                "camera:watch": ["camera:read"],
-                "movement:create": ["stock_entry_exit:create"]
-            })
-        );
+        assert_eq!(body["implied"], implied_with_the_cameras());
         assert_every_listed_code_is_served(&body);
     }
 
@@ -6161,6 +6163,11 @@ mod tests {
             (
                 "GET",
                 "/purchase-withholdings?from=2026-03-01&to=2026-03-31".to_string(),
+            ),
+            ("GET", "/purchase-withholdings/waiting-for-note".to_string()),
+            (
+                "GET",
+                format!("/purchase-withholdings/waiting-for-note/purchases?title_id={id}"),
             ),
             ("GET", "/withholding-notices".to_string()),
             (

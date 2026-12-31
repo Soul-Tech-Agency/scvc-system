@@ -53,6 +53,8 @@ Desktop:
 +------------------------------------------------------------------------------------------------------+
 ```
 
+Between the `SectionNav` and the filters comes the block "Compras à espera de nota" (`missing-notes.md`), which these filters don't touch.
+
 `SectionNav` ("Retenções" is current, `aria-current="page"`; "Impostos cadastrados" goes to `/financeiro/impostos-retidos/impostos`, drawn only with `withholding_tax:read`; with a single visible link it is not drawn). The totals sit in a small `Table` above the list: one row per tax that had something in the period (the API's `meta.totals`). The first column of the list has two lines: the producer's name as the link to the purchase and `purchased_on` below it in `text-muted-foreground`. "Imposto" is "{nome} · {percentual}%" with the rate the purchase copied. The last column, "Competência e vencimento", is the month's guide: the sentence "Competência {mm/aaaa} · vence {dd/mm/aaaa}" (the whole sentence is the link to the conta, with `title:read`) and its situation badge under it. The sentence breaks only at the "·": "Competência 11/2026" and "vence 18/12/2026" are each `whitespace-nowrap`. A row whose month has no conta (`title_id` null) shows "Competência {mm/aaaa}" only, as plain text, with no link and no badge. A row with a pending competence adds the mark described in "States and texts".
 
 A **Revertido** row is not hidden or moved: it keeps its place by date, carries its badge, and the "Revertido" column of the totals counts it apart. When the totals have any revertido above zero, a line under the table explains it (see "States and texts").

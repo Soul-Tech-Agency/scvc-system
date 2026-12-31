@@ -6389,6 +6389,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/purchase-withholdings/waiting-for-note": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_guide_waiting_for_note_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/purchase-withholdings/waiting-for-note/purchases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_purchase_waiting_for_note_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/purchases": {
         parameters: {
             query?: never;
@@ -14725,6 +14757,58 @@ export interface components {
             /** Format: int64 */
             total: number | null;
         };
+        /** @description A month's withheld-tax payable with purchases whose producer's note is not here yet */
+        GuideWaitingForNoteData: {
+            /**
+             * Format: int64
+             * @description Cents of its tax withheld from those purchases
+             * @example 58680
+             */
+            amount: number;
+            /**
+             * Format: date
+             * @description Its earliest installment still open, or its last one when all are settled
+             * @example 2026-12-18
+             */
+            due_on: string;
+            /** @description Nothing is left to pay on it */
+            guide_paid: boolean;
+            /**
+             * Format: int64
+             * @example 3
+             */
+            purchases_count: number;
+            /** @example Funrural retido em 11/2026 */
+            title_description: string;
+            /** Format: uuid */
+            title_id: string;
+        };
+        GuideWaitingForNoteListBody: {
+            data: components["schemas"]["GuideWaitingForNoteData"][];
+            meta: components["schemas"]["GuideWaitingForNoteListMeta"];
+        };
+        GuideWaitingForNoteListMeta: {
+            /**
+             * Format: int64
+             * @description Cents of tax withheld from them
+             * @example 58680
+             */
+            amount: number;
+            /** @description Competence months of the chosen `guides`, newest first, whatever `competence` */
+            months: string[];
+            /**
+             * Format: int64
+             * @description Purchases waiting in payables already paid, each counted once, whatever the filters
+             * @example 0
+             */
+            paid_purchases_count: number;
+            /**
+             * Format: int64
+             * @description Purchases of the payables listed, each counted once
+             * @example 3
+             */
+            purchases_count: number;
+        };
         HarvestBody: {
             data: components["schemas"]["HarvestData"];
         };
@@ -15888,6 +15972,45 @@ export interface components {
             occurred_at: string;
             /** @example invalid_credential */
             reason: string;
+        };
+        /**
+         * @description `offer`: the producer isn't paid, so the taxes still fit; `paid`: he is, and nothing changes
+         * @enum {string}
+         */
+        LateNoteCaseData: "offer" | "paid";
+        LateNoteData: {
+            case: components["schemas"]["LateNoteCaseData"];
+            /**
+             * Format: date
+             * @description The month closed in finance that refuses the change; `null` when none does
+             * @example 2026-11-01
+             */
+            closed_month: string | null;
+            /**
+             * Format: int64
+             * @description What the producer receives as it is
+             * @example 1000000
+             */
+            current_net_value: number | null;
+            /**
+             * Format: int64
+             * @description What he would receive with the taxes
+             * @example 983700
+             */
+            new_net_value: number | null;
+            taxes: components["schemas"]["LateNoteTaxData"][];
+            /**
+             * Format: int64
+             * @description Cents the taxes would take; `null` without a price, as the two below
+             * @example 16300
+             */
+            withheld_total: number | null;
+        };
+        LateNoteTaxData: {
+            /** @example Funrural */
+            name: string;
+            /** @example 1.63 */
+            rate: string;
         };
         LaunchedMonthData: {
             /**
@@ -18728,6 +18851,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             items: components["schemas"]["PurchaseItemData"][];
+            late_note?: components["schemas"]["LateNoteData"] | null;
             /**
              * Format: int64
              * @example 2951100
@@ -18926,6 +19050,35 @@ export interface components {
             unit: string;
             /** Format: int64 */
             version: number;
+        };
+        PurchaseWaitingForNoteData: {
+            /**
+             * Format: int64
+             * @example 32600
+             */
+            amount: number;
+            /**
+             * Format: int64
+             * @example 2000000
+             */
+            gross_value: number;
+            /** @example João da Silva */
+            producer_name: string | null;
+            producer_note: components["schemas"]["ProducerNoteData"] | null;
+            /** @example Soja */
+            product_name: string | null;
+            /** Format: uuid */
+            purchase_id: string;
+            /** Format: date */
+            purchased_on: string;
+            /** @example 1.63 */
+            rate: string;
+            /** @example Funrural */
+            tax_name: string;
+        };
+        PurchaseWaitingForNoteListBody: {
+            data: components["schemas"]["PurchaseWaitingForNoteData"][];
+            meta: components["schemas"]["PageMeta"];
         };
         PurchaseWithholdingData: {
             /**
@@ -25368,6 +25521,19 @@ export interface components {
             /** @description The text to show, in pt-BR */
             message: string;
         };
+        TitleWaitingForNoteData: {
+            /**
+             * Format: int64
+             * @description Cents of tax withheld from them
+             * @example 58680
+             */
+            amount: number;
+            /**
+             * Format: int64
+             * @example 3
+             */
+            purchases_count: number;
+        };
         TitleWithPaymentAccountBody: {
             data: components["schemas"]["TitleWithPaymentAccountData"];
         };
@@ -25397,6 +25563,7 @@ export interface components {
             /** @description The payments that were reversed, the first reversed first; absent without one */
             reversed_payments?: components["schemas"]["TitleReversedPaymentData"][];
             shareholder_mark: components["schemas"]["TitleShareholderMark"] | null;
+            waiting_for_note?: components["schemas"]["TitleWaitingForNoteData"] | null;
         };
         TokenBody: {
             /** @example sca_c2VjcmV0LW9mLTMyLWJ5dGVz */
@@ -73119,6 +73286,179 @@ export interface operations {
                 };
             };
             /** @description Invalid `mode`, period, `purchase_ids` (over 500 or repeated), `note` ("Informe o motivo para mover meses já pagos.") or a missing `plan_digest` ("Simule antes de aplicar.") (`invalid`, with `field`); or more than 5.000 purchases in scope (`recompute_too_large`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_guide_waiting_for_note_list: {
+        parameters: {
+            query?: {
+                /**
+                 * @description `open` (the default: something still to pay) or `paid`
+                 * @example paid
+                 */
+                guides?: string;
+                /**
+                 * @description A date of the competence month; absent, every month
+                 * @example 2026-11-01
+                 */
+                competence?: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The months' withheld-tax payables with purchases waiting for the producer's note: a tax withheld in force on a live purchase, whatever its `producer_note`, with no note linked, as its competence month reads it. Earliest due first (`due_on`, `title_description`, then `title_id`). Each payable has its own purchases, so a purchase with two taxes is in two of them */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuideWaitingForNoteListBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `purchase:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The company is a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A `guides` other than `open` or `paid` (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_purchase_waiting_for_note_list: {
+        parameters: {
+            query: {
+                title_id: string;
+                /** @example 1 */
+                page?: number;
+                /** @example 20 */
+                per_page?: number;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The purchases of one month's withheld-tax payable that wait for the producer's note, each with that payable's tax, oldest first (`purchased_on`, the purchase's `created_at`, then `id`); empty when none waits or `title_id` is not one of the company's */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchaseWaitingForNoteListBody"];
+                };
+            };
+            /** @description Malformed query or a missing `title_id` (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `purchase:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The company is a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid page (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;

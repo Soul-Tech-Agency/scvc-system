@@ -6,7 +6,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 
-import { ApiError } from "@/lib/api/api-error";
+import { useCan } from "@/lib/account/active-company-context";
 import { api, companyHeaders, dataOf } from "@/lib/api/client";
 import { refuseUnexpectedRepeat, useRegisterKey } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
@@ -25,7 +25,6 @@ import { ANOTHER_MODULE_WINDOW, useWaitWindow } from "@/lib/wait-window";
 import { importKeys } from "../import/import-queries";
 
 export const ATTACH_INVOICE_PATH = "/invoices";
-export const ALREADY_LINKED_MESSAGE = "Esta nota já foi ligada. Atualize para ver.";
 
 export type UpdateInvoiceBody = components["schemas"]["UpdateInvoiceBody"];
 export type CorrectInvoiceBody = components["schemas"]["CorrectInvoiceBody"];
@@ -134,6 +133,21 @@ export function useAttentionCount(status: InvoiceIssueStatus) {
   });
 }
 
+export function usePurchaseNotes(purchaseId: string | null, { enabled = true } = {}) {
+  const canRead = useCan("invoice:read");
+  const params: InvoiceListParams = {
+    operation: "purchase",
+    operation_id: purchaseId ?? "",
+    direction: "received",
+    per_page: 100,
+  };
+  return useQuery({
+    queryKey: invoiceKeys.list(params),
+    queryFn: ({ signal }) => fetchInvoices(params, signal),
+    enabled: enabled && canRead && purchaseId !== null,
+  });
+}
+
 export function useInvoice(id: string) {
   const wait = useWaitWindow(ANOTHER_MODULE_WINDOW);
   const query = useQuery({
@@ -175,13 +189,9 @@ export function useUpdateInvoice(id: string) {
 }
 
 export function useLinkInvoice(id: string) {
-  return useInvoiceMutation(async (body: UpdateInvoiceBody) => {
-    const current = await fetchInvoice(id);
-    if (current.operation_id) {
-      throw new ApiError({ status: 409, code: "conflict", message: ALREADY_LINKED_MESSAGE });
-    }
-    return updateInvoice(id, body);
-  });
+  return useInvoiceMutation((link: Pick<UpdateInvoiceBody, "operation" | "operation_id">) =>
+    updateInvoice(id, { ...link, expected_operation_id: null }),
+  );
 }
 
 export function useAttachInvoice() {

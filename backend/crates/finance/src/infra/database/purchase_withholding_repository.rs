@@ -1,13 +1,13 @@
 use async_trait::async_trait;
 use chrono::NaiveDate;
-use shared_kernel::{PageRequest, RepositoryError};
+use shared_kernel::{Page, PageRequest, RepositoryError};
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::corrupt;
 use crate::application::repositories::traits::purchase_withholding_repository::{
-    PurchaseWithholdingFilter, PurchaseWithholdingRepository, WithheldEntry, WithheldPage,
-    WithheldTotal,
+    PurchaseWithholdingFilter, PurchaseWithholdingRepository, WaitingGuide, WaitingPurchase,
+    WithheldEntry, WithheldPage, WithheldTotal,
 };
 use crate::enterprise::value_objects::installment_status::InstallmentStatus;
 use crate::enterprise::value_objects::withholding_rate::WithholdingRate;
@@ -35,6 +35,49 @@ macro_rules! withheld_where {
             AND ($4::uuid IS NULL OR w.tax_id = $4)
             AND ($5::uuid IS NULL OR p.producer_id = $5)
             AND ($6::text IS NULL OR w.status = $6)"
+    };
+}
+
+/// No note is linked to the purchase `p`, whatever its key or date: the same links
+/// `competence::sources` reads its month from.
+macro_rules! no_note {
+    () => {
+        "NOT EXISTS (SELECT 1 FROM finance.fiscal_notes fn
+                     WHERE fn.company_id = p.company_id AND fn.direction = 'received'
+                       AND fn.status = 'active' AND fn.operation = 'purchase'
+                       AND fn.operation_id = p.id)
+         AND NOT EXISTS (SELECT 1 FROM finance.titles b
+                         JOIN finance.fiscal_notes fn
+                           ON fn.company_id = b.company_id AND fn.title_id = b.id
+                          AND fn.direction = 'received' AND fn.status = 'active'
+                         WHERE b.company_id = p.company_id AND b.origin = 'purchase'
+                           AND b.origin_id = p.id AND b.deleted_at IS NULL)
+         AND NOT EXISTS (SELECT 1 FROM finance.titles b
+                         JOIN finance.document_visible_links l
+                           ON l.owner_title_id = b.id AND l.company_id = b.company_id
+                         JOIN finance.documents d
+                           ON d.id = l.document_id AND d.doc_type = 'nota_fiscal'
+                          AND d.purged_at IS NULL
+                         WHERE b.company_id = p.company_id AND b.origin = 'purchase'
+                           AND b.origin_id = p.id AND b.deleted_at IS NULL)"
+    };
+}
+
+/// The taxes in force of live purchases without a note, each in its guide `t`.
+macro_rules! waiting_for_note {
+    () => {
+        concat!(
+            withheld_from!(),
+            " JOIN finance.monthly_withholdings m
+                ON m.company_id = p.company_id AND m.tax_id = w.tax_id AND m.month = c.month
+              JOIN finance.titles t
+                ON t.company_id = p.company_id AND t.origin = 'monthly_withholding'
+               AND t.origin_id = m.id AND t.deleted_at IS NULL
+               AND t.reversed_by_offset_id IS NULL
+              WHERE p.company_id = $1 AND ($2::uuid IS NULL OR t.id = $2)
+                AND p.status = 'priced' AND w.status = 'withheld' AND w.amount > 0 AND ",
+            no_note!()
+        )
     };
 }
 
@@ -101,6 +144,30 @@ struct TotalRow {
     name: String,
     amount: i64,
     reverted: i64,
+}
+
+#[derive(sqlx::FromRow)]
+struct WaitingGuideRow {
+    title_id: Uuid,
+    title_description: String,
+    month: NaiveDate,
+    due_on: NaiveDate,
+    paid: bool,
+    amount: i64,
+    purchase_ids: Vec<Uuid>,
+}
+
+#[derive(sqlx::FromRow)]
+struct WaitingPurchaseRow {
+    purchase_id: Uuid,
+    producer_id: Uuid,
+    purchased_on: NaiveDate,
+    product_id: Uuid,
+    gross_value: i64,
+    tax_name: String,
+    rate: i32,
+    amount: i64,
+    producer_note: Option<String>,
 }
 
 pub struct PgPurchaseWithholdingRepository {
@@ -205,5 +272,104 @@ impl PurchaseWithholdingRepository for PgPurchaseWithholdingRepository {
             total,
             totals,
         })
+    }
+
+    async fn guides_waiting_for_note(
+        &self,
+        company_id: Uuid,
+        title_id: Option<Uuid>,
+    ) -> Result<Vec<WaitingGuide>, RepositoryError> {
+        let guides = sqlx::query_as::<_, WaitingGuideRow>(concat!(
+            "SELECT g.title_id, g.title_description, g.month, s.due_on, s.paid, g.amount,
+                    g.purchase_ids
+             FROM (SELECT t.id AS title_id, t.description AS title_description, m.month,
+                          SUM(w.amount)::bigint AS amount,
+                          array_agg(p.id ORDER BY p.id) AS purchase_ids",
+            waiting_for_note!(),
+            " GROUP BY t.id, t.description, m.month) g
+             CROSS JOIN LATERAL (
+               SELECT COALESCE(MIN(n.due_on) FILTER (WHERE n.settled < n.amount),
+                               (array_agg(n.due_on ORDER BY n.number DESC))[1]) AS due_on,
+                      bool_and(n.settled >= n.amount) AS paid
+               FROM finance.installments n WHERE n.title_id = g.title_id
+             ) s
+             ORDER BY s.due_on, g.title_description, g.title_id"
+        ))
+        .bind(company_id)
+        .bind(title_id)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(guides
+            .into_iter()
+            .map(|row| WaitingGuide {
+                title_id: row.title_id,
+                title_description: row.title_description,
+                month: row.month,
+                due_on: row.due_on,
+                paid: row.paid,
+                amount: row.amount,
+                purchase_ids: row.purchase_ids,
+            })
+            .collect())
+    }
+
+    async fn has_note(&self, company_id: Uuid, purchase_id: Uuid) -> Result<bool, RepositoryError> {
+        Ok(sqlx::query_scalar(concat!(
+            "SELECT EXISTS (SELECT 1 FROM finance.purchases p
+                            WHERE p.company_id = $1 AND p.id = $2 AND NOT (",
+            no_note!(),
+            "))"
+        ))
+        .bind(company_id)
+        .bind(purchase_id)
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
+    async fn purchases_waiting_for_note(
+        &self,
+        company_id: Uuid,
+        title_id: Uuid,
+        page: &PageRequest,
+    ) -> Result<Page<WaitingPurchase>, RepositoryError> {
+        let items = sqlx::query_as::<_, WaitingPurchaseRow>(concat!(
+            "SELECT p.id AS purchase_id, p.producer_id, p.purchased_on, p.product_id,
+                    i.value AS gross_value, w.name AS tax_name, w.rate, w.amount,
+                    p.producer_note",
+            waiting_for_note!(),
+            " ORDER BY p.purchased_on, p.created_at, p.id LIMIT $3 OFFSET $4"
+        ))
+        .bind(company_id)
+        .bind(title_id)
+        .bind(page.limit())
+        .bind(page.offset())
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(|row| {
+            Ok(WaitingPurchase {
+                purchase_id: row.purchase_id,
+                producer_id: row.producer_id,
+                purchased_on: row.purchased_on,
+                product_id: row.product_id,
+                gross_value: row.gross_value,
+                tax_name: row.tax_name,
+                rate: WithholdingRate::new(row.rate).map_err(corrupt)?,
+                amount: row.amount,
+                producer_note: row
+                    .producer_note
+                    .as_deref()
+                    .map(str::parse)
+                    .transpose()
+                    .map_err(corrupt)?,
+            })
+        })
+        .collect::<Result<_, RepositoryError>>()?;
+        let total: i64 = sqlx::query_scalar(concat!("SELECT count(*)", waiting_for_note!()))
+            .bind(company_id)
+            .bind(title_id)
+            .fetch_one(&self.pool)
+            .await?;
+        Ok(Page { items, total })
     }
 }

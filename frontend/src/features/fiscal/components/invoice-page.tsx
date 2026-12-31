@@ -292,6 +292,11 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
     void query.refetch();
   };
 
+  const refreshLink = () => {
+    pendingFocus.current = LINK_VALUE_ID;
+    refresh();
+  };
+
   const runRetry = async () => {
     if (retry.isPending) return;
     setRefusal(null);
@@ -697,7 +702,7 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
               invoice={invoice}
               suggestion={suggestion}
               onLinked={() => pendingFocus.current = LINK_VALUE_ID}
-              onRefresh={refresh}
+              onRefresh={refreshLink}
             />
           ) : null}
         </div>
@@ -801,10 +806,7 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
           invoice={invoice}
           open={linkingTicket}
           onOpenChange={setLinkingTicket}
-          onRefresh={() => {
-            pendingFocus.current = LINK_VALUE_ID;
-            refresh();
-          }}
+          onRefresh={refreshLink}
         />
       ) : null}
       <RemoveInvoiceDialog
