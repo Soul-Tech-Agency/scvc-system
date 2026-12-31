@@ -788,7 +788,7 @@ fn every_catalog_writer_commits_through_the_period_lock() {
             .join("src/application/usecases")
             .join(file);
         let text = std::fs::read_to_string(&path).unwrap();
-        let code = text.split("#[cfg(test)]").next().unwrap_or_default();
+        let code = text.split("\n#[cfg(test)]").next().unwrap_or_default();
         assert!(code.contains(guard), "{file}");
         assert!(
             !code.contains("unit_of_work.commit(") || guard == "counterparties.check(",
