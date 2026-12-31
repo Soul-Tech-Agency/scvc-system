@@ -7,6 +7,7 @@ import { Toaster } from "@/components/ui/sonner";
 import type { CompanyKind } from "@/lib/navigation";
 import { GATHER_MS, forgetNoticeSounds } from "@/lib/notice-sound";
 import { forgetNoticeTones } from "@/lib/notice-tones";
+import { SLOW_NOTICE_REFRESH_MS } from "@/lib/query-client";
 import { SCALE_REVIEW_SUMMARY_KEY, SUMMARY_REFRESH_MS } from "@/lib/records/scale-review-summary";
 import { NEGATIVE_NOTICE_PARAMS, stockBalanceKeys, type StockBalance } from "@/lib/records/stock-balances";
 import { installAudio } from "@/test/audio";
@@ -16,7 +17,6 @@ import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
 import { renderInCompany, restrictedTo } from "@/test/render";
 
-import { COUNT_REFRESH_MS } from "./count-notices";
 import { NoticeBell } from "./notice-bell";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -295,7 +295,7 @@ describe("the notices that count a list", () => {
   });
 
   it("read the discounts every 30 seconds, with the other lists of the scale, and the balances every 5 minutes", async () => {
-    expect(COUNT_REFRESH_MS).toBe(300_000);
+    expect(SLOW_NOTICE_REFRESH_MS).toBe(300_000);
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     const asked = serveCounts(1, 1);
     renderBell();
@@ -306,7 +306,7 @@ describe("the notices that count a list", () => {
     expect(asked.tickets).toBe(0);
     expect(asked.balances).toHaveLength(1);
 
-    await act(async () => void vi.advanceTimersByTime(COUNT_REFRESH_MS));
+    await act(async () => void vi.advanceTimersByTime(SLOW_NOTICE_REFRESH_MS));
     await vi.waitFor(() => expect(asked.balances).toHaveLength(2));
   });
 });

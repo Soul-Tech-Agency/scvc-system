@@ -33,8 +33,8 @@ pub async fn claim(
         return Ok(Vec::new());
     }
 
-    let rows: Vec<(Uuid, serde_json::Value)> = sqlx::query_as(
-        "SELECT id, payload FROM outbox.events
+    let rows: Vec<(Uuid, serde_json::Value, i32)> = sqlx::query_as(
+        "SELECT id, payload, attempts FROM outbox.events
          WHERE failed_at IS NULL AND next_attempt_at <= now() AND event_type = ANY($1)
          ORDER BY created_at, id
          LIMIT $2
@@ -46,9 +46,12 @@ pub async fn claim(
     .await?;
 
     let mut envelopes = Vec::with_capacity(rows.len());
-    for (id, payload) in rows {
+    for (id, payload, attempts) in rows {
         match serde_json::from_value::<EventEnvelope>(payload) {
-            Ok(envelope) => envelopes.push(envelope),
+            Ok(envelope) => envelopes.push(EventEnvelope {
+                attempts,
+                ..envelope
+            }),
             Err(_) => retry(conn, id, "the stored envelope could not be decoded").await?,
         }
     }
@@ -532,7 +535,9 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn claim_takes_an_event_again_once_its_retry_time_has_come(pool: PgPool) {
+    async fn claim_takes_an_event_again_once_its_retry_time_has_come_and_counts_its_tries(
+        pool: PgPool,
+    ) {
         create_outbox(&pool).await;
         let event = user_purged();
         store(&pool, std::slice::from_ref(&event)).await;
@@ -551,7 +556,13 @@ mod tests {
             .unwrap();
         let claimed = claim(&mut conn, &types(&["UserPurged"]), 20).await.unwrap();
 
-        assert_eq!(claimed, vec![event]);
+        assert_eq!(
+            claimed,
+            vec![EventEnvelope {
+                attempts: 1,
+                ..event
+            }]
+        );
     }
 
     #[sqlx::test(migrations = false)]

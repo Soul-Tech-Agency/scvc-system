@@ -6,8 +6,8 @@ import { describe, expect, it } from "vitest";
 import { FIELD_LABELS, NESTED_FIELD_LABELS } from "./audit-fields";
 import { actionFitsEntity, actionLabel, actionOptions, isKnownEntity } from "./audit-labels";
 
-const CRATES = resolve(process.cwd(), "../backend/crates");
-const NOT_READ = /(?:^|[/_])(?:tests?|fakes|fixtures|ports|repositories|gateways|definition)(?:\/|\.rs$)/;
+const BACKEND = resolve(process.cwd(), "../backend");
+const NOT_READ = /(?:^|\/)qa_|(?:^|[/_])(?:tests?|fakes|fixtures|ports|repositories|gateways|definition)(?:\/|\.rs$)/;
 const NOT_ACTIONS = /^taxes\.|_$/;
 const ACTIONS_OF_NO_COMPANY = [
   /^auth\.(?:login_code|session|user_|clean_up|assistant_clean_up)/,
@@ -15,27 +15,32 @@ const ACTIONS_OF_NO_COMPANY = [
   /^party\.(?:user|contact_change)\./,
   /^staff\.[a-z_]+_run$/,
   /\.user_purged$/,
+  /^outbox\./,
 ];
 const FILES_OF_NO_COMPANY = [
   /\/session\//,
   /\/company[a-z_]*\/purge\.rs$/,
   /\/(?:clean_up|purge_user|purge_user_credentials|purge_of_user|purge_of_company)\.rs$/,
-  /\/(?:start_authorization|salary\/run|publish_terminations|import\/view|precheck)\.rs$/,
+  /\/(?:start_authorization|salary\/run|publish_terminations|import\/view|precheck|outbox_events)\.rs$/,
 ];
 const ONLY_IN_A_HASH = ["replace", "request", "v"];
 
-const sources = readdirSync(CRATES).flatMap((crate) =>
-  ["application", "enterprise/services"].flatMap((layer) => {
-    const folder = resolve(CRATES, crate, "src", layer);
-    const paths = existsSync(folder) ? readdirSync(folder, { recursive: true, encoding: "utf8" }) : [];
-    return paths
-      .filter((path) => path.endsWith(".rs") && !NOT_READ.test(path))
-      .map((path) => ({
-        path: `${crate}/${path}`,
-        code: readFileSync(resolve(folder, path), "utf8").split(/#\[cfg\(test\)\]\s*mod [a-z_]+ \{/)[0],
-      }));
-  }),
-);
+function read(name: string, folder: string): { path: string; code: string }[] {
+  const paths = existsSync(folder) ? readdirSync(folder, { recursive: true, encoding: "utf8" }) : [];
+  return paths
+    .filter((path) => path.endsWith(".rs") && !NOT_READ.test(path))
+    .map((path) => ({
+      path: `${name}/${path}`,
+      code: readFileSync(resolve(folder, path), "utf8").split(/#\[cfg\(test\)\]\s*(?:pub\(crate\) )?mod [a-z_]+ \{/)[0],
+    }));
+}
+
+const crates = readdirSync(resolve(BACKEND, "crates")).map((name) => ({ name, src: resolve(BACKEND, "crates", name, "src") }));
+const outside = [...crates.flatMap(({ name, src }) => read(name, resolve(src, "infra"))), ...read("app", resolve(BACKEND, "app/src"))];
+const sources = [
+  ...crates.flatMap(({ name, src }) => ["application", "enterprise/services"].flatMap((layer) => read(name, resolve(src, layer)))),
+  ...outside.filter(({ code }) => code.includes("ActionPerformed::new(")),
+];
 
 function matches(patterns: readonly RegExp[], text: string): boolean {
   return patterns.some((pattern) => pattern.test(text));
@@ -54,7 +59,7 @@ const composed = sources.flatMap(({ path, code }) => {
   return found(siblings, /_action\([^"()]*"([a-z_.]+)"/g).map((usecase) => `${start}.${usecase}`);
 });
 const actions = [
-  ...found(sources, /"([a-z_]+(?:\.[a-z_]+){2,3})"/g, /ActionPerformed::new\([^",]*,\s*"([a-z_]+\.[a-z_]+)"/g),
+  ...found(sources, /"([a-z_]+(?:\.[a-z_]+){2,3})"/g, /ActionPerformed::new\((?:[^",()]|\([^()]*\))*,\s*"([a-z_]+\.[a-z_]+)"/g),
   ...composed,
 ].filter((code) => !NOT_ACTIONS.test(code) && !matches(ACTIONS_OF_NO_COMPANY, code));
 const offered = actionOptions(null).map((option) => option.value);
@@ -66,6 +71,7 @@ describe("what the server writes in the history", () => {
         "staff.employee.absence_register",
         "staff.partner_purged",
         "inventory.movement.reverse_ticket_stock",
+        "weighing.ticket.possible_duplicate",
         "printable_forms.template.draft.start",
       ]),
     );

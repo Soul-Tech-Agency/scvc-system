@@ -5,6 +5,7 @@ import { decimalString, formatCount, formatDuration } from "@/lib/formatters";
 import { maskCep } from "@/lib/masks";
 import { formatYearMonth } from "@/lib/month";
 import { BANK_ACCOUNT_KIND_LABELS, PAYMENT_METHOD_LABELS, PIX_KEY_TYPE_LABELS } from "@/lib/payment-accounts";
+import { formatPercent, rateHundredths } from "@/lib/percent";
 import { permissionLabel } from "@/lib/permissions";
 import { CROPS, PRODUCT_CATEGORIES } from "@/lib/product-categories";
 import { RECORD_FILE_KIND_LABELS } from "@/lib/record-file";
@@ -32,8 +33,8 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
   scale_code: "Código do ticket",
   ticket_id: "Ticket",
   direction: "Sentido",
-  tare_weight_kg: "Tara",
-  gross_weight_kg: "Peso bruto",
+  tare_weight_kg: "Tara (kg)",
+  gross_weight_kg: "Peso bruto (kg)",
   first_weighing_at: "1ª pesagem",
   second_weighing_at: "2ª pesagem",
   tractor_plate: "Placa do cavalo",
@@ -394,7 +395,7 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
   files: "Arquivos",
   files_added: "Arquivos incluídos",
   final_grams: "Peso final",
-  final_weight_kg: "Peso final",
+  final_weight_kg: "Peso final (kg)",
   first_close_month: "Primeiro mês do fechamento",
   first_number: "Primeiro número",
   fiscal_invoice_id: "Nota fiscal",
@@ -542,7 +543,7 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
   negative_balances: "Saldos negativos",
   net: "Líquido",
   net_grams: "Peso líquido",
-  net_weight_kg: "Peso líquido",
+  net_weight_kg: "Peso líquido (kg)",
   new_content_digest: "Código de conferência do documento novo",
   new_ticket_id: "Ticket novo",
   next_attempt_at: "Próxima tentativa",
@@ -804,7 +805,7 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
   stock_movement_id: "Movimento do estoque",
   stock_rejection: "Motivo da recusa do estoque",
   stock_status: "Situação no estoque",
-  stock_weight_kg: "Peso no estoque",
+  stock_weight_kg: "Peso no estoque (kg)",
   store_name: "Loja",
   subcategory: "Tipo do produto",
   suggested_amount: "Valor sugerido",
@@ -839,7 +840,7 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
   ticket_code: "Código do ticket",
   ticket_count: "Quantidade de tickets",
   ticket_ids: "Tickets",
-  ticket_weight_kg: "Peso do ticket",
+  ticket_weight_kg: "Peso do ticket (kg)",
   tickets: "Tickets",
   title: "Conta",
   title_ids: "Contas",
@@ -896,7 +897,7 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
   waiver_allocations: "Isenção por contrato",
   weighed_on: "Data da pesagem",
   weight_check: "Peso conferido",
-  weight_kg: "Peso",
+  weight_kg: "Peso (kg)",
   what_to_look_at: "O que olhar",
   width: "Largura",
   withdrawal: "Retirada",
@@ -1080,8 +1081,6 @@ export const VALUE_LABELS: Readonly<Record<string, Readonly<Record<string, strin
     loss: "Perda",
     reversal: "Estorno",
     recorded: "Registro",
-    opening: "O que já era devido",
-    carry: "Levado para a próxima fatura",
     charge: "Cobrança",
     waive: "Não cobrada",
     offset: "Compensação",
@@ -1118,6 +1117,13 @@ export const VALUE_LABELS: Readonly<Record<string, Readonly<Record<string, strin
     number: "Número",
     chart: "Gráfico",
     other: "Outro",
+  },
+  "entry.kind": {
+    opening: "O que já era devido",
+    purchase: "Compra",
+    charge: "Encargo",
+    credit: "Crédito",
+    carry: "Levado para a próxima fatura",
   },
   new_kind: EMPLOYMENT_KINDS,
   account_kind: BANK_ACCOUNT_KIND_LABELS,
@@ -2071,6 +2077,7 @@ export function fieldDisplay(path: FieldPath, value: unknown): FieldDisplay {
     if (kind === "phone") return { type: "phone", value };
     if (kind === "document") return { type: "document", value };
     if (kind === "cep" && CEP.test(value)) return { type: "text", text: maskCep(value) };
+    if (kind === "percent" && rateHundredths(value) !== null) return { type: "text", text: formatPercent(value) };
     const label = valueLabel(path, value);
     if (label !== value) return { type: "text", text: label };
     if (isDateTime(value)) return { type: "datetime", value };

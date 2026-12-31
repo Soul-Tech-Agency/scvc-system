@@ -189,18 +189,13 @@ async fn within_daily_limits(
     Ok(kept)
 }
 
-/// Whether an event may have been tried before, by its age.
-fn tried_before(event_id: Uuid, now: DateTime<Utc>) -> bool {
-    event_id
-        .get_timestamp()
-        .and_then(|created| DateTime::from_timestamp(created.to_unix().0.try_into().ok()?, 0))
-        .is_some_and(|created| now - created > FIRST_RETRY)
-}
-
 /// The message a try starts with: the first one in the first try, and any of them after it, so
 /// that one that always times out doesn't keep the others of its channel waiting every time.
 fn first_of_the_try(event_id: Uuid, now: DateTime<Utc>, messages: usize) -> usize {
-    if !tried_before(event_id, now) {
+    let created = event_id
+        .get_timestamp()
+        .and_then(|created| DateTime::from_timestamp(created.to_unix().0.try_into().ok()?, 0));
+    if created.is_none_or(|created| now - created <= FIRST_RETRY) {
         return 0;
     }
     now.timestamp_subsec_millis() as usize % messages

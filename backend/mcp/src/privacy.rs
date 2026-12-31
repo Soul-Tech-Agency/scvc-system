@@ -912,10 +912,20 @@ fn restrict_bill_lines(bill: &mut Value, employees: &Employees) {
     }
 }
 
+/// Whether a list of the block, at any depth, was cut at its ceiling (`truncated`).
+fn is_cut(block: &Value) -> bool {
+    block
+        .as_object()
+        .into_iter()
+        .flatten()
+        .any(|(key, value)| (key.ends_with("truncated") && value == true) || is_cut(value))
+}
+
 /// A sócio's position with a payroll line, which leaves the answer: every block that holds the
-/// line loses its total, and the position its net.
+/// line loses its total, and the position its net. In a company with a payroll title, a list cut
+/// at its ceiling counts as holding one, which may be among the lines left out.
 fn drop_position_totals(block: &mut Value, employees: &Employees) {
-    if employees.names_payroll(block)
+    if (employees.names_payroll(block) || (employees.payroll_titles && is_cut(block)))
         && let Some(fields) = block.as_object_mut()
     {
         fields.retain(|key, _| !matches!(key.as_str(), "total" | "net"));
@@ -1674,6 +1684,54 @@ mod tests {
             full("finance_shareholder_position_get", &mut body, &employees).unwrap();
             assert_eq!(body, expected, "{list}");
         }
+    }
+
+    #[test]
+    fn a_list_cut_at_its_ceiling_counts_as_a_payroll_line_in_a_company_with_one() {
+        let position = |bills_cut: bool, payables_cut: bool| {
+            json!({ "data": {
+                "company_owes": {
+                    "total": 200,
+                    "open_payables": [{ "title_id": "t1", "amount": 200 }],
+                    "open_payables_truncated": payables_cut,
+                },
+                "shareholder_owes": {
+                    "total": 500,
+                    "paid_bills": { "total": 200, "truncated": bills_cut, "items": [] },
+                    "open_receivables": { "total": 300, "truncated": false, "items": [] },
+                },
+                "net": { "amount": -300, "grain_value_missing": false },
+            } })
+        };
+        let left_out = |mut shown: Value, employees: &Employees| {
+            full("finance_shareholder_position_get", &mut shown, employees).unwrap();
+            [
+                "/data/net",
+                "/data/company_owes/total",
+                "/data/shareholder_owes/total",
+                "/data/shareholder_owes/paid_bills/total",
+                "/data/shareholder_owes/open_receivables/total",
+            ]
+            .into_iter()
+            .filter(|total| shown.pointer(total).is_none())
+            .collect::<Vec<_>>()
+        };
+        let payroll = with_a_payroll_title();
+
+        assert_eq!(
+            left_out(position(true, false), &payroll),
+            [
+                "/data/net",
+                "/data/shareholder_owes/total",
+                "/data/shareholder_owes/paid_bills/total"
+            ]
+        );
+        assert_eq!(
+            left_out(position(false, true), &payroll),
+            ["/data/net", "/data/company_owes/total"]
+        );
+        assert!(left_out(position(false, false), &payroll).is_empty());
+        assert!(left_out(position(true, true), &employees()).is_empty());
     }
 
     #[test]
