@@ -16,6 +16,7 @@ use uuid::Uuid;
 
 use super::manual_ticket::ManualDiscountsBody;
 use super::{WeighingState, present};
+use crate::application::ports::harvest_catalog::MovedStock;
 use crate::application::repositories::traits::ticket_repository::{
     HeldTicket, PossibleDuplicate, RedoView, ScaleReviewSummary, ScaleReviewTicketIds,
 };
@@ -902,6 +903,42 @@ pub struct TicketNegativeBalanceData {
     harvest_name: Option<String>,
     #[schema(required = true, example = "-2540.5")]
     quantity_kg: Option<String>,
+    /// Whose balance it is and of which product, as posted: the ticket's codes may be linked to others since. Absent when not known
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    of: Option<NegativeBalanceOfData>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct NegativeBalanceOfData {
+    product_id: Uuid,
+    #[schema(required = true, example = "Soja")]
+    product_name: Option<String>,
+    #[schema(required = true, example = "grain")]
+    product_category: Option<String>,
+    /// The company's own stock, with no partner
+    own_stock: bool,
+    #[schema(required = true)]
+    partner_id: Option<Uuid>,
+    #[schema(required = true, example = "João da Silva")]
+    partner_name: Option<String>,
+}
+
+impl NegativeBalanceOfData {
+    fn new(moved: MovedStock, labels: &TicketLabels) -> Self {
+        let product = labels.product(moved.product_id);
+        Self {
+            product_id: moved.product_id,
+            product_name: product.map(|product| product.name.clone()),
+            product_category: product.map(|product| product.category.clone()),
+            own_stock: moved.owner_id.is_none(),
+            partner_id: moved.owner_id,
+            partner_name: moved
+                .owner_id
+                .and_then(|id| labels.partner_name(id))
+                .map(str::to_string),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
@@ -1676,6 +1713,9 @@ impl TicketData {
                         .and_then(|id| labels.harvest_name(id))
                         .map(str::to_string),
                     quantity_kg: quantity_visible.then(|| balance.kg().to_string()),
+                    of: labels
+                        .negative_balance_of(ticket)
+                        .map(|moved| NegativeBalanceOfData::new(moved, labels)),
                 }
             }),
             residue: stock.residue().map(|residue| TicketResidueData {
@@ -1932,7 +1972,7 @@ fn catch_up_id(actor: &Actor, headers: &HeaderMap) -> Result<Option<String>, Reg
         description = "A finished ticket, as the scale automation sends it. `changed_at_scale_at` is optional: the time of the scale log's mark that announced a change, kept on the change it opens. Only `scale_id`, `external_id`, `scale_code`, `direction`, the two weights (whole kilograms), and the two weighing times (ISO 8601 with offset) are required. A plate keeps only its letters and digits, and one left empty is ignored. A product, participant, or discount without a code is ignored; one with a code and no name keeps its code, with `name` `null`. `third_party` absent is `false`. `event_id` is optional: the scale's unique id of this send (up to 200 characters, trimmed, no control characters), the same on every retry of the send and a new one for each new send; without it, a resend is told from a change by its content. Decimals (`measured_value`, `discount_percentage`, and a discount's `weight_kg`) may be numbers or strings; a discount's `weight_kg` has up to 3 decimal places (grams), sent exactly as the scale computed it"
     ),
     responses(
-        (status = 201, description = "The ticket, created; its codes became aliases of the scale, and it went to the stock (`requested`), waits for links (`awaiting_links`), or never goes (`skipped`). Without `ticket:read`, as the scale's key, this answer and the 200 leave out what the sender didn't send: the names of the scale, the registry and people are `null`, `corrections` is empty even when `corrected`, and no mark, decision, or change or deletion at the scale is shown", body = TicketBody),
+        (status = 201, description = "The ticket, created; its codes became aliases of the scale, and it went to the stock (`requested`), waits for links (`awaiting_links`), or never goes (`skipped`). Without `ticket:read`, as the scale's key, this answer and the 200 leave out what the sender didn't send: the names of the scale, the registry and people, who answers for the scale, and the linked product's category and unit are `null`, `corrections` is empty even when `corrected`, and no mark, decision, or change or deletion at the scale is shown", body = TicketBody),
         (status = 200, description = "The scale already sent this ticket. The ticket as it is now, unchanged, with an `event_id` already applied and the same data; with a new `event_id` and the data the scale sent last or the ticket's current data; or without `event_id` and the data as first sent, as last sent, or as it is now after a correction. With other data, the ticket updated with them, with a correction without a user (\"Corrigido pela balança\"), and checked for the stock again", body = TicketBody),
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),

@@ -8,7 +8,9 @@ use shared_kernel::value_objects::TicketStockKind;
 use uuid::Uuid;
 
 use crate::application::ports::closed_harvests::HarvestRef;
-use crate::application::ports::harvest_catalog::{HarvestCatalog, LoadBalance, TicketLoad};
+use crate::application::ports::harvest_catalog::{
+    HarvestCatalog, LoadBalance, MovedStock, TicketLoad,
+};
 
 #[derive(Default)]
 pub struct FakeHarvestCatalog {
@@ -17,6 +19,7 @@ pub struct FakeHarvestCatalog {
     balances: HashMap<(Uuid, Uuid, Option<Uuid>), i64>,
     applied: HashSet<Uuid>,
     balance_reads: Mutex<usize>,
+    moved: HashMap<(Uuid, Uuid), MovedStock>,
 }
 
 impl FakeHarvestCatalog {
@@ -39,6 +42,11 @@ impl FakeHarvestCatalog {
     ) -> Self {
         self.balances
             .insert((company_id, product_id, owner_id), grams);
+        self
+    }
+
+    pub fn moving(mut self, company_id: Uuid, movement_id: Uuid, moved: MovedStock) -> Self {
+        self.moved.insert((company_id, movement_id), moved);
         self
     }
 
@@ -115,6 +123,17 @@ impl HarvestCatalog for FakeHarvestCatalog {
                 };
                 Some((load.ticket_id, balance))
             })
+            .collect())
+    }
+
+    async fn moved(
+        &self,
+        company_id: Uuid,
+        movement_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, MovedStock>, UseCaseError> {
+        Ok(movement_ids
+            .iter()
+            .filter_map(|id| Some((*id, *self.moved.get(&(company_id, *id))?)))
             .collect())
     }
 }

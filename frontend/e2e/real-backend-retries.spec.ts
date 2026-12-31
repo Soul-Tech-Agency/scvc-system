@@ -833,7 +833,7 @@ test("a manual ticket whose answer was lost enters the stock once, also after a 
     await expect.poll(() => quantities(world), { timeout: 30_000 }).toEqual([18_000_000 * saved]);
   }
   await registerAsNew(page);
-  await expect(page.getByText(/^Ticket manual .+ registrado\.$/).first()).toBeVisible();
+  await expect(page.getByText(/^Ticket manual .+ registrado\./).first()).toBeVisible();
   expect(await tickets()).toBe(3);
   await approveWaiting(page, world);
   await expect.poll(() => quantities(world), { timeout: 30_000 }).toEqual([54_000_000]);

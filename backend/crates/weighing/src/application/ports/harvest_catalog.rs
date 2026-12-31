@@ -34,6 +34,14 @@ pub struct LoadBalance {
     pub harvests: Vec<Option<HarvestRef>>,
 }
 
+/// What a movement took from the stock or put in it, and whose it was.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MovedStock {
+    pub product_id: Uuid,
+    /// `None`: the company's own.
+    pub owner_id: Option<Uuid>,
+}
+
 #[async_trait]
 pub trait HarvestCatalog: Send + Sync {
     async fn exists(&self, company_id: Uuid, harvest_id: Uuid) -> Result<bool, UseCaseError>;
@@ -64,4 +72,11 @@ pub trait HarvestCatalog: Send + Sync {
         company_id: Uuid,
         loads: &[TicketLoad],
     ) -> Result<HashMap<Uuid, LoadBalance>, UseCaseError>;
+
+    /// What each of these movements moved, by movement; one of another company has no answer.
+    async fn moved(
+        &self,
+        company_id: Uuid,
+        movement_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, MovedStock>, UseCaseError>;
 }

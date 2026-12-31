@@ -540,6 +540,7 @@ pub fn ticket_links_router(pool: PgPool, links: Arc<dyn TicketLinkDirectory>) ->
         ticket::ScaleReviewTicketIdsData,
         ticket::ScaleReviewSummaryBody,
         ticket::TicketNegativeBalanceData,
+        ticket::NegativeBalanceOfData,
         ticket::TicketResidueData,
         ticket::ResidueSkippedData,
         ticket::TicketData,
@@ -1171,12 +1172,41 @@ mod tests {
         assert_eq!(published::<TicketStockRequested>(&pool).await.len(), 1);
     }
 
+    /// The answers of the same resend to a key that only sends tickets and to one that also reads
+    /// them.
+    async fn resent_by_both(api: &Api, scale: &Value, mut ticket: Value) -> (Value, Value) {
+        ticket["scale_id"] = scale["id"].clone();
+        let resend = async |permissions: &'static [&'static str]| {
+            let (status, answer) = api
+                .call(
+                    As::Key(permissions),
+                    Method::POST,
+                    "/tickets",
+                    Some(ticket.clone()),
+                )
+                .await;
+            assert_eq!(status, StatusCode::OK, "{answer}");
+            answer["data"].clone()
+        };
+        (
+            resend(&["ticket:create"]).await,
+            resend(&["ticket:create", "ticket:read"]).await,
+        )
+    }
+
+    fn assert_only_the_reader_gets(fields: &[&str], (sender, reader): &(Value, Value)) {
+        for field in fields {
+            assert!(sender[*field].is_null(), "{field}: {sender}");
+            assert!(!reader[*field].is_null(), "{field}: {reader}");
+        }
+    }
+
     #[sqlx::test(migrations = false)]
     async fn a_key_that_only_sends_gets_no_name_and_nothing_people_wrote(pool: PgPool) {
         let api = api(&pool).await;
         let scale = api.scale().await;
         let mut sent = api.ticket();
-        sent["scale_id"] = scale["id"].clone();
+        sent["gross_weight_kg"] = json!(60_000);
         let (_, created) = api.send(&scale["id"], sent.clone()).await;
         api.link(&created).await;
         let id = &created["data"]["id"];
@@ -1188,22 +1218,21 @@ mod tests {
             )
             .await;
         assert_eq!(status, StatusCode::OK, "{corrected}");
-        let resend = async |permissions: &'static [&'static str]| {
-            let (status, answer) = api
-                .call(
-                    As::Key(permissions),
-                    Method::POST,
-                    "/tickets",
-                    Some(sent.clone()),
-                )
-                .await;
-            assert_eq!(status, StatusCode::OK, "{answer}");
-            answer["data"].clone()
-        };
 
-        let sender = resend(&["ticket:create"]).await;
-        let reader = resend(&["ticket:create", "ticket:read"]).await;
+        let answers = resent_by_both(&api, &scale, sent).await;
 
+        assert_only_the_reader_gets(
+            &[
+                "scale_name",
+                "scale_responsible_name",
+                "scale_removals",
+                "scale_changes",
+                "single_discount",
+                "weight_check",
+            ],
+            &answers,
+        );
+        let (sender, reader) = answers;
         assert_eq!(sender["id"], *id);
         assert_eq!(sender["stock_status"], reader["stock_status"]);
         assert_eq!(sender["product"]["external_id"], "3");
@@ -1212,14 +1241,33 @@ mod tests {
         assert_eq!(sender["corrections"], json!([]));
         assert_eq!(reader["corrections"][0]["reason"], "Placa digitada errada");
         for (pointer, name) in [
-            ("/scale_name", "Balança da matriz"),
-            ("/scale_responsible_name", "Ana Souza"),
             ("/product/product_name", "Soja"),
             ("/participants/0/partner_name", "Magno Antonio da Silva"),
         ] {
             assert_eq!(sender.pointer(pointer), Some(&Value::Null), "{pointer}");
             assert_eq!(reader.pointer(pointer), Some(&json!(name)), "{pointer}");
         }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_key_that_only_sends_gets_no_deletion_nor_change_at_the_scale(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        send_ticket(&api, &scale, "9001").await;
+        send_ticket(&api, &scale, "9002").await;
+        put_presence(&api, &scale, "9001", presence(false, 30)).await;
+        let mut second = api.ticket();
+        second["external_id"] = json!("9002");
+        let mut swap = second.clone();
+        swap["third_party"] = json!(true);
+        let (status, held) = api.send(&scale["id"], swap).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{held}");
+
+        let deleted = resent_by_both(&api, &scale, api.ticket()).await;
+        let changed = resent_by_both(&api, &scale, second).await;
+
+        assert_only_the_reader_gets(&["scale_removal"], &deleted);
+        assert_only_the_reader_gets(&["scale_change"], &changed);
     }
 
     #[sqlx::test(migrations = false)]
@@ -1674,7 +1722,7 @@ mod tests {
         let mut outbound = api.ticket();
         outbound["direction"] = json!("outbound");
         outbound["gross_weight_kg"] = json!(45_040);
-        let (_, sent) = api.send(&scale["id"], outbound).await;
+        let (_, sent) = api.send(&scale["id"], outbound.clone()).await;
         api.link(&sent).await;
         sqlx::query(
             "UPDATE weighing.participant_aliases SET partner_id = NULL, own_stock = true
@@ -1730,6 +1778,7 @@ mod tests {
         let (_, listed) = api
             .owner(Method::GET, "/tickets?do_not_post=true", None)
             .await;
+        let answers = resent_by_both(&api, &scale, outbound).await;
         let (covers, covered) = api
             .owner(
                 Method::POST,
@@ -1767,6 +1816,7 @@ mod tests {
         assert_eq!(shown["exit"]["quantity_kg"], "30000");
         assert_eq!(listed["meta"]["total"], 1);
         assert_eq!(listed["data"][0]["do_not_post"], *shown);
+        assert_only_the_reader_gets(&["do_not_post"], &answers);
         assert_eq!(covers, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(covered["error"]["code"], "exit_covers_ticket");
         assert_eq!(

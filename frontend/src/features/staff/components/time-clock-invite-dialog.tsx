@@ -79,14 +79,15 @@ function InviteForm({
     if (tab) tab.opener = null;
     void form.handleSubmit(async ({ contact }) => {
       setProblem(null);
+      let phone: string;
       try {
-        await invite.mutateAsync(contact);
+        phone = (await invite.mutateAsync(contact)).phone ?? contact;
       } catch (error) {
         tab?.close();
         if (!isHandledByTheShell(error)) setProblem(problemOf(error));
         return;
       }
-      const href = invitationHref(contact, name, company, signUpAddress());
+      const href = invitationHref(phone, name, company, signUpAddress());
       if (!tab) return setBlockedHref(href);
       tab.location.replace(href);
       onClose();

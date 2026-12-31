@@ -41,7 +41,7 @@ pub(super) async fn stored(pool: &PgPool, products: &[&Product]) {
     }
 }
 
-fn movement(
+pub(super) fn movement(
     kind: MovementKind,
     origin: MovementOrigin,
     product: &Product,

@@ -22,12 +22,12 @@ import { LINK_FARM_LABEL, LinkFarmDialog } from "./link-farm-dialog";
 export const COMPANY_LINKS_TEXTS = {
   merchantTitle: "Fazendas vinculadas",
   merchantIntro: [
-    "A fazenda vinculada vê o próprio saldo de grão nesta cerealista.",
-    "Só o saldo do cadastro escolhido sai daqui; nenhum outro produtor.",
+    "A fazenda vinculada vê o próprio grão nesta cerealista: o saldo, os tickets de entrada e as saídas (dia, produto, peso e número do ticket).",
+    "Nada de outro produtor, nem comprador ou preço.",
   ],
   farmTitle: "Cerealistas vinculadas",
   farmIntro: [
-    "Esta fazenda vê o próprio saldo de grão nestas cerealistas.",
+    "Esta fazenda vê o próprio grão nestas cerealistas: o saldo, os tickets de entrada e as saídas.",
     "Quem cria o vínculo é o dono da cerealista.",
   ],
   farm: "Fazenda",
@@ -63,8 +63,8 @@ export function removeTitle(name: string): string {
 
 export function removeDescription(onMerchant: boolean, name: string): string {
   return onMerchant
-    ? `A ${name} deixa de ver o saldo dela nesta cerealista. Nada é apagado aqui, e o vínculo pode ser criado de novo.`
-    : `Esta fazenda deixa de ver o saldo dela na ${name}. Para vincular de novo, peça ao dono da cerealista.`;
+    ? `A ${name} deixa de ver o saldo, os tickets e as saídas dela nesta cerealista. Nada é apagado aqui, e o vínculo pode ser criado de novo.`
+    : `Esta fazenda deixa de ver o saldo, os tickets e as saídas dela na ${name}. Para vincular de novo, peça ao dono da cerealista.`;
 }
 
 function linkRowId(id: string): string {

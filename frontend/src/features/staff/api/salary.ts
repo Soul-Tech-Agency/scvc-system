@@ -78,5 +78,6 @@ export function useSalaryLaunches(id: string, { enabled }: { enabled: boolean })
     queryKey: salaryKeys.launches(id),
     queryFn: ({ signal }) => fetchSalaryLaunches(id, signal),
     enabled,
+    staleTime: 0,
   });
 }

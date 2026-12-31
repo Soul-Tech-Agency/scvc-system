@@ -1294,9 +1294,9 @@ impl Ticket {
         Ok(sent.without(&repeated))
     }
 
-    /// A plate repeats any value people replaced, because the scale may have agreed with one of
-    /// them. Another field repeats only the scale's own: a weight typed and replaced may be the one
-    /// the scale really changes to now.
+    /// What enters without asking repeats any value people replaced, or it would be written over the
+    /// last one they typed. Another field repeats only the scale's own: a weight typed and replaced
+    /// may be the one the scale really changes to now, and it waits for a person.
     fn repeats_what_was_corrected(&self, sent: &FieldChange, last_version: LastVersion) -> bool {
         let mut since_the_scale = self
             .corrections
@@ -1313,7 +1313,7 @@ impl Ticket {
             LastVersion::AsSent => since_the_scale.next().is_some(),
             LastVersion::AsTheTicket => false,
             LastVersion::Unknown if self.already_waits(sent) => false,
-            LastVersion::Unknown if sent.is_transport() => since_the_scale.any(replaced),
+            LastVersion::Unknown if sent.enters_without_asking() => since_the_scale.any(replaced),
             LastVersion::Unknown => since_the_scale.last().is_some_and(replaced),
         }
     }

@@ -6,7 +6,7 @@ Rules: `backend/crates/party/docs/company-links.md`, `docs/adr/0002-company-link
 
 ## Purpose
 
-Join a farm to its own record (cadastro) as a producer in the cerealista where it stores grain, so that later (slice 2) the farm's "Posição da safra" shows its balance there. It is set once and rarely touched, so it lives in "Dados da companhia" with the company's other settings, not in the menu.
+Join a farm to its own record (cadastro) as a producer in the cerealista where it stores grain, so that the farm reads there its own grain: the balance in "Posição da safra", the inbound tickets in the colheita, and what left, in "Saídas na cerealista" (`farm-exits.md`). It is set once and rarely touched, so it lives in "Dados da companhia" with the company's other settings, not in the menu.
 
 - **On a cerealista:** the section lists the farms linked to it, with the partner record each one points to, and the owner links a new farm.
 - **On a farm:** the section lists the cerealistas the farm is linked to, **by name only** (AC-8): nothing of the cerealista's data. The farm's owner may remove a link but never creates one (the cerealista owns the data that crosses).
@@ -17,8 +17,10 @@ On a cerealista, desktop, owner:
 
 ```
 | Fazendas vinculadas                               [ Vincular fazenda ] |
-| A fazenda vinculada vê o próprio saldo de grão nesta cerealista.       |
-| Só o saldo do cadastro escolhido sai daqui; nenhum outro produtor.     |
+| A fazenda vinculada vê o próprio grão nesta cerealista: o saldo, os    |
+| tickets de entrada e as saídas (dia, produto, peso e número do         |
+| ticket).                                                               |
+| Nada de outro produtor, nem comprador ou preço.                        |
 | +--------------------------------------------------------------------+ |
 | | Fazenda             Cadastro na cerealista    Desde        [..]    | |
 | | Fazenda Boa Vista   Fazenda Boa Vista         27/10/2026   [Desfazer]| |
@@ -30,8 +32,9 @@ On a farm, desktop, owner:
 
 ```
 | Cerealistas vinculadas                                                 |
-| Esta fazenda vê o próprio saldo de grão nestas cerealistas. Quem cria  |
-| o vínculo é o dono da cerealista.                                      |
+| Esta fazenda vê o próprio grão nestas cerealistas: o saldo, os tickets |
+| de entrada e as saídas.                                                |
+| Quem cria o vínculo é o dono da cerealista.                            |
 | +--------------------------------------------------------------------+ |
 | | Cerealista             Desde        [..]                           | |
 | | Cerealista Central     27/10/2026   [Desfazer]                     | |
@@ -55,6 +58,8 @@ The dialog "Vincular fazenda" (cerealista owner):
 |                         [ Cancelar ] [ Vincular fazenda ]    |
 +--------------------------------------------------------------+
 ```
+
+The lines under the heading say everything that crosses to the farm: whatever makes another data cross changes them, and the confirmation of "Desfazer", in the same delivery.
 
 The section is a `section` with an `h2` and a `Separator` above it, as the other sections of `/companhia`. The table follows 6.1 (dense, no filters: a company has a handful of links). From 640 px down, each row becomes a block: the name in bold, then "Cadastro: {nome}" (cerealista side), then "Desde {data}", and the button "Desfazer vínculo" full width below.
 
@@ -109,8 +114,8 @@ The button "Vincular fazenda" is drawn only on a cerealista and only for its own
 ### Desfazer o vínculo (`ConfirmDialog`, `simple`)
 
 - Title: "Desfazer o vínculo com {fazenda|cerealista}?"
-- Body on a cerealista: "A {fazenda} deixa de ver o saldo dela nesta cerealista. Nada é apagado aqui, e o vínculo pode ser criado de novo."
-- Body on a farm: "Esta fazenda deixa de ver o saldo dela na {cerealista}. Para vincular de novo, peça ao dono da cerealista."
+- Body on a cerealista: "A {fazenda} deixa de ver o saldo, os tickets e as saídas dela nesta cerealista. Nada é apagado aqui, e o vínculo pode ser criado de novo."
+- Body on a farm: "Esta fazenda deixa de ver o saldo, os tickets e as saídas dela na {cerealista}. Para vincular de novo, peça ao dono da cerealista."
 - Buttons: "Cancelar" and "Desfazer vínculo" (`destructive`); pending "Desfazendo…", both disabled; the dialog closes only when the API answers.
 - 404 (the other side removed it first): the dialog closes, toast "Este vínculo não existe mais.", the list is read again. Any other error: toast with the API's message, dialog stays open (9).
 

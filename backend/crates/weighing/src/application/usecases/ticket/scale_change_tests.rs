@@ -951,6 +951,36 @@ async fn the_second_plate_a_person_typed_stays_when_the_scale_repeats_the_first(
 }
 
 #[tokio::test]
+async fn a_number_and_a_first_time_a_person_typed_and_replaced_do_not_come_back_from_the_scale() {
+    let bench = Bench::new();
+    let ticket = bench.world.ticket_in(StockStatus::Rejected).await;
+    let [replaced, last] = ["2026-10-13T14:10:00-03:00", "2026-10-13T14:15:00-03:00"].map(moment);
+    for (scale_code, at) in [("48214", replaced), ("48215", last)] {
+        bench
+            .correct(UpdateTicketRequest {
+                scale_code: Some(scale_code.to_string()),
+                first_weighing_at: Some(at),
+                ..UpdateTicketRequest::new(ticket.id(), "Conferido no papel")
+            })
+            .await;
+    }
+
+    bench
+        .send(bench.version("e-2", |request| {
+            request.scale_code = "48214".to_string();
+            request.first_weighing_at = replaced;
+            request.tractor_plate = Some("XYZ9A87".to_string());
+        }))
+        .await
+        .unwrap();
+
+    let stored = bench.stored(&ticket);
+    assert_eq!(stored.tractor_plate().unwrap().as_str(), "XYZ9A87");
+    assert_eq!(stored.scale_code(), "48215");
+    assert_eq!(stored.first_weighing_at(), last);
+}
+
+#[tokio::test]
 async fn a_weight_a_person_typed_and_replaced_waits_when_the_scale_really_changes_to_it() {
     let bench = Bench::new();
     let ticket = bench.world.ticket_in(StockStatus::Rejected).await;

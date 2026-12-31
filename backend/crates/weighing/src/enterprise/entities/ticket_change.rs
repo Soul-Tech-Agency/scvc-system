@@ -1,7 +1,7 @@
 use chrono::{DateTime, Utc};
 use shared_kernel::value_objects::PartnerType;
 
-use crate::enterprise::entities::ticket::{Discount, Participant, TicketProduct};
+use crate::enterprise::entities::ticket::{Discount, Participant, TicketProduct, moves_stock};
 pub use crate::enterprise::value_objects::correction_source::CorrectionSource;
 use crate::enterprise::value_objects::direction::Direction;
 use crate::enterprise::value_objects::plate::Plate;
@@ -108,6 +108,17 @@ impl FieldChange {
     pub fn is_transport(&self) -> bool {
         matches!(self.field.as_str(), "tractor_plate" | "trailer_plates")
             || self.is_driver_or_carrier()
+    }
+
+    /// The field never moves the stock, so a resend writes it without asking a person.
+    pub fn enters_without_asking(&self) -> bool {
+        match self.participant_type() {
+            Some(partner_type) => !moves_stock(partner_type),
+            None => matches!(
+                self.field.as_str(),
+                "scale_code" | "first_weighing_at" | "tractor_plate" | "trailer_plates"
+            ),
+        }
     }
 }
 

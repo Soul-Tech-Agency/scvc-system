@@ -453,6 +453,53 @@ async fn qa_a_sale_cover_of_a_negative_producer_cannot_be_reversed_back_below_ze
 }
 
 #[sqlx::test]
+async fn a_ticket_tells_whose_balance_it_left_negative_after_its_code_goes_to_another(
+    pool: PgPool,
+) {
+    let api = Running::start(pool).await;
+    let world = NegativeStockWorld::new(&api).await;
+    let joao = world
+        .producer("João", "(14) 98888-7777", "529.982.247-25")
+        .await;
+    let maria = world
+        .producer("Maria", "(14) 98888-7778", "111.444.777-35")
+        .await;
+    let out = world
+        .ticket("9331", "outbound", 25_000, ("15", "João", &joao))
+        .await;
+    world.to_stock().await;
+    let path = format!("/tickets/{out}");
+    let posted = world.get(&path).await;
+    let alias = posted["data"]["participants"][0]["alias_id"].as_str();
+
+    let (status, linked) = world
+        .call(
+            "PATCH",
+            &format!("/participant-aliases/{}", alias.unwrap()),
+            Some(json!({ "partner_id": maria })),
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::OK, "{linked}");
+    let ticket = world.get(&path).await;
+    let producer = &ticket["data"]["participants"][0];
+    assert_eq!(producer["partner_id"], maria.as_str());
+    let fact = &ticket["data"]["stock_negative_balance"];
+    assert_eq!(*fact, posted["data"]["stock_negative_balance"]);
+    assert_eq!(
+        fact["of"],
+        json!({
+            "product_id": world.soy,
+            "product_name": "Soja",
+            "product_category": "grain",
+            "own_stock": false,
+            "partner_id": joao,
+            "partner_name": "João",
+        })
+    );
+}
+
+#[sqlx::test]
 async fn qa_negative_filters_and_quantities_follow_stock_balance_read(pool: PgPool) {
     let api = Running::start(pool).await;
     let world = NegativeStockWorld::new(&api).await;

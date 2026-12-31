@@ -22,7 +22,7 @@ test.skip(!BACKEND_LOG, "Runs only against a real backend: set E2E_BACKEND_LOG t
 const ORIGIN = process.env.E2E_ORIGIN ?? "http://localhost:3100";
 
 type Commission = { status: string; value: number | null };
-type Sale = { id: string; status: string; version: number; allocations: { title_amount: number | null }[] };
+type Sale = { id: string; status: string; version: number };
 type Purchase = { stock_movement_id: string | null; title_id: string | null };
 type Invoice = { number: string; operation: string | null; operation_id: string | null };
 type Ticket = { stock_status: string; scale_code: string; manual?: { approval?: { status: string } | null } | null };
@@ -43,11 +43,11 @@ const commissionsOf = async (world: World, contractId: string) =>
     ({ status, value }) => ({ status, value }),
   );
 
-async function bills(world: World, partnerId: string) {
+async function bills(world: World, partnerId: string, kind: "payable" | "receivable" = "payable") {
   const rows = await api<{ amount: number; open_amount: number }[]>(
     world,
     "get",
-    `/titles?kind=payable&partner_id=${partnerId}&per_page=100`,
+    `/titles?kind=${kind}&partner_id=${partnerId}&per_page=100`,
   );
   return rows.map(({ amount, open_amount }) => ({ amount, open_amount }));
 }
@@ -123,7 +123,9 @@ test("removes a used fixation of a contract with a percentage broker and fixes i
   await expect(page.getByText("Fixação registrada.")).toBeVisible();
 
   await expect.poll(async () => (await sale()).status, { timeout: 30_000 }).toBe("priced");
-  expect((await sale()).allocations.map((part) => part.title_amount)).toEqual([6_000_000]);
+  expect((await bills(world, buyer.id, "receivable")).filter((bill) => bill.open_amount > 0)).toEqual([
+    { amount: 6_000_000, open_amount: 6_000_000 },
+  ]);
   const fixedAgain = await commissions();
   expect(fixedAgain).toHaveLength(2);
   expect(fixedAgain).toEqual(

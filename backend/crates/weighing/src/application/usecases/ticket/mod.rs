@@ -58,7 +58,7 @@ use uuid::Uuid;
 use super::{rule, unique};
 use crate::application::ports::closed_harvests::ClosedHarvests;
 use crate::application::ports::closed_months::ClosedMonths;
-use crate::application::ports::harvest_catalog::HarvestCatalog;
+use crate::application::ports::harvest_catalog::{HarvestCatalog, MovedStock};
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::ports::product_catalog::{CatalogProduct, ProductCatalog};
@@ -396,6 +396,7 @@ pub struct TicketLabels {
     harvests: HashMap<Uuid, String>,
     users: HashMap<Uuid, String>,
     exits: HashMap<Uuid, CoveringExit>,
+    moved: HashMap<Uuid, MovedStock>,
 }
 
 impl TicketLabels {
@@ -416,6 +417,18 @@ impl TicketLabels {
             .into_iter()
             .map(|scale| (scale.id(), scale))
             .collect();
+        let negative_ids = unique(
+            tickets
+                .iter()
+                .map(|ticket| ticket.stock())
+                .filter(|stock| stock.negative_balance().is_some())
+                .filter_map(|stock| stock.movement_id()),
+        );
+        let moved = if negative_ids.is_empty() {
+            HashMap::new()
+        } else {
+            sources.harvests.moved(company_id, &negative_ids).await?
+        };
         let product_ids = unique(
             aliases
                 .products
@@ -426,13 +439,15 @@ impl TicketLabels {
                         .iter()
                         .filter_map(|ticket| ticket.stock().residue())
                         .map(|residue| residue.product_id()),
-                ),
+                )
+                .chain(moved.values().map(|moved| moved.product_id)),
         );
         let partner_ids = unique(
             aliases
                 .participants
                 .values()
-                .filter_map(ParticipantAlias::partner_id),
+                .filter_map(ParticipantAlias::partner_id)
+                .chain(moved.values().filter_map(|moved| moved.owner_id)),
         );
         let harvest_ids = unique(
             tickets
@@ -519,6 +534,7 @@ impl TicketLabels {
         let mut labels = Self {
             aliases,
             scales,
+            moved,
             ..Self::default()
         };
         if !product_ids.is_empty() {
@@ -604,6 +620,13 @@ impl TicketLabels {
 
     pub fn exit(&self, id: Uuid) -> Option<&CoveringExit> {
         self.exits.get(&id)
+    }
+
+    /// Whose balance the posting left below zero, and of which product: the ticket's codes may be
+    /// linked to others since.
+    pub fn negative_balance_of(&self, ticket: &Ticket) -> Option<MovedStock> {
+        let movement_id = ticket.stock().movement_id()?;
+        self.moved.get(&movement_id).copied()
     }
 
     pub fn aliases(&self) -> &TicketAliasMap {

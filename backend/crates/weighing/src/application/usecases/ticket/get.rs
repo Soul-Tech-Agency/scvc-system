@@ -85,9 +85,11 @@ impl GetTicketUseCase {
 mod tests {
     use super::*;
     use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
+    use crate::application::ports::harvest_catalog::MovedStock;
     use crate::application::ports::product_catalog::CatalogProduct;
     use crate::application::usecases::fixtures::{World, member, owner};
     use crate::application::usecases::ticket::update::{UpdateTicketRequest, UpdateTicketUseCase};
+    use crate::enterprise::value_objects::negative_balance::NegativeBalance;
     use crate::enterprise::value_objects::stock_status::StockStatus;
 
     fn usecase(world: &World) -> GetTicketUseCase {
@@ -125,6 +127,43 @@ mod tests {
             response.labels.user_name(world.scale.responsible_user_id()),
             Some("Ana Souza")
         );
+    }
+
+    #[tokio::test]
+    async fn a_negative_balance_keeps_its_owner_and_product_when_the_codes_change() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Requested).await;
+        let movement_id = Uuid::now_v7();
+        world.store.update_ticket(ticket.id(), |ticket| {
+            let negative = NegativeBalance::new(None, -2_540_500).unwrap();
+            assert!(ticket.record_posted(movement_id, Some(negative)));
+        });
+        let joaos = MovedStock {
+            product_id: world.diesel,
+            owner_id: Some(world.joao),
+        };
+        let read = async |movement_id| {
+            let harvests = world.harvests();
+            let sources = TicketSources {
+                harvests: Arc::new(harvests.moving(world.company_id, movement_id, joaos)),
+                ..world.sources()
+            };
+            GetTicketUseCase::new(world.store.clone(), sources)
+                .handle(
+                    &member(world.company_id, &["ticket:read"]),
+                    GetTicketRequest { id: ticket.id() },
+                )
+                .await
+                .unwrap()
+        };
+
+        let known = read(movement_id).await;
+        let unknown = read(Uuid::now_v7()).await;
+
+        assert_eq!(known.labels.negative_balance_of(&known.data), Some(joaos));
+        assert_eq!(known.labels.partner_name(world.joao), Some("João da Silva"));
+        assert_eq!(known.labels.product_name(world.diesel), Some("Diesel S10"));
+        assert_eq!(unknown.labels.negative_balance_of(&unknown.data), None);
     }
 
     #[tokio::test]
