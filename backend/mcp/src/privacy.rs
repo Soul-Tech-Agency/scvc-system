@@ -37,12 +37,13 @@ pub(crate) const PARTNER_NAMES: [&str; 13] = [
 /// `printable_forms_issued_form_list` isn't open to the assistant; its line is reviewed before
 /// it opens.
 const SEARCHES: [&str; 2] = ["q", "search"];
-const SEARCHED: [(&str, &[&str]); 24] = [
+const SEARCHED: [(&str, &[&str]); 25] = [
     ("drying_dryer_list", &["name"]),
     ("drying_silo_list", &["name"]),
     ("farming_field_list", &["name"]),
     ("farming_machine_list", &["identification", "name"]),
     ("farming_property_list", &["name"]),
+    ("finance_contract_advance_linkable", &["description"]),
     ("finance_document_list", &["description", "original_name"]),
     ("finance_payable_list", &["card_name", "description"]),
     ("finance_title_list", &["description"]),
