@@ -46,6 +46,19 @@ export function saleParts(sale: PartFields): SaleAllocation[] {
   return [...sale.allocations].sort((a, b) => a.position - b.position);
 }
 
+export function keptDueDate(
+  sale: PartFields & Pick<Sale, "contract_id" | "title_next_due_on">,
+  contracts: readonly (string | null)[],
+): string | null {
+  if (sale.contract_id === null && sale.title_next_due_on) return sale.title_next_due_on;
+  const [date, ...others] = new Set(
+    sale.allocations
+      .filter((part) => !contracts.includes(part.contract_id))
+      .flatMap((part) => part.title_next_due_on ?? []),
+  );
+  return others.length === 0 ? (date ?? null) : null;
+}
+
 export function isSplitSale(sale: { contract_id: string | null; allocations?: readonly unknown[] }): boolean {
   return sale.contract_id === null && (sale.allocations?.length ?? 0) > 0;
 }

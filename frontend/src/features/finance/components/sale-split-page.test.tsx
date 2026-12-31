@@ -164,7 +164,7 @@ describe("SaleSplitPage", () => {
     expect(lastQuery(asked).get("on")).toBe(todayInBrasilia());
   });
 
-  it("never shows the contract's due date for the weight that leaves the contract", async () => {
+  it("shows the contract's due date only when the contract leaves the sale whole", async () => {
     serveDefaultDue(() => ({ sale: { business_days: 5, due_on: "2030-01-15" } }));
     const bill = { title_id: TITLE_ID, title_amount: 15_300_000, title_next_due_on: "2026-04-04" };
     serveSplit(() =>
@@ -186,6 +186,11 @@ describe("SaleSplitPage", () => {
       await screen.findByText(
         /^Venda avulsa: R\$\s120\.000,00\. A conta a receber vence em 15\/01\/2030: 5 dias úteis depois de hoje, o prazo padrão da companhia\.$/,
       ),
+    ).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /^Remover a linha 1/ }));
+    expect(
+      await screen.findByText(/^Venda avulsa: R\$\s153\.000,00\. A conta a receber vence em 04\/04\/2026\.$/),
     ).toBeInTheDocument();
   });
 

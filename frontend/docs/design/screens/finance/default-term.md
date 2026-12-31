@@ -50,7 +50,7 @@ Under the line, for an owner of a companhia while the default is in use: "Mudar 
 ## The other places
 
 - **A sale that already had its price and gains its buyer:** the date is only shown; `due_on` goes only with a price.
-- **"Dividir entre contratos", the part without contract:** the due date of the conta that part already has, or the default when it has none (`sale-split.md`).
+- **"Dividir entre contratos", the part without contract:** the due date of the conta that part already has; without one, the date of the contract that leaves the sale whole; otherwise the default (`sale-split.md`).
 - **"Desfazer a divisão desta venda?"** (a typed price over a split): "…com o preço digitado para o ticket todo, vencendo em {data}."
 
 ## The settings section

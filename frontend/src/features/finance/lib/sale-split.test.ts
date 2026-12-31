@@ -19,6 +19,7 @@ import {
   canSplitSale,
   excessOf,
   isSplitLocked,
+  keptDueDate,
   kgAndSacks,
   overContractTexts,
   partContractsText,
@@ -105,6 +106,33 @@ describe("the arithmetic of a split", () => {
     });
     expect(startingLines(partly, suggestion, SPLIT_CONTRACT_A).focus).toBe(0);
     expect(startingLines(sale, { candidates: [], lines: [] }, null).lines).toEqual([{ contract: null, quantity: null }]);
+  });
+});
+
+describe("the due date the part without contract keeps", () => {
+  const due = (part: typeof partA, title_next_due_on: string | null) => ({ ...part, title_next_due_on });
+
+  it("is its own bill's, whatever leaves the sale", () => {
+    const sale = aTicketToSplit({ title_next_due_on: "2026-03-31", allocations: [due(partA, "2026-04-04")] });
+    expect(keptDueDate(sale, [SPLIT_CONTRACT_A])).toBe("2026-03-31");
+    expect(keptDueDate(sale, [])).toBe("2026-03-31");
+  });
+
+  it("is, without a bill of its own, the only date among the contracts that leave whole", () => {
+    const whole = aTicketToSplit({
+      contract_id: SPLIT_CONTRACT_A,
+      title_next_due_on: "2026-04-04",
+      allocations: [due(partA, "2026-04-04")],
+    });
+    expect(keptDueDate(whole, [SPLIT_CONTRACT_A])).toBeNull();
+    expect(keptDueDate(whole, [SPLIT_CONTRACT_B, null])).toBe("2026-04-04");
+
+    const split = (other: string | null) =>
+      aTicketToSplit({ allocations: [due(partA, "2026-04-04"), due(partB, other)] });
+    expect(keptDueDate(split("2026-04-10"), [SPLIT_CONTRACT_A])).toBe("2026-04-10");
+    expect(keptDueDate(split("2026-04-04"), [])).toBe("2026-04-04");
+    expect(keptDueDate(split("2026-04-10"), [])).toBeNull();
+    expect(keptDueDate(split(null), [SPLIT_CONTRACT_A])).toBeNull();
   });
 });
 
