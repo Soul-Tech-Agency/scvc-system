@@ -14,7 +14,7 @@ The price is the heart of the screen, and the form offers exactly the three ways
 2. **Por um contrato:** the producer's open purchase contract for this product and this harvest. A fixed price takes the contract's price; a contract a fixar takes the lousa in effect plus the contract's adicional, and the purchase **is** the fixation (AC-4).
 3. **Definir depois:** the purchase is registered without a price and waits (Sem preço); the grain already moves.
 
-The lousa in effect is never typed nor chosen: the purchase's date and time decide it (a fixation closed at 11:00 and registered at 15:00 takes the 08:00 entry).
+The lousa is never chosen: the form takes the last one posted, whatever the purchase's date and time (CVR-05). The sections "Free price" and "The sacks above a fixed-price contract", at the end, win over what the text before them says of the lousa of a moment.
 
 **The taxes withheld** (`docs/product/features/purchase-tax-withholding.md`, `backend/crates/finance/docs/withholdings.md`) come between the price and the payment. The company withholds some taxes from what it pays the producer (the Funrural, today) and pays them to the government itself. Each active tax starts checked or not by the producer's own setting ("retido na nota" or "na folha") or, without one, by the tax's default; the clerk can change it for this purchase. The **gross value stays** what the grain costs; the producer's conta a pagar is the **net value**, the gross minus what was withheld, and the parcelas must add up to it. A company that registered no active tax sees none of this: the block and the extra lines of the "Resumo" are absent.
 

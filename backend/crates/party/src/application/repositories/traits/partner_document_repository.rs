@@ -17,9 +17,11 @@ pub struct DocumentSummary {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DocumentWriteKind {
+pub enum DocumentWriteKind<'a> {
     Insert,
     Update,
+    /// An update of the number, with the removed document that keeps the one of before.
+    Renumber(&'a PartnerDocument),
 }
 
 pub struct DocumentsWrite<'a> {
@@ -27,7 +29,7 @@ pub struct DocumentsWrite<'a> {
     pub seen: Vec<(Uuid, i64)>,
     pub mirror: &'a DocumentMirror,
     pub document: &'a PartnerDocument,
-    pub kind: DocumentWriteKind,
+    pub kind: DocumentWriteKind<'a>,
     pub action: &'a ActionPerformed,
 }
 

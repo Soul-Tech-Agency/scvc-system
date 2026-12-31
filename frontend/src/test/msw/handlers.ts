@@ -26,7 +26,13 @@ export const handlers = [
   ),
   http.get("/invoices/{id}/future-delivery", ({ response }) =>
     response(200).json({
-      data: { kind: null, invoice_note: null, link_suggestion: null, another_input_purchase: false },
+      data: {
+        kind: null,
+        company_role: null,
+        invoice_note: null,
+        link_suggestion: null,
+        another_input_purchase: false,
+      },
     }),
   ),
   http.get("/producer-withholdings/{producer_id}", ({ params, response }) =>

@@ -119,12 +119,12 @@ Spec: `docs/product/features/future-delivery-note.md` (#109), AC-9, AC-11 and AC
 
 | The answer | What the page shows |
 |---|---|
-| `kind: "invoice"` (the note of the whole value) | the line "Venda para entrega futura: a mercadoria vem em outras notas."; when the company is who sells (`company_role: "issuer"`), "Venda para entrega futura: a mercadoria sai em outras notas." |
+| `kind: "invoice"` (the note of the whole value) | the line "Venda para entrega futura: a mercadoria vem em outras notas."; when the company is who sells, "Venda para entrega futura: a mercadoria sai em outras notas."; when it is neither, or the answer doesn't say, "Venda para entrega futura: a mercadoria é entregue em outras notas." The side is the `company_role` of this answer (`recipient`, `issuer`, `null`), read from the note's file: the note's own is `null` when it was attached by hand |
 | `kind: "trip"` (a delivery), `invoice_note.id` | the line "Entrega da nota 1234", with "nota 1234" as the link to `/fiscal/notas/{id}` |
-| `kind: "trip"`, `invoice_note.id` null | "Entrega da nota 1234, que ainda não está no sistema." |
+| `kind: "trip"`, `invoice_note.id` null | "Entrega da nota 1234, que não está no sistema." (it never came in, or was removed) |
 | `kind: "trip"`, `invoice_note` null | "Entrega de uma venda para entrega futura." |
 | `another_input_purchase` | `Alert` `warning` (`role="status"`): "A nota 1234, desta mesma venda, está em outra compra de insumos. Confira se a compra não foi registrada duas vezes." |
-| `link_suggestion`, on a note without a link | the `Alert` "Sugestão de vínculo" with "A nota 1234, desta mesma venda, já está em uma compra. Vincule esta nota à mesma compra.", in place of the one by value, with the same buttons, request and errors. The page reads that purchase first (`GET /purchases/{id}` or `GET /input-purchases/{id}`): one canceled or undone, or that can't be read, isn't offered, and the one by value shows, if there is one |
+| `link_suggestion`, on a note without a link | the `Alert` "Sugestão de vínculo" with "A nota 1234, desta mesma venda, já está em uma compra. Vincule esta nota à mesma compra.", in place of the one by value, with the same buttons, request and errors. The page reads that purchase first (`GET /purchases/{id}` or `GET /input-purchases/{id}`): one canceled or undone, or that can't be read, isn't offered, and the one by value shows, if there is one. The line of the sale doesn't wait for this second reading |
 | All empty, still loading, or any error | nothing, and no message: the page is the one of any other note |
 
 ## Content below the block

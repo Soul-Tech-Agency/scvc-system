@@ -27,8 +27,8 @@ export const UPLOAD_TEXTS = {
   leaveBody: (name: string, until: string) =>
     `${name} fica guardado até ${until}. Para continuar, abra esta tela de novo e escolha o mesmo arquivo.`,
   leave: "Sair desta tela",
-  budgetHint:
-    "Envios de outras companhias e de outros aparelhos também contam. Depois de cancelar, o espaço volta em alguns minutos.",
+  budgetHint: "Envios de outras companhias e de outros aparelhos também contam.",
+  tooManyOpens: "Muitos arquivos enviados em pouco tempo. O envio continua sozinho assim que for possível.",
   waitAMinute: "Aguarde um minuto.",
   expired: "O envio expirou. Envie o arquivo de novo.",
   unknown: "Este envio não existe mais. Envie o arquivo de novo.",

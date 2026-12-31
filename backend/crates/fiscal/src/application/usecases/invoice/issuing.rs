@@ -146,7 +146,7 @@ fn carrier_with_several_documents(name: &str) -> UseCaseError {
 pub enum RecipientSource {
     /// The one chosen for a new note, only needed when the buyer has several.
     Chosen(Option<Uuid>),
-    /// The one a rejected note went to.
+    /// The one a rejected note went to, with its number of now when it was corrected.
     Retried(Option<Document>),
     /// The one of a note whose answer was lost, even when it is of a branch removed since.
     Stored(Option<Document>),
@@ -181,13 +181,12 @@ fn recipient_of(
         [only] => Some(*only),
         _ => None,
     };
+    let in_use = |id: Uuid| active.iter().copied().find(|document| document.id == id);
     let found = match source {
-        RecipientSource::Chosen(Some(id)) => {
-            active.iter().copied().find(|document| document.id == *id)
-        }
+        RecipientSource::Chosen(Some(id)) => in_use(*id),
         RecipientSource::Chosen(None) => only,
         RecipientSource::Retried(sent) => document_sent_to(documents, buyer.id, sent.as_ref())
-            .filter(|document| !document.removed)
+            .and_then(|sent| in_use(sent.id))
             .or(only),
         RecipientSource::Stored(sent) => document_sent_to(documents, buyer.id, sent.as_ref())
             .filter(|document| !document.removed || document.unit_name.is_some())

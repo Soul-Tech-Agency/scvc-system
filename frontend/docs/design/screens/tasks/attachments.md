@@ -8,7 +8,7 @@ Rules: `docs/product/features/file-storage.md` and `tasks-and-routines.md` (AC-2
 
 An observation is evidence: what was seen, with the photo. The employee takes the photo with the phone's camera, sees it queued, and sends it over the signal he has, without ever typing the observation twice. The manager sees small previews and opens one to see it whole or to play the video.
 
-The decisions behind the screen: the observation is saved first and each file goes in its own request, so a failed file is sent again alone (file-storage AC-4); a photo is reduced on the device before it goes (AC-1); a video goes without the place where it was filmed and is refused above 60 MB before it goes (AC-3); a file that is not sent yet lives only in the open tab (the draft of 6.20 never holds files).
+The decisions behind the screen: the observation is saved first and each file goes by itself, in parts (`../upload/chunked-upload.md`), so a file that was cut goes on alone, from where it stopped (file-storage AC-4, chunked-upload AC-21); a photo is reduced on the device before it goes (AC-1); a video goes without the place where it was filmed and is refused above 60 MB before it goes (AC-3); a file that is not sent yet lives only in the open tab (the draft of 6.20 never holds files).
 
 ## The multiple variant of `FileInput` (6.17)
 
@@ -53,7 +53,7 @@ As fotos e os vídeos são enviados quando você registrar a observação.   (on
 - **Counter** (a polite status when it changes): "Fotos: {n} de 10 · Vídeos: {m} de 3": the saved ones plus the ones in the list. A refused file does not count.
 - **At a limit** the button of that kind is `disabled` and a visible line under the group says why: "Esta observação já tem 10 fotos." · "Esta observação já tem 3 vídeos." (the API's words). Choosing more at once than fits keeps the first ones that fit and shows an `Alert` (info) "Só cabem 10 fotos por observação. As primeiras foram adicionadas." · "Só cabem 3 vídeos por observação. Os primeiros foram adicionados."
 - **Names:** the device's file name is never shown nor sent (the camera's names mean nothing): "Foto 1", "Foto 2", "Vídeo 1", counted after the ones the observation has; a file that is neither is "Arquivo 1". A number is not used twice while the list has it.
-- **"Remover da lista"**: immediate, no confirmation (nothing was sent). It frees the slot.
+- **"Remover da lista"**: immediate, no confirmation. It frees the slot, and what the server had of the file is canceled there.
 - **Required:** never. The step's title is "Fotos e vídeos (opcional)".
 - **Not in the draft:** the field is `sensitive` with `file: true`; a restored draft says "Por segurança, não guardamos os arquivos. Escolha de novo." (6.20).
 
@@ -65,13 +65,18 @@ The row is the app's `UploadFileRow`. Every state has an icon and words; color i
 |---|---|---|
 | Preparing (a photo being reduced, a video being read) | `Spinner`, "Preparando…" | none |
 | Ready (only in the form) | `Clock`, "Pronta" / "Pronto" | "Remover da lista" |
-| Waiting its turn (on the observation's page) | `Clock`, "Aguardando" | "Remover da lista" |
+| Waiting its turn (on the observation's page) | `Clock`, "Aguardando" | "Remover da lista" ("Cancelar envio" when part of it is on the server) |
+| Waiting for room (an interrupted video of this page holds it) | `Clock`, "Aguardando os envios anteriores terminarem" | the same |
+| Too many files in a short time | `Clock`, "Muitos arquivos enviados em pouco tempo. O envio continua sozinho assim que for possível." | the same |
 | Checking | `Spinner`, "Conferindo o arquivo…" | "Cancelar envio" |
-| Sending | `Progress`, "Enviando… 42%", "0,8 de 1,8 MB"; then "Anexando…" until the answer | "Cancelar envio" (not while "Anexando…") |
-| The server is busy | `Spinner`, "Tentando de novo (1 de 3)…" | "Cancelar envio" |
-| Sent | the row leaves and the file is in the gallery; toast "Foto enviada." / "Vídeo enviado." | none |
-| Interrupted (no answer) | `TriangleAlert`, "Envio interrompido. Toque em Tentar de novo." | "Tentar de novo", "Cancelar envio" |
-| Not sent | `CircleAlert`, "Não enviado. {message}" | "Tentar de novo", "Remover da lista" |
+| Sending | `Progress`, "Enviando… 42%", "25,2 de 60,0 MB" and, for a file of more than one part, "Pode ser continuado até 27/11 às 14:30."; then "Anexando…" until the answer | "Cancelar envio" (not while "Anexando…"; it asks first when two parts or more are stored) |
+| A part failed, or the server is busy | `Spinner`, "Tentando de novo (1 de 3)…" | "Cancelar envio" |
+| No internet | `WifiOff`, "Sem internet. O envio continua quando a conexão voltar." | "Cancelar envio" |
+| Sent | the row leaves and the file is in the gallery. One toast when the list has nothing more to send: "Foto enviada." / "Vídeo enviado." for one file, "3 arquivos enviados." for more | none |
+| The observation already had it (the same bytes) | the row leaves, nothing is added. One toast (info) at the end: "Esta foto já estava na observação." / "Este vídeo já estava na observação.", "2 arquivos já estavam na observação." for more | none |
+| Interrupted | `TriangleAlert`, "Envio interrompido em 42%." and until when the rest may go ("Envio interrompido. Toque em Tentar de novo." when nothing was stored) | "Tentar de novo", "Cancelar envio" |
+| Canceling | `Spinner`, "Cancelando…"; the next file starts when it ends | none |
+| Not sent | `CircleAlert`, "Não enviado. {message}" | "Tentar de novo" ("Enviar de novo" when it starts from zero), "Remover da lista" |
 | Refused, by the device or by the API | `CircleAlert`, the message | "Remover da lista" |
 
 ### Checks on the device (the API stays the authority)
@@ -100,13 +105,15 @@ The observation is saved first (`POST /observations`, in `observation-form.md`).
 
 | Rule | Detail |
 |---|---|
-| One file per request | `POST /observations/{id}/attachments`, `multipart/form-data`, the one part `file`; 201 answers the attachment (`tasks_attachment_upload`) |
-| One at a time | in the order chosen. The API takes two at once from the same person; on a weak signal one at a time finishes more of them. A refused or interrupted file does not stop the next |
-| Progress | `uploadWithProgress` (`lib/api/upload.ts`, over `XMLHttpRequest`) reports what was sent |
-| No answer (network failure, 503 `timeout`) | the file may be saved. "Tentar de novo", the connection coming back, or the person coming back to the tab **reads the observation first**: a new file of the same kind and size is the one sent, and nothing goes twice; otherwise it goes again from the start. If that reading fails too, nothing is sent |
-| A 503 `busy` | tried again by itself after 5 seconds, up to 3 times; then "Não enviado. Muitos arquivos sendo enviados agora. Tente novamente em instantes." with "Tentar de novo" |
-| Time | an upload may take up to 10 minutes (the API's limit); the screen has no shorter one. The phone's screen stays on while a file goes |
-| Leaving the page | while a file waits, goes, or was not sent, every way out asks: "Sair sem terminar o envio?", "As fotos e os vídeos que ainda não foram enviados serão perdidos. A observação continua registrada.", "Voltar" and "Sair desta tela"; closing the tab shows the browser's own question. Refused files alone do not ask. On a phone, "Mantenha esta tela aberta até terminar." shows under the list |
+| In parts | every photo and every video, whatever its size (`../upload/chunked-upload.md`; `lib/api/chunked-upload.ts`): `POST /uploads` with the purpose `tasks_observation_attachment` and the observation, the parts of 1 MiB, then `POST /observations/{id}/attachments` with `upload_id` and `file_name` (a neutral name). The size and the SHA-256 are those of the file that leaves the device: the photo already reduced, the video already without the place. 201 answers the attachment; 200, the one the observation already had |
+| One at a time | in the order chosen: a person never has two files of an observation on the way. On a weak signal one at a time finishes more of them. A refused or interrupted file does not stop the next |
+| A cut | the parts are tried again and go on by themselves when the connection is back, as in every upload in parts; after that, "Tentar de novo", the connection coming back, or the person coming back to the tab sends only what is missing (not while the question "Cancelar o envio?" is open) |
+| No answer to the last step ("Anexando…"), or the upload expired there | the file may be saved, so the screen **reads the observation at once**: a new file of the same kind and size is the one sent, and nothing goes twice. If it isn't there, "Envio interrompido em 100%." with "Tentar de novo", which reads the observation again before attaching; if that reading fails too, nothing is sent |
+| A file that will never go (refused, or no permission) | what the server had of it is canceled, so it holds no room |
+| 100 MB of a person's uploads at once, in every company | a file that doesn't fit beside an interrupted one of this page waits for it. When the server has no room (429 `upload_budget`): "Não enviado." with its message, and the notice "Stopped uploads" below |
+| Too many files in a short time (429 `too_many_requests`: 120 in 10 minutes, 200 in an hour) | the whole list waits, and the screen asks again by itself every minute until the server accepts. No file leaves the list. The browser can't read the answer's `Retry-After`, and a refused try doesn't count in the limits |
+| Time | the phone's screen stays on while a file goes |
+| Leaving the page | while a file waits, goes, or was not sent, every way out asks: "Sair sem terminar o envio?", "As fotos e os vídeos que ainda não foram enviados serão perdidos. A observação continua registrada.", "Voltar" and "Sair desta tela"; closing the tab shows the browser's own question. With a video partly sent the text says until when it can go on: "Vídeo 1 fica guardado até 27/11 às 14:30. Para continuar, abra esta tela de novo e escolha o mesmo arquivo.", and, with others in the list, "Os outros arquivos que ainda não foram enviados serão perdidos. A observação continua registrada." Leaving stops the sending and cancels nothing on the server. Refused files alone do not ask. On a phone, "Mantenha esta tela aberta até terminar." shows under the list |
 | Leaving the form | with files chosen it asks first (`observation-form.md`, "States and texts") |
 | Who left the form before the answer | the observation is saved and the files wait in the tab: an error toast that stays, "As fotos e os vídeos da observação ainda não foram enviados. Abra a observação para enviar.", with "Abrir observação" |
 | The files stay in memory | from the form to the observation's page they live in the tab (`lib/files-to-send.ts`): reloading or closing it, "Sair", or the end of the session loses them |
@@ -115,9 +122,20 @@ The observation is saved first (`POST /observations`, in `observation-form.md`).
 
 | Answer | The row says | Notes |
 |---|---|---|
-| network failure, the connection dropped midway, 503 `timeout` | "Envio interrompido. Toque em Tentar de novo." | see "No answer" above |
-| 422 `invalid` on `file`, 422 `attachment_limit`, 403 `forbidden`, 404 `not_found` | the API's message | only "Remover da lista" (it would be refused again); a 403 also reads the person's permissions again |
-| 503 `busy` after the retries, any other | "Não enviado." and the API's message | "Tentar de novo" |
+| network failure, the connection dropped midway, a 5xx, 503 `timeout` | "Envio interrompido em 42%.", or "Envio interrompido. Toque em Tentar de novo." when nothing was stored | see "A cut" and "No answer" above |
+| 422 `invalid` on `file` or `size_bytes`, 422 `attachment_limit`, 403 `forbidden`, 404 `not_found` | the API's message | only "Remover da lista" (it would be refused again); a 403 also reads the person's permissions again |
+| 410 `upload_expired`, 422 `upload_corrupt`, 404 on `upload_id`, 409 `conflict` | "Não enviado." and the words of `chunked-upload.md` | "Enviar de novo" (from zero) |
+| 429 `upload_budget`, 503 `busy` after the retries, any other | "Não enviado." and the API's message | "Tentar de novo" |
+| 429 `too_many_requests` | see "Too many files" above | goes on by itself |
+
+### Stopped uploads (`StoppedUploads`)
+
+A video left in the middle, in another observation or in another screen, holds the person's 100 MB for up to 24 hours. When a file is refused for lack of room, the screen reads the person's own uploads in the company (`GET /uploads`) and shows an `Alert` (warning) under the list, without the ones of this page and the ones being attached:
+
+- **Canceling them is enough:** "1 envio que não terminou ocupa 60,0 MB dos seus 100 MB." / "2 envios que não terminaram ocupam 100,0 MB dos seus 100 MB." and the button "Cancelar o envio parado" / "Cancelar os envios parados". It asks first (`ConfirmDialog`): "Cancelar os envios parados?", "O que já foi enviado deles será descartado e os arquivos não serão anexados. Se algum estiver sendo enviado agora em outra aba ou em outro aparelho, também para.", "Voltar" and "Cancelar os envios". Each is canceled (`DELETE /uploads/{id}`, which frees the room at once), the focus goes to the section's title, and the refused files go by themselves.
+- **Nothing is listed, here or in another company:** "Não há envio parado para cancelar. O espaço volta em alguns minutos." (an expired upload that waits for the cleanup).
+- **It wouldn't be enough** (the rest is in another company, or is of this page): no notice; the API's message on the row says what to do.
+- The API doesn't say of which record an upload is, so the notice can't either.
 
 ## `ObservationFiles` (the section of the observation's page)
 
@@ -183,7 +201,7 @@ The app's shared viewer (`components/shared/media-viewer.tsx`; an item with no `
 |---|---|
 | Nothing chosen (new observation) | the counter "Fotos: 0 de 10 · Vídeos: 0 de 3", the buttons and the limits; no list |
 | A file refused on the device | its row with the message and "Remover da lista" |
-| Sending | the rows with progress; one toast per file that arrives |
+| Sending | the rows with progress; each file goes to the gallery as it arrives, and one toast at the end says how many (a toast per file piled up over the photos) |
 | Some not sent | their rows keep "Tentar de novo"; the page asks before leaving |
 | Gallery loading | each photo's muted square; the page's own skeleton while the observation is read (`observation.md`) |
 | Gallery error (the observation could not be read) | the page's `Alert` (`observation.md`) |
@@ -198,20 +216,20 @@ The app's shared viewer (`components/shared/media-viewer.tsx`; an item with no `
 ## Accessibility
 
 - Each of the three buttons is the visible label of a real `<input type="file">` kept in the tab order and visually hidden (6.17); the group is a `fieldset` with a legend. The choice is announced politely ("3 arquivos adicionados.").
-- The rows speak only when a file is interrupted, not sent or refused, never at every percent (`UploadAnnouncer`); a file that arrives is told by its toast.
-- The row's buttons have the file in their names: "Tentar de novo o envio de Foto 2", "Cancelar envio de Foto 2", "Remover da lista: Foto 2".
+- The rows speak only when a file is interrupted, not sent or refused, never at every percent (`UploadAnnouncer`); the files that arrive are told by the toast at the end.
+- The row's buttons have the file in their names: "Tentar de novo o envio de Foto 2", "Enviar Foto 2 de novo", "Cancelar envio de Foto 2", "Remover da lista: Foto 2".
 - The viewer is a labelled `dialog`; arrow keys move between files; focus is trapped and returns to the thumbnail; the video's native controls are keyboard operable.
 - A failed preview is text, not an empty box.
 - Targets: 44 px on phones for the buttons, the row's buttons, the thumbnail's menu, and the viewer's arrows.
 
 ## Acceptance criteria covered
 
-- tasks-and-routines **AC-20** (each file in its own request, progress, "Tentar de novo", the observation and the other files stay), **AC-21** (the limit messages), **AC-22** (previews, whole photo, play or "Baixar vídeo"), **AC-23** (removal and the removed line).
+- chunked-upload **AC-21** (each file in parts, on its own, the photo reduced before), and AC-8 to AC-12, AC-16 and AC-17 on this screen.
+- tasks-and-routines **AC-20** (each file by itself, progress, "Tentar de novo", the observation and the other files stay), **AC-21** (the limit messages), **AC-22** (previews, whole photo, play or "Baixar vídeo"), **AC-23** (removal and the removed line).
 - file-storage **AC-1** (the device sends a reduced JPEG), **AC-2** (the type message), **AC-3** (the device refuses the video above 60 MB and the photo above 10 MB), **AC-4** (cut connection, "Tentar de novo"), **AC-5** (403 and 404 are not drawn as files), **AC-6** (the removed line; the audit holds no content), **AC-9** (the page loads previews only, kept for a day), **AC-10** ("Baixar vídeo"), **AC-11** (503 `busy`).
 - AC-24 (the export's folders) and AC-7, AC-8, AC-12 have no screen.
 
 ## Open points
 
 - **The `capture` behavior** on the phones the team uses must be tried (iOS Safari may still offer the library; Android Chrome opens the camera); the design keeps three buttons unless the camera does not open.
-- **A large video over a weak signal.** The file goes in one request. A proxy in front of the API that cuts a body after 60 s (ADR 0029) would interrupt it every time, whatever the screen does; sending it in parts is slice S2 of `docs/product/features/chunked-upload.md` (`tasks_observation_attachment`), whose server half is not built.
 - **A video of up to 60 MB downloaded whole to play** can be slow over weak 4G; the line about the Wi-Fi says so. A poster or a preview for videos does not exist (the API makes no preview for a video). If the manager asks for video frames, it is a backend change.

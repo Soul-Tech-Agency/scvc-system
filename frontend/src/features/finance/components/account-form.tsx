@@ -29,7 +29,7 @@ import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import { applyApiError } from "@/lib/form-errors";
 import { cn } from "@/lib/utils";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
-import { errorMessage, isApiError } from "@/lib/api/api-error";
+import { ApiError, errorMessage, isApiError } from "@/lib/api/api-error";
 import { sayReadError } from "@/lib/api/say-read-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
@@ -47,12 +47,14 @@ import { CREDIT_CARDS_OFFERED } from "../lib/credit-cards";
 import { ACCOUNT_KIND_LABELS, isAccountKind } from "../lib/labels";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { FINANCE_PATHS } from "../lib/paths";
+import { PERIOD_CLOSED } from "../period-close/lib/errors";
 import {
   accountFormSchemaFor,
   type AccountFormInput,
   type AccountFormValues,
   type BankValues,
 } from "../schemas/account-schema";
+import { UNCONFIRMED_CODE } from "./confirm-in-form";
 import { BlocksSkeleton, RefreshAlert, TitleSkeleton } from "./detail-parts";
 import { RadioField, type RadioFieldOption } from "@/components/shared/radio-field";
 import { RemoveAccountDialog } from "./remove-account-dialog";
@@ -76,6 +78,7 @@ export const ACCOUNT_FORM_TEXTS = {
   readOnly: "Você pode ver estes dados, mas não pode alterá-los.",
   kindLocked: "O tipo não muda depois do primeiro lançamento.",
   ownerOnly: "Depois do primeiro lançamento, só o dono da companhia pode corrigir o saldo inicial e a data.",
+  closedMonths: "Esta conta tem meses fechados. Um dono precisa reabrir a conta para mudar o saldo de abertura.",
   correctionHelp:
     "Corrigir o saldo inicial muda o saldo atual e o saldo depois de cada lançamento pela mesma diferença. Nenhum lançamento ou baixa muda.",
   dateLimit: (date: string) => `Pode ir até ${formatCalendarDate(date)}, a data do primeiro lançamento.`,
@@ -107,6 +110,8 @@ const API_CODES: ApiErrorOptions<AccountFormInput>["codes"] = {
   account_name_in_use: "name",
   account_has_transactions: "none",
   forbidden: "none",
+  [PERIOD_CLOSED]: "opening_on",
+  [UNCONFIRMED_CODE]: "none",
 };
 
 const NO_BANK_API_ERRORS: ApiErrorOptions<AccountFormInput> = { codes: API_CODES };
@@ -155,11 +160,11 @@ function sameBank(a: BankValues | null, b: BankValues | null): boolean {
   return a.bank_code === b.bank_code && a.branch === b.branch && a.number === b.number;
 }
 
-function changesOf(account: Account, values: AccountFormValues, owner: boolean): UpdateAccountBody {
+function changesOf(account: Account, values: AccountFormValues, openingLocked: boolean): UpdateAccountBody {
   const body: UpdateAccountBody = {};
   if (values.name !== account.name) body.name = values.name;
   if (account.kind === "bank" && !sameBank(account.bank, values.bank)) body.bank = values.bank;
-  if (!account.has_transactions || owner) {
+  if (!openingLocked) {
     if (values.opening_balance !== account.opening_balance) {
       body.opening_balance = values.opening_balance;
     }
@@ -178,7 +183,9 @@ function LockedOpening({ account }: { account: Account }) {
           value={<DateTime value={account.opening_on} format="date" />}
         />
       </LabeledValueList>
-      <p className="text-sm text-muted-foreground">{ACCOUNT_FORM_TEXTS.ownerOnly}</p>
+      <p className="text-sm text-muted-foreground">
+        {account.last_closed_month ? ACCOUNT_FORM_TEXTS.closedMonths : ACCOUNT_FORM_TEXTS.ownerOnly}
+      </p>
     </div>
   );
 }
@@ -259,8 +266,8 @@ function AccountForm({ account }: { account: Account | null }) {
   const [announcement, setAnnouncement] = useState("");
   const editing = current !== null;
   const hasTransactions = current?.has_transactions === true;
-  const openingLocked = hasTransactions && !owner;
-  const correcting = hasTransactions && owner;
+  const openingLocked = Boolean(current?.last_closed_month) || (hasTransactions && !owner);
+  const correcting = hasTransactions && !openingLocked;
   const firstOn = current?.first_transaction_on ?? null;
   const schema = useMemo(() => accountFormSchemaFor(correcting ? firstOn : null), [correcting, firstOn]);
   const form = useForm<AccountFormInput, unknown, AccountFormValues>({
@@ -311,6 +318,7 @@ function AccountForm({ account }: { account: Account | null }) {
 
   const showRefusal = (error: unknown, opening: boolean): boolean => {
     if (!isApiError(error)) return false;
+    if (error.code === PERIOD_CLOSED) void rereadAccount();
     if (error.code === "account_has_transactions" && error.field === "opening_on") {
       form.setError("opening_on", { type: error.code, message: error.message }, { shouldFocus: true });
       void rereadAccount();
@@ -358,11 +366,11 @@ function AccountForm({ account }: { account: Account | null }) {
       router.push(LIST_PATH);
       return;
     }
-    const body = changesOf(current, values, owner);
+    const body = changesOf(current, values, openingLocked);
     const opening = body.opening_balance !== undefined || body.opening_on !== undefined;
     if (correcting && opening) {
       setConfirming(body);
-      return;
+      throw new ApiError({ status: 0, code: UNCONFIRMED_CODE, message: "" });
     }
     try {
       await save(body, false);

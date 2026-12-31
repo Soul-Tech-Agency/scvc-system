@@ -136,9 +136,10 @@ fn ensure_can_grant<'a>(
         .iter()
         .map(|permission| permission.as_str())
         .collect();
-    if effective_codes(&codes, IMPLIED_PERMISSIONS)
-        .iter()
-        .all(|code| actor.has(code))
+    if codes.iter().all(|code| actor.has(code))
+        && effective_codes(&codes, IMPLIED_PERMISSIONS)
+            .iter()
+            .all(|code| actor.has(code))
     {
         Ok(())
     } else {
@@ -362,7 +363,6 @@ mod tests {
             &["title:read", "member:update"],
         );
 
-        assert!(carla.has("title:read"));
         assert!(matches!(
             ensure_can_grant(&carla, with_pay.iter()),
             Err(UseCaseError::Forbidden("permission"))
@@ -370,5 +370,23 @@ mod tests {
         assert!(ensure_can_grant(&carla, without.iter()).is_ok());
         assert!(ensure_can_grant(&rita, with_pay.iter()).is_ok());
         assert!(ensure_can_grant(&rita, without.iter()).is_ok());
+    }
+
+    #[test]
+    fn every_code_given_is_asked_even_one_the_bills_without_the_pay_leave_closed() {
+        let company = company_owned_by(uuid::Uuid::now_v7());
+        let catalog = ["settlement:read", "title_without_salary:read"];
+        let both = catalog.map(|code| Permission::new(code, &catalog).unwrap());
+        let carla = restricted_in(
+            &company,
+            uuid::Uuid::now_v7(),
+            &["title_without_salary:read", "member:update"],
+        );
+
+        assert!(matches!(
+            ensure_can_grant(&carla, both.iter()),
+            Err(UseCaseError::Forbidden("permission"))
+        ));
+        assert!(ensure_can_grant(&carla, both[1..].iter()).is_ok());
     }
 }

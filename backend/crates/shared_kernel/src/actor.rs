@@ -4,21 +4,9 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::error::UseCaseError;
+use crate::value_objects::permission::PAY_BESIDE_THE_BILLS;
 use crate::value_objects::{IMPLIED_PERMISSIONS, Permission, effective_codes};
 
-/// Where each person's pay shows to who doesn't see the bills, since `Actor::hides_pay` hides it
-/// only from who does (#158): the entries, the settlements, the history, and the changes that
-/// answer the saved bill, entry or settlement. Changing a settlement only refuses.
-const PAY_BESIDE_THE_BILLS: [&str; 8] = [
-    "transaction:read",
-    "transaction:update",
-    "transaction:delete",
-    "settlement:read",
-    "settlement:delete",
-    "title:update",
-    "title:delete",
-    "change_record:read",
-];
 const NO_PAY_TO_OPEN: &str = "Estas permissões mostrariam o salário de cada pessoa, e você não tem permissão para ver os salários. Deixe marcado \"Ver\" em Contas a pagar e a receber ou peça a um dono.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -629,6 +617,14 @@ mod tests {
         ));
     }
 
+    /// As when the bills without the pay open (`effective_codes`).
+    fn opening_the_bills(mut actor: Actor) -> Actor {
+        if actor.has("title_without_salary:read") {
+            actor.permissions.insert("title:read".to_string());
+        }
+        actor
+    }
+
     #[test]
     fn the_pay_is_hidden_from_a_person_or_a_key_that_sees_the_bills_without_it() {
         let hides = |granted: &[&str]| {
@@ -637,7 +633,7 @@ mod tests {
                 Actor::user(None, id, company_id, false, permissions(granted)),
                 Actor::integration(None, id, company_id, permissions(granted)),
             ]
-            .map(|actor| actor.hides_pay())
+            .map(|actor| opening_the_bills(actor).hides_pay())
         };
 
         assert_eq!(hides(&["title_without_salary:read"]), [true, true]);

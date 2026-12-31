@@ -621,6 +621,36 @@ async fn among_several_the_cnpj_of_a_note_being_sent_neither_changes_nor_leaves(
 }
 
 #[tokio::test]
+async fn a_number_corrected_among_several_stays_among_the_removed_ones() {
+    let setup = setup(|joao| {
+        vec![
+            stored(joao, "11444777000161", Some("123")),
+            stored(joao, "11444777000242", None),
+        ]
+    });
+    let wrong = setup.documents.all().remove(0);
+    let change = async |document: &PartnerDocument, changed| {
+        update(&setup)
+            .handle(&writer(&setup), update_request(&setup, document, changed))
+            .await
+            .unwrap()
+            .data
+    };
+
+    let corrected = change(&wrong, input("11444777000323", Some("456"))).await;
+    change(&corrected, input("11444777000323", Some("789"))).await;
+
+    let all = setup.documents.all();
+    assert_eq!(all.len(), 3);
+    assert_eq!(corrected.id(), wrong.id());
+    let kept = &all[2];
+    assert_ne!(kept.id(), wrong.id());
+    assert!(!kept.is_active());
+    assert_eq!(kept.fields(), wrong.fields());
+    assert_eq!(kept.created_at(), wrong.created_at());
+}
+
+#[tokio::test]
 async fn the_only_cnpj_changes_and_leaves_while_its_note_is_being_sent() {
     let setup = setup(|joao| vec![stored(joao, "11444777000161", None)]);
     let being_sent = ["11444777000161", "11444777000242"];
@@ -645,6 +675,7 @@ async fn the_only_cnpj_changes_and_leaves_while_its_note_is_being_sent() {
         .unwrap();
 
     assert_eq!(setup.documents.actions().len(), 2);
+    assert_eq!(setup.documents.all().len(), 1);
 }
 
 #[tokio::test]

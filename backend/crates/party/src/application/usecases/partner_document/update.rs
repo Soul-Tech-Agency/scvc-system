@@ -66,11 +66,13 @@ impl UpdatePartnerDocumentUseCase {
             .find(stored.id())
             .cloned()
             .ok_or(UseCaseError::NotFound("partner_document"))?;
+        let mut kept = None;
         if updated.document() != stored.document() {
             ensure_not_in_use(self.fiscal_notes.as_ref(), &loaded.set, &stored).await?;
             self.documents
                 .check_holder(actor, &loaded.partner, updated.document())
                 .await?;
+            kept = loaded.set.has_several().then(|| stored.kept_as_removed());
         }
 
         self.documents
@@ -82,7 +84,9 @@ impl UpdatePartnerDocumentUseCase {
                     seen,
                     before: Some(&stored),
                     document: &updated,
-                    kind: DocumentWriteKind::Update,
+                    kind: kept
+                        .as_ref()
+                        .map_or(DocumentWriteKind::Update, DocumentWriteKind::Renumber),
                 },
             )
             .await?;

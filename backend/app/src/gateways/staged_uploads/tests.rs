@@ -643,6 +643,9 @@ async fn a_cancel_deletes_the_parts_and_frees_their_room_at_once(pool: PgPool) {
 
     assert!(staging.storage.keys().is_empty());
     assert_eq!(staging.refusal_of(&another).await, None);
+    let deleted = staging.storage.deleted();
+    staging.uploads.cancel(staging.owner, id).await.unwrap();
+    assert_eq!(staging.storage.deleted(), deleted);
     let late = staging
         .uploads
         .store_part(staging.owner, id, fake_part(2, b"late"))
@@ -1426,7 +1429,7 @@ async fn neither_the_upload_nor_the_lease_id_reaches_the_log(pool: PgPool) {
     staging.storage.insert(&staging.key(id, 1), b"corrupt");
     let corrupt = read(file).await.unwrap_err();
     tracing::info!(error = %corrupt, debug = ?corrupt, "refused");
-    let ended = session_of(staging.open(&declared(50, [5; 32])).await).id;
+    let ended = staging.begun(1).await;
     staging.storage.fail_deletes(true);
     staging.uploads.cancel(staging.owner, ended).await.unwrap();
     let late = staging

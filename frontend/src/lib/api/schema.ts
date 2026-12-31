@@ -14845,6 +14845,11 @@ export interface components {
         FutureDeliveryData: {
             /** @description The two notes are in different purchases of inputs */
             another_input_purchase: boolean;
+            /**
+             * @description By the XML: `recipient`, `issuer`, or `null` when neither is this company
+             * @example recipient
+             */
+            company_role: string | null;
             invoice_note: components["schemas"]["FutureDeliveryInvoiceNoteData"] | null;
             /** @description `invoice` (sold now, delivered later), `trip` (one of its deliveries), or `null` (neither) */
             kind: string | null;
@@ -55724,7 +55729,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The sale for future delivery a received note belongs to, read from its XML; all empty for any other note, or without a readable XML */
+            /** @description The sale for future delivery a received note belongs to, and the company's side, read from its XML; any other note has only the side, and one without a readable XML has nothing */
             200: {
                 headers: {
                     [name: string]: unknown;

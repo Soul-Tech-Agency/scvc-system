@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { skipToken, useQuery } from "@tanstack/react-query";
 
 import { api, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
@@ -22,17 +22,27 @@ async function isInForce({ kind, id }: PurchaseLink, signal?: AbortSignal): Prom
   }
 }
 
-export async function fetchFutureDelivery(id: string, signal?: AbortSignal): Promise<FutureDelivery> {
-  const sale = dataOf(await api.GET("/invoices/{id}/future-delivery", { params: { path: { id } }, signal })).data;
-  const link = sale.link_suggestion;
-  return link && !(await isInForce(link, signal)) ? { ...sale, link_suggestion: null } : sale;
+async function fetchFutureDelivery(id: string, signal?: AbortSignal): Promise<FutureDelivery> {
+  return dataOf(await api.GET("/invoices/{id}/future-delivery", { params: { path: { id } }, signal })).data;
 }
 
 export function useFutureDelivery(id: string) {
-  return useQuery({
-    queryKey: [...invoiceKeys.detail(id), "future-delivery"] as const,
+  const queryKey = [...invoiceKeys.detail(id), "future-delivery"] as const;
+  const sale = useQuery({
+    queryKey,
     queryFn: ({ signal }) => fetchFutureDelivery(id, signal),
     retry: false,
     gcTime: 0,
   });
+  const link = sale.data?.link_suggestion ?? null;
+  const inForce = useQuery({
+    queryKey: [...queryKey, link?.id ?? null] as const,
+    queryFn: link ? ({ signal }) => isInForce(link, signal) : skipToken,
+    gcTime: 0,
+  });
+  return {
+    sale: sale.data,
+    samePurchase: inForce.data ? link : null,
+    isLoading: sale.isLoading || inForce.isLoading,
+  };
 }

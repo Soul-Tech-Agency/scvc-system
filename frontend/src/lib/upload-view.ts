@@ -85,6 +85,10 @@ export function viewOfError(error: UploadError, now: number = Date.now()): Uploa
   }
 }
 
+export function isOverBudget(view: UploadView): boolean {
+  return view.hint === UPLOAD_TEXTS.budgetHint;
+}
+
 export function failedView(sizeBytes: number, message: string, canRetry: boolean): UploadView {
   return { ...plainView("failed", sizeBytes, message), action: canRetry ? "retry" : null };
 }

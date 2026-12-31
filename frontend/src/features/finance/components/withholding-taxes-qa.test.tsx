@@ -218,6 +218,27 @@ describe("WithholdingTaxesPage: the confirmations", () => {
     expect(within(dialog).getByRole("textbox", { name: "Motivo" })).toHaveValue("Cadastrado em dobro");
   });
 
+  it("sends who may remove but not edit a tax in use to somebody who can deactivate it", async () => {
+    serveWithholdingTaxes([funrural]);
+    server.use(
+      http.delete("/withholding-taxes/{id}", ({ response }) =>
+        response(422).json(
+          errorBody("withholding_tax_in_use", "Este imposto já foi retido em compras. Desative-o em vez de removê-lo."),
+        ),
+      ),
+    );
+    renderPage(<WithholdingTaxesPage />, { membership: restrictedTo("withholding_tax:read", "withholding_tax:delete") });
+    const menu = await openMenu("Funrural");
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Remover" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await confirmRemoval(dialog);
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "Peça a quem pode editar os impostos para desativá-lo.",
+    );
+    expect(within(dialog).queryByRole("button", { name: "Desativar em vez de remover" })).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("textbox", { name: "Motivo" })).toHaveFocus();
+  });
+
   it("moves the focus to the page heading after a tax is removed", async () => {
     serveWithholdingTaxes([funrural]);
     server.use(http.delete("/withholding-taxes/{id}", ({ response }) => response(200).json({ data: funrural })));

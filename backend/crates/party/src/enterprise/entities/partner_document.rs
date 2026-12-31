@@ -162,6 +162,18 @@ impl PartnerDocument {
         self.fields = fields;
     }
 
+    /// The document as it is, to stay among the removed ones when its number is corrected. The
+    /// creation date stays the same, which tells the document that goes on in its place.
+    pub(crate) fn kept_as_removed(&self) -> Self {
+        let mut kept = Self {
+            id: Uuid::now_v7(),
+            version: 0,
+            ..self.clone()
+        };
+        kept.remove();
+        kept
+    }
+
     #[cfg(test)]
     pub(crate) fn with_next_version(mut self) -> Self {
         self.version += 1;

@@ -546,20 +546,17 @@ mod tests {
         );
         let rita = restricted(company_id, &["integration_key:create", "title:read"]);
 
-        let refused = usecase
-            .handle(&carla, request("ERP", &["title:read"]))
-            .await;
-        assert!(matches!(refused, Err(UseCaseError::Forbidden(_))));
-        let another_way = usecase
-            .handle(&carla, request("ERP", &["settlement:read"]))
-            .await;
-        assert!(matches!(
-            another_way,
-            Err(UseCaseError::ForbiddenBecause {
-                permission: "salary:read",
-                ..
-            })
-        ));
+        for codes in [
+            &["title:read"][..],
+            &["settlement:read"],
+            &["settlement:read", "title_without_salary:read"],
+        ] {
+            let refused = usecase.handle(&carla, request("ERP", codes)).await;
+            assert!(
+                matches!(refused, Err(UseCaseError::Forbidden(_))),
+                "{codes:?}"
+            );
+        }
         assert!(repository.all().is_empty());
 
         for (actor, code) in [(&carla, "title_without_salary:read"), (&rita, "title:read")] {

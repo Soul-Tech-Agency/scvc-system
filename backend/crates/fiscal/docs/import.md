@@ -73,8 +73,9 @@ The answer shows the restored note to a caller with `invoice:read`, or when its 
 One sale has the **invoice note**, of the whole value, and a **trip note** with each delivery (backlog #109, `docs/product/features/future-delivery-note.md`).
 
 - **Which one a note is** comes from the codes of its items (`crates/shared_kernel/docs/nfe.md`). A normal exit note (`finNFe` 1) with other codes is a trip note too when its XML names an invoice note of the same issuer that the company has (AC-10), and at most 20 notes of that issuer. A complementary note (`finNFe` 2) is neither, whatever its codes: it charges something more, and makes its account (AC-14). The rule is in one place, `usecases/invoice/future_delivery.rs`, for the account from the duplicatas, the purchase a note fills, and this route. Nothing is stored: the kept XML is read at each request.
-- `GET /invoices/{id}/future-delivery` (owner or `invoice:read`, any company) answers four fields, all empty for any other note and for one without an XML that can be read:
+- `GET /invoices/{id}/future-delivery` (owner or `invoice:read`, any company) answers five fields, all empty for a note without an XML that can be read and, for any other note, all but `company_role`:
   - `kind`: `invoice`, `trip`, or `null`;
+  - `company_role`: `recipient` or `issuer`, by the documents in the XML; `null` when neither is the company's. `GET /invoices/{id}` answers the one kept by the import, so a note attached by hand has it only here;
   - `invoice_note` `{ id, number }`: the note of the whole value that a trip note names. `id` is `null` when the company doesn't have it: never imported, removed, or of another company. It is `null` when the file names none of the issuer's, or only notes that are something else, and, without `payroll:read`, when the note is linked to a payroll account. Of several, the first the company has, among the first 20 of the file;
   - `link_suggestion` `{ kind, id }`: the purchase that the invoice note is in, of inputs or of grain, not canceled, even with a note already. For who has `invoice:update` and reads that kind, while the trip note has no link, no purchase, and no account of its own. The screen shows it before the one of `GET /invoices/{id}`, and links with `PATCH /invoices/{id}`, by its rules;
   - `another_input_purchase`: the two notes are in different purchases of inputs. Each load of grain has its own purchase, so grain is never told.
@@ -96,7 +97,7 @@ Importing or linking a note never creates an account. On the page of a received 
 
 ## Ports wired in `app`
 
-`DocumentDirectory::by_access_key`, `MemberDirectory::names`, `PartnerDirectory::by_documents` and `IntegrationKeyDirectory::is_active` are real adapters. `FinanceDirectory::title_by_fiscal_invoice`, `payroll_titles` and `matching_operations` read finance's public queries. `FinanceDirectory::operation_ids(title)` is fail-closed until S5: it answers 500 `internal` (`NotIntegrated` inside `RepositoryError::Unexpected`), never 502, so linking a note to a title refuses instead of guessing.
+`DocumentDirectory::by_access_key`, `MemberDirectory::names`, `PartnerDirectory::by_documents` and `IntegrationKeyDirectory::is_active` are real adapters. `FinanceDirectory::title_by_fiscal_invoice`, `payroll_titles` and `matching_operations` read finance's public queries. `FinanceDirectory::operation_ids(title)` is fail-closed until S5: it answers 500 `internal` (`NotIntegrated` inside `RepositoryError::Unexpected`), never 502, so linking a note to a title refuses instead of guessing. When it opens, the change history and a ticket's links follow the payroll rule too.
 
 ## Tables
 

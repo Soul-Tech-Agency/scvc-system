@@ -538,6 +538,10 @@ impl PartnerDocumentRepository for PgPartnerDocumentRepository {
         match write.kind {
             DocumentWriteKind::Insert => insert_document(&mut tx, write.document).await?,
             DocumentWriteKind::Update => update_document(&mut tx, write.document).await?,
+            DocumentWriteKind::Renumber(kept) => {
+                update_document(&mut tx, write.document).await?;
+                insert_document(&mut tx, kept).await?;
+            }
         }
         write_mirror(&mut tx, partner, write.mirror).await?;
         outbox::enqueue(&mut tx, write.action, &[]).await?;
@@ -1209,7 +1213,7 @@ mod tests {
             pool: &PgPool,
             company_id: Uuid,
             partner_id: Uuid,
-            kind: DocumentWriteKind,
+            kind: DocumentWriteKind<'_>,
             change: impl FnOnce(&mut PartnerDocuments) -> PartnerDocument,
         ) {
             let documents = PgPartnerDocumentRepository::new(pool.clone());
@@ -1395,6 +1399,76 @@ mod tests {
             assert_eq!(
                 active_documents_of(&pool, stored.id()).await,
                 ["11444777000242"]
+            );
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn a_corrected_number_stays_removed_with_the_id_of_the_document_in_use(pool: PgPool) {
+            migrate(&pool).await;
+            let company_id = company(&pool, "11222333000181").await;
+            let stored = partner(company_id, "Loja Exemplo", "11444777000161");
+            PgPartnerRepository::new(pool.clone())
+                .register(&stored, &action(stored.id()))
+                .await
+                .unwrap();
+            change_documents(
+                &pool,
+                company_id,
+                stored.id(),
+                DocumentWriteKind::Insert,
+                |set| set.register(cnpj_fields("11444777000242"), true).unwrap(),
+            )
+            .await;
+            let documents = PgPartnerDocumentRepository::new(pool.clone());
+            let active = documents
+                .list_by_partner(company_id, stored.id(), false)
+                .await
+                .unwrap();
+            let [branch, other] = [active[0].id(), active[1].id()];
+
+            for number in ["11444777000323", "11444777000404"] {
+                let kept = documents
+                    .find_by_id(company_id, stored.id(), branch)
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .kept_as_removed();
+                change_documents(
+                    &pool,
+                    company_id,
+                    stored.id(),
+                    DocumentWriteKind::Renumber(&kept),
+                    |set| {
+                        set.update(branch, cnpj_fields(number)).unwrap();
+                        set.find(branch).cloned().unwrap()
+                    },
+                )
+                .await;
+            }
+            change_documents(
+                &pool,
+                company_id,
+                stored.id(),
+                DocumentWriteKind::Update,
+                |set| set.remove(other).unwrap(),
+            )
+            .await;
+
+            let read: Vec<(String, Uuid, bool)> =
+                find_fiscal_documents(&pool, company_id, &[stored.id()])
+                    .await
+                    .unwrap()
+                    .into_iter()
+                    .map(|found| (found.document.as_str().to_string(), found.id, found.removed))
+                    .collect();
+            assert_eq!(
+                read,
+                [
+                    ("11444777000161".to_string(), branch, true),
+                    ("11444777000242".to_string(), other, true),
+                    ("11444777000323".to_string(), branch, true),
+                    ("11444777000404".to_string(), branch, false),
+                ]
             );
         }
 
