@@ -106,11 +106,13 @@ export function refusedText(ticket: Ticket): string {
   return code ? `O estoque recusou esta carga (código ${code}).` : "O estoque recusou esta carga.";
 }
 
+export function harvestLabel({ harvest_id, harvest_name }: { harvest_id: string | null; harvest_name: string | null }): string {
+  if (harvest_id === null) return WITHOUT_HARVEST_LABEL;
+  return harvest_name === null ? "Safra não encontrada" : `Safra ${harvest_name}`;
+}
+
 export function harvestNames({ balance_harvests }: Pick<RefusedLoad, "balance_harvests">): string[] {
-  return (balance_harvests ?? []).map(({ harvest_id, harvest_name }) => {
-    if (harvest_id === null) return WITHOUT_HARVEST_LABEL;
-    return harvest_name === null ? "Safra não encontrada" : `Safra ${harvest_name}`;
-  });
+  return (balance_harvests ?? []).map(harvestLabel);
 }
 
 function sameGrain(one: Ticket, other: Ticket): boolean {

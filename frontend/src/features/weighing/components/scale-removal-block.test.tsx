@@ -18,7 +18,7 @@ vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 8_000 });
 
 const GUIDE =
-  "Use «Manter como está», espere as outras cargas entrarem no estoque (a refeita também) e depois use «Desfazer lançamento» neste ticket.";
+  "Use «Manter como está» e depois «Desfazer lançamento» neste ticket: o sistema mostra o que vai acontecer antes de desfazer.";
 
 async function scaleBlock() {
   const heading = await screen.findByRole("heading", { level: 2, name: /^Situação na balança:/ });

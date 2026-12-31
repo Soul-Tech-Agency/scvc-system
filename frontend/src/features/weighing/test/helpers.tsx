@@ -21,6 +21,7 @@ type ParticipantAliasData = components["schemas"]["ParticipantAliasData"];
 type ProductAliasData = components["schemas"]["ProductAliasData"];
 type DiscountAliasData = components["schemas"]["DiscountAliasData"];
 type MemberDetailsData = components["schemas"]["MemberDetailsData"];
+type MovementData = components["schemas"]["MovementData"];
 
 export type Served = { queries: URLSearchParams[] };
 
@@ -109,6 +110,18 @@ export function serveLinks(data: TicketLinks["data"], undoRefused: string | null
     http.get("/tickets/{id}/links", ({ response }) => {
       served.reads += 1;
       return response(200).json(answer);
+    }),
+  );
+  return served;
+}
+
+export function serveMovements(rows: MovementData[]): Served {
+  const served: Served = { queries: [] };
+  server.use(
+    http.get("/movements", ({ request, response }) => {
+      const query = new URL(request.url).searchParams;
+      served.queries.push(query);
+      return response(200).json({ data: rows, meta: meta(query, rows.length) });
     }),
   );
   return served;
