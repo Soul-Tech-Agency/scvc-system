@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { waitForHydration } from "./support/hydration";
 import { BACKEND_LOG } from "./support/real-backend";
-import { api, checkAccessible, newMember, newWorld, picture } from "./support/real-backend-world";
+import { api, checkAccessible, newMember, newWorld, picture, type World } from "./support/real-backend-world";
 
 test.skip(!BACKEND_LOG, "Runs only against a real backend: set E2E_BACKEND_LOG to its log file.");
 
@@ -63,12 +63,7 @@ const loaded = (page: Page, name: string) =>
     .poll(() => page.getByRole("button", { name }).locator("img").evaluate((img: HTMLImageElement) => img.naturalWidth))
     .toBeGreaterThan(0);
 
-test("sends a photo and a video one by one, keeps a refused file apart and never sends a photo twice", async ({
-  page,
-  browser,
-}) => {
-  test.setTimeout(300_000);
-  const world = await newWorld(page, "obsfotos");
+async function todaysRun(world: World): Promise<string> {
   const area = await api<{ id: string }>(world, "post", "/areas", { name: "Animais" });
   await api(world, "post", "/routines", {
     title: "Tratar as galinhas",
@@ -79,7 +74,16 @@ test("sends a photo and a video one by one, keeps a refused file apart and never
   });
   const runs = () => api<{ id: string }[]>(world, "get", "/routine-runs?per_page=1");
   await expect.poll(async () => (await runs()).length, { timeout: 30_000 }).toBe(1);
-  const runPath = `/tarefas/execucoes/${(await runs())[0]!.id}`;
+  return `/tarefas/execucoes/${(await runs())[0]!.id}`;
+}
+
+test("sends a photo and a video one by one, keeps a refused file apart and never sends a photo twice", async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(300_000);
+  const world = await newWorld(page, "obsfotos");
+  const runPath = await todaysRun(world);
 
   let sends = 0;
   let inFlight = 0;
@@ -213,4 +217,39 @@ test("sends a photo and a video one by one, keeps a refused file apart and never
   await expect(reader.page.getByRole("menuitem", { name: "Abrir" })).toBeVisible();
   await expect(reader.page.getByRole("menuitem", { name: "Remover foto" })).toHaveCount(0);
   await reader.page.context().close();
+});
+
+test("asks before a chosen photo is lost, and not when going back a step", async ({ page }) => {
+  test.setTimeout(150_000);
+  const world = await newWorld(page, "obssair");
+  const runPath = await todaysRun(world);
+  await open(page, runPath);
+  const chosen = await photo(page, "primeira.png", 320);
+  await page.getByRole("link", { name: "Registrar observação", exact: true }).click();
+  const text = page.getByRole("textbox", { name: "O que você viu ou fez" });
+  await text.fill(TEXT);
+  await page.getByRole("button", { name: "Continuar", exact: true }).click();
+  await page.getByLabel("Escolher arquivos").setInputFiles([chosen]);
+  await expect(page.getByText("Pronta", { exact: true })).toBeVisible();
+
+  const menuLink = page.getByRole("navigation", { name: "Menu principal" }).getByRole("link", { name: "Início" });
+  const question = page.getByRole("alertdialog", { name: "Sair sem registrar a observação?" });
+  await menuLink.click();
+  await atBothWidths(page, "obs-10-pergunta-ao-sair", async () => {
+    await expect(question).toContainText(/s fotos e os vídeos que você escolheu serão perdidos\./);
+  });
+  await question.getByRole("button", { name: "Continuar editando" }).click();
+  await expect(question).toHaveCount(0);
+  await expect(page.getByText("Pronta", { exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "Voltar", exact: true }).click();
+  await expect(text).toHaveValue(TEXT);
+  await expect(question).toHaveCount(0);
+  await page.getByRole("button", { name: "Continuar", exact: true }).click();
+  await expect(page.getByText("Pronta", { exact: true })).toBeVisible();
+
+  await menuLink.click();
+  await question.getByRole("button", { name: "Sair desta tela" }).click();
+  await expect(page).toHaveURL(/\/$/);
+  expect(await api<unknown[]>(world, "get", "/observations")).toHaveLength(0);
 });
