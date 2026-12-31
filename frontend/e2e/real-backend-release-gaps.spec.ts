@@ -320,6 +320,7 @@ test("refuses a payment to an employee in a closed month and saves it in the cur
   const now = monthsAgo(0);
   const written = (month: string) => `${month.slice(5)}/${month.slice(0, 4)}`;
   const account = await cashAccount(world, 1_000_000, `${last}-01`);
+  await api(world, "patch", `/accounts/${account}/close-settings`, { first_close_month: last, version: 0 });
   const employee = await newPartner(world, "Ajudante Inventado", "employee");
   const categories = await api<{ id: string; name: string }[]>(world, "get", "/categories?per_page=100");
   await api(world, "post", "/employees", {

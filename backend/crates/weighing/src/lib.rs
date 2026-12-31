@@ -42,8 +42,8 @@ pub use infra::database::write_idempotency::sweep_write_idempotency;
 pub use infra::events::subscribers;
 pub use infra::http::{ApiDoc, manual_ticket_router, router, ticket_links_router};
 pub use infra::jobs::{
-    alert_awaiting_tickets, dispatch_awaiting_alerts, repost_due_tickets, request_ticket_stock,
-    resolve_scale_removals, summarize_scale_auto_reversals,
+    ScaleChangesCursor, alert_awaiting_tickets, dispatch_awaiting_alerts, repost_due_tickets,
+    request_ticket_stock, resolve_scale_removals, summarize_scale_auto_reversals,
 };
 
 pub const PERMISSIONS: &[&str] = &[

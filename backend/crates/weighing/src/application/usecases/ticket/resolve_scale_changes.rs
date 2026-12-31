@@ -29,10 +29,15 @@ const BATCH: i64 = 100;
 const PAGES_PER_RUN: usize = 10;
 const CAUSE: &str = "scale_change";
 
-pub struct ResolveScaleChangesRequest;
+pub struct ResolveScaleChangesRequest {
+    /// The last change the run before this one tried; `None` starts from the oldest.
+    pub after: Option<DueRemoval>,
+}
 
 pub struct ResolveScaleChangesResponse {
     pub data: Vec<Ticket>,
+    /// The last change this run tried; `None` when it reached the end of the list.
+    pub stopped_after: Option<DueRemoval>,
 }
 
 pub struct ResolveScaleChangesUseCase {
@@ -40,6 +45,8 @@ pub struct ResolveScaleChangesUseCase {
     scales: Arc<dyn ScaleRepository>,
     aliases: AliasReaders,
     links: Arc<dyn TicketLinkDirectory>,
+    pub(super) batch: i64,
+    pub(super) pages_per_run: usize,
 }
 
 /// The reasons a change waits for a person before any link is read: the
@@ -83,26 +90,29 @@ impl ResolveScaleChangesUseCase {
             scales,
             aliases,
             links,
+            batch: BATCH,
+            pages_per_run: PAGES_PER_RUN,
         }
     }
 
     pub async fn handle(
         &self,
         caller: &Caller,
-        _request: ResolveScaleChangesRequest,
+        request: ResolveScaleChangesRequest,
     ) -> Result<ResolveScaleChangesResponse, UseCaseError> {
         require_system_caller(caller)?;
 
         let mut resolved = Vec::new();
-        let mut after: Option<DueRemoval> = None;
-        for _ in 0..PAGES_PER_RUN {
+        let mut after = request.after;
+        for _ in 0..self.pages_per_run {
             let due = self
                 .ticket_repository
-                .scale_changes_due(after, BATCH)
+                .scale_changes_due(after, self.batch)
                 .await?;
-            let Some(last) = due.last().copied() else {
+            after = due.last().copied();
+            if after.is_none() {
                 break;
-            };
+            }
             for change in &due {
                 let key = change.key;
                 match self.resolve(caller, &key).await {
@@ -116,9 +126,11 @@ impl ResolveScaleChangesUseCase {
                     ),
                 }
             }
-            after = Some(last);
         }
-        Ok(ResolveScaleChangesResponse { data: resolved })
+        Ok(ResolveScaleChangesResponse {
+            data: resolved,
+            stopped_after: after,
+        })
     }
 
     async fn resolve(

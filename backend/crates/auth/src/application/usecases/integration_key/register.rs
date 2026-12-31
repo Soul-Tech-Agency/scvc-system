@@ -1,12 +1,14 @@
 use std::sync::Arc;
 
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, DomainError, RepositoryError, UseCaseError};
 
 use super::{key_json, name_in_use, permissions_from, require_held};
-use crate::application::repositories::traits::integration_key_repository::IntegrationKeyRepository;
+use crate::application::repositories::traits::integration_key_repository::{
+    IntegrationKeyRepository, KEYS_OF_A_COMPANY_CONFLICT,
+};
 use crate::application::usecases::random_secret;
-use crate::enterprise::entities::integration_key::IntegrationKey;
+use crate::enterprise::entities::integration_key::{IntegrationKey, KEYS_OF_A_COMPANY};
 
 pub struct RegisterIntegrationKeyRequest {
     pub name: String,
@@ -21,6 +23,21 @@ pub struct RegisterIntegrationKeyResponse {
 pub struct RegisterIntegrationKeyUseCase {
     integration_key_repository: Arc<dyn IntegrationKeyRepository>,
     permission_catalog: Arc<[&'static str]>,
+}
+
+fn refusal(error: RepositoryError) -> UseCaseError {
+    match error {
+        RepositoryError::Conflict(limit) if limit == KEYS_OF_A_COMPANY_CONFLICT => {
+            DomainError::Rule {
+                code: "integration_key_limit",
+                message: format!(
+                    "Esta companhia já tem {KEYS_OF_A_COMPANY} chaves de integração, o máximo. Revogue uma que não usa mais para criar outra."
+                ),
+            }
+            .into()
+        }
+        error => error.into(),
+    }
 }
 
 impl RegisterIntegrationKeyUseCase {
@@ -70,7 +87,8 @@ impl RegisterIntegrationKeyUseCase {
         .after(key_json(&key));
         self.integration_key_repository
             .register(&key, &action)
-            .await?;
+            .await
+            .map_err(refusal)?;
 
         Ok(RegisterIntegrationKeyResponse {
             key: key.key(&secret),
@@ -81,7 +99,6 @@ impl RegisterIntegrationKeyUseCase {
 
 #[cfg(test)]
 mod tests {
-    use shared_kernel::DomainError;
     use uuid::Uuid;
 
     use super::*;
@@ -282,6 +299,38 @@ mod tests {
             other => panic!("expected a conflict, got {:?}", other.err()),
         }
         assert_eq!(repository.actions().len(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_company_has_at_most_fifty_keys_not_revoked() {
+        let company_id = Uuid::now_v7();
+        let mut keys: Vec<IntegrationKey> = (1..=50)
+            .map(|number| key(company_id, &format!("Chave {number}"), &["ticket:read"]))
+            .collect();
+        keys[0].revoke(chrono::Utc::now());
+        keys.push(key(Uuid::now_v7(), "Balança", &["ticket:read"]));
+        let repository = Arc::new(FakeIntegrationKeyRepository::with(keys));
+        let actor = owner(company_id);
+
+        let fiftieth = usecase(&repository)
+            .handle(&actor, request("Balança", &["ticket:read"]))
+            .await;
+        let next = usecase(&repository)
+            .handle(&actor, request("Sistema da loja", &["ticket:read"]))
+            .await;
+
+        assert!(fiftieth.is_ok());
+        match next {
+            Err(UseCaseError::Domain(DomainError::Rule { code, message })) => {
+                assert_eq!(code, "integration_key_limit");
+                assert_eq!(
+                    message,
+                    "Esta companhia já tem 50 chaves de integração, o máximo. Revogue uma que não usa mais para criar outra."
+                );
+            }
+            other => panic!("expected the limit of keys, got {:?}", other.err()),
+        }
+        assert_eq!(repository.actions().len(), 1);
     }
 
     #[tokio::test]

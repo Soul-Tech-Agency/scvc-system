@@ -35601,8 +35601,17 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data (`invalid`, with `field`) */
+            /** @description Invalid data (`invalid`, with `field`), or this user already created 30 companies that aren't removed (`company_limit`) */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description This user already created 5 companies in the last 24 hours, the removed ones included (`company_day_limit`) */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -51335,7 +51344,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data (`invalid`, with `field`) */
+            /** @description Invalid data (`invalid`, with `field`), or the company already has 50 keys that aren't revoked (`integration_key_limit`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -68685,6 +68694,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description This user already issued 60 documents in the last 10 minutes (`too_many_requests`) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             /** @description Unexpected error (`internal`) */
             500: {
                 headers: {
@@ -85622,7 +85640,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The exits typed by hand that can cover the ticket (a manual `Exit` of the stock or a `posted` manual ticket, not reversed, same product, company's own stock) and still have something left, nearest date first. `free_kg` is what the exit has left, `difference_kg` the ticket's weight minus it, `covers` the tickets it already covers. With `moved_from_ticket_id`, listed first, the exit covers a ticket of the same load deleted at the scale, whose weight counts as free: send that id in the mark to move the exit. It also answers for a ticket still in the stock. The partner and the quantities are `null` without `movement:read` for a manual `Exit`, or `ticket:read` for a manual ticket */
+            /** @description The exits typed by hand that can cover the ticket (a manual `Exit` of the stock or a `posted` manual ticket, not reversed, same product, company's own stock) and still have something left, nearest date first. `free_kg` is what the exit has left, `difference_kg` the ticket's weight minus it, `covers` the tickets it already covers. With `moved_from_ticket_id`, listed first, the exit covers a ticket of the same load deleted at the scale, whose weight counts as free: send that id in the mark to move the exit. It also answers for a ticket still in the stock. The partner and the quantities of a manual `Exit` are `null` without `movement:read` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -85649,7 +85667,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `ticket:update`, or an integration key (`forbidden`) */
+            /** @description Missing `ticket:update` or `ticket:read`, or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;

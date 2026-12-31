@@ -724,6 +724,7 @@ mod tests {
             ("/purchase-requests/{id}/mark", "post"),
             ("/purchase-requests/{id}/unmark", "post"),
             ("/observations", "post"),
+            ("/printable-forms/issued", "post"),
             ("/invoices", "post"),
             ("/payroll/imports", "post"),
             ("/payroll/runs/{id}/documents", "post"),

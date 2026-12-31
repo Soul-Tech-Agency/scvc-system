@@ -221,6 +221,7 @@ impl PartnerRepository for FakePartnerRepository {
         let Some(index) = partners.iter().position(|stored| {
             stored.id() == partner.id()
                 && stored.company_id() == partner.company_id()
+                && stored.deleted_at().is_none()
                 && stored.document() == read_document
         }) else {
             return Err(RepositoryError::Conflict("party.partners".to_string()));

@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use chrono::Utc;
 use shared_kernel::{Caller, RunFailures, UseCaseError};
@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 use crate::application::ports::closed_months::ClosedMonths;
 use crate::application::ports::ticket_link_directory::TicketLinkDirectory;
+use crate::application::repositories::traits::ticket_repository::DueRemoval;
 
 use crate::application::usecases::ticket::alert_awaiting::{
     AlertAwaitingTicketsRequest, AlertAwaitingTicketsUseCase,
@@ -33,11 +34,17 @@ use crate::infra::alias_readers;
 use crate::infra::database::scale_repository::PgScaleRepository;
 use crate::infra::database::ticket_repository::PgTicketRepository;
 
+/// Where the last run over the scale's changes stopped. It lives as long as the job, so changes that
+/// can't be resolved yet don't hold the ones after them.
+#[derive(Debug, Default)]
+pub struct ScaleChangesCursor(pub(crate) Mutex<Option<DueRemoval>>);
+
 pub async fn resolve_scale_removals(
     pool: PgPool,
     links: Arc<dyn TicketLinkDirectory>,
     closed_months: Arc<dyn ClosedMonths>,
     request_id: Option<Uuid>,
+    cursor: Arc<ScaleChangesCursor>,
 ) -> Result<usize, UseCaseError> {
     let tickets = Arc::new(PgTicketRepository::new(pool.clone()));
     let scales = Arc::new(PgScaleRepository::new(pool.clone()));
@@ -50,14 +57,20 @@ pub async fn resolve_scale_removals(
     )
     .handle(&caller, ResolveScaleRemovalsRequest)
     .await?;
+    let after = cursor
+        .0
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take();
     let changes = ResolveScaleChangesUseCase::new(
         tickets,
         scales,
         alias_readers(&pool, closed_months),
         links,
     )
-    .handle(&caller, ResolveScaleChangesRequest)
+    .handle(&caller, ResolveScaleChangesRequest { after })
     .await?;
+    *cursor.0.lock().unwrap_or_else(PoisonError::into_inner) = changes.stopped_after;
     Ok(removals.data.len() + changes.data.len())
 }
 
@@ -94,6 +107,7 @@ pub async fn request_ticket_stock(
     let response = usecase
         .handle(&Caller::system(request_id), RequestTicketStockRequest)
         .await?;
+    RunFailures::check(response.failures)?;
     Ok(response.data.len())
 }
 
@@ -408,6 +422,48 @@ mod tests {
         }
     }
 
+    async fn refuse_updates_of(pool: &PgPool, ticket_id: Uuid) {
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+            "CREATE FUNCTION public.refuse() RETURNS trigger LANGUAGE plpgsql AS
+               $$ BEGIN RAISE EXCEPTION 'refused by the test'; END $$;
+             CREATE TRIGGER refuse BEFORE UPDATE ON weighing.ticket_stock FOR EACH ROW
+               WHEN (OLD.ticket_id = '{ticket_id}') EXECUTE FUNCTION public.refuse();"
+        )))
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_stock_job_that_leaves_a_ticket_behind_ends_as_failed_after_sending_the_others(
+        pool: PgPool,
+    ) {
+        let pg = PgWorld::new(pool.clone()).await;
+        let mut ids = Vec::new();
+        for external_id in ["8000", "8001"] {
+            let mut request = pg.request();
+            request.external_id = external_id.to_string();
+            ids.push(pg.import(request).await.id());
+        }
+        pg.link().await;
+        ids.sort();
+        refuse_updates_of(&pool, ids[0]).await;
+        let months = crate::infra::database::testing::open_months();
+
+        let failed = request_ticket_stock(pool.clone(), months, None)
+            .await
+            .unwrap_err();
+
+        let debug = format!("{failed:?}");
+        assert!(debug.contains("RunFailures"), "{debug}");
+        for (id, status) in ids
+            .iter()
+            .zip([StockStatus::AwaitingLinks, StockStatus::Requested])
+        {
+            assert_eq!(pg.stored(*id).await.stock().status(), status);
+        }
+    }
+
     #[sqlx::test(migrations = false)]
     async fn a_run_that_leaves_a_ticket_behind_ends_as_failed_after_reposting_the_others(
         pool: PgPool,
@@ -430,16 +486,7 @@ mod tests {
         .await
         .unwrap();
         ids.sort();
-        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
-            "CREATE FUNCTION public.refuse() RETURNS trigger LANGUAGE plpgsql AS
-               $$ BEGIN RAISE EXCEPTION 'refused by the test'; END $$;
-             CREATE TRIGGER refuse BEFORE UPDATE ON weighing.ticket_stock FOR EACH ROW
-               WHEN (OLD.ticket_id = '{}') EXECUTE FUNCTION public.refuse();",
-            ids[0]
-        )))
-        .execute(&pool)
-        .await
-        .unwrap();
+        refuse_updates_of(&pool, ids[0]).await;
         let months = crate::infra::database::testing::open_months();
 
         let failed = repost_due_tickets(pool.clone(), months, None)
