@@ -1,11 +1,12 @@
 use async_trait::async_trait;
 use chrono::NaiveDate;
-use shared_kernel::{PageRequest, RepositoryError};
+use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use crate::enterprise::value_objects::competence::{CompetenceSource, PendingReason};
 use crate::enterprise::value_objects::installment_status::InstallmentStatus;
 use crate::enterprise::value_objects::period::DatePeriod;
+use crate::enterprise::value_objects::producer_note::ProducerNote;
 use crate::enterprise::value_objects::withholding_rate::WithholdingRate;
 use crate::enterprise::value_objects::withholding_status::WithholdingStatus;
 
@@ -54,6 +55,33 @@ pub struct WithheldPage {
     pub totals: Vec<WithheldTotal>,
 }
 
+/// A month's withheld-tax payable (guia) with purchases whose producer's note isn't linked yet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WaitingGuide {
+    pub title_id: Uuid,
+    pub title_description: String,
+    pub month: NaiveDate,
+    /// Its earliest installment still open, or its last one when all are settled.
+    pub due_on: NaiveDate,
+    pub paid: bool,
+    /// What it withheld from those purchases.
+    pub amount: i64,
+    pub purchase_ids: Vec<Uuid>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WaitingPurchase {
+    pub purchase_id: Uuid,
+    pub producer_id: Uuid,
+    pub purchased_on: NaiveDate,
+    pub product_id: Uuid,
+    pub gross_value: i64,
+    pub tax_name: String,
+    pub rate: WithholdingRate,
+    pub amount: i64,
+    pub producer_note: Option<ProducerNote>,
+}
+
 #[async_trait]
 pub trait PurchaseWithholdingRepository: Send + Sync {
     async fn list(
@@ -62,4 +90,20 @@ pub trait PurchaseWithholdingRepository: Send + Sync {
         filter: &PurchaseWithholdingFilter,
         page: &PageRequest,
     ) -> Result<WithheldPage, RepositoryError>;
+
+    /// The guides with a tax in force of a live purchase that has no note linked, or the one
+    /// asked; the earliest due first.
+    async fn guides_waiting_for_note(
+        &self,
+        company_id: Uuid,
+        title_id: Option<Uuid>,
+    ) -> Result<Vec<WaitingGuide>, RepositoryError>;
+
+    /// The purchases that wait in a guide, the oldest first.
+    async fn purchases_waiting_for_note(
+        &self,
+        company_id: Uuid,
+        title_id: Uuid,
+        page: &PageRequest,
+    ) -> Result<Page<WaitingPurchase>, RepositoryError>;
 }

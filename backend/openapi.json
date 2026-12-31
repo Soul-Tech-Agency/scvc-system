@@ -62351,6 +62351,251 @@
         ]
       }
     },
+    "/purchase-withholdings/waiting-for-note": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_guide_waiting_for_note_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "guides",
+            "in": "query",
+            "description": "`open` (the default: something still to pay) or `paid`",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "paid"
+          },
+          {
+            "name": "competence",
+            "in": "query",
+            "description": "A date of the competence month; absent, every month",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-11-01"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The months' withheld-tax payables with purchases waiting for the producer's note: a tax withheld in force on a live purchase, whatever its `producer_note`, with no note linked, as its competence month reads it. Earliest due first (`due_on`, `title_description`, then `title_id`). Each payable has its own purchases, so a purchase with two taxes is in two of them",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuideWaitingForNoteListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `purchase:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The company is a farm (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A `guides` other than `open` or `paid` (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/purchase-withholdings/waiting-for-note/purchases": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_purchase_waiting_for_note_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "title_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            },
+            "example": 1
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            },
+            "example": 20
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The purchases of one month's withheld-tax payable that wait for the producer's note, each with that payable's tax, oldest first (`purchased_on`, the purchase's `created_at`, then `id`); empty when none waits or `title_id` is not one of the company's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseWaitingForNoteListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query or a missing `title_id` (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `purchase:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The company is a farm (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid page (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
     "/purchases": {
       "get": {
         "tags": [
@@ -102523,6 +102768,104 @@
           }
         }
       },
+      "GuideWaitingForNoteData": {
+        "type": "object",
+        "description": "A month's withheld-tax payable with purchases whose producer's note is not here yet",
+        "required": [
+          "title_id",
+          "title_description",
+          "due_on",
+          "guide_paid",
+          "purchases_count",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Cents of its tax withheld from those purchases",
+            "example": 58680
+          },
+          "due_on": {
+            "type": "string",
+            "format": "date",
+            "description": "Its earliest installment still open, or its last one when all are settled",
+            "example": "2026-12-18"
+          },
+          "guide_paid": {
+            "type": "boolean",
+            "description": "Nothing is left to pay on it"
+          },
+          "purchases_count": {
+            "type": "integer",
+            "format": "int64",
+            "example": 3
+          },
+          "title_description": {
+            "type": "string",
+            "example": "Funrural retido em 11/2026"
+          },
+          "title_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "GuideWaitingForNoteListBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GuideWaitingForNoteData"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/GuideWaitingForNoteListMeta"
+          }
+        }
+      },
+      "GuideWaitingForNoteListMeta": {
+        "type": "object",
+        "required": [
+          "purchases_count",
+          "amount",
+          "months",
+          "paid_purchases_count"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Cents of tax withheld from them",
+            "example": 58680
+          },
+          "months": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "Competence months of the chosen `guides`, newest first, whatever `competence`"
+          },
+          "paid_purchases_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Purchases waiting in payables already paid, each counted once, whatever the filters",
+            "example": 0
+          },
+          "purchases_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Purchases of the payables listed, each counted once",
+            "example": 3
+          }
+        }
+      },
       "HarvestBody": {
         "type": "object",
         "required": [
@@ -114998,6 +115341,90 @@
           "version": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "PurchaseWaitingForNoteData": {
+        "type": "object",
+        "required": [
+          "purchase_id",
+          "producer_name",
+          "purchased_on",
+          "product_name",
+          "gross_value",
+          "tax_name",
+          "rate",
+          "amount",
+          "producer_note"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "example": 32600
+          },
+          "gross_value": {
+            "type": "integer",
+            "format": "int64",
+            "example": 2000000
+          },
+          "producer_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "João da Silva"
+          },
+          "producer_note": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProducerNoteData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "product_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Soja"
+          },
+          "purchase_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "purchased_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "rate": {
+            "type": "string",
+            "example": "1.63"
+          },
+          "tax_name": {
+            "type": "string",
+            "example": "Funrural"
+          }
+        }
+      },
+      "PurchaseWaitingForNoteListBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PurchaseWaitingForNoteData"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
           }
         }
       },
@@ -133219,6 +133646,26 @@
           }
         }
       },
+      "TitleWaitingForNoteData": {
+        "type": "object",
+        "required": [
+          "purchases_count",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Cents of tax withheld from them",
+            "example": 58680
+          },
+          "purchases_count": {
+            "type": "integer",
+            "format": "int64",
+            "example": 3
+          }
+        }
+      },
       "TitleWithPaymentAccountBody": {
         "type": "object",
         "required": [
@@ -133309,6 +133756,17 @@
                 "oneOf": [
                   {
                     "$ref": "#/components/schemas/TitleShareholderMark"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "waiting_for_note": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/TitleWaitingForNoteData",
+                    "description": "Only on a month's withheld-tax payable with purchases still without the producer's note"
                   },
                   {
                     "type": "null"

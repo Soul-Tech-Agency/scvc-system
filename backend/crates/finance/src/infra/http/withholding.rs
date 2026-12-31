@@ -11,9 +11,9 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::common::FinanceState;
-use super::purchase::CompetenceWarningData;
+use super::purchase::{CompetenceWarningData, ProducerNoteData};
 use crate::application::repositories::traits::purchase_withholding_repository::{
-    WithheldEntry, WithheldTotal,
+    WaitingGuide, WaitingPurchase, WithheldEntry, WithheldTotal,
 };
 use crate::application::repositories::traits::withholding_tax_repository::ProducerTax;
 use crate::application::usecases::Labels;
@@ -24,8 +24,14 @@ use crate::application::usecases::producer_withholding::get::{
 use crate::application::usecases::producer_withholding::update::{
     ProducerWithholdingInput, UpdateProducerWithholdingsRequest, UpdateProducerWithholdingsUseCase,
 };
+use crate::application::usecases::purchase_withholding::guides_waiting::{
+    ListGuidesWaitingRequest, ListGuidesWaitingUseCase,
+};
 use crate::application::usecases::purchase_withholding::list::{
     ListPurchaseWithholdingsRequest, ListPurchaseWithholdingsUseCase,
+};
+use crate::application::usecases::purchase_withholding::purchases_waiting::{
+    ListPurchasesWaitingRequest, ListPurchasesWaitingUseCase,
 };
 use crate::application::usecases::withholding_competence::recompute::{
     RecomputeCompetenceRequest, RecomputeCompetenceUseCase, RecomputeMode, RecomputeResult,
@@ -1088,5 +1094,212 @@ pub async fn recompute_competence(
     .await?;
     Ok(Json(RecomputeCompetenceResultBody {
         data: RecomputeCompetenceData::new(&response.data, &response.labels),
+    }))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct GuideWaitingForNoteListQuery {
+    /// `open` (the default: something still to pay) or `paid`
+    #[param(example = "paid")]
+    guides: Option<String>,
+    /// A date of the competence month; absent, every month
+    #[param(example = "2026-11-01")]
+    competence: Option<NaiveDate>,
+}
+
+/// A month's withheld-tax payable with purchases whose producer's note is not here yet
+#[derive(Debug, Serialize, ToSchema)]
+pub struct GuideWaitingForNoteData {
+    title_id: Uuid,
+    #[schema(example = "Funrural retido em 11/2026")]
+    title_description: String,
+    /// Its earliest installment still open, or its last one when all are settled
+    #[schema(example = "2026-12-18")]
+    due_on: NaiveDate,
+    /// Nothing is left to pay on it
+    guide_paid: bool,
+    #[schema(example = 3)]
+    purchases_count: i64,
+    /// Cents of its tax withheld from those purchases
+    #[schema(example = 58_680)]
+    amount: i64,
+}
+
+impl From<WaitingGuide> for GuideWaitingForNoteData {
+    fn from(guide: WaitingGuide) -> Self {
+        Self {
+            title_id: guide.title_id,
+            title_description: guide.title_description,
+            due_on: guide.due_on,
+            guide_paid: guide.paid,
+            purchases_count: guide.purchase_ids.len() as i64,
+            amount: guide.amount,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct GuideWaitingForNoteListMeta {
+    /// Purchases of the payables listed, each counted once
+    #[schema(example = 3)]
+    purchases_count: i64,
+    /// Cents of tax withheld from them
+    #[schema(example = 58_680)]
+    amount: i64,
+    /// Competence months of the chosen `guides`, newest first, whatever `competence`
+    months: Vec<NaiveDate>,
+    /// Purchases waiting in payables already paid, each counted once, whatever the filters
+    #[schema(example = 0)]
+    paid_purchases_count: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct GuideWaitingForNoteListBody {
+    data: Vec<GuideWaitingForNoteData>,
+    meta: GuideWaitingForNoteListMeta,
+}
+
+#[utoipa::path(
+    get,
+    path = "/purchase-withholdings/waiting-for-note",
+    operation_id = "finance_guide_waiting_for_note_list",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(GuideWaitingForNoteListQuery),
+    responses(
+        (status = 200, description = "The months' withheld-tax payables with purchases waiting for the producer's note: a tax withheld in force on a live purchase, whatever its `producer_note`, with no note linked, as its competence month reads it. Earliest due first (`due_on`, `title_description`, then `title_id`). Each payable has its own purchases, so a purchase with two taxes is in two of them", body = GuideWaitingForNoteListBody),
+        (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `purchase:read` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "The company is a farm (`not_found`)", body = ErrorBody),
+        (status = 422, description = "A `guides` other than `open` or `paid` (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn guides_waiting(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiQuery(query): ApiQuery<GuideWaitingForNoteListQuery>,
+) -> Result<Json<GuideWaitingForNoteListBody>, UseCaseError> {
+    let response = ListGuidesWaitingUseCase::new(finance.repositories.clone())
+        .handle(
+            &actor,
+            ListGuidesWaitingRequest {
+                guides: query.guides,
+                competence: query.competence,
+            },
+        )
+        .await?;
+    Ok(Json(GuideWaitingForNoteListBody {
+        data: response
+            .data
+            .into_iter()
+            .map(GuideWaitingForNoteData::from)
+            .collect(),
+        meta: GuideWaitingForNoteListMeta {
+            purchases_count: response.purchases_count,
+            amount: response.amount,
+            months: response.months,
+            paid_purchases_count: response.paid_purchases_count,
+        },
+    }))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct PurchaseWaitingForNoteListQuery {
+    title_id: Uuid,
+    #[param(minimum = 1, example = 1)]
+    page: Option<u32>,
+    #[param(minimum = 1, maximum = 100, example = 20)]
+    per_page: Option<u32>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PurchaseWaitingForNoteData {
+    purchase_id: Uuid,
+    #[schema(required = true, example = "João da Silva")]
+    producer_name: Option<String>,
+    purchased_on: NaiveDate,
+    #[schema(required = true, example = "Soja")]
+    product_name: Option<String>,
+    #[schema(example = 2_000_000)]
+    gross_value: i64,
+    #[schema(example = "Funrural")]
+    tax_name: String,
+    #[schema(example = "1.63")]
+    rate: String,
+    #[schema(example = 32_600)]
+    amount: i64,
+    #[schema(required = true)]
+    producer_note: Option<ProducerNoteData>,
+}
+
+impl PurchaseWaitingForNoteData {
+    fn new(row: WaitingPurchase, labels: &Labels) -> Self {
+        Self {
+            purchase_id: row.purchase_id,
+            producer_name: labels.partner(row.producer_id).map(str::to_string),
+            purchased_on: row.purchased_on,
+            product_name: labels
+                .product(row.product_id)
+                .map(|product| product.name.clone()),
+            gross_value: row.gross_value,
+            tax_name: row.tax_name,
+            rate: row.rate.as_decimal(),
+            amount: row.amount,
+            producer_note: row.producer_note.map(ProducerNoteData::from),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PurchaseWaitingForNoteListBody {
+    data: Vec<PurchaseWaitingForNoteData>,
+    meta: PageMeta,
+}
+
+#[utoipa::path(
+    get,
+    path = "/purchase-withholdings/waiting-for-note/purchases",
+    operation_id = "finance_purchase_waiting_for_note_list",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(PurchaseWaitingForNoteListQuery),
+    responses(
+        (status = 200, description = "The purchases of one month's withheld-tax payable that wait for the producer's note, each with that payable's tax, oldest first (`purchased_on`, the purchase's `created_at`, then `id`); empty when none waits or `title_id` is not one of the company's", body = PurchaseWaitingForNoteListBody),
+        (status = 400, description = "Malformed query or a missing `title_id` (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `purchase:read` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "The company is a farm (`not_found`)", body = ErrorBody),
+        (status = 422, description = "Invalid page (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn purchases_waiting(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiQuery(query): ApiQuery<PurchaseWaitingForNoteListQuery>,
+) -> Result<Json<PurchaseWaitingForNoteListBody>, UseCaseError> {
+    let response =
+        ListPurchasesWaitingUseCase::new(finance.repositories.clone(), finance.ports.clone())
+            .handle(
+                &actor,
+                ListPurchasesWaitingRequest {
+                    title_id: query.title_id,
+                    page: query.page,
+                    per_page: query.per_page,
+                },
+            )
+            .await?;
+    let labels = response.labels;
+    Ok(Json(PurchaseWaitingForNoteListBody {
+        data: response
+            .data
+            .into_iter()
+            .map(|row| PurchaseWaitingForNoteData::new(row, &labels))
+            .collect(),
+        meta: response.meta,
     }))
 }

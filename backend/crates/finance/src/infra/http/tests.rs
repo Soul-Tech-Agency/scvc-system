@@ -3699,6 +3699,18 @@ fn routes() -> Vec<Route> {
         ),
         route(
             Method::GET,
+            "/purchase-withholdings/waiting-for-note",
+            None,
+            Some("purchase:read"),
+        ),
+        route(
+            Method::GET,
+            "/purchase-withholdings/waiting-for-note/purchases?title_id={a}",
+            None,
+            Some("purchase:read"),
+        ),
+        route(
+            Method::GET,
             "/withholding-notices",
             None,
             Some("title:read"),
@@ -4518,6 +4530,108 @@ async fn a_tax_is_registered_withheld_on_purchases_and_listed_with_its_month_pay
     assert_eq!(foreign["meta"]["totals"], json!([]));
     let foreign = stranger.ok(Method::GET, "/withholding-notices", None).await;
     assert_eq!(foreign["data"], json!([]));
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_purchases_waiting_for_a_note_are_listed_by_guide_and_told_on_its_bill(pool: PgPool) {
+    let api = api(&pool).await;
+    api.stock.set(
+        api.company_id,
+        api.soybean,
+        Some(api.producer),
+        Some(api.harvest),
+        2_000 * SACK,
+    );
+    api.created(
+        "/board-prices",
+        json!({ "product_id": api.soybean, "effective_at": "2026-03-01T08:00:00-03:00", "price_per_sack": 6_000 }),
+    )
+    .await;
+    api.created(
+        "/withholding-taxes",
+        json!({
+            "name": "Funrural", "rate": "1.63", "withheld_by_default": true, "active": true,
+            "payee_id": api.supplier, "due_day": 20
+        }),
+    )
+    .await;
+    let purchase = api
+        .created(
+            "/purchases",
+            json!({
+                "producer_id": api.producer, "product_id": api.soybean, "harvest_id": api.harvest,
+                "quantity": 500 * SACK, "purchased_on": "2026-03-10", "spot_price": {},
+                "producer_note": "note_to_come"
+            }),
+        )
+        .await;
+    let list = "/purchase-withholdings/waiting-for-note";
+    let answer = api.ok(Method::GET, list, None).await;
+    let guide = answer["data"][0]["title_id"].as_str().unwrap().to_string();
+    assert_eq!(
+        answer,
+        json!({
+            "data": [{
+                "title_id": guide, "title_description": "Funrural retido em 03/2026",
+                "due_on": "2026-04-20", "guide_paid": false, "purchases_count": 1,
+                "amount": 48_900
+            }],
+            "meta": {
+                "purchases_count": 1, "amount": 48_900, "months": ["2026-03-01"],
+                "paid_purchases_count": 0
+            }
+        })
+    );
+    let rows = format!("{list}/purchases?title_id={guide}");
+    let answer = api.ok(Method::GET, &rows, None).await;
+    assert_eq!(
+        answer,
+        json!({
+            "data": [{
+                "purchase_id": purchase["id"], "producer_name": "João da Silva",
+                "purchased_on": "2026-03-10", "product_name": "Soja", "gross_value": 3_000_000,
+                "tax_name": "Funrural", "rate": "1.63", "amount": 48_900,
+                "producer_note": "note_to_come"
+            }],
+            "meta": { "page": 1, "per_page": 20, "total": 1 }
+        })
+    );
+    let bill = api.ok(Method::GET, &format!("/titles/{guide}"), None).await;
+    assert_eq!(
+        bill["data"]["waiting_for_note"],
+        json!({ "purchases_count": 1, "amount": 48_900 })
+    );
+    let producers = api.ok(Method::GET, "/titles?origin=purchase", None).await;
+    let producers = format!("/titles/{}", id(&producers["data"][0]));
+    let bill = api.ok(Method::GET, &producers, None).await;
+    assert!(bill["data"].get("waiting_for_note").is_none());
+
+    let paid = api
+        .ok(Method::GET, &format!("{list}?guides=paid"), None)
+        .await;
+    assert_eq!(paid["data"], json!([]));
+    let april = format!("{list}?competence=2026-04-10");
+    let april = api.ok(Method::GET, &april, None).await;
+    assert_eq!(april["data"], json!([]));
+    assert_eq!(april["meta"]["months"], json!(["2026-03-01"]));
+    let (status, refused) = api
+        .owner(Method::GET, &format!("{list}?guides=late"), None)
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(refused["error"]["field"], "guides");
+    let (status, _) = api
+        .error(Method::GET, &format!("{list}/purchases"), None)
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let stranger = api.another_company();
+    assert_eq!(
+        stranger.ok(Method::GET, list, None).await["data"],
+        json!([])
+    );
+    assert_eq!(
+        stranger.ok(Method::GET, &rows, None).await["data"],
+        json!([])
+    );
 }
 
 #[sqlx::test(migrations = false)]

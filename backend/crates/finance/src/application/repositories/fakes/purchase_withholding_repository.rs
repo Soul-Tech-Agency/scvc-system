@@ -1,18 +1,77 @@
 use std::collections::BTreeMap;
 
 use async_trait::async_trait;
-use shared_kernel::{PageRequest, RepositoryError};
+use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
-use super::{FakeFinance, paginate};
+use super::{FakeFinance, State, paginate};
 use crate::application::repositories::traits::purchase_withholding_repository::{
-    PurchaseWithholdingFilter, PurchaseWithholdingRepository, WithheldEntry, WithheldPage,
-    WithheldTotal,
+    PurchaseWithholdingFilter, PurchaseWithholdingRepository, WaitingGuide, WaitingPurchase,
+    WithheldEntry, WithheldPage, WithheldTotal,
 };
-use crate::enterprise::entities::purchase::Purchase;
+use crate::enterprise::entities::purchase::{Purchase, PurchaseWithholding};
+use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::calendar::first_of_month;
+use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 use crate::enterprise::value_objects::withholding_status::WithholdingStatus;
+
+struct Waiting<'a> {
+    guide: &'a Title,
+    purchase: &'a Purchase,
+    withholding: &'a PurchaseWithholding,
+}
+
+fn waiting(state: &State, company_id: Uuid) -> Vec<Waiting<'_>> {
+    let guide = |tax_id: Uuid, purchase: &Purchase| {
+        let month = state.monthly_withholdings.iter().find(|month| {
+            month.company_id() == company_id
+                && month.tax_id() == tax_id
+                && month.month() == purchase.competence().month()
+        })?;
+        state.titles.iter().find(|title| {
+            !title.is_removed()
+                && !title.is_reversed()
+                && title.origin() == TitleOrigin::MonthlyWithholding(month.id())
+        })
+    };
+    let mut waiting: Vec<Waiting<'_>> = state
+        .purchases
+        .iter()
+        .filter(|purchase| {
+            purchase.company_id() == company_id
+                && purchase.status() == CommercialStatus::Priced
+                && state
+                    .competence_sources
+                    .get(&purchase.id())
+                    .is_none_or(|(fiscal, documents)| fiscal.is_empty() && documents.is_empty())
+        })
+        .flat_map(|purchase| {
+            purchase
+                .withholdings()
+                .iter()
+                .filter(|withholding| {
+                    withholding.status() == WithholdingStatus::Withheld
+                        && withholding.amount().is_some_and(|amount| amount > 0)
+                })
+                .filter_map(move |withholding| {
+                    Some(Waiting {
+                        guide: guide(withholding.tax_id(), purchase)?,
+                        purchase,
+                        withholding,
+                    })
+                })
+        })
+        .collect();
+    waiting.sort_by_key(|row| {
+        (
+            row.purchase.purchased_on(),
+            row.purchase.created_at(),
+            row.purchase.id(),
+        )
+    });
+    waiting
+}
 
 #[async_trait]
 impl PurchaseWithholdingRepository for FakeFinance {
@@ -141,5 +200,73 @@ impl PurchaseWithholdingRepository for FakeFinance {
             total: page.total,
             totals,
         })
+    }
+
+    async fn guides_waiting_for_note(
+        &self,
+        company_id: Uuid,
+        title_id: Option<Uuid>,
+    ) -> Result<Vec<WaitingGuide>, RepositoryError> {
+        let state = self.state();
+        let mut guides: Vec<WaitingGuide> = Vec::new();
+        for row in waiting(&state, company_id) {
+            if title_id.is_some_and(|id| row.guide.id() != id) {
+                continue;
+            }
+            let position = guides
+                .iter()
+                .position(|guide| guide.title_id == row.guide.id())
+                .unwrap_or_else(|| {
+                    guides.push(WaitingGuide {
+                        title_id: row.guide.id(),
+                        title_description: row.guide.description().to_string(),
+                        month: row.purchase.competence().month(),
+                        due_on: row
+                            .guide
+                            .next_due_on()
+                            .or_else(|| row.guide.installments().last().map(|last| last.due_on()))
+                            .unwrap(),
+                        paid: row.guide.open_amount() == 0,
+                        amount: 0,
+                        purchase_ids: Vec::new(),
+                    });
+                    guides.len() - 1
+                });
+            guides[position].amount += row.withholding.amount().unwrap();
+            guides[position].purchase_ids.push(row.purchase.id());
+        }
+        guides.sort_by(|a, b| {
+            (a.due_on, &a.title_description, a.title_id).cmp(&(
+                b.due_on,
+                &b.title_description,
+                b.title_id,
+            ))
+        });
+        Ok(guides)
+    }
+
+    async fn purchases_waiting_for_note(
+        &self,
+        company_id: Uuid,
+        title_id: Uuid,
+        page: &PageRequest,
+    ) -> Result<Page<WaitingPurchase>, RepositoryError> {
+        let state = self.state();
+        let purchases = waiting(&state, company_id)
+            .into_iter()
+            .filter(|row| row.guide.id() == title_id)
+            .map(|row| WaitingPurchase {
+                purchase_id: row.purchase.id(),
+                producer_id: row.purchase.producer_id(),
+                purchased_on: row.purchase.purchased_on(),
+                product_id: row.purchase.product_id(),
+                gross_value: row.purchase.value().unwrap(),
+                tax_name: row.withholding.name().to_string(),
+                rate: row.withholding.rate(),
+                amount: row.withholding.amount().unwrap(),
+                producer_note: row.purchase.producer_note(),
+            })
+            .collect();
+        Ok(paginate(purchases, page))
     }
 }

@@ -15,6 +15,7 @@ use super::intercompany_both_sides::{Switch, payment_on};
 use super::intercompany_not_charged::{OwnerDirectoryHandle, Owners};
 use super::settlement::SettlementData;
 use crate::application::ports::partner_directory::PartnerPaymentAccount;
+use crate::application::repositories::traits::purchase_withholding_repository::WaitingGuide;
 use crate::application::repositories::traits::title_repository::TitleAuthor;
 use crate::application::usecases::Labels;
 use crate::application::usecases::document::summary::{SettlementBlock, TitleDocumentsSummary};
@@ -769,6 +770,27 @@ pub struct TitleWithPaymentAccountData {
     /// The payments that were reversed, the first reversed first; absent without one
     #[serde(skip_serializing_if = "Vec::is_empty")]
     reversed_payments: Vec<TitleReversedPaymentData>,
+    /// Only on a month's withheld-tax payable with purchases still without the producer's note
+    #[serde(skip_serializing_if = "Option::is_none")]
+    waiting_for_note: Option<TitleWaitingForNoteData>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TitleWaitingForNoteData {
+    #[schema(example = 3)]
+    purchases_count: i64,
+    /// Cents of tax withheld from them
+    #[schema(example = 58_680)]
+    amount: i64,
+}
+
+impl From<WaitingGuide> for TitleWaitingForNoteData {
+    fn from(guide: WaitingGuide) -> Self {
+        Self {
+            purchases_count: guide.purchase_ids.len() as i64,
+            amount: guide.amount,
+        }
+    }
 }
 
 /// A payment that was reversed: the installment owes it again
@@ -1260,6 +1282,7 @@ pub async fn get(
                     marked_at: named.mark.marked_at(),
                 }),
             author: response.author.map(TitleAuthorData::from),
+            waiting_for_note: response.waiting_for_note.map(TitleWaitingForNoteData::from),
             can_encontro: response.can_encontro,
             encontros: response
                 .encontros

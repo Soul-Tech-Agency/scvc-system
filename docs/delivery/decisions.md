@@ -1839,3 +1839,10 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 - **User (2026-12-29):** an unsent ticket leaves the queue after 30 days instead of 90 (the warning from 20 is our number) and stays listed until "Reenviar"; a change the scale's log does not record must show up in about 30 seconds without weighing on the scale's computer.
 - **How:** the last 2 days are read again every 30 seconds, the last 30 days stay at every 5 minutes. Of the two, only the 5-minute one takes a missing ticket as deleted; the scale's own log and the 10-second read also find deletions.
 - Canonical doc: `docs/product/features/scale-app.md`.
+
+## 2026-12-30: the withheld-tax guides and the producer's note (#155, user)
+
+- **G-5 (2026-12-30):** the database protection that allows one guide per tax and month may be replaced, in part 10 only. The guides that exist don't change.
+- **G-6 (2026-12-29):** the purchases with a tax withheld and no note linked are shown by guide before it is due. It never stops the payment.
+- **G-7 (2026-12-29):** a note that arrives after the producer was paid only warns: nothing is charged, credited or written by itself until the accountant answers.
+- Canonical docs: `docs/product/features/withholding-guides-history.md` (G-1 to G-9) and `backend/crates/finance/docs/withholdings.md`.

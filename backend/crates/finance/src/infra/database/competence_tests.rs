@@ -1758,3 +1758,6 @@ mod qa;
 
 #[path = "due_date_tests.rs"]
 mod due_date;
+
+#[path = "waiting_for_note_tests.rs"]
+mod waiting_for_note;

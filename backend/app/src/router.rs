@@ -6162,6 +6162,11 @@ mod tests {
                 "GET",
                 "/purchase-withholdings?from=2026-03-01&to=2026-03-31".to_string(),
             ),
+            ("GET", "/purchase-withholdings/waiting-for-note".to_string()),
+            (
+                "GET",
+                format!("/purchase-withholdings/waiting-for-note/purchases?title_id={id}"),
+            ),
             ("GET", "/withholding-notices".to_string()),
             (
                 "POST",
