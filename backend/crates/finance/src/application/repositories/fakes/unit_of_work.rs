@@ -1441,6 +1441,7 @@ impl UnitOfWork for FakeFinance {
             service,
             shareholder,
             forgotten_encontros,
+            undone_exit: _,
             mut actions,
             events,
             inbox,

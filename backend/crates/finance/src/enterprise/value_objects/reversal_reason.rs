@@ -16,6 +16,7 @@ pub enum ReversalReason {
     FreightUndone,
     StatementReversed,
     ContractReopened,
+    WithholdingLeftMonth,
     NotCharged,
 }
 
@@ -34,6 +35,7 @@ text_enum!(ReversalReason, "reason_code", "Motivo do estorno inválido.", {
     FreightUndone => "freight_undone",
     StatementReversed => "statement_reversed",
     ContractReopened => "contract_reopened",
+    WithholdingLeftMonth => "withholding_left_month",
     NotCharged => "not_charged",
 });
 
@@ -54,6 +56,7 @@ impl ReversalReason {
             Self::FreightUndone => "Frete desfeito",
             Self::StatementReversed => "Medição de serviço estornada",
             Self::ContractReopened => "Contrato reaberto",
+            Self::WithholdingLeftMonth => "Retenção saiu do mês",
             Self::NotCharged => "Não cobrado",
         }
     }
@@ -108,6 +111,7 @@ mod tests {
                 "freight_undone",
                 "statement_reversed",
                 "contract_reopened",
+                "withholding_left_month",
                 "not_charged"
             ]
         );

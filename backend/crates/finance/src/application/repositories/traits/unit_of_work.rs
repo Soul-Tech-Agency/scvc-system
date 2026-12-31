@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
 use shared_kernel::idempotency::Attempt;
-use shared_kernel::{PeriodScope, RepositoryError};
+use shared_kernel::{Actor, PeriodScope, RepositoryError};
 use uuid::Uuid;
 
 use crate::application::repositories::traits::credit_card_repository::CreditChanges;
@@ -442,6 +442,9 @@ pub struct Changes {
     /// into a credit, are replaced; text only, so no
     /// month is touched.
     pub forgotten_encontros: Option<(Uuid, Uuid)>,
+    /// The movement of an exit undone: the row the next version wrote of its grain leaving without
+    /// a buyer ends with it.
+    pub undone_exit: Option<(Actor, Uuid)>,
     pub actions: Vec<ActionPerformed>,
     pub events: Vec<EventEnvelope>,
     pub inbox: Option<InboxEntry>,

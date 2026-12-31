@@ -1,4 +1,5 @@
 //! The broker's bill due in a closed month (ADR 0045): an act on a delivery doesn't lower it.
+use chrono::NaiveDate;
 use shared_kernel::UseCaseError;
 use uuid::Uuid;
 
@@ -15,6 +16,7 @@ use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::purchase::{Purchase, PurchaseDraft};
 use crate::enterprise::entities::sale::Sale;
+use crate::enterprise::entities::title::InstallmentDraft;
 use crate::enterprise::value_objects::commission_rate::CommissionRate;
 use crate::enterprise::value_objects::commission_status::CommissionStatus;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
@@ -23,6 +25,8 @@ use crate::enterprise::value_objects::pricing::Pricing;
 
 /// The broker's bill is due in it; the deliveries are of March.
 const DUE_ON: &str = "2026-01-31";
+/// Where the seventh release bills what a load adds after January was closed.
+const APART: &str = "2026-12-31";
 
 fn brokered(
     kit: &Kit,
@@ -104,6 +108,63 @@ fn assert_january<T>(result: Result<T, UseCaseError>) {
 
 fn bill(kit: &Kit, brokerage: &Brokerage) -> i64 {
     kit.broker_payable(brokerage.id()).unwrap().amount()
+}
+
+fn installments(kit: &Kit, brokerage: &Brokerage) -> Vec<(NaiveDate, i64)> {
+    kit.broker_payable(brokerage.id())
+        .unwrap()
+        .installments()
+        .iter()
+        .map(|installment| (installment.due_on(), installment.amount()))
+        .collect()
+}
+
+/// Two loads, the second one billed apart.
+async fn billed_apart(kit: &Kit) -> (Contract, Brokerage) {
+    let (contract, brokerage) = brokered(
+        kit,
+        ContractKind::Sale,
+        Pricing::ToBeFixed,
+        CommissionRate::PerSack(10),
+    );
+    deliver(kit, &contract).await;
+    deliver(kit, &contract).await;
+    let mut payable = kit.broker_payable(brokerage.id()).unwrap();
+    let drafts = [DUE_ON, APART].map(|due_on| InstallmentDraft {
+        due_on: date(due_on),
+        amount: 5_000,
+    });
+    payable.revalue(drafts.into()).unwrap();
+    kit.store_title(&payable);
+    (contract, brokerage)
+}
+
+#[tokio::test]
+async fn a_new_load_does_not_join_what_was_billed_apart_to_the_closed_month() {
+    let kit = Kit::new();
+    let (contract, brokerage) = billed_apart(&kit).await;
+    close_january(&kit);
+
+    deliver(&kit, &contract).await;
+
+    assert_eq!(
+        installments(&kit, &brokerage),
+        [(date(DUE_ON), 5_000), (date(APART), 10_000)]
+    );
+}
+
+#[tokio::test]
+async fn a_load_taken_back_lowers_first_what_was_billed_apart() {
+    let kit = Kit::new();
+    let (_, brokerage) = billed_apart(&kit).await;
+    let sale = kit.store.state().sales[0].clone();
+
+    CancelSaleUseCase::new(kit.repositories.clone())
+        .handle(&kit.owner(), CancelSaleRequest { id: sale.id() })
+        .await
+        .unwrap();
+
+    assert_eq!(installments(&kit, &brokerage), [(date(DUE_ON), 5_000)]);
 }
 
 #[tokio::test]

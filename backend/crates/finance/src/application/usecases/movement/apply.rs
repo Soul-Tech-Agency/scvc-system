@@ -531,6 +531,7 @@ impl ApplyMovementUseCase {
         let Some(reversed_id) = movement.reverses_id else {
             return Ok(MovementOutcome::Ignored);
         };
+        changes.undone_exit = Some((actor.clone(), reversed_id));
         if let Some(stored) = self
             .repositories
             .sales

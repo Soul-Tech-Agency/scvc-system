@@ -479,6 +479,36 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_manual_ticket_waiting_for_approval_is_not_reposted_even_when_asked_twice() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Requested).await;
+        world.store.update_ticket(ticket.id(), |ticket| {
+            ticket.record_rejected("awaiting_approval");
+        });
+
+        for post_anyway in [false, true] {
+            assert!(matches!(
+                usecase(&world)
+                    .handle(
+                        &clerk(&world),
+                        RepostTicketRequest {
+                            id: ticket.id(),
+                            harvest_id: Some(Some(world.harvest)),
+                            post_anyway,
+                        },
+                    )
+                    .await,
+                Err(UseCaseError::Domain(DomainError::Rule {
+                    code: "manual_ticket_awaiting_approval",
+                    ..
+                }))
+            ));
+        }
+        assert!(world.store.published::<TicketStockRequested>().is_empty());
+        assert!(world.store.actions().is_empty());
+    }
+
+    #[tokio::test]
     async fn a_harvest_of_another_company_is_not_found() {
         let world = World::new().linked();
         let ticket = world.ticket_in(StockStatus::Rejected).await;

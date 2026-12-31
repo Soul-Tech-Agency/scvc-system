@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::value_objects::Permission;
 use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
@@ -59,7 +60,10 @@ impl UpdateIntegrationKeyUseCase {
             key.rename(name)?;
         }
         if let Some(permissions) = &request.permissions {
-            key.change_permissions(permissions_from(permissions, &self.permission_catalog)?)?;
+            let held = previous.permissions().iter().map(Permission::as_str);
+            let known = self.permission_catalog.iter().copied();
+            let catalog: Vec<&str> = known.chain(held).collect();
+            key.change_permissions(permissions_from(permissions, &catalog)?)?;
         }
 
         let after = key_json(&key);
@@ -181,6 +185,50 @@ mod tests {
 
         assert_eq!(unchanged, stored);
         assert!(repository.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_permission_this_version_does_not_know_stays_in_the_key_and_is_never_given() {
+        let company_id = Uuid::now_v7();
+        let holding = key(company_id, "ERP", &["partner:read", "ticket:read"]);
+        let without = key(company_id, "Balança", &["partner:read"]);
+        let repository = Arc::new(FakeIntegrationKeyRepository::with(vec![
+            holding.clone(),
+            without.clone(),
+        ]));
+        let catalog: Arc<[&'static str]> = ["partner:read", "ticket:create"].as_slice().into();
+        let usecase = UpdateIntegrationKeyUseCase::new(repository.clone(), catalog);
+        let save = async |id: Uuid| {
+            usecase
+                .handle(
+                    &owner(company_id),
+                    UpdateIntegrationKeyRequest {
+                        id,
+                        name: None,
+                        permissions: Some(strings(&["ticket:create", "ticket:read"])),
+                        current_name: None,
+                        current_permissions: None,
+                    },
+                )
+                .await
+        };
+
+        let saved = save(holding.id()).await.unwrap().data;
+        let given = save(without.id()).await;
+
+        assert_eq!(
+            saved.permissions(),
+            &permissions(&["ticket:create", "ticket:read"])
+        );
+        assert_eq!(repository.stored(holding.id()), Some(saved));
+        assert!(matches!(
+            given,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "permission",
+                ..
+            }))
+        ));
+        assert_eq!(repository.stored(without.id()), Some(without));
     }
 
     #[tokio::test]

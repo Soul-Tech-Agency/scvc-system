@@ -103,6 +103,19 @@ describe("A retirada isenta pelo contrato de serviço", () => {
     );
   });
 
+  it("values only the grain that was his, as the next version recorded it", async () => {
+    const user = userEvent.setup();
+    serveSettings();
+    serveWithdrawal(() =>
+      aWithdrawal({ quantity: sacks(500), charged_quantity: sacks(400), charge: { fee_per_sack: 200, value: 80_000 } }),
+    );
+    renderPage(<WithdrawalPage id={WITHDRAWAL_ID} />);
+    const [define] = await screen.findAllByRole("button", { name: "Definir taxa" });
+    await user.click(define as HTMLElement);
+    const [line] = await screen.findAllByText(/^Valor: /);
+    expect(plain(line?.textContent ?? null)).toBe("Valor: 400,00 sc × R$ 2,00 = R$ 800,00.");
+  });
+
   it("marks the list rows waived whole or in part", async () => {
     serveSettings();
     serveWithdrawals(() => [fully, { ...partly, id: "01960000-0000-7000-8000-0000000003f9" }]);

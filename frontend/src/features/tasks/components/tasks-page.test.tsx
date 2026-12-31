@@ -161,6 +161,14 @@ describe("TasksPage", () => {
     expect(screen.getByRole("checkbox", { name: "Só de quem saiu da companhia" })).toBeChecked();
   });
 
+  it("lists a task the next version left without an area", async () => {
+    serveTasks(() => [aTask({ area: null })]);
+    renderPage(<TasksPage />);
+
+    const table = await screen.findByRole("table", { name: "Lista de tarefas" });
+    expect(within(table).getAllByRole("row")[1]).toHaveTextContent("Sem área");
+  });
+
   it("shows a readable chip for each hidden filter and removes it from the URL", async () => {
     serveSectors([aSector()]);
     serveTasks(() => [late]);

@@ -205,7 +205,7 @@ describe("CertificateDialog while sending", () => {
     const success = vi.spyOn(notify, "success");
     const { set } = serveProfile(aFiscalProfile());
     serveCertificate(() => {
-      const renewed = aFiscalProfile({ certificate: { owner: "NOVO TITULAR", expires_at: "2027-10-01T12:00:00Z" } });
+      const renewed = aFiscalProfile({ certificate: { owner: "NOVO TITULAR", expires_at: "2099-10-01T12:00:00Z" } });
       set(renewed);
       return Response.json({ data: renewed });
     });
@@ -216,13 +216,13 @@ describe("CertificateDialog while sending", () => {
 
     await waitFor(() => expect(success).toHaveBeenCalledWith("Certificado enviado."));
     await waitFor(() => expect(screen.getByRole("heading", { name: "Certificado digital" })).toHaveFocus());
-    expect(screen.getByText("01/10/2027")).toBeInTheDocument();
+    expect(screen.getByText("01/10/2099")).toBeInTheDocument();
   });
 
   it("clears the link of the banner and focuses the section when it was opened by it", async () => {
     const { set } = serveProfile(aFiscalProfile());
     serveCertificate(() => {
-      const renewed = aFiscalProfile({ certificate: { owner: "NOVO TITULAR", expires_at: "2027-10-01T12:00:00Z" } });
+      const renewed = aFiscalProfile({ certificate: { owner: "NOVO TITULAR", expires_at: "2099-10-01T12:00:00Z" } });
       set(renewed);
       return Response.json({ data: renewed });
     });
@@ -414,7 +414,7 @@ describe("the expiry notice of the bell after a certificate change", () => {
       aFiscalProfile({ certificate: { owner: "BOA SAFRA", expires_at: "2026-10-26T20:00:00Z" } }),
     );
     serveCertificate(() => {
-      const renewed = aFiscalProfile({ certificate: { owner: "NOVO TITULAR", expires_at: "2027-10-01T12:00:00Z" } });
+      const renewed = aFiscalProfile({ certificate: { owner: "NOVO TITULAR", expires_at: "2099-10-01T12:00:00Z" } });
       set(renewed);
       return Response.json({ data: renewed });
     });
@@ -444,7 +444,7 @@ describe("the expiry notice of the bell after a certificate change", () => {
       aFiscalProfile({ certificate: { owner: "BOA SAFRA", expires_at: "2026-10-10T12:00:00Z" } }),
     );
     serveCertificate(() => {
-      const renewed = aFiscalProfile({ certificate: { owner: "NOVO TITULAR", expires_at: "2027-10-01T12:00:00Z" } });
+      const renewed = aFiscalProfile({ certificate: { owner: "NOVO TITULAR", expires_at: "2099-10-01T12:00:00Z" } });
       set(renewed);
       return Response.json({ data: renewed });
     });

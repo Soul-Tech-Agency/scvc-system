@@ -3290,6 +3290,7 @@ impl PgUnitOfWork {
             .execute(&mut *tx)
             .await?;
             super::partner_credits::forget_reasons(&mut tx, company_id, partner_id).await?;
+            super::company_withdrawals::forget_reasons(&mut tx, company_id, partner_id).await?;
         }
         write_uses(&mut tx, &changes.paid_by_other.used).await?;
         write_reimbursements(&mut tx, &changes.paid_by_other.reimbursements).await?;
@@ -3348,7 +3349,19 @@ impl PgUnitOfWork {
         write_shareholder(&mut tx, &changes.shareholder).await?;
         check_titles_cover_settlements(&mut tx, &changes.titles).await?;
         let settled = settled_salaries(&mut tx, &changes).await?;
-        let actions: Vec<ActionPerformed> = changes.actions.iter().cloned().chain(seeded).collect();
+        let undone = match &changes.undone_exit {
+            Some((actor, movement_id)) => {
+                super::company_withdrawals::undo(&mut tx, actor, *movement_id).await?
+            }
+            None => None,
+        };
+        let actions: Vec<ActionPerformed> = changes
+            .actions
+            .iter()
+            .cloned()
+            .chain(seeded)
+            .chain(undone)
+            .collect();
         if settled.is_empty() {
             enqueue(&mut tx, &actions, &changes.events).await?;
         } else {

@@ -338,6 +338,18 @@ describe("TransactionsPage", () => {
     });
   });
 
+  it("names a customer's credit the next version gave back, and only shows it", async () => {
+    setup([aTransaction({ origin: "credit_return", origin_id: "x1", category_id: null, category_name: null })]);
+    renderPage(<TransactionsPage />);
+    expect((await screen.findAllByText("Devolução a cliente"))[0]).toBeInTheDocument();
+    await userEvent.click(screen.getAllByRole("button", { name: "Ações do lançamento Tarifa bancária" })[0]);
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).queryByRole("menuitem", { name: "Editar" })).not.toBeInTheDocument();
+    const remove = within(menu).getByRole("menuitem", { name: /^Remover/ });
+    expect(remove).toHaveAttribute("aria-disabled", "true");
+    expect(remove).toHaveTextContent("Por enquanto, ela não pode ser desfeita.");
+  });
+
   it("explains why a baixa's lançamento is not removed here", async () => {
     setup([settlement]);
     renderPage(<TransactionsPage />);
