@@ -92543,6 +92543,15 @@
             ],
             "example": "1234"
           },
+          "no_longer_owed_amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "What was left of its bill when the purchase was undone after a payment: nobody owes it, and\n`payable_open_amount` is 0. Absent on any other purchase",
+            "example": 1800000
+          },
           "payable_open_amount": {
             "type": "integer",
             "format": "int64",
@@ -97353,6 +97362,17 @@
           "open_payables_truncated": {
             "type": "boolean",
             "description": "True when the sócio has more than 500 open payables"
+          },
+          "to_return": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PositionReturns",
+                "description": "What he paid of undone operations, still to be returned to him; in `total`. Absent when none"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "total": {
             "type": "integer",
@@ -120607,6 +120627,59 @@
           }
         }
       },
+      "PositionReturnLine": {
+        "type": "object",
+        "required": [
+          "title_id",
+          "description",
+          "last_settled_on",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "example": 40000
+          },
+          "description": {
+            "type": "string",
+            "example": "Compra de milho 16/09/2026"
+          },
+          "last_settled_on": {
+            "type": "string",
+            "format": "date",
+            "description": "The last payment to be returned"
+          },
+          "title_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "PositionReturns": {
+        "type": "object",
+        "required": [
+          "total",
+          "truncated",
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PositionReturnLine"
+            },
+            "maxItems": 500
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        }
+      },
       "PossibleDuplicateBody": {
         "type": "object",
         "required": [
@@ -135490,6 +135563,17 @@
           "paid_bills": {
             "$ref": "#/components/schemas/PaidBillsData"
           },
+          "to_return": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PositionReturns",
+                "description": "What he was paid of undone operations, still to be returned by him; in `total`. Absent when none"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "total": {
             "type": "integer",
             "format": "int64"
@@ -141400,7 +141484,7 @@
                   "string",
                   "null"
                 ],
-                "description": "Only in `GET /titles/{id}`, on an open inter-company title for who may pay it, and absent while\nthe server doesn't refuse one side alone. `refused`: `POST /settlements` answers\n`settlement_one_side_only`, except with interest, a discount or a credit card. `alone`: it goes\nthrough, and the other company's side doesn't change",
+                "description": "Only in `GET /titles/{id}`, on an open inter-company title for who may pay it, and absent while\nthe server doesn't refuse one side alone. `refused`: `POST /settlements` answers\n`settlement_one_side_only`, except with interest, a discount, a credit card or a date before the\naccounts. `alone`: it goes through, and the other company's side doesn't change",
                 "example": "refused"
               },
               "settlements": {

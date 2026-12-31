@@ -10036,6 +10036,13 @@ export interface components {
             invoice_number: string | null;
             /**
              * Format: int64
+             * @description What was left of its bill when the purchase was undone after a payment: nobody owes it, and
+             *     `payable_open_amount` is 0. Absent on any other purchase
+             * @example 1800000
+             */
+            no_longer_owed_amount?: number | null;
+            /**
+             * Format: int64
              * @example 4800000
              */
             payable_open_amount: number;
@@ -11917,6 +11924,8 @@ export interface components {
             open_payables: components["schemas"]["PayableLine"][];
             /** @description True when the sócio has more than 500 open payables */
             open_payables_truncated: boolean;
+            /** @description What he paid of undone operations, still to be returned to him; in `total`. Absent when none */
+            to_return?: components["schemas"]["PositionReturns"] | null;
             /**
              * Format: int64
              * @description Over every line, not only the returned ones
@@ -20039,6 +20048,28 @@ export interface components {
             amount: number;
             grain_value_missing: boolean;
         };
+        PositionReturnLine: {
+            /**
+             * Format: int64
+             * @example 40000
+             */
+            amount: number;
+            /** @example Compra de milho 16/09/2026 */
+            description: string;
+            /**
+             * Format: date
+             * @description The last payment to be returned
+             */
+            last_settled_on: string;
+            /** Format: uuid */
+            title_id: string;
+        };
+        PositionReturns: {
+            items: components["schemas"]["PositionReturnLine"][];
+            /** Format: int64 */
+            total: number;
+            truncated: boolean;
+        };
         PossibleDuplicateBody: {
             duplicates: components["schemas"]["DuplicateData"][];
             error: components["schemas"]["ErrorDetail"];
@@ -25434,6 +25465,8 @@ export interface components {
             grain_debts: components["schemas"]["GrainDebtsData"];
             open_receivables: components["schemas"]["OpenReceivablesData"];
             paid_bills: components["schemas"]["PaidBillsData"];
+            /** @description What he was paid of undone operations, still to be returned by him; in `total`. Absent when none */
+            to_return?: components["schemas"]["PositionReturns"] | null;
             /** Format: int64 */
             total: number;
         };
@@ -27354,8 +27387,8 @@ export interface components {
             /**
              * @description Only in `GET /titles/{id}`, on an open inter-company title for who may pay it, and absent while
              *     the server doesn't refuse one side alone. `refused`: `POST /settlements` answers
-             *     `settlement_one_side_only`, except with interest, a discount or a credit card. `alone`: it goes
-             *     through, and the other company's side doesn't change
+             *     `settlement_one_side_only`, except with interest, a discount, a credit card or a date before the
+             *     accounts. `alone`: it goes through, and the other company's side doesn't change
              * @example refused
              */
             one_side_settlement?: string | null;

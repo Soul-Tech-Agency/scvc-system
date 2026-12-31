@@ -238,6 +238,11 @@ pub struct BarterPurchaseData {
     total: i64,
     #[schema(example = 4_800_000)]
     payable_open_amount: i64,
+    /// What was left of its bill when the purchase was undone after a payment: nobody owes it, and
+    /// `payable_open_amount` is 0. Absent on any other purchase
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = 1_800_000)]
+    no_longer_owed_amount: Option<i64>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -268,6 +273,7 @@ impl BarterData {
                     invoice_number: item.purchase.invoice_number().map(str::to_string),
                     total: item.purchase.total(),
                     payable_open_amount: item.payable_open_amount,
+                    no_longer_owed_amount: item.no_longer_owed_amount,
                 })
                 .collect(),
             value: barter.value,

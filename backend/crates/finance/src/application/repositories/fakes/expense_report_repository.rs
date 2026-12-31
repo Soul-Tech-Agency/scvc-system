@@ -8,7 +8,9 @@ use super::{FakeFinance, gives_an_advance_back};
 use crate::application::repositories::traits::expense_report_repository::{
     ExpenseLine, ExpenseRange, ExpenseReportRepository,
 };
+use crate::application::repositories::traits::title_repository::TitleRepository;
 use crate::enterprise::entities::settlement::SettlementKind;
+use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::cash_direction::CashDirection;
 use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
@@ -26,6 +28,8 @@ impl ExpenseReportRepository for FakeFinance {
         range: ExpenseRange,
         with_due: bool,
     ) -> Result<Vec<ExpenseLine>, RepositoryError> {
+        let bills: Vec<Uuid> = self.state().titles.iter().map(Title::id).collect();
+        let undone = self.undone_bills(company_id, &bills).await?;
         let state = self.state();
         let within = |date| date >= range.from && date <= range.to;
         let category = |id: Uuid| state.categories.iter().find(|category| category.id() == id);
@@ -49,7 +53,13 @@ impl ExpenseReportRepository for FakeFinance {
                     .installments()
                     .iter()
                     .filter(|installment| within(installment.due_on()))
-                    .map(|installment| installment.amount())
+                    .map(|installment| {
+                        if undone.contains(&title.id()) {
+                            installment.settled()
+                        } else {
+                            installment.amount()
+                        }
+                    })
                     .sum();
                 if due != 0 {
                     lines.entry(key).or_default().2 += due;

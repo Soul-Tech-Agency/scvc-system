@@ -45,6 +45,12 @@ fn without_payroll(lines: &mut PartnerLines) {
             line.category_name = None;
         }
     }
+    let returns = [&mut lines.returns_to_him, &mut lines.returns_from_him];
+    for line in returns.into_iter().flat_map(|section| &mut section.items) {
+        if line.payroll {
+            line.description = PAYROLL_LINE.to_string();
+        }
+    }
     for bill in lines
         .paid_bills
         .items
@@ -127,8 +133,12 @@ mod tests {
 
     use super::*;
     use crate::application::ports::fakes::owner_directory::FakeOwnerDirectory;
+    use crate::application::usecases::fixtures::date;
     use crate::application::usecases::shareholder::fixtures::Shareholders;
     use crate::enterprise::entities::contract_advance::AdvanceMoveTarget;
+    use crate::enterprise::entities::input_purchase::{
+        InputPurchase, InputPurchaseDraft, InputPurchaseItem,
+    };
     use crate::enterprise::entities::settlement::Settlement;
     use crate::enterprise::value_objects::contract_kind::ContractKind;
     use crate::enterprise::value_objects::title_kind::TitleKind;
@@ -398,6 +408,51 @@ mod tests {
             (10_000, 3_000, 7_000)
         );
         assert_eq!(detail.totals.company_owes, 7_000);
+    }
+
+    #[tokio::test]
+    async fn what_he_was_paid_of_an_undone_purchase_is_his_to_return_only_with_the_switch_on() {
+        for undone_left_zero in [false, true] {
+            let kit = Shareholders::new();
+            let mut purchase = InputPurchase::new(InputPurchaseDraft {
+                company_id: kit.kit.company_id,
+                supplier_id: kit.magno,
+                invoice_number: None,
+                purchased_on: date("2026-07-10"),
+                category_id: kit.kit.expense().id(),
+                items: vec![InputPurchaseItem::new(kit.kit.diesel.id, 1, 10_000).unwrap()],
+            })
+            .unwrap();
+            let bill = kit.title(
+                TitleKind::Payable,
+                Some(kit.magno),
+                TitleOrigin::InputPurchase(purchase.id()),
+                10_000,
+            );
+            kit.settle(&bill, 4_000, 100, 0, "2026-08-10");
+            purchase.undo(true);
+            kit.kit.store.seed(|state| {
+                state.input_purchases.push(purchase);
+                state.undone_left_zero = undone_left_zero;
+            });
+
+            let detail = position(&kit, kit.magno).await.unwrap().detail;
+
+            let totals = (detail.totals.company_owes, detail.totals.shareholder_owes);
+            let lines: Vec<_> = detail
+                .returns_from_him
+                .items
+                .iter()
+                .map(|line| (line.title_id, line.amount, line.last_settled_on))
+                .collect();
+            if undone_left_zero {
+                assert_eq!(totals, (0, 4_100));
+                assert_eq!(lines, [(bill.id(), 4_100, date("2026-08-10"))]);
+            } else {
+                assert_eq!(totals, (6_000, 0));
+                assert_eq!(lines.len(), 0);
+            }
+        }
     }
 
     #[tokio::test]

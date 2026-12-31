@@ -266,12 +266,19 @@ impl RegisterSettlementUseCase {
         let Some(owners) = &self.both_sides else {
             return Ok(());
         };
-        let companies =
-            match one_side_payment(&self.repositories, owners.as_ref(), actor, title).await? {
-                None | Some(OneSidePayment::Alone) => return Ok(()),
-                Some(OneSidePayment::OnScreen) => return Err(one_side_off_screen()),
-                Some(OneSidePayment::Both(companies)) => companies,
-            };
+        let companies = match one_side_payment(
+            &self.repositories,
+            owners.as_ref(),
+            actor,
+            title,
+            Some(request.settled_on),
+        )
+        .await?
+        {
+            None | Some(OneSidePayment::Alone) => return Ok(()),
+            Some(OneSidePayment::OnScreen) => return Err(one_side_off_screen()),
+            Some(OneSidePayment::Both(companies)) => companies,
+        };
         if request.interest != 0
             || request.discount != 0
             || !self

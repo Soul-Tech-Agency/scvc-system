@@ -25,6 +25,8 @@ use crate::enterprise::value_objects::title_origin::TitleOrigin;
 pub struct BarterPurchase {
     pub purchase: InputPurchase,
     pub payable_open_amount: i64,
+    /// What was left of its bill when it was undone after a payment: nobody owes it.
+    pub no_longer_owed_amount: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,10 +43,12 @@ fn counted(purchase: &InputPurchase) -> bool {
     purchase.status() != InputPurchaseStatus::Canceled
 }
 
-fn value_of(purchases: &[InputPurchase]) -> Result<i64, DomainError> {
+fn value_of<'a>(
+    purchases: impl IntoIterator<Item = &'a InputPurchase>,
+) -> Result<i64, DomainError> {
     cents(
         purchases
-            .iter()
+            .into_iter()
             .filter(|purchase| counted(purchase))
             .map(|purchase| i128::from(purchase.total()))
             .sum(),
@@ -62,12 +66,29 @@ async fn purchases_of(
         .await?)
 }
 
-/// Without the bills nobody owes any more: no grain pays them, and they show nothing open.
+struct Payables {
+    owed: Vec<Title>,
+    /// The bills nobody owes any more: no grain pays them, and they show nothing open.
+    undone: Vec<Title>,
+}
+
+impl Payables {
+    fn open_of(&self, purchase_id: Uuid) -> i64 {
+        bill_of(&self.owed, purchase_id).map_or(0, Title::open_amount)
+    }
+}
+
+fn bill_of(titles: &[Title], purchase_id: Uuid) -> Option<&Title> {
+    titles
+        .iter()
+        .find(|title| title.origin() == TitleOrigin::InputPurchase(purchase_id))
+}
+
 async fn payables_of(
     repositories: &Repositories,
     company_id: Uuid,
     ids: &[Uuid],
-) -> Result<Vec<Title>, UseCaseError> {
+) -> Result<Payables, UseCaseError> {
     let origins: Vec<TitleOrigin> = ids
         .iter()
         .copied()
@@ -79,9 +100,47 @@ async fn payables_of(
         .titles
         .undone_bills(company_id, &owed_ids)
         .await?;
-    payables.retain(|title| !title.is_removed() && !undone.contains(&title.id()));
+    payables.retain(|title| !title.is_removed());
     payables.sort_by_key(Title::id);
-    Ok(payables)
+    let (undone, owed) = payables
+        .into_iter()
+        .partition(|title| undone.contains(&title.id()));
+    Ok(Payables { owed, undone })
+}
+
+/// What the grain of the contract pays: the purchases whole and, of an undone one nobody owes any
+/// more, only what grain already paid.
+async fn traded_value(
+    repositories: &Repositories,
+    contract: &Contract,
+    purchases: &[InputPurchase],
+    undone: &[Title],
+) -> Result<i64, UseCaseError> {
+    let standing = value_of(
+        purchases
+            .iter()
+            .filter(|purchase| bill_of(undone, purchase.id()).is_none()),
+    )?;
+    if undone.is_empty() {
+        return Ok(standing);
+    }
+    let company_id = contract.company_id();
+    let mut in_grain = 0;
+    for offset in repositories
+        .settlements
+        .offsets_of_contract(company_id, contract.id())
+        .await?
+    {
+        in_grain += repositories
+            .settlements
+            .of_offset(company_id, offset.id())
+            .await?
+            .iter()
+            .filter(|paid| undone.iter().any(|title| title.id() == paid.title_id()))
+            .map(|paid| i128::from(paid.amount()))
+            .sum::<i128>();
+    }
+    Ok(cents(i128::from(standing) + in_grain)?)
 }
 
 pub async fn check_barter(
@@ -127,13 +186,10 @@ pub async fn barter_value(
     repositories: &Repositories,
     contract: &Contract,
 ) -> Result<i64, UseCaseError> {
-    let purchases = purchases_of(
-        repositories,
-        contract.company_id(),
-        contract.barter_purchase_ids(),
-    )
-    .await?;
-    Ok(value_of(&purchases)?)
+    let (company_id, ids) = (contract.company_id(), contract.barter_purchase_ids());
+    let purchases = purchases_of(repositories, company_id, ids).await?;
+    let undone = payables_of(repositories, company_id, ids).await?.undone;
+    traded_value(repositories, contract, &purchases, &undone).await
 }
 
 pub async fn barter_views(
@@ -156,7 +212,7 @@ pub async fn barter_views(
             .iter()
             .map(Offset::amount)
             .sum();
-        let value = value_of(&purchases)?;
+        let value = traded_value(repositories, contract, &purchases, &payables.undone).await?;
         let remaining_value = (value - offset_value).max(0);
         views.insert(
             contract.id(),
@@ -164,12 +220,9 @@ pub async fn barter_views(
                 purchases: purchases
                     .into_iter()
                     .map(|purchase| BarterPurchase {
-                        payable_open_amount: payables
-                            .iter()
-                            .find(|title| {
-                                title.origin() == TitleOrigin::InputPurchase(purchase.id())
-                            })
-                            .map_or(0, Title::open_amount),
+                        payable_open_amount: payables.open_of(purchase.id()),
+                        no_longer_owed_amount: bill_of(&payables.undone, purchase.id())
+                            .map(Title::open_amount),
                         purchase,
                     })
                     .collect(),
@@ -218,7 +271,7 @@ pub async fn offset_sale(
         .map(Offset::amount)
         .sum();
     let left = barter_value(repositories, contract).await? - offset_value;
-    let mut payables = payables_of(repositories, company_id, ids).await?;
+    let mut payables = payables_of(repositories, company_id, ids).await?.owed;
     let Some(planned) = Offset::plan(
         OffsetDraft {
             company_id,
@@ -1155,12 +1208,59 @@ mod tests {
             });
             let view = view_of(&kit, &contract).await;
             assert_eq!(view.purchases[0].payable_open_amount, open);
+            let (no_longer_owed, value) = if undone_left_zero {
+                (Some(7_000_000), 0)
+            } else {
+                (None, 12_000_000)
+            };
+            assert_eq!(view.purchases[0].no_longer_owed_amount, no_longer_owed);
+            assert_eq!((view.value, view.remaining_value), (value, value));
 
             let sale = deliver(&kit, &contract, 600, "2026-03-20T15:00:00Z").await;
 
             assert_eq!(receivable_of(&kit, sale.id()).open_amount(), received);
             assert_eq!(kit.store.state().offsets.is_empty(), undone_left_zero);
         }
+    }
+
+    #[tokio::test]
+    async fn inputs_undone_after_grain_paid_a_part_leave_the_others_whole_to_deliver() {
+        let kit = Kit::new();
+        let contract = contract(&kit);
+        let undone = inputs_of(&kit, kit.company_id, kit.buyer, 9_000_000, "2026-04-30");
+        let standing = inputs_of(&kit, kit.company_id, kit.buyer, 6_000_000, "2026-05-30");
+        UpdateContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                barter(contract.id(), vec![undone.id(), standing.id()]),
+            )
+            .await
+            .unwrap();
+        deliver(&kit, &contract, 600, "2026-03-20T15:00:00Z").await;
+        kit.store.seed(|state| {
+            state.undone_left_zero = true;
+            let purchase = state
+                .input_purchases
+                .iter_mut()
+                .find(|purchase| purchase.id() == undone.id())
+                .unwrap();
+            purchase.undo(true);
+        });
+
+        let view = view_of(&kit, &contract).await;
+
+        assert_eq!(
+            (view.value, view.offset_value, view.remaining_value),
+            (13_200_000, 7_200_000, 6_000_000)
+        );
+        assert_eq!(view.remaining_quantity, sacks(500));
+        let left: Vec<_> = view
+            .purchases
+            .iter()
+            .map(|item| (item.payable_open_amount, item.no_longer_owed_amount))
+            .collect();
+        assert!(left.contains(&(0, Some(1_800_000))));
+        assert!(left.contains(&(6_000_000, None)));
     }
 
     #[tokio::test]

@@ -7,13 +7,14 @@ use shared_kernel::{DomainError, RepositoryError};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use super::figure_rules::{encontro_shares, owed_mark, reversed_shares, still_owed};
+use super::figure_rules::{encontro_shares, owed_mark, reversed_shares, still_owed, undone_bills};
 use super::{conflict, corrupt, write_error};
 use crate::application::repositories::traits::shareholder_repository::{
     AdvanceLine, Lines, PaidBillLine, PartnerLines, PositionSnapshot, PurchaseBreakdown,
-    ShareholderChanges, ShareholderRepository, TITLE_HAS_SHAREHOLDER_MARK, TitleLine,
+    ReturnLine, ShareholderChanges, ShareholderRepository, TITLE_HAS_SHAREHOLDER_MARK, TitleLine,
 };
 use crate::application::repositories::traits::unit_of_work::Stored;
+use crate::application::usecases::reversal::UNDONE_LEFT_ZERO_ACTIVE;
 use crate::enterprise::entities::shareholder_bill_mark::{
     ShareholderBillMark, ShareholderBillMarkRecord, Unmarking,
 };
@@ -106,6 +107,40 @@ const ADVANCES: &str = "WITH advances AS (
  WHERE position <= GREATEST($3, 1)
  ORDER BY partner_id, position";
 
+/// The money paid on the bills of undone operations, less its refunds; as in `ADVANCES`, the first
+/// line of a partner and kind always comes.
+pub(super) const RETURNS: &str = concat!(
+    "WITH returns AS (
+   SELECT t.id, t.partner_id, t.kind, t.description, MAX(s.settled_on) AS last_settled_on,
+          SUM(s.amount::numeric + s.interest::numeric - s.discount::numeric
+            - COALESCE((SELECT SUM(r.amount) FROM finance.expense_refunds r
+                        WHERE r.company_id = $1 AND r.origin = 'settlement' AND r.origin_id = s.id
+                          AND r.reversed_at IS NULL), 0)) AS amount
+   FROM finance.titles t
+   JOIN finance.settlements s ON s.title_id = t.id AND s.deleted_at IS NULL
+                             AND s.kind IN ('payment', 'intercompany')
+   WHERE t.company_id = $1 AND t.partner_id = ANY($2) AND t.origin <> 'withdrawal'
+     AND t.id IN (",
+    undone_bills!(),
+    ")
+   GROUP BY t.id
+ ), ranked AS (
+   SELECT returns.*,
+          ROW_NUMBER() OVER (PARTITION BY partner_id, kind ORDER BY last_settled_on, id) AS position,
+          COUNT(*) OVER (PARTITION BY partner_id, kind) AS lines,
+          SUM(amount) OVER (PARTITION BY partner_id, kind) AS total
+   FROM returns
+   WHERE amount > 0
+ )
+ SELECT partner_id, kind, id, description,
+        EXISTS (SELECT 1 FROM finance.payroll_titles y
+                WHERE y.company_id = $1 AND y.title_id = ranked.id) AS payroll,
+        last_settled_on, amount, lines, total
+ FROM ranked
+ WHERE position <= GREATEST($3, 1)
+ ORDER BY partner_id, kind, position"
+);
+
 const OWED_BY_COMPANIES: &str = "SELECT o.company_id,
         SUM(i.amount::numeric - i.settled::numeric) AS open_amount
  FROM (SELECT receivable_title_id AS title_id, expense_company_id AS company_id
@@ -180,6 +215,18 @@ type MarkRow = (
 );
 
 type AdvanceRow = (Uuid, Uuid, Option<String>, bool, Decimal, i64, Decimal);
+
+pub(super) type ReturnRow = (
+    Uuid,
+    String,
+    Uuid,
+    String,
+    bool,
+    NaiveDate,
+    Decimal,
+    i64,
+    Decimal,
+);
 
 type PriceRow = (Uuid, Uuid, Uuid, Uuid, i64, Uuid, DateTime<Utc>);
 
@@ -472,6 +519,34 @@ impl ShareholderRepository for PgShareholderRepository {
                     closed,
                     balance: wide(balance)?,
                 });
+            }
+        }
+        if UNDONE_LEFT_ZERO_ACTIVE {
+            let returns = sqlx::query_as::<_, ReturnRow>(RETURNS)
+                .bind(company_id)
+                .bind(&shareholder_ids)
+                .bind(limit)
+                .fetch_all(&mut *tx)
+                .await?;
+            for row in returns {
+                let (partner, kind, title_id, description, payroll, on, amount, count, total) = row;
+                let entry = lines.entry(partner).or_default();
+                let returns = match kind.as_str() {
+                    "payable" => &mut entry.returns_from_him,
+                    "receivable" => &mut entry.returns_to_him,
+                    _ => return Err(unknown_kind(&kind)),
+                };
+                returns.count = count;
+                returns.total = wide(total)?;
+                if limit > 0 {
+                    returns.items.push(ReturnLine {
+                        title_id,
+                        description,
+                        payroll,
+                        last_settled_on: on,
+                        amount: wide(amount)?,
+                    });
+                }
             }
         }
         let prices = sqlx::query_as::<_, PriceRow>(
