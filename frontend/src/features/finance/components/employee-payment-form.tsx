@@ -253,6 +253,7 @@ export function anotherSalaryTitle(month: string): string {
 const FORM_ID = "pagamento-a-funcionario";
 const DRAFT_VERSION = 1;
 const SALARY_ALREADY_PAID = "salary_month_already_paid";
+const SALARY_MONTH_CHANGED = "salary_month_changed";
 
 const API_ERRORS: ApiErrorOptions<EmployeePaymentInput> = {
   codes: {
@@ -260,6 +261,7 @@ const API_ERRORS: ApiErrorOptions<EmployeePaymentInput> = {
     category_kind_mismatch: "category",
     salary_smaller_than_automatic: "alert",
     [SALARY_ALREADY_PAID]: "alert",
+    [SALARY_MONTH_CHANGED]: "alert",
     card_account_changed: "paidAccount",
     card_has_bills: "paidAccount",
     card_before_start: "paidOn",
@@ -298,7 +300,9 @@ const CLOSED_DATE_FIELDS: Partial<Record<string, "dueOn" | "paidOn">> = {
 
 type ClosedRefusal = { month: string | null; onReferenceMonth: boolean; launchIn: string };
 
-type Purpose = { kind: "part"; titleId: string } | { kind: "advance" | "whole" | "other" | "payment" };
+type Purpose =
+  | { kind: "part"; titleId: string }
+  | { kind: "advance" | "whole" | "other" | "payment"; monthSeen?: string | null };
 
 const ANSWERED_BY: Partial<Record<string, Purpose["kind"]>> = {
   salary_smaller_than_automatic: "whole",
@@ -1070,7 +1074,7 @@ function EmployeePaymentForm() {
     };
     let now = await read();
     if (left()) return null;
-    let purpose: Purpose = { kind: "payment" };
+    let purpose: Exclude<Purpose, { kind: "part" }> = { kind: "payment" };
     let asked = false;
     if (later && now.salary?.will_launch) {
       if (!coversWhatIsLeft(now.salary, amount)) {
@@ -1080,16 +1084,18 @@ function EmployeePaymentForm() {
       }
     } else if (!later || now.salary === null || canReadPayments) {
       const answer = await askLaunchedPart(valid, now.launched);
-      if (answer === null || answer.kind === "part" || answer.kind === "other") return answer;
+      if (answer === null || answer.kind === "part") return answer;
+      if (answer.kind === "other") return { ...answer, monthSeen: now.salary?.month_seen };
       purpose = answer;
       asked = answer.kind === "whole";
     }
+    let seen = now.salary;
     if (asked) now = await read();
     let told: MonthSalary | null | undefined;
     while (!outcome.hasLeft() && needsWholeSalaryConfirm(told, now.salary, amount, later)) {
       const { salary, launched } = now;
       const paidAgain =
-        launched && !isPartlyPaid(launched) && launched.advances > 0 && amount > launched.open_amount ? launched : null;
+        launched && !isPartlyPaid(launched) && launched.advances > 0 && amount >= launched.open_amount ? launched : null;
       const confirmed = await toLaunchQuestion.confirmWhole({
         month,
         amount,
@@ -1102,9 +1108,10 @@ function EmployeePaymentForm() {
       });
       if (!confirmed) return null;
       told = salary;
+      seen = salary;
       now = await read();
     }
-    return left() ? null : purpose;
+    return left() ? null : { ...purpose, monthSeen: (seen ?? now.salary)?.month_seen };
   };
 
   const payPart = async (
@@ -1140,6 +1147,7 @@ function EmployeePaymentForm() {
     paid: PaidWith,
     typed: string,
     purpose: Purpose["kind"],
+    monthSeen: string | null | undefined,
   ): Promise<Done> => {
     const save = () =>
       register.mutateAsync({
@@ -1152,6 +1160,7 @@ function EmployeePaymentForm() {
         category_id: valid.category_id,
         ...(valid.days !== null ? { days: valid.days } : {}),
         ...(valid.notes ? { notes: valid.notes } : {}),
+        ...(monthSeen ? { month_seen: monthSeen } : {}),
         ...(valid.payment.mode === "due"
           ? { due_on: valid.payment.dueOn }
           : { paid_from: { ...paid, settled_on: valid.payment.paidOn } }),
@@ -1190,12 +1199,14 @@ function EmployeePaymentForm() {
       done =
         purpose.kind === "part" && valid.payment.mode === "paid"
           ? await payPart(purpose.titleId, valid, paid, valid.payment.paidOn)
-          : await savePayment(valid, paid, typed, purpose.kind);
+          : await savePayment(valid, paid, typed, purpose.kind, purpose.kind === "part" ? null : purpose.monthSeen);
     } catch (error) {
       if (isFirstAnswerLost(error)) answerLost.current = true;
       if (!isLostAnswer(error)) salaryConfirmed.current = null;
       setUnanswered(mayHaveBeenSaved(error) ? { typed, purpose } : null);
-      if (part) void queryClient.invalidateQueries({ queryKey: employeePaymentKeys.all });
+      if (part || (isApiError(error) && error.code === SALARY_MONTH_CHANGED)) {
+        void queryClient.invalidateQueries({ queryKey: employeePaymentKeys.all });
+      }
       sentPayment.refused(error, choice, paid, cards.find(choice));
       if (isApiError(error) && error.code === "card_account_changed") form.setValue("paidAccount", null);
       if (isApiError(error) && (error.status === 404 || error.status === 409 || error.code === "category_kind_mismatch")) {

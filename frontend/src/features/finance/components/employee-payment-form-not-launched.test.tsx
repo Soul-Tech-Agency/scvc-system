@@ -359,4 +359,54 @@ describe("a Salário of a month not launched yet (#183, AC-19 and AC-20)", () =>
     expect(world.payments).toHaveLength(1);
     expect(world.asked).toHaveLength(4);
   });
+
+  it("sends the month the person saw, and after a change keeps what was typed, reads again and asks", async () => {
+    const message =
+      "Os vales ou o salário deste mês mudaram depois que você abriu esta tela. Confira o mês de novo antes de salvar.";
+    const world = setup({ will_launch: false, month_seen: "first" });
+    world.answers.push(() => Response.json(errorBody("salary_month_changed", message), { status: 409 }));
+    world.next.push({ will_launch: false, has_advances: true, advances_amount: 50_000, month_seen: "second" });
+    renderPage(<EmployeePaymentFormPage />);
+    await fill();
+    await userEvent.type(screen.getByRole("textbox", { name: /^Observações/ }), "Combinado");
+    await register();
+    await waitFor(() => expect(formAlert()).toHaveTextContent(message));
+    expect(screen.getByRole("textbox", { name: /^Observações/ })).toHaveValue("Combinado");
+    expect(world.payments.map(({ month_seen }) => month_seen)).toEqual(["first"]);
+
+    world.next.push({ will_launch: false, has_advances: true, advances_amount: 50_000, month_seen: "third" });
+    await register();
+    const dialog = await screen.findByRole("alertdialog", { name: WHOLE_CONFIRM });
+    expect(dialog).toHaveTextContent("Há R$ 500,00 de vale de 01/2027 registrado.");
+    await userEvent.click(within(dialog).getByRole("button", { name: CONFIRM }));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith(PAYMENT));
+    expect(world.payments.map(({ month_seen }) => month_seen)).toEqual(["first", "second"]);
+  });
+
+  it("sends the same month again when the answer was lost", async () => {
+    const world = setup({ will_launch: false, month_seen: "first" });
+    world.answers.push(() => HttpResponse.error());
+    renderPage(<EmployeePaymentFormPage />);
+    await fill();
+    await register();
+    await waitFor(() => expect(formAlert()).toHaveTextContent(LOST));
+    await register();
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith(PAYMENT));
+    expect(world.payments).toHaveLength(2);
+    expect(world.payments[1]).toEqual(world.payments[0]);
+    expect(world.asked).toHaveLength(1);
+  });
+
+  it.each<[string, Partial<MonthSalary>, string | null]>([
+    ["a vale", { month_seen: "first" }, "É uma parte"],
+    ["an API that doesn't answer it", { will_launch: false }, null],
+  ])("sends no month for %s", async (_, month, choose) => {
+    const world = setup(month);
+    renderPage(<EmployeePaymentFormPage />);
+    await fill();
+    await register();
+    if (choose) await answer(choose);
+    await waitFor(() => expect(world.payments).toHaveLength(1));
+    expect(world.payments[0]).not.toHaveProperty("month_seen");
+  });
 });

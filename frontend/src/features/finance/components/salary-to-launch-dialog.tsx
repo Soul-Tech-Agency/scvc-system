@@ -120,6 +120,25 @@ type WholeQuestion = {
 
 function wholeTexts({ month, amount, salary, bill, changed }: WholeQuestion) {
   const monthText = formatYearMonth(month);
+  const title = `Registrar o salário inteiro de ${monthText}?`;
+  const changedText = changed ? `O vale de ${monthText} mudou desde a sua resposta.` : null;
+  if (bill) {
+    return {
+      title,
+      texts: [
+        changedText,
+        salary ? advancesText(month, salary) : `Não foi possível conferir se há outro vale de ${monthText}.`,
+        `O vale já foi descontado do salário lançado automaticamente, que tem ${formatMoney(bill.open_amount)} em aberto. ${
+          amount > bill.open_amount
+            ? "O valor digitado é maior: se for o salário cheio, o vale será pago outra vez."
+            : "É o mesmo valor digitado."
+        }`,
+        bill.href ? "Para pagar o salário, abra a conta e dê baixa." : "Para pagar o salário, peça a quem dá baixa em Contas a pagar.",
+        "Se você registrar assim mesmo, o salário lançado automaticamente será cancelado.",
+      ],
+      confirm: "Registrar assim mesmo",
+    };
+  }
   if (!salary) {
     return {
       title: `Não foi possível conferir se há vale de ${monthText}. Registrar assim mesmo?`,
@@ -129,21 +148,6 @@ function wholeTexts({ month, amount, salary, bill, changed }: WholeQuestion) {
         "Nada foi registrado ainda.",
       ],
       confirm: "Registrar",
-    };
-  }
-  const title = `Registrar o salário inteiro de ${monthText}?`;
-  const changedText = changed ? `O vale de ${monthText} mudou desde a sua resposta.` : null;
-  if (bill && salary.has_advances) {
-    return {
-      title,
-      texts: [
-        changedText,
-        advancesText(month, salary),
-        `O vale já foi descontado do salário lançado automaticamente, que tem ${formatMoney(bill.open_amount)} em aberto. O valor digitado é maior: se for o salário cheio, o vale será pago outra vez.`,
-        bill.href ? "Para pagar o salário, abra a conta e dê baixa." : "Para pagar o salário, peça a quem dá baixa em Contas a pagar.",
-        "Se você registrar assim mesmo, o salário lançado automaticamente será cancelado.",
-      ],
-      confirm: "Registrar assim mesmo",
     };
   }
   return {
@@ -169,7 +173,7 @@ function WholeSalaryDialog({
 }) {
   const returnFocus = useReturnFocus();
   const { title, texts, confirm } = wholeTexts(question);
-  const billHref = question.salary?.has_advances ? question.bill?.href : null;
+  const billHref = question.bill?.href;
   return (
     <AlertDialog
       open
