@@ -9,11 +9,13 @@ import { isApiError } from "@/lib/api/api-error";
 import { notify } from "@/lib/notify";
 
 import {
+  MONEY_STATEMENTS,
   MoneyChoice,
   REFUND_CHOICE_TEXTS,
   REFUND_PROOF_CODES,
   REFUND_PROOF_REQUIRED,
   useRefundConfirmation,
+  type MoneyOutcome,
   type RefundProof,
 } from "../../documents/components/refund-proof";
 import { isNotFound } from "../../lib/page-errors";
@@ -58,13 +60,14 @@ export function ReverseIntercompanyDialog({
 }: ReverseIntercompanyProps) {
   const remove = useRemoveIntercompanyPayment(companyId);
   const confirmation = useRefundConfirmation(proof);
-  const [mistake, setMistake] = useState(false);
+  const [money, setMoney] = useState<MoneyOutcome>("given_back");
+  const statement = MONEY_STATEMENTS[money];
   const [proofRefused, setProofRefused] = useState(false);
   const proofField = proof?.field ?? null;
   const onOpenChange = (next: boolean) => {
     if (!next) {
       confirmation.reset();
-      setMistake(false);
+      setMoney("given_back");
       setProofRefused(false);
     }
     changeOpen(next);
@@ -91,15 +94,16 @@ export function ReverseIntercompanyDialog({
             options={[
               { value: "given_back", label: REFUND_CHOICE_TEXTS.givenBack },
               { value: "mistake", label: REFUND_CHOICE_TEXTS.mistake },
+              { value: "wrong_data", label: REFUND_CHOICE_TEXTS.wrongData },
             ]}
-            value={mistake ? "mistake" : "given_back"}
-            onChange={(next) => setMistake(next === "mistake")}
+            value={money}
+            onChange={setMoney}
           >
-            {mistake ? null : proofField}
+            {statement ? null : proofField}
           </MoneyChoice>
         ) : null)
       }
-      confirmDisabled={confirmDisabled || (!mistake && proof?.preparing)}
+      confirmDisabled={confirmDisabled || (!statement && proof?.preparing)}
       confirmLabel={expense ? REVERSE_TEXTS.expenseConfirm : REVERSE_TEXTS.accountConfirm}
       pendingLabel={REVERSE_TEXTS.pending}
       codes={[
@@ -119,11 +123,11 @@ export function ReverseIntercompanyDialog({
         account_not_offered: otherOwnerHint(company),
       }}
       blockingCodes={{ intercompany_payment_side_purged: null, card_purchase_has_refund: null }}
-      reason={mistake ? EXPLAINED_REVERSAL_REASON : REVERSAL_REASON}
+      reason={statement ? EXPLAINED_REVERSAL_REASON : REVERSAL_REASON}
       onConfirm={async (reason) => {
         if (!paymentId) return;
         try {
-          if (mistake) await remove.mutateAsync({ id: paymentId, reason, no_money_moved: true });
+          if (statement) await remove.mutateAsync({ id: paymentId, reason, ...statement });
           else await confirmation.reverse((flag) => remove.mutateAsync({ id: paymentId, reason, ...flag }));
         } catch (error) {
           if (isApiError(error) && error.code === REFUND_PROOF_REQUIRED) setProofRefused(true);

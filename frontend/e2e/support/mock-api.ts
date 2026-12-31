@@ -38,6 +38,7 @@ function payablesFrom(titles: Handler | undefined): Handlers {
 const notFound: Reply = { status: 404, body: errorBody("not_found", "Registro não encontrado.") };
 
 const noticeLists: Handlers = {
+  "GET /change-records?wrong_data": () => notFound,
   "GET /contracts/notices": () => notFound,
   "GET /movements/at-grain-merchants": () => notFound,
   "GET /movements/changes": () => notFound,
@@ -66,7 +67,11 @@ export async function mockApi(page: Page, handlers: Handlers): Promise<string[]>
       return;
     }
     const { pathname, searchParams } = new URL(request.url());
-    const path = searchParams.has("awaiting_contract") ? `${pathname}?awaiting_contract` : pathname;
+    const path = searchParams.has("awaiting_contract")
+      ? `${pathname}?awaiting_contract`
+      : searchParams.get("action")?.endsWith(".remove_wrong_data")
+        ? `${pathname}?wrong_data`
+        : pathname;
     calls.push(`${request.method()} ${path}`);
     let reply = notFound;
     const answers = { ...noticeLists, ...noDefaultTerm, ...payablesFrom(handlers["GET /titles"]), ...handlers };

@@ -31,6 +31,7 @@ export const REFUND_CHOICE_TEXTS = {
   legend: "O que aconteceu com o dinheiro",
   givenBack: "O dinheiro foi devolvido",
   mistake: "Foi digitado por engano: nenhum dinheiro saiu nem entrou",
+  wrongData: "O pagamento existe, lancei com dado errado",
 } as const;
 
 export const REFUND_PROOF_NOT_SENT = "refund_proof_not_sent";
@@ -38,7 +39,12 @@ export const REFUND_PROOF_REQUIRED = "refund_proof_required";
 const AMOUNT_DIFFERS = "refund_proof_amount_differs";
 export const REFUND_PROOF_CODES = [REFUND_PROOF_NOT_SENT, REFUND_PROOF_REQUIRED, AMOUNT_DIFFERS, "refund_proof_is_payment_proof"] as const;
 
-export type MoneyOutcome = "given_back" | "kept" | "mistake";
+export type MoneyOutcome = "given_back" | "kept" | "mistake" | "wrong_data";
+
+export const MONEY_STATEMENTS: Partial<Record<MoneyOutcome, { no_money_moved: true } | { wrong_data: true }>> = {
+  mistake: { no_money_moved: true },
+  wrong_data: { wrong_data: true },
+};
 
 export function MoneyChoice({
   legend,
