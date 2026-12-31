@@ -59,7 +59,7 @@ pub fn unavailable() -> UseCaseError {
 pub fn settlement_of_credit() -> UseCaseError {
     rule(
         "settlement_of_customer_credit",
-        "Esta baixa usou o crédito do cliente. Desfaça o uso em Crédito do cliente.",
+        "Esta baixa usou o crédito do cliente. Estorne o uso em Crédito do cliente.",
     )
 }
 
