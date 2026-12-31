@@ -9,6 +9,8 @@
 
 **Amendment 2026-12-30 (EST-10, SOC-07):** the company's own grain may go below zero, on a scale load, on a movement a person confirms, and on a charge or a waiver, which are never refused for lack of it: their origin line is `Always` for grain. D3.3's step 2, D3.8's first row, the first rule of D4 and GD-2 hold only for a product that isn't grain, and a residue reversal is no longer the one case of an own balance below zero (D7.4, Consequences). See Negative balances in [inventory stock balances](../../backend/crates/inventory/docs/stock-balances.md).
 
+**Amendment 2026-12-31 (SOC-09, #160):** quirera owed may also be charged in money, at the price the owner types. D3.3's `residue_debt_grain_only`, R2.4's on the charge and the charge's row of R7.3 hold only while `RESIDUE_DEBT_CHARGE_ACTIVE` is off; the write refuses a residue product only when the company's own stock of it is short. See Quirera in money in [inventory stock balances](../../backend/crates/inventory/docs/stock-balances.md).
+
 ## Context
 
 The stock does not match the warehouse (spec findings F1–F7). Five decided changes fix the causes: the depositor (not the carrier) is the owner of an outbound load (S1); a partner's negative balance is a grain debt that the company charges, waives or settles with grain (S2–S4); the impurity removed by cleaning enters the company's own stock as residue (S5). Each one crosses modules: `weighing` decides what a ticket sends, `inventory` owns the ledger, `finance` turns movements into sales and titles. Ports only read; every cross-module write is an event (`backend/docs/events-and-queries.md`).

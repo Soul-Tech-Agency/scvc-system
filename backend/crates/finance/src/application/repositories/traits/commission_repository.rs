@@ -74,8 +74,9 @@ pub trait CommissionRepository: Send + Sync {
         page: &PageRequest,
     ) -> Result<CommissionPage, RepositoryError>;
 
-    /// When a load of the brokerage was last undone with something settled on its commission: the
-    /// last debit proposed to the broker or, with none (he forgave all of it), the last reversal.
+    /// When a load of the brokerage was last undone with something settled on its commission. A
+    /// reversal from before that was recorded counts by its debit or, when nobody has one (he
+    /// forgave all of it), by itself.
     async fn last_undone_at(
         &self,
         company_id: Uuid,

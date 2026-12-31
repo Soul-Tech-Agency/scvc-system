@@ -3,6 +3,7 @@ use std::borrow::Cow;
 use shared_kernel::value_objects::MovementKind;
 
 use crate::enterprise::value_objects::account_kind::AccountKind;
+use crate::enterprise::value_objects::broker_debit::{BrokerDebitCause, BrokerDebitEventKind};
 use crate::enterprise::value_objects::broker_leftover::BrokerLeftover;
 use crate::enterprise::value_objects::card_kind::CardKind;
 use crate::enterprise::value_objects::cash_direction::CashDirection;
@@ -124,6 +125,25 @@ pub fn commission_rate_kind(kind: CommissionRateKind) -> &'static str {
         CommissionRateKind::PerSack => "Por saca",
         CommissionRateKind::Percentage => "Percentual",
         CommissionRateKind::Fixed => "Valor fixo",
+    }
+}
+
+pub fn broker_debit_event(kind: BrokerDebitEventKind) -> &'static str {
+    match kind {
+        BrokerDebitEventKind::Reduced => "Reduzido",
+        BrokerDebitEventKind::Canceled => "Cancelado",
+        BrokerDebitEventKind::Confirmed => "Confirmado",
+        BrokerDebitEventKind::Declined => "Recusado",
+        BrokerDebitEventKind::ToCheck => "A conferir",
+        BrokerDebitEventKind::Checked => "Conferido",
+        BrokerDebitEventKind::Reopened => "Recusa desfeita",
+    }
+}
+
+pub fn broker_debit_cause(cause: BrokerDebitCause) -> &'static str {
+    match cause {
+        BrokerDebitCause::PaymentUndone => "Pagamento ao corretor estornado",
+        BrokerDebitCause::LoadBack => "A entrega voltou",
     }
 }
 

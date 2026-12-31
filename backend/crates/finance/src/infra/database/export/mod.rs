@@ -154,6 +154,7 @@ async fn export_files(
         commissions(&mut tx, company_id).await?,
         commission_reversals::reversals(&mut tx, company_id).await?,
         commission_reversals::broker_debits(&mut tx, company_id).await?,
+        commission_reversals::broker_debit_events(&mut tx, company_id).await?,
         commission_reversals::payments(&mut tx, company_id).await?,
         quality_items(&mut tx, company_id, QualityTable::Standards).await?,
         quality_items(&mut tx, company_id, QualityTable::Contracts).await?,

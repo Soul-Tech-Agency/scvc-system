@@ -812,12 +812,13 @@ impl Book {
             self.commissions[index].cancel();
             return Ok(());
         }
-        let reversal = self.commissions[index].reverse(cause)?;
+        let mut reversal = self.commissions[index].reverse(cause)?;
         let (held, total) = (self.held(), self.total());
         let over = held - total - self.carried;
         if over > 0 {
             self.carried += over;
             self.overpaid.push(origin);
+            reversal.mark_paid();
             let paid = over.min(held - forgiven - total);
             if paid > 0 {
                 self.proposals

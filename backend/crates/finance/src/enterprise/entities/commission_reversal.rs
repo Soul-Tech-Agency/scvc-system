@@ -19,6 +19,7 @@ pub struct CommissionReversal {
     created_by: Option<Uuid>,
     created_at: DateTime<Utc>,
     offset_id: Option<Uuid>,
+    had_payment: bool,
 }
 
 impl CommissionReversal {
@@ -34,6 +35,7 @@ impl CommissionReversal {
             created_by: cause.created_by,
             created_at: Utc::now(),
             offset_id: cause.offset_id,
+            had_payment: false,
         }
     }
 
@@ -76,6 +78,16 @@ impl CommissionReversal {
 
     pub fn created_at(&self) -> DateTime<Utc> {
         self.created_at
+    }
+
+    /// Whether the broker's bill had something settled, paid or forgiven, that no other commission
+    /// covered any more.
+    pub fn had_payment(&self) -> bool {
+        self.had_payment
+    }
+
+    pub fn mark_paid(&mut self) {
+        self.had_payment = true;
     }
 }
 

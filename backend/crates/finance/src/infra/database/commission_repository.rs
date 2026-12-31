@@ -348,11 +348,14 @@ impl CommissionRepository for PgCommissionRepository {
     ) -> Result<Option<DateTime<Utc>>, RepositoryError> {
         Ok(sqlx::query_scalar(
             "SELECT COALESCE(
-               (SELECT max(p.created_at) FROM finance.broker_debit_proposals p
-                WHERE p.company_id = $1 AND p.brokerage_id = $2),
-               (SELECT max(r.created_at) FROM finance.commission_reversals r
-                JOIN finance.commissions c ON c.id = r.commission_id AND c.company_id = r.company_id
-                WHERE r.company_id = $1 AND c.brokerage_id = $2))",
+               GREATEST(
+                 (SELECT max(p.created_at) FROM finance.broker_debit_proposals p
+                  WHERE p.company_id = $1 AND p.brokerage_id = $2),
+                 max(r.created_at) FILTER (WHERE r.had_payment)),
+               max(r.created_at) FILTER (WHERE r.had_payment IS NULL))
+             FROM finance.commission_reversals r
+             JOIN finance.commissions c ON c.id = r.commission_id AND c.company_id = r.company_id
+             WHERE r.company_id = $1 AND c.brokerage_id = $2",
         )
         .bind(company_id)
         .bind(brokerage_id)

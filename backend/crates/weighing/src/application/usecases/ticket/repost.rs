@@ -69,6 +69,7 @@ impl RepostTicketUseCase {
         });
         let reason = request
             .reason
+            .filter(|reason| !reason.trim().is_empty())
             .or_else(|| another_harvest.then(String::new))
             .map(|reason| Reason::of_harvest_change(&reason))
             .transpose()?;
@@ -465,6 +466,24 @@ mod tests {
             let action = &world.store.actions()[0];
             assert_eq!(action.after.as_ref().unwrap().get("reason"), None);
             assert!(action.personal_fields.is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn an_empty_reason_counts_as_absent_where_none_is_needed() {
+        let world = World::new().linked();
+        let entry = world.ticket_in(StockStatus::Rejected).await;
+
+        for reason in ["", " "] {
+            usecase(&world)
+                .handle(&clerk(&world), sent_to(world.harvest, &entry, Some(reason)))
+                .await
+                .unwrap();
+
+            let action = &world.store.actions()[0];
+            assert_eq!(action.after.as_ref().unwrap().get("reason"), None);
+            assert!(action.personal_fields.is_empty());
+            refuse(&world, entry.id());
         }
     }
 

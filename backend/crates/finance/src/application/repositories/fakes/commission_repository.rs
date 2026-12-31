@@ -334,6 +334,7 @@ impl CommissionRepository for FakeFinance {
             .iter()
             .filter(|reversal| {
                 reversal.company_id() == company_id
+                    && reversal.had_payment()
                     && state.commissions.iter().any(|commission| {
                         commission.id() == reversal.commission_id()
                             && commission.brokerage_id() == brokerage_id
@@ -341,7 +342,7 @@ impl CommissionRepository for FakeFinance {
             })
             .map(CommissionReversal::created_at)
             .max();
-        Ok(proposed.or(reversed))
+        Ok(proposed.max(reversed))
     }
 
     async fn paid_marks(

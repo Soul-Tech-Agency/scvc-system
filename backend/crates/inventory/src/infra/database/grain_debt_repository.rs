@@ -27,7 +27,6 @@ use crate::enterprise::entities::grain_debt_action::{
     GrainDebtAction, GrainDebtActionRecord, GrainDebtActionReversal,
 };
 use crate::enterprise::entities::movement::Movement;
-use crate::enterprise::value_objects::grain_debt_action_kind::GrainDebtActionKind;
 use crate::enterprise::value_objects::grain_debt_reason::FORGOTTEN_REASON;
 
 /// The table keeps only a waiver's reversal reason; a charge's is on its reversal movement.
@@ -215,9 +214,6 @@ impl GrainDebtRepository for PgGrainDebtRepository {
             return Ok(ChargeOutcome::Unavailable(entity));
         }
         let residue = is_residue(&mut tx, company_id, action.product_id()).await?;
-        if residue && action.kind() == GrainDebtActionKind::Charge {
-            return Ok(ChargeOutcome::Residue);
-        }
         let locked: Vec<(Option<Uuid>, i64)> = sqlx::query_as(
             "SELECT owner_id, quantity FROM inventory.stock_balances
              WHERE company_id = $1 AND product_id = $2 AND harvest_id IS NOT DISTINCT FROM $3
@@ -651,6 +647,7 @@ mod tests {
     use crate::enterprise::entities::harvest::Harvest;
     use crate::enterprise::entities::movement::{MovementDraft, MovementLine};
     use crate::enterprise::entities::product::Product;
+    use crate::enterprise::value_objects::grain_debt_action_kind::GrainDebtActionKind;
     use crate::enterprise::value_objects::movement::line_cost::LineCost;
     use crate::enterprise::value_objects::movement::origin::MovementOrigin;
     use crate::enterprise::value_objects::period::Period;
@@ -1512,19 +1509,28 @@ mod tests {
     const SACK: i64 = 60_000;
 
     fn charge_of(stock: &Stock, owner_id: Uuid, quantity: i64) -> (GrainDebtAction, Movement) {
+        charge_in(&stock.soybean, Some(stock.harvest.id()), owner_id, quantity)
+    }
+
+    fn charge_in(
+        product: &Product,
+        harvest_id: Option<Uuid>,
+        owner_id: Uuid,
+        quantity: i64,
+    ) -> (GrainDebtAction, Movement) {
         let action_id = Uuid::now_v7();
         let line = |owner: Option<Uuid>, quantity: i64, cost: LineCost| {
             MovementLine::new(
-                stock.company_id,
-                stock.soybean.id(),
+                product.company_id(),
+                product.id(),
                 owner,
-                Some(stock.harvest.id()),
+                harvest_id,
                 quantity,
                 cost,
             )
         };
         let movement = Movement::new(MovementDraft {
-            company_id: stock.company_id,
+            company_id: product.company_id(),
             kind: MovementKind::Transfer,
             origin: MovementOrigin::GrainDebtAction(action_id),
             transfer_purpose: Some(TransferPurpose::Sale),
@@ -1542,8 +1548,8 @@ mod tests {
             ChargeDraft {
                 id: action_id,
                 owner_id,
-                product_id: stock.soybean.id(),
-                harvest_id: Some(stock.harvest.id()),
+                product_id: product.id(),
+                harvest_id,
                 quantity,
                 price_per_sack: 6_000,
                 due_on: None,
@@ -1734,45 +1740,96 @@ mod tests {
         assert_eq!(quantity(&pool, &stock, Some(ana)).await, -300 * SACK);
     }
 
-    #[sqlx::test(migrations = false)]
-    async fn a_product_marked_as_residue_is_never_charged(pool: PgPool) {
-        let stock = stock(&pool).await;
-        let ana = Uuid::now_v7();
-        let harvest = Some(stock.harvest.id());
-        balance(
-            &pool,
-            stock.company_id,
-            stock.soybean.id(),
-            None,
-            harvest,
-            500 * SACK,
-        )
-        .await;
-        balance(
-            &pool,
-            stock.company_id,
-            stock.soybean.id(),
-            Some(ana),
-            harvest,
-            -300 * SACK,
-        )
-        .await;
+    async fn owed_residue(pool: &PgPool, owner_id: Uuid, own: i64) -> Product {
+        let quirera = stock(pool).await.urea;
         sqlx::query("UPDATE inventory.products SET is_residue = true WHERE id = $1")
-            .bind(stock.soybean.id())
-            .execute(&pool)
+            .bind(quirera.id())
+            .execute(pool)
             .await
             .unwrap();
-        let (action, movement) = charge_of(&stock, ana, 100 * SACK);
-        let before = written(&pool).await;
+        let company_id = quirera.company_id();
+        for (owner, quantity) in [(None, own), (Some(owner_id), -1_200_000)] {
+            balance(pool, company_id, quirera.id(), owner, None, quantity).await;
+        }
+        quirera
+    }
+
+    async fn balances_of(pool: &PgPool, product: &Product) -> Vec<(Option<Uuid>, i64)> {
+        sqlx::query_as(
+            "SELECT owner_id, quantity FROM inventory.stock_balances
+             WHERE company_id = $1 AND product_id = $2 ORDER BY owner_id NULLS FIRST",
+        )
+        .bind(product.company_id())
+        .bind(product.id())
+        .fetch_all(pool)
+        .await
+        .unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_charge_of_a_residue_product_moves_its_stock_and_the_undo_brings_it_back(
+        pool: PgPool,
+    ) {
+        let joao = Uuid::now_v7();
+        let quirera = owed_residue(&pool, joao, 3_000_000).await;
+        let (action, movement) = charge_in(&quirera, None, joao, 600_000);
+
+        let outcome = PgGrainDebtRepository::with_open_months(pool.clone())
+            .charge(&action, &movement, 1_200_000, None, &charge_records)
+            .await
+            .unwrap();
+
+        let ChargeOutcome::Charged(charge, None) = outcome else {
+            panic!("unexpected {outcome:?}");
+        };
+        assert_eq!(written(&pool).await, (1, 1));
+        assert_eq!(
+            balances_of(&pool, &quirera).await,
+            [(None, 2_400_000), (Some(joao), -600_000)]
+        );
+
+        let reversal = Movement::reversal(&charge, charge.occurred_at())
+            .unwrap()
+            .reversing_as(Some(Uuid::now_v7()));
+        PgMovementRepository::with_open_months(pool.clone())
+            .register_reversal(
+                std::slice::from_ref(&reversal),
+                None,
+                &records,
+                &UndoAccounts::default(),
+            )
+            .await
+            .unwrap();
 
         assert_eq!(
-            PgGrainDebtRepository::with_open_months(pool.clone())
-                .charge(&action, &movement, 300 * SACK, None, &charge_records)
-                .await
-                .unwrap(),
-            ChargeOutcome::Residue
+            balances_of(&pool, &quirera).await,
+            [(None, 3_000_000), (Some(joao), -1_200_000)]
         );
-        assert_eq!(written(&pool).await, before);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_charge_of_a_residue_product_past_the_company_stock_writes_nothing(pool: PgPool) {
+        let joao = Uuid::now_v7();
+        let quirera = owed_residue(&pool, joao, 300_000).await;
+        let (action, movement) = charge_in(&quirera, None, joao, 600_000);
+
+        let outcome = PgGrainDebtRepository::with_open_months(pool.clone())
+            .charge(&action, &movement, 1_200_000, None, &charge_records)
+            .await
+            .unwrap();
+
+        let ChargeOutcome::InsufficientStock(shortfall) = outcome else {
+            panic!("unexpected {outcome:?}");
+        };
+        assert_eq!(
+            (shortfall.current, shortfall.resulting),
+            (300_000, -300_000)
+        );
+        assert_eq!(written(&pool).await, (0, 0));
+        assert_eq!(
+            balances_of(&pool, &quirera).await,
+            [(None, 300_000), (Some(joao), -1_200_000)]
+        );
     }
 
     #[sqlx::test(migrations = false)]

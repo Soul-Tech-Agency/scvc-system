@@ -151,9 +151,21 @@ Phone (360 px): the title is two lines (code, then the badges); "Corrigir" and t
 | Badges | direction (Entrada or Saída), the situation, and the marks "Corrigido" and "Avulsa" that apply (6.9) |
 | Description | on a corrected ticket: "Corrigido em {data hora} por {nome}. Ver correções" (the link scrolls to "Correções"); the data are the last of `corrections[]` (`corrected_at`, `user_name`); "Ex-membro" when `user_id` is set and `user_name` is `null`, which is a user who is no longer a member; when `user_id` is `null` the last correction is the scale's resend and the line is "Corrigido pela balança em {data hora}. Ver correções" |
 | Button "Corrigir" | `outline`; owner or `ticket:update`; goes to `/balanca/tickets/{id}/corrigir` |
-| Menu "Mais ações" (`MoreHorizontal`) | "Marcar como avulsa" / "Desmarcar pesagem avulsa" (owner or `ticket:update`; disabled with the second line "Desfaça o lançamento antes." while the ticket is in the stock); "Registrar compra" (owner or `purchase:create`; only on the entry of a partner's grain: absent on an exit, on the company's own stock, on a pesagem avulsa and on a product not linked to grain; goes to `/comercial/compras/nova?ticket={id}`, `screens/finance/purchase-form.md`; in every situation other than No estoque it is disabled, with the second line "Disponível quando o ticket estiver no estoque."); "Registrar frete" (owner or `freight:create`; goes to `/financeiro/fretes/novo?ticket={id}`, `screens/finance/freight-form.md`); "Ver fretes do ticket" (owner or `freight:read`; goes to `/financeiro/fretes?ticket={id}`); "Ver histórico" (owner or `change_record:read`); a `Separator`; "Remover" (owner or `ticket:delete`, `text-destructive`; disabled with "Desfaça o lançamento antes." while the ticket is in the stock) |
+| Menu "Mais ações" (`MoreHorizontal`) | "Marcar como avulsa" / "Desmarcar pesagem avulsa" (owner or `ticket:update`; disabled with the second line "Desfaça o lançamento antes." while the ticket is in the stock); "Registrar compra" (owner or `purchase:create`; only on the entry of a partner's grain: absent on an exit, on the company's own stock, on a pesagem avulsa and on a product not linked to grain; goes to `/comercial/compras/nova?ticket={id}`, `screens/finance/purchase-form.md`; in every situation other than No estoque it is disabled, with the second line "Disponível quando o ticket estiver no estoque."; with a note tied to the ticket, see "The purchase of a tied note" below); "Registrar frete" (owner or `freight:create`; goes to `/financeiro/fretes/novo?ticket={id}`, `screens/finance/freight-form.md`); "Ver fretes do ticket" (owner or `freight:read`; goes to `/financeiro/fretes?ticket={id}`); "Ver histórico" (owner or `change_record:read`); a `Separator`; "Remover" (owner or `ticket:delete`, `text-destructive`; disabled with "Desfaça o lançamento antes." while the ticket is in the stock) |
 
 The stock actions (link, relaunch, undo the launch) are not in the header: they live in the status block, next to the words that explain them.
+
+**The purchase of a tied note** (#176, AC-7). When a note is tied to the ticket and the person has `invoice:read`, "Registrar compra" follows the note's purchase:
+
+| The note | The menu |
+|---|---|
+| has no purchase, or its purchase was canceled | "Registrar compra" goes to `/comercial/compras/nova?nota={note}`: the note's price with this ticket's weight. When the note can't open one (it made a bill, its month is closed), that page says why |
+| has a purchase | "Ver a compra" in its place, to `/comercial/compras/{id}`, in every situation of the ticket |
+| has a purchase that this person can't see | "Registrar compra" is disabled, with the second line "A nota deste ticket já tem uma compra." (*proposed*) |
+| is still being read | disabled, with "Carregando a nota deste ticket…" (*proposed*), so that nobody opens a second purchase of the same load |
+| can't be read, or its server doesn't tell its `purchase` | as with no note |
+
+What counts as having a purchase is the rule of the note's page (`livePurchaseOf`, `features/fiscal/lib/note-purchase.ts`), given to the ticket by `ticket-route-view.tsx`. There is no switch: it starts by itself when `GET /invoices/{id}` brings `purchase`, as on the note's page.
 
 ## The status block
 
@@ -434,7 +446,7 @@ All three are also opened from the tickets list (`tickets.md`), and the correcti
 | Ver o que acontece se desfizer (an entry already used) | goes to `undo-used-entry.md` | none |
 | Relançar no estoque | the dialog above | `POST /tickets/{id}/repost` (`weighing_ticket_repost`) |
 | Remover | the confirmation above | `DELETE /tickets/{id}` (`weighing_ticket_remove`) |
-| Registrar compra (menu "Mais ações", owner or `purchase:create`) | goes to `/comercial/compras/nova?ticket={id}`: the form opens filled by this ticket, and nothing is saved before its own button (`screens/finance/purchase-form.md`) | none |
+| Registrar compra (menu "Mais ações", owner or `purchase:create`) | goes to `/comercial/compras/nova?ticket={id}`: the form opens filled by this ticket, and nothing is saved before its own button (`screens/finance/purchase-form.md`). With a tied note: "The purchase of a tied note" | none; `GET /invoices/{note}` when a note is tied |
 | Registrar frete (menu "Mais ações", owner or `freight:create`) | goes to `/financeiro/fretes/novo?ticket={id}`: the form opens with this ticket chosen and, on saving, comes back to the ticket (`screens/finance/freight-form.md`) | none |
 | Ver fretes do ticket (menu "Mais ações", owner or `freight:read`) | goes to `/financeiro/fretes?ticket={id}`: the list opens with the chip "Só deste ticket: {código}" and without a period (`screens/finance/freights.md`) | none |
 | Ligar a uma nota (line "Nota" of an entry ticket without one, owner or `invoice:update`) | opens the window that lists the notes received (`screens/fiscal/invoice.md`). When the server accepts, the window closes itself, the line shows the note, and the focus goes to its link. Changing or untying the note is on the note's page | `PUT /invoices/{id}/ticket` |
@@ -500,6 +512,7 @@ From `docs/product/features/note-on-ticket.md`:
 |---|---|
 | AC-1 and AC-4, the ticket's half (who sees "Registrar compra", where, and when it is off) | the menu "Mais ações" |
 | AC-6, the ticket's half (the note tied to an entry ticket, with the link to it, and the button that ties one) | the line "Nota" of "O ticket" |
+| AC-7, the ticket's half (the purchase opened from the tied note, or "Ver a compra") | the menu "Mais ações", "The purchase of a tied note" |
 | AC-11 (the notes of an exit ticket's sale) | the same line, on an exit |
 
 From `docs/product/features/third-party-weighing.md`:

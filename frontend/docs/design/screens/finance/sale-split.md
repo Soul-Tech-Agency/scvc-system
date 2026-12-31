@@ -122,7 +122,11 @@ Phone (360 px): each line is a bordered block: "Contrato 1" as its heading with 
 
 ## The lines
 
-A `useFieldArray`, opened with the sale's active `allocations[]` in `position` order (empty for a sale without contract, with one empty line focused). The order typed is the order saved (`position`).
+A `useFieldArray`, opened with the sale's active `allocations[]` in `position` order. The order typed is the order saved (`position`). A sale without any contract opens:
+
+- **with a price already: with no line,** only "A parte sem contrato" (its price filled in) and "Adicionar contrato". Whoever only corrects the price moves no load into a contract, and saving without a change says "Alterações salvas." and sends nothing;
+- without a price: with the server's suggestion (`GET /sales/{id}/allocation-suggestion`) and its notice, "Esta divisão é uma sugestão: …"; with nothing to suggest, one empty line, focused;
+- from a contract (`contrato` in the address): with that contract's line, as in "Dividir ticket" below; a contract that can't take this sale counts as none.
 
 | Column | Type | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
@@ -186,7 +190,7 @@ A short list, worked out on the screen by comparing the form with the sale as lo
 - "A conta da linha do contrato {número} é refeita." (a kept contract whose quantity changed: it ends and starts again, D6)
 - "A conta do contrato {número} é estornada." (a removed line with a receivable and no baixa)
 - "A conta da parte sem contrato, de {valor}, é estornada e feita de novo, de {valor}." (its price or its weight changed; only the first half when no conta takes its place)
-- After any of the three sentences above, when that conta was divided (`title_installments_count` above 1): "Estava em {n} parcelas: a nova vem em uma só e pode ser dividida de novo na página da conta." The API makes every conta again as a single parcela. The question "Trocar o comprador?" says the same.
+- After any of the three sentences above, when that conta was divided (`title_installments_count` above 1): "Estava em {n} parcelas: a nova vem em uma só e pode ser dividida de novo na página da conta.", or, when no conta takes its place (a removed line, a part left without weight or price), "Estava em {n} parcelas, que deixam de existir." The API makes every conta again as a single parcela. The question "Trocar o comprador?" says the first; "Desfazer a divisão desta venda?", the second, after each conta it reverses.
 - "A comissão do corretor segue cada parte." (any contract with a brokerage; shown to everyone, it names no value; the values are on the sale page for `commission:read`)
 - "A compensação na troca do contrato {número} segue só a parte dele." (a contract with a troca)
 - Nothing changed: the list says "Nada mudou." and **Salvar divisão** sends nothing (toast "Alterações salvas.", as the other forms).
@@ -235,7 +239,7 @@ A line's error comes by the error's `field` (`allocations[{i}].contract_id`, `al
 | State | What the user sees |
 |---|---|
 | Loading | header and breadcrumb at once; skeleton of 2 lines and of the summary |
-| Loaded, no allocation yet | one empty line focused; summary "Alocado 0 kg (0,00 sc) de {kg} kg · Não alocado {kg} kg ({sc} sc)" |
+| Loaded, no allocation yet | the suggestion, one empty line focused, or, for a sale with a price, no line (see "The lines"); with nothing chosen, the summary is "Alocado 0 kg (0,00 sc) de {kg} kg · Não alocado {kg} kg ({sc} sc)" |
 | No open contract for this buyer, product and harvest | the picker says "Nenhum contrato de venda aberto de {comprador} para a safra {safra}." with "Cadastrar contrato" (`contract:create`) |
 | No permission | `ForbiddenState` (6.7) |
 | Not found | "Registro não encontrado", "Voltar para vendas" |

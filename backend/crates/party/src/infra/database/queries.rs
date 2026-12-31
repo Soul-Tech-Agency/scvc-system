@@ -1,10 +1,12 @@
 use std::collections::BTreeSet;
+use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use shared_kernel::text::normalize_for_search;
 use shared_kernel::value_objects::{Channel, CompanyKind, Document, Phone};
 use shared_kernel::{RepositoryError, contention};
 use sqlx::{PgExecutor, PgPool};
+use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 use super::partner_document_repository::display_order;
@@ -24,6 +26,10 @@ use crate::application::queries::user::{UserContact, UserSummary};
 use crate::enterprise::entities::member::joined_on;
 use crate::enterprise::value_objects::contact::Contact;
 use crate::enterprise::value_objects::member::role::Role;
+
+/// How many searches for partners with the same name run at a time in the process.
+static NAMESAKE_TURNS: Semaphore = Semaphore::const_new(2);
+const NAMESAKE_WAIT: Duration = Duration::from_secs(2);
 
 #[derive(sqlx::FromRow)]
 struct PartnerDetailsRow {
@@ -178,12 +184,26 @@ pub async fn find_employee_partners(
 }
 
 /// The names of the company's other live partners that hold, as whole words, the full name of one
-/// of `partner_ids`. The search has 2 seconds; past them it gives none.
+/// of `partner_ids`. At most 2 searches run at a time: one that waits more than 2 seconds for its
+/// turn, or takes more than 2, gives none.
 pub async fn find_partner_namesakes(
     pool: &PgPool,
     company_id: Uuid,
     partner_ids: &[Uuid],
 ) -> Result<Vec<String>, RepositoryError> {
+    namesakes_in_turn(pool, company_id, partner_ids, &NAMESAKE_TURNS).await
+}
+
+async fn namesakes_in_turn(
+    pool: &PgPool,
+    company_id: Uuid,
+    partner_ids: &[Uuid],
+    turns: &Semaphore,
+) -> Result<Vec<String>, RepositoryError> {
+    let Ok(Ok(_turn)) = tokio::time::timeout(NAMESAKE_WAIT, turns.acquire()).await else {
+        tracing::warn!(%company_id, "no turn to search for partners with the same name");
+        return Ok(Vec::new());
+    };
     let mut tx = pool.begin().await?;
     sqlx::query("SET LOCAL statement_timeout = '2s'")
         .execute(&mut *tx)
@@ -1834,6 +1854,36 @@ mod tests {
 
         assert!(cut.unwrap().unwrap().is_empty());
         assert_eq!(found, ["José da Silva"]);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_search_for_namesakes_without_a_turn_gives_none(pool: PgPool) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let repository = PgPartnerRepository::new(pool.clone());
+        let employee = partner(f.company.id(), "José da Silva", "52998224725");
+        let homonym = partner(f.company.id(), "José da Silva", "11144477735");
+        for partner in [&employee, &homonym] {
+            repository
+                .register(partner, &action(partner.id()))
+                .await
+                .unwrap();
+        }
+        let ids = [employee.id()];
+        let turns = Semaphore::new(1);
+        let taken = turns.acquire().await.unwrap();
+
+        let waited = namesakes_in_turn(&pool, f.company.id(), &ids, &turns)
+            .await
+            .unwrap();
+        drop(taken);
+        let found = namesakes_in_turn(&pool, f.company.id(), &ids, &turns)
+            .await
+            .unwrap();
+
+        assert!(waited.is_empty());
+        assert_eq!(found, ["José da Silva"]);
+        assert_eq!(turns.available_permits(), 1);
     }
 
     #[sqlx::test(migrations = false)]

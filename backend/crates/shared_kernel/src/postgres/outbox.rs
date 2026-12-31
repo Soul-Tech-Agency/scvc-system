@@ -10,8 +10,7 @@ pub async fn enqueue(
     events: &[EventEnvelope],
 ) -> Result<(), RepositoryError> {
     let action = action.envelope();
-    insert(conn, std::iter::once(&action).chain(events)).await?;
-    notify(conn).await
+    insert(conn, std::iter::once(&action).chain(events)).await
 }
 
 pub async fn enqueue_events(
@@ -22,8 +21,7 @@ pub async fn enqueue_events(
         return Ok(());
     }
 
-    insert(conn, events.iter()).await?;
-    notify(conn).await
+    insert(conn, events.iter()).await
 }
 
 pub async fn claim(
@@ -107,7 +105,7 @@ pub async fn requeue(
     .execute(&mut *conn)
     .await?;
 
-    notify(conn).await?;
+    notify(conn, &[""]).await?;
     Ok(result.rows_affected())
 }
 
@@ -140,11 +138,13 @@ async fn insert<'a>(
     .bind(&sensitive)
     .execute(&mut *conn)
     .await?;
-    Ok(())
+    notify(conn, &event_types).await
 }
 
-async fn notify(conn: &mut PgConnection) -> Result<(), RepositoryError> {
-    sqlx::query("SELECT pg_notify('outbox', '')")
+/// Wakes the dispatchers that deliver these types on commit; an empty text wakes all of them.
+async fn notify(conn: &mut PgConnection, event_types: &[&str]) -> Result<(), RepositoryError> {
+    sqlx::query("SELECT pg_notify('outbox', event_type) FROM UNNEST($1::text[]) AS event_type")
+        .bind(event_types)
         .execute(&mut *conn)
         .await?;
     Ok(())
@@ -335,6 +335,7 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(notification.channel(), "outbox");
+        assert_eq!(notification.payload(), "UserPurged");
     }
 
     fn purge_action() -> ActionPerformed {
@@ -346,10 +347,12 @@ mod tests {
         )
     }
 
-    async fn notified_within(listener: &mut PgListener, seconds: u64) -> bool {
+    async fn notified_within(listener: &mut PgListener, seconds: u64) -> Option<String> {
         tokio::time::timeout(std::time::Duration::from_secs(seconds), listener.recv())
             .await
-            .is_ok_and(|received| received.is_ok())
+            .ok()?
+            .ok()
+            .map(|notification| notification.payload().to_string())
     }
 
     #[sqlx::test(migrations = false)]
@@ -392,7 +395,15 @@ mod tests {
         );
         tx.commit().await.unwrap();
 
-        assert!(notified_within(&mut listener, 5).await);
+        let mut woken = [
+            notified_within(&mut listener, 5).await,
+            notified_within(&mut listener, 5).await,
+        ];
+        woken.sort();
+        assert_eq!(
+            woken,
+            ["ActionPerformed", "PartnerPurged"].map(|event_type| Some(event_type.to_string()))
+        );
     }
 
     #[sqlx::test(migrations = false)]
@@ -425,7 +436,7 @@ mod tests {
         let mut conn = pool.acquire().await.unwrap();
         requeue(&mut conn, Some(event.id), None).await.unwrap();
 
-        assert!(notified_within(&mut listener, 5).await);
+        assert_eq!(notified_within(&mut listener, 5).await, Some(String::new()));
     }
 
     #[sqlx::test(migrations = false)]

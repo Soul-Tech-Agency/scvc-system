@@ -42,6 +42,9 @@ const old = aContract({
   version: 1,
 });
 
+const PARTNER_GONE =
+  "O cadastro de um parceiro deste contrato foi removido, por isso o contrato não pode voltar. Cadastre o parceiro de novo, se precisar, e digite o contrato outra vez.";
+
 const plain = (element: Element | null) => (element?.textContent ?? "").replace(/\s/g, " ");
 
 beforeEach(() => resetNavigation());
@@ -179,14 +182,31 @@ describe("Bringing a contract back from the list", () => {
     await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: "Contratos" })).toHaveFocus());
   });
 
-  it("warns that the partner is gone", async () => {
+  it("says at once that it can't come back when the partner is gone", async () => {
     serveContracts(() => [{ ...twice, partner_name: null }]);
     renderPage(<ContractsPage />, REMOVED);
     await userEvent.click(await screen.findByRole("button", { name: "Ações do contrato 902/2026" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Trazer de volta" }));
-    expect(await screen.findByRole("alertdialog")).toHaveAccessibleDescription(
-      /O parceiro deste contrato foi removido\. O contrato volta mostrando «Parceiro removido»\. Confira o cadastro em Parceiros\.$/,
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveAccessibleDescription(PARTNER_GONE);
+    expect(within(dialog).getAllByRole("button").map((button) => button.textContent)).toEqual(["Fechar"]);
+    expect(await seriousAxeViolations(document.body, { modalOpen: true })).toEqual([]);
+  });
+
+  it("says inside the window when the server refuses because another buyer is gone", async () => {
+    const failure = vi.spyOn(notify, "error");
+    serveContracts(() => [twice]);
+    server.use(
+      http.post("/contracts/{id}/restore", ({ response }) =>
+        response(422).json(errorBody("contract_partner_removed", PARTNER_GONE)),
+      ),
     );
+    renderPage(<ContractsPage />, REMOVED);
+    const dialog = await openRestore();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Trazer de volta" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(PARTNER_GONE);
+    expect(within(dialog).getAllByRole("button").map((button) => button.textContent)).toEqual(["Fechar"]);
+    expect(failure).not.toHaveBeenCalled();
   });
 
   it("stays open and leads to the contract that took the number", async () => {

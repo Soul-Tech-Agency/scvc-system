@@ -27,7 +27,7 @@ pub mod inbox {
 }
 ```
 
-- `enqueue` writes the `ActionPerformed` and the events. `enqueue_events` is only for writes that change no data (e.g., `inventory` refusing a ticket). Both end with `SELECT pg_notify('outbox', '')`, which Postgres delivers on commit. `enqueue_events(&[])` writes nothing and sends no notification.
+- `enqueue` writes the `ActionPerformed` and the events. `enqueue_events` is only for writes that change no data (e.g., `inventory` refusing a ticket). Both end with one `pg_notify('outbox', <event type>)` for each type written, which Postgres delivers on commit, so that only the dispatcher of that type wakes. `enqueue_events(&[])` writes nothing and sends no notification.
 - `claim`, `delete`, and `retry` are used only by `app`'s dispatcher, inside its transaction:
 
 ```sql
@@ -47,7 +47,7 @@ WHERE id = $1;
 ```
 
 - `claim` with no event types returns nothing. A stored envelope that `claim` can't decode isn't returned: it goes to `retry`, so it follows the backoff and ends failed instead of blocking every batch.
-- `requeue` is used only by `app`'s `requeue-failed` command. It takes an id, an event type, or both, puts the matching failed events that aren't sensitive back in the queue, returns how many, and ends with `SELECT pg_notify('outbox', '')`. With neither an id nor a type, it returns 0 and changes nothing:
+- `requeue` is used only by `app`'s `requeue-failed` command. It takes an id, an event type, or both, puts the matching failed events that aren't sensitive back in the queue, returns how many, and ends with a `pg_notify` of an empty text, which wakes every dispatcher. With neither an id nor a type, it returns 0 and changes nothing:
 
 ```sql
 UPDATE outbox.events SET

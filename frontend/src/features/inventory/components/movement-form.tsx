@@ -9,6 +9,7 @@ import { useEffect, useId, useRef, useState, type Ref } from "react";
 import { useForm, useFormState, useWatch, type UseFormReturn } from "react-hook-form";
 
 import { DateInput } from "@/components/shared/date-input";
+import { DUE_DATE_TEXTS, useDueDate } from "@/components/shared/due-date";
 import { EarlierRecordActions } from "@/components/shared/earlier-record-actions";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { FormField } from "@/components/shared/form-field";
@@ -30,6 +31,7 @@ import {
   type StepSubmitContext,
 } from "@/components/shared/step-form";
 import { TimeInput } from "@/components/shared/time-input";
+import { WarningNote } from "@/components/shared/warning-note";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -465,14 +467,17 @@ function SalePriceField({
   reference,
   markup,
   noBoardPrice,
+  soldOn,
 }: {
   form: FormApi;
   loading: boolean;
   reference: number | null;
   markup: number | undefined;
   noBoardPrice: boolean;
+  soldOn: string;
 }) {
   const price = quantityValue(useWatch({ control: form.control, name: "salePrice" }));
+  const due = useDueDate({ word: "receber", date: soldOn });
   const hint = loading ? (
     <span data-slot="skeleton" className="block h-4 w-48 max-w-full animate-pulse rounded-md bg-muted" />
   ) : reference !== null && markup !== undefined ? (
@@ -487,13 +492,15 @@ function SalePriceField({
       label="Preço por saca"
       description={hint}
       note={
-        <span aria-live="polite" className="empty:hidden">
+        <span aria-live="polite" className="flex flex-col items-start gap-2">
           {reference !== null && price !== null && price > 0 && price !== reference ? (
             <span className="flex items-center gap-1.5">
               <TriangleAlert aria-hidden="true" className="size-4 shrink-0 text-warning" />
               {otherPriceSentence(price, reference)}
             </span>
-          ) : null}
+          ) : null}{" "}
+          {due.failed ? null : <span className="tabular-nums">{due.sentence}</span>}{" "}
+          {due.past ? <WarningNote>{DUE_DATE_TEXTS.past}</WarningNote> : null}
         </span>
       }
       render={({ field, controlProps }) => (
@@ -1271,6 +1278,7 @@ function MovementForm() {
           reference={referencePrice}
           markup={markup.data}
           noBoardPrice={board.data === null}
+          soldOn={day}
         />
       ) : null}
       {correction ? (

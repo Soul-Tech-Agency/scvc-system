@@ -18,7 +18,6 @@ use crate::application::repositories::traits::movement_repository::{
 use crate::enterprise::entities::grain_debt_action::GrainDebtAction;
 use crate::enterprise::entities::movement::Movement;
 use crate::enterprise::stock_policy::{NegativePolicy, negative_policy};
-use crate::enterprise::value_objects::grain_debt_action_kind::GrainDebtActionKind;
 use crate::enterprise::value_objects::grain_debt_reason::FORGOTTEN_REASON;
 
 type Balance = (Uuid, Uuid, Option<Uuid>, Option<Uuid>, i64);
@@ -167,9 +166,6 @@ impl GrainDebtRepository for FakeGrainDebtRepository {
     ) -> Result<ChargeOutcome, RepositoryError> {
         let company_id = movement.company_id();
         let residue = self.residues.contains(&(company_id, action.product_id()));
-        if residue && action.kind() == GrainDebtActionKind::Charge {
-            return Ok(ChargeOutcome::Residue);
-        }
         let partner = self.quantity_of((
             company_id,
             action.product_id(),
