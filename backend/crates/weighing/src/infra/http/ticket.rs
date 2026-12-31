@@ -2734,17 +2734,14 @@ pub async fn revert(
     State(usecases): WeighingState,
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
-    ApiJson(body): ApiJson<RevertTicketBody>,
+    body: Option<ApiJson<RevertTicketBody>>,
 ) -> Result<Json<TicketBody>, UseCaseError> {
+    let reason = body
+        .and_then(|ApiJson(body)| body.reason)
+        .unwrap_or_default();
     let response = usecases
         .revert_ticket
-        .handle(
-            &actor,
-            RevertTicketRequest {
-                id,
-                reason: body.reason.unwrap_or_default(),
-            },
-        )
+        .handle(&actor, RevertTicketRequest { id, reason })
         .await?;
     Ok(Json(TicketBody::new(
         &response.data,

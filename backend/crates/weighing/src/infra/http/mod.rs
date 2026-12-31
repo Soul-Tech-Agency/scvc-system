@@ -1884,6 +1884,9 @@ mod tests {
         let (not_repostable, _) = api
             .owner(Method::POST, &format!("{uri}/repost"), Some(json!({})))
             .await;
+        let (without_body, no_body) = api
+            .owner(Method::POST, &format!("{uri}/revert"), None)
+            .await;
         let (without_reason, why) = api
             .owner(Method::POST, &format!("{uri}/revert"), Some(json!({})))
             .await;
@@ -1902,6 +1905,8 @@ mod tests {
             "Desfaça o lançamento do ticket no estoque antes de corrigir este campo."
         );
         assert_eq!(not_repostable, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(without_body, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(no_body["error"]["field"], "reason");
         assert_eq!(without_reason, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(why["error"]["field"], "reason");
         assert_eq!(reverted, StatusCode::OK);
