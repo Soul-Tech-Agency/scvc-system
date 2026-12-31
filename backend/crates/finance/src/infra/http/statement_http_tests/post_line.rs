@@ -556,7 +556,7 @@ async fn undone_the_pair_stays_apart_and_the_line_waits_for_its_lancamento(pool:
     );
     assert_eq!(
         refused["error"]["message"],
-        "Já existe um lançamento de R$ 47,00 em 27/07/2026 que foi separado desta linha. Concilie ou estorne esse lançamento antes de lançar de novo."
+        "Já existe um lançamento de R$ 47,00 em 27/07/2026 que foi separado desta linha. Concilie ou estorne esse lançamento antes de lançar de novo. Se for outro pagamento, use “Novo lançamento”."
     );
     assert_eq!(api.saved().await, (1, 0));
 
@@ -612,6 +612,40 @@ async fn a_match_of_several_lancamentos_undone_pairs_none_of_them(pool: PgPool) 
     assert_eq!(undone["data"]["matched"], json!([]));
     assert_eq!(undone["data"]["missing_in_statement_total"]["count"], 3);
     assert_eq!(api.rows("statement_auto_exclusions").await, 3);
+
+    let (status, refused) = api.post_line(&api.clerk(), &line, api.fee()).await;
+    assert_eq!(
+        (status, code(&refused)),
+        (StatusCode::CONFLICT, "line_already_posted")
+    );
+    assert_eq!(api.saved().await, (3, 0));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_lancamento_of_another_day_taken_off_the_line_refuses_it_until_reversed(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    let typed = api
+        .transaction(CashDirection::Out, 4_700, "2026-07-26")
+        .await
+        .id();
+    let (_, uploaded) = api.upload(&api.owner(), &ofx()).await;
+    api.undo(&uploaded["data"]["matched"][0]).await;
+    let line = api.missing(-4_700).await;
+
+    let (status, refused) = api.post_line(&api.clerk(), &line, api.fee()).await;
+    assert_eq!(
+        (status, code(&refused)),
+        (StatusCode::CONFLICT, "line_already_posted")
+    );
+    assert_eq!(
+        refused["error"]["message"],
+        "Já existe um lançamento de R$ 47,00 em 26/07/2026 que foi separado desta linha. Concilie ou estorne esse lançamento antes de lançar de novo. Se for outro pagamento, use “Novo lançamento”."
+    );
+    assert_eq!(api.saved().await, (1, 0));
+
+    api.reverse(typed).await;
+    let (status, body) = api.post_line(&api.clerk(), &line, api.fee()).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
 }
 
 #[sqlx::test(migrations = false)]
