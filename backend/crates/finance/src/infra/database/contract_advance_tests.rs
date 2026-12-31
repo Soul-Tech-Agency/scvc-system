@@ -25,10 +25,13 @@ use crate::application::usecases::contract_advance::register::{
 use crate::application::usecases::contract_advance::reverse::{
     ReverseAdvanceRequest, ReverseAdvanceUseCase,
 };
-use crate::application::usecases::fixtures::{date, inbox};
+use crate::application::usecases::fixtures::{date, inbox, sacks};
 use crate::application::usecases::forget_encontro_reasons::ForgetEncontroReasonsUseCase;
 use crate::application::usecases::not_charged::reverse::{
     ReverseOffsetRequest, ReverseOffsetUseCase,
+};
+use crate::application::usecases::purchase::reject::{
+    RejectPurchaseRequest, RejectPurchaseUseCase,
 };
 use crate::application::usecases::settlement::remove::{
     RemoveSettlementRequest, RemoveSettlementUseCase,
@@ -36,6 +39,7 @@ use crate::application::usecases::settlement::remove::{
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::contract_advance::{AdvanceMoveTarget, ContractAdvanceMove};
 use crate::enterprise::entities::offset::{Offset, OffsetRecord};
+use crate::enterprise::entities::purchase::{Purchase, PurchaseDraft};
 use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
@@ -678,6 +682,23 @@ async fn an_entry_changed_or_removed_meanwhile_is_not_linked_nor_the_other_way(p
 }
 
 #[sqlx::test(migrations = false)]
+async fn an_entry_of_an_account_that_is_a_card_by_then_is_not_linked(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let read = entry(&docs, docs.expense.id(), CashDirection::Out, "2026-01-10").await;
+    sqlx::query("UPDATE finance.accounts SET kind = 'card' WHERE id = $1")
+        .bind(docs.account.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let mut changes = test_changes(&docs);
+    changes.linked_entry = Some(read);
+    let result = docs.repositories.unit_of_work.commit(changes).await;
+
+    assert!(is_conflict(result.map_err(UseCaseError::from)));
+}
+
+#[sqlx::test(migrations = false)]
 async fn of_two_people_at_once_one_links_the_entry(pool: PgPool) {
     let docs = Docs::new(&pool).await;
     let (one, other) = (purchase(&docs).await, purchase(&docs).await);
@@ -692,11 +713,20 @@ async fn of_two_people_at_once_one_links_the_entry(pool: PgPool) {
 
 /// A bill of 1.000,00 and the changes that take `amount` of the advance off it.
 async fn deduction(docs: &Docs, line: &ContractAdvanceLine, amount: i64) -> (Title, Uuid, Changes) {
+    deduction_of(docs, line, amount, Uuid::now_v7()).await
+}
+
+async fn deduction_of(
+    docs: &Docs,
+    line: &ContractAdvanceLine,
+    amount: i64,
+    purchase_id: Uuid,
+) -> (Title, Uuid, Changes) {
     let mut title = docs
         .title_with(
             TitleKind::Payable,
             &docs.expense,
-            TitleOrigin::Purchase(Uuid::now_v7()),
+            TitleOrigin::Purchase(purchase_id),
         )
         .await;
     let by = Uuid::now_v7();
@@ -807,4 +837,55 @@ async fn nothing_is_deducted_from_an_advance_reversed_meanwhile(pool: PgPool) {
         .unwrap()
         .unwrap();
     assert_eq!(stored.settled(), 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_rejected_purchase_is_stored_with_its_deduction_given_back(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let contract = purchase(&docs).await;
+    let saved = advance(&docs, &contract, 100_000).await.unwrap();
+    let mut load = Purchase::new(PurchaseDraft {
+        company_id: docs.company_id(),
+        producer_id: docs.kit.producer,
+        product_id: docs.kit.soybean.id,
+        quantity: sacks(10),
+        purchased_on: date("2026-02-10"),
+        purchased_at: None,
+        harvest_id: None,
+    })
+    .unwrap();
+    load.price_by_contract(contract.id(), 12_000, None).unwrap();
+    let load_id = load.id();
+    let mut changes = test_changes(&docs);
+    changes.purchases.push(Stored::New(load));
+    let work = &docs.repositories.unit_of_work;
+    work.commit(changes).await.unwrap();
+    let (title, offset_id, changes) = deduction_of(&docs, &saved, 40_000, load_id).await;
+    work.commit(changes).await.unwrap();
+
+    RejectPurchaseUseCase::new(docs.repositories.clone())
+        .handle(
+            &docs.system(),
+            RejectPurchaseRequest {
+                purchase_id: load_id,
+                code: "insufficient_stock".to_string(),
+                inbox: inbox("finance.PurchaseRejected"),
+            },
+        )
+        .await
+        .unwrap();
+
+    let stored = docs
+        .repositories
+        .titles
+        .find(docs.company_id(), title.id())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(stored.is_reversed());
+    let lines = read(&docs, &contract).await;
+    assert_eq!(lines[0].balance(), 100_000);
+    let entry = &lines[0].moves[0].entry;
+    assert!(entry.takes(offset_id));
+    assert_eq!(entry.reversed.as_ref().unwrap().by, Uuid::nil());
 }

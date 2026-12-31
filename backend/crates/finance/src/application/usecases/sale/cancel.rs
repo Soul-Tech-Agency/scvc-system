@@ -14,6 +14,7 @@ use crate::application::usecases::commercial::{
 use crate::application::usecases::company_withdrawal::{
     TypedAnswer, company_withdrawal_json, recipient,
 };
+use crate::application::usecases::contract_advance::undo_deduction::give_back_deductions;
 use crate::application::usecases::not_charged::origin_guard::settled_refusal;
 use crate::application::usecases::period_lock::refuse_closed;
 use crate::application::usecases::reversal::{asked_by, reversals_json, reverse_title};
@@ -102,7 +103,17 @@ impl CancelSaleUseCase {
             .by_origins(actor.company_id(), &sale_title_origins(&stored))
             .await?;
         receivables.sort_by_key(Title::id);
-        for receivable in receivables {
+        for mut receivable in receivables {
+            let months = give_back_deductions(
+                &self.repositories,
+                actor,
+                cause.created_by,
+                &mut receivable,
+                &mut changes,
+            )
+            .await?;
+            refuse_closed(&self.repositories, &months).await?;
+            changes.periods.extend(months);
             if receivable.has_settlements() {
                 return Err(self.refusal(actor, receivable.id()).await);
             }

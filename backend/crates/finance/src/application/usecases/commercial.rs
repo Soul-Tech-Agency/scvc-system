@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 use super::brokerage::sale_commission_origins;
 use super::card::used::{CardUse, UsedCard};
+use super::contract_advance::undo_deduction::give_back_deductions;
 use super::reversal::reverse_title;
 use super::{Repositories, barter, invalid, rule};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
@@ -492,7 +493,8 @@ pub struct UndoneSale {
 /// Undoes a sale whose exit was reversed, part by part: an open receivable is reversed, never
 /// removed, and a settled or partly settled one stays as it is, with the sale reverted (ADR 0037
 /// R2 9.4). In a reverted sale only the parts kept still count in their contracts. A kept receivable
-/// is written as it is, for the reason given in `undo_title`.
+/// is written as it is, for the reason given in `undo_title`. What a contract's advance settled goes
+/// back to it.
 pub async fn undo_sale(
     repositories: &Repositories,
     actor: &Actor,
@@ -511,7 +513,8 @@ pub async fn undo_sale(
         barter::undo_offsets(repositories, actor, &sale, &mut receivables, changes).await?;
     }
     let mut settled: Vec<TitleOrigin> = Vec::new();
-    for title in receivables {
+    for mut title in receivables {
+        give_back_deductions(repositories, actor, cause.created_by, &mut title, changes).await?;
         if title.has_settlements() {
             settled.push(title.origin());
             changes.titles.push(Stored::Changed(title));
