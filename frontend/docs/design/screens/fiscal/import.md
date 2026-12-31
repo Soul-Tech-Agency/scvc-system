@@ -185,10 +185,10 @@ The API column is `result_code`, with `status` where it says more (Amendment 3, 
 
 ### 4.4 Progress
 
-- **`Progress` with words:** "{analisados} de {total} arquivos analisados" from `progress`, plus "Enviando {n} arquivos…" while the queue is running (for 1, "1 de 1 arquivo analisado" and "Enviando 1 arquivo…"). It disappears when all is read, leaving the counts.
+- **`Progress` with words:** "{analisados} de {total} arquivos analisados", plus "Enviando {n} arquivos…" while the queue is running (for 1, "0 de 1 arquivo analisado" and "Enviando 1 arquivo…"). The numbers move with each file: they come from the rows and the queue, and {total} counts the files still being sent (`progress` is only read again when the queue ends). It disappears when all is read, leaving the counts.
 - **Queue:** at most **2 uploads at a time** (the server allows 2 per caller), one request per file with its own `Idempotency-Key`. Percent is written at most every 10 %, in the row only.
 - **Zip:** the answer is 202 with `expanding`. The page asks `GET /invoice-imports/{id}` every 3 seconds while a row is `expanding` (6.13), paused while the tab is hidden. After 2 minutes: "O .zip está demorando mais que o normal." and "Atualizar". Entries appear under their zip, whose line becomes "Expandido: {n} arquivos".
-- **Announced politely,** never per file: "{n} de {total} arquivos analisados." at each quarter, then "Análise concluída: {n} novas, {m} precisam de você, {k} recusados."
+- **Announced politely,** never per file: "{n} de {total} arquivos analisados." at each quarter, then "Análise concluída: {n} novas, {m} precisam de você, {k} recusados." (for 1, "1 nova", "1 precisa de você", "1 recusado"), with the numbers of the filters. The last one waits for the queue, the zips, the PDFs' key search, and the reading of the batch that follows. A batch that opens already read says nothing.
 
 **"Sair"** goes to `/fiscal/notas`; the batch stays open until it expires (section 6). **"Importar" is disabled while anything is sending or being read, a PDF's key search included,** with the visible line "Aguarde o fim da leitura para importar.", because a new row or a saved key changes `analysis_sha256`.
 

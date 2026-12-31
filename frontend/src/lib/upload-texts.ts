@@ -39,7 +39,7 @@ export const UPLOAD_TEXTS = {
   inUse: "Este arquivo já está sendo anexado. Aguarde um instante.",
   keepOpen: "Mantenha esta tela aberta até terminar.",
   waitToLeave: "Aguarde o envio terminar.",
-  summary: (sent: number, total: number) => `${sent} de ${total} arquivos enviados`,
+  summary: (sent: number, total: number) => `${sent} de ${total} ${total === 1 ? "arquivo enviado" : "arquivos enviados"}`,
   someInterrupted: (count: number) =>
     `${count} ${count === 1 ? "arquivo" : "arquivos"} com envio interrompido. Tente de novo ou cancele.`,
   online: "Conexão de volta. Continuando o envio.",

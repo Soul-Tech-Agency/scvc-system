@@ -1,4 +1,4 @@
-import { configure, screen, waitFor } from "@testing-library/react";
+import { act, configure, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, delay, http } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,13 +12,14 @@ import { API_URL } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router, setLocation } from "@/test/navigation";
 import { createTestQueryClient, renderInCompany, restrictedTo } from "@/test/render";
+import { gate } from "@/test/uploads";
 
 import { renderPage } from "../test/helpers";
 import type { ImportLinkSuggestion, ImportRowData } from "./api-types";
 import { ImportBatchPage } from "./import-batch-page";
 import { importKeys } from "./import-queries";
 import { ImportStartPage } from "./import-start-page";
-import { BATCH_ID, aBatch, aCounts, aRow } from "./test-fixtures";
+import { BATCH_ID, KEY, aBatch, aCounts, aRow } from "./test-fixtures";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 vi.setConfig({ testTimeout: 30_000 });
@@ -28,6 +29,13 @@ const base = `${API_URL}/invoice-imports`;
 const page = (data: unknown) => {
   const total = typeof data === "object" && data !== null && "files" in data ? (data as { files: unknown[] }).files.length : Array.isArray(data) ? data.length : 0;
   return HttpResponse.json({ data, meta: { page: 1, per_page: 100, total } });
+};
+
+const cors = {
+  "Access-Control-Allow-Origin": window.location.origin,
+  "Access-Control-Allow-Credentials": "true",
+  "Access-Control-Allow-Headers": "*",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
 beforeEach(() => {
@@ -190,12 +198,6 @@ describe("ImportBatchPage", () => {
 
   it("reads the batch again after an upload so the first confirmation carries the new analysis", async () => {
     let uploaded = false;
-    const cors = {
-      "Access-Control-Allow-Origin": window.location.origin,
-      "Access-Control-Allow-Credentials": "true",
-      "Access-Control-Allow-Headers": "*",
-      "Access-Control-Allow-Methods": "POST, OPTIONS",
-    };
     let body: { analysis_sha256?: string } = {};
     const second = aRow({ id: "f-2", original_name: "nf-2.xml" });
     server.use(
@@ -247,12 +249,12 @@ describe("ImportBatchPage", () => {
     });
 
     it.each([
-      [1, "1 de 1 arquivo analisado · Enviando 1 arquivo…"],
-      [2, "2 de 2 arquivos analisados · Enviando 2 arquivos…"],
-    ])("shows the progress of %i", async (count, progress) => {
+      [0, 1, "0 de 1 arquivo analisado · Enviando 1 arquivo…", "0 de 1"],
+      [2, 2, "2 de 4 arquivos analisados · Enviando 2 arquivos…", "2 de 4"],
+    ])("shows the progress with %i read and %i being sent", async (read, count, progress, spoken) => {
       const id = `01960000-0000-7000-8000-00000000b10${count}`;
       server.use(
-        http.get(`${base}/${id}`, () => page(aBatch({ id, files: rowsOf(count) }))),
+        http.get(`${base}/${id}`, () => page(aBatch({ id, files: rowsOf(read) }))),
         http.all(`${base}/${id}/files`, async () => {
           await delay("infinite");
           return new HttpResponse(null);
@@ -261,6 +263,9 @@ describe("ImportBatchPage", () => {
       renderPage(<ImportBatchPage batchId={id} />);
       await userEvent.upload(await screen.findByLabelText("Escolher arquivos"), xmls(count));
       expect(await screen.findByText(progress)).toBeInTheDocument();
+      const bar = screen.getByRole("progressbar", { name: "Arquivos analisados" });
+      expect(bar).toHaveAttribute("aria-valuetext", spoken);
+      expect(bar).toHaveAttribute("aria-valuenow", String((100 * read) / (read + count)));
     });
 
     it("says how many didn't fit in the batch", async () => {
@@ -276,6 +281,123 @@ describe("ImportBatchPage", () => {
       expect(
         await screen.findByText("Só cabem 100 arquivos em um lote. 2 ficaram de fora: envie em outro lote."),
       ).toBeInTheDocument();
+    });
+
+    it("speaks at each quarter of the files, never at each file, and at the end", async () => {
+      const id = "01960000-0000-7000-8000-00000000b108";
+      const gates = Array.from({ length: 8 }, gate);
+      const stored: ImportRowData[] = [];
+      let sent = 0;
+      server.use(
+        http.get(`${base}/${id}`, () => page(aBatch({ id, files: [...stored] }))),
+        http.options(`${base}/${id}/files`, () => new HttpResponse(null, { status: 204, headers: cors })),
+        http.post(`${base}/${id}/files`, async () => {
+          const index = sent;
+          sent += 1;
+          await gates[index].wait;
+          const row = index === 7 ? aRow({ ...refused, id: "f-7" }) : aRow({ id: `f-${index}`, original_name: `nf-${index}.xml` });
+          stored.push(row);
+          return HttpResponse.json({ data: row }, { status: 201, headers: cors });
+        }),
+      );
+      renderPage(<ImportBatchPage batchId={id} />);
+      await userEvent.upload(await screen.findByLabelText("Escolher arquivos"), xmls(8));
+
+      gates[0].open();
+      expect(await screen.findByText(/^1 de 8 arquivos analisados · /)).toBeInTheDocument();
+      expect(screen.queryByText("1 de 8 arquivos analisados.")).not.toBeInTheDocument();
+      gates[1].open();
+      expect(await screen.findByText("2 de 8 arquivos analisados.")).toBeInTheDocument();
+      gates[2].open();
+      expect(await screen.findByText(/^3 de 8 arquivos analisados · /)).toBeInTheDocument();
+      expect(screen.getByText("2 de 8 arquivos analisados.")).toBeInTheDocument();
+      expect(screen.queryByText(/Análise concluída/)).not.toBeInTheDocument();
+
+      gates.forEach((each) => each.open());
+      expect(
+        await screen.findByText("Análise concluída: 7 novas, 0 precisam de você, 1 recusado."),
+      ).toBeInTheDocument();
+    });
+
+    it("says that a .zip was read, but nothing about a batch that opens already read", async () => {
+      const zip = aRow({ id: "z", media: "zip", original_name: "notas.zip", status: "expanding", result_code: null, note: null });
+      let files = [aRow()];
+      server.use(http.get(`${base}/${BATCH_ID}`, () => page(aBatch({ files }))));
+      const queryClient = createTestQueryClient();
+      renderPage(<ImportBatchPage batchId={BATCH_ID} />, { queryClient });
+      await waitFor(() => expect(screen.getByRole("button", { name: "Importar 1 nota" })).toBeEnabled());
+      expect(screen.queryByText(/Análise concluída/)).not.toBeInTheDocument();
+
+      files = [zip];
+      await act(() => queryClient.invalidateQueries());
+      expect(await screen.findByText("0 de 1 arquivo analisado")).toBeInTheDocument();
+      files = [
+        { ...zip, status: "expanded" },
+        aRow({ id: "z-1", parent_file_id: "z" }),
+        aRow({ id: "z-2", parent_file_id: "z", result_code: "removed" }),
+      ];
+      await act(() => queryClient.invalidateQueries());
+      expect(
+        await screen.findByText("Análise concluída: 1 nova, 1 precisa de você, 0 recusados."),
+      ).toBeInTheDocument();
+    });
+
+    it("says that the notes are being imported", async () => {
+      server.use(
+        http.get(`${base}/${BATCH_ID}`, () => page(aBatch())),
+        http.post(`${base}/${BATCH_ID}/confirm`, async () => {
+          await delay("infinite");
+          return new HttpResponse(null);
+        }),
+      );
+      renderPage(<ImportBatchPage batchId={BATCH_ID} />);
+      await pressImport();
+      expect(await screen.findByText("Importando as notas…")).toBeInTheDocument();
+    });
+
+    it("says that a file left the batch", async () => {
+      let files = [aRow()];
+      server.use(
+        http.get(`${base}/${BATCH_ID}`, () => page(aBatch({ files }))),
+        http.delete(`${base}/${BATCH_ID}/files/${aRow().id}`, () => {
+          files = [];
+          return new HttpResponse(null, { status: 204 });
+        }),
+      );
+      renderPage(<ImportBatchPage batchId={BATCH_ID} />);
+      await userEvent.click(await screen.findByRole("button", { name: "Tirar nf-4821.xml do lote" }));
+      expect(await screen.findByText("nf-4821.xml saiu do lote.")).toBeInTheDocument();
+    });
+
+    it.each([
+      ["pdf_ready", 1],
+      ["duplicate_in_batch", 0],
+    ])("says that the PDF's data were saved only when they were (%s)", async (code, spoken) => {
+      const pdf = aRow({
+        id: "pdf-1",
+        media: "pdf",
+        original_name: "danfe-12.pdf",
+        result_code: "pdf_ready",
+        signature: null,
+        fields: {
+          access_key: KEY,
+          number: "12",
+          series: "1",
+          issuer_document: "11222333000181",
+          issuer_name: "Agro Insumos Ltda",
+          issued_on: "2026-10-14",
+          total: 2196000,
+        },
+      });
+      server.use(
+        http.get(`${base}/${BATCH_ID}`, () => page(aBatch({ files: [pdf] }))),
+        http.patch(`${base}/${BATCH_ID}/files/pdf-1`, () => HttpResponse.json({ data: { ...pdf, result_code: code } })),
+      );
+      renderPage(<ImportBatchPage batchId={BATCH_ID} />);
+      await userEvent.click(await screen.findByRole("button", { name: "Editar os dados de danfe-12.pdf" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Salvar os dados" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      await waitFor(() => expect(screen.queryAllByText("Dados do PDF salvos.")).toHaveLength(spoken));
     });
   });
 

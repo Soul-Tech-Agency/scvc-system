@@ -154,7 +154,7 @@ Two situations, and the screen treats both with the same words.
 - **100 MB room, kept by the screen so the member rarely meets the error:** the screen sums the declared sizes of its own files that are open and not done, and does **not open** a file whose size would pass 100 MB; it stays "Aguardando os envios anteriores terminarem" and opens when another file of this page completes or is canceled. That is not an error and not a retry. A file alone above 100 MB cannot exist (the largest limit is 60 MB). This matters in S2: two videos of 60 MB are never in flight together, so they go one after the other.
 - **Another tab, device or company** may hold the rest of the 100 MB. That arrives as 429 `upload_budget` (below); the screen cannot see it before.
 - **After "Cancelar envio" or an expiry the server frees the room only when its cleanup runs** (up to about 7 minutes; completing a file frees it at once, ADR 0029 D4 step 6, D7). A waiting file that opens right after a cancel may therefore meet 429 `upload_budget`: it shows T24 and T25 with "Tentar de novo", which is why T25 says the room comes back "em alguns minutos". The screen does not hide this by waiting silently.
-- **Summary:** under the heading, a muted line "{n} de {total} arquivos enviados" (polite status at each file that ends, never at each percent).
+- **Summary:** under the heading, a muted line "{n} de {total} arquivos enviados", drawn from two files on (polite status at each file that ends, never at each percent; for one file, "1 de 1 arquivo enviado.").
 - **Leaving:** the sheet's rules of `contract-signed-copies.md` hold; the interrupted-row exit above is added.
 
 ## Errors
@@ -255,7 +255,7 @@ All in one table so they can be approved at once. The ones marked **API** come f
 | T37 | summary | 2 de 5 arquivos enviados |
 | T38 | alert, some interrupted | 2 arquivos com envio interrompido. Tente de novo ou cancele. |
 | T39 | polite, back online | Conexão de volta. Continuando o envio. |
-| T40 | polite, ended file | 2 de 5 arquivos enviados. |
+| T40 | polite, ended file | 2 de 5 arquivos enviados. · 1 de 1 arquivo enviado. |
 | T41 | alert, interruption (once) | O envio de contrato-004-assinado.pdf foi interrompido em 60%. Você pode tentar de novo. |
 | T42 | a single-request upload fails by network or a cut (the A1 certificate, payroll's spreadsheet import, the NF-e XML preview, and a route not yet released); replaces the existing "Sem conexão com o servidor…" text only on those | O envio foi interrompido. Verifique a conexão e envie o arquivo de novo. |
 | T43 | preparing a photo (before T1) | Preparando… |
