@@ -114,8 +114,9 @@ function EnableDialog({
           </p>
           <p>
             O cadastro, os pagamentos, a folha e o ponto dos funcionários ficam de fora: o
-            assistente não lê nem altera. O nome de um funcionário escrito à mão num texto, ou de
-            quem também é membro, ainda pode ir ao provedor de IA.
+            assistente não lê nem altera. Os relatórios de gastos de meses já terminados incluem o
+            total dos salários, sem dizer de quem. O nome de um funcionário escrito à mão num texto,
+            ou de quem também é membro, ainda pode ir ao provedor de IA.
           </p>
           <p>
             Cada membro escolhe se conecta; você pode desativar quando quiser e todas as conexões

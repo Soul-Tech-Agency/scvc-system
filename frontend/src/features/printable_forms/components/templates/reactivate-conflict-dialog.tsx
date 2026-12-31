@@ -112,7 +112,7 @@ export function ReactivateConflictDialog({ conflict, onClose }: { conflict: Reac
   };
   const title = failure ? REACTIVATE_TEXTS.renamedPending : target ? DIALOG_TEXTS.renameTitle : REACTIVATE_TEXTS.title;
   return (
-    <Dialog open={conflict !== null} onOpenChange={(open) => !open && close()}>
+    <Dialog open={conflict !== null} onOpenChange={(open) => !open && !pending && close()}>
       <DialogContent className="sm:max-w-md" onSubmit={(event: FormEvent) => event.stopPropagation()}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
@@ -125,7 +125,7 @@ export function ReactivateConflictDialog({ conflict, onClose }: { conflict: Reac
               <AlertDescription>{failure}</AlertDescription>
             </Alert>
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={close}>
+              <Button type="button" variant="outline" disabled={pending} onClick={close}>
                 {CANCEL_LABEL}
               </Button>
               <PendingButton

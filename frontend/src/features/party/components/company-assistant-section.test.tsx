@@ -79,7 +79,7 @@ describe("CompanyAssistantSection", { timeout: 20_000 }, () => {
     await userEvent.click(screen.getByRole("button", { name: "Ativar o assistente" }));
     const dialog = screen.getByRole("dialog", { name: "Ativar o assistente de IA?" });
     expect(dialog).toHaveTextContent(
-      "O cadastro, os pagamentos, a folha e o ponto dos funcionários ficam de fora: o assistente não lê nem altera. O nome de um funcionário escrito à mão num texto, ou de quem também é membro, ainda pode ir ao provedor de IA.",
+      "O cadastro, os pagamentos, a folha e o ponto dos funcionários ficam de fora: o assistente não lê nem altera. Os relatórios de gastos de meses já terminados incluem o total dos salários, sem dizer de quem. O nome de um funcionário escrito à mão num texto, ou de quem também é membro, ainda pode ir ao provedor de IA.",
     );
     expect(dialog).toHaveTextContent(
       "Um membro que trabalha em várias companhias pode conectar um só assistente a todas.",

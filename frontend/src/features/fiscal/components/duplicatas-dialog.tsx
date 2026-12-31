@@ -4,7 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { TriangleAlert } from "lucide-react";
 import Link from "next/link";
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode, type Ref } from "react";
 import { useForm } from "react-hook-form";
 
 import { Form } from "@/components/shared/form";
@@ -102,6 +102,7 @@ export type CategoryPickerProps = {
   onChange: (value: string | null) => void;
   kind: "expense" | "income";
   onBlur: () => void;
+  ref: Ref<HTMLButtonElement>;
   invalid: boolean;
 };
 
@@ -404,6 +405,7 @@ export function DuplicatasDialog({
               value: field.value || null,
               onChange: (next) => field.onChange(next ?? ""),
               onBlur: field.onBlur,
+              ref: field.ref,
               kind: draft.kind === "payable" ? "expense" : "income",
               invalid: controlProps["aria-invalid"] === true,
             })
