@@ -3487,6 +3487,7 @@ impl Api {
             plantings: self.plantings.clone(),
             purchase_requests: self.purchase_requests.clone(),
             events: self.events.clone(),
+            fiscal_notes: self.fiscal_notes.clone(),
         }
     }
 }
