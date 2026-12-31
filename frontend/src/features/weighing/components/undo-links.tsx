@@ -12,10 +12,20 @@ export const NOTHING_LINKED = "Nada está ligado a este ticket.";
 export const NOTE_STAYS = "A nota continua ligada ao ticket.";
 export const LINKS_ERROR = "Não foi possível ver o que está ligado a este ticket.";
 
-type LinksQuery = ReturnType<typeof useTicketLinks>;
+export type LinksQuery = ReturnType<typeof useTicketLinks>;
 
 export function undoLabel(links: LinksQuery): string {
   return links.data && links.data.length > 0 ? AGREE_LABEL : UNDO_LABEL;
+}
+
+function receivedNoteOf(links: LinksQuery) {
+  return links.data?.find(({ kind, detail }) => kind === "nfe" && !detail);
+}
+
+export function NoteStays({ links }: { links: LinksQuery }) {
+  const note = receivedNoteOf(links);
+  if (!note) return null;
+  return <p role="status">{note.reference ? `A nota ${note.reference} continua ligada ao ticket.` : NOTE_STAYS}</p>;
 }
 
 export function UndoLinks({ links }: { links: LinksQuery }) {
@@ -38,11 +48,10 @@ export function UndoLinks({ links }: { links: LinksQuery }) {
     );
   }
   if (links.data.length === 0) return <p className="text-sm">{NOTHING_LINKED}</p>;
-  const hasReceivedNote = links.data.some(({ kind, detail }) => kind === "nfe" && !detail);
   return (
     <div className="flex flex-col gap-2">
       <LinkedRecords links={links.data} />
-      {hasReceivedNote ? <p className="text-sm">{NOTE_STAYS}</p> : null}
+      {receivedNoteOf(links) ? <p className="text-sm">{NOTE_STAYS}</p> : null}
     </div>
   );
 }

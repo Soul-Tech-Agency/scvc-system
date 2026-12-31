@@ -196,7 +196,7 @@ export function linkAmountText(link: TicketLink): string | null {
 }
 
 export function hasNfe(links: readonly TicketLink[]): TicketLink | null {
-  return links.find((link) => link.kind === "nfe") ?? null;
+  return links.find((link) => link.kind === "nfe" && link.detail) ?? null;
 }
 
 const STAYING_NAMES: Readonly<Record<string, string>> = {

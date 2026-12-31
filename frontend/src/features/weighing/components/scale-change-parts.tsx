@@ -21,7 +21,7 @@ import {
   type ScaleRedo,
 } from "../api/scale-changes";
 import { linksOf } from "../api/scale-removals";
-import type { Ticket } from "../api/tickets";
+import { useTicketLinks, type Ticket } from "../api/tickets";
 import { REFRESH_LABEL, correctionHref, ticketHref } from "../lib/labels";
 import {
   CHANGE_IN_REVIEW,
@@ -41,6 +41,7 @@ import {
   stayingText,
 } from "../lib/scale-removal";
 import { INBOUND_REVIEW_FINANCE, NfeWarning, OUTBOUND_REVIEW_FINANCE } from "./scale-removal-dialogs";
+import { NoteStays, type LinksQuery } from "./undo-links";
 
 export function ScaleChangeBadge({ ticket }: { ticket: Pick<Ticket, "corrections"> }) {
   if (!isChangeInReview(ticket)) return null;
@@ -141,7 +142,7 @@ export type ChangeMode = "apply" | "decline" | "decline-correct";
 
 const REFRESH_CODES = ["scale_change_not_in_review", "conflict", "ticket_not_posted", "ticket_removed_at_scale", "not_found"];
 
-function ApplyNotice({ ticket }: { ticket: Ticket }) {
+function ApplyNotice({ ticket, linkedNow }: { ticket: Ticket; linkedNow: LinksQuery }) {
   const links = changeOf(ticket)?.links ?? [];
   const isOut = isOutOfStock(ticket, changeOf(ticket));
   const staying = ticket.direction === "inbound" ? stayingText(links) : null;
@@ -151,6 +152,7 @@ function ApplyNotice({ ticket }: { ticket: Ticket }) {
       {isOut ? null : <p>{ticket.direction === "outbound" ? OUTBOUND_REVIEW_FINANCE : INBOUND_REVIEW_FINANCE}</p>}
       {staying ? <p>{staying}</p> : null}
       <NfeWarning links={links} />
+      <NoteStays links={linkedNow} />
       {linksNotRead(changeOf(ticket)) ? <p>{LINKS_NOT_READ}</p> : null}
     </div>
   );
@@ -176,6 +178,7 @@ export function ScaleChangeDialog({
   const router = useRouter();
   const apply = useApplyScaleChange();
   const decline = useDeclineScaleChange();
+  const linkedNow = useTicketLinks(ticket.id, open && mode === "apply");
   const code = ticket.scale_code;
   const summary = lineSummary(changeLines(changeOf(ticket)?.changes ?? []));
   const refreshHint = (
@@ -253,7 +256,7 @@ export function ScaleChangeDialog({
       confirmLabel={texts.confirm}
       pendingLabel={texts.pending}
       variant={texts.variant}
-      notice={mode === "apply" ? <ApplyNotice ticket={ticket} /> : undefined}
+      notice={mode === "apply" ? <ApplyNotice ticket={ticket} linkedNow={linkedNow} /> : undefined}
       reason={{ label: "Motivo", required: "Informe o motivo." }}
       codes={REFRESH_CODES}
       codeHints={hints}

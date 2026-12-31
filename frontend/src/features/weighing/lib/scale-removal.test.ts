@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { TicketLink } from "../api/scale-removals";
 import { aScaleRemoval } from "../test/factories";
 
-import { cameBack, isOutOfStock, linkChips, linkTarget, stayingText } from "./scale-removal";
+import { cameBack, hasNfe, isOutOfStock, linkChips, linkTarget, stayingText } from "./scale-removal";
 
 function link(kind: TicketLink["kind"], reference: string | null): TicketLink {
   return { kind, reference, record_id: null, detail: null };
@@ -37,6 +37,12 @@ describe("linkChips for purchases and withdrawals", () => {
     expect(stayingText([plain])).toBe("A retirada continua; ajuste-o no registro de cada um.");
     expect(stayingText([charged])).toBe("O título da taxa continua; ajuste-o no registro de cada um.");
   });
+});
+
+it("takes for issued here only a note that comes with its details", () => {
+  const issued = { ...link("nfe", "1234"), detail: { number: "1234" } };
+  expect(hasNfe([link("nfe", "4821")])).toBeNull();
+  expect(hasNfe([link("nfe", "4821"), issued])).toBe(issued);
 });
 
 describe("an episode left in review", () => {
