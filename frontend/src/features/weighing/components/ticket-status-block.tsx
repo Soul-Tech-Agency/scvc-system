@@ -21,6 +21,7 @@ import {
   EX_MEMBER,
   SITUATION_LABELS,
   correctionHref,
+  isRepostable,
   situationOf,
   ticketHref,
   type Situation,
@@ -415,7 +416,7 @@ function RejectedContent({ ticket, actions }: { ticket: Ticket; actions: StatusA
       </Button>
     );
   }
-  const repost = canRepost ? (
+  const repost = canRepost && isRepostable(ticket) ? (
     <Button
       type="button"
       variant={fixIsLink ? "outline" : "default"}

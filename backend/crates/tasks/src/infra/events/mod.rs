@@ -92,7 +92,7 @@ mod tests {
             title_text: "Consertar a goteira",
             description: None,
             notes: None,
-            area_id: area.id(),
+            area_id: Some(area.id()),
             sector_id: Some(sector.id()),
             requester_id: Uuid::now_v7(),
             rules: &RESPONSIBLES,

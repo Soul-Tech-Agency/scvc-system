@@ -1282,11 +1282,11 @@ mod tests {
 
         assert_eq!(
             without_author.as_database_error().unwrap().constraint(),
-            Some("gda_reversal_shape")
+            Some("grain_debt_actions_guard")
         );
         assert_eq!(
             with_reason.as_database_error().unwrap().constraint(),
-            Some("gda_reversal_reason")
+            Some("grain_debt_actions_guard")
         );
     }
 

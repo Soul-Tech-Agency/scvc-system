@@ -277,7 +277,9 @@ mod tests {
         world.task_with(&geral, &[world.joao], None, Priority::Low);
         world.task_with(&barracao, &[world.joao], None, Priority::High);
         let mut in_oficina = world.task_with(&barracao, &[world.pedro], None, Priority::Medium);
-        in_oficina.place(barracao.id(), Some(oficina.id()));
+        in_oficina
+            .place(Some(barracao.id()), Some(oficina.id()))
+            .unwrap();
         in_oficina
             .change_status(TaskStatus::InProgress, None, None, today())
             .unwrap();

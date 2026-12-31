@@ -92,7 +92,8 @@ pub struct TaskData {
     description: Option<String>,
     #[schema(required = true)]
     notes: Option<String>,
-    area: RefData,
+    #[schema(required = true)]
+    area: Option<RefData>,
     #[schema(required = true)]
     sector: Option<RefData>,
     requester: PersonData,
@@ -123,7 +124,7 @@ impl TaskData {
             title: task.title().to_string(),
             description: task.description().map(str::to_string),
             notes: task.notes().map(str::to_string),
-            area: area_ref(task.area_id(), labels),
+            area: task.area_id().map(|area_id| area_ref(area_id, labels)),
             sector: task
                 .sector_id()
                 .map(|sector_id| sector_ref(sector_id, labels)),
@@ -289,9 +290,11 @@ pub struct ResponsibleFiguresData {
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct AreaFiguresData {
-    id: Uuid,
-    #[schema(example = "Silos e Armazenagem")]
-    name: String,
+    /// `null`, as the name, on the line of the tasks without an area.
+    #[schema(required = true)]
+    id: Option<Uuid>,
+    #[schema(required = true, example = "Silos e Armazenagem")]
+    name: Option<String>,
     figures: FiguresData,
 }
 
@@ -329,13 +332,10 @@ impl TaskSummaryData {
             areas: summary
                 .areas
                 .iter()
-                .map(|(area_id, figures)| {
-                    let area = area_ref(*area_id, labels);
-                    AreaFiguresData {
-                        id: area.id,
-                        name: area.name,
-                        figures: figures.into(),
-                    }
+                .map(|(area_id, figures)| AreaFiguresData {
+                    id: *area_id,
+                    name: area_id.map(|area_id| area_ref(area_id, labels).name),
+                    figures: figures.into(),
                 })
                 .collect(),
         }

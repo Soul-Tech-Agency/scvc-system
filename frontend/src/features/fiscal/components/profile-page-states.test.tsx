@@ -101,10 +101,10 @@ describe("ProfilePage loading and errors", () => {
 
 describe("ProfilePage certificate section", () => {
   it("shows the expiry date on the Brasília calendar, not on UTC's", async () => {
-    serveProfile(aFiscalProfile({ certificate: { owner: "BOA SAFRA", expires_at: "2027-07-01T01:00:00Z" } }));
+    serveProfile(aFiscalProfile({ certificate: { owner: "BOA SAFRA", expires_at: "2099-07-01T01:00:00Z" } }));
     renderPage(<ProfilePage />);
 
-    expect(await screen.findByText("30/06/2027")).toBeInTheDocument();
+    expect(await screen.findByText("30/06/2099")).toBeInTheDocument();
     expect(screen.getByText("Válido")).toBeInTheDocument();
   });
 
