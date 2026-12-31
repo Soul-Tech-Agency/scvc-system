@@ -601,3 +601,58 @@ async fn a_tax_that_grows_on_a_guide_with_a_payment_is_refused_while_the_second_
         }
     }
 }
+
+#[tokio::test]
+async fn an_amount_on_two_guides_reads_on_each_and_does_not_change_yet() {
+    let kit = Kit::new();
+    let funrural = kit.withholding_tax("Funrural", 163, true);
+    let first = guide(&kit, &funrural, "2026-11-01", 16_300);
+    let second = next_guide(&kit, &first, 1, 3_260);
+    kit.pay(&first, 16_300);
+    let mut split = priced(draft(
+        &kit,
+        "2026-11-05",
+        120,
+        None,
+        std::slice::from_ref(&funrural),
+    ));
+    split.put_part_on_guide(second.id(), 3_260);
+    store(&kit, split.clone());
+
+    let listed = withheld(&kit, None, None).await;
+
+    assert_eq!(
+        split.withholdings()[0].by_guide(),
+        [(None, 16_300), (Some(second.id()), 3_260)]
+    );
+    assert_eq!(listed.data.len(), 2);
+
+    let mut without_tax = split.clone();
+    without_tax.withhold(&[]).unwrap();
+    let refused = changed(&kit.repositories, &split, &mut without_tax, true, true).await;
+    assert!(matches!(
+        refused,
+        Err(UseCaseError::Domain(DomainError::Rule {
+            code: "withholding_month_settled",
+            ..
+        }))
+    ));
+
+    let mut undone = split.clone();
+    undone.undo(false, None);
+    let mut changes = Changes::default();
+    let months = cancel(
+        &kit.repositories,
+        &kit.system(),
+        &mut undone,
+        asked_by(&kit.system(), ReversalReason::PurchaseUndone),
+        true,
+        &mut changes,
+    )
+    .await
+    .unwrap();
+    assert!(months.is_empty() && changes.offsets.is_empty());
+    assert_eq!(undone.withholdings(), split.withholdings());
+    let pending = undone.competence().pending().unwrap();
+    assert_eq!(pending.reason().as_str(), "held_leaving_settled");
+}

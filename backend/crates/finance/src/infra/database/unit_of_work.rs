@@ -16,6 +16,7 @@ use super::card_repository::{
 use super::contract_advances::is_in_contract;
 use super::contract_repository::highest_sequence;
 use super::credit_card_repository::{lock_credit_cards, write_card_entries, write_credit_cards};
+use super::figure_rules::withheld_pieces;
 use super::fiscal_note_titles::lets_its_note_go;
 use super::harvest_closing_repository::{insert_closing, update_closing};
 use super::intercompany_repository::write_refund as write_intercompany_refund;
@@ -1914,9 +1915,9 @@ pub(super) async fn referenced_installments(
     .await?)
 }
 
-/// What the month withheld on this `guide`, `Reverted` amounts included, and the purchases whose
-/// amount is on another one. An amount that names no guide is on the month's `first`. Without a
-/// `guide`, all the month withheld.
+/// What the month withheld on this `guide`, `Reverted` amounts included, and the purchases with an
+/// amount, or a part of one, on another. An amount that names no guide is on the month's `first`.
+/// Without a `guide`, all the month withheld.
 pub(super) async fn withheld_on(
     conn: &mut PgConnection,
     company_id: Uuid,
@@ -1925,17 +1926,18 @@ pub(super) async fn withheld_on(
     first: Option<Uuid>,
     guide: Option<Uuid>,
 ) -> Result<(i64, Vec<Uuid>), RepositoryError> {
-    Ok(sqlx::query_as(
-        "SELECT COALESCE(SUM(w.amount) FILTER (WHERE $5::uuid IS NULL OR own.guide = $5), 0)
+    Ok(sqlx::query_as(concat!(
+        "SELECT COALESCE(SUM(piece.amount) FILTER (WHERE $5::uuid IS NULL OR own.guide = $5), 0)
                   ::bigint,
                 COALESCE(array_agg(w.purchase_id) FILTER (WHERE own.guide <> $5), '{}')
          FROM finance.purchase_withholdings w
-         JOIN finance.purchases p ON p.id = w.purchase_id
-         CROSS JOIN LATERAL (SELECT COALESCE(w.guide_title_id, $4::uuid) AS guide) own
+         JOIN finance.purchases p ON p.id = w.purchase_id",
+        withheld_pieces!(),
+        " CROSS JOIN LATERAL (SELECT COALESCE(piece.guide_title_id, $4::uuid) AS guide) own
          WHERE p.company_id = $1 AND w.tax_id = $2 AND w.amount IS NOT NULL
            AND w.status IN ('withheld', 'reverted')
-           AND COALESCE(p.competence, date_trunc('month', p.purchased_on::timestamp)::date) = $3",
-    )
+           AND COALESCE(p.competence, date_trunc('month', p.purchased_on::timestamp)::date) = $3"
+    ))
     .bind(company_id)
     .bind(tax_id)
     .bind(month)

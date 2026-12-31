@@ -5,7 +5,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::corrupt;
-use super::figure_rules::reversed_shares;
+use super::figure_rules::{reversed_shares, withheld_pieces};
 use crate::application::repositories::traits::purchase_withholding_repository::{
     Guide, GuideFilter, PurchaseWithholdingFilter, PurchaseWithholdingRepository, WaitingGuide,
     WaitingPurchase, WithheldEntry, WithheldPage, WithheldTotal,
@@ -13,15 +13,19 @@ use crate::application::repositories::traits::purchase_withholding_repository::{
 use crate::enterprise::value_objects::withholding_rate::WithholdingRate;
 use crate::enterprise::value_objects::withholding_status::WithholdingStatus;
 
+/// One line per guide a withheld amount `w` is on, with what is on it in `piece.amount`.
 macro_rules! withheld_from {
     () => {
-        " FROM finance.purchase_withholdings w
+        concat!(
+            " FROM finance.purchase_withholdings w
           JOIN finance.purchases p ON p.id = w.purchase_id
           CROSS JOIN LATERAL (
             SELECT COALESCE(p.competence, date_trunc('month', p.purchased_on::timestamp)::date)
                      AS month
           ) c
-          JOIN finance.purchase_items i ON i.purchase_id = p.id AND i.line = 1"
+          JOIN finance.purchase_items i ON i.purchase_id = p.id AND i.line = 1",
+            withheld_pieces!()
+        )
     };
 }
 
@@ -38,7 +42,7 @@ macro_rules! withheld_where {
     };
 }
 
-/// The guide `own` of a withheld amount: the one it names, or its month's first.
+/// The guide `own` of what a withheld amount has on one: the one it names, or its month's first.
 macro_rules! own_guide {
     () => {
         " LEFT JOIN LATERAL (
@@ -47,7 +51,7 @@ macro_rules! own_guide {
               ON g.origin = 'monthly_withholding' AND g.origin_id = m.id
              AND g.deleted_at IS NULL
             WHERE m.company_id = p.company_id AND m.tax_id = w.tax_id AND m.month = c.month
-              AND (w.guide_title_id IS NULL OR g.id = w.guide_title_id)
+              AND (piece.guide_title_id IS NULL OR g.id = piece.guide_title_id)
             ORDER BY g.origin_seq LIMIT 1
           ) own ON true"
     };
@@ -86,7 +90,7 @@ macro_rules! waiting_for_note {
             own_guide!(),
             " JOIN finance.titles t ON t.id = own.id AND t.reversed_by_offset_id IS NULL
               WHERE p.company_id = $1 AND ($2::uuid IS NULL OR t.id = $2)
-                AND p.status = 'priced' AND w.status = 'withheld' AND w.amount > 0 AND ",
+                AND p.status = 'priced' AND w.status = 'withheld' AND piece.amount > 0 AND ",
             no_note!()
         )
     };
@@ -208,14 +212,15 @@ impl PurchaseWithholdingRepository for PgPurchaseWithholdingRepository {
         let status = filter.status.map(|status| status.as_str());
         let rows = sqlx::query_as::<_, EntryRow>(concat!(
             "SELECT p.id AS purchase_id, p.purchased_on, p.producer_id, p.product_id,
-                    i.value AS gross_value, w.tax_id, w.name AS tax_name, w.rate, w.amount,
+                    i.value AS gross_value, w.tax_id, w.name AS tax_name, w.rate, piece.amount,
                     w.status, own.id AS guide_id, c.month AS competence,
                     COALESCE(p.competence_source, 'purchased_on') AS competence_source,
                     p.competence_pending, p.competence_pending_reason",
             withheld_from!(),
             own_guide!(),
             withheld_where!(),
-            " ORDER BY p.purchased_on DESC, p.created_at DESC, p.id DESC, w.name, w.tax_id
+            " ORDER BY p.purchased_on DESC, p.created_at DESC, p.id DESC, w.name, w.tax_id,
+                       piece.guide_title_id NULLS FIRST
               LIMIT $8 OFFSET $9"
         ))
         .bind(company_id)
@@ -250,8 +255,8 @@ impl PurchaseWithholdingRepository for PgPurchaseWithholdingRepository {
         .fetch_one(&self.pool)
         .await?;
         let totals = sqlx::query_as::<_, TotalRow>(concat!(
-            "SELECT w.tax_id, x.name, SUM(w.amount)::bigint AS amount,
-                    COALESCE(SUM(w.amount) FILTER (WHERE w.status = 'reverted'), 0)::bigint
+            "SELECT w.tax_id, x.name, SUM(piece.amount)::bigint AS amount,
+                    COALESCE(SUM(piece.amount) FILTER (WHERE w.status = 'reverted'), 0)::bigint
                       AS reverted",
             withheld_from!(),
             " JOIN finance.withholding_taxes x ON x.id = w.tax_id",
@@ -312,7 +317,7 @@ impl PurchaseWithholdingRepository for PgPurchaseWithholdingRepository {
                         FROM ",
             reversed_shares!(),
             " v GROUP BY v.title_id) r ON r.title_id = g.title_id
-             LEFT JOIN (SELECT own.id AS title_id, SUM(w.amount) AS amount",
+             LEFT JOIN (SELECT own.id AS title_id, SUM(piece.amount) AS amount",
             withheld_from!(),
             own_guide!(),
             " WHERE p.company_id = $1 AND w.status = 'reverted'
@@ -354,7 +359,7 @@ impl PurchaseWithholdingRepository for PgPurchaseWithholdingRepository {
             "SELECT g.title_id, g.title_description, g.month, s.due_on, s.paid, g.amount,
                     g.purchase_ids
              FROM (SELECT t.id AS title_id, t.description AS title_description, c.month,
-                          SUM(w.amount)::bigint AS amount,
+                          SUM(piece.amount)::bigint AS amount,
                           array_agg(p.id ORDER BY p.id) AS purchase_ids",
             waiting_for_note!(),
             " GROUP BY t.id, t.description, c.month) g
@@ -405,7 +410,7 @@ impl PurchaseWithholdingRepository for PgPurchaseWithholdingRepository {
     ) -> Result<Page<WaitingPurchase>, RepositoryError> {
         let items = sqlx::query_as::<_, WaitingPurchaseRow>(concat!(
             "SELECT p.id AS purchase_id, p.producer_id, p.purchased_on, p.product_id,
-                    i.value AS gross_value, w.name AS tax_name, w.rate, w.amount,
+                    i.value AS gross_value, w.name AS tax_name, w.rate, piece.amount,
                     p.producer_note",
             waiting_for_note!(),
             " ORDER BY p.purchased_on, p.created_at, p.id LIMIT $3 OFFSET $4"

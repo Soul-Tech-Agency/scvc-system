@@ -24,6 +24,14 @@ pub struct PurchaseWithholding {
     amount: Option<i64>,
     status: WithholdingStatus,
     guide_title_id: Option<Uuid>,
+    parts: Vec<WithheldPart>,
+}
+
+/// What a withheld amount has on a guide of the month besides its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WithheldPart {
+    pub guide_title_id: Uuid,
+    pub amount: i64,
 }
 
 impl PurchaseWithholding {
@@ -35,6 +43,7 @@ impl PurchaseWithholding {
             amount: None,
             status: WithholdingStatus::Withheld,
             guide_title_id: None,
+            parts: Vec::new(),
         }
     }
 
@@ -58,6 +67,7 @@ impl PurchaseWithholding {
             amount,
             status,
             guide_title_id: None,
+            parts: Vec::new(),
         })
     }
 
@@ -66,6 +76,16 @@ impl PurchaseWithholding {
             guide_title_id,
             ..self
         }
+    }
+
+    pub fn with_parts(self, parts: Vec<WithheldPart>) -> Self {
+        Self { parts, ..self }
+    }
+
+    /// Whether it is on more than its own guide: `amount` is the whole, and what isn't in a part is
+    /// on its own.
+    pub fn has_parts(&self) -> bool {
+        !self.parts.is_empty()
     }
 
     /// The month's payable (guia) it is on; `None` on the month's first one.
@@ -651,11 +671,9 @@ impl Purchase {
         Ok(())
     }
 
-    /// Its month is closed: the withholdings stay in it until the owner's recompute.
-    pub fn hold_withholdings(&mut self) {
-        self.competence = self
-            .competence
-            .held(self.competence.month(), PendingReason::HeldPeriodClosed);
+    /// The withholdings stay in their month until the owner's recompute.
+    pub fn hold_withholdings(&mut self, reason: PendingReason) {
+        self.competence = self.competence.held(self.competence.month(), reason);
     }
 
     pub fn cancel_withholdings(&mut self, reverted: &[Uuid]) {
@@ -843,7 +861,36 @@ impl Purchase {
 }
 
 #[cfg(test)]
+impl PurchaseWithholding {
+    /// What it has on each guide, its own first; `None` is the month's first guide.
+    pub fn by_guide(&self) -> Vec<(Option<Uuid>, i64)> {
+        let Some(amount) = self.amount else {
+            return Vec::new();
+        };
+        let own = amount - self.parts.iter().map(|part| part.amount).sum::<i64>();
+        (self.parts.is_empty() || own > 0)
+            .then_some((self.guide_title_id, own))
+            .into_iter()
+            .chain(
+                self.parts
+                    .iter()
+                    .map(|part| (Some(part.guide_title_id), part.amount)),
+            )
+            .collect()
+    }
+}
+
+#[cfg(test)]
 impl Purchase {
+    pub fn put_part_on_guide(&mut self, guide_title_id: Uuid, amount: i64) {
+        for withholding in &mut self.withholdings {
+            withholding.parts.push(WithheldPart {
+                guide_title_id,
+                amount,
+            });
+        }
+    }
+
     pub fn put_on_guide(&mut self, guide_title_id: Uuid) {
         for withholding in &mut self.withholdings {
             withholding.guide_title_id = Some(guide_title_id);
