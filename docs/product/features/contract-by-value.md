@@ -139,7 +139,7 @@ In the order they can be released. Four releases: **R1** reads, **R2** does ever
 - **2b. Register and update.** Backend: "sacas ou valor", the mode, the adicional, and the refusals of troca, links and fixação (AC-1 to AC-3, AC-7, AC-7a, AC-10, AC-11, AC-19), behind the switch. Screen: nothing. Live before: R1.
 - **2c. Figures in reais.** Backend: delivered, left, complete, over, close, one account per load, for "Preço fixo" and for purchases at the lousa (AC-3a to AC-6, AC-13, AC-17). Screen: nothing. Built after 2b.
 - **2d. Sale at the lousa.** Backend: prices the load with the lousa of the exit's moment plus the adicional; without a lousa, it waits and is priced when one is registered (AC-3a, AC-3c). Screen: nothing. Built after 2c.
-- **3. Prints.** Backend: the templates' variables (AC-16). Screen: the warning before issuing a template that uses a quantity. Built after 2a, beside 2b to 2d.
+- **3. Prints (in code).** Backend: the templates' variables (AC-16). Screen: the warning before issuing a template that uses a quantity.
 - **4. Totals.** Backend: contracts' totals, dashboard, harvest position, capacity, commission (AC-8, AC-9, AC-12). Screen: in 8. Built after 2c.
 - **5. Assistant (in code).** Backend: the preview's sentences (AC-18). Screen: nothing. Built after 2b, beside 4.
 - **6. Export and integration.** Backend: the CSV (AC-15), `openapi.json`, `schema.ts`. Screen: nothing. Built after 2d, 4 and 5.
