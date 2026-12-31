@@ -27354,8 +27354,8 @@ export interface components {
             /**
              * @description Only in `GET /titles/{id}`, on an open inter-company title for who may pay it, and absent while
              *     the server doesn't refuse one side alone. `refused`: `POST /settlements` answers
-             *     `settlement_one_side_only`, except with interest, a discount or a credit card. `alone`: it goes
-             *     through, and the other company's side doesn't change
+             *     `settlement_one_side_only`, except with interest, a discount, a credit card or a date before the
+             *     accounts. `alone`: it goes through, and the other company's side doesn't change
              * @example refused
              */
             one_side_settlement?: string | null;
