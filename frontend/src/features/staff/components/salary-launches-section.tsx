@@ -18,7 +18,7 @@ import { currentMonthInBrasilia } from "@/lib/month";
 import { todayInBrasilia } from "@/lib/period";
 
 import { pendingAmountOf } from "../api/salary-change";
-import { useSalaryLaunches } from "../api/salary";
+import { useLaunchPayment, useSalaryLaunches } from "../api/salary";
 import type { Employee } from "../api/employees";
 import type { SalaryLaunch } from "../api/salary";
 import { editEmployeeHref, nameOf, paymentsHref } from "../lib/labels";
@@ -72,6 +72,18 @@ function Situation({ launch, today, partnerId }: { launch: SalaryLaunch; today: 
   );
 }
 
+function AmountToPay({ launch }: { launch: SalaryLaunch }) {
+  const { data: payment } = useLaunchPayment(launch.employee_payment_id);
+  if (!payment || payment.gross_amount === null) return null;
+  return (
+    <span className="text-sm text-muted-foreground">
+      {"A pagar: "}
+      <Money value={payment.amount} />
+      {payment.salary_lines.length > 0 ? ", já com acréscimos, descontos e vales" : ", já sem o vale"}
+    </span>
+  );
+}
+
 function AmountCell({ launch, today, align = "end" }: { launch: SalaryLaunch; today: string; align?: "start" | "end" }) {
   const pending = pendingAmountOf(launch);
   const left = situationOf(launch, today).kind === "partial" ? (launch.open_amount ?? null) : null;
@@ -94,10 +106,13 @@ function AmountCell({ launch, today, align = "end" }: { launch: SalaryLaunch; to
         </>
       )}
       {left === null ? null : (
-        <span className="text-sm text-muted-foreground">
-          {"Falta "}
-          <Money value={left} />
-        </span>
+        <>
+          <AmountToPay launch={launch} />
+          <span className="text-sm text-muted-foreground">
+            {"Falta "}
+            <Money value={left} />
+          </span>
+        </>
       )}
       {days ? <span className="text-sm text-muted-foreground">{`Proporcional: ${days}`}</span> : null}
       {edited ? <span className="text-sm text-muted-foreground">{edited}</span> : null}

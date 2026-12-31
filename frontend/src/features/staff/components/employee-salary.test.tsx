@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { anEmployeePayment } from "@/features/finance/test/employee-payments";
 import { setActiveCompanyId } from "@/lib/active-company";
 import { notify } from "@/lib/notify";
 import { DEFAULT_STALE_TIME } from "@/lib/query-client";
@@ -72,12 +73,17 @@ function serveRegister(bodies: Record<string, unknown>[], partnerBodies: Record<
   );
 }
 
+function servePayment(payment = anEmployeePayment()) {
+  server.use(http.get("/employee-payments/{id}", ({ response }) => response(200).json({ data: payment })));
+}
+
 beforeEach(() => {
   resetNavigation();
   sessionStorage.clear();
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-10-16T15:00:00Z"));
   serveCategories();
+  servePayment();
 });
 afterEach(() => vi.useRealTimers());
 
@@ -636,7 +642,7 @@ describe("EmployeePage, Salário lançado", () => {
       aLaunch({ id: "open", due_month: "2026-11", reference_month: "2026-10", amount: 300000, open_amount: 300000 }),
       aLaunch({ id: "paid", due_month: "2026-09", reference_month: "2026-08", title_status: "settled", open_amount: 0 }),
     ]);
-    renderPage(<EmployeePage id={anEmployee().id} />);
+    const { queryClient } = renderPage(<EmployeePage id={anEmployee().id} />);
 
     const table = await screen.findByRole("table", { name: /^Salário lançado/ });
     const left = within(table).getAllByText(/^Falta/);
@@ -644,6 +650,28 @@ describe("EmployeePage, Salário lançado", () => {
     expect(left[0]).toHaveTextContent("Falta R$ 2.000,00");
     expect(left[0].closest("tr")).toHaveTextContent(/R\$ 3\.000,00.*Paga parcialmente/);
     expect(within(screen.getByRole("list", { name: /^Salário lançado/ })).getAllByText(/^Falta/)).toHaveLength(1);
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(screen.queryByText(/^A pagar:/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["a vale", [], "A pagar: R$ 2.500,00, já sem o vale"],
+    [
+      "the month's lines",
+      [{ name: "INSS", kind: "deduct", amount: 50_000, notes: null, repeating: false, rate: null }],
+      "A pagar: R$ 2.500,00, já com acréscimos, descontos e vales",
+    ],
+  ])("says what was to be paid of a month paid in part after %s, so the amounts add up", async (_what, salary_lines, toPay) => {
+    serveEmployee(anEmployee({ salary: 300000 }));
+    serveSalaryLaunches([aLaunch({ amount: 300000, title_status: "partial", open_amount: 150000 })]);
+    servePayment(anEmployeePayment({ amount: 250_000, gross_amount: 300_000, salary_lines }));
+    renderPage(<EmployeePage id={anEmployee().id} />);
+
+    const table = await screen.findByRole("table", { name: /^Salário lançado/ });
+    const line = await within(table).findByText(/^A pagar:/);
+    expect(line).toHaveTextContent(toPay);
+    expect(line.closest("td")).toHaveTextContent(/^R\$ 3\.000,00A pagar: .*Falta R\$ 1\.500,00$/);
+    expect(within(screen.getByRole("list", { name: /^Salário lançado/ })).getByText(/^A pagar:/)).toHaveTextContent(toPay);
   });
 
   it("reads what is left again when the page is opened again", async () => {

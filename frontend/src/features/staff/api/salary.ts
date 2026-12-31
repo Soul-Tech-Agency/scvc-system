@@ -32,6 +32,10 @@ export async function fetchSalaryLaunches(id: string, signal?: AbortSignal) {
   );
 }
 
+export async function fetchLaunchPayment(id: string, signal?: AbortSignal) {
+  return dataOf(await api.GET("/employee-payments/{id}", { params: { path: { id } }, signal })).data;
+}
+
 function salaryPreviewOptions(params: SalaryPreviewParams | null, companyId?: string) {
   return queryOptions({
     queryKey: salaryKeys.preview(params),
@@ -78,6 +82,15 @@ export function useSalaryLaunches(id: string, { enabled }: { enabled: boolean })
     queryKey: salaryKeys.launches(id),
     queryFn: ({ signal }) => fetchSalaryLaunches(id, signal),
     enabled,
+    staleTime: 0,
+  });
+}
+
+export function useLaunchPayment(id: string | null) {
+  return useQuery({
+    queryKey: salaryKeys.payment(id ?? ""),
+    queryFn: ({ signal }) => fetchLaunchPayment(id ?? "", signal),
+    enabled: id !== null,
     staleTime: 0,
   });
 }
