@@ -13,7 +13,8 @@ use super::fiscal_profile_repository::FakeFiscalProfileRepository;
 use super::paginate;
 use crate::application::repositories::traits::invoice_repository::{
     ACTIVE_SALE_CONFLICT, FileContent, FileInfo, InvoiceFilter, InvoiceRepository, NewFile,
-    RULE_CHANGED_CONFLICT, ReceivedDetails, StoredFile, check_expected_link,
+    NoteTicket, RULE_CHANGED_CONFLICT, ReceivedDetails, StoredFile, check_expected_link,
+    ticket_has_invoice,
 };
 use crate::application::repositories::traits::tax_rule_repository::TaxRuleRepository;
 use crate::enterprise::entities::correction::{InvoiceCorrection, check_correctable};
@@ -56,6 +57,7 @@ pub struct FakeInvoiceRepository {
     key_lookups: Mutex<Vec<Option<Stored>>>,
     corrections: Mutex<Vec<(InvoiceCorrection, Option<String>)>>,
     voidings: Mutex<Vec<(NumberVoiding, Option<String>)>>,
+    tickets: Mutex<HashMap<Uuid, NoteTicket>>,
 }
 
 fn in_range(note: &Invoice, company_id: Uuid, range: &NumberRange) -> bool {
@@ -90,6 +92,11 @@ impl FakeInvoiceRepository {
 
     pub fn with_details(self, invoice_id: Uuid, details: ReceivedDetails) -> Self {
         self.details.lock().unwrap().insert(invoice_id, details);
+        self
+    }
+
+    pub fn with_ticket(self, invoice_id: Uuid, ticket: NoteTicket) -> Self {
+        self.tickets.lock().unwrap().insert(invoice_id, ticket);
         self
     }
 
@@ -287,6 +294,7 @@ impl InvoiceRepository for FakeInvoiceRepository {
         filter: &InvoiceFilter,
         page: &PageRequest,
     ) -> Result<Page<Invoice>, RepositoryError> {
+        let tickets = self.tickets.lock().unwrap().clone();
         let mut invoices: Vec<Invoice> = self
             .all()
             .into_iter()
@@ -320,6 +328,11 @@ impl InvoiceRepository for FakeInvoiceRepository {
             })
             .filter(|invoice| filter.from.is_none_or(|value| invoice.issued_on() >= value))
             .filter(|invoice| filter.to.is_none_or(|value| invoice.issued_on() <= value))
+            .filter(|invoice| {
+                filter.ticket_id.is_none_or(|value| {
+                    tickets.get(&invoice.id()).map(|tied| tied.id) == Some(value)
+                })
+            })
             .collect();
         invoices.sort_by_key(|invoice| std::cmp::Reverse((invoice.created_at(), invoice.id())));
         Ok(paginate(invoices, page))
@@ -995,6 +1008,9 @@ impl InvoiceRepository for FakeInvoiceRepository {
         }
         invoices[index] = invoice.clone();
         drop(invoices);
+        if invoice.is_removed() {
+            self.tickets.lock().unwrap().remove(&invoice.id());
+        }
         self.store_files(invoice.id(), files);
         self.actions.lock().unwrap().push(action.clone());
         Ok(())
@@ -1070,6 +1086,53 @@ impl InvoiceRepository for FakeInvoiceRepository {
             saved.link(stored.operation())?;
         }
         self.save(&saved, None, &[], action).await?;
+        Ok(())
+    }
+
+    async fn ticket(
+        &self,
+        company_id: Uuid,
+        invoice_id: Uuid,
+    ) -> Result<Option<NoteTicket>, RepositoryError> {
+        let tied = self.tickets.lock().unwrap().get(&invoice_id).cloned();
+        Ok(tied.filter(|_| {
+            self.stored(invoice_id)
+                .is_some_and(|invoice| invoice.company_id() == company_id)
+        }))
+    }
+
+    async fn save_ticket(
+        &self,
+        invoice: &Invoice,
+        previous: Option<Uuid>,
+        ticket: Option<&NoteTicket>,
+        action: &ActionPerformed,
+    ) -> Result<(), shared_kernel::UseCaseError> {
+        let notes: Vec<Invoice> = self
+            .all()
+            .into_iter()
+            .filter(|note| note.company_id() == invoice.company_id() && !note.is_removed())
+            .collect();
+        let mut tickets = self.tickets.lock().unwrap();
+        let tied = tickets.get(&invoice.id()).map(|tied| tied.id);
+        if tied != previous || !notes.iter().any(|note| note.id() == invoice.id()) {
+            return Err(RepositoryError::Conflict("fiscal.invoice_tickets".to_string()).into());
+        }
+        if let Some(ticket) = ticket
+            && let Some(other) = notes.iter().find(|note| {
+                note.id() != invoice.id()
+                    && tickets
+                        .get(&note.id())
+                        .is_some_and(|tied| tied.id == ticket.id)
+            })
+        {
+            return Err(ticket_has_invoice(other.number()));
+        }
+        tickets.remove(&invoice.id());
+        if let Some(ticket) = ticket {
+            tickets.insert(invoice.id(), ticket.clone());
+        }
+        self.actions.lock().unwrap().push(action.clone());
         Ok(())
     }
 

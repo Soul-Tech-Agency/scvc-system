@@ -34346,11 +34346,20 @@
               "type": "string",
               "format": "date"
             }
+          },
+          {
+            "name": "ticket_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "The company's notes not removed, newest first (`created_at`, then `id`), with SEFAZ's answers, the rule's name, the buyer's name of an issued note, and the files kept; filters: `direction`, `kind`, `status`, `operation` with `operation_id`, `document` (issuer or recipient), and `from`/`to` on `issued_on`, both included",
+            "description": "The company's notes not removed, newest first (`created_at`, then `id`), with SEFAZ's answers, the rule's name, the buyer's name of an issued note, and the files kept; filters: `direction`, `kind`, `status`, `operation` with `operation_id`, `document` (issuer or recipient), `ticket_id`, and `from`/`to` on `issued_on`, both included",
             "content": {
               "application/json": {
                 "schema": {
@@ -34851,7 +34860,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The note, an issued one with its answers, cancellation, and correction letters (`corrections`, newest first: `status` sending, registered or rejected; `in_force` on the latest registered one); a received one with its signature, protocol, duplicatas, title and link suggestion",
+            "description": "The note, an issued one with its answers, cancellation, and correction letters (`corrections`, newest first: `status` sending, registered or rejected; `in_force` on the latest registered one); a received one with its signature, protocol, duplicatas, title, link suggestion and scale ticket (null without `ticket:read`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -36293,6 +36302,239 @@
           },
           "502": {
             "description": "Another module could not be read (`gateway_error`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/invoices/{id}/ticket": {
+      "put": {
+        "tags": [
+          "fiscal"
+        ],
+        "operationId": "fiscal_invoice_ticket_set",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The note's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TieTicketBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The note's ticket, in the place of the one it had; no stock, purchase or bill changes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoiceTicketBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `invoice:update` or `ticket:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such note or ticket in the company, or it was removed (`not_found`); always in a farm",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The note or its ticket was changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An outbound ticket, a CT-e or a note the company itself issued (`invalid`, with `field`), a ticket of another note (`ticket_has_invoice`), or a note of a closed month (`period_closed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "fiscal"
+        ],
+        "operationId": "fiscal_invoice_ticket_remove",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The note's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The note has no ticket (also when it had none)"
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `invoice:update` or `ticket:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such note in the company, or it was removed (`not_found`); always in a farm",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The note or its ticket was changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A note of a closed month (`period_closed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -105544,6 +105786,7 @@
               "duplicatas",
               "title",
               "link_suggestion",
+              "ticket",
               "purge_on_removal"
             ],
             "properties": {
@@ -105613,6 +105856,16 @@
                   "null"
                 ],
                 "example": "digest_mismatch"
+              },
+              "ticket": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/InvoiceTicketData"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "title": {
                 "oneOf": [
@@ -105848,6 +106101,54 @@
             "type": "integer",
             "format": "int32",
             "example": 100
+          }
+        }
+      },
+      "InvoiceTicketBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/InvoiceTicketData"
+          }
+        }
+      },
+      "InvoiceTicketData": {
+        "type": "object",
+        "required": [
+          "id",
+          "code",
+          "day",
+          "weight_kg",
+          "removed"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "48213"
+          },
+          "day": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "removed": {
+            "type": "boolean"
+          },
+          "weight_kg": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "29700"
           }
         }
       },
@@ -131693,6 +131994,19 @@
             "example": "Ana Souza"
           }
         }
+      },
+      "TieTicketBody": {
+        "type": "object",
+        "required": [
+          "ticket_id"
+        ],
+        "properties": {
+          "ticket_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
       },
       "TimeClockAccessBody": {
         "type": "object",

@@ -479,6 +479,8 @@ struct InvoiceRow {
     deleted_at: Option<DateTime<Utc>>,
     recorded_month: Option<NaiveDate>,
     late_remark: Option<String>,
+    ticket_id: Option<Uuid>,
+    ticket_code: Option<String>,
 }
 
 async fn invoices(
@@ -510,6 +512,8 @@ async fn invoices(
         "Removida em",
         "Mês do lançamento",
         "Observação do lançamento",
+        "Id do ticket",
+        "Ticket",
     ]);
     let mut after: Option<(DateTime<Utc>, Uuid)> = None;
     loop {
@@ -518,11 +522,12 @@ async fn invoices(
                     i.issuer_document, i.issuer_name, i.recipient_document, i.issued_on, i.total,
                     o.operation, o.operation_id, s.status, s.environment, s.tax_rule_id,
                     s.additional_info, c.reason, c.protocol, c.canceled_at, i.created_at,
-                    i.deleted_at, i.recorded_month, i.late_remark
+                    i.deleted_at, i.recorded_month, i.late_remark, t.ticket_id, t.ticket_code
              FROM fiscal.invoices i
              LEFT JOIN fiscal.invoice_operations o ON o.invoice_id = i.id
              LEFT JOIN fiscal.issued_invoices s ON s.invoice_id = i.id
              LEFT JOIN fiscal.invoice_cancellations c ON c.invoice_id = i.id
+             LEFT JOIN fiscal.invoice_tickets t ON t.invoice_id = i.id
              WHERE i.company_id = $1
                AND ($2::timestamptz IS NULL OR (i.created_at, i.id) > ($2, $3::uuid))
              ORDER BY i.created_at, i.id
@@ -546,7 +551,7 @@ async fn invoices(
     csv.finish(INVOICES).map_err(corrupt)
 }
 
-fn invoice_row(csv: &mut CsvWriter<24>, row: InvoiceRow) -> Result<(), RepositoryError> {
+fn invoice_row(csv: &mut CsvWriter<26>, row: InvoiceRow) -> Result<(), RepositoryError> {
     let direction: InvoiceDirection = row.direction.parse().map_err(corrupt)?;
     let kind: InvoiceKind = row.kind.parse().map_err(corrupt)?;
     let operation = row
@@ -600,6 +605,8 @@ fn invoice_row(csv: &mut CsvWriter<24>, row: InvoiceRow) -> Result<(), Repositor
         row.deleted_at.map(CsvField::date_time).unwrap_or_default(),
         row.recorded_month.map(CsvField::date).unwrap_or_default(),
         row.late_remark.map(CsvField::text).unwrap_or_default(),
+        row.ticket_id.map(CsvField::uuid).unwrap_or_default(),
+        row.ticket_code.map(CsvField::text).unwrap_or_default(),
     ]);
     Ok(())
 }
@@ -1539,7 +1546,7 @@ mod tests {
                 "Id;Nome;Operação;Id do perfil fiscal;Destino;NCM;Natureza da operação;CFOP;Impostos;Informações complementares;Criada em;Removida em",
                 "Id;Id da regra;Vale a partir de;Natureza da operação;CFOP;Impostos;Informações complementares;Criada em;Removida em",
                 "Id do produto;NCM;Unidade",
-                "Id;Direção;Espécie;Chave de acesso;Número;Série;Documento do emitente;Nome do emitente;Documento do destinatário;Data de emissão;Valor total;Operação;Id da operação;Situação;Ambiente;Id da regra fiscal;Informações complementares;Motivo do cancelamento;Protocolo do cancelamento;Cancelada em;Criada em;Removida em;Mês do lançamento;Observação do lançamento",
+                "Id;Direção;Espécie;Chave de acesso;Número;Série;Documento do emitente;Nome do emitente;Documento do destinatário;Data de emissão;Valor total;Operação;Id da operação;Situação;Ambiente;Id da regra fiscal;Informações complementares;Motivo do cancelamento;Protocolo do cancelamento;Cancelada em;Criada em;Removida em;Mês do lançamento;Observação do lançamento;Id do ticket;Ticket",
                 "Id da nota;Respondida em;Etapa;Resultado;Código;Mensagem;Referência",
                 "Id da nota;Chave de acesso;Sequência;Situação;Texto;Protocolo;Mensagem da SEFAZ;Enviada em;Registrada em",
                 "Série;Primeiro número;Último número;Ambiente;Situação;Motivo;Protocolo;Mensagem da SEFAZ;Enviada em;Registrada em",
@@ -1556,6 +1563,18 @@ mod tests {
         migrate(&pool).await;
         let seed = Seed { pool: &pool };
         let company = company(&seed, 200).await;
+        let ticket_id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO fiscal.invoice_tickets
+               (invoice_id, ticket_id, company_id, ticket_code, created_at)
+             VALUES ($1, $2, $3, '48213', now())",
+        )
+        .bind(company.received_id)
+        .bind(ticket_id)
+        .bind(company.id)
+        .execute(&pool)
+        .await
+        .unwrap();
 
         let (files, _) = page(&pool, company.id, 1).await;
 
@@ -1601,14 +1620,14 @@ mod tests {
         assert_eq!(
             notes[1],
             format!(
-                "{};Emitida;NF-e (modelo 55);{};1;1;11222333000181;Cerealista Boa Safra Ltda;52998224725;15/10/2026;65000,00;Venda;{};Cancelada;Homologação;{};Pedido 123;Venda desfeita a pedido do comprador;141260000000002;15/10/2026 12:00;15/10/2026 10:30;;;",
+                "{};Emitida;NF-e (modelo 55);{};1;1;11222333000181;Cerealista Boa Safra Ltda;52998224725;15/10/2026;65000,00;Venda;{};Cancelada;Homologação;{};Pedido 123;Venda desfeita a pedido do comprador;141260000000002;15/10/2026 12:00;15/10/2026 10:30;;;;;",
                 company.issued_id, company.issued_key, company.sale_id, company.rule_id
             )
         );
         assert_eq!(
             notes[2],
             format!(
-                "{};Recebida;NF-e (modelo 55);{};77;;52998224725;João da Silva;;01/10/2026;21960,50;;;;;;;;;;15/10/2026 11:00;;;",
+                "{};Recebida;NF-e (modelo 55);{};77;;52998224725;João da Silva;;01/10/2026;21960,50;;;;;;;;;;15/10/2026 11:00;;;;{ticket_id};48213",
                 company.received_id, company.received_key
             )
         );
@@ -1866,7 +1885,7 @@ mod tests {
             lines(&exported, TABLES[6])
                 .iter()
                 .any(|line| line.starts_with(&removed_note.to_string())
-                    && line.ends_with("02/10/2026 11:00;;"))
+                    && line.ends_with("02/10/2026 11:00;;;;"))
         );
         assert_eq!(
             text(
@@ -1935,7 +1954,7 @@ mod tests {
         assert_eq!(
             lines(&files, TABLES[6])[1],
             format!(
-                "{note};Recebida;Outra;;77;;52998224725;\"'=HIPERLINK(\"\"http://x\"\")\";;01/10/2026;21960,50;;;;;;;;;;15/10/2026 10:30;;;"
+                "{note};Recebida;Outra;;77;;52998224725;\"'=HIPERLINK(\"\"http://x\"\")\";;01/10/2026;21960,50;;;;;;;;;;15/10/2026 10:30;;;;;"
             )
         );
     }

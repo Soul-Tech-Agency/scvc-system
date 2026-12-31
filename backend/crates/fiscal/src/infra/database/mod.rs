@@ -16,6 +16,7 @@ pub mod public_queries;
 #[cfg(test)]
 mod stored_values_tests;
 pub mod tax_rule_repository;
+pub mod ticket_writes;
 pub mod voiding_writes;
 pub mod write_idempotency;
 

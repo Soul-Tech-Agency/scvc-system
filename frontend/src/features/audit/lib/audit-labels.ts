@@ -109,6 +109,8 @@ export const ACTION_LABELS: Readonly<Record<string, string>> = {
   "finance.partner_contract_attachment.create": "Envio de anexo do contrato de sócio",
   "finance.partner_contract_attachment.update": "Alteração de anexo do contrato de sócio",
   "finance.settings.update": "Alteração das configurações do financeiro",
+  "fiscal.invoice.tie_ticket": "Nota ligada ao ticket",
+  "fiscal.invoice.untie_ticket": "Nota desligada do ticket",
   "staff.employee.terminate": "Desligamento de funcionário",
   "staff.employee.change_kind": "Mudança do tipo de funcionário",
   "staff.employee.invite": "Convite para bater o ponto",

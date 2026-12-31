@@ -396,6 +396,8 @@ fiscal_invoice_purge                       purge      physical Excluir nota fisc
 fiscal_invoice_remove                      write      soft     Remover nota fiscal
 fiscal_invoice_retry                       write_s    -        Reenviar nota fiscal rejeitada
 fiscal_invoice_retry_preview               full_read  -        Prévia do reenvio de nota fiscal rejeitada
+fiscal_invoice_ticket_remove               closed     physical -
+fiscal_invoice_ticket_set                  closed     -        -
 fiscal_invoice_update                      write      -        Atualizar nota fiscal
 fiscal_number_void                         closed     -        Inutilizar números de nota fiscal
 fiscal_number_void_preview                 closed     -        -

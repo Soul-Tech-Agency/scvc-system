@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::idempotency::{Attempt, Stored};
-use shared_kernel::{Page, PageRequest, RepositoryError, UseCaseError};
+use shared_kernel::{DomainError, Page, PageRequest, RepositoryError, UseCaseError};
 
 use super::import_repository::{KeyedNote, NoteOutcome, NoteWrite, TitleGuard};
 use uuid::Uuid;
@@ -40,6 +40,20 @@ pub fn check_expected_link(
     })
 }
 
+pub fn ticket_has_invoice(number: &str) -> UseCaseError {
+    UseCaseError::Domain(DomainError::Rule {
+        code: "ticket_has_invoice",
+        message: format!("Este ticket já está ligado à nota {number}."),
+    })
+}
+
+/// The scale ticket of a note, with the code it had when they were tied.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NoteTicket {
+    pub id: Uuid,
+    pub code: String,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct InvoiceFilter {
     pub direction: Option<InvoiceDirection>,
@@ -50,6 +64,7 @@ pub struct InvoiceFilter {
     pub document: Option<String>,
     pub from: Option<NaiveDate>,
     pub to: Option<NaiveDate>,
+    pub ticket_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -341,6 +356,22 @@ pub trait InvoiceRepository: Send + Sync {
         typed: bool,
         guard: Option<&dyn TitleGuard>,
         expected: Option<Option<Uuid>>,
+        action: &ActionPerformed,
+    ) -> Result<(), UseCaseError>;
+
+    async fn ticket(
+        &self,
+        company_id: Uuid,
+        invoice_id: Uuid,
+    ) -> Result<Option<NoteTicket>, RepositoryError>;
+
+    /// Ties a received note to `ticket`, or unties it; a conflict when its ticket is no longer
+    /// `previous`, and refused when another note has `ticket` (`ticket_has_invoice`).
+    async fn save_ticket(
+        &self,
+        invoice: &Invoice,
+        previous: Option<Uuid>,
+        ticket: Option<&NoteTicket>,
         action: &ActionPerformed,
     ) -> Result<(), UseCaseError>;
 

@@ -11,6 +11,7 @@ use shared_kernel::{Actor, DomainError, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
+use super::invoice_ticket::InvoiceTicketData;
 use super::{FiscalState, bad_request, double_option};
 use crate::application::usecases::import::may_import;
 use crate::application::usecases::invoice::InvoiceLabels;
@@ -587,6 +588,8 @@ pub struct InvoiceDetailData {
     title: Option<InvoiceTitleData>,
     #[schema(required = true)]
     link_suggestion: Option<LinkSuggestionData>,
+    #[schema(required = true)]
+    ticket: Option<InvoiceTicketData>,
     purge_on_removal: bool,
 }
 
@@ -631,6 +634,7 @@ impl InvoiceDetailData {
                 label: operation.label,
                 date: operation.date,
             }),
+            ticket: detail.ticket.map(InvoiceTicketData::from),
             purge_on_removal: detail.purge_on_removal,
         }
     }
@@ -675,6 +679,7 @@ pub struct InvoiceListQuery {
     document: Option<String>,
     from: Option<NaiveDate>,
     to: Option<NaiveDate>,
+    ticket_id: Option<Uuid>,
 }
 
 fn invalid(field: &'static str, message: &str) -> Response {
@@ -969,7 +974,7 @@ pub async fn retry_preview(
     security(("session" = []), ("integration_key" = [])),
     params(InvoiceListQuery),
     responses(
-        (status = 200, description = "The company's notes not removed, newest first (`created_at`, then `id`), with SEFAZ's answers, the rule's name, the buyer's name of an issued note, and the files kept; filters: `direction`, `kind`, `status`, `operation` with `operation_id`, `document` (issuer or recipient), and `from`/`to` on `issued_on`, both included", body = InvoiceListBody),
+        (status = 200, description = "The company's notes not removed, newest first (`created_at`, then `id`), with SEFAZ's answers, the rule's name, the buyer's name of an issued note, and the files kept; filters: `direction`, `kind`, `status`, `operation` with `operation_id`, `document` (issuer or recipient), `ticket_id`, and `from`/`to` on `issued_on`, both included", body = InvoiceListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `invoice:read` (`forbidden`)", body = ErrorBody),
@@ -998,6 +1003,7 @@ pub async fn list(
                 document: query.document,
                 from: query.from,
                 to: query.to,
+                ticket_id: query.ticket_id,
             },
         )
         .await?;
@@ -1019,7 +1025,7 @@ pub async fn list(
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The note's id")),
     responses(
-        (status = 200, description = "The note, an issued one with its answers, cancellation, and correction letters (`corrections`, newest first: `status` sending, registered or rejected; `in_force` on the latest registered one); a received one with its signature, protocol, duplicatas, title and link suggestion", body = InvoiceDetailBody),
+        (status = 200, description = "The note, an issued one with its answers, cancellation, and correction letters (`corrections`, newest first: `status` sending, registered or rejected; `in_force` on the latest registered one); a received one with its signature, protocol, duplicatas, title, link suggestion and scale ticket (null without `ticket:read`)", body = InvoiceDetailBody),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `invoice:read` (`forbidden`)", body = ErrorBody),

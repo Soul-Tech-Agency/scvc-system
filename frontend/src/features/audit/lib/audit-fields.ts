@@ -24,6 +24,7 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
   permissions: "Permissões",
   kind: "Tipo",
   scale_code: "Código do ticket",
+  ticket_id: "Ticket",
   direction: "Sentido",
   tare_weight_kg: "Tara",
   gross_weight_kg: "Peso bruto",

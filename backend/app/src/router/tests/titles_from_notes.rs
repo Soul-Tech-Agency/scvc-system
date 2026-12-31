@@ -16,7 +16,7 @@ const CREATE: &str = "/titles/from-fiscal-note";
 const COMPANY_CNPJ: &str = "11222333000181";
 const SUPPLIER_CNPJ: &str = "45723174000110";
 const DUPLICATAS: &str = "<cobr><dup><nDup>001</nDup><dVenc>2026-11-15</dVenc><vDup>5000.00</vDup></dup><dup><nDup>002</nDup><dVenc>2026-12-15</dVenc><vDup>5000.00</vDup></dup></cobr>";
-const ANA: [&str; 4] = [
+pub(super) const ANA: [&str; 4] = [
     "Ana",
     "ana@example.com",
     "(14) 99999-9999",
@@ -80,7 +80,7 @@ async fn confirmation(world: &World, note: &str) -> Value {
 }
 
 /// A restricted member of the company with exactly these permissions.
-async fn member(world: &World, who: [&str; 4], permissions: &[&str]) -> Person {
+pub(super) async fn member(world: &World, who: [&str; 4], permissions: &[&str]) -> Person {
     let [name, email, phone, document] = who;
     let member = person(&world.api, name, email, phone, document).await;
     let (status, body) = world
