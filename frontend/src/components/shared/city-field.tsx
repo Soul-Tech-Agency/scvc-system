@@ -8,6 +8,7 @@ import { FieldErrorMessage } from "@/components/shared/form-field";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { findCities, useCities } from "@/lib/cities";
 import { ADDRESS_MESSAGES } from "@/lib/form-schemas";
+import { formatCount } from "@/lib/formatters";
 import { stateLabel } from "@/lib/states";
 
 const OPTIONS_DRAWN = 50;
@@ -84,7 +85,7 @@ export function CityField<TFieldValues extends FieldValues, TTransformed = TFiel
         placeholder={CITY_FIELD_TEXTS.placeholder}
         searchLabel={CITY_FIELD_TEXTS.search}
         emptyText={`Nenhum município de ${stateLabel(state)} com esse nome.`}
-        countText={(count) => (count === 1 ? "1 município" : `${count} municípios`)}
+        countText={() => (found.length === 1 ? "1 município" : `${formatCount(found.length)} municípios`)}
         footer={cities.isError || (cities.data && found.length === 0) ? CITY_FIELD_TEXTS.typeInstead : undefined}
         disabled={disabled || state === ""}
         onBlur={() => {

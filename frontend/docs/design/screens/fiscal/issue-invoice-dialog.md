@@ -172,7 +172,7 @@ Texts, all approved by the user on 2026-12-16: F-1 "Placas do caminhão"; F-2 "C
 |     11.222.333/0001-81                                       |
 ```
 
-- `RadioField` over `GET /invoices/issue/recipients?sale_id=` (`invoice:create`; no `partner:read` needed: names, CNPJs and the missing address, nothing else of the customer). Nothing is marked, also when a reread leaves only one, and then the focus goes to the first option. More than 6 scroll inside the field. A polite status says "Escolha o CNPJ do comprador para esta nota." when the list shows up.
+- `RadioField` over `GET /invoices/issue/recipients?sale_id=` (`invoice:create`; no `partner:read` needed: names, CNPJs and the missing address, nothing else of the customer). Nothing is marked, also when a reread leaves only one, and then the focus goes to the first option, unless the person is already in "Informações adicionais". More than 6 scroll inside the field. A polite status says "Escolha o CNPJ do comprador para esta nota." when the list shows up.
 - The choice goes as `recipient_document_id` in the preview and in the issue. Changing it runs the preview again; the text and the UFs chosen stay.
 
 | Case | What the user sees |
