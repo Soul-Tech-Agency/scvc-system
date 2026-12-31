@@ -10,7 +10,16 @@ import { server } from "@/test/msw/server";
 
 import { TitlePage } from "../../components/title-page";
 import { TitlesPage } from "../../components/titles-page";
-import { ACCOUNT_ID, SETTLEMENT_ID, TITLE_ID, aCategory, aSettlement, aTitle, anAccount } from "../../test/factories";
+import {
+  ACCOUNT_ID,
+  SETTLEMENT_ID,
+  TITLE_ID,
+  aCategory,
+  aSettlement,
+  aTitle,
+  anAccount,
+  anInstallment,
+} from "../../test/factories";
 import { renderPage, serveAccounts, serveCategories, serveTitle, serveTitles } from "../../test/helpers";
 import { BOTH_SIDES_TEXTS } from "../texts";
 import { failure, serveLinks, sharedHttp } from "../test/serve";
@@ -47,6 +56,7 @@ function aBalance(overrides: Partial<ReturnType<typeof aTitle>> = {}) {
     counterpart_company_name: OTHER,
     amount: OPEN,
     open_amount: OPEN,
+    installments: [anInstallment({ amount: OPEN, open: OPEN })],
     can_settle_both_sides: true,
     ...overrides,
   });
