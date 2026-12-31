@@ -18,6 +18,7 @@ export type SavedContractAdvance = components["schemas"]["SavedContractAdvanceDa
 export type RegisterContractAdvanceBody = components["schemas"]["RegisterContractAdvanceBody"];
 export type LinkContractAdvanceBody = components["schemas"]["LinkContractAdvanceBody"];
 export type LinkableTransaction = components["schemas"]["LinkableTransactionData"];
+export type AdvanceOpenTitle = components["schemas"]["AdvanceOpenTitleData"];
 export type BillAdvance = components["schemas"]["TitleContractAdvanceData"];
 export type DeductContractAdvanceBody = components["schemas"]["DeductContractAdvanceBody"];
 

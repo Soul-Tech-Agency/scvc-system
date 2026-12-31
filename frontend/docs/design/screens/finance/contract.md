@@ -164,7 +164,7 @@ Above "O contrato", only the ones that apply (each an `Alert`, `role="status"`):
 
 ### Adiantamentos
 
-`contract-advances.md`, sections 1 to 3. With any advance, live or reversed, it is the first section, right after the notices; with none, it comes after "Andamento".
+`contract-advances.md`, sections 1 to 6. With any advance, live or reversed, it is the first section, right after the notices; with none, it comes after "Andamento".
 
 ### O contrato
 
@@ -247,6 +247,8 @@ One row per fixation, oldest first. Registered with `fixation-dialog.md`.
 ### Fixações (purchase contract a fixar) and Entregas (the others)
 
 The rows are the contract's purchases (or sales), the latest 10, newest first, with the link "Ver todas as compras deste contrato" (or "vendas") to the list filtered by `contrato` and `periodo=todos`. The section's heading says which: "Entregas (compras)" for a purchase contract with a fixed price, "Entregas (vendas)" for a sale contract, and "Fixações" for a purchase contract a fixar (the table's hidden caption is "Entregas do contrato" or "Fixações do contrato").
+
+On a contract with a live advance, each row is a block, at every width, with the figures of its bill and "Abater adiantamento": `contract-advances.md`, section 6.
 
 Purchase contract a fixar, "Fixações":
 

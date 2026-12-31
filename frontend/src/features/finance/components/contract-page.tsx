@@ -29,7 +29,7 @@ import { usePageError } from "@/lib/page-hold";
 import { todayInBrasilia } from "@/lib/period";
 import { useMediaQuery } from "@/lib/use-media-query";
 
-import type { ContractAdvance } from "../api/contract-advances";
+import type { AdvanceOpenTitle, ContractAdvance } from "../api/contract-advances";
 import { useContractLinks, type ContractLink } from "../api/contract-links";
 import {
   RemovedContractError,
@@ -81,6 +81,7 @@ import {
   productPath,
   titleHref,
 } from "../lib/paths";
+import { useCanDeductAdvance } from "../lib/use-can-deduct-advance";
 import { BlocksSkeleton, TitleSkeleton } from "./detail-parts";
 import { PrintContractButton } from "./print-contract-button";
 import { BrokerDueDateDialog } from "./broker-due-date-dialog";
@@ -103,6 +104,7 @@ import { QualityItemsList } from "./quality-items-list";
 import { ContractLinkDialog } from "./contract-link-dialog";
 import { ProgressBar, SackAbbr, invoiceText, partOfText, sacks } from "./contract-parts";
 import { DeliveriesSection, LinksSection, SaleFixationsSection, SectionHeading, linkPartner } from "./contract-sections";
+import { DeductAdvanceDialog, UndoDeductionDialog, type DeductionToUndo } from "./deduct-advance-dialog";
 import {
   BarterProgressBadge,
   ContractKindBadge,
@@ -676,7 +678,9 @@ type Opened =
   | { kind: "split-ticket" }
   | { kind: "advance" }
   | { kind: "link-advance" }
-  | { kind: "reverse-advance"; advance: ContractAdvance };
+  | { kind: "reverse-advance"; advance: ContractAdvance }
+  | { kind: "deduct"; titleId: string; bills: readonly AdvanceOpenTitle[] }
+  | { kind: "undo-deduction"; deduction: DeductionToUndo };
 
 function ContractView({ contract, query }: { contract: Contract; query: ReturnType<typeof useContract> }) {
   const router = useRouter();
@@ -710,6 +714,7 @@ function ContractView({ contract, query }: { contract: Contract; query: ReturnTy
     readAccounts: useCan("account:read"),
     readTransactions: useCan("transaction:read"),
     reverse: useCan("settlement:delete"),
+    deduct: useCanDeductAdvance(),
   };
   const queryClient = useQueryClient();
   const tolerance = useTolerateContract();
@@ -875,6 +880,8 @@ function ContractView({ contract, query }: { contract: Contract; query: ReturnTy
       }}
       canRead={canReadDeliveries}
       canRegister={open && kind === "purchase" && can.buy}
+      showBills={CONTRACT_ADVANCES_OFFERED && !saleToBeFixed && (contract.advances?.advanced ?? 0) > 0}
+      onDeduct={can.deduct ? (titleId) => show({ kind: "deduct", titleId, bills: [] }) : null}
       onSplitTicket={
         open && kind === "sale" && contract.agreed_value == null && can.readSales && can.updateSale
           ? () => show({ kind: "split-ticket" })
@@ -884,6 +891,7 @@ function ContractView({ contract, query }: { contract: Contract; query: ReturnTy
   );
   const removingLink = opened?.kind === "remove-link" ? opened.link : null;
   const hasAdvances = (contract.advances?.items.length ?? 0) > 0;
+  const billsToDeduct = contract.advances?.open_titles ?? [];
   const advancesSection =
     contract.advances && (hasAdvances || CONTRACT_ADVANCES_OFFERED) ? (
       <ContractAdvancesSection
@@ -904,7 +912,13 @@ function ContractView({ contract, query }: { contract: Contract; query: ReturnTy
             ? () => show({ kind: "link-advance" })
             : null
         }
+        onDeduct={
+          can.deduct && contract.advances.balance > 0 && billsToDeduct.length > 0
+            ? () => show({ kind: "deduct", titleId: billsToDeduct[0].title_id, bills: billsToDeduct })
+            : null
+        }
         onReverse={can.reverse ? (advance) => show({ kind: "reverse-advance", advance }) : null}
+        onUndoDeduction={can.reverse ? (deduction) => show({ kind: "undo-deduction", deduction }) : null}
       />
     ) : null;
 
@@ -1102,6 +1116,24 @@ function ContractView({ contract, query }: { contract: Contract; query: ReturnTy
           focusAfter.current = "advances";
         }}
         onRefresh={() => void query.refetch()}
+        onCloseAutoFocus={closeAutoFocus}
+      />
+      <DeductAdvanceDialog
+        titleId={visible && opened?.kind === "deduct" ? opened.titleId : null}
+        choice={opened?.kind === "deduct" ? { description: title, bills: opened.bills } : undefined}
+        onClose={() => setVisible(false)}
+        onDeducted={() => {
+          focusAfter.current = "advances";
+        }}
+        onCloseAutoFocus={closeAutoFocus}
+      />
+      <UndoDeductionDialog
+        target={opened?.kind === "undo-deduction" ? opened.deduction : null}
+        open={visible && opened?.kind === "undo-deduction"}
+        onOpenChange={changeVisible}
+        onUndone={() => {
+          focusAfter.current = "advances";
+        }}
         onCloseAutoFocus={closeAutoFocus}
       />
       <RemoveLinkDialog

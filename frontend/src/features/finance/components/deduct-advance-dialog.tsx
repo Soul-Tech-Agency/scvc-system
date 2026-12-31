@@ -2,7 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 
 import { CLOSE_LABEL, ConfirmDialog } from "@/components/shared/confirm-dialog";
@@ -16,13 +16,20 @@ import { MoneyInput } from "@/components/shared/money-input";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Button } from "@/components/ui/button";
 import { DialogFooter } from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { isApiError } from "@/lib/api/api-error";
 import { REGISTER_KEY_ERRORS, isFirstAnswerLost, useRegisterKeys } from "@/lib/api/register-key";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
 import { useRegisterOutcome } from "@/lib/use-register-outcome";
 
-import { DEDUCT_ADVANCE_PATH, useDeductContractAdvance, type BillAdvance } from "../api/contract-advances";
+import {
+  DEDUCT_ADVANCE_PATH,
+  useDeductContractAdvance,
+  type AdvanceOpenTitle,
+  type BillAdvance,
+} from "../api/contract-advances";
 import { refreshAfterNotCharged, useReverseNotCharged } from "../api/not-charged";
 import { titleQueryOptions, type TitleWithPaymentAccount } from "../api/titles";
 import {
@@ -31,6 +38,7 @@ import {
   UNLINK_REASON,
   billOfAdvanceText,
   deductionText,
+  openBillText,
   undoDeductionTitle,
 } from "../lib/contract-advances";
 import { isTitleKind } from "../lib/labels";
@@ -73,6 +81,7 @@ function DeductForm({
   advance,
   companyId,
   deduct,
+  takesFocus,
   onRefresh,
   onDone,
   onCancel,
@@ -81,6 +90,7 @@ function DeductForm({
   advance: BillAdvance;
   companyId: string | undefined;
   deduct: Deduct;
+  takesFocus: () => boolean;
   onRefresh: () => void;
   onDone: () => void;
   onCancel: () => void;
@@ -100,9 +110,12 @@ function DeductForm({
   const typed = useWatch({ control: form.control, name: "amount" });
   const amount = typeof typed === "number" && typed > 0 && typed <= advance.available ? typed : null;
 
+  const focusAmount = useEffectEvent(() => {
+    if (takesFocus()) form.setFocus("amount");
+  });
   useEffect(() => {
-    form.setFocus("amount");
-  }, [form]);
+    focusAmount();
+  }, []);
 
   const onSubmit = async (valid: DeductAdvanceValues) => {
     setConflict(false);
@@ -172,12 +185,14 @@ function DeductBody({
   titleId,
   companyId,
   deduct,
+  takesFocus,
   onDone,
   onCancel,
 }: {
   titleId: string;
   companyId: string | undefined;
   deduct: Deduct;
+  takesFocus: () => boolean;
   onDone: () => void;
   onCancel: () => void;
 }) {
@@ -223,6 +238,7 @@ function DeductBody({
       advance={advance}
       companyId={companyId}
       deduct={deduct}
+      takesFocus={takesFocus}
       onRefresh={() => {
         void bill.refetch();
         setRead(null);
@@ -233,35 +249,99 @@ function DeductBody({
   );
 }
 
+function BillSelect({
+  bills,
+  value,
+  disabled,
+  onChange,
+}: {
+  bills: readonly AdvanceOpenTitle[];
+  value: string;
+  disabled: boolean;
+  onChange: (titleId: string) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="flex flex-col gap-2">
+      <Label htmlFor={id}>{ADVANCE_TEXTS.billToDeduct}</Label>
+      <Select value={value} onValueChange={onChange} disabled={disabled}>
+        <SelectTrigger
+          id={id}
+          className="w-full max-md:h-11 max-sm:min-h-11 max-sm:text-left max-sm:whitespace-normal max-sm:data-[size=default]:h-auto max-sm:*:data-[slot=select-value]:line-clamp-none"
+        >
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent position="popper" align="start">
+          {bills.map((bill) => (
+            <SelectItem key={bill.title_id} value={bill.title_id}>
+              {openBillText(bill)}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
+
 export function DeductAdvanceDialog({
-  titleId,
+  titleId: firstTitleId,
   companyId,
-  onClose,
+  choice,
+  onClose: close,
   onDeducted,
   onCloseAutoFocus,
 }: {
   titleId: string | null;
   companyId?: string;
+  choice?: { description: string; bills: readonly AdvanceOpenTitle[] };
   onClose: () => void;
   onDeducted?: () => void;
   onCloseAutoFocus?: (event: Event) => void;
 }) {
   const deduct = useDeductContractAdvance();
+  const [chosen, setChosen] = useState<string | null>(null);
+  const choosing = useRef(false);
+  const titleId = firstTitleId && (chosen ?? firstTitleId);
+  const choices = choice && choice.bills.length > 1 ? choice : null;
+  const onClose = () => {
+    choosing.current = false;
+    setChosen(null);
+    close();
+  };
+  const takesFocus = () => {
+    const leftOnTheChoice = choosing.current;
+    choosing.current = false;
+    return !leftOnTheChoice;
+  };
   return (
     <FormDialog
       title={ADVANCE_TEXTS.deduct}
-      description={titleId ? <BillDescription titleId={titleId} companyId={companyId} /> : null}
+      description={
+        choices ? choices.description : titleId ? <BillDescription titleId={titleId} companyId={companyId} /> : null
+      }
       pending={deduct.isPending}
       open={titleId !== null}
       onOpenChange={onClose}
       onCloseAutoFocus={onCloseAutoFocus}
     >
+      {titleId && choices ? (
+        <BillSelect
+          bills={choices.bills}
+          value={titleId}
+          disabled={deduct.isPending}
+          onChange={(next) => {
+            choosing.current = true;
+            setChosen(next);
+          }}
+        />
+      ) : null}
       {titleId ? (
         <DeductBody
           key={titleId}
           titleId={titleId}
           companyId={companyId}
           deduct={deduct}
+          takesFocus={takesFocus}
           onDone={() => {
             onDeducted?.();
             onClose();

@@ -2,9 +2,12 @@ import type { components } from "@/lib/api/schema";
 import { formatCount, formatDate, formatMoney } from "@/lib/formatters";
 
 import type {
+  AdvanceOpenTitle,
   AdvanceReversal,
   BillAdvance,
   ContractAdvance,
+  ContractAdvanceMove,
+  ContractAdvances,
   LinkableTransaction,
 } from "../api/contract-advances";
 import type { Contract } from "../api/contracts";
@@ -78,6 +81,11 @@ export const ADVANCE_TEXTS = {
   deductionUndone: "Abatimento desfeito.",
   alreadyUndone: "Esse abatimento já foi desfeito.",
   onlyOwnerReopens: "Só o dono pode reabrir o mês.",
+  undo: "Desfazer",
+  billToDeduct: "Conta",
+  billValue: "Valor da conta",
+  billOpen: "Em aberto",
+  noBill: "Sem conta ainda",
 };
 
 export const OWED_ON_BILL_TEXTS: Readonly<Record<TitleKind, { label: string; left: string }>> = {
@@ -244,4 +252,27 @@ export function deductionText(
 
 export function undoDeductionTitle(amount: number): string {
   return `Desfazer o abatimento de ${formatMoney(amount)}?`;
+}
+
+export function loadOfText(loadOn: string): string {
+  return `Carga de ${formatDate(loadOn)}`;
+}
+
+export function openBillText({ load_on, due_on, open_amount }: AdvanceOpenTitle): string {
+  return `${loadOfText(load_on)} · vence ${formatDate(due_on)} · falta ${formatMoney(open_amount)}`;
+}
+
+export function deductFromLoadName(loadOn: string): string {
+  return `Abater adiantamento da carga de ${formatDate(loadOn)}`;
+}
+
+export function undoMoveName({ moved_on, amount }: Pick<ContractAdvanceMove, "moved_on" | "amount">): string {
+  return `Desfazer o abatimento de ${formatDate(moved_on)} de ${formatMoney(amount)}`;
+}
+
+export function offsetAmount({ items }: Pick<ContractAdvances, "items">, offsetId: string): number {
+  return items
+    .flatMap((advance) => advance.moves)
+    .filter((move) => move.offset_id === offsetId && !move.reversal)
+    .reduce((total, move) => total + move.amount, 0);
 }

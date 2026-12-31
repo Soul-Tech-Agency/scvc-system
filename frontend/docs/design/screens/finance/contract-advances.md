@@ -8,7 +8,7 @@ Feature: `docs/product/features/contract-advances.md` (its 2026-12-30 decisions 
 
 **API names of slices 7 and later are proposals**; those of slices 1 to 6 are the ones built. The Architect's names win; the screen shows the API's error message as it comes.
 
-**Built: slices 3 and 4** (sections 1, 2, 3, 4, 9 and 10, and the contract's removal), with one part waiting for the API: the strip of section 9; **and the first part of slice 6** (section 5, except the contract block's button, and section 6, except the contract's loads, "Desfazer" in its block, and the undo of a load). The wireframes show the buttons of every slice; only those of a built slice are drawn.
+**Built: slices 3 and 4** (sections 1, 2, 3, 4, 9 and 10, and the contract's removal), with one part waiting for the API: the strip of section 9; **and the first part of slice 6** (sections 5 and 6, except the undo of a load). The wireframes show the buttons of every slice; only those of a built slice are drawn.
 
 **Switch:** "Registrar adiantamento", "Ligar lançamento que já existe" and everything of "Abater adiantamento" (the dialog, its buttons, the notice, the warning in "Dar baixa") are offered only while `CONTRACT_ADVANCES_OFFERED` (`src/features/finance/lib/contract-advances.ts`) is `true`. It goes on in the same release as the server's `CONTRACT_ADVANCE_ACTIVE`. While it is off, the block shows only on a contract that already has an advance, with its "Estornar" or "Desligar do contrato", which the server accepts either way; a deduction that exists keeps its row and its "Desfazer abatimento".
 
@@ -80,7 +80,7 @@ Adiantamentos                [ Registrar adiantamento ] [ Ligar lançamento que 
 |---|---|
 | Figures | `advanced`, `deducted`, `returned`, `balance` |
 | Advance line | `items[].paid_on`, `.amount`, `.account_name` (only with `account:read`; otherwise omitted), `.balance`, `.created_by_name`, `.notes`, `.linked` |
-| Deduction | `items[].moves[]` of `kind` `deduction`: `.id`, `.moved_on`, `.amount`, `.title_id` ("Ver a conta"); the load's date comes with slice 5 |
+| Deduction | `items[].moves[]` of `kind` `deduction`: `.id`, `.moved_on`, `.amount`, `.title_id` ("Ver a conta"); `.load_on` ("Carga de {data}"), `.offset_id` ("Desfazer") |
 | Devolução | `items[].moves[]` of `kind` `return`: `.id`, `.moved_on`, `.amount`, `.account_name` |
 | Reversed (any of the three) | `.reversal.at`, `.reversal.by_name`, `.reversal.reason` |
 
@@ -90,7 +90,8 @@ A reversed row, shown only with "Mostrar estornados", keeps its values struck th
 |---|---|
 | Registrar adiantamento | open contract, `settlement:create`, `account:read` |
 | Ligar lançamento que já existe | open contract, `settlement:create`, `transaction:read` (slice 4) |
-| Abater adiantamento | balance above 0 and an open bill of the contract accepts it, `settlement:create` (also on a closed contract) |
+| Abater adiantamento | balance above 0 and `open_titles` not empty; beside the other buttons of the header, `settlement:create` (also on a closed contract) |
+| Desfazer (a deduction) | `settlement:delete`; a live one, also with the switch off. Its dialog names the whole deduction, which may come from several advances |
 | Registrar devolução | balance above 0, `settlement:create`, `account:read` (open or closed; slice 8) |
 | Estornar / Desligar do contrato | `settlement:delete`; open or closed contract. A linked advance has only "Desligar do contrato" |
 
@@ -225,7 +226,7 @@ One `Dialog`, used everywhere (`deduct-advance-dialog.tsx`). It reads `GET /titl
 
 | Label | Type | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
-| Conta (only from the contract block, with more than one open bill) | `Select` "Carga de {data} · vence {data} · falta {valor}" | yes | earliest due | "Escolha a conta." | `title_id` |
+| Conta (only from the contract block, with more than one open bill) | `Select` "Carga de {data} · vence {data} · falta {valor}" | yes | earliest due (`open_titles[0]`), so it is never empty | none | `title_id` |
 | Valor a abater | `MoneyInput`, value selected on focus | yes | the API's proposal (the most that fits) | "Informe um valor maior que zero." · "O valor passa do saldo do adiantamento." · "O valor passa do que falta nesta conta." | `amount` |
 
 - The question line is `role="status"` and follows the typed amount. Sale: "a receber". When nothing is left: "Abater R$ 39.000,00 do adiantamento? A conta fica quitada." With balance left over, a second line "Sobram R$ 21.000,00 de adiantamento."
@@ -259,7 +260,7 @@ One `Dialog`, used everywhere (`deduct-advance-dialog.tsx`). It reads `GET /titl
 
 **"Dar baixa" (`settlement-dialog.md`)**: with a balance that fits this bill, an `Alert` warning under the title: "Este contrato tem R$ 20.000,00 de adiantamento para abater." and the `outline` button "Abater adiantamento", which closes this dialog and opens section 5. It never blocks "Dar baixa" (AC-21) and does not take the first focus. The dialog reads the bill for it only for a load's bill (`purchase`, `sale`, `sale_allocation`) and only with the switch on.
 
-**Loads on the contract (AC-11).** The "Entregas" table (purchase contract a fixar: "Fixações") gains, with `title:read`, "Valor da conta", "Abatido", "Pago" (sale: "Recebido") and "Em aberto", all right-aligned; "Valor" of the load stays. Below 1280 px each row is a block with these as pairs. A load with no bill shows "Sem conta ainda". A row with something to deduct has "Abater adiantamento" (name "Abater adiantamento da carga de 10/02/2027"). On a sale contract a fixar the bills belong to fixations: the same columns go on "Fixações" (slice 9), not on the loads. API: `bill_amount`, `bill_advance_deducted`, `bill_paid`, `bill_open`, `title_id` per row.
+**Loads on the contract (AC-11).** On a contract with a live advance, "Entregas" (purchase contract a fixar: "Fixações") shows, with `title:read`, "Valor da conta", "Abatido", "Pago" (sale: "Recebido", both without the deducted part) and "Em aberto"; "Valor" of the load stays. Each load is then a block with these as pairs at every width: the page is 768 px wide at most, and ten columns don't fit. Any other contract keeps its table. A load with no bill shows "Sem conta ainda". A row with something to deduct has "Abater adiantamento" (name "Abater adiantamento da carga de 10/02/2027"). On a sale contract a fixar the bills belong to fixations: the same columns go on "Fixações" (slice 9), not on the loads. API: `title_id`, `title_amount`, `title_advance_amount`, `title_settled_amount`, `title_open_amount`, `title_advance_available` of the purchase, the sale, or this contract's allocation of a divided sale.
 
 **Refusals on other screens (AC-31, AC-32):** undoing a load, changing its price or buyer, or moving it to another contract answers "Desfaça o abatimento do adiantamento antes." Show it in that dialog's `Alert`, with "Ver a conta". Nothing is typed again.
 
@@ -360,7 +361,7 @@ A button without its permission is not drawn. A 403 on a write: "Você não tem 
 ## Accessibility
 
 - "Adiantamentos" is an `h2` section; advances are a `ul`, movements a nested `ul` named "Movimentos do adiantamento de {data}".
-- Every row button names its object: "Estornar o adiantamento de 05/02/2027 de R$ 30.000,00", "Desfazer o abatimento de 08/02/2027", "Estornar a devolução de 20/02/2027".
+- Every row button names its object: "Estornar o adiantamento de 05/02/2027 de R$ 30.000,00", "Desfazer o abatimento de 08/02/2027 de R$ 30.000,00", "Estornar a devolução de 20/02/2027".
 - "Estornado", "Lançamento já existente" and "Encerrado" are words, never only color or strike-through.
 - A disabled action has its reason as visible text tied by `aria-describedby`, and stays focusable.
 - Dialogs: keyboard only from start to end; focus returns to the opener, or to the section heading when the opener is gone. A dialog that opens by itself takes focus, is named by its title, and returns focus to the page's `h1`.
