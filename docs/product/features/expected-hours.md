@@ -1,6 +1,6 @@
 # Expected hours, absences and holidays on the time clock (backlog #170)
 
-**Status:** slices 1 to 3 built in the API (2026-12-30), and the two dialogs of slice 4 (schedule and absences) on the employee's page; the rest of slice 4, and slice 5, can start · **Track:** Full (new tables, personal data) · **Modules:** `staff` (owner), frontend (`staff`) · **Company kinds:** both · **Input:** user, 2026-12-29 (FOL-13, FOL-P7) · **Replaces:** "The work schedule (jornada)" in the Out of scope of [time-clock](time-clock.md); the rest of that line stays out · **Rules:** [Expected hours](../../../backend/crates/staff/docs/expected-hours.md), [Pairs and hours, The monthly sheet](../../../backend/crates/staff/docs/time-clock.md)
+**Status:** slices 1 to 4 built (2026-12-30), and the print and the closing's dialog of slice 5; "Ponto do dia" is left · **Track:** Full (new tables, personal data) · **Modules:** `staff` (owner), frontend (`staff`) · **Company kinds:** both · **Input:** user, 2026-12-29 (FOL-13, FOL-P7) · **Replaces:** "The work schedule (jornada)" in the Out of scope of [time-clock](time-clock.md); the rest of that line stays out · **Rules:** [Expected hours](../../../backend/crates/staff/docs/expected-hours.md), [Pairs and hours, The monthly sheet](../../../backend/crates/staff/docs/time-clock.md)
 
 All names and figures here are invented.
 
