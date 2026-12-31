@@ -17,7 +17,15 @@ import { PageHeader } from "@/components/shared/page-header";
 import { StillWaitingNotice } from "@/components/shared/still-waiting-notice";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableFooter,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
 import { focusPageHeading } from "@/lib/focus-page-heading";
@@ -32,8 +40,10 @@ import { purchaseQueryOptions, type Purchase } from "../api/purchases";
 import { takeArrivalFocus } from "../lib/arrival-focus";
 import {
   operationTitle,
+  partOrigin,
   producerName,
   purchaseMomentText,
+  purchaseParts,
   purchasePrice,
   purchasePriceOrigin,
   purchaseUsedBoardPrice,
@@ -294,14 +304,19 @@ function ContractValue({ purchase }: { purchase: Purchase }) {
   );
 }
 
+type ValueRow = { quantity: number; price: number | null; origin: string | null; value: number | null };
+
 function ValuesSection({ purchase }: { purchase: Purchase }) {
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const item = purchase.items[0];
-  const price = purchasePrice(purchase);
-  const origin = purchasePriceOrigin(purchase);
-  const quantity = item?.quantity ?? purchase.quantity;
-  const value = item?.value ?? purchase.value;
-  const originCell = origin ?? <EmptyValue />;
+  const rows: ValueRow[] = purchaseParts(purchase)?.map((part) => ({ ...part, origin: partOrigin(part) })) ?? [
+    {
+      quantity: item?.quantity ?? purchase.quantity,
+      price: purchasePrice(purchase),
+      origin: purchasePriceOrigin(purchase),
+      value: item?.value ?? purchase.value,
+    },
+  ];
   return (
     <DetailSection id="valores" title={PURCHASE_TEXTS.values}>
       {isDesktop ? (
@@ -325,32 +340,58 @@ function ValuesSection({ purchase }: { purchase: Purchase }) {
               </TableRow>
             </TableHeader>
             <TableBody>
-              <TableRow className="hover:bg-transparent">
-                <TableCell className="px-3 text-right align-top">
-                  <Quantity value={quantity} unit="sc" abbr />
-                </TableCell>
-                <TableCell className="px-3 text-right align-top">
-                  <Money value={price} per="sc" />
-                </TableCell>
-                <TableCell className="px-3 align-top whitespace-normal wrap-anywhere">{originCell}</TableCell>
-                <TableCell className="px-3 text-right align-top">
-                  <Money value={value} />
-                </TableCell>
-              </TableRow>
+              {rows.map((row, index) => (
+                <TableRow key={row.origin} className="hover:bg-transparent">
+                  <TableCell className="px-3 text-right align-top">
+                    <Quantity value={row.quantity} unit="sc" abbr={index === 0} />
+                  </TableCell>
+                  <TableCell className="px-3 text-right align-top">
+                    <Money value={row.price} per="sc" />
+                  </TableCell>
+                  <TableCell className="px-3 align-top whitespace-normal wrap-anywhere">
+                    {row.origin ?? <EmptyValue />}
+                  </TableCell>
+                  <TableCell className="px-3 text-right align-top">
+                    <Money value={row.value} />
+                  </TableCell>
+                </TableRow>
+              ))}
             </TableBody>
+            {rows.length > 1 ? (
+              <TableFooter>
+                <TableRow className="hover:bg-transparent">
+                  <TableHead scope="row" colSpan={3} className="px-3 font-semibold">
+                    {PURCHASE_TEXTS.grossLabel}
+                  </TableHead>
+                  <TableCell className="px-3 text-right font-semibold">
+                    <Money value={purchase.value} />
+                  </TableCell>
+                </TableRow>
+              </TableFooter>
+            ) : null}
           </Table>
         </div>
       ) : (
-        <div aria-label={PURCHASE_TEXTS.valuesCaption} role="group" className="flex flex-col gap-2 surface p-3 text-base">
-          <p className="flex flex-wrap justify-between gap-2 tabular-nums">
-            <Quantity value={quantity} unit="sc" abbr />
-            <Money value={price} per="sc" />
-          </p>
-          <p className="text-sm text-muted-foreground wrap-anywhere">{originCell}</p>
-          <p className="flex justify-between gap-2 font-semibold">
-            <span>Valor</span>
-            <Money value={value} />
-          </p>
+        <div aria-label={PURCHASE_TEXTS.valuesCaption} role="group" className="flex flex-col gap-3 text-base">
+          {rows.map((row, index) => (
+            <div key={row.origin} className="flex flex-col gap-2 surface p-3">
+              <p className="flex flex-wrap justify-between gap-2 tabular-nums">
+                <Quantity value={row.quantity} unit="sc" abbr={index === 0} />
+                <Money value={row.price} per="sc" />
+              </p>
+              <p className="text-sm text-muted-foreground wrap-anywhere">{row.origin ?? <EmptyValue />}</p>
+              <p className="flex justify-between gap-2 font-semibold">
+                <span>Valor</span>
+                <Money value={row.value} />
+              </p>
+            </div>
+          ))}
+          {rows.length > 1 ? (
+            <p className="flex justify-between gap-2 rounded-lg bg-muted/50 p-3 font-semibold">
+              <span>{PURCHASE_TEXTS.grossLabel}</span>
+              <Money value={purchase.value} />
+            </p>
+          ) : null}
         </div>
       )}
       {purchaseUsedBoardPrice(purchase) ? (

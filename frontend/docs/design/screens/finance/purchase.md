@@ -155,7 +155,7 @@ One block, always first. Its title is the situation's word, with the hidden pref
 
 ### Valores
 
-A table of one row (a purchase has one item), `text-base`, right-aligned numbers:
+A table of one row (a purchase has one item), `text-base`, right-aligned numbers. A purchase with two prices (`over_contract`, below) has a row for each part:
 
 | Column | Content | API field |
 |---|---|---|
@@ -163,6 +163,8 @@ A table of one row (a purchase has one item), `text-base`, right-aligned numbers
 | Preço | `Money` with `per="sc"`; "—" while Sem preço | `items[0].price_per_sack` |
 | De onde vem o preço | by origin: "Lousa de {preço da lousa} (desde {data e hora}) mais adicional de {adicional}" (a `spot_price`: `spot_price.board_price`, `spot_price.board_price_effective_at`, `spot_price.premium`) · "Lousa de {…} mais adicional do contrato de {adicional}" (a contract a fixar: `items[0].board_price`, `items[0].board_price_effective_at`, `contract_premium`) · "Preço do contrato" (`contract_pricing` is `fixed`) · "—" (no price) | `spot_price`, `items[0]`, `contract_*` |
 | Valor | `Money` | `items[0].value` (and `value` of the purchase) |
+
+**Two prices** (`purchase-form.md`, "The sacks above a fixed-price contract"): the row "300,00 sc · R$ 110,00 / sc · Preço do contrato · R$ 33.000,00", the row "100,00 sc · R$ 120,00 / sc · Acima do contrato · R$ 12.000,00", and the total "Valor da compra · R$ 45.000,00" (`value`). The second row is `over_contract` (`quantity`, `price_per_sack`, `value`); the first is the rest of `quantity` and `value` at `over_contract.contract_price_per_sack`, and is absent when no sack is left for it. `items[0].price_per_sack` is then a rounded average and is not shown, except to who has no `contract:read`: `over_contract.quantity` and `value` come `null`, and the single row says "Preço médio". On a phone each part is a card, with the total under them.
 
 Under it, when the price came from the lousa: "A lousa muda ao longo do dia. Esta compra guarda a que usou: se uma lousa nova for lançada depois, o preço dela não muda." (AC-5).
 
@@ -249,7 +251,7 @@ The fields are the price block of `purchase-form.md` ("Pela lousa do dia" or "Po
 
 | Action | What it does | Call |
 |---|---|---|
-| Definir preço (submit; pending "Salvando…") | on 200 the dialog closes, toast "Preço definido.", the page asks for the purchase again and shows the new block (and the conta) | `PATCH /purchases/{id}` with **one** of `spot_price: { board_price_id, premium }` (both optional: the lousa in effect at the end of the purchase's date, and no adicional) or `contract: { contract_id, board_price_id }` (`board_price_id` only for a contract a fixar); both together is a 422 `invalid` on `contract`, neither changes nothing; never `purchased_at`: any other field is a 400 (`finance_purchase_update`) |
+| Definir preço (submit; pending "Salvando…") | on 200 the dialog closes, toast "Preço definido.", the page asks for the purchase again and shows the new block (and the conta) | `PATCH /purchases/{id}` with **one** of `spot_price: { board_price_id, premium }` (both optional: the lousa in effect at the end of the purchase's date, and no adicional) or `contract: { contract_id, board_price_id }` (`board_price_id` only for a contract a fixar); both together is a 422 `invalid` on `contract`, neither changes nothing; never `purchased_at`: any other field is a 400 (`finance_purchase_update`). Above a fixed-price contract, also `price_per_sack`, `over_contract_quantity` and `confirm_over_contract` (`purchase-form.md`) |
 | Cancelar, `X`, Esc | closes with no question | none |
 
 Errors: `purchase_not_pending` ("Esta compra já tem preço ou foi cancelada.") as an `Alert` destructive inside the dialog with the button "Atualizar"; `board_price_missing`, `board_price_not_in_effect`, `contract_mismatch`, `contract_harvest_mismatch`, and `contract_closed` under their fields, as in the form; 409 `conflict` (the purchase or the contract changed at the same time) as an `Alert` with "Atualizar"; the rest as in section 9.
@@ -278,6 +280,7 @@ As built (flat names; Q34 and Q37 answered):
 | Purchase | `id`, `producer_id`, `producer_name`, `product_id`, `product_name`, `harvest_id`, `harvest_name` (both `null` for sem safra), `quantity`, `purchased_on`, `purchased_at` (`null` when unknown), `status`, `stock_movement_id` (`null` until the grain moved), `rejection_code` (when the stock refused), `producer_note` (`null` when it was never asked), `value`, `created_at` |
 | Price | `spot_price: { board_price_id, board_price, board_price_effective_at, premium }` or `null`; `contract_id`, `contract_number` (`null` without a number), `contract_kind`, `contract_partner_name`, `contract_quantity`, `contract_pricing`, `contract_price_per_sack`, `contract_premium`, `contract_payment_modality` (all `null` without a contract) |
 | Item (one) | `items[0]`: `quantity`, `price_per_sack`, `board_price_id`, `board_price`, `board_price_effective_at`, `value` |
+| Above the contract | `over_contract: { contract_price_per_sack, price_per_sack, quantity, value }`, only with two prices (`quantity` and `value` are `null` without `contract:read`) |
 | Conta | `title_id`, `title_description`, `title_amount` (the **net** value when taxes were withheld), `title_status`, `title_overdue`, `title_next_due_on`, `title_installments_count`, `title_has_settlements` (all `null` without one) |
 | Taxes and values | `withholdings` (`tax_id`, `name`, `rate`, `amount`, `status`), `gross_value`, `withheld_value`, `net_value` (the last three `null` while Sem preço), `competence`, `competence_pending`, `competence_pending_reason` (both `null` while no other month waits) |
 | Broker | `commission` (`id`, `value`, `status`), or `null` (no commission, or a caller without `commission:read`) |
