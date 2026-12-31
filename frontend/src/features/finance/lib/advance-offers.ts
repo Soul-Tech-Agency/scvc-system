@@ -1,3 +1,4 @@
+import type { Fixation } from "../api/fixations";
 import type { Purchase } from "../api/purchases";
 import type { Sale } from "../api/sales";
 
@@ -11,6 +12,10 @@ export const NO_OFFER: AdvanceOffer = { bills: [], waiting: false };
 
 export function hasAdvanceToDeduct({ title_id, title_advance_available }: LoadBill): boolean {
   return title_id !== null && (title_advance_available ?? 0) > 0;
+}
+
+export function fixationToDeduct({ receivable_id, receivable_advance_available }: Fixation): string | null {
+  return (receivable_advance_available ?? 0) > 0 ? receivable_id : null;
 }
 
 export function offerOf(load: Load): AdvanceOffer {

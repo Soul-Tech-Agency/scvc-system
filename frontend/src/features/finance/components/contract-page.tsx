@@ -43,6 +43,7 @@ import { useContractFixations, type Fixation } from "../api/fixations";
 import { contractKeys } from "../api/keys";
 import { LATEST_DELIVERIES, usePurchases } from "../api/purchases";
 import { useSales } from "../api/sales";
+import { fixationToDeduct } from "../lib/advance-offers";
 import { CONTRACT_ADVANCES_OFFERED } from "../lib/contract-advances";
 import { REMOVED_CONTRACT_TEXTS, removedWhen } from "../lib/contract-removal";
 import {
@@ -680,7 +681,7 @@ type Opened =
   | { kind: "advance" }
   | { kind: "link-advance" }
   | { kind: "reverse-advance"; advance: ContractAdvance }
-  | { kind: "deduct"; titleId: string; bills: readonly AdvanceOpenTitle[] }
+  | { kind: "deduct"; titleId: string; bills: readonly AdvanceOpenTitle[]; byItself?: boolean }
   | { kind: "undo-deduction"; deduction: DeductionToUndo }
   | { kind: "return-advance" }
   | { kind: "reverse-return"; move: ContractAdvanceMove };
@@ -848,6 +849,8 @@ function ContractView({ contract, query }: { contract: Contract; query: ReturnTy
   };
   const refreshContract = () => void queryClient.invalidateQueries({ queryKey: contractKeys.detail(contract.id) });
 
+  const showBills = CONTRACT_ADVANCES_OFFERED && (contract.advances?.advanced ?? 0) > 0;
+  const onDeduct = can.deduct ? (titleId: string) => show({ kind: "deduct", titleId, bills: [] }) : null;
   const fixationsSection = saleToBeFixed ? (
     <SaleFixationsSection
       state={{
@@ -859,9 +862,11 @@ function ContractView({ contract, query }: { contract: Contract; query: ReturnTy
       canRead={can.readFixations}
       canRegister={open && can.fix}
       canRemove={can.removeFixation}
+      showBills={showBills}
       headingRef={fixationsHeading}
       onRegister={() => show({ kind: "fix" })}
       onRemove={(fixation) => show({ kind: "remove-fixation", fixation })}
+      onDeduct={onDeduct}
     />
   ) : null;
   const deliveriesSection = (
@@ -883,8 +888,8 @@ function ContractView({ contract, query }: { contract: Contract; query: ReturnTy
       }}
       canRead={canReadDeliveries}
       canRegister={open && kind === "purchase" && can.buy}
-      showBills={CONTRACT_ADVANCES_OFFERED && !saleToBeFixed && (contract.advances?.advanced ?? 0) > 0}
-      onDeduct={can.deduct ? (titleId) => show({ kind: "deduct", titleId, bills: [] }) : null}
+      showBills={showBills && !saleToBeFixed}
+      onDeduct={onDeduct}
       onSplitTicket={
         open && kind === "sale" && contract.agreed_value == null && can.readSales && can.updateSale
           ? () => show({ kind: "split-ticket" })
@@ -1016,6 +1021,12 @@ function ContractView({ contract, query }: { contract: Contract; query: ReturnTy
         open={visible && opened?.kind === "fix"}
         onOpenChange={changeVisible}
         contract={opened?.kind === "fix" ? contract : null}
+        onRegistered={(fixation) => {
+          const titleId = can.deduct ? fixationToDeduct(fixation) : null;
+          if (titleId === null) return;
+          show({ kind: "deduct", titleId, bills: [], byItself: true });
+          focusAfter.current = "fixations";
+        }}
       />
       <ContractLinkDialog
         open={visible && opened?.kind === "link"}
@@ -1130,6 +1141,7 @@ function ContractView({ contract, query }: { contract: Contract; query: ReturnTy
       <DeductAdvanceDialog
         titleId={visible && opened?.kind === "deduct" ? opened.titleId : null}
         choice={opened?.kind === "deduct" ? { description: title, bills: opened.bills } : undefined}
+        byItself={opened?.kind === "deduct" && opened.byItself}
         onClose={() => setVisible(false)}
         onDeducted={() => {
           focusAfter.current = "advances";

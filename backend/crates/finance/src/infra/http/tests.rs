@@ -3809,7 +3809,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 246);
+    assert_eq!(total, 247);
 }
 
 impl Api {
@@ -3872,6 +3872,12 @@ fn routes() -> Vec<Route> {
         "installments": [{ "due_on": "2026-04-10", "amount": 1 }]
     });
     vec![
+        route(
+            Method::GET,
+            "/employee-payments/month-salary?employee_id={a}&reference_month=2026-09",
+            None,
+            Some("employee_payment:create"),
+        ),
         route(
             Method::POST,
             "/accounts",
@@ -4452,7 +4458,7 @@ async fn each_route_asks_for_its_own_permission_and_the_owner_only_ones_for_the_
 ) {
     let api = api(&pool).await;
     let routes = routes();
-    assert_eq!(routes.len(), 116);
+    assert_eq!(routes.len(), 117);
 
     for route in &routes {
         let context = format!("{} {}", route.method, route.uri);
@@ -7945,6 +7951,17 @@ async fn employee_payments_create_their_payables_list_summarize_and_cancel(pool:
         json!({ "data": null })
     );
     assert!(listed["data"][0].get("advance_carry").is_none());
+    assert_eq!(
+        api.ok(
+            Method::GET,
+            &format!("/employee-payments/month-salary?employee_id={jose}&reference_month=2026-09"),
+            None,
+        )
+        .await,
+        json!({ "data": {
+            "will_launch": false, "has_advances": false, "left_amount": null, "advances_amount": 0
+        } })
+    );
     let summary = api
         .ok(
             Method::GET,

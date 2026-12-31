@@ -24,8 +24,9 @@ pub use infra::database::payroll_queries::{
     PayrollEmployee, count_employees_with_cost_center, find_payroll_employees,
 };
 pub use infra::database::queries::{
-    EmployeePartners, EmployeePerson, find_employee_partner_ids, find_employee_people,
-    find_employee_salary_flags, is_employee_linked, will_launch_salary,
+    EmployeePartners, EmployeePerson, SalaryToLaunch, find_employee_partner_ids,
+    find_employee_people, find_employee_salary_flags, is_employee_linked, salary_to_launch,
+    will_launch_salary,
 };
 pub use infra::database::write_idempotency::sweep_write_idempotency;
 pub use infra::events::subscribers;

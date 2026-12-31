@@ -52,6 +52,7 @@ import {
   REGISTER_EMPLOYEE_PAYMENT_PATH,
   isPartlyPaid,
   mayBePart,
+  mayBePartOfNextLaunch,
   openSalaryOf,
   scheduledSalaryQueryOptions,
   useAdvanceSplit,
@@ -293,7 +294,7 @@ const CLOSED_DATE_FIELDS: Partial<Record<string, "dueOn" | "paidOn">> = {
 
 type ClosedRefusal = { month: string | null; onReferenceMonth: boolean; launchIn: string };
 
-type Purpose = { kind: "part"; titleId: string } | { kind: "whole" | "other" | "payment" };
+type Purpose = { kind: "part"; titleId: string } | { kind: "advance" | "whole" | "other" | "payment" };
 
 const ANSWERED_BY: Partial<Record<string, Purpose["kind"]>> = {
   salary_smaller_than_automatic: "whole",
@@ -1027,18 +1028,24 @@ function EmployeePaymentForm() {
           .catch(() => null)
       : null;
     const salary = page && openSalaryOf(page.data);
-    if (outcome.hasLeft() || (canReadPayments && !mayBePart(salary, amount))) return { kind: "payment" };
+    const notLaunched =
+      page?.data.length === 0 &&
+      month > currentMonthInBrasilia() &&
+      (await mayBePartOfNextLaunch({ employeeId: employee_id, month, amount }, { canReadEmployees }).catch(() => false));
+    if (outcome.hasLeft() || (canReadPayments && !notLaunched && !mayBePart(salary, amount))) return { kind: "payment" };
     const answer = await partQuestion.ask({
       employeeId: employee_id,
       month,
       amount,
       salary,
+      notLaunched,
       canSettle,
       paysHere: valid.payment.mode === "paid" && salary?.installments === 1,
       hasNotes: Boolean(valid.notes),
       billHref: salary && canReadTitles ? titleHref(salary.title_id, "payable") : null,
     });
     if (answer === null) return null;
+    if (notLaunched) return { kind: answer === "part" ? "advance" : "payment" };
     if (answer === "part" && salary) return { kind: "part", titleId: salary.title_id };
     return { kind: salary && isPartlyPaid(salary) ? "other" : "whole" };
   };
@@ -1082,7 +1089,7 @@ function EmployeePaymentForm() {
         ...(salaryConfirmed.current === typed ? { confirm_smaller_salary: true } : {}),
         answerLost: answerLost.current,
         employee_id: valid.employee_id,
-        kind: valid.kind,
+        kind: purpose === "advance" ? "advance" : valid.kind,
         reference_month: valid.reference_month,
         amount: valid.amount,
         category_id: valid.category_id,

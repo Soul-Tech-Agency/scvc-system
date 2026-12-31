@@ -1,4 +1,4 @@
-import { formatCalendarDate, formatCalendarPeriod, formatCount } from "@/lib/formatters";
+import { formatCalendarDate, formatCalendarPeriod, formatCount, formatMoney } from "@/lib/formatters";
 
 import type { CashForecast, CashForecastLine } from "../api/cash-forecast";
 import { COMMERCIAL_PATHS } from "./paths";
@@ -74,6 +74,14 @@ export function overdueInBalance(overdue: CashForecast["overdue"], counted: Coun
 
 function countText(count: number, one: string, many: string): string {
   return `${formatCount(count)} ${count === 1 ? one : many}`;
+}
+
+export function advancesText(advances: CashForecast["advances"]): string | null {
+  const parts = [
+    ...(advances?.payable ? [`${formatMoney(advances.payable)} a menos a pagar`] : []),
+    ...(advances?.receivable ? [`${formatMoney(advances.receivable)} a menos a receber`] : []),
+  ];
+  return parts.length > 0 ? `Adiantamentos a abater: ${parts.join(" · ")}.` : null;
 }
 
 export type PendingItem = { text: string; href: string | null };

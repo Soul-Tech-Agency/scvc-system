@@ -25,7 +25,7 @@ pub use application::ports::product_catalog::{ProductCatalog, ProductInfo, Recor
 pub use application::ports::purchase_request_directory::{
     PurchaseRequestDirectory, PurchaseRequestInfo,
 };
-pub use application::ports::salary_launch_directory::SalaryLaunchDirectory;
+pub use application::ports::salary_launch_directory::{SalaryLaunchDirectory, SalaryToLaunch};
 pub use application::ports::saved_dashboard_cards::SavedDashboardCards;
 pub use application::ports::stock_directory::{ClosedHarvest, GrainBalance, StockDirectory};
 pub use application::ports::ticket_directory::{

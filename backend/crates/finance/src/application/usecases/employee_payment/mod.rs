@@ -13,6 +13,8 @@ mod closed_month_tests;
 pub mod deduct_advances;
 pub mod get;
 pub mod list;
+pub mod month_salary;
+mod month_salary_tests;
 pub mod register;
 pub mod repeating_lines;
 #[cfg(test)]

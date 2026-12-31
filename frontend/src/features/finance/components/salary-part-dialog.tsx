@@ -17,7 +17,12 @@ import { formatMoney } from "@/lib/formatters";
 import { formatYearMonth } from "@/lib/month";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
-import { isPartlyPaid, useAdvancesStoppedBySalary, type OpenSalary } from "../api/employee-payments";
+import {
+  isPartlyPaid,
+  useAdvancesBeforeLaunch,
+  useAdvancesStoppedBySalary,
+  type OpenSalary,
+} from "../api/employee-payments";
 
 export const SALARY_PART_TEXTS = {
   part: "É uma parte",
@@ -32,6 +37,16 @@ export const SALARY_PART_TEXTS = {
   askWhoPays:
     "O salário deste mês pode já estar em Contas a pagar. Se for só uma parte do salário, peça a quem dá baixa em Contas a pagar.",
 };
+
+export function notLaunchedTexts(month: string) {
+  const monthText = formatYearMonth(month);
+  return {
+    title: `O salário de ${monthText} ainda não foi lançado. Este pagamento é uma parte dele?`,
+    help: "Nada foi registrado ainda.",
+    part: `Fica registrado como Adiantamento (vale) de ${monthText} e sai do salário quando ele for lançado.`,
+    whole: `O salário automático de ${monthText} não será lançado.`,
+  };
+}
 
 export function salaryPartDone(month: string, left: number | null): string {
   if (left === null) return "Baixa feita.";
@@ -51,6 +66,7 @@ export type SalaryPartQuestion = {
   month: string;
   amount: number;
   salary: OpenSalary | null;
+  notLaunched: boolean;
   canSettle: boolean;
   paysHere: boolean;
   hasNotes: boolean;
@@ -58,7 +74,7 @@ export type SalaryPartQuestion = {
 };
 
 function SalaryPartDialog({
-  question: { employeeId, month, amount, salary, canSettle, paysHere, hasNotes, billHref },
+  question: { employeeId, month, amount, salary, notLaunched, canSettle, paysHere, hasNotes, billHref },
   onAnswer,
 }: {
   question: SalaryPartQuestion;
@@ -69,9 +85,20 @@ function SalaryPartDialog({
   const monthText = formatYearMonth(month);
   const shown = canSettle ? salary : null;
   const stopped = useAdvancesStoppedBySalary(employeeId, month, { enabled: shown !== null });
+  const toTake = useAdvancesBeforeLaunch(employeeId, month, { enabled: notLaunched });
   const partlyPaid = salary !== null && isPartlyPaid(salary);
   const wholeLabel = partlyPaid ? SALARY_PART_TEXTS.other : SALARY_PART_TEXTS.whole;
-  const choices: { answer: SalaryPartAnswer; label: string; text: string }[] = [];
+  const launchTexts = notLaunchedTexts(month);
+  const choices: { answer: SalaryPartAnswer; label: string; text: string }[] = notLaunched
+    ? [
+        { answer: "part", label: SALARY_PART_TEXTS.part, text: launchTexts.part },
+        {
+          answer: "whole",
+          label: SALARY_PART_TEXTS.whole,
+          text: toTake ? `${launchTexts.whole} ${advanceNotTakenText(toTake)}` : launchTexts.whole,
+        },
+      ]
+    : [];
   if (shown && paysHere) {
     const left = shown.open_amount - amount;
     const rest = left === 0 ? SALARY_PART_TEXTS.settles : `Faltarão ${formatMoney(left)}.`;
@@ -102,13 +129,17 @@ function SalaryPartDialog({
       <AlertDialogContent onOpenAutoFocus={returnFocus.onOpenAutoFocus} onCloseAutoFocus={returnFocus.onCloseAutoFocus}>
         <AlertDialogHeader>
           <AlertDialogTitle>
-            {shown
-              ? `O salário de ${monthText} tem ${formatMoney(shown.open_amount)} em aberto. Este pagamento é uma parte dele?`
-              : `Este pagamento é uma parte do salário de ${monthText}?`}
+            {notLaunched
+              ? launchTexts.title
+              : shown
+                ? `O salário de ${monthText} tem ${formatMoney(shown.open_amount)} em aberto. Este pagamento é uma parte dele?`
+                : `Este pagamento é uma parte do salário de ${monthText}?`}
           </AlertDialogTitle>
           <AlertDialogDescription asChild>
             <div className="flex flex-col items-start gap-2">
-              <p>{shown ? SALARY_PART_TEXTS.stays : SALARY_PART_TEXTS.askWhoPays}</p>
+              <p>
+                {notLaunched ? launchTexts.help : shown ? SALARY_PART_TEXTS.stays : SALARY_PART_TEXTS.askWhoPays}
+              </p>
               {shown && !paysHere ? <p>{SALARY_PART_TEXTS.payLater}</p> : null}
               {shown && !paysHere && billHref ? (
                 <TextLink href={billHref} onClick={() => onAnswer(null)}>
@@ -139,7 +170,7 @@ function SalaryPartDialog({
         ) : null}
         <AlertDialogFooter>
           <AlertDialogCancel>{SALARY_PART_TEXTS.back}</AlertDialogCancel>
-          {shown ? null : (
+          {choices.length > 0 ? null : (
             <Button type="button" onClick={() => onAnswer("whole")}>
               {wholeLabel}
             </Button>

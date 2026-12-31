@@ -99,6 +99,23 @@ describe("the advance on the bill's page", () => {
     await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: "Baixas" })).toHaveFocus());
   });
 
+  it("waits for the load when one of the bill's loads was undone", async () => {
+    show({
+      ...partly,
+      payment_loads: [
+        { sale_id: "01960000-0000-7000-8000-0000000c0010", sold_on: "2027-02-05", quantity: 6_000_000, value: 150_000, undone: false },
+        { sale_id: "01960000-0000-7000-8000-0000000c0011", sold_on: "2027-02-06", quantity: 6_000_000, value: 150_000, undone: true },
+      ],
+    });
+    await heading();
+    await userEvent.click(screen.getByRole("button", { name: UNDO }));
+    const dialog = await screen.findByRole("alertdialog");
+    const confirm = within(dialog).getByRole("button", { name: "Desfazer abatimento" });
+    expect(confirm).toBeDisabled();
+    await userEvent.click(await within(dialog).findByRole("radio", { name: /^Carga de 05\/02\/2027/ }));
+    expect(confirm).toBeEnabled();
+  });
+
   it("undoes a deduction over two installments whole, and says what another one keeps", async () => {
     show(
       aLoadBill({
@@ -206,6 +223,11 @@ describe("the advance in Dar baixa", () => {
     );
     expect(record.queries).toHaveLength(0);
     expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
+  });
+
+  it("warns on a fixation's bill too", async () => {
+    const { dialog } = await settle(aLoadBill({ origin: "fixation" }));
+    expect(await within(dialog).findByText(NOTICE)).toBeInTheDocument();
   });
 
   it("reads nothing more for a bill that is not of a load", async () => {

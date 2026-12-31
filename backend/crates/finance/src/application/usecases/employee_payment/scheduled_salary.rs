@@ -14,7 +14,7 @@ use shared_kernel::value_objects::{PartnerType, capped_money};
 use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
-use super::advance_carry::count_again;
+use super::advance_carry::{count_again, saved};
 use super::employee_payment_json;
 use super::salary_advances::{Recompute, deducted_from, lines_json, recompute, undeducted};
 use super::salary_month::{ROUNDS, contention, month_changed};
@@ -131,92 +131,28 @@ impl RegisterScheduledSalaryUseCase {
             .await?
             .into_iter()
             .next();
+        let mut changes = Changes::received(request.inbox);
         let prepared = match existing {
             Some(payment) => self.existing(company_id, payment).await?,
-            None => match self.prepare(actor, request).await {
-                Ok(prepared) => prepared,
-                Err(error) => match refusal_code(&error) {
-                    Some(code) => Prepared::Rejected { code },
-                    None => return Err(error),
-                },
-            },
-        };
-
-        let mut changes = Changes::received(request.inbox);
-        let mut deducted = Vec::new();
-        let prepared = match prepared {
-            Prepared::New {
-                mut payment,
-                mut title,
-            } => {
-                let registered = self
-                    .repositories
-                    .employee_payments
-                    .registered_salary_month(
-                        company_id,
-                        payment.employee_id(),
-                        payment.reference_month(),
-                    )
-                    .await?;
-                let guard = SalaryMonthGuard::new(
+            None => {
+                self.plan(
                     company_id,
-                    payment.employee_id(),
-                    payment.reference_month(),
-                    &registered,
-                );
-                let refusal = if guard.manual_registered {
-                    Some("paid_by_hand")
-                } else if month_closed(&self.repositories, &payment).await? {
-                    Some(PERIOD_CLOSED)
-                } else if guard.scheduled.is_empty() {
-                    None
-                } else if self.another_paid(company_id, &guard).await? {
-                    Some("another_salary_paid")
-                } else {
-                    Some("other_record_salary")
-                };
-                changes.salary_month = Some(guard);
-                if let Some(code) = refusal {
-                    Prepared::Rejected {
-                        code: code.to_string(),
-                    }
-                } else {
-                    changes
-                        .periods
-                        .push(PeriodTouch::month(company_id, payment.reference_month()));
-                    deducted = undeducted(&registered);
-                    let gross = payment.amount();
-                    let repeating = self
-                        .repositories
-                        .employee_payments
-                        .repeating_salary_lines(company_id, payment.employee_id())
-                        .await?;
-                    changes.repeating_lines = Some(RepeatingLinesGuard {
+                    EmployeePaymentDraft {
                         company_id,
-                        employee_id: payment.employee_id(),
-                        version: repeating.as_ref().map(RepeatingSalaryLines::version),
-                        change: None,
-                    });
-                    let lines = match &repeating {
-                        Some(set) => set.lines_of(payment.reference_month(), gross)?,
-                        None => Vec::new(),
-                    };
-                    let applied = payment
-                        .set_lines(lines, gross, &[])
-                        .and_then(|()| payment.change_scheduled_salary_amount(gross, &mut deducted))
-                        .and_then(|()| title.change_scheduled_salary_amount(payment.amount()));
-                    match applied {
-                        Ok(()) => Prepared::New { payment, title },
-                        Err(DomainError::Rule { code, .. }) if code == DEDUCTIONS_EXCEED => {
-                            Prepared::Rejected {
-                                code: code.to_string(),
-                            }
-                        }
-                        Err(error) => return Err(error.into()),
-                    }
-                }
+                        employee_id: request.partner_id,
+                        kind: EmployeePaymentKind::Salary,
+                        reference_month: request.reference_month,
+                        amount: request.amount,
+                        days: None,
+                        due_on: request.due_on,
+                        category_id: request.category_id,
+                        notes: None,
+                        origin: EmployeePaymentOrigin::ScheduledSalary(launch_id),
+                    },
+                    &mut changes,
+                )
+                .await?
             }
-            other => other,
         };
         let outcome = match prepared {
             Prepared::Rejected { code } => {
@@ -264,9 +200,12 @@ impl RegisterScheduledSalaryUseCase {
                     title_id,
                 }
             }
-            Prepared::New { payment, title } => {
+            Prepared::New {
+                payment,
+                title,
+                deducted,
+            } => {
                 let (employee_payment_id, title_id) = (payment.id(), title.id());
-                let employee_id = payment.employee_id();
                 changes.actions.push(
                     ActionPerformed::new(
                         actor,
@@ -301,12 +240,8 @@ impl RegisterScheduledSalaryUseCase {
                     employee_payment_id,
                     title_id,
                 );
-                changes.employee_payments.push(Stored::New(*payment));
-                changes
-                    .employee_payments
-                    .extend(deducted.into_iter().map(Stored::Changed));
-                changes.titles.push(Stored::New(*title));
-                count_again(&self.repositories, actor, employee_id, &mut changes).await?;
+                self.put(actor, *payment, *title, deducted, &mut changes)
+                    .await?;
                 RegisterScheduledSalaryOutcome::Registered {
                     employee_payment_id,
                     title_id,
@@ -317,6 +252,141 @@ impl RegisterScheduledSalaryUseCase {
             return Ok(RegisterScheduledSalaryOutcome::Duplicate);
         }
         Ok(outcome)
+    }
+
+    /// What this salary would leave to pay if it were launched now, saving nothing; `None` when the
+    /// launch would be refused.
+    pub async fn left_to_pay(
+        &self,
+        actor: &Actor,
+        draft: EmployeePaymentDraft<'_>,
+    ) -> Result<Option<i64>, UseCaseError> {
+        match self.would_leave(actor, draft).await {
+            Err(error) if refusal_code(&error).is_some() => Ok(None),
+            answer => answer,
+        }
+    }
+
+    async fn would_leave(
+        &self,
+        actor: &Actor,
+        draft: EmployeePaymentDraft<'_>,
+    ) -> Result<Option<i64>, UseCaseError> {
+        let mut changes = Changes::default();
+        let planned = self.plan(actor.company_id(), draft, &mut changes).await?;
+        let Prepared::New {
+            payment,
+            title,
+            deducted,
+        } = planned
+        else {
+            return Ok(None);
+        };
+        self.put(actor, (*payment).clone(), *title, deducted, &mut changes)
+            .await?;
+        Ok(Some(saved(&changes, *payment).amount()))
+    }
+
+    /// The payment, its payable and the advances taken off it.
+    async fn put(
+        &self,
+        actor: &Actor,
+        payment: EmployeePayment,
+        title: Title,
+        deducted: Vec<EmployeePayment>,
+        changes: &mut Changes,
+    ) -> Result<(), UseCaseError> {
+        let employee_id = payment.employee_id();
+        changes.employee_payments.push(Stored::New(payment));
+        changes
+            .employee_payments
+            .extend(deducted.into_iter().map(Stored::Changed));
+        changes.titles.push(Stored::New(title));
+        count_again(&self.repositories, actor, employee_id, changes).await
+    }
+
+    /// Decides a month never launched: the refusal, or the payment with its lines and the advances
+    /// it takes. `changes` gets what the commit checks again.
+    async fn plan(
+        &self,
+        company_id: Uuid,
+        draft: EmployeePaymentDraft<'_>,
+        changes: &mut Changes,
+    ) -> Result<Prepared, UseCaseError> {
+        let (mut payment, mut title) = match self.prepare(company_id, draft).await {
+            Ok(prepared) => prepared,
+            Err(error) => {
+                return match refusal_code(&error) {
+                    Some(code) => Ok(Prepared::Rejected { code }),
+                    None => Err(error),
+                };
+            }
+        };
+        let registered = self
+            .repositories
+            .employee_payments
+            .registered_salary_month(company_id, payment.employee_id(), payment.reference_month())
+            .await?;
+        let guard = SalaryMonthGuard::new(
+            company_id,
+            payment.employee_id(),
+            payment.reference_month(),
+            &registered,
+        );
+        let refusal = if guard.manual_registered {
+            Some("paid_by_hand")
+        } else if month_closed(&self.repositories, &payment).await? {
+            Some(PERIOD_CLOSED)
+        } else if guard.scheduled.is_empty() {
+            None
+        } else if self.another_paid(company_id, &guard).await? {
+            Some("another_salary_paid")
+        } else {
+            Some("other_record_salary")
+        };
+        changes.salary_month = Some(guard);
+        if let Some(code) = refusal {
+            return Ok(Prepared::Rejected {
+                code: code.to_string(),
+            });
+        }
+        changes
+            .periods
+            .push(PeriodTouch::month(company_id, payment.reference_month()));
+        let mut deducted = undeducted(&registered);
+        let gross = payment.amount();
+        let repeating = self
+            .repositories
+            .employee_payments
+            .repeating_salary_lines(company_id, payment.employee_id())
+            .await?;
+        changes.repeating_lines = Some(RepeatingLinesGuard {
+            company_id,
+            employee_id: payment.employee_id(),
+            version: repeating.as_ref().map(RepeatingSalaryLines::version),
+            change: None,
+        });
+        let lines = match &repeating {
+            Some(set) => set.lines_of(payment.reference_month(), gross)?,
+            None => Vec::new(),
+        };
+        let applied = payment
+            .set_lines(lines, gross, &[])
+            .and_then(|()| payment.change_scheduled_salary_amount(gross, &mut deducted))
+            .and_then(|()| title.change_scheduled_salary_amount(payment.amount()));
+        match applied {
+            Ok(()) => Ok(Prepared::New {
+                payment: Box::new(payment),
+                title: Box::new(title),
+                deducted,
+            }),
+            Err(DomainError::Rule { code, .. }) if code == DEDUCTIONS_EXCEED => {
+                Ok(Prepared::Rejected {
+                    code: code.to_string(),
+                })
+            }
+            Err(error) => Err(error.into()),
+        }
     }
 
     /// Whether another automatic salary of the month has a payment. Paid or not, it refuses the
@@ -361,23 +431,11 @@ impl RegisterScheduledSalaryUseCase {
 
     async fn prepare(
         &self,
-        actor: &Actor,
-        request: &RegisterScheduledSalaryRequest,
-    ) -> Result<Prepared, UseCaseError> {
-        let company_id = actor.company_id();
-        capped_money("amount", request.amount)?;
-        let payment = EmployeePayment::new(EmployeePaymentDraft {
-            company_id,
-            employee_id: request.partner_id,
-            kind: EmployeePaymentKind::Salary,
-            reference_month: request.reference_month,
-            amount: request.amount,
-            days: None,
-            due_on: request.due_on,
-            category_id: request.category_id,
-            notes: None,
-            origin: EmployeePaymentOrigin::ScheduledSalary(request.launch_id),
-        })?;
+        company_id: Uuid,
+        draft: EmployeePaymentDraft<'_>,
+    ) -> Result<(EmployeePayment, Title), UseCaseError> {
+        capped_money("amount", draft.amount)?;
+        let payment = EmployeePayment::new(draft)?;
 
         // Both lookups are scoped to the event's company: another company's partner or
         // category is "not found" here.
@@ -416,10 +474,7 @@ impl RegisterScheduledSalaryUseCase {
                 amount: payment.amount(),
             }],
         })?;
-        Ok(Prepared::New {
-            payment: Box::new(payment),
-            title: Box::new(title),
-        })
+        Ok((payment, title))
     }
 }
 
@@ -427,6 +482,7 @@ enum Prepared {
     New {
         payment: Box<EmployeePayment>,
         title: Box<Title>,
+        deducted: Vec<EmployeePayment>,
     },
     Answer {
         employee_payment_id: Uuid,

@@ -27,7 +27,7 @@ use crate::enterprise::value_objects::salary::SALARY_READ_PERMISSION as PAYMENT_
 use crate::enterprise::value_objects::salary::{
     PlannedMonth, REJECTED_RETRY_AFTER_HOURS, STUCK_REQUEST_AFTER_HOURS, SalaryTerms,
     admission_past_launch_message, first_due_month, last_due_month, older_than, planned_months,
-    proportional, reference_month_for, salary_window, worked_days,
+    reference_month_for, salary_window, worked_days,
 };
 use crate::enterprise::value_objects::salary_history::SalaryHistory;
 use crate::enterprise::value_objects::salary_stops::{SalaryStop, SalaryStops};
@@ -782,11 +782,8 @@ impl Working<'_> {
         .subject_ids(self.employee.subject_ids())
     }
 
-    /// The terms at the amount in force for `reference` (AC-46): the history for the months
-    /// before a raise, the latest amount from it on, for the days the month pays (FOL F2).
     fn terms_for(&self, terms: &SalaryTerms, reference: Month, worked: Option<i16>) -> SalaryTerms {
-        let amount = self.history.amount_for(reference, terms.amount());
-        terms.with_amount(worked.map_or(amount, |days| proportional(amount, reference, days)))
+        terms.of_month(&self.history, reference, worked)
     }
 
     /// A corrected admission, or a termination in the admission month, changes the days the

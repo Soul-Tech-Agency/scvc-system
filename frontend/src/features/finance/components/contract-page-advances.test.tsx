@@ -156,7 +156,7 @@ describe("the block Adiantamentos", () => {
     expect(within(section).queryByRole("checkbox")).not.toBeInTheDocument();
   });
 
-  it("speaks of the buyer on a sale, leaves an empty Devolvido out and says a fixar can't deduct yet", async () => {
+  it("speaks of the buyer on a sale, and leaves an empty Devolvido out", async () => {
     show(aSaleContract(withAdvances(anAdvance({ moves: [anAdvanceMove()], balance: 1_500_000 }))));
     const section = await block();
     expect(plain(section.querySelector("dl"))).toBe(
@@ -166,9 +166,6 @@ describe("the block Adiantamentos", () => {
       "href",
       `/financeiro/contas-a-receber/${TITLE_ID}`,
     );
-    expect(
-      within(section).getByText("Abatimento em contrato a fixar ainda não está disponível."),
-    ).toBeInTheDocument();
   });
 
   it.each([
