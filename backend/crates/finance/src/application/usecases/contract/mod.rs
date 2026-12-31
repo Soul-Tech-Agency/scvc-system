@@ -91,9 +91,9 @@ pub async fn ensure_number_free(
     Ok(())
 }
 
-/// Whether a contract by value (#149) can be registered and updated. On from slice 9, once the
-/// screens and the figures in reais are live; until then, one that exists is only read.
-pub const CONTRACTS_BY_VALUE_OPEN: bool = false;
+/// Whether a contract by value (#149) can be registered and updated; switched off, one that exists
+/// is only read. Going back is only to a version that reads it.
+pub const CONTRACTS_BY_VALUE_OPEN: bool = true;
 
 pub fn contract_by_value_unavailable() -> UseCaseError {
     rule(

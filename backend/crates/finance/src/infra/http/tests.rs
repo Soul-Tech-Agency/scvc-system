@@ -10826,7 +10826,7 @@ async fn a_patch_never_moves_the_payable_of_a_purchase_request_to_a_payroll_cate
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_contract_by_value_is_answered_and_never_registered_or_updated(pool: PgPool) {
+async fn a_contract_by_quantity_becomes_one_by_value_and_is_answered_in_reais(pool: PgPool) {
     let api = api(&pool).await;
     let contract = api
         .contract(
@@ -10839,14 +10839,15 @@ async fn a_contract_by_value_is_answered_and_never_registered_or_updated(pool: P
         assert_eq!(contract.get(field), Some(&Value::Null), "{field}");
     }
     let path = format!("/contracts/{}", id(&contract));
-    sqlx::query(
-        "UPDATE finance.contracts
-         SET quantity = NULL, agreed_value = 10000000, pricing = 'board_price',
-             price_per_sack = NULL, premium = 150",
+    api.ok(
+        Method::PATCH,
+        &path,
+        Some(json!({
+            "agreed_value": 10_000_000, "pricing": "board_price", "price_per_sack": null,
+            "premium": 150
+        })),
     )
-    .execute(&pool)
-    .await
-    .unwrap();
+    .await;
 
     let found = api.ok(Method::GET, &path, None).await;
     let listed = api.ok(Method::GET, "/contracts", None).await;
@@ -10885,32 +10886,33 @@ async fn a_contract_by_value_is_answered_and_never_registered_or_updated(pool: P
     assert_eq!(product["to_receive_by_value"], nothing);
     assert_eq!(product["to_deliver"], 0);
 
-    let refused = api
-        .error(Method::PATCH, &path, Some(json!({ "quantity": SACK })))
-        .await;
-    assert_eq!(
-        refused,
-        (
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "contract_by_value_unavailable".to_string()
-        )
-    );
-    for (terms, code) in [
-        (
-            json!({ "agreed_value": 10_000_000, "pricing": "fixed", "price_per_sack": 6_500 }),
-            "contract_by_value_unavailable",
-        ),
+    let fixed = json!({ "pricing": "fixed", "price_per_sack": 6_500 });
+    let (status, premium_left) = api.owner(Method::PATCH, &path, Some(fixed.clone())).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{premium_left}");
+    assert_eq!(premium_left["error"]["field"], "premium");
+    let mut without_premium = fixed;
+    without_premium["premium"] = Value::Null;
+    let changed = api.ok(Method::PATCH, &path, Some(without_premium)).await;
+    assert_eq!(changed["data"]["price_per_sack"], 6_500);
+    assert_eq!(changed["data"]["premium"], Value::Null);
+    assert_eq!(changed["data"]["agreed_value"], 10_000_000);
+
+    for (terms, field) in [
         (
             json!({ "quantity": SACK, "agreed_value": 10_000_000, "pricing": "fixed", "price_per_sack": 6_500 }),
-            "contract_by_value_unavailable",
+            "agreed_value",
+        ),
+        (
+            json!({ "quantity": null, "pricing": "fixed", "price_per_sack": 6_500 }),
+            "agreed_value",
         ),
         (
             json!({ "quantity": SACK, "pricing": "board_price", "premium": 150 }),
-            "invalid",
+            "pricing",
         ),
         (
-            json!({ "pricing": "fixed", "price_per_sack": 6_500 }),
-            "invalid",
+            json!({ "quantity": null, "agreed_value": 10_000_000, "pricing": "to_be_fixed" }),
+            "pricing",
         ),
     ] {
         let mut body = json!({
@@ -10921,22 +10923,63 @@ async fn a_contract_by_value_is_answered_and_never_registered_or_updated(pool: P
         for (key, value) in terms.as_object().unwrap() {
             body[key] = value.clone();
         }
-        let refused = api.error(Method::POST, "/contracts", Some(body)).await;
-        assert_eq!(
-            refused,
-            (StatusCode::UNPROCESSABLE_ENTITY, code.to_string()),
-            "{terms}"
-        );
+        let (status, refused) = api.owner(Method::POST, "/contracts", Some(body)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{terms}");
+        assert_eq!(refused["error"]["code"], "invalid", "{terms}");
+        assert_eq!(refused["error"]["field"], field, "{terms}");
     }
-    assert_eq!(
-        api.ok(Method::GET, &path, None).await["data"],
-        found["data"]
-    );
     let stored: i64 = sqlx::query_scalar("SELECT count(*) FROM finance.contracts")
         .fetch_one(&pool)
         .await
         .unwrap();
     assert_eq!(stored, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_contract_by_value_goes_from_the_registration_to_the_first_load_and_the_closing(
+    pool: PgPool,
+) {
+    let api = api(&pool).await;
+    let by_value = json!({
+        "quantity": null, "agreed_value": 10_000_000, "pricing": "fixed", "price_per_sack": 6_500,
+        "payment_modality": "on_delivery"
+    });
+    let sale = api.contract("sale", 1, by_value.clone()).await;
+    api.contract("purchase", 1, by_value).await;
+    let path = format!("/contracts/{}", id(&sale));
+    let preview_path = format!("/harvest-closings/preview?harvest_id={}", api.harvest);
+    let whole = json!({ "contracts": 1, "value": 10_000_000 });
+
+    let preview = api.ok(Method::GET, &preview_path, None).await;
+    let product = &preview["data"]["products"][0];
+    assert_eq!(product["to_deliver"], 0);
+    assert_eq!(product["to_deliver_by_value"], whole);
+    assert_eq!(product["to_receive"], 0);
+    assert_eq!(product["to_receive_by_value"], whole);
+
+    api.deliver_exit(300, &sale).await;
+
+    let loaded = api.ok(Method::GET, &path, None).await;
+    assert_eq!(loaded["data"]["delivered"], 300 * SACK);
+    assert_eq!(loaded["data"]["delivered_value"], 1_950_000);
+    assert_eq!(loaded["data"]["missing_value"], 8_050_000);
+    let preview = api.ok(Method::GET, &preview_path, None).await;
+    assert_eq!(
+        preview["data"]["products"][0]["to_deliver_by_value"],
+        json!({ "contracts": 1, "value": 8_050_000 })
+    );
+
+    let closed = api.ok(Method::POST, &format!("{path}/close"), None).await;
+
+    assert_eq!(closed["data"]["missing_value"], 8_050_000);
+    assert_eq!(closed["data"]["shortfall"], Value::Null);
+    let preview = api.ok(Method::GET, &preview_path, None).await;
+    let product = &preview["data"]["products"][0];
+    assert_eq!(
+        product["to_deliver_by_value"],
+        json!({ "contracts": 0, "value": 0 })
+    );
+    assert_eq!(product["to_receive_by_value"], whole);
 }
 
 #[sqlx::test(migrations = false)]

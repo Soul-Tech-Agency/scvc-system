@@ -8,7 +8,7 @@ use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use super::common::FinanceState;
+use super::common::{FinanceState, ValueLeftData};
 use crate::application::usecases::harvest_closing::close::{
     CloseHarvestRequest, CloseHarvestUseCase,
 };
@@ -336,6 +336,8 @@ pub struct PreviewProductData {
     /// The company's grain of the product that this harvest's account doesn't use: sem safra, or in another harvest already started; `null` without `stock_balance:read`
     #[schema(required = true)]
     outside_stock: Option<Vec<OutsideStockData>>,
+    to_deliver_by_value: ValueLeftData,
+    to_receive_by_value: ValueLeftData,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -431,7 +433,7 @@ pub struct ReopenHarvestClosingBody {
     security(("session" = []), ("integration_key" = [])),
     params(HarvestClosingPreviewQuery),
     responses(
-        (status = 200, description = "What a closing of the harvest would keep now, writing nothing: the position's figures per grain product, the company's own-stock exits the stock refused for lack of balance (`tickets`, weighed from the harvest's start to now, with their buyer; `tickets_in_review` counts the ones left out because the old ticket each may redo, deleted at the scale, wasn't reviewed), `missing_quantity` = the tickets' final weight minus the company's own balance, which adds when it is negative: grain that went out beyond the stock, sent to close as `beyond_stock_quantity`, less the tickets left out. `surplus_quantity` is 0 and `total_result` and `totals.total_result` are `null`. `board_price_id` and `price_per_sack` are the lousa in effect, the sobra's suggested price, or `null`. `partial` is true with unpriced purchases or sales. `owners` and their totals only for the owner or a member who also has `stock_balance:read`. Quantities in grams, money in cents", body = HarvestClosingPreviewBody),
+        (status = 200, description = "What a closing of the harvest would keep now, writing nothing: the position's figures per grain product, the company's own-stock exits the stock refused for lack of balance (`tickets`, weighed from the harvest's start to now, with their buyer; `tickets_in_review` counts the ones left out because the old ticket each may redo, deleted at the scale, wasn't reviewed), `missing_quantity` = the tickets' final weight minus the company's own balance, which adds when it is negative: grain that went out beyond the stock, sent to close as `beyond_stock_quantity`, less the tickets left out. `surplus_quantity` is 0 and `total_result` and `totals.total_result` are `null`. `board_price_id` and `price_per_sack` are the lousa in effect, the sobra's suggested price, or `null`. `to_deliver_by_value` and `to_receive_by_value` are what the open contracts by value still lack, in no quantity. `partial` is true with unpriced purchases or sales. `owners` and their totals only for the owner or a member who also has `stock_balance:read`. Quantities in grams, money in cents", body = HarvestClosingPreviewBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `harvest_closing:create` (`forbidden`)", body = ErrorBody),
@@ -461,6 +463,13 @@ pub async fn preview(
         .iter()
         .any(|product| product.missing_quantity > Some(0));
     let total_result = view.closing.total_result().filter(|_| !undecided);
+    let position_of = |product: &ClosingProductView| {
+        response
+            .positions
+            .get(&product.product.product_id)
+            .copied()
+            .unwrap_or_default()
+    };
     Ok(Json(HarvestClosingPreviewBody {
         data: HarvestClosingPreviewData {
             harvest_id: view.closing.harvest_id(),
@@ -486,6 +495,8 @@ pub async fn preview(
                             .map(OutsideStockData::from)
                             .collect()
                     }),
+                    to_deliver_by_value: position_of(product).to_deliver_by_value.into(),
+                    to_receive_by_value: position_of(product).to_receive_by_value.into(),
                 })
                 .collect(),
             tickets_in_review: response.tickets_in_review,

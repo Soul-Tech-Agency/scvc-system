@@ -1863,7 +1863,7 @@ mod export_tests {
         .await
         .unwrap();
 
-        let (tables, more) = export_company_page(&pool, pg.kit.company_id, 1)
+        let (tables, more) = export_company_page(&pool, pg.kit.company_id, None, 1)
             .await
             .unwrap();
 
@@ -1912,7 +1912,7 @@ mod export_tests {
         .await
         .unwrap();
 
-        let (tables, more) = export_company_page(&pool, pg.kit.company_id, 1)
+        let (tables, more) = export_company_page(&pool, pg.kit.company_id, None, 1)
             .await
             .unwrap();
         let data = PgCompanyDataRepository::new(pool.clone());
@@ -2030,7 +2030,7 @@ mod export_tests {
         let b = send(&pg, &dash, "b").await;
         let c = send(&pg, &alone, "c").await;
 
-        let (tables, more) = export_company_page(&pool, pg.kit.company_id, 1)
+        let (tables, more) = export_company_page(&pool, pg.kit.company_id, None, 1)
             .await
             .unwrap();
 
@@ -2081,7 +2081,7 @@ mod export_tests {
             .await;
         }
 
-        let (entries, more) = export_company_page(&pool, pg.kit.company_id, 1)
+        let (entries, more) = export_company_page(&pool, pg.kit.company_id, None, 1)
             .await
             .unwrap();
 
@@ -2118,7 +2118,7 @@ mod export_tests {
         .await
         .unwrap();
 
-        let (tables, more) = export_company_page(&pool, pg.kit.company_id, 1)
+        let (tables, more) = export_company_page(&pool, pg.kit.company_id, None, 1)
             .await
             .unwrap();
 
@@ -2228,7 +2228,7 @@ mod qa_s1c_export {
 
     /// The partner attachments' CSV and the files the export stores for them.
     async fn export(pool: &PgPool, company: Uuid) -> (String, Vec<(String, String)>) {
-        let (entries, _) = export_company_page(pool, company, 1).await.unwrap();
+        let (entries, _) = export_company_page(pool, company, None, 1).await.unwrap();
         let csv = String::from_utf8(
             entries
                 .iter()
@@ -2353,7 +2353,7 @@ mod qa_s1c_export {
         let contract = other.registered().await;
         send(&other, &contract, "x").await;
 
-        let (tables, _) = export_company_page(&pool, pg.kit.company_id, 1)
+        let (tables, _) = export_company_page(&pool, pg.kit.company_id, None, 1)
             .await
             .unwrap();
         let csv = tables.iter().find(|e| e.path() == CSV).expect("csv exists");

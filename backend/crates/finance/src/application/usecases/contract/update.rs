@@ -83,8 +83,8 @@ impl UpdateContractUseCase {
     }
 
     #[cfg(test)]
-    pub fn opening_by_value(mut self) -> Self {
-        self.by_value_open = true;
+    pub fn without_by_value(mut self) -> Self {
+        self.by_value_open = false;
         self
     }
 
@@ -517,7 +517,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_contract_by_value_is_not_updated() {
+    async fn switched_off_a_contract_by_value_is_not_updated() {
         let kit = Kit::new();
         let contract = kit
             .contract(
@@ -531,7 +531,8 @@ mod tests {
             .by_value(10_000_000);
         kit.store
             .seed(|state| state.contracts = vec![contract.clone()]);
-        let usecase = UpdateContractUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let usecase = UpdateContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .without_by_value();
 
         for request in [
             UpdateContractRequest {

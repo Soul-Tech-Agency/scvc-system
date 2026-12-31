@@ -110,7 +110,6 @@ async fn register(
     request: RegisterContractRequest,
 ) -> Result<RegisterContractResponse, UseCaseError> {
     RegisterContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
-        .opening_by_value()
         .handle(&kit.owner(), request)
         .await
 }
@@ -120,7 +119,6 @@ async fn update(
     request: UpdateContractRequest,
 ) -> Result<UpdateContractResponse, UseCaseError> {
     UpdateContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
-        .opening_by_value()
         .handle(&kit.owner(), request)
         .await
 }
@@ -213,8 +211,10 @@ async fn deliver(kit: &Kit, contract_id: Uuid) -> Option<bool> {
 async fn switched_off_nothing_by_value_is_registered_or_updated() {
     let kit = Kit::new();
     let contract = by_quantity(&kit, ContractKind::Sale);
-    let registering = RegisterContractUseCase::new(kit.repositories.clone(), kit.ports.clone());
-    let updating = UpdateContractUseCase::new(kit.repositories.clone(), kit.ports.clone());
+    let registering = RegisterContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+        .without_by_value();
+    let updating =
+        UpdateContractUseCase::new(kit.repositories.clone(), kit.ports.clone()).without_by_value();
 
     for request in [
         sale(&kit),
@@ -702,10 +702,8 @@ async fn the_permission_and_the_company_are_checked() {
     let foreign = kit.contract_of_another_company(ContractKind::Sale, None);
     kit.store
         .seed(|state| state.contracts.push(foreign.clone()));
-    let registering = RegisterContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
-        .opening_by_value();
-    let updating =
-        UpdateContractUseCase::new(kit.repositories.clone(), kit.ports.clone()).opening_by_value();
+    let registering = RegisterContractUseCase::new(kit.repositories.clone(), kit.ports.clone());
+    let updating = UpdateContractUseCase::new(kit.repositories.clone(), kit.ports.clone());
     let reader = kit.member(&["contract:read"]);
 
     assert_eq!(
@@ -736,8 +734,7 @@ async fn the_same_request_sent_twice_registers_one_contract() {
     };
 
     let owner = kit.owner();
-    let registering = RegisterContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
-        .opening_by_value();
+    let registering = RegisterContractUseCase::new(kit.repositories.clone(), kit.ports.clone());
 
     let first = registering.handle(&owner, request()).await.unwrap();
     let second = registering.handle(&owner, request()).await.unwrap();

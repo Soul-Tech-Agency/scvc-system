@@ -267,6 +267,7 @@ pub struct Prepared {
     pub tickets_in_review: usize,
     /// The grains of the harvest, with figures or not.
     pub product_ids: Vec<Uuid>,
+    pub positions: HashMap<Uuid, HarvestPosition>,
 }
 
 pub async fn prepare(
@@ -497,6 +498,11 @@ pub async fn prepare(
         scale_codes,
         tickets_in_review: held.len(),
         product_ids,
+        positions: position
+            .products
+            .iter()
+            .map(|line| (line.product_id, line.position))
+            .collect(),
     })
 }
 

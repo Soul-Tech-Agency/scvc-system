@@ -20,7 +20,7 @@ mod waiver;
 use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use shared_kernel::export::{CsvField, CsvWriter, ExportEntry};
-use shared_kernel::value_objects::MovementKind;
+use shared_kernel::value_objects::{CompanyKind, MovementKind};
 use shared_kernel::{DomainError, RepositoryError};
 use sqlx::postgres::{PgArguments, PgRow};
 use sqlx::query::QueryAs;
@@ -112,9 +112,10 @@ const FIRST_LINE: (Uuid, i16) = (Uuid::nil(), 0);
 
 /// The tables and the files kept, from one reading: a removal during the build leaves no other file
 /// out and moves no path the CSVs name.
-pub async fn export_company(
+async fn export_files(
     pool: &PgPool,
     company_id: Uuid,
+    farm: bool,
 ) -> Result<Vec<ExportEntry>, RepositoryError> {
     let mut tx = pool.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
@@ -137,7 +138,7 @@ pub async fn export_company(
         sale_items(&mut tx, company_id).await?,
         sale_allocations::allocations(&mut tx, company_id).await?,
         sale_allocations::legacy_links(&mut tx, company_id).await?,
-        withdrawals(&mut tx, company_id).await?,
+        withdrawals(&mut tx, company_id, farm).await?,
         input_purchases(&mut tx, company_id).await?,
         input_purchase_items(&mut tx, company_id).await?,
         board_prices(&mut tx, company_id).await?,
@@ -214,10 +215,14 @@ pub async fn export_company(
 pub async fn export_company_page(
     pool: &PgPool,
     company_id: Uuid,
+    kind: Option<CompanyKind>,
     page: u32,
 ) -> Result<(Vec<ExportEntry>, bool), RepositoryError> {
     match page {
-        ONLY_PAGE => Ok((export_company(pool, company_id).await?, false)),
+        ONLY_PAGE => {
+            let farm = kind == Some(CompanyKind::Farm);
+            Ok((export_files(pool, company_id, farm).await?, false))
+        }
         0 => Err(corrupt(DomainError::Invalid {
             field: "page",
             message: "A página da exportação é inválida.".to_string(),
@@ -1480,6 +1485,7 @@ struct WithdrawalRow {
 async fn withdrawals(
     conn: &mut PgConnection,
     company_id: Uuid,
+    farm: bool,
 ) -> Result<ExportEntry, RepositoryError> {
     let mut csv = CsvWriter::new([
         "Id",
@@ -1537,7 +1543,7 @@ async fn withdrawals(
                 row.harvest_id.map(CsvField::uuid).unwrap_or_default(),
                 row.fee_per_sack.map(CsvField::money).unwrap_or_default(),
                 row.value.map(CsvField::money).unwrap_or_default(),
-                CsvField::text(labels::withdrawal_status(status)),
+                CsvField::text(labels::withdrawal_status(status, farm)),
                 CsvField::date_time(row.created_at),
                 row.partner_contract_id
                     .map(CsvField::uuid)
@@ -2991,6 +2997,15 @@ async fn offsets(
     )
     .await?;
     csv.finish(OFFSETS).map_err(corrupt)
+}
+
+/// The files of a grain merchant.
+#[cfg(test)]
+pub async fn export_company(
+    pool: &PgPool,
+    company_id: Uuid,
+) -> Result<Vec<ExportEntry>, RepositoryError> {
+    export_files(pool, company_id, false).await
 }
 
 #[cfg(test)]

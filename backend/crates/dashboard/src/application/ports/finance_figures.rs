@@ -31,6 +31,9 @@ pub struct InterestAndDiscounts {
 pub struct OpenContracts {
     pub to_deliver: i128,
     pub to_receive: i128,
+    /// An open contract by value, which has no sacks to count: this one and the next.
+    pub to_deliver_by_value: bool,
+    pub to_receive_by_value: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
