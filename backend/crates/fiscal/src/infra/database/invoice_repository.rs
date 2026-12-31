@@ -385,7 +385,7 @@ impl PgInvoiceRepository {
         .execute(&mut *tx)
         .await?;
         write_operation(&mut tx, invoice).await?;
-        if invoice.is_removed() {
+        if invoice.deleted_at().is_some() {
             ticket_writes::untie(&mut tx, invoice.id()).await?;
         }
         write_issue(&mut tx, invoice).await?;
