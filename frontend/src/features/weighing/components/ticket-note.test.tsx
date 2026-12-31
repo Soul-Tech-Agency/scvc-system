@@ -106,6 +106,43 @@ describe("the note of an entry ticket", () => {
   });
 });
 
+describe("the note tied to an entry ticket, in the windows of the ticket", () => {
+  beforeEach(resetNavigation);
+
+  it("stays tied when the posting is undone", async () => {
+    serveTicket(aTicket());
+    serveNotes(1);
+    server.use(
+      http.get("/tickets/{id}/links", ({ response }) =>
+        response(200).json({ data: [{ kind: "nfe", reference: "4821", record_id: "n1", detail: null }] }),
+      ),
+    );
+    await openTicket(aTicket());
+    await userEvent.click(await screen.findByRole("button", { name: "Desfazer lançamento" }));
+    const dialog = within(await screen.findByRole("alertdialog"));
+
+    expect(await dialog.findByRole("link", { name: "NF-e 4821" })).toHaveAttribute("href", "/fiscal/notas/n1");
+    expect(dialog.getByText("A nota continua ligada ao ticket.")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["only loses its ticket", 1, 1],
+    ["isn't mentioned, for there is none,", 0, 0],
+  ])("%s when the ticket is removed, and nothing is read for that", async (_what, total, sentences) => {
+    const ticket = aTicket({ stock_status: "skipped", product: null });
+    serveTicket(ticket);
+    const queries = serveNotes(total);
+    const facts = await openTicket(ticket);
+    await waitFor(() => expect(within(facts).queryByText("Carregando…")).not.toBeInTheDocument());
+    await userEvent.click(screen.getByRole("button", { name: "Mais ações" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Remover" }));
+    const dialog = within(await screen.findByRole("alertdialog"));
+
+    expect(dialog.queryAllByText("A nota 4821 de João da Silva só fica sem o ticket.")).toHaveLength(sentences);
+    expect(queries).toHaveLength(1);
+  });
+});
+
 const TIE = "Ligar a uma nota";
 const CLOSE = "Fechar a janela";
 const tieNote = vi.fn<RenderTieNote>(({ open, onOpenChange }) =>
@@ -234,6 +271,14 @@ const canceled = anInvoice({
   total: 1_500_000,
 });
 
+const authorized = anInvoice({
+  id: "n4",
+  number: "58",
+  recipient_name: BUYER,
+  issue: anIssue({ status: "authorized", environment: "production" }),
+  total: 2_000_000,
+});
+
 function aSale(id: string, status = "priced") {
   return { id, status, buyer_name: BUYER } as Sale;
 }
@@ -268,10 +313,7 @@ describe("the notes of the sale of an exit ticket", () => {
   });
 
   it("are all there, imported or issued here, of each sale that stands", async () => {
-    const asked = serveSales([aSale("s1"), aSale("s2"), aSale("s3", "canceled"), aSale("s4", "reverted")], {
-      s1: [imported],
-      s2: [canceled],
-    });
+    const asked = serveSales([aSale("s1"), aSale("s2")], { s1: [imported], s2: [canceled] });
     const facts = await openExit();
 
     const elsewhere = facts.getByRole("link", { name: /^Nota 1203 · Comprador Exemplo · R\$\s30\.000,00$/ });
@@ -288,6 +330,17 @@ describe("the notes of the sale of an exit ticket", () => {
         { operation: "sale", operation_id: "s2", per_page: "100" },
       ]),
     );
+  });
+
+  it.each(["canceled", "reverted"])("stay while they still count when the load was undone (%s), and say so", async (status) => {
+    serveSales([aSale("s1", status), aSale("s2")], { s1: [authorized, canceled, imported], s2: [] });
+    const facts = await openExit();
+
+    const here = facts.getByRole("link", { name: /^Nota 58 · Comprador Exemplo · R\$\s20\.000,00 · venda desfeita$/ });
+    expect(here).toHaveAttribute("href", "/fiscal/notas/n4");
+    expect(here.closest("li")).toHaveTextContent(/Autorizada$/);
+    expect(facts.getByRole("link", { name: /^Nota 1203 .* · venda desfeita$/ })).toBeInTheDocument();
+    expect(facts.queryByRole("link", { name: /^Nota 57/ })).not.toBeInTheDocument();
   });
 
   it("have no line when the sale has none", async () => {

@@ -61,7 +61,7 @@ The producer, the grain and the weight are on the ticket, and the price is on th
 
 - **AC-9** Given NF-e 1203, which the company issued in another system and imported, when "Ligar a um ticket" is chosen, then the list has the exit tickets, the ones of its buyer first, with day, buyer and weight. Choosing V links the note to V's sale: "Nota 1203 ligada à venda do ticket 48301."
 - **AC-10** Given a ticket whose grain left two harvests, and so has two sales, then the person chooses one: "Milho 2025, 300,00 sc" or "Milho 2026, 200,00 sc". Given an exit of a producer's own grain, then nothing is linked: "Este ticket não tem venda: a carga é de João."
-- **AC-11** The page of V shows each note of its sale, issued here or imported: "Nota 1203 · Comprador Exemplo · R$ 30.000,00". It needs `sale:read` and `invoice:read`; without them the line isn't there.
+- **AC-11** The page of V shows each note of its sale, issued here or imported: "Nota 1203 · Comprador Exemplo · R$ 30.000,00". It needs `sale:read` and `invoice:read`; without them the line isn't there. When the load is undone and its note still counts, the note stays, marked "venda desfeita".
 - **AC-12** Linking needs the owner or `invoice:update`, and `ticket:read` and `sale:read`. The refusals are the ones of the link today: the month of the note closed, a note that already made a bill, a note issued here. Another company's note, ticket or sale: 404.
 
 ### History, export, assistant

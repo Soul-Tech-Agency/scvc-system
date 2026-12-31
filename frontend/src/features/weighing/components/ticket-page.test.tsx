@@ -354,7 +354,23 @@ describe("TicketPage", () => {
       http.get("/tickets/{id}/links", ({ response }) =>
         response(200).json({
           data: [
-            { kind: "nfe", reference: "1234", record_id: "n1", detail: null },
+            {
+              kind: "nfe",
+              reference: "1234",
+              record_id: "n1",
+              detail: {
+                contract_id: null,
+                contract_number: null,
+                fixation_ids: [],
+                number: "1234",
+                series: "1",
+                status: "authorized",
+                title_amount_cents: null,
+                title_id: null,
+                title_role: null,
+                title_settled_cents: null,
+              },
+            },
             { kind: "freight", reference: null, record_id: "f1", detail: null },
           ],
         }),
@@ -369,6 +385,7 @@ describe("TicketPage", () => {
     await userEvent.click(within(await findStatus("No estoque")).getByRole("button", { name: "Desfazer lançamento" }));
     const dialog = await screen.findByRole("alertdialog");
     expect(await within(dialog).findByText("NF-e 1234")).toBeInTheDocument();
+    expect(within(dialog).queryByText("A nota continua ligada ao ticket.")).not.toBeInTheDocument();
     const agree = await within(dialog).findByRole("button", { name: "Eu concordo, desfazer" });
     await userEvent.click(agree);
     expect(within(dialog).getByText("Escreva por que o lançamento está sendo desfeito.")).toBeInTheDocument();
