@@ -559,32 +559,40 @@ impl PartnerRepository for PgPartnerRepository {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        let updated = sqlx::query(
-            "UPDATE party.partners SET
-               name = $3, normalized_name = $4, phone = $5, document = $6, person_kind = $7,
-               types = $8, state_registration = $9, deleted_at = $10
-             WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL
-               AND document IS NOT DISTINCT FROM $11",
-        )
-        .bind(partner.id())
+        write_partner(&mut tx, partner, read_document).await?;
+        outbox::enqueue(&mut tx, action, &[]).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn update(
+        &self,
+        previous: &Partner,
+        partner: &Partner,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("SELECT 1 FROM party.partners WHERE company_id = $1 AND id = $2 FOR UPDATE")
+            .bind(partner.company_id())
+            .bind(partner.id())
+            .execute(&mut *tx)
+            .await?;
+        let row = sqlx::query_as::<_, PartnerRow>(concat!(
+            select_partners!(),
+            " WHERE p.company_id = $1 AND p.id = $2"
+        ))
         .bind(partner.company_id())
-        .bind(partner.name())
-        .bind(partner.normalized_name().as_str())
-        .bind(partner.phone().map_or("", Phone::as_str))
-        .bind(partner.document().map(Document::as_str))
-        .bind(partner.person_kind().as_str())
-        .bind(types_of(partner))
-        .bind(partner.state_registration().map(StateRegistration::as_str))
-        .bind(partner.deleted_at())
-        .bind(read_document.map(Document::as_str))
-        .execute(&mut *tx)
+        .bind(partner.id())
+        .fetch_optional(&mut *tx)
         .await?;
-        if updated.rows_affected() != 1 {
+        let mut phones = load_phones(&mut *tx, partner.company_id(), &[partner.id()]).await?;
+        let stored = row
+            .map(|row| row.into_partner(phones.remove(&partner.id()).unwrap_or_default()))
+            .transpose()?;
+        if stored.as_ref() != Some(previous) {
             return Err(RepositoryError::Conflict("party.partners".to_string()));
         }
-        write_address(&mut tx, partner).await?;
-        write_phones(&mut tx, partner).await?;
-        super::partner_document_repository::sync_documents(&mut tx, partner).await?;
+        write_partner(&mut tx, partner, previous.document()).await?;
         outbox::enqueue(&mut tx, action, &[]).await?;
         tx.commit().await?;
         Ok(())
@@ -610,6 +618,39 @@ impl PartnerRepository for PgPartnerRepository {
         tx.commit().await.map_err(RepositoryError::from)?;
         Ok(())
     }
+}
+
+async fn write_partner(
+    conn: &mut PgConnection,
+    partner: &Partner,
+    read_document: Option<&Document>,
+) -> Result<(), RepositoryError> {
+    let updated = sqlx::query(
+        "UPDATE party.partners SET
+           name = $3, normalized_name = $4, phone = $5, document = $6, person_kind = $7,
+           types = $8, state_registration = $9, deleted_at = $10
+         WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL
+           AND document IS NOT DISTINCT FROM $11",
+    )
+    .bind(partner.id())
+    .bind(partner.company_id())
+    .bind(partner.name())
+    .bind(partner.normalized_name().as_str())
+    .bind(partner.phone().map_or("", Phone::as_str))
+    .bind(partner.document().map(Document::as_str))
+    .bind(partner.person_kind().as_str())
+    .bind(types_of(partner))
+    .bind(partner.state_registration().map(StateRegistration::as_str))
+    .bind(partner.deleted_at())
+    .bind(read_document.map(Document::as_str))
+    .execute(&mut *conn)
+    .await?;
+    if updated.rows_affected() != 1 {
+        return Err(RepositoryError::Conflict("party.partners".to_string()));
+    }
+    write_address(conn, partner).await?;
+    write_phones(conn, partner).await?;
+    super::partner_document_repository::sync_documents(conn, partner).await
 }
 
 async fn delete_partner(conn: &mut PgConnection, partner: &Partner) -> Result<(), RepositoryError> {
@@ -1728,6 +1769,76 @@ mod tests {
             "{rows:?}"
         );
         assert_eq!(legacy_phone(&pool, stored.id()).await, rows[0]);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_edit_is_a_conflict_when_anything_of_the_partner_changed_since_it_was_read(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let company = company(&pool).await;
+        let repository = PgPartnerRepository::new(pool.clone());
+        let id = {
+            let registered = partner(company.id(), "João", "52998224725");
+            repository
+                .register(&registered, &action(registered.id()))
+                .await
+                .unwrap();
+            registered.id()
+        };
+        let edits: [fn(&mut Partner); 5] = [
+            |partner| partner.rename("João da Silva").unwrap(),
+            |partner| partner.change_phones(phone_set(&[("14988887771", None, true)])),
+            |partner| partner.change_types(vec![PartnerType::Driver]).unwrap(),
+            |partner| {
+                partner.change_state_registration(Some(StateRegistration::new("ISENTO").unwrap()));
+            },
+            |partner| partner.change_address(Some(address())),
+        ];
+
+        for (index, edit) in edits.into_iter().enumerate() {
+            let read = repository.find_by_id(company.id(), id).await.unwrap();
+            let read = read.unwrap();
+            let (mut first, mut late) = (read.clone(), read.clone());
+            edit(&mut first);
+            late.rename("Outro nome").unwrap();
+            repository.update(&read, &first, &action(id)).await.unwrap();
+
+            let refused = repository.update(&read, &late, &action(id)).await;
+
+            assert!(
+                matches!(refused, Err(RepositoryError::Conflict(_))),
+                "edit {index}"
+            );
+            let stored = repository.find_by_id(company.id(), id).await.unwrap();
+            assert_eq!(stored, Some(first), "edit {index}");
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn of_two_edits_at_once_one_is_a_conflict(pool: PgPool) {
+        migrate(&pool).await;
+        let company = company(&pool).await;
+        let repository = PgPartnerRepository::new(pool.clone());
+        let registered = partner(company.id(), "João", "52998224725");
+        let id = registered.id();
+        repository.register(&registered, &action(id)).await.unwrap();
+        let read = repository.find_by_id(company.id(), id).await.unwrap();
+        let read = read.unwrap();
+        let (mut named, mut placed) = (read.clone(), read.clone());
+        named.rename("João da Silva").unwrap();
+        placed.change_address(Some(address()));
+        let (of_named, of_placed) = (action(id), action(id));
+
+        let (one, other) = tokio::join!(
+            repository.update(&read, &named, &of_named),
+            repository.update(&read, &placed, &of_placed)
+        );
+
+        assert_ne!(one.is_ok(), other.is_ok());
+        let kept = if one.is_ok() { named } else { placed };
+        let stored = repository.find_by_id(company.id(), id).await.unwrap();
+        assert_eq!(stored, Some(kept));
     }
 
     #[sqlx::test(migrations = false)]

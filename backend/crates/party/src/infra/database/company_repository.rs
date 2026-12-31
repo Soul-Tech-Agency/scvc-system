@@ -480,15 +480,6 @@ impl CompanyRepository for PgCompanyRepository {
         self.assemble(rows).await
     }
 
-    async fn document_taken(&self, document: &Document) -> Result<bool, RepositoryError> {
-        Ok(sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM party.companies WHERE document = $1 AND deleted_at IS NULL)",
-        )
-        .bind(document.as_str())
-        .fetch_one(&self.pool)
-        .await?)
-    }
-
     async fn register(
         &self,
         company: &Company,
@@ -719,7 +710,7 @@ mod tests {
 
     use super::*;
     use crate::application::repositories::traits::company_repository::{
-        COMPANIES_A_DAY_CONFLICT, COMPANIES_IN_ALL_CONFLICT,
+        COMPANIES_A_DAY_CONFLICT, COMPANIES_IN_ALL_CONFLICT, COMPANY_DOCUMENT_CONFLICT,
     };
     use crate::application::repositories::traits::user_repository::UserRepository;
     use crate::application::usecases::fixtures::{
@@ -914,7 +905,7 @@ mod tests {
             .await
             .unwrap();
         let mut loaded = repository.find_by_id(company.id()).await.unwrap().unwrap();
-        loaded.purge_member(member_id).unwrap();
+        loaded.purge_member(member_id, Utc::now()).unwrap();
 
         repository
             .save(&loaded, &action(company.id()), &[])
@@ -996,10 +987,9 @@ mod tests {
             .unwrap();
         let twin = company_owned_by(owner.id());
 
-        assert!(repository.document_taken(company.document()).await.unwrap());
         assert!(matches!(
             repository.register(&twin, &action(twin.id())).await,
-            Err(RepositoryError::Conflict(_))
+            Err(RepositoryError::Conflict(index)) if index == COMPANY_DOCUMENT_CONFLICT
         ));
 
         company.remove();
@@ -1007,7 +997,6 @@ mod tests {
             .save(&company, &action(company.id()), &[])
             .await
             .unwrap();
-        assert!(!repository.document_taken(company.document()).await.unwrap());
         assert!(repository.register(&twin, &action(twin.id())).await.is_ok());
     }
 

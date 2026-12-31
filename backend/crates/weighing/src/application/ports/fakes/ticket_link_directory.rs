@@ -13,6 +13,7 @@ pub struct FakeTicketLinkDirectory {
     links: Mutex<HashMap<(Uuid, Uuid), Vec<TicketLink>>>,
     notes: Mutex<HashMap<(Uuid, Uuid), TicketLink>>,
     failing: Mutex<HashSet<Uuid>>,
+    unanswered: Mutex<HashSet<Uuid>>,
     calls: Mutex<usize>,
 }
 
@@ -37,6 +38,11 @@ impl FakeTicketLinkDirectory {
         self.failing.lock().unwrap().insert(ticket_id);
     }
 
+    /// The reading of this ticket's links never ends.
+    pub fn hang_for(&self, ticket_id: Uuid) {
+        self.unanswered.lock().unwrap().insert(ticket_id);
+    }
+
     pub fn calls(&self) -> usize {
         *self.calls.lock().unwrap()
     }
@@ -50,6 +56,10 @@ impl TicketLinkDirectory for FakeTicketLinkDirectory {
         ticket_id: Uuid,
     ) -> Result<Vec<TicketLink>, UseCaseError> {
         *self.calls.lock().unwrap() += 1;
+        let unanswered = self.unanswered.lock().unwrap().contains(&ticket_id);
+        if unanswered {
+            std::future::pending::<()>().await;
+        }
         if self.failing.lock().unwrap().contains(&ticket_id) {
             return Err(UseCaseError::Gateway {
                 service: "ticket_links",

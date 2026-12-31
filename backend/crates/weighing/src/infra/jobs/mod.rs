@@ -1,4 +1,4 @@
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use chrono::Utc;
 use shared_kernel::{Caller, RunFailures, UseCaseError};
@@ -7,8 +7,8 @@ use uuid::Uuid;
 
 use crate::application::ports::closed_months::ClosedMonths;
 use crate::application::ports::ticket_link_directory::TicketLinkDirectory;
-use crate::application::repositories::traits::ticket_repository::DueRemoval;
 
+use crate::application::usecases::ticket::LastTried;
 use crate::application::usecases::ticket::alert_awaiting::{
     AlertAwaitingTicketsRequest, AlertAwaitingTicketsUseCase,
 };
@@ -34,10 +34,12 @@ use crate::infra::alias_readers;
 use crate::infra::database::scale_repository::PgScaleRepository;
 use crate::infra::database::ticket_repository::PgTicketRepository;
 
-/// Where the last run over the scale's changes stopped. It lives as long as the job, so changes that
-/// can't be resolved yet don't hold the ones after them.
+/// The last of the scale's deletions and of its changes the job tried.
 #[derive(Debug, Default)]
-pub struct ScaleChangesCursor(pub(crate) Mutex<Option<DueRemoval>>);
+pub struct ScaleChangesCursor {
+    pub(crate) removals: LastTried,
+    pub(crate) changes: LastTried,
+}
 
 pub async fn resolve_scale_removals(
     pool: PgPool,
@@ -55,22 +57,26 @@ pub async fn resolve_scale_removals(
         alias_readers(&pool, closed_months.clone()),
         links.clone(),
     )
-    .handle(&caller, ResolveScaleRemovalsRequest)
+    .handle(
+        &caller,
+        ResolveScaleRemovalsRequest {
+            last_tried: &cursor.removals,
+        },
+    )
     .await?;
-    let after = cursor
-        .0
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .take();
     let changes = ResolveScaleChangesUseCase::new(
         tickets,
         scales,
         alias_readers(&pool, closed_months),
         links,
     )
-    .handle(&caller, ResolveScaleChangesRequest { after })
+    .handle(
+        &caller,
+        ResolveScaleChangesRequest {
+            last_tried: &cursor.changes,
+        },
+    )
     .await?;
-    *cursor.0.lock().unwrap_or_else(PoisonError::into_inner) = changes.stopped_after;
     Ok(removals.data.len() + changes.data.len())
 }
 

@@ -43,7 +43,7 @@ pub mod update;
 pub mod without_harvest;
 
 use std::collections::{BTreeSet, HashMap};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use chrono::{DateTime, Datelike, Days, NaiveDate, Utc};
 use serde_json::{Value, json};
@@ -68,7 +68,7 @@ use crate::application::repositories::traits::participant_alias_repository::Part
 use crate::application::repositories::traits::product_alias_repository::ProductAliasRepository;
 use crate::application::repositories::traits::scale_repository::ScaleRepository;
 use crate::application::repositories::traits::ticket_repository::{
-    CoveringExit, HeldTicket, PossibleDuplicate, Recorded, RedoView, TicketAliases,
+    CoveringExit, DueRemoval, HeldTicket, PossibleDuplicate, Recorded, RedoView, TicketAliases,
     TicketRepository,
 };
 use crate::enterprise::entities::discount_alias::DiscountAlias;
@@ -105,6 +105,22 @@ pub struct AliasReaders {
     pub participants: Arc<dyn ParticipantAliasRepository>,
     pub discounts: Arc<dyn DiscountAliasRepository>,
     pub closed_months: Arc<dyn ClosedMonths>,
+}
+
+/// The last ticket a job tried in a list it goes through, `None` to start from the oldest. It lives
+/// as long as the job and moves before each ticket, so a run goes on from it however the one before
+/// ended.
+#[derive(Debug, Default)]
+pub struct LastTried(Mutex<Option<DueRemoval>>);
+
+impl LastTried {
+    pub fn get(&self) -> Option<DueRemoval> {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn set(&self, last: Option<DueRemoval>) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = last;
+    }
 }
 
 /// The first day of the month in Brasília, which the financeiro closes.
