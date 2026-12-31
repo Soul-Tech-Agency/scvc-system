@@ -72,7 +72,7 @@ A `Transfer` whose destination line is in another company moves stock from the a
 | `movement_not_reversible` | 422 | Este movimento não pode ser estornado. / Este movimento já foi estornado. / Um estorno não pode ser estornado. | `reverse` of a movement that isn't reversible (`error.reason` `not_reversible`), already was (`already_reversed`), or is a reversal (`is_reversal`) |
 | `harvest_closing_in_force` | 422 | A safra {safra} está fechada. Reabra o fechamento da safra antes de estornar este movimento. ("…antes de estornar esta compra." for a purchase) | the reversal of a manual movement or of a purchase, touching a harvest with a closing in force (`error.harvest_id`) |
 | `title_has_settlements` | 422 | Conta "{conta}": A conta já tem baixas. Estorne as baixas antes. (the name, and `title_id` and `title_kind` in `error.details`, only with `title:read`) | the reversal of an operation that still has money |
-| `exit_covers_ticket` | 422 | Esta saída cobre o ticket {código}. Desfaça o «Não lançar» do ticket antes. (`error.details` has `ticket_id` and `scale_code`) | the reversal of a manual exit that covers a ticket marked "Não lançar" |
+| `exit_covers_ticket` | 422 | Esta saída cobre o ticket {código}. Desfaça o “Não lançar” do ticket antes. (`error.details` has `ticket_id` and `scale_code`) | the reversal of a manual exit that covers a ticket marked "Não lançar" |
 | `companies_not_same_owner` | 422 | A companhia de destino não é do mesmo dono. Entre donos diferentes, o grão vai como venda. | a transfer to a company of another owner |
 
 The 403 for a destination company is in Errors in `docs/movements.md`.

@@ -49,7 +49,7 @@ An entry is never linked to the purchase nor to the producer's note: these are o
 
 Lia has "Alterar tickets". Caio has it and the new permission.
 
-- **AC-1** Given Lia opens "Desfazer lançamento" on ticket 48213, then she sees what is linked, as today, and "Este ticket está ligado a nota, contrato ou conta. Só o dono, ou quem tem a permissão «Desfazer ticket ligado a nota, contrato ou conta», pode desfazer." There is no reason field and no confirmation, only "Fechar". A direct call answers 403 with the same text, and the stock, the sale and the bill don't change.
+- **AC-1** Given Lia opens "Desfazer lançamento" on ticket 48213, then she sees what is linked, as today, and "Este ticket está ligado a nota, contrato ou conta. Só o dono, ou quem tem a permissão “Desfazer ticket ligado a nota, contrato ou conta”, pode desfazer." There is no reason field and no confirmation, only "Fechar". A direct call answers 403 with the same text, and the stock, the sale and the bill don't change.
 - **AC-2** Given Caio or an owner, then he undoes it as today: the reason, "Eu concordo, desfazer", and nobody else has to approve.
 - **AC-3** Given ticket 48214, 500 sacas out with the sale still without price, then Lia undoes it as today. When the sale gets its price, and with it a bill, she no longer can.
 - **AC-4** Given the price arrives while Lia has the dialog open, then the server reads the links again when she confirms and refuses with AC-1. If the links can't be read, nothing is undone: "Não foi possível ver o que está ligado a este ticket. Tente de novo."

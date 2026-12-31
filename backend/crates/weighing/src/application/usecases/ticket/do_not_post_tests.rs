@@ -177,7 +177,7 @@ fn assert_covers<T>(result: Result<T, UseCaseError>, ticket_id: Uuid) {
     assert_eq!(refusal.code, "exit_covers_ticket");
     assert_eq!(
         refusal.message,
-        "Esta saída cobre o ticket 1234. Desfaça o «Não lançar» do ticket antes."
+        "Esta saída cobre o ticket 1234. Desfaça o “Não lançar” do ticket antes."
     );
     assert_eq!(
         refusal.details,

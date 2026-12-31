@@ -626,7 +626,7 @@ describe("«Conferir duplicado» (AC-17, AC-18, AC-20, AC-21)", () => {
   });
 
   it("turns a relaunch the API stops as a possible duplicate into the same question", async () => {
-    const message = "Possível duplicado do ticket 1234, marcado «Não lançar». Confira antes de lançar.";
+    const message = "Possível duplicado do ticket 1234, marcado “Não lançar”. Confira antes de lançar.";
     serveTicket(anOwnExitTicket());
     const bodies: unknown[] = [];
     server.use(
@@ -957,7 +957,7 @@ describe("a refused value", () => {
 });
 
 describe("a manual ticket that covers another (AC-10)", () => {
-  const message = "Esta saída cobre o ticket 1234. Desfaça o «Não lançar» do ticket antes.";
+  const message = "Esta saída cobre o ticket 1234. Desfaça o “Não lançar” do ticket antes.";
   const covers = {
     error: {
       ...errorBody("exit_covers_ticket", message).error,

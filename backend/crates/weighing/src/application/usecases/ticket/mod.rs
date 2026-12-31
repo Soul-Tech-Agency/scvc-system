@@ -146,7 +146,7 @@ pub async fn ensure_old_one_reviewed(
         Some(HeldTicket { old_code, .. }) => Err(rule(
             "old_ticket_in_review",
             &format!(
-                "Este ticket pode ser o refeito do ticket {old_code}, excluído na balança e ainda no estoque. Revise o ticket {old_code} em «Para revisar», na aba «Exclusões», antes de relançar, para a carga não contar duas vezes."
+                "Este ticket pode ser o refeito do ticket {old_code}, excluído na balança e ainda no estoque. Revise o ticket {old_code} em “Para revisar”, na aba “Exclusões”, antes de relançar, para a carga não contar duas vezes."
             ),
         )),
         None => Ok(()),
@@ -1083,7 +1083,7 @@ fn covers_ticket(id: Uuid, code: &str) -> UseCaseError {
     Detailed::new(
         DetailedStatus::UnprocessableEntity,
         "exit_covers_ticket",
-        format!("Esta saída cobre o ticket {code}. Desfaça o «Não lançar» do ticket antes."),
+        format!("Esta saída cobre o ticket {code}. Desfaça o “Não lançar” do ticket antes."),
     )
     .with_details(vec![
         PathMessage::new("ticket_id", id.to_string()),
@@ -1103,7 +1103,7 @@ fn possible_duplicate_message(others: &[PossibleDuplicate]) -> String {
             };
             let code = &other.other_code;
             if other.other_do_not_post {
-                format!("do ticket {code}, marcado «Não lançar»{removed}")
+                format!("do ticket {code}, marcado “Não lançar”{removed}")
             } else {
                 format!("do ticket {code}, do mesmo caminhão e dia, já no estoque{removed}")
             }
