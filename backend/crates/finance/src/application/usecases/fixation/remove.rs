@@ -6,7 +6,7 @@ use uuid::Uuid;
 use super::fixation_json;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::brokerage::{
-    Book, bill_months, books_json, brokers, contract_sale_delivery, move_deliveries, settle_books,
+    Book, bill_months, books_json, contract_sale_delivery, move_deliveries, settle_books,
     write_books,
 };
 use crate::application::usecases::commercial::title_of;
@@ -135,6 +135,11 @@ impl RemoveFixationUseCase {
             }
         }
 
+        let people = self
+            .repositories
+            .contracts
+            .people(actor.company_id(), &[fixation.contract_id()])
+            .await?;
         let mut changes = Changes::audited(
             ActionPerformed::new(actor, "finance.fixation.remove", "fixation", fixation.id())
                 .before(json!({
@@ -144,13 +149,7 @@ impl RemoveFixationUseCase {
                 .after(after)
                 .personal_fields(["/reason"])
                 .read_permission("fixation:read")
-                .subject_ids(
-                    contract
-                        .as_ref()
-                        .map(Contract::partner_id)
-                        .into_iter()
-                        .chain(brokers(&books)),
-                ),
+                .subject_ids(people),
         );
         if keeps_title {
             if let Some(title) = title.filter(|_| open > 0) {
@@ -342,9 +341,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_removal_audits_the_buyer_as_subject() {
+    async fn a_removal_names_the_buyer_and_the_broker_in_the_history() {
         let kit = Kit::new();
         let contract = contract(&kit);
+        kit.brokerage(&contract, CommissionRate::PerSack(10), None);
         let fixation = kit.fixation(&contract, 100, 13_000, "2026-03-10");
 
         RemoveFixationUseCase::new(kit.repositories.clone(), kit.ports.clone())
@@ -363,7 +363,7 @@ mod tests {
             .iter()
             .find(|action| action.action == "finance.fixation.remove")
             .unwrap();
-        assert_eq!(removal.subject_ids, [kit.buyer]);
+        assert_eq!(removal.subject_ids, [kit.buyer, kit.broker]);
     }
 
     #[tokio::test]

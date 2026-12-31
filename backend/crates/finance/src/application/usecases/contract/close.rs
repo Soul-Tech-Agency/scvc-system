@@ -84,20 +84,17 @@ impl CloseContractUseCase {
             if let Some(title) = &title {
                 after["shortfall_title_id"] = json!(title.id());
             }
-            let broker_ids: Vec<Uuid> = self
+            let people = self
                 .repositories
-                .brokerages
-                .current_of(actor.company_id(), &[contract.id()])
-                .await?
-                .iter()
-                .map(|brokerage| brokerage.broker_id())
-                .collect();
+                .contracts
+                .people(actor.company_id(), &[contract.id()])
+                .await?;
             let action =
                 ActionPerformed::new(actor, "finance.contract.close", "contract", contract.id())
                     .before(contract_json(&stored))
                     .after(after)
                     .personal_fields(["/notes"])
-                    .subject_ids(contract.buyer_ids().into_iter().chain(broker_ids));
+                    .subject_ids(people);
             let mut changes = Changes::audited(action);
             changes.contracts.push(Stored::Changed(contract.clone()));
             changes.periods.extend(title.iter().flat_map(due_months));

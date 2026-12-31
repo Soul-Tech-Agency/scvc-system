@@ -401,19 +401,22 @@ impl UpdateContractUseCase {
                 before["tolerated_at"] = json!(stamp.at);
                 after["tolerated_at"] = json!(null);
             }
-            let mut subjects = contract.buyer_ids();
-            subjects.extend(removed_buyers.iter().copied());
-            subjects.extend(before_brokerage.map(Brokerage::broker_id));
-            subjects.extend(brokers(&books));
-            subjects.sort();
-            subjects.dedup();
+            let mut people = self
+                .repositories
+                .contracts
+                .people(actor.company_id(), &[contract.id()])
+                .await?;
+            people.extend(added_buyers);
+            people.extend(brokers(&books));
+            people.sort();
+            people.dedup();
             let action =
                 ActionPerformed::new(actor, "finance.contract.update", "contract", contract.id())
                     .before(before)
                     .after(after)
                     .personal_fields(personal)
                     .read_permission("contract:read")
-                    .subject_ids(subjects);
+                    .subject_ids(people);
             let mut changes = Changes::audited(action);
             if other_basis {
                 changes.tolerances.push(ContractTolerance {

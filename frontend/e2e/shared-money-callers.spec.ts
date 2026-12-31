@@ -42,7 +42,7 @@ test.describe("the shared money input in an older module's form", () => {
     await open(page, {
       "POST /movements": (request) => {
         sent = request.postDataJSON();
-        return { status: 201, body: { data: aMovement() } };
+        return { status: 201, body: { negative_balances: [], data: aMovement() } };
       },
     });
 

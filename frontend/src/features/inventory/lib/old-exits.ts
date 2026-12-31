@@ -4,7 +4,7 @@ import { harvestText } from "@/lib/records/harvests";
 import { REMOVED_HARVEST_LABEL } from "@/lib/records/plantings";
 import { formatQuantity } from "@/lib/units";
 
-import type { KeptOldExit, OldExit, OldExitBalance } from "../api/old-exits";
+import type { KeptOldExit, OldExit, OldExitBalance, OldExitClosing } from "../api/old-exits";
 import { WITHOUT_HARVEST_LABEL } from "./labels";
 
 export const OLD_EXITS_PATH = "/estoque/safras/saidas-antigas";
@@ -29,6 +29,11 @@ export function wouldLeaveText(places: OldExit["would_leave"]): string {
       return `${quantity} de ${place.harvest_name ?? "uma safra removida"}`;
     }),
   );
+}
+
+export function changedFirst(closings: readonly OldExitClosing[]): OldExitClosing[] {
+  const stays = ({ before, after }: OldExitClosing) => Number(before === after);
+  return [...closings].sort((one, other) => stays(one) - stays(other));
 }
 
 const REASONS: Record<KeptOldExit["reason"], (kept: KeptOldExit) => string | null> = {

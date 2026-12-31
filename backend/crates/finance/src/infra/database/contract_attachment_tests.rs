@@ -15,6 +15,9 @@ use crate::application::repositories::traits::company_data_repository::CompanyDa
 use crate::application::repositories::traits::contract_repository::ContractFilter;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::Repositories;
+use crate::application::usecases::brokerage::{
+    BrokerageInput, BrokeragePatch, RateInput, RateValueInput,
+};
 use crate::application::usecases::company::purge::{
     PurgeCompanyFinanceRequest, PurgeCompanyFinanceUseCase,
 };
@@ -25,6 +28,9 @@ use crate::application::usecases::contract::remove::{
 };
 use crate::application::usecases::contract::restore::{
     RestoreContractRequest, RestoreContractUseCase,
+};
+use crate::application::usecases::contract::update::{
+    UpdateContractRequest, UpdateContractUseCase,
 };
 use crate::application::usecases::contract_attachment::remove::{
     RemoveContractAttachmentRequest, RemoveContractAttachmentUseCase,
@@ -514,6 +520,97 @@ async fn whoever_is_forgotten_takes_why_the_contract_was_removed_and_reopened_wi
         [typed, forgotten, forgotten]
     );
     assert_eq!(reasons_without(pg.kit.producer).await, [forgotten; 3]);
+}
+
+/// An edit takes a buyer's row off and puts another broker on the same row, and the removal takes the
+/// row of a broker who earned nothing.
+#[sqlx::test(migrations = false)]
+async fn whoever_left_a_contract_is_still_of_it_and_takes_its_texts_with_him(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let kit = &pg.kit;
+    let contract = pg.contract(ContractKind::Sale, None).await;
+    let edit = async |buyers: Vec<Uuid>, broker_id: Uuid| {
+        UpdateContractUseCase::new(pg.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                UpdateContractRequest {
+                    id: contract.id(),
+                    number: None,
+                    notes: None,
+                    delivery_from: None,
+                    delivery_until: None,
+                    payment_term_days: None,
+                    payment_due_on: None,
+                    quantity: None,
+                    agreed_value: None,
+                    pricing: None,
+                    price_per_sack: None,
+                    premium: None,
+                    payment_modality: None,
+                    harvest_id: None,
+                    quality_items: None,
+                    brokerage: Some(BrokeragePatch::Set(BrokerageInput {
+                        broker_id: Some(broker_id),
+                        rate: Some(RateInput {
+                            kind: "per_sack".to_string(),
+                            value: Some(RateValueInput::Cents(10)),
+                        }),
+                        ..BrokerageInput::default()
+                    })),
+                    barter_purchase_ids: None,
+                    additional_buyer_ids: Some(buyers),
+                },
+            )
+            .await
+            .unwrap();
+    };
+    let people = async |company_id: Uuid| {
+        let contracts = &pg.repositories.contracts;
+        let mut people = contracts
+            .people(company_id, &[contract.id()])
+            .await
+            .unwrap();
+        people.sort();
+        people
+    };
+    let sorted = |mut ids: Vec<Uuid>| {
+        ids.sort();
+        ids
+    };
+
+    edit(vec![kit.supplier], kit.broker).await;
+    assert_eq!(
+        people(kit.company_id).await,
+        sorted(vec![kit.producer, kit.supplier, kit.broker])
+    );
+    edit(Vec::new(), kit.carrier).await;
+    remove_contract(&pg, &kit.owner(), &contract).await;
+
+    let rows: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM finance.contract_buyers)
+              + (SELECT count(*) FROM finance.brokerages)",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(rows, 0);
+    assert_eq!(
+        people(kit.company_id).await,
+        sorted(vec![kit.producer, kit.supplier, kit.broker, kit.carrier])
+    );
+    assert!(people(Uuid::now_v7()).await.is_empty());
+    for partner_id in [kit.supplier, kit.broker, kit.carrier] {
+        sqlx::query("UPDATE finance.contracts SET removal_reason = 'Digitado duas vezes'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        ForgetEncontroReasonsUseCase::new(pg.repositories.clone())
+            .handle(&kit.system(), partner_id, inbox("finance.PartnerPurged"))
+            .await
+            .unwrap();
+        let (_, reason, _) = removal_of(&pg, &contract).await;
+        assert_eq!(reason.as_deref(), Some("Removido a pedido do titular"));
+    }
 }
 
 #[sqlx::test(migrations = false)]

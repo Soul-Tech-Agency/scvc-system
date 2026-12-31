@@ -215,7 +215,7 @@ describe("ObservationsPage", () => {
     serveObservations([]);
     renderPage(<ObservationsPage />);
     expect(await screen.findByText("Nenhuma observação registrada")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Fazer a vistoria" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Fazer a vistoria" })).toHaveAttribute("href", "/tarefas/vistoria");
   });
 
   it("shows the filtered empty state", async () => {

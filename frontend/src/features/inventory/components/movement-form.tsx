@@ -88,6 +88,7 @@ import { balanceIn, useOwnerBalances } from "../api/stock-balances";
 import { NEW_APPLICATION_PATH, usedByApplication } from "../lib/application-only";
 import { COMPANY_STOCK_LABEL, WITHOUT_HARVEST_LABEL } from "../lib/labels";
 import { errorBalanceOf } from "../lib/error-balance";
+import { balanceLeftText } from "../lib/manual-reversal";
 import { isNotFound } from "../lib/page-errors";
 import { estimatedCost } from "../lib/stock-math";
 import { COMPANY_OWNER, WITHOUT_HARVEST, harvestIdOf, ownerIdOf } from "../lib/stock-params";
@@ -114,7 +115,7 @@ import {
   useStockContext,
 } from "./movement-form-data";
 import { MOVEMENT_KIND_ICONS } from "./movement-kind-badge";
-import { negativeConfirmContent, negativeWarningText } from "./negative-confirm-content";
+import { exitBalanceText, negativeConfirmContent, negativeWarningText } from "./negative-confirm-content";
 import { RadioField } from "@/components/shared/radio-field";
 import { LINK_CLASS } from "@/components/shared/text-link";
 
@@ -127,6 +128,7 @@ const FORM_ID = "movimento";
 const DRAFT_VERSION = 1;
 const PENDING_LABEL = "Registrando…";
 const ANOTHER_LABEL = "Registrar e adicionar outro";
+const SAVED_BELOW_ZERO = "Movimento registrado.";
 
 export const MOVEMENT_STEPS = {
   kind: "Tipo",
@@ -720,7 +722,8 @@ function MovementForm() {
   const destinationNameInBalances = namedOwner(destinationBalances.data?.data);
   const ownerPartner = useQuery({
     ...partnerQueryOptions(ownerId ?? ""),
-    enabled: confirmable && canReadPartners && ownerId !== null && ownerNameInBalances === null,
+    enabled:
+      (confirmable || kind === "exit") && canReadPartners && ownerId !== null && ownerNameInBalances === null,
   });
   const destinationPartner = useQuery({
     ...partnerQueryOptions(destinationOwnerId ?? ""),
@@ -937,11 +940,18 @@ function MovementForm() {
   const confirmContentFor = (refusal: unknown, valid: MovementFormValues) => {
     const balance = errorBalanceOf(refusal);
     if (balance === null) return null;
-    if (!confirmable && (balance.owner_id ?? null) !== null) return null;
-    const harvestName =
-      stock.harvests?.find((each) => each.id === balance.harvest_id)?.name ??
-      balanceIn(stock.balances, balance.harvest_id ?? null)?.harvest_name ??
-      null;
+    const known = {
+      balance,
+      partnerName: ownerName,
+      productName: product?.name ?? null,
+      grain,
+      harvestName:
+        stock.harvests?.find((each) => each.id === balance.harvest_id)?.name ??
+        balanceIn(stock.balances, balance.harvest_id ?? null)?.harvest_name ??
+        null,
+      unit: PRODUCT_UNIT_SYMBOLS[balance.unit],
+    };
+    if (!confirmable && (balance.owner_id ?? null) !== null) return exitBalanceText(known);
     const destinationKnown = destinationBalances.data?.data;
     const destinationQuantity = destinationKnown
       ? (balanceIn(destinationKnown, harvestIdOf(valid.destinationHarvest))?.quantity ?? 0)
@@ -971,16 +981,7 @@ function MovementForm() {
               : null,
         }
       : null;
-    return negativeConfirmContent({
-      balance,
-      partnerName: ownerName,
-      productName: product?.name ?? null,
-      grain,
-      harvestName,
-      quantity: valid.quantity,
-      unit: PRODUCT_UNIT_SYMBOLS[balance.unit],
-      destination,
-    });
+    return negativeConfirmContent({ ...known, quantity: valid.quantity, destination });
   };
 
   const onSubmit = async (valid: MovementFormValues, context: StepSubmitContext) => {
@@ -989,8 +990,14 @@ function MovementForm() {
     const body = movementBody(byApplication ? { ...valid, usedInHarvest: null } : valid);
     const typed = JSON.stringify(body);
     let alreadySaved = false;
+    let { done } = KIND_TEXT[valid.kind];
     const save = async (sent: typeof body) => {
-      ({ alreadySaved } = await register.mutateAsync({ ...sent, answerLost: answerLost.current }));
+      const saved = await register.mutateAsync({ ...sent, answerLost: answerLost.current });
+      alreadySaved = saved.alreadySaved;
+      const negative = saved.negativeBalances[0];
+      if (!negative) return;
+      const origin = saved.movement.lines.find((line) => line.quantity < 0) ?? null;
+      done = balanceLeftText(SAVED_BELOW_ZERO, negative, origin);
     };
     const saveConfirmed = () => {
       confirmed.current = typed;
@@ -1021,7 +1028,6 @@ function MovementForm() {
     }
     answerLost.current = false;
     confirmed.current = null;
-    const { done } = KIND_TEXT[valid.kind];
     outcome.saved(alreadySaved, done);
     const activeCompanyId = getActiveCompanyId();
     const companyChanged = Boolean(activeCompanyId) && activeCompanyId !== companyId;

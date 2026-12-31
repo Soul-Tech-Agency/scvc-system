@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use crate::enterprise::entities::offset::{Offset, OffsetRecord};
 
-use super::contract_repository::highest_sequence;
+use super::contract_repository::{highest_sequence, people_of};
 use super::employee_payment_repository::{registered_salary_month, stored_lines};
 use super::partner_contract_repository::highest_sequence as highest_partner_sequence;
 use super::purchase_repository::purchases_of;
@@ -1816,6 +1816,11 @@ impl UnitOfWork for FakeFinance {
                 marks.removal_seen = false;
             }
         }
+        let people: Vec<(Uuid, Vec<Uuid>)> = state
+            .contracts
+            .iter()
+            .map(|contract| (contract.id(), people_of(&state, contract)))
+            .collect();
         apply_versioned!(state.contracts, contracts);
         for change in tolerance_percents {
             match change.hundredths {
@@ -1927,6 +1932,14 @@ impl UnitOfWork for FakeFinance {
                 .iter()
                 .any(|deleted| deleted.id() == stored.id())
         });
+        for (id, before) in people {
+            let stored = state.contracts.iter().find(|contract| contract.id() == id);
+            let now = stored.map_or_else(Vec::new, |contract| people_of(&state, contract));
+            let gone = before.into_iter().filter(|partner| !now.contains(partner));
+            state
+                .former_partners
+                .extend(gone.map(|partner| (id, partner)));
+        }
         apply_plain!(state.commissions, commissions);
         state.commissions.retain(|stored| {
             !deleted_commissions
@@ -1979,7 +1992,8 @@ impl UnitOfWork for FakeFinance {
                 .contracts
                 .iter()
                 .filter(|contract| {
-                    contract.company_id() == company_id && contract.is_buyer(partner_id)
+                    contract.company_id() == company_id
+                        && people_of(&state, contract).contains(&partner_id)
                 })
                 .map(|contract| contract.id())
                 .collect();
@@ -2005,20 +2019,7 @@ impl UnitOfWork for FakeFinance {
                     }
                 }
             }
-            let named: Vec<Uuid> = state
-                .contracts
-                .iter()
-                .filter(|contract| contract.company_id() == company_id)
-                .filter(|contract| {
-                    contract.is_buyer(partner_id)
-                        || state.brokerages.iter().any(|brokerage| {
-                            brokerage.contract_id() == contract.id()
-                                && brokerage.broker_id() == partner_id
-                        })
-                })
-                .map(|contract| contract.id())
-                .collect();
-            for id in named {
+            for id in contracts {
                 if let Some(reason) = state
                     .contract_marks
                     .get_mut(&id)

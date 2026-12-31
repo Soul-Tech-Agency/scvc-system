@@ -51,7 +51,7 @@ test.describe("Registrar movimento with the keyboard only", () => {
     await open(page, "/estoque/movimentos/novo", {
       "POST /movements": (request) => {
         body = request.postDataJSON();
-        return { status: 201, body: { data: aMovement() } };
+        return { status: 201, body: { negative_balances: [], data: aMovement() } };
       },
     });
 
@@ -129,7 +129,7 @@ test.describe("Registrar movimento with the keyboard only", () => {
     page,
   }) => {
     await open(page, "/estoque/movimentos/novo?tipo=exit&produto=d1", {
-      "POST /movements": () => ({ status: 201, body: { data: aMovement() } }),
+      "POST /movements": () => ({ status: 201, body: { negative_balances: [], data: aMovement() } }),
     });
 
     await page.getByRole("textbox", { name: "Quantidade" }).fill("1");

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import type { KeptOldExit } from "../api/old-exits";
-import { CORN_2025, CORN_2026, aKeptExit } from "../test/old-exits";
-import { keptText, placeText, wouldLeaveText } from "./old-exits";
+import { CORN_2023, CORN_2024, CORN_2025, CORN_2026, aKeptExit } from "../test/old-exits";
+import { changedFirst, keptText, placeText, wouldLeaveText } from "./old-exits";
 
 const plain = (text: string) => text.replace(/\u00a0/g, " ");
 
@@ -50,5 +50,24 @@ describe("the places of an old exit", () => {
     expect(placeText(CORN_2025)).toBe("Milho 2025");
     expect(placeText({ harvest_id: null, harvest_name: null })).toBe("Sem safra");
     expect(placeText({ harvest_id: "removida", harvest_name: null })).toBe("Safra removida");
+  });
+});
+
+describe("changedFirst", () => {
+  it("puts first the closings whose number changes, each part in the order it came", () => {
+    const corn = { product_id: "milho", product_name: "Milho" };
+    const closings = [
+      { ...corn, ...CORN_2023, before: 9_000_000, after: 9_000_000 },
+      { ...corn, ...CORN_2024, before: 15_000_000, after: 0 },
+      { ...corn, ...CORN_2025, before: 0, after: 0 },
+      { ...corn, ...CORN_2026, before: 10_000_000, after: 20_000_000 },
+    ];
+
+    expect(changedFirst(closings).map(({ harvest_name }) => harvest_name)).toEqual([
+      "Milho 2024",
+      "Milho 2026",
+      "Milho 2023",
+      "Milho 2025",
+    ]);
   });
 });

@@ -85,7 +85,7 @@ The person's open tasks that are **Atrasada** or **Vence hoje**, from the same c
 
 ### Vistoria de hoje (`observation:create`)
 
-Not built: it waits for the page of the round (`inspection-round.md`).
+Not built yet. The page of the round it leads to exists (`inspection-round.md`).
 
 | Case | Text | Button |
 |---|---|---|

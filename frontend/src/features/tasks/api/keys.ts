@@ -26,6 +26,7 @@ export const sectorKeys = {
   all: [...ROOT, "sectors"] as const,
   lists: () => [...sectorKeys.all, "list"] as const,
   list: (params: SectorListParams) => [...sectorKeys.lists(), params] as const,
+  every: () => [...sectorKeys.lists(), "every"] as const,
   details: () => [...sectorKeys.all, "detail"] as const,
   detail: (id: string) => [...sectorKeys.details(), id] as const,
 };

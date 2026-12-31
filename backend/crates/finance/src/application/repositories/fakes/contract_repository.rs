@@ -19,6 +19,27 @@ use crate::enterprise::value_objects::contract_number::ContractNumber;
 use crate::enterprise::value_objects::pricing::Pricing;
 use crate::enterprise::value_objects::value_left::ValueLeft;
 
+/// `ContractRepository::people`, the partner first.
+pub(super) fn people_of(state: &State, contract: &Contract) -> Vec<Uuid> {
+    let brokers = state
+        .brokerages
+        .iter()
+        .filter(|brokerage| brokerage.contract_id() == contract.id())
+        .map(|brokerage| brokerage.broker_id());
+    let former = state
+        .former_partners
+        .iter()
+        .filter(|(contract_id, _)| *contract_id == contract.id())
+        .map(|(_, partner_id)| *partner_id);
+    let mut people = contract.buyer_ids();
+    for partner_id in brokers.chain(former) {
+        if !people.contains(&partner_id) {
+            people.push(partner_id);
+        }
+    }
+    people
+}
+
 fn advance_line(state: &State, advance: &ContractAdvance) -> Option<ContractAdvanceLine> {
     let entry_of = |id: Uuid| state.transactions.iter().find(|entry| entry.id() == id);
     let paid = entry_of(advance.transaction_id)?;
@@ -346,6 +367,16 @@ impl ContractRepository for FakeFinance {
         Ok(ids
             .iter()
             .filter_map(|id| state.tolerance_percents.get(id).map(|value| (*id, *value)))
+            .collect())
+    }
+
+    async fn people(&self, company_id: Uuid, ids: &[Uuid]) -> Result<Vec<Uuid>, RepositoryError> {
+        let state = self.state();
+        Ok(state
+            .contracts
+            .iter()
+            .filter(|contract| contract.company_id() == company_id && ids.contains(&contract.id()))
+            .flat_map(|contract| people_of(&state, contract))
             .collect())
     }
 

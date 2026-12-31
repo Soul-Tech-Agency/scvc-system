@@ -8,7 +8,7 @@ use super::{contract_json, find_even_removed, label_ids};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::repositories::traits::unit_of_work::{ContractMark, ContractNoticeMark};
 use crate::application::usecases::brokerage::{
-    Book, books_json, brokers, linked_refusal, remove_brokerages, write_books,
+    Book, books_json, linked_refusal, remove_brokerages, write_books,
 };
 use crate::application::usecases::contract_advance::has_live_advance;
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels, rule};
@@ -95,6 +95,11 @@ impl RemoveContractUseCase {
         contract.remove();
         contract.set_barter(Vec::new())?;
 
+        let people = self
+            .repositories
+            .contracts
+            .people(actor.company_id(), &[contract.id()])
+            .await?;
         let action =
             ActionPerformed::new(actor, "finance.contract.remove", "contract", contract.id())
                 .before(contract_json(&stored))
@@ -106,7 +111,7 @@ impl RemoveContractUseCase {
                 }))
                 .personal_fields(["/notes", "/contract/notes", "/removal_reason"])
                 .read_permission("contract:read")
-                .subject_ids(contract.buyer_ids().into_iter().chain(brokers(&books)));
+                .subject_ids(people);
         let mut changes = Changes::audited(action);
         changes.contract_marks.push(ContractNoticeMark {
             company_id: actor.company_id(),

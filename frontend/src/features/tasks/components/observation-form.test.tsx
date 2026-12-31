@@ -169,7 +169,7 @@ describe("NewObservationPage", () => {
     expect(await screen.findByText("A data não pode ser no futuro.")).toBeInTheDocument();
   });
 
-  it("registers an OK observation without a task and opens it", async () => {
+  it("registers an OK observation without a task and goes back to the round", async () => {
     const user = userEvent.setup();
     const bodies = serveRegister();
     renderPage(<NewObservationPage />, { searchParams: `?setor=${SECTOR_ID}` });
@@ -180,7 +180,7 @@ describe("NewObservationPage", () => {
     await user.type(screen.getByLabelText("O que você viu ou fez"), "Tudo em ordem");
     await goToFiles();
     await user.click(screen.getByRole("button", { name: "Registrar observação" }));
-    await waitFor(() => expect(router.push).toHaveBeenCalledWith(`/tarefas/observacoes/${OBSERVATION_ID}`));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith(`/tarefas/vistoria?setor=${SECTOR_ID}`));
     expect(bodies).toEqual([{ sector_id: SECTOR_ID, point: "telhado", situation: "ok", text: "Tudo em ordem" }]);
   });
 
@@ -273,12 +273,32 @@ describe("NewObservationPage", () => {
     expect(router.push).not.toHaveBeenCalled();
   });
 
-  it("goes to the observations list on cancel of a round observation", async () => {
-    const user = userEvent.setup();
+  it("goes back to the sector it was saved in, and to the view the round had", async () => {
+    const shop = { id: "shop", name: "Oficina", area: aSector().area };
+    serveRegister(() => Response.json({ data: anObservation({ situation: "ok", sector: shop }) }, { status: 201 }));
+    await openFiles(`?setor=${SECTOR_ID}&situacao=ok&ver=todos`);
+    await register();
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/tarefas/vistoria?setor=shop&ver=todos"));
+  });
+
+  it.each([
+    ["", "/tarefas/vistoria"],
+    [`?setor=${SECTOR_ID}`, `/tarefas/vistoria?setor=${SECTOR_ID}`],
+    [`?setor=${SECTOR_ID}&ver=todos`, `/tarefas/vistoria?setor=${SECTOR_ID}&ver=todos`],
+  ])("goes back to the round on cancel of the form opened with “%s”", async (searchParams, round) => {
+    renderPage(<NewObservationPage />, { searchParams });
+    await screen.findByLabelText("O que você viu ou fez");
+    await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    await waitFor(() => expect(router.push).toHaveBeenCalledExactlyOnceWith(round));
+  });
+
+  it("sends whoever opened a sector that doesn't exist back to the round", async () => {
+    serveSectors([]);
     renderPage(<NewObservationPage />, { searchParams: `?setor=${SECTOR_ID}` });
-    await screen.findByText("Moega · Silos e Armazenagem");
-    await user.click(screen.getByRole("button", { name: "Cancelar" }));
-    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/tarefas/observacoes"));
+    expect(await screen.findByRole("link", { name: "Voltar para Vistoria" })).toHaveAttribute(
+      "href",
+      "/tarefas/vistoria",
+    );
   });
 
   it("shows a 404 of the API at the top with Atualizar listas", async () => {

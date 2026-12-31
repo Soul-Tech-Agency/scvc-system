@@ -15,6 +15,7 @@ use super::tolerate::{
 };
 use super::update::{UpdateContractRequest, UpdateContractUseCase};
 use crate::application::repositories::traits::contract_repository::ContractFilter;
+use crate::application::usecases::brokerage::{BrokerageInput, BrokeragePatch};
 use crate::application::usecases::fixtures::{Kit, date, sacks};
 use crate::application::usecases::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
 use crate::enterprise::entities::contract::Contract;
@@ -158,7 +159,7 @@ async fn registers_a_sale_contract_with_additional_buyers_and_audits_them() {
     );
 }
 
-/// The broker leaves with the contract removed.
+/// The broker's row goes with the contract removed, and the history still names him.
 #[tokio::test]
 async fn closing_reopening_removing_and_bringing_back_name_every_buyer_and_the_broker() {
     let kit = Kit::new();
@@ -206,17 +207,56 @@ async fn closing_reopening_removing_and_bringing_back_name_every_buyer_and_the_b
 
     let actions = kit.store.actions();
     assert_eq!(actions.len(), 4);
-    let named = [kit.buyer, kit.supplier, kit.broker];
-    for (action, names) in actions.iter().zip([3, 3, 3, 2]) {
-        assert_eq!(action.subject_ids, named[..names], "{}", action.action);
+    for action in actions {
+        let named = [kit.buyer, kit.supplier, kit.broker];
+        assert_eq!(action.subject_ids, named, "{}", action.action);
+    }
+}
+
+/// The edit takes one buyer off and puts another broker on the same row.
+#[tokio::test]
+async fn whoever_left_the_contract_is_named_in_its_later_records() {
+    let kit = Kit::new();
+    let owner = kit.owner();
+    let contract = with_buyers(&kit, &[kit.supplier]);
+    kit.brokerage(&contract, CommissionRate::PerSack(10), None);
+    let id = contract.id();
+    let (repositories, ports) = (&kit.repositories, &kit.ports);
+
+    UpdateContractUseCase::new(repositories.clone(), ports.clone())
+        .handle(
+            &owner,
+            UpdateContractRequest {
+                additional_buyer_ids: Some(Vec::new()),
+                brokerage: Some(BrokeragePatch::Set(BrokerageInput {
+                    broker_id: Some(kit.carrier),
+                    ..BrokerageInput::default()
+                })),
+                ..patch(id)
+            },
+        )
+        .await
+        .unwrap();
+    CloseContractUseCase::new(repositories.clone(), ports.clone())
+        .handle(&owner, CloseContractRequest { id, charge: None })
+        .await
+        .unwrap();
+
+    let actions = kit.store.actions();
+    assert_eq!(actions.len(), 2);
+    for action in actions {
+        let named = sorted(vec![kit.buyer, kit.supplier, kit.broker, kit.carrier]);
+        assert_eq!(sorted(action.subject_ids), named, "{}", action.action);
     }
 }
 
 #[tokio::test]
-async fn changing_tolerating_and_dismissing_a_notice_name_every_buyer_in_the_history() {
+async fn changing_tolerating_and_dismissing_a_notice_name_every_buyer_and_the_broker() {
     let kit = Kit::new();
     let owner = kit.owner();
-    let id = with_buyers(&kit, &[kit.supplier]).id();
+    let contract = with_buyers(&kit, &[kit.supplier]);
+    kit.brokerage(&contract, CommissionRate::PerSack(10), None);
+    let id = contract.id();
     let (repositories, ports) = (&kit.repositories, &kit.ports);
 
     UpdateContractUseCase::new(repositories.clone(), ports.clone())
@@ -260,7 +300,7 @@ async fn changing_tolerating_and_dismissing_a_notice_name_every_buyer_in_the_his
     let actions = kit.store.actions();
     assert_eq!(actions.len(), 4);
     for action in actions {
-        let named = sorted(vec![kit.buyer, kit.supplier]);
+        let named = sorted(vec![kit.buyer, kit.supplier, kit.broker]);
         assert_eq!(sorted(action.subject_ids), named, "{}", action.action);
     }
 }
