@@ -183,6 +183,26 @@ impl weighing::HarvestCatalog for InventoryHarvestCatalog {
             })
             .collect())
     }
+
+    async fn moved(
+        &self,
+        company_id: Uuid,
+        movement_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, weighing::MovedStock>, UseCaseError> {
+        Ok(
+            inventory::find_moved_balances(&self.pool, company_id, movement_ids)
+                .await?
+                .into_iter()
+                .map(|(movement_id, balance)| {
+                    let moved = weighing::MovedStock {
+                        product_id: balance.product_id,
+                        owner_id: balance.owner_id,
+                    };
+                    (movement_id, moved)
+                })
+                .collect(),
+        )
+    }
 }
 
 #[async_trait]

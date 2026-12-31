@@ -208,6 +208,37 @@ pub async fn find_balances(
         .collect())
 }
 
+/// The balance each of these movements moved (the first one, in a transfer), by movement.
+pub async fn find_moved_balances(
+    pool: &PgPool,
+    company_id: Uuid,
+    movement_ids: &[Uuid],
+) -> Result<HashMap<Uuid, BalanceKey>, RepositoryError> {
+    let rows: Vec<(Uuid, Uuid, Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
+        "SELECT movement_id, product_id, owner_id, harvest_id
+         FROM inventory.movement_lines
+         WHERE company_id = $1 AND movement_id = ANY($2) AND line = 1",
+    )
+    .bind(company_id)
+    .bind(movement_ids)
+    .fetch_all(pool)
+    .await?;
+
+    Ok(rows
+        .into_iter()
+        .map(|(movement_id, product_id, owner_id, harvest_id)| {
+            (
+                movement_id,
+                BalanceKey {
+                    product_id,
+                    owner_id,
+                    harvest_id,
+                },
+            )
+        })
+        .collect())
+}
+
 pub async fn find_grain_balances(
     pool: &PgPool,
     company_id: Uuid,
@@ -436,6 +467,8 @@ fn grain_balance_summaries(
 
 #[cfg(test)]
 mod tests {
+    use shared_kernel::value_objects::MovementKind;
+
     use super::*;
     use crate::application::repositories::traits::harvest_repository::HarvestRepository;
     use crate::application::repositories::traits::product_repository::ProductRepository;
@@ -443,9 +476,12 @@ mod tests {
     use crate::enterprise::entities::product::Product;
     use crate::enterprise::value_objects::crop::Crop;
     use crate::enterprise::value_objects::harvest_season::HarvestSeason;
+    use crate::enterprise::value_objects::movement::origin::MovementOrigin;
     use crate::enterprise::value_objects::product::category::ProductCategory;
     use crate::enterprise::value_objects::product::measurement_unit::MeasurementUnit;
+    use crate::infra::database::company_negative_tests::{movement, settled};
     use crate::infra::database::harvest_repository::PgHarvestRepository;
+    use crate::infra::database::movement_repository::PgMovementRepository;
     use crate::infra::database::product_repository::PgProductRepository;
     use crate::infra::database::testing::{action, migrate};
 
@@ -467,6 +503,39 @@ mod tests {
                 .await
                 .unwrap();
         }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_movement_tells_the_balance_it_moved_only_to_its_company(pool: PgPool) {
+        migrate(&pool).await;
+        let product = soybean(Uuid::now_v7());
+        register_products(&pool, &[&product]).await;
+        let repository = PgMovementRepository::with_open_months(pool.clone());
+        let owners = [None, Some(Uuid::now_v7())];
+        let mut expected = HashMap::new();
+        for owner_id in owners {
+            let lines = [(owner_id, None, 500)];
+            let entry = movement(
+                MovementKind::Entry,
+                MovementOrigin::Manual,
+                &product,
+                &lines,
+            );
+            let balance = BalanceKey {
+                product_id: product.id(),
+                owner_id,
+                harvest_id: None,
+            };
+            expected.insert(settled(&repository, &entry).await.id(), balance);
+        }
+        let mut ids: Vec<Uuid> = expected.keys().copied().collect();
+        ids.push(Uuid::now_v7());
+
+        let found = find_moved_balances(&pool, product.company_id(), &ids).await;
+        let elsewhere = find_moved_balances(&pool, Uuid::now_v7(), &ids).await;
+
+        assert_eq!(found.unwrap(), expected);
+        assert!(elsewhere.unwrap().is_empty());
     }
 
     #[sqlx::test(migrations = false)]

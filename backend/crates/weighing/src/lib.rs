@@ -7,7 +7,9 @@ use sqlx::{Acquire, Postgres};
 
 pub use application::ports::closed_harvests::{ClosedHarvests, HarvestRef};
 pub use application::ports::closed_months::ClosedMonths;
-pub use application::ports::harvest_catalog::{HarvestCatalog, LoadBalance, TicketLoad};
+pub use application::ports::harvest_catalog::{
+    HarvestCatalog, LoadBalance, MovedStock, TicketLoad,
+};
 pub use application::ports::membership_directory::MembershipDirectory;
 pub use application::ports::partner_directory::PartnerDirectory;
 pub use application::ports::product_catalog::{CatalogProduct, ProductCatalog};

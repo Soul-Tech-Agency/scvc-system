@@ -16,6 +16,7 @@ use uuid::Uuid;
 
 use super::manual_ticket::ManualDiscountsBody;
 use super::{WeighingState, present};
+use crate::application::ports::harvest_catalog::MovedStock;
 use crate::application::repositories::traits::ticket_repository::{
     HeldTicket, PossibleDuplicate, RedoView, ScaleReviewSummary, ScaleReviewTicketIds,
 };
@@ -902,6 +903,42 @@ pub struct TicketNegativeBalanceData {
     harvest_name: Option<String>,
     #[schema(required = true, example = "-2540.5")]
     quantity_kg: Option<String>,
+    /// Whose balance it is and of which product, as posted: the ticket's codes may be linked to others since. Absent when not known
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    of: Option<NegativeBalanceOfData>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct NegativeBalanceOfData {
+    product_id: Uuid,
+    #[schema(required = true, example = "Soja")]
+    product_name: Option<String>,
+    #[schema(required = true, example = "grain")]
+    product_category: Option<String>,
+    /// The company's own stock, with no partner
+    own_stock: bool,
+    #[schema(required = true)]
+    partner_id: Option<Uuid>,
+    #[schema(required = true, example = "João da Silva")]
+    partner_name: Option<String>,
+}
+
+impl NegativeBalanceOfData {
+    fn new(moved: MovedStock, labels: &TicketLabels) -> Self {
+        let product = labels.product(moved.product_id);
+        Self {
+            product_id: moved.product_id,
+            product_name: product.map(|product| product.name.clone()),
+            product_category: product.map(|product| product.category.clone()),
+            own_stock: moved.owner_id.is_none(),
+            partner_id: moved.owner_id,
+            partner_name: moved
+                .owner_id
+                .and_then(|id| labels.partner_name(id))
+                .map(str::to_string),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
@@ -1676,6 +1713,9 @@ impl TicketData {
                         .and_then(|id| labels.harvest_name(id))
                         .map(str::to_string),
                     quantity_kg: quantity_visible.then(|| balance.kg().to_string()),
+                    of: labels
+                        .negative_balance_of(ticket)
+                        .map(|moved| NegativeBalanceOfData::new(moved, labels)),
                 }
             }),
             residue: stock.residue().map(|residue| TicketResidueData {

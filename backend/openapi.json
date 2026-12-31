@@ -107916,6 +107916,55 @@
           }
         }
       },
+      "NegativeBalanceOfData": {
+        "type": "object",
+        "required": [
+          "product_id",
+          "product_name",
+          "product_category",
+          "own_stock",
+          "partner_id",
+          "partner_name"
+        ],
+        "properties": {
+          "own_stock": {
+            "type": "boolean",
+            "description": "The company's own stock, with no partner"
+          },
+          "partner_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "partner_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "João da Silva"
+          },
+          "product_category": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "grain"
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Soja"
+          }
+        }
+      },
       "NewEmailBody": {
         "type": "object",
         "required": [
@@ -130706,6 +130755,10 @@
               "null"
             ],
             "example": "Soja 2025/26"
+          },
+          "of": {
+            "$ref": "#/components/schemas/NegativeBalanceOfData",
+            "description": "Whose balance it is and of which product, as posted: the ticket's codes may be linked to others since. Absent when not known"
           },
           "quantity_kg": {
             "type": [

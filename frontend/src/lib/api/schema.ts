@@ -16541,6 +16541,20 @@ export interface components {
              */
             dismissed: number;
         };
+        NegativeBalanceOfData: {
+            /** @description The company's own stock, with no partner */
+            own_stock: boolean;
+            /** Format: uuid */
+            partner_id: string | null;
+            /** @example João da Silva */
+            partner_name: string | null;
+            /** @example grain */
+            product_category: string | null;
+            /** Format: uuid */
+            product_id: string;
+            /** @example Soja */
+            product_name: string | null;
+        };
         NewEmailBody: {
             /** @example nova@example.com */
             email: string;
@@ -24525,6 +24539,8 @@ export interface components {
             harvest_id: string | null;
             /** @example Soja 2025/26 */
             harvest_name: string | null;
+            /** @description Whose balance it is and of which product, as posted: the ticket's codes may be linked to others since. Absent when not known */
+            of?: components["schemas"]["NegativeBalanceOfData"];
             /** @example -2540.5 */
             quantity_kg: string | null;
         };

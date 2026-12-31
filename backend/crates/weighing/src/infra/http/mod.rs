@@ -540,6 +540,7 @@ pub fn ticket_links_router(pool: PgPool, links: Arc<dyn TicketLinkDirectory>) ->
         ticket::ScaleReviewTicketIdsData,
         ticket::ScaleReviewSummaryBody,
         ticket::TicketNegativeBalanceData,
+        ticket::NegativeBalanceOfData,
         ticket::TicketResidueData,
         ticket::ResidueSkippedData,
         ticket::TicketData,
