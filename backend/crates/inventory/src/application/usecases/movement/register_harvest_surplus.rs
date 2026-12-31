@@ -5,6 +5,7 @@ use shared_kernel::events::{
     EventEnvelope, HarvestSurplusMovement, HarvestSurplusRecorded, HarvestSurplusRejected,
     InboxEntry,
 };
+use shared_kernel::text::harvest_text;
 use shared_kernel::value_objects::MovementKind;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
@@ -124,7 +125,10 @@ impl RegisterHarvestSurplusUseCase {
         }
 
         let occurred_at = not_after_now(request.occurred_at);
-        let reason = format!("Sobra técnica do fechamento da safra {}", harvest.name());
+        let reason = format!(
+            "Sobra técnica do fechamento da {}",
+            harvest_text(harvest.name())
+        );
         let mut adjustments = Vec::with_capacity(items.len());
         for (item, product) in items.iter().zip(&products) {
             let Ok(adjustment) = Movement::new(MovementDraft {
