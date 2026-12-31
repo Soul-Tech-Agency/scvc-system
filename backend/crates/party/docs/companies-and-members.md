@@ -90,7 +90,7 @@ The codes this module answers besides the kernel's (see Errors in `backend/docs/
 | Code | Status | Message | When |
 |---|---|---|---|
 | `company_document_in_use` | 409 | Já existe uma companhia com este CPF ou CNPJ. | company `register` with the document of a company not removed |
-| `company_day_limit` | 429 | Cada pessoa cria no máximo 5 companhias em 24 horas. Tente de novo amanhã. | company `register` by who already created 5 in the last 24 hours |
+| `company_day_limit` | 429 | Cada pessoa cria no máximo 5 companhias em 24 horas. Tente de novo mais tarde. | company `register` by who already created 5 in the last 24 hours |
 | `company_limit` | 422 | Cada pessoa cria no máximo 30 companhias, sem contar as removidas. Remova uma que não usa mais para criar outra. | company `register` by who already created 30 that aren't removed |
 | `member_already_exists` | 409 | Esta pessoa já é membro da companhia. | member `register` for a user who is already a member |
 | `user_not_found` | 422 | Nenhuma conta confirmada com este e-mail ou telefone. Peça para a pessoa se cadastrar primeiro. | member `register` with a contact of no confirmed user (see Member) |

@@ -349,6 +349,21 @@ test.describe("Um ticket: accessibility in every situation", () => {
     expect(await wcagViolationsWhileSelectIsOpen(page)).toEqual([]);
   });
 
+  test("the relaunch dialog of an exit that asks why the harvest changed", { tag: "@visual" }, async ({ page }) => {
+    await openAs(page, `/balanca/tickets/${reverted.id}`, weighing({
+      "GET /tickets/*": () => ({ status: 200, body: { data: { ...reverted, direction: "outbound" } } }),
+      "POST /tickets/*/repost": () => ({ status: 422, body: errorBody("invalid", "Informe o motivo.", "reason") }),
+    }));
+
+    await page.getByRole("button", { name: "Relançar no estoque" }).click();
+    const dialog = page.getByRole("dialog", { name: "Relançar o ticket 48209 no estoque?" });
+    await dialog.getByRole("combobox", { name: "Safra (opcional)" }).click();
+    await page.getByRole("option", { name: /Milho 2026/ }).click();
+    await dialog.getByRole("button", { name: "Relançar no estoque" }).click();
+    await expect(dialog.getByRole("textbox", { name: "Motivo da troca de safra" })).toBeFocused();
+    await dialogOk(page);
+  });
+
   test("the avulsa dialogs, marking and unmarking, with an error under the reason", { tag: "@visual" }, async ({ page }) => {
     // Several page loads with an axe pass each: over the 30 s default under load.
     test.slow();
