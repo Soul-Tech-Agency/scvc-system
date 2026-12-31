@@ -32,6 +32,7 @@ import { launchHref, launchKind, type ExpenseRights } from "../lib/expense";
 import { chosenText, quantityText } from "../lib/labels";
 import { requestHref } from "../lib/paths";
 import { statusBlock } from "../lib/status-block";
+import type { RenderCategory } from "./bill-fields";
 import { ChooseBuyDialog, type BuyFace } from "./choose-buy-dialog";
 import { MarkDialog } from "./mark-dialog";
 import { QuoteDialog, RemoveQuoteDialog, type QuoteTask } from "./quote-dialog";
@@ -227,6 +228,7 @@ function ItemCard({
   rights,
   settings,
   isPrimary,
+  renderCategory,
   onRefresh,
 }: {
   request: PurchaseRequest;
@@ -234,6 +236,7 @@ function ItemCard({
   rights: Rights;
   settings: ProcurementSettings | undefined;
   isPrimary: boolean;
+  renderCategory: RenderCategory | undefined;
   onRefresh: () => void;
 }) {
   const unmark = useUnmark(request.id);
@@ -366,6 +369,7 @@ function ItemCard({
         quote={opened?.kind === "buy" ? opened.quote : null}
         face={opened?.kind === "buy" ? opened.face : "buy"}
         open={shown("buy")}
+        renderCategory={renderCategory}
         onDone={done}
       />
     </li>
@@ -376,11 +380,13 @@ export function TaskQuotes({
   task,
   isOpen,
   responsible,
+  renderCategory,
   onChange,
 }: {
   task: QuoteTask;
   isOpen: boolean;
   responsible: boolean;
+  renderCategory?: RenderCategory;
   onChange?: (purchases: TaskPurchases) => void;
 }) {
   const canReadRequests = useCan("purchase_request:read");
@@ -454,6 +460,7 @@ export function TaskQuotes({
                 rights={rights}
                 settings={settings.data}
                 isPrimary={request.id === firstStep}
+                renderCategory={renderCategory}
                 onRefresh={refresh}
               />
             ))}

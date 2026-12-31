@@ -1,6 +1,6 @@
 # A bought order becomes a bill by itself (backlog #181, number proposed)
 
-**Status:** specified (2026-12-30), ready to build; no question for the owner · **Track:** Full (it creates bills) · **Modules:** frontend (`procurement`, with fields of `finance`); no change in the server · **Company kinds:** farm and grain merchant · **Input:** user, 2026-12-29 (FAZ-36, FAZ-37), and item 60 of the list of 2026-12-30 · **Completes:** [purchase-requests-and-quotes](purchase-requests-and-quotes.md) (#40) · **Rules:** [The expense of a purchase request](../../../backend/crates/finance/docs/purchase-request-expenses.md), [Choosing and buying](../../../backend/crates/procurement/docs/choosing-and-buying.md)
+**Status:** slice 1 built (2026-12-31), for the big release; slice 2 waits for #107; no question for the owner · **Track:** Full (it creates bills) · **Modules:** frontend (`procurement`, with fields of `finance`); no change in the server · **Company kinds:** farm and grain merchant · **Input:** user, 2026-12-29 (FAZ-36, FAZ-37), and item 60 of the list of 2026-12-30 · **Completes:** [purchase-requests-and-quotes](purchase-requests-and-quotes.md) (#40) · **Rules:** [The expense of a purchase request](../../../backend/crates/finance/docs/purchase-request-expenses.md), [Choosing and buying](../../../backend/crates/procurement/docs/choosing-and-buying.md)
 
 All names and figures here are invented. "Order" is the pedido de compra and "bill" the conta a pagar.
 
@@ -65,7 +65,7 @@ Nothing changes in what exists: the orders already in "Falta lançar" stay there
 
 | # | What goes live | Module | Depends on |
 |---|---|---|---|
-| 1 | The bill born with the purchase, for what isn't stock (AC-1 to AC-9) | frontend `procurement` and its routes | the big release in use (item 60: the notice first) |
+| 1 | The bill born with the purchase, for what isn't stock (AC-1 to AC-9) | frontend `procurement` and its routes | nothing: it goes in the big release, beside the notice to finance (item 60) |
 | 2 | The purchase of inputs born with it (AC-10, AC-11) | the same | 1, and #107 in use |
 
 **Out of scope:** a supplier, a category or a due date kept for each store; several installments, card and "já paguei" in the window; notices by WhatsApp or e-mail (user, 2026-12-29).

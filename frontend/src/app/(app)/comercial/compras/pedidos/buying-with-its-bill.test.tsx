@@ -1,0 +1,505 @@
+import { configure, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http as mswHttp, HttpResponse } from "msw";
+import type { ReactElement } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { TaskRouteView } from "@/app/(app)/tarefas/[id]/task-route-view";
+import { EXPENSE_ID, PARTNER_ID, aCategory, aTitle } from "@/features/finance/test/factories";
+import { serveCategories, servePartners } from "@/features/finance/test/helpers";
+import type { BuyBody, PurchaseRequest } from "@/features/procurement/api/purchase-requests";
+import { aChoice, aMark, aQuote, anApproval, quoting } from "@/features/procurement/test/factories";
+import { BUYER, errorJson, member, renderPage, serveMe, serveNames, serveSettings } from "@/features/procurement/test/helpers";
+import { aTask } from "@/features/tasks/test/factories";
+import { serveAreas, serveMemberNames, serveSectors } from "@/features/tasks/test/helpers";
+import { serveTask } from "@/features/tasks/test/render-page";
+import { notify } from "@/lib/notify";
+import { todayInBrasilia } from "@/lib/period";
+import { seriousAxeViolations } from "@/test/axe";
+import { aPartner } from "@/test/factories";
+import { API_URL } from "@/test/msw/http";
+import { server } from "@/test/msw/server";
+import { resetNavigation, router } from "@/test/navigation";
+
+import { PurchaseRequestRouteView } from "./[id]/purchase-request-route-view";
+import { PurchaseRequestsRouteView } from "./purchase-requests-route-view";
+
+vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
+vi.setConfig({ testTimeout: 30_000 });
+configure({ asyncUtilTimeout: 5_000 });
+
+const STORE = "Loja Exemplo";
+const BLOCK = "Conta a pagar (opcional)";
+const HINT = "Com os três preenchidos, a conta é criada junto. Sem eles, o financeiro é avisado para lançar.";
+const FILL_IN = "Preencha, ou deixe os três em branco.";
+const CLEAR = "Deixar os três em branco";
+const AS_TODAY = "Ao marcar, o pedido passa para Comprado e fica em “Falta lançar” até o financeiro lançar a despesa.";
+const withBill = (value: string) => `Ao marcar, o pedido passa para Comprado e a conta a pagar de ${value} é criada junto.`;
+const OFFLINE = "Sem conexão com o servidor. Confira a internet e tente de novo.";
+const ALREADY_BOUGHT = "O pedido já foi comprado. Desfaça a compra antes.";
+const LAUNCH = { action: { label: "Lançar despesa", onClick: expect.any(Function) } };
+
+const PERMISSIONS = [...BUYER.permissions, "task:read", "title:create", "title:read", "partner:read", "category:read"];
+const ANA = member(PERMISSIONS);
+
+const BILL = {
+  kind: "payable",
+  partner_id: PARTNER_ID,
+  category_id: EXPENSE_ID,
+  description: "Pedido 012/2026: 20 Par Luva de raspa",
+  installments: [{ due_on: "2026-11-10", amount: 41_000 }],
+  purchase_request_id: "request-12",
+  purchase_request_version: 4,
+};
+
+const gloves = (overrides: Partial<PurchaseRequest> = {}) =>
+  quoting({
+    item: "Luva de raspa",
+    quantity: "20",
+    unit: "pair",
+    quotes: [aQuote({ store_name: STORE, total: 41_000, lowest: true })],
+    lowest_total: 41_000,
+    ...overrides,
+  });
+const WITHOUT_QUOTES = gloves({ status: "waiting", quotes: [], lowest_total: null });
+const OF_A_TASK = gloves({ mark: aMark({ quote_id: "quote-a" }), task: { id: "task-1", number: 12, title: "Comprar luvas" } });
+const APPROVED = gloves({
+  status: "approved",
+  choice: aChoice({ quote_id: "quote-a", store_name: STORE, amount: 44_500, lowest: true, reason: null }),
+  approval: anApproval({ quote_id: "quote-a", store_name: STORE, amount: 44_500 }),
+});
+
+function bought(order: PurchaseRequest, body: Partial<BuyBody> = {}): PurchaseRequest {
+  const { quote_id = null, store_name, amount, bought_on, bought_by } = body;
+  return {
+    ...order,
+    status: "bought",
+    pending_expense: true,
+    version: order.version + 1,
+    choice: order.choice ?? aChoice({ quote_id, store_name: store_name ?? STORE, amount: amount ?? 41_000, lowest: true, reason: null }),
+    bought: { bought_on: bought_on ?? todayInBrasilia(), bought_by: bought_by ?? "Ana" },
+  };
+}
+
+function launched(order: PurchaseRequest): PurchaseRequest {
+  const expense = { origin: "title", origin_id: "title-1", amount: order.choice?.amount ?? 0, recorded: true, payment: "open" } as const;
+  return { ...order, pending_expense: false, expense };
+}
+
+type Answer = "saves" | "saves and is lost" | "is lost" | (() => Response);
+
+function refuse(status: number, code: string, message: string): Response {
+  return HttpResponse.json(errorJson(code, message), { status });
+}
+
+function reply(answer: Answer, save: () => object): Response {
+  if (typeof answer === "function") return answer();
+  const data = answer === "is lost" ? null : save();
+  return answer === "saves" ? HttpResponse.json({ data }) : HttpResponse.error();
+}
+
+function serveOrder(order: PurchaseRequest, answers: { buy?: Answer; bill?: Answer } = {}) {
+  const world = {
+    order,
+    readable: true,
+    log: [] as string[],
+    buys: [] as unknown[],
+    bills: [] as unknown[],
+    keys: [] as (string | null)[],
+  };
+  server.use(
+    mswHttp.get(`${API_URL}/purchase-requests`, ({ request }) => {
+      const perPage = Number(new URL(request.url).searchParams.get("per_page") ?? 20);
+      if (perPage === 1) return HttpResponse.json({ data: [], meta: { page: 1, per_page: 1, total: 0 } });
+      world.log.push("list");
+      const row = { ...world.order, quotes_count: world.order.quotes?.length ?? 0 };
+      return HttpResponse.json({ data: [row], meta: { page: 1, per_page: perPage, total: 1 } });
+    }),
+    mswHttp.get(`${API_URL}/purchase-requests/${order.id}`, () =>
+      world.readable ? HttpResponse.json({ data: world.order }) : HttpResponse.error(),
+    ),
+    mswHttp.post(`${API_URL}/purchase-requests/${order.id}/buy`, async ({ request }) => {
+      const body = (await request.json()) as BuyBody;
+      world.log.push("buy");
+      world.buys.push(body);
+      if (world.order.status === "bought") return refuse(422, "purchase_request_bought", ALREADY_BOUGHT);
+      return reply(answers.buy ?? "saves", () => (world.order = bought(world.order, body)));
+    }),
+    mswHttp.post(`${API_URL}/titles`, async ({ request }) => {
+      world.log.push("bill");
+      world.bills.push(await request.json());
+      world.keys.push(request.headers.get("Idempotency-Key"));
+      return reply(answers.bill ?? "saves", () => {
+        world.order = launched(world.order);
+        return aTitle();
+      });
+    }),
+  );
+  return world;
+}
+
+function hurryTheRereads() {
+  const wait = globalThis.setTimeout;
+  vi.stubGlobal("setTimeout", (run: (...rest: unknown[]) => void, ms?: number, ...rest: unknown[]) =>
+    wait(run, ms === 500 ? 0 : ms, ...rest),
+  );
+}
+
+type Opened = ReturnType<typeof within>;
+
+async function opened(): Promise<Opened> {
+  const dialog = within(await screen.findByRole("dialog"));
+  await waitFor(() => expect(dialog.getByRole("combobox", { name: "Quem comprou" })).toHaveValue("Ana"));
+  return dialog;
+}
+
+async function fromList() {
+  await userEvent.click(await screen.findByRole("button", { name: "Ações do pedido 012/2026" }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Marcar compra sem cotação" }));
+  const dialog = await opened();
+  await userEvent.type(dialog.getByRole("combobox", { name: "Loja" }), STORE);
+  await userEvent.type(dialog.getByRole("textbox", { name: "Valor da compra" }), "41000");
+  return dialog;
+}
+
+async function fromOrder() {
+  await userEvent.click(await screen.findByRole("button", { name: `Marcar compra (${STORE})` }));
+  return opened();
+}
+
+async function fromTask() {
+  await userEvent.click(await screen.findByRole("button", { name: "Transformar em compra" }));
+  return opened();
+}
+
+type Filling = { supplier?: boolean; category?: boolean; due?: string };
+
+async function fill(dialog: Opened, { supplier = true, category = true, due = "10112026" }: Filling = {}) {
+  if (supplier) {
+    await userEvent.click(dialog.getByRole("combobox", { name: "Fornecedor" }));
+    await userEvent.click(await screen.findByRole("option", { name: /^Loja Exemplo Ltda/ }));
+  }
+  if (category) {
+    await userEvent.click(dialog.getByRole("combobox", { name: "Categoria" }));
+    await userEvent.click(await screen.findByRole("option", { name: /^Energia/ }));
+  }
+  if (due) await userEvent.type(dialog.getByRole("textbox", { name: "Vencimento" }), due);
+}
+
+const mark = (dialog: Opened) => userEvent.click(dialog.getByRole("button", { name: "Marcar compra" }));
+
+const PLACES: [string, ReactElement, PurchaseRequest, () => Promise<Opened>, Partial<BuyBody>][] = [
+  ["the list", <PurchaseRequestsRouteView key="list" />, WITHOUT_QUOTES, fromList, { store_name: STORE, amount: 41_000 }],
+  ["the order's page", <PurchaseRequestRouteView key="order" id="request-12" />, gloves(), fromOrder, { quote_id: "quote-a" }],
+  ["a task", <TaskRouteView key="task" id="task-1" />, OF_A_TASK, fromTask, { quote_id: "quote-a" }],
+];
+
+const showOrder = (membership = ANA) => renderPage(<PurchaseRequestRouteView id="request-12" />, { membership });
+
+describe("marking a purchase with its bill", () => {
+  beforeEach(() => {
+    resetNavigation();
+    vi.spyOn(notify, "success").mockImplementation(() => 1);
+    vi.spyOn(notify, "error").mockImplementation(() => 1);
+    serveMe("Ana");
+    serveNames();
+    serveSettings(false);
+    serveAreas([]);
+    serveSectors([]);
+    serveMemberNames();
+    serveTask(aTask({ id: "task-1", title: "Comprar luvas", status: "in_progress" }));
+    serveCategories([aCategory()]);
+    servePartners([aPartner({ id: PARTNER_ID, name: "Loja Exemplo Ltda", types: ["supplier"] })]);
+  });
+
+  it("offers the bill after today's fields, empty, and searches the supplier by the store's name (AC-1)", async () => {
+    const partners = servePartners([]);
+    serveOrder(gloves());
+    showOrder();
+    const dialog = await fromOrder();
+    const block = dialog.getByRole("group", { name: BLOCK });
+    expect(block).toHaveAccessibleDescription(HINT);
+    expect(
+      dialog.getByRole("combobox", { name: "Quem comprou" }).compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(within(block).getByRole("combobox", { name: "Fornecedor" })).toHaveTextContent("Escolha o parceiro");
+    expect(within(block).getByRole("combobox", { name: "Categoria" })).toHaveTextContent("Escolha a categoria");
+    expect(within(block).getByRole("textbox", { name: "Vencimento" })).toHaveValue("");
+    expect(within(block).queryByRole("button", { name: CLEAR })).not.toBeInTheDocument();
+    expect(await seriousAxeViolations(document, { modalOpen: true })).toEqual([]);
+
+    await userEvent.click(within(block).getByRole("combobox", { name: "Fornecedor" }));
+    expect(screen.getByRole("combobox", { name: "Buscar parceiro" })).toHaveValue(STORE);
+    await waitFor(() => expect(partners.queries.at(-1)?.get("search")).toBe(STORE));
+  });
+
+  it("registers a missing supplier in another tab, with nothing of the order in the address", async () => {
+    servePartners([]);
+    serveOrder(gloves());
+    showOrder(member([...PERMISSIONS, "partner:create"]));
+    const dialog = await fromOrder();
+    await userEvent.click(dialog.getByRole("combobox", { name: "Fornecedor" }));
+    const link = await screen.findByRole("link", { name: /^Cadastrar .* \(abre em outra aba\)$/ });
+    expect(link).toHaveAttribute("href", "/parceiros/novo?tipo=supplier");
+    expect(link).toHaveAttribute("target", "_blank");
+  });
+
+  it("creates the purchase and its bill, and shows the order with its expense (AC-2)", async () => {
+    const world = serveOrder(gloves());
+    showOrder();
+    const dialog = await fromOrder();
+    expect(dialog.getByText(AS_TODAY)).toHaveAttribute("role", "status");
+    await fill(dialog);
+    expect(dialog.getByText(withBill("R$ 410,00"))).toBeInTheDocument();
+    await mark(dialog);
+
+    expect(await screen.findByText(/^Despesa lançada: R\$ 410,00/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ver a conta a pagar" })).toBeInTheDocument();
+    expect(screen.queryByText("Falta lançar")).not.toBeInTheDocument();
+    expect(world.buys).toEqual([{ quote_id: "quote-a", bought_by: "Ana", version: 3 }]);
+    expect(world.bills).toEqual([BILL]);
+    expect(world.keys[0]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(vi.mocked(notify.success).mock.calls).toEqual([["Compra marcada e conta criada."]]);
+    expect(notify.error).not.toHaveBeenCalled();
+  });
+
+  it("uses the approved value (AC-2)", async () => {
+    serveSettings(true);
+    const world = serveOrder(APPROVED);
+    showOrder();
+    await userEvent.click(await screen.findByRole("button", { name: "Marcar compra" }));
+    const dialog = await opened();
+    await fill(dialog);
+    expect(dialog.getByText(withBill("R$ 445,00"))).toBeInTheDocument();
+    await mark(dialog);
+    await waitFor(() => expect(world.bills).toEqual([{ ...BILL, installments: [{ due_on: "2026-11-10", amount: 44_500 }] }]));
+  });
+
+  it("is today's purchase with the three empty (AC-3)", async () => {
+    const world = serveOrder(gloves());
+    showOrder();
+    await mark(await fromOrder());
+    expect(await screen.findByRole("heading", { name: "Falta lançar" })).toBeInTheDocument();
+    expect(world.buys).toEqual([{ quote_id: "quote-a", bought_by: "Ana", version: 3 }]);
+    expect(world.bills).toEqual([]);
+    expect(vi.mocked(notify.success).mock.calls).toEqual([["Compra marcada."]]);
+  });
+
+  it.each<[string, Filling, string[]]>([
+    ["only the supplier", { category: false, due: "" }, ["Categoria", "Vencimento"]],
+    ["the supplier and the category", { due: "" }, ["Vencimento"]],
+    ["only the due date", { supplier: false, category: false }, ["Fornecedor", "Categoria"]],
+  ])("asks for the rest and saves nothing with %s (AC-4)", async (_name, filling, missing) => {
+    const world = serveOrder(gloves());
+    showOrder();
+    const dialog = await fromOrder();
+    await fill(dialog, filling);
+    expect(dialog.getByText(AS_TODAY)).toBeInTheDocument();
+    await mark(dialog);
+    expect(await dialog.findAllByText(FILL_IN)).toHaveLength(missing.length);
+    for (const name of missing) expect(dialog.getByLabelText(name)).toHaveAccessibleDescription(FILL_IN);
+    await waitFor(() => expect(dialog.getByLabelText(missing[0])).toHaveFocus());
+    expect(await seriousAxeViolations(document, { modalOpen: true })).toEqual([]);
+    expect([world.buys, world.bills]).toEqual([[], []]);
+  });
+
+  it("refuses a due date that doesn't exist, the purchase included (AC-4)", async () => {
+    const world = serveOrder(gloves());
+    showOrder();
+    const dialog = await fromOrder();
+    await fill(dialog, { due: "31022027" });
+    expect(dialog.getByText(AS_TODAY)).toBeInTheDocument();
+    await mark(dialog);
+    expect(await dialog.findByText("Data inválida. Use dd/mm/aaaa.")).toBeInTheDocument();
+    expect([world.buys, world.bills]).toEqual([[], []]);
+  });
+
+  it("empties the three together, a chosen category included, and buys as today", async () => {
+    const world = serveOrder(gloves());
+    showOrder();
+    const dialog = await fromOrder();
+    await fill(dialog, { supplier: false, due: "" });
+    await mark(dialog);
+    expect(await dialog.findAllByText(FILL_IN)).toHaveLength(2);
+    await userEvent.click(dialog.getByRole("button", { name: CLEAR }));
+    expect(dialog.queryByText(FILL_IN)).not.toBeInTheDocument();
+    expect(dialog.getByRole("combobox", { name: "Fornecedor" })).toHaveFocus();
+    expect(dialog.getByRole("combobox", { name: "Categoria" })).toHaveTextContent("Escolha a categoria");
+    expect(dialog.queryByRole("button", { name: CLEAR })).not.toBeInTheDocument();
+    await mark(dialog);
+    await waitFor(() => expect(notify.success).toHaveBeenCalledWith("Compra marcada."));
+    expect(world.bills).toEqual([]);
+  });
+
+  it("stops asking for the others when the only one filled is emptied by hand", async () => {
+    serveOrder(gloves());
+    showOrder();
+    const dialog = await fromOrder();
+    await fill(dialog, { supplier: false, category: false });
+    await mark(dialog);
+    expect(await dialog.findAllByText(FILL_IN)).toHaveLength(2);
+    await userEvent.clear(dialog.getByRole("textbox", { name: "Vencimento" }));
+    await waitFor(() => expect(dialog.queryByText(FILL_IN)).not.toBeInTheDocument());
+  });
+
+  it.each(["title:create", "partner:read", "category:read"])("is today's window without %s (AC-5)", async (permission) => {
+    const world = serveOrder(gloves());
+    showOrder(member(PERMISSIONS.filter((each) => each !== permission)));
+    const dialog = await fromOrder();
+    expect(dialog.queryByRole("group", { name: BLOCK })).not.toBeInTheDocument();
+    expect(dialog.getByText(AS_TODAY)).not.toHaveAttribute("role");
+    await mark(dialog);
+    await waitFor(() => expect(notify.success).toHaveBeenCalledWith("Compra marcada."));
+    expect(world.bills).toEqual([]);
+  });
+
+  it("is today's window, in a task, for who can't read the orders (AC-5)", async () => {
+    serveTask(aTask({ id: "task-1", title: "Comprar luvas", status: "in_progress", caller_is_responsible: true }));
+    serveOrder(OF_A_TASK);
+    const membership = member(PERMISSIONS.filter((each) => each !== "purchase_request:read"));
+    renderPage(<TaskRouteView id="task-1" />, { membership });
+    const dialog = await fromTask();
+    expect(dialog.queryByRole("group", { name: BLOCK })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["a closed month", 422, "period_closed", "O mês 11/2026 está fechado no financeiro. Para fazer esta alteração, o dono precisa reabrir o mês."],
+    ["a category of the payroll", 422, "invalid", "Uma conta da folha de pagamento não pode ser a despesa de um pedido de compra."],
+    [
+      "an equal bill",
+      409,
+      "possible_duplicate_title",
+      "Já existe uma conta igual a esta: mesmo parceiro, mesmo valor e mesmo vencimento. Confira antes de salvar.",
+    ],
+    ["another person's expense", 422, "purchase_request_has_expense", "O pedido 012/2026 já tem despesa lançada."],
+    ["no permission any more", 403, "forbidden", "Você não tem permissão para esta ação."],
+  ])("keeps the purchase when the bill is refused: %s (AC-6)", async (_name, status, code, message) => {
+    const world = serveOrder(gloves(), { bill: () => refuse(status, code, message) });
+    showOrder();
+    const dialog = await fromOrder();
+    await fill(dialog);
+    await mark(dialog);
+    expect(await screen.findByRole("heading", { name: "Falta lançar" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(world.order.status).toBe("bought");
+    expect(world.bills).toHaveLength(1);
+    expect(notify.success).not.toHaveBeenCalled();
+    expect(vi.mocked(notify.error).mock.calls).toEqual([[`A compra foi marcada, mas a conta não foi criada: ${message}`, LAUNCH]]);
+
+    vi.mocked(notify.error).mock.calls[0][1]?.action?.onClick();
+    expect(router.push).toHaveBeenCalledWith("/financeiro/contas-a-pagar/nova?pedido=request-12");
+  });
+
+  it("rereads the order before saying that the bill is missing: it was saved, and only the answer fell (AC-6)", async () => {
+    const world = serveOrder(gloves(), { bill: "saves and is lost" });
+    showOrder();
+    const dialog = await fromOrder();
+    await fill(dialog);
+    await mark(dialog);
+    await waitFor(() => expect(notify.success).toHaveBeenCalledWith("Compra marcada e conta criada."));
+    expect(await screen.findByText(/^Despesa lançada: R\$ 410,00/)).toBeInTheDocument();
+    expect(world.bills).toHaveLength(1);
+    expect(notify.error).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["the bill is missing when the order, reread, has none", true, `A compra foi marcada, mas a conta não foi criada: ${OFFLINE}`],
+    ["it doesn't know when the order can't be read", false, `A compra foi marcada, mas não foi possível saber se a conta foi criada: ${OFFLINE}`],
+  ])("says that %s (AC-6)", async (_name, readable, message) => {
+    hurryTheRereads();
+    const world = serveOrder(gloves(), { bill: "is lost" });
+    showOrder();
+    const dialog = await fromOrder();
+    await fill(dialog);
+    world.readable = readable;
+    await mark(dialog);
+    await waitFor(() => expect(notify.error).toHaveBeenCalledWith(message, LAUNCH));
+    expect(world.bills).toHaveLength(1);
+    expect(notify.success).not.toHaveBeenCalled();
+  });
+
+  it("makes one purchase and one bill when pressed twice (AC-7)", async () => {
+    const world = serveOrder(gloves());
+    showOrder();
+    const dialog = await fromOrder();
+    await fill(dialog);
+    await userEvent.dblClick(dialog.getByRole("button", { name: "Marcar compra" }));
+    expect(await screen.findByText(/^Despesa lançada: R\$ 410,00/)).toBeInTheDocument();
+    expect(world.buys).toHaveLength(1);
+    expect(world.bills).toEqual([BILL]);
+  });
+
+  it("goes on to the bill when the purchase was saved and only its answer fell (AC-7)", async () => {
+    const world = serveOrder(gloves(), { buy: "saves and is lost" });
+    showOrder();
+    const dialog = await fromOrder();
+    await fill(dialog);
+    await mark(dialog);
+    await waitFor(() => expect(notify.success).toHaveBeenCalledWith("Compra marcada e conta criada."));
+    expect(world.buys).toHaveLength(1);
+    expect(world.bills).toEqual([BILL]);
+  });
+
+  it("makes one purchase and one bill when sent again after the connection came back (AC-7)", async () => {
+    const world = serveOrder(gloves(), { buy: "saves and is lost" });
+    showOrder();
+    const dialog = await fromOrder();
+    await fill(dialog);
+    world.readable = false;
+    await mark(dialog);
+    await waitFor(() => expect(notify.error).toHaveBeenCalledWith(OFFLINE));
+    expect(world.bills).toEqual([]);
+
+    world.readable = true;
+    await mark(dialog);
+    await waitFor(() => expect(notify.success).toHaveBeenCalledWith("Compra marcada e conta criada."));
+    expect(world.order.version).toBe(4);
+    expect(world.bills).toEqual([BILL]);
+  });
+
+  it("creates no bill for the purchase of another person, in another store", async () => {
+    const world = serveOrder(gloves());
+    showOrder();
+    const dialog = await fromOrder();
+    await fill(dialog);
+    world.order = bought(gloves(), { store_name: "Loja Dois", amount: 39_000, bought_by: "José" });
+    await mark(dialog);
+    expect(await dialog.findByText(ALREADY_BOUGHT)).toBeInTheDocument();
+    expect(world.bills).toEqual([]);
+    expect(notify.success).not.toHaveBeenCalled();
+  });
+
+  it.each(PLACES)("works the same from %s, rereading the lists after the bill (AC-9)", async (_name, ui, order, open, purchase) => {
+    const world = serveOrder(order);
+    renderPage(ui, { membership: ANA });
+    const dialog = await open();
+    await fill(dialog);
+    expect(dialog.getByText(withBill("R$ 410,00"))).toBeInTheDocument();
+    await mark(dialog);
+    await waitFor(() => expect(notify.success).toHaveBeenCalledWith("Compra marcada e conta criada."));
+    expect(world.buys).toEqual([{ ...purchase, bought_by: "Ana", version: 3 }]);
+    expect(world.bills).toEqual([BILL]);
+    expect(world.log.slice(world.log.indexOf("buy"), world.log.indexOf("bill"))).toEqual(["buy"]);
+  });
+
+  it.each<[string, ReactElement, PurchaseRequest, string]>([
+    ["choosing a store", <PurchaseRequestRouteView key="choose" id="request-12" />, gloves(), `Escolher ${STORE}`],
+    ["choosing a store without a quote", <PurchaseRequestRouteView key="free" id="request-12" />, WITHOUT_QUOTES, "Escolher loja sem cotação"],
+    ["sending to approval from a task", <TaskRouteView key="task" id="task-1" />, OF_A_TASK, "Enviar para aprovação"],
+  ])("doesn't offer the bill when %s (AC-9)", async (_name, ui, order, button) => {
+    serveSettings(true);
+    serveOrder(order);
+    renderPage(ui, { membership: ANA });
+    await userEvent.click(await screen.findByRole("button", { name: button }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByText(/^O pedido vai para a aprovação\./)).toBeInTheDocument();
+    expect(dialog.queryByRole("group", { name: BLOCK })).not.toBeInTheDocument();
+  });
+
+  it("leaves the order of a stock product as today", async () => {
+    serveOrder(gloves({ product_id: "product-1", product_name: "Adubo Exemplo" }));
+    showOrder();
+    const dialog = await fromOrder();
+    expect(dialog.queryByRole("group", { name: BLOCK })).not.toBeInTheDocument();
+  });
+});

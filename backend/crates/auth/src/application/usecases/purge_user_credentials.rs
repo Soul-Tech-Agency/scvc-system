@@ -53,6 +53,8 @@ impl PurgeUserCredentialsUseCase {
                 "sessions": count.sessions,
                 "login_codes": count.login_codes,
                 "login_code_attempts": count.login_code_attempts,
+                "login_activity": count.login_activity,
+                "login_notices": count.login_notices,
             }))
             .subject_ids([request.user_id]);
         let purged = self
@@ -77,8 +79,12 @@ mod tests {
 
     use super::*;
     use crate::application::repositories::fakes::credential_repository::FakeCredentialRepository;
+    use crate::application::repositories::fakes::login_activity_repository::{
+        FakeLoginActivityRepository, LoginNotice,
+    };
     use crate::application::repositories::fakes::login_code_repository::FakeLoginCodeRepository;
     use crate::application::repositories::fakes::session_repository::FakeSessionRepository;
+    use crate::application::usecases::fixtures::login_try;
     use crate::application::usecases::session::list::tests::session_of;
     use crate::enterprise::entities::login_code::LoginCode;
 
@@ -137,7 +143,8 @@ mod tests {
             CredentialCount {
                 sessions: 2,
                 login_codes: 1,
-                login_code_attempts: 3
+                login_code_attempts: 3,
+                ..CredentialCount::default()
             }
         );
         assert!(
@@ -166,9 +173,56 @@ mod tests {
         assert_eq!(action.entity_id, user_id);
         assert_eq!(
             action.after,
-            Some(json!({ "sessions": 2, "login_codes": 1, "login_code_attempts": 3 }))
+            Some(json!({
+                "sessions": 2,
+                "login_codes": 1,
+                "login_code_attempts": 3,
+                "login_activity": 0,
+                "login_notices": 0,
+            }))
         );
         assert_eq!(action.subject_ids, [user_id]);
+    }
+
+    #[tokio::test]
+    async fn deletes_the_login_tries_and_the_warning_of_the_purged_user_only() {
+        let (user_id, stranger) = (Uuid::now_v7(), Uuid::now_v7());
+        let now = shared_kernel::now();
+        let notice_of = |user_id: Uuid| LoginNotice {
+            user_id,
+            notified_at: now,
+        };
+        let kept = login_try(stranger, now);
+        let activity = Arc::new(FakeLoginActivityRepository::with(
+            vec![
+                login_try(user_id, now),
+                login_try(user_id, now),
+                kept.clone(),
+            ],
+            vec![notice_of(user_id), notice_of(stranger)],
+        ));
+        let credentials =
+            Arc::new(FakeCredentialRepository::default().with_activity(activity.clone()));
+
+        let purged = PurgeUserCredentialsUseCase::new(credentials.clone())
+            .handle(&Caller::system(None), request(user_id))
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!((purged.login_activity, purged.login_notices), (2, 1));
+        assert_eq!(activity.all(), vec![kept]);
+        assert_eq!(activity.notices(), vec![notice_of(stranger)]);
+        assert_eq!(
+            credentials.actions()[0].after,
+            Some(json!({
+                "sessions": 0,
+                "login_codes": 0,
+                "login_code_attempts": 0,
+                "login_activity": 2,
+                "login_notices": 1,
+            }))
+        );
     }
 
     #[tokio::test]
@@ -190,15 +244,20 @@ mod tests {
         assert_eq!(
             purged,
             CredentialCount {
-                sessions: 0,
-                login_codes: 0,
-                login_code_attempts: 2
+                login_code_attempts: 2,
+                ..CredentialCount::default()
             }
         );
         assert!(codes.tries().is_empty());
         assert_eq!(
             credentials.actions()[0].after,
-            Some(json!({ "sessions": 0, "login_codes": 0, "login_code_attempts": 2 }))
+            Some(json!({
+                "sessions": 0,
+                "login_codes": 0,
+                "login_code_attempts": 2,
+                "login_activity": 0,
+                "login_notices": 0,
+            }))
         );
     }
 

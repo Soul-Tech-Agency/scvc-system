@@ -14,7 +14,8 @@ use crate::enterprise::value_objects::secret::SecretHash;
 
 macro_rules! select_sessions {
     () => {
-        "SELECT id, user_id, token_hash, ip, user_agent, created_at, expires_at, ended_at
+        "SELECT id, user_id, token_hash, device_hash, ip, user_agent, created_at, expires_at,
+                ended_at
          FROM auth.sessions"
     };
 }
@@ -24,6 +25,7 @@ struct SessionRow {
     id: Uuid,
     user_id: Uuid,
     token_hash: String,
+    device_hash: Option<String>,
     ip: Option<String>,
     user_agent: Option<String>,
     created_at: DateTime<Utc>,
@@ -37,6 +39,12 @@ impl SessionRow {
             id: self.id,
             user_id: self.user_id,
             token_hash: SecretHash::restore(&self.token_hash).map_err(corrupt)?,
+            device_hash: self
+                .device_hash
+                .as_deref()
+                .map(SecretHash::restore)
+                .transpose()
+                .map_err(corrupt)?,
             ip: self.ip,
             user_agent: self.user_agent,
             created_at: self.created_at,
@@ -130,6 +138,21 @@ impl SessionRepository for PgSessionRepository {
         .collect()
     }
 
+    async fn knows_device(
+        &self,
+        user_id: Uuid,
+        device: &SecretHash,
+    ) -> Result<bool, RepositoryError> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (
+               SELECT 1 FROM auth.sessions WHERE user_id = $1 AND device_hash = $2)",
+        )
+        .bind(user_id)
+        .bind(device.as_str())
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
     async fn open(
         &self,
         session: &Session,
@@ -155,12 +178,14 @@ impl SessionRepository for PgSessionRepository {
 
         sqlx::query(
             "INSERT INTO auth.sessions
-               (id, user_id, token_hash, ip, user_agent, created_at, expires_at, ended_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+               (id, user_id, token_hash, device_hash, ip, user_agent, created_at, expires_at,
+                ended_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
         )
         .bind(session.id())
         .bind(session.user_id())
         .bind(session.token_hash().as_str())
+        .bind(session.device_hash().map(SecretHash::as_str))
         .bind(session.ip())
         .bind(session.user_agent())
         .bind(session.created_at())
@@ -278,6 +303,7 @@ mod tests {
     use shared_kernel::value_objects::{Channel, LoginCodePurpose};
 
     use super::*;
+    use crate::application::repositories::fakes::session_repository::FakeSessionRepository;
     use crate::application::repositories::traits::login_code_repository::{
         Attempt, LoginCodeRepository,
     };
@@ -329,9 +355,12 @@ mod tests {
     }
 
     async fn opened(pool: &PgPool, user_id: Uuid) -> Session {
-        let mut code = issued_code(pool, user_id).await;
+        open(pool, session_of(user_id)).await
+    }
+
+    async fn open(pool: &PgPool, session: Session) -> Session {
+        let mut code = issued_code(pool, session.user_id()).await;
         accept(&mut code);
-        let session = session_of(user_id);
         assert!(
             PgSessionRepository::new(pool.clone())
                 .open(&session, &code, &action(session.id()), &[])
@@ -348,7 +377,7 @@ mod tests {
         let user_id = Uuid::now_v7();
         let mut code = issued_code(&pool, user_id).await;
         accept(&mut code);
-        let session = session_of(user_id);
+        let session = session_of(user_id).with_device(SecretHash::of("browser"));
         let confirmed = EventEnvelope::new(
             &Caller::system(None),
             &UserConfirmed {
@@ -933,6 +962,58 @@ mod tests {
         );
     }
 
+    async fn knows_a_browser_for_each_person_who_signed_in_on_it(
+        repository: &dyn SessionRepository,
+        [ana, bruno, stranger]: [Uuid; 3],
+    ) {
+        for (user_id, browser, known) in [
+            (ana, "shared", true),
+            (bruno, "shared", true),
+            (ana, "ana's", true),
+            (bruno, "ana's", false),
+            (stranger, "shared", false),
+            (ana, "made up", false),
+        ] {
+            let device = SecretHash::of(browser);
+
+            let knows = repository.knows_device(user_id, &device).await.unwrap();
+
+            assert_eq!(knows, known, "{browser}");
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_browser_is_known_to_who_signed_in_on_it_and_stays_known_after_the_logout(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let people = [Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7()];
+        let [ana, bruno, stranger] = people;
+        let mut sessions = vec![
+            session_of(ana).with_device(SecretHash::of("ana's")),
+            session_of(ana).with_device(SecretHash::of("shared")),
+            session_of(bruno).with_device(SecretHash::of("shared")),
+            session_of(stranger),
+        ];
+        let repository = PgSessionRepository::new(pool.clone());
+        for session in &sessions {
+            open(&pool, session.clone()).await;
+        }
+
+        knows_a_browser_for_each_person_who_signed_in_on_it(&repository, people).await;
+        let fake = FakeSessionRepository::with(sessions.clone());
+        knows_a_browser_for_each_person_who_signed_in_on_it(&fake, people).await;
+
+        for session in &mut sessions {
+            session.end(Utc::now());
+            let logout = action(session.id());
+            repository.save(session, &logout).await.unwrap();
+        }
+        knows_a_browser_for_each_person_who_signed_in_on_it(&repository, people).await;
+        let fake = FakeSessionRepository::with(sessions);
+        knows_a_browser_for_each_person_who_signed_in_on_it(&fake, people).await;
+    }
+
     #[sqlx::test(migrations = false)]
     async fn save_stays_with_the_user_of_the_session(pool: PgPool) {
         migrate(&pool).await;
@@ -942,6 +1023,7 @@ mod tests {
             id: session.id(),
             user_id: Uuid::now_v7(),
             token_hash: session.token_hash().clone(),
+            device_hash: None,
             ip: None,
             user_agent: None,
             created_at: session.created_at(),

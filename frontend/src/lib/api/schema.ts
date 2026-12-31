@@ -31300,7 +31300,7 @@ export interface operations {
                     "Cache-Control"?: string;
                     /** @description `no-cache` */
                     Pragma?: string;
-                    /** @description `session=<token>; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=2592000` */
+                    /** @description Two headers: `session=<token>; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=2592000`, and `device=<43 characters>; HttpOnly; Secure; SameSite=Lax; Path=/auth; Max-Age=5184000`, which only recognizes this browser at its next logins */
                     "Set-Cookie"?: string;
                     [name: string]: unknown;
                 };

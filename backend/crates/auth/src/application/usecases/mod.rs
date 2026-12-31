@@ -5,6 +5,8 @@ pub mod clean_up;
 pub(crate) mod fixtures;
 pub mod integration_key;
 pub mod login_code;
+#[allow(dead_code)]
+mod login_source;
 pub mod purge_user_credentials;
 pub mod session;
 
