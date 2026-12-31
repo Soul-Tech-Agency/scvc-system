@@ -8,7 +8,7 @@ use uuid::Uuid;
 use super::{FakeFinance, State, average, paginate};
 use crate::application::repositories::traits::contract_repository::{
     AdvanceMoveLine, AggregateFigure, ContractAdvanceLine, ContractFilter, ContractGroupTotals,
-    ContractRepository, ContractTotals, LoadWatch, Removal,
+    ContractRepository, ContractTotals, LoadWatch, Removal, RemovalNote,
 };
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::contract_advance::{AdvanceMoveTarget, ContractAdvance};
@@ -92,12 +92,16 @@ impl ContractRepository for FakeFinance {
         let mut contracts: Vec<Contract> = state
             .contracts
             .iter()
-            .filter(|contract| contract.company_id() == company_id && !contract.is_removed())
+            .filter(|contract| {
+                contract.company_id() == company_id && contract.is_removed() == filter.removed
+            })
             .filter(|contract| passes(&state, contract, filter))
             .cloned()
             .collect();
         drop(state);
-        contracts.sort_by_key(|contract| std::cmp::Reverse((contract.created_at(), contract.id())));
+        contracts.sort_by_key(|contract| {
+            std::cmp::Reverse((contract.deleted_at(), contract.created_at(), contract.id()))
+        });
         Ok(paginate(contracts, page))
     }
 
@@ -425,7 +429,7 @@ impl ContractRepository for FakeFinance {
                 let marks = state
                     .contract_marks
                     .get(&contract.id())
-                    .copied()
+                    .cloned()
                     .unwrap_or_default();
                 LoadWatch {
                     contract_id: contract.id(),
@@ -465,9 +469,31 @@ impl ContractRepository for FakeFinance {
                     kind: contract.kind(),
                     number: contract.number().map(|number| number.as_str().to_string()),
                     partner_id: contract.partner_id(),
-                    removed_by: marks.removed_by.filter(|_| !marks.removal_seen)?,
+                    note: marks.removal.clone().filter(|_| !marks.removal_seen)?,
                     removed_at,
                 })
+            })
+            .collect())
+    }
+
+    async fn removal_notes(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, RemovalNote>, RepositoryError> {
+        let state = self.state();
+        Ok(state
+            .contracts
+            .iter()
+            .filter(|contract| {
+                contract.company_id() == company_id
+                    && contract.is_removed()
+                    && ids.contains(&contract.id())
+            })
+            .map(|contract| {
+                let marks = state.contract_marks.get(&contract.id());
+                let note = marks.and_then(|marks| marks.removal.clone());
+                (contract.id(), note.unwrap_or_default())
             })
             .collect())
     }

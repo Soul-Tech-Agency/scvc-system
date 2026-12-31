@@ -51,6 +51,7 @@ use shared_kernel::events::{ActionPerformed, EventEnvelope};
 use shared_kernel::{Page, PageRequest};
 use uuid::Uuid;
 
+use crate::application::repositories::traits::contract_repository::RemovalNote;
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::board_price::BoardPrice;
 use crate::enterprise::entities::brokerage::Brokerage;
@@ -92,9 +93,9 @@ pub struct FakeClose {
     pub month: chrono::NaiveDate,
 }
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct ContractMarks {
-    pub removed_by: Option<Uuid>,
+    pub removal: Option<RemovalNote>,
     pub removal_seen: bool,
     pub over_seen: i64,
     pub outside_seen: i64,

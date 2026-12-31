@@ -21,7 +21,6 @@ use crate::enterprise::entities::commission_reversal::{BrokerDebitProposal, Comm
 use crate::enterprise::entities::company_withdrawal::CompanyWithdrawal;
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::contract_advance::ContractAdvance;
-use crate::enterprise::entities::contract_attachment::ContractAttachment;
 use crate::enterprise::entities::contract_link::ContractLink;
 use crate::enterprise::entities::employee_payment::EmployeePayment;
 use crate::enterprise::entities::fixation::Fixation;
@@ -325,16 +324,20 @@ pub struct ContractReopening {
     pub reason: String,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub enum ContractMark {
-    RemovedBy(Uuid),
+    /// Nobody in `by` when an integration key removed it.
+    Removed {
+        by: Option<Uuid>,
+        reason: String,
+    },
     RemovalSeen,
     /// Grams above the contract, or outside its period, that someone already saw.
     OverSeen(i64),
     OutsideSeen(i64),
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct ContractNoticeMark {
     pub company_id: Uuid,
     pub contract_id: Uuid,
@@ -415,7 +418,6 @@ pub struct Changes {
     pub tolerance_percents: Vec<TolerancePercent>,
     pub suggested_numbers: Vec<uuid::Uuid>,
     pub touched_contracts: Vec<Contract>,
-    pub removed_attachments: Vec<ContractAttachment>,
     pub removed_partner_attachments: Vec<PartnerContractAttachment>,
     pub fixations: Vec<Fixation>,
     pub deleted_fixations: Vec<Fixation>,

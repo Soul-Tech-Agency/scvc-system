@@ -422,6 +422,7 @@ impl RegisterContractUseCase {
                 .remove(&contract.id()),
             attachments: Vec::new(),
             advances: None,
+            removal: None,
             contract,
         };
         self.respond(actor, data, false).await
@@ -990,14 +991,16 @@ mod tests {
             .unwrap()
             .data
             .contract;
-        RemoveContractUseCase::new(
-            kit.repositories.clone(),
-            kit.ports.clone(),
-            kit.storage.clone(),
-        )
-        .handle(&kit.owner(), RemoveContractRequest { id: second.id() })
-        .await
-        .unwrap();
+        RemoveContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                RemoveContractRequest {
+                    id: second.id(),
+                    reason: Some("Digitado duas vezes".to_string()),
+                },
+            )
+            .await
+            .unwrap();
 
         let suggested = number_of(&usecase, &kit, sale(&kit, None)).await;
         let retyped = number_of(&usecase, &kit, sale(&kit, Some(&numbered(year, 2)))).await;

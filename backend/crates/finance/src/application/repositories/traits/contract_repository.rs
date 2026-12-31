@@ -75,8 +75,22 @@ pub struct Removal {
     pub kind: ContractKind,
     pub number: Option<String>,
     pub partner_id: Uuid,
-    pub removed_by: Uuid,
+    pub note: RemovalNote,
     pub removed_at: DateTime<Utc>,
+}
+
+/// Who removed a contract and why. Neither is known of one from before each was recorded.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RemovalNote {
+    pub by: Option<Uuid>,
+    pub reason: Option<String>,
+}
+
+impl RemovalNote {
+    /// The reason is asked from everyone, and only a key gives it without being a person.
+    pub fn by_integration(&self) -> bool {
+        self.by.is_none() && self.reason.is_some()
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -91,6 +105,8 @@ pub struct ContractFilter {
     pub broker_id: Option<Uuid>,
     pub signed: Option<bool>,
     pub complete: Option<bool>,
+    /// Only the removed ones, which no other read of the list brings.
+    pub removed: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -187,6 +203,13 @@ pub trait ContractRepository: Send + Sync {
         company_id: Uuid,
         since: DateTime<Utc>,
     ) -> Result<Vec<Removal>, RepositoryError>;
+
+    /// Who removed each of these contracts and why; the ones not removed are absent.
+    async fn removal_notes(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, RemovalNote>, RepositoryError>;
 
     async fn in_use(&self, company_id: Uuid, id: Uuid) -> Result<bool, RepositoryError>;
 

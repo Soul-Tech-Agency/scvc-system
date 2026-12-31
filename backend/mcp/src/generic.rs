@@ -485,6 +485,7 @@ impl Assistant {
             });
         }
         let mut body = response.json()?;
+        enrichers::refuse_removed_contract(&path, &body["data"])?;
         let read_data = body["data"].clone();
         if body["data"].is_object() && employees.referenced_in(&body["data"]) {
             return Err(ToolFailure::new(privacy::UNAVAILABLE));

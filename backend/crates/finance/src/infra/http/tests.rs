@@ -1207,6 +1207,72 @@ async fn contracts_are_numbered_per_kind_and_renumbered_by_hand(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_contract_removed_by_mistake_is_found_read_and_brought_back(pool: PgPool) {
+    let api = api(&pool).await;
+    api.members.set(api.company_id, api.user_id, "Maria");
+    let terms = json!({
+        "number": "902/2026", "pricing": "fixed", "price_per_sack": 6_500,
+        "payment_modality": "on_delivery"
+    });
+    let contract = api.contract("sale", 500, terms.clone()).await;
+    let uri = format!("/contracts/{}", id(&contract));
+    let restore = format!("{uri}/restore");
+
+    let (bare, refusal) = api.owner(Method::DELETE, &uri, None).await;
+    let reason = json!({ "reason": "Digitado duas vezes" });
+    let removed = api.ok(Method::DELETE, &uri, Some(reason)).await;
+    let read = api.ok(Method::GET, &uri, None).await;
+    let listed = api.ok(Method::GET, "/contracts?status=removed", None).await;
+    let all = api.ok(Method::GET, "/contracts", None).await;
+    let notices = api.ok(Method::GET, "/contracts/notices", None).await;
+    let (changed, _) = api
+        .error(Method::PATCH, &uri, Some(json!({ "notes": "Tarde" })))
+        .await;
+    let other = api.contract("sale", 500, terms).await;
+    let version = json!({ "version": removed["data"]["version"] });
+    let taken = api
+        .error(Method::POST, &restore, Some(version.clone()))
+        .await;
+    api.ok(
+        Method::PATCH,
+        &format!("/contracts/{}", id(&other)),
+        Some(json!({ "number": "903/2026" })),
+    )
+    .await;
+    let restored = api.ok(Method::POST, &restore, Some(version.clone())).await;
+    let second = api.error(Method::POST, &restore, Some(version)).await;
+    let none = api.ok(Method::GET, "/contracts?status=removed", None).await;
+
+    assert_eq!(bare, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(refusal["error"]["field"], "reason");
+    assert_eq!(
+        refusal["error"]["message"],
+        "Informe o motivo, com pelo menos 10 caracteres."
+    );
+    for shown in [&removed["data"], &read["data"], &listed["data"][0]] {
+        assert_eq!(shown["id"], contract["id"]);
+        assert!(!shown["deleted_at"].is_null());
+        assert_eq!(shown["removed_by_name"], "Maria");
+        assert_eq!(shown["removal_reason"], "Digitado duas vezes");
+        assert_eq!(shown["version"], removed["data"]["version"]);
+    }
+    assert_eq!(all["meta"]["total"], 0);
+    assert_eq!(notices["data"][0]["removal_reason"], "Digitado duas vezes");
+    assert_eq!(changed, StatusCode::NOT_FOUND);
+    assert_eq!(
+        taken,
+        (StatusCode::CONFLICT, "contract_number_in_use".to_string())
+    );
+    assert!(restored["data"]["deleted_at"].is_null());
+    assert_eq!(restored["data"]["number"], "902/2026");
+    for absent in ["removed_by_name", "removal_reason", "version"] {
+        assert!(restored["data"].get(absent).is_none(), "{absent}");
+    }
+    assert_eq!(second, (StatusCode::CONFLICT, "conflict".to_string()));
+    assert_eq!(none["meta"]["total"], 0);
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_purchase_contract_closes_short_with_its_charge_through_the_route(pool: PgPool) {
     let api = api(&pool).await;
     api.created(
@@ -3305,7 +3371,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 231);
+    assert_eq!(total, 232);
 }
 
 impl Api {
@@ -3576,7 +3642,13 @@ fn routes() -> Vec<Route> {
         route(
             Method::DELETE,
             "/contracts/{a}",
-            None,
+            reversal(),
+            Some("contract:delete"),
+        ),
+        route(
+            Method::POST,
+            "/contracts/{a}/restore",
+            Some(json!({ "version": 0 })),
             Some("contract:delete"),
         ),
         route(
@@ -3920,7 +3992,7 @@ async fn each_route_asks_for_its_own_permission_and_the_owner_only_ones_for_the_
 ) {
     let api = api(&pool).await;
     let routes = routes();
-    assert_eq!(routes.len(), 112);
+    assert_eq!(routes.len(), 113);
 
     for route in &routes {
         let context = format!("{} {}", route.method, route.uri);
@@ -4212,7 +4284,12 @@ async fn a_record_of_another_company_is_not_found_on_every_route_and_stays_untou
             format!("{}/close", a("contracts", &sale_contract)),
             None,
         ),
-        (Method::DELETE, a("contracts", &sale_contract), None),
+        (Method::DELETE, a("contracts", &sale_contract), reversal()),
+        (
+            Method::POST,
+            format!("{}/restore", a("contracts", &sale_contract)),
+            Some(json!({ "version": 0 })),
+        ),
         (Method::DELETE, a("fixations", &fixation), None),
         (
             Method::PATCH,
@@ -6356,7 +6433,7 @@ async fn every_typed_text_of_the_audit_trail_is_marked_and_each_record_about_a_p
     api.ok(
         Method::DELETE,
         &format!("/contracts/{}", id(&removed)),
-        None,
+        Some(json!({ "reason": "Digitado duas vezes" })),
     )
     .await;
     let fuel = api.category("Combustível").await;
@@ -6405,6 +6482,7 @@ async fn every_typed_text_of_the_audit_trail_is_marked_and_each_record_about_a_p
         "Contrato do Produtor A",
         "Contrato aditado",
         "Entrega na balsa",
+        "Digitado duas vezes",
     ];
 
     let before_anonymizing: Vec<String> = records.iter().flat_map(leaves_of).collect();

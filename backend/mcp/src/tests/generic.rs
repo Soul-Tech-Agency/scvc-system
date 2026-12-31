@@ -1106,6 +1106,53 @@ async fn an_entry_is_reversed_only_with_a_reason() {
 }
 
 #[tokio::test]
+async fn a_contract_is_removed_only_with_a_reason_and_a_removed_one_takes_no_write() {
+    let server = async |deleted_at: Value| {
+        server_with(move |resource| {
+            write_api(resource, Shared::default()).route(
+                "/contracts/{id}",
+                get(move |Path(id): Path<String>| async move {
+                    Json(json!({ "data": {
+                        "id": id, "kind": "sale", "number": "902/2026", "deleted_at": deleted_at,
+                    } }))
+                }),
+            )
+        })
+        .await
+    };
+    let remove = |body: Value| {
+        json!([{
+            "operation_id": "finance_contract_remove",
+            "path_params": { "id": "0190a8a8-7b1c-7c3e-8f00-0000000000d4" },
+            "body": body,
+        }])
+    };
+    let explained = remove(json!({ "reason": "Digitado duas vezes" }));
+    let live = server(Value::Null).await;
+    let removed = server(json!("2026-12-30T12:00:00Z")).await;
+
+    let (error, answer) = preview(&live, FULL, explained.clone()).await;
+
+    assert!(!error, "{answer}");
+    let write = &answer["apply"]["items"][0];
+    assert_eq!(write["body"]["reason"], "Digitado duas vezes");
+    let lines = answer["items"][0]["lines"].to_string();
+    for shown in [
+        crate::enrichers::CONTRACT_REMOVED,
+        "Motivo: “Digitado duas vezes”",
+    ] {
+        assert!(lines.contains(shown), "{lines}");
+    }
+    assert!(!lines.contains("não volta para as telas"), "{lines}");
+    for body in [json!({}), json!({ "reason": "engano" })] {
+        let (error, answer) = preview(&live, FULL, remove(body)).await;
+        assert!(error, "{answer}");
+    }
+    let (error, answer) = preview(&removed, FULL, explained).await;
+    assert!(error, "{answer}");
+}
+
+#[tokio::test]
 async fn an_estorno_without_a_reason_is_not_previewed() {
     let (server, ledger) = full_with_settlement().await;
 

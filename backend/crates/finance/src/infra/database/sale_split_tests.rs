@@ -1897,6 +1897,44 @@ async fn link_everything(pool: &PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn the_linked_commission_of_an_undone_sale_keeps_the_contract_with_a_code_of_its_own(
+    pool: PgPool,
+) {
+    use crate::application::usecases::contract::remove::{
+        RemoveContractRequest, RemoveContractUseCase,
+    };
+
+    let pg = Pg::new(&pool).await;
+    let (contract, sale) = legacy_whole_sale(&pg).await;
+    link_everything(&pool).await;
+    sqlx::query("UPDATE finance.sales SET status = 'canceled' WHERE id = $1")
+        .bind(sale.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let commissions = rows(&pool, "commissions").await;
+
+    let refused = RemoveContractUseCase::new(pg.repositories.clone(), pg.kit.ports.clone())
+        .handle(
+            &pg.owner,
+            RemoveContractRequest {
+                id: contract.id(),
+                reason: Some("Digitado duas vezes".to_string()),
+            },
+        )
+        .await;
+
+    assert!(matches!(
+        refused,
+        Err(UseCaseError::Domain(DomainError::Rule {
+            code: "contract_has_commission_history",
+            ..
+        }))
+    ));
+    assert_eq!(rows(&pool, "commissions").await, commissions);
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_change_that_would_delete_a_linked_commission_is_refused_and_writes_nothing(
     pool: PgPool,
 ) {
