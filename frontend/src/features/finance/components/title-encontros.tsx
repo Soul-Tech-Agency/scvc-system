@@ -17,6 +17,7 @@ import {
   ENCONTRO_REVERSE_TEXTS,
 } from "../lib/encontro-texts";
 import type { TitleKind } from "../lib/labels";
+import { takesNothingMore } from "../lib/no-longer-owed";
 import { memberName } from "../lib/not-charged-texts";
 import { titleHref } from "../lib/paths";
 import { EncontroDialog } from "./encontro-dialog";
@@ -60,7 +61,7 @@ export function useTitleEncontros(
 
   return {
     removeHint: live ? (isOwner ? TEXTS.removeHint : TEXTS.removeHintAsk) : null,
-    button: title.can_encontro ? (
+    button: title.can_encontro && !takesNothingMore(title) ? (
       <Button type="button" variant="outline" className="max-sm:w-full" onClick={() => setOpening(true)}>
         <ArrowLeftRight aria-hidden="true" />
         {ENCONTRO_LABEL}

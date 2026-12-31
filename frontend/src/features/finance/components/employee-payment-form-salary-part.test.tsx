@@ -694,6 +694,49 @@ describe("a part of the automatic salary (#174, slice 3)", () => {
     await waitFor(() => expect(world.payments).toHaveLength(1));
   });
 
+  it.each<[string, Partial<MonthSalary> | null, string, string]>([
+    ["the same amount", { has_advances: true, advances_amount: 50_000 }, "250000", "Há R$ 500,00 de vale de 12/2026 registrado."],
+    ["the full salary, with the month unread", null, "300000", "Não foi possível conferir se há outro vale de 12/2026."],
+  ])("leads to the open bill that already has the vale off it, for %s", async (_, month, amount, vale) => {
+    const world = setup({ amount: 250_000 });
+    serveEmployeePayments((query) =>
+      query.get("origin") === "scheduled_salary"
+        ? [
+            anEmployeePayment({
+              origin: "scheduled_salary",
+              reference_month: "2026-12",
+              gross_amount: 300_000,
+              amount: 250_000,
+              open_amount: 250_000,
+            }),
+          ]
+        : [],
+    );
+    if (month) serveMonthSalary(month);
+    else {
+      server.use(
+        http.get("/employee-payments/month-salary", ({ response }) =>
+          response.untyped(Response.json(errorBody("internal", "Erro interno."), { status: 500 })),
+        ),
+      );
+    }
+    renderPage(<EmployeePaymentFormPage />);
+    await fillPaid(amount);
+    await register();
+
+    const dialog = await screen.findByRole("alertdialog", { name: WHOLE_CONFIRM });
+    expect(dialog).toHaveTextContent(vale);
+    expect(dialog).toHaveTextContent("que tem R$ 2.500,00 em aberto.");
+    expect(dialog).toHaveTextContent("o salário lançado automaticamente será cancelado.");
+    expect(dialog).not.toHaveTextContent("Digite o valor já sem ele");
+    if (month) expect(dialog).toHaveTextContent("É o mesmo valor digitado.");
+    else expect(dialog).toHaveTextContent("o vale será pago outra vez.");
+    expect(within(dialog).getByRole("link", { name: "Abrir a conta do salário" })).toHaveAttribute("href", BILL);
+    expect(world.payments).toEqual([]);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Registrar assim mesmo" }));
+    await waitFor(() => expect(world.payments).toHaveLength(1));
+  });
+
   it.each([
     ["the first read", 1],
     ["the read after the answer", 2],

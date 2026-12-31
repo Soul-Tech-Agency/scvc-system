@@ -90,7 +90,7 @@ use shared_kernel::storage::{UploadPrecheck, UploadPurpose};
 
 pub use attach_targets::attach_targets_router;
 pub use card_preview::card_preview_router;
-pub use employee_payment::with_salary_launches;
+pub use employee_payment::{with_month_key, with_salary_launches};
 pub use intercompany_not_charged::{intercompany_not_charged_router, with_owner_directory};
 pub use sale::with_fiscal_notes;
 pub use sharing::sharing_router;

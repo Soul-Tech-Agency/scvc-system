@@ -3,6 +3,7 @@ import { formatCalendarDate } from "@/lib/formatters";
 import { REFUND_SETTLEMENT } from "../shared-accounts/intercompany";
 import type { Settlement } from "../api/settlements";
 import type { TitleDetail } from "../api/titles";
+import { takesNothingMore, type UndoneBill } from "./no-longer-owed";
 
 export const REDO_TEXTS = {
   row: "Corrigir",
@@ -40,7 +41,8 @@ export function settlementActionName(
 
 const CLOSED_BY_THE_LAST_REVERSAL: readonly string[] = ["purchase", "input_purchase", "withdrawal", "sale", "sale_allocation"];
 
-export function closesWhenReversed(title: Pick<TitleDetail, "origin" | "origin_status">): boolean {
+export function closesWhenReversed(title: Pick<TitleDetail, "origin" | "origin_status"> & UndoneBill): boolean {
+  if (takesNothingMore(title)) return true;
   return title.origin_status === "reverted" && CLOSED_BY_THE_LAST_REVERSAL.includes(title.origin);
 }
 

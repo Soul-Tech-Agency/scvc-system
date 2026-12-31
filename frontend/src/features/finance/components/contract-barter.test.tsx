@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { notify } from "@/lib/notify";
 import { seriousAxeViolations } from "@/test/axe";
 import { errorBody } from "@/test/factories";
+import { setViewportWidth } from "@/test/match-media";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
@@ -267,6 +268,25 @@ describe("ContractPage, troca por insumos", () => {
         "As primeiras 1.000,00 sc pagam a troca, sem movimentar conta. As outras 500,00 sc: cada venda é cobrada no dia dela.",
       ),
     ).toBeInTheDocument();
+  });
+
+  it.each([
+    ["in the table", 1280],
+    ["on a phone", 360],
+  ])("tells a bill nobody owes any more apart from a settled one, %s", async (_, width) => {
+    setViewportWidth(width);
+    const { barter } = barterContract;
+    if (!barter) throw new Error("No barter");
+    const [first, settled] = barter.input_purchases;
+    if (!first || !settled) throw new Error("No purchases");
+    const undone = { ...first, payable_open_amount: 0, no_longer_owed_amount: 4_800_000 };
+    serveBarterContract({ ...barterContract, barter: { ...barter, input_purchases: [undone, settled] } });
+    renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
+    expect(await screen.findByText("Nada em aberto")).toBeInTheDocument();
+    expect(
+      screen.getByText("R$ 48.000,00 não são mais devidos. Estorne as baixas para fechar a conta."),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText("Quitada")).toHaveLength(1);
   });
 
   it("shows a dash for the part in money of a contract without a quantity", async () => {

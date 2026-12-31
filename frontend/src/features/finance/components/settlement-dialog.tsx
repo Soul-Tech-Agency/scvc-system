@@ -128,7 +128,9 @@ import {
   offeredAccountName,
 } from "../shared-accounts/texts";
 import { intercompanySettlementOf } from "../shared-accounts/intercompany";
+import { SettleBothSidesDialog } from "../shared-accounts/components/both-sides-dialogs";
 import { ReverseIntercompanyDialog } from "../shared-accounts/components/reverse-intercompany-dialog";
+import { BOTH_SIDES_TEXTS } from "../shared-accounts/texts";
 import { PERIOD_CLOSED } from "../period-close/lib/errors";
 import { REVERSE_TEXTS, expenseCardReverseDescription, expenseReverseDescription, expenseReverseTitle } from "../shared-accounts/texts";
 import { AccountSelect } from "./account-select";
@@ -193,6 +195,7 @@ const API_ERRORS: ApiErrorOptions<SettlementFormInput> = {
     card_before_start: "date",
     intercompany_payable_only: "alert",
     intercompany_title_own_account: "alert",
+    settlement_one_side_only: "alert",
     card_unavailable_in_other_company: "alert",
     [PERIOD_CLOSED]: "alert",
     ...REGISTER_KEY_ERRORS,
@@ -577,6 +580,7 @@ function SettlementForm({
           void readTitle();
         }
         if (error.code === "card_account_changed") form.setValue("account", null);
+        if (error.code === "settlement_one_side_only") void queryClient.invalidateQueries({ queryKey: titleKeys.all });
         if (isNotFound(error)) {
           await placeNotFound(error);
           form.setValue("account", null);
@@ -945,10 +949,10 @@ export function SettlementDialog({
   onSettled,
   onCloseAutoFocus,
 }: SettlementDialogProps) {
-  const openingDeduction = useRef(false);
+  const openingOther = useRef(false);
   const returnFocus = useReturnFocus((event) => {
-    if (openingDeduction.current) {
-      openingDeduction.current = false;
+    if (openingOther.current) {
+      openingOther.current = false;
       event.preventDefault();
       return;
     }
@@ -956,6 +960,7 @@ export function SettlementDialog({
   });
   const canDeduct = useCanDeductAdvance();
   const [deducting, setDeducting] = useState<string | null>(null);
+  const [settlingBoth, setSettlingBoth] = useState<SettlementTitle | null>(null);
   const [typed, setTyped] = useState(false);
   const [discarding, setDiscarding] = useState(false);
   const discarded = useRef(false);
@@ -969,10 +974,12 @@ export function SettlementDialog({
   if (failure && (!open || title?.id !== failure.titleId)) setFailure(null);
   const canAttach = useCan("settlement:create");
   const mayHaveAdvance = canDeduct && title !== null && LOAD_ORIGINS.includes(title.origin);
+  const betweenCompanies = title !== null && isIntercompanyOrigin(title.origin);
   const bill = useQuery({
     ...titleQueryOptions(title?.id ?? "", companyId),
-    enabled: open && (title?.origin === "brokerage" || mayHaveAdvance),
+    enabled: open && (title?.origin === "brokerage" || mayHaveAdvance || betweenCompanies),
   });
+  const oneSide = betweenCompanies ? bill.data?.one_side_settlement : null;
   const owedByBuyers = bill.data?.contract_sales_open_amount ?? 0;
   const advance = mayHaveAdvance ? bill.data?.contract_advance : null;
   const canShowReceipt = canAttach && title !== null && !documentInfoOf(title).documents_restricted;
@@ -986,10 +993,36 @@ export function SettlementDialog({
 
   const openDeduction = () => {
     if (!title) return;
-    openingDeduction.current = true;
+    openingOther.current = true;
     setDeducting(title.id);
     onOpenChange(false);
   };
+
+  const openBothSides = () => {
+    openingOther.current = true;
+    setSettlingBoth(title);
+    onOpenChange(false);
+  };
+
+  const discardDialog = (goOn: () => void) => (
+    <ConfirmDialog
+      open={discarding}
+      onOpenChange={setDiscarding}
+      title={DISCARD_CHANGES.title}
+      description={DISCARD_CHANGES.description}
+      confirmLabel={DISCARD_CHANGES.confirm}
+      cancelLabel={DISCARD_CHANGES.cancel}
+      onConfirm={() => {
+        discarded.current = true;
+        goOn();
+      }}
+      onCloseAutoFocus={(event) => {
+        if (!discarded.current) return;
+        discarded.current = false;
+        event.preventDefault();
+      }}
+    />
+  );
 
   const changeOpen = (next: boolean) => {
     if ((pending || busy) && !next) return;
@@ -1056,24 +1089,30 @@ export function SettlementDialog({
                     {ADVANCE_TEXTS.deduct}
                   </Button>
                 </AlertDescription>
-                <ConfirmDialog
-                  open={discarding}
-                  onOpenChange={setDiscarding}
-                  title={DISCARD_CHANGES.title}
-                  description={DISCARD_CHANGES.description}
-                  confirmLabel={DISCARD_CHANGES.confirm}
-                  cancelLabel={DISCARD_CHANGES.cancel}
-                  onConfirm={() => {
-                    discarded.current = true;
-                    openDeduction();
-                  }}
-                  onCloseAutoFocus={(event) => {
-                    if (!discarded.current) return;
-                    discarded.current = false;
-                    event.preventDefault();
-                  }}
-                />
+                {discardDialog(openDeduction)}
               </Alert>
+            ) : null}
+            {oneSide === "refused" ? (
+              <Alert variant="info" role="status">
+                <Building2 aria-hidden="true" />
+                <AlertDescription className="flex flex-col items-start gap-3">
+                  <p>{BOTH_SIDES_TEXTS.useBoth}</p>
+                  <Button
+                    type="button"
+                    className="h-auto min-h-9 whitespace-normal max-md:min-h-11"
+                    disabled={pending || busy}
+                    onClick={() => (typed ? setDiscarding(true) : openBothSides())}
+                  >
+                    {BOTH_SIDES_TEXTS.action}
+                  </Button>
+                </AlertDescription>
+                {discardDialog(openBothSides)}
+              </Alert>
+            ) : null}
+            {oneSide === "alone" ? (
+              <p role="status">
+                <WarningNote>{BOTH_SIDES_TEXTS.alone}</WarningNote>
+              </p>
             ) : null}
             <SettlementForm
               key={`${title.id}-${installmentNumber ?? "next"}`}
@@ -1103,6 +1142,18 @@ export function SettlementDialog({
         companyId={companyId}
         onClose={() => setDeducting(null)}
         onDeducted={onSettled}
+        onCloseAutoFocus={onCloseAutoFocus}
+      />
+    ) : null}
+    {settlingBoth ? (
+      <SettleBothSidesDialog
+        title={settlingBoth}
+        companyId={companyId}
+        open
+        onOpenChange={(next) => {
+          if (!next) setSettlingBoth(null);
+        }}
+        onDone={() => onSettled?.()}
         onCloseAutoFocus={onCloseAutoFocus}
       />
     ) : null}

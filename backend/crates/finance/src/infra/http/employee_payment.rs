@@ -49,6 +49,7 @@ use crate::application::usecases::employee_payment::set_salary_lines::{
 use crate::application::usecases::employee_payment::summary::{
     EmployeeMonth, EmployeePaymentSummaryRequest, EmployeePaymentSummaryUseCase,
 };
+use crate::application::usecases::not_charged::token::PreviewKey;
 use crate::enterprise::entities::employee_payment::EmployeePayment;
 use crate::enterprise::value_objects::calendar::{first_of_month, parse_month};
 use crate::enterprise::value_objects::salary_line::SalaryLine;
@@ -61,6 +62,15 @@ pub struct SalaryLaunchHandle(Arc<dyn SalaryLaunchDirectory>);
 /// salary is still to come.
 pub fn with_salary_launches(router: Router, launches: Arc<dyn SalaryLaunchDirectory>) -> Router {
     router.layer(Extension(SalaryLaunchHandle(launches)))
+}
+
+#[derive(Clone)]
+pub struct MonthKeyHandle(PreviewKey);
+
+/// Lets `month-salary` of a finance router answer `month_seen` and the registration check it. Until
+/// `app` calls it none is answered, and one that is sent is refused.
+pub fn with_month_key(router: Router, key: PreviewKey) -> Router {
+    router.layer(Extension(MonthKeyHandle(key)))
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -84,6 +94,9 @@ pub struct RegisterEmployeePaymentBody {
     /// month whose automatic one has any payment
     #[serde(default)]
     confirm_smaller_salary: bool,
+    /// Only for a `salary`: the `month_seen` of `GET /employee-payments/month-salary`, refused when the
+    /// month's advances or salaries changed since. Without it nothing is compared
+    month_seen: Option<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -520,13 +533,14 @@ fn register_error(
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `employee_payment:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The card, or: The employee, the category, or the account doesn't exist in the company (`not_found`)", body = ErrorBody),
-        (status = 409, description = "`card_id` debits another account than `account_id`, or has another account of its own (`card_account_changed`); The category or the account was removed at the same time, or the month's payments kept changing during the registration (`conflict`)", body = ErrorBody),
+        (status = 409, description = "`card_id` debits another account than `account_id`, or has another account of its own (`card_account_changed`); The category or the account was removed at the same time, or the month's payments kept changing during the registration (`conflict`); the month's advances or salaries changed since `month_seen` (`salary_month_changed`)", body = ErrorBody),
         (status = 422, description = "A closed month (`period_closed`, with `scope`, `month`, and as `field` the typed date it refused: `reference_month`, `due_on`, or `paid_from.settled_on`, always for a closed account or a card's bill already checked; none when it is the due date of the automatic salary this payment changes). The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`); A partner without the type `employee` (`partner_not_employee`), an income category (`category_kind_mismatch`), a `salary` that cancels a bigger automatic one, or any for a caller without `employee_payment:read`, without `confirm_smaller_salary` (`salary_smaller_than_automatic`), one more `salary` of a month whose automatic one has any payment, without it too (`salary_month_already_paid`), or invalid data (`invalid`, with `field`: `amount`, `kind`, `reference_month`, `days`, `due_on` when both or neither of `due_on` and `paid_from` come, `notes`, `paid_from.settled_on`); the `Idempotency-Key` already saved a payment with another body (`idempotency_key_reused`), or that payment was canceled since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn register(
     State(finance): FinanceState,
+    month_key: Option<Extension<MonthKeyHandle>>,
     actor: Actor,
     IdempotentJson(body, retry): IdempotentJson<RegisterEmployeePaymentBody>,
 ) -> Response {
@@ -538,6 +552,10 @@ pub async fn register(
     let registered =
         RegisterEmployeePaymentUseCase::new(finance.repositories.clone(), finance.ports.clone())
             .confirming_smaller_salary(body.confirm_smaller_salary)
+            .seeing_month(
+                body.month_seen,
+                month_key.map(|Extension(MonthKeyHandle(key))| key),
+            )
             .handle(
                 &actor,
                 RegisterEmployeePaymentRequest {
@@ -821,6 +839,10 @@ pub struct MonthSalaryData {
     /// The sum of the month's advances; `null` without `employee_payment:read`
     #[schema(required = true, example = 50_000)]
     advances_amount: Option<i64>,
+    /// Opaque: sent back in `POST /employee-payments`, which refuses the `salary` when the month changed
+    /// since. It holds no amount
+    #[serde(skip_serializing_if = "Option::is_none")]
+    month_seen: Option<String>,
 }
 
 impl From<MonthSalary> for MonthSalaryData {
@@ -830,6 +852,7 @@ impl From<MonthSalary> for MonthSalaryData {
             has_advances: salary.has_advances,
             left_amount: salary.left_amount,
             advances_amount: salary.advances_amount,
+            month_seen: salary.month_seen,
         }
     }
 }
@@ -858,6 +881,7 @@ pub struct MonthSalaryBody {
 pub async fn month_salary(
     State(finance): FinanceState,
     launches: Option<Extension<SalaryLaunchHandle>>,
+    month_key: Option<Extension<MonthKeyHandle>>,
     actor: Actor,
     ApiQuery(query): ApiQuery<MonthSalaryQuery>,
 ) -> Result<Json<MonthSalaryBody>, UseCaseError> {
@@ -867,6 +891,7 @@ pub async fn month_salary(
         finance.ports.clone(),
         launches,
     )
+    .sealing(month_key.map(|Extension(MonthKeyHandle(key))| key))
     .handle(
         &actor,
         MonthSalaryRequest {

@@ -5,6 +5,8 @@ use uuid::Uuid;
 
 use super::scheduled_salary::RegisterScheduledSalaryUseCase;
 use crate::application::ports::salary_launch_directory::SalaryLaunchDirectory;
+use crate::application::repositories::traits::unit_of_work::SalaryMonthGuard;
+use crate::application::usecases::not_charged::token::PreviewKey;
 use crate::application::usecases::{Ports, Repositories, hides_pay, invalid, require_on_screen};
 use crate::enterprise::entities::employee_payment::{
     EmployeePayment, EmployeePaymentDraft, EmployeePaymentOrigin,
@@ -19,7 +21,7 @@ pub struct MonthSalaryRequest {
     pub reference_month: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MonthSalary {
     /// The automatic salary of the month is still to come, and finance would take it now.
     pub will_launch: bool,
@@ -28,15 +30,19 @@ pub struct MonthSalary {
     pub left_amount: Option<i64>,
     /// The advances of the month, `None` for who may not see the pay.
     pub advances_amount: Option<i64>,
+    /// What the registration compares with the month as it is then; `None` without a key.
+    pub month_seen: Option<String>,
 }
 
 /// What the form asks before a Salário typed by hand is saved (#183, AC-19 and AC-20). It counts as
 /// the launch does and saves nothing. No amount, nor how a typed one compares, is told to who has no
-/// `employee_payment:read`: asking again and again would tell him the salary.
+/// `employee_payment:read`: asking again and again would tell him the salary. The month is read
+/// before the rest, so that `month_seen` is never newer than what is shown.
 pub struct MonthSalaryUseCase {
     repositories: Repositories,
     launch: RegisterScheduledSalaryUseCase,
     launches: Option<Arc<dyn SalaryLaunchDirectory>>,
+    key: Option<PreviewKey>,
 }
 
 impl MonthSalaryUseCase {
@@ -50,7 +56,13 @@ impl MonthSalaryUseCase {
             launch: RegisterScheduledSalaryUseCase::new(repositories.clone(), ports),
             repositories,
             launches,
+            key: None,
         }
+    }
+
+    pub fn sealing(mut self, key: Option<PreviewKey>) -> Self {
+        self.key = key;
+        self
     }
 
     pub async fn handle(
@@ -66,6 +78,19 @@ impl MonthSalaryUseCase {
             .ok_or_else(|| invalid("reference_month", "Informe o mês de referência."))?;
         let month = parse_month("reference_month", month)?;
         let company_id = actor.company_id();
+        let registered = self
+            .repositories
+            .employee_payments
+            .registered_salary_month(company_id, request.employee_id, month)
+            .await?;
+        let month_seen = self.key.as_ref().map(|key| {
+            key.seal_month(&SalaryMonthGuard::new(
+                company_id,
+                request.employee_id,
+                month,
+                &registered,
+            ))
+        });
         let salary = match &self.launches {
             Some(launches) => {
                 launches
@@ -92,11 +117,7 @@ impl MonthSalaryUseCase {
             }
             None => None,
         };
-        let advances: Vec<i64> = self
-            .repositories
-            .employee_payments
-            .registered_salary_month(company_id, request.employee_id, month)
-            .await?
+        let advances: Vec<i64> = registered
             .iter()
             .filter(|payment| payment.kind() == EmployeePaymentKind::Advance)
             .map(EmployeePayment::amount)
@@ -107,6 +128,7 @@ impl MonthSalaryUseCase {
             has_advances: !advances.is_empty(),
             left_amount: left.filter(|_| sees_pay),
             advances_amount: sees_pay.then(|| advances.iter().sum()),
+            month_seen,
         })
     }
 }

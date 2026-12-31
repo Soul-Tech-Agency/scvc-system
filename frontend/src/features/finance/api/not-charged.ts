@@ -6,6 +6,7 @@ import { isLostAnswer, mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKeys
 import type { components } from "@/lib/api/schema";
 
 import { hasReimbursement } from "../lib/paid-by-other";
+import { takesNothingMore, type UndoneBill } from "../lib/no-longer-owed";
 import { isPairOrigin } from "../lib/not-charged-texts";
 import { commissionKeys, contractKeys, financeKeys, settlementKeys } from "./keys";
 import type { Settlement } from "./settlements";
@@ -184,10 +185,10 @@ export function canOfferNotCharged(
   title: Pick<TitleDetail, "open_amount" | "origin" | "origin_status"> & {
     payroll?: boolean;
     category_system_key?: string | null;
-  } & { can_not_charge?: boolean | null; installments?: readonly Pick<Installment, "reimbursement">[] },
+  } & UndoneBill & { can_not_charge?: boolean | null; installments?: readonly Pick<Installment, "reimbursement">[] },
   isOwner: boolean,
 ): boolean {
-  if (!isOwner || hasReimbursement({ installments: title.installments ?? [] })) return false;
+  if (!isOwner || takesNothingMore(title) || hasReimbursement({ installments: title.installments ?? [] })) return false;
   if (typeof title.can_not_charge === "boolean") return title.can_not_charge;
   return (
     title.open_amount > 0 &&
