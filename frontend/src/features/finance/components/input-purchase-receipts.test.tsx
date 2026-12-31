@@ -189,9 +189,15 @@ describe("InputPurchasePage, what came", () => {
   it.each([
     ["is off", false],
     ["isn't known to the server", undefined],
-  ])("shows nothing of it while the switch %s", async (_, active) => {
+  ])("keeps what is missing of a purchase that waits when the switch %s", async (_, active) => {
     serveSwitch(active);
     serveInputPurchase(() => waiting());
+    renderPage(<InputPurchasePage id={INPUT_PURCHASE_ID} />);
+    expect(await delivery()).toHaveTextContent("Falta receber: 2.000 kg");
+  });
+
+  it("isn't there on a purchase that entered at its register", async () => {
+    serveInputPurchase(() => waiting({ awaits_delivery: false, delivery: "received" }));
     renderPage(<InputPurchasePage id={INPUT_PURCHASE_ID} />);
     expect(await screen.findByText(/^A compra está registrada/)).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Entrega" })).not.toBeInTheDocument();

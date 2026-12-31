@@ -4,7 +4,7 @@
 
 Rules: `docs/product/features/farm-input-receipt.md` (AC-8, AC-11, AC-12, AC-14 to AC-19, AC-26, AC-35, AC-46).
 
-**Hidden** while `input_receipts_active` of `GET /finance/settings` is `false` or missing. "Estornar recebimento" also needs `INPUT_PURCHASE_UNDO_ASKS_REASON` (`src/lib/records/movements.ts`).
+**Shown** on every purchase that waited for its goods, also with `input_receipts_active` of `GET /finance/settings` turned off again (AC-57). Who only receives enters only while it is `true`. "Estornar recebimento" also needs `INPUT_PURCHASE_UNDO_ASKS_REASON` (`src/lib/records/movements.ts`).
 
 | Act | Permission |
 |---|---|
