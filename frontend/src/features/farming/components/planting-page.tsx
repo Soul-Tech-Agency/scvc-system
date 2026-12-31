@@ -695,6 +695,7 @@ function PlantingView({ planting, onChanged }: { planting: Planting; onChanged: 
           ) : null
         }
         actions={<ActionsMenu label={PLANTING_PAGE_TEXTS.more} entries={menu} />}
+        actionsBesideTitle
       />
       <CostsArea planting={planting} />
       <PlantingDialog

@@ -8,6 +8,7 @@ import { useRef, useState, type RefObject } from "react";
 import { DocumentTitle } from "@/components/shared/document-title";
 import { ErrorAlert } from "@/components/shared/error-state";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
+import { ReverseMovementDialog } from "@/components/shared/reverse-movement-dialog";
 import { DateTime, Money, Quantity } from "@/components/shared/formatted-values";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
 import { NotFoundState } from "@/components/shared/not-found-state";
@@ -29,9 +30,10 @@ import {
 } from "@/components/ui/table";
 import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
-import { formatCalendarDate, formatCount, formatDate, formatMoney } from "@/lib/formatters";
+import { formatCalendarDate, formatCount, formatMoney } from "@/lib/formatters";
 import { productUnitSymbol } from "@/lib/units";
 import { useMediaQuery } from "@/lib/use-media-query";
+import { cn } from "@/lib/utils";
 import { INPUT_PURCHASE_UNDO_ASKS_REASON, movementKeys } from "@/lib/records/movements";
 import { ANOTHER_MODULE_WINDOW, useWaitWindow } from "@/lib/wait-window";
 
@@ -41,7 +43,9 @@ import {
   type InputPurchaseItem,
 } from "../api/input-purchases";
 import { inputPurchaseKeys } from "../api/keys";
+import { areInputReceiptsActive, useFinanceSettings } from "../api/settings";
 import { operationMovementParams, operationMovementsQueryOptions, type MovementPage } from "../api/stock";
+import { UNKNOWN_UNIT_TEXT, awaitsAnyReceipt, undoneSentence } from "../lib/input-delivery";
 import {
   INPUT_DELIVERY_LABELS,
   REMOVED_CATEGORY_LABEL,
@@ -66,6 +70,8 @@ import { unitCost } from "../lib/unit-cost";
 import { useCanAll } from "../lib/use-can-all";
 import { BlocksSkeleton, TitleSkeleton } from "./detail-parts";
 import { InputPurchaseStatusBadge } from "./finance-badges";
+import { DeliverySection, type UndoReceipt } from "./input-purchase-delivery";
+import { InputPurchaseGuard } from "./input-purchase-guard";
 import { InputPurchaseReverse, reversibleEntry } from "./input-purchase-reverse";
 import { PURCHASE_REQUEST_TEXTS, PurchaseRequestValue } from "./purchase-request-value";
 import { RowActions, type RowAction } from "./row-actions";
@@ -114,15 +120,10 @@ export const INPUT_PURCHASE_TEXTS = {
   editTitle: "Editar a conta",
   history: "Ver o histórico desta compra",
   more: "Mais ações",
-  unknownUnit: "(unidade desconhecida)",
 };
 
 export function registeredSentence(purchase: Pick<InputPurchase, "total" | "supplier_name">): string {
   return `A compra está registrada: ${formatMoney(purchase.total)} a pagar a ${purchase.supplier_name ?? REMOVED_SUPPLIER_LABEL}.`;
-}
-
-export function undoneText({ at, by_name: name, reason }: NonNullable<InputPurchase["undone"]>): string {
-  return `Estornada${name ? ` por ${name}` : ""} em ${formatDate(at)}${reason ? `: ${reason}` : "."}`;
 }
 
 function hasEntries(page: MovementPage | undefined): boolean {
@@ -142,12 +143,12 @@ function nothingEntered(purchase: InputPurchase): boolean {
 }
 
 function UndoneLine({ purchase }: { purchase: InputPurchase }) {
-  return purchase.undone ? <p className="whitespace-pre-line">{undoneText(purchase.undone)}</p> : null;
+  return purchase.undone ? <p className="whitespace-pre-line">{undoneSentence("Estornada", purchase.undone)}</p> : null;
 }
 
 function ItemQuantity({ item }: { item: InputPurchaseItem }) {
   const unit = productUnitSymbol(item.product_unit);
-  if (!unit) return <span className="tabular-nums">{`${formatCount(item.quantity)} ${INPUT_PURCHASE_TEXTS.unknownUnit}`}</span>;
+  if (!unit) return <span className="tabular-nums">{`${formatCount(item.quantity)} ${UNKNOWN_UNIT_TEXT}`}</span>;
   const packages = packagesText(item.quantity, item.package_grams);
   return (
     <>
@@ -189,7 +190,8 @@ function ProductName({ item }: { item: InputPurchaseItem }) {
 
 function ItemsSection({ purchase }: { purchase: InputPurchase }) {
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
-  const noteFreight = purchase.freight_id === null ? purchase.freight_value : null;
+  const priced = useCan("input_purchase:read");
+  const noteFreight = priced && purchase.freight_id === null ? purchase.freight_value : null;
   return (
     <section aria-labelledby="itens" className="flex flex-col gap-3">
       <h2 id="itens" className="text-lg font-semibold">
@@ -204,15 +206,19 @@ function ItemsSection({ purchase }: { purchase: InputPurchase }) {
                 <TableHead scope="col" className="rounded-tl-lg bg-muted px-3">
                   Produto
                 </TableHead>
-                <TableHead scope="col" className="bg-muted px-3 text-right">
+                <TableHead scope="col" className={cn("bg-muted px-3 text-right", !priced && "rounded-tr-lg")}>
                   Quantidade
                 </TableHead>
-                <TableHead scope="col" className="bg-muted px-3 text-right">
-                  Custo total
-                </TableHead>
-                <TableHead scope="col" className="rounded-tr-lg bg-muted px-3 text-right">
-                  Custo por unidade
-                </TableHead>
+                {priced ? (
+                  <>
+                    <TableHead scope="col" className="bg-muted px-3 text-right">
+                      Custo total
+                    </TableHead>
+                    <TableHead scope="col" className="rounded-tr-lg bg-muted px-3 text-right">
+                      Custo por unidade
+                    </TableHead>
+                  </>
+                ) : null}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -224,37 +230,43 @@ function ItemsSection({ purchase }: { purchase: InputPurchase }) {
                   <TableCell className="px-3 text-right">
                     <ItemQuantity item={item} />
                   </TableCell>
-                  <TableCell className="px-3 text-right">
-                    <Money value={item.cost} />
-                  </TableCell>
-                  <TableCell className="px-3 text-right">
-                    <ItemUnitCost item={item} />
-                  </TableCell>
+                  {priced ? (
+                    <>
+                      <TableCell className="px-3 text-right">
+                        <Money value={item.cost} />
+                      </TableCell>
+                      <TableCell className="px-3 text-right">
+                        <ItemUnitCost item={item} />
+                      </TableCell>
+                    </>
+                  ) : null}
                 </TableRow>
               ))}
             </TableBody>
-            <TableFooter>
-              {noteFreight === null ? null : (
+            {priced ? (
+              <TableFooter>
+                {noteFreight === null ? null : (
+                  <TableRow className="hover:bg-transparent">
+                    <TableHead scope="row" colSpan={2} className="px-3">
+                      Frete
+                    </TableHead>
+                    <TableCell className="px-3 text-right">
+                      <Money value={noteFreight} />
+                    </TableCell>
+                    <TableCell />
+                  </TableRow>
+                )}
                 <TableRow className="hover:bg-transparent">
-                  <TableHead scope="row" colSpan={2} className="px-3">
-                    Frete
+                  <TableHead scope="row" colSpan={2} className="px-3 font-semibold">
+                    Total
                   </TableHead>
-                  <TableCell className="px-3 text-right">
-                    <Money value={noteFreight} />
+                  <TableCell className="px-3 text-right font-semibold">
+                    <Money value={purchase.total} />
                   </TableCell>
                   <TableCell />
                 </TableRow>
-              )}
-              <TableRow className="hover:bg-transparent">
-                <TableHead scope="row" colSpan={2} className="px-3 font-semibold">
-                  Total
-                </TableHead>
-                <TableCell className="px-3 text-right font-semibold">
-                  <Money value={purchase.total} />
-                </TableCell>
-                <TableCell />
-              </TableRow>
-            </TableFooter>
+              </TableFooter>
+            ) : null}
           </Table>
         </div>
       ) : (
@@ -269,14 +281,18 @@ function ItemsSection({ purchase }: { purchase: InputPurchase }) {
                 <dd className="text-right">
                   <ItemQuantity item={item} />
                 </dd>
-                <dt className="text-muted-foreground">Custo total</dt>
-                <dd className="text-right">
-                  <Money value={item.cost} />
-                </dd>
-                <dt className="text-muted-foreground">Custo por unidade</dt>
-                <dd className="text-right">
-                  <ItemUnitCost item={item} />
-                </dd>
+                {priced ? (
+                  <>
+                    <dt className="text-muted-foreground">Custo total</dt>
+                    <dd className="text-right">
+                      <Money value={item.cost} />
+                    </dd>
+                    <dt className="text-muted-foreground">Custo por unidade</dt>
+                    <dd className="text-right">
+                      <ItemUnitCost item={item} />
+                    </dd>
+                  </>
+                ) : null}
               </dl>
             </li>
           ))}
@@ -286,13 +302,15 @@ function ItemsSection({ purchase }: { purchase: InputPurchase }) {
               <Money value={noteFreight} />
             </li>
           )}
-          <li className="flex justify-between rounded-lg bg-muted/50 p-3 font-semibold">
-            <span>Total</span>
-            <Money value={purchase.total} />
-          </li>
+          {priced ? (
+            <li className="flex justify-between rounded-lg bg-muted/50 p-3 font-semibold">
+              <span>Total</span>
+              <Money value={purchase.total} />
+            </li>
+          ) : null}
         </ul>
       )}
-      {purchase.freight_value === null ? null : (
+      {!priced || purchase.freight_value === null ? null : (
         <p className="text-sm text-muted-foreground">{INPUT_PURCHASE_TEXTS.freightNote}</p>
       )}
     </section>
@@ -386,6 +404,45 @@ function PurchaseStatus({
   );
 }
 
+function deliveryLabel(delivery: string | null | undefined): string | null {
+  return Object.entries(INPUT_DELIVERY_LABELS).find(([key]) => key === delivery)?.[1] ?? null;
+}
+
+function StatusWithoutValues({
+  purchase,
+  headingRef,
+}: {
+  purchase: InputPurchase;
+  headingRef: RefObject<HTMLHeadingElement | null>;
+}) {
+  if (purchase.status !== "registered") {
+    const canceled = purchase.status === "canceled";
+    return (
+      <StatusBlock
+        variant={canceled ? "default" : "warning"}
+        icon={canceled ? Ban : Undo2}
+        title={canceled ? INPUT_PURCHASE_TEXTS.canceled : INPUT_PURCHASE_TEXTS.reverted}
+        headingRef={headingRef}
+      >
+        <UndoneLine purchase={purchase} />
+      </StatusBlock>
+    );
+  }
+  const label = deliveryLabel(purchase.delivery);
+  const isMissing = purchase.delivery === "awaiting" || purchase.delivery === "partial";
+  return (
+    <StatusBlock
+      variant={purchase.undone ? "default" : "success"}
+      icon={purchase.undone ? Undo2 : CircleCheck}
+      title={INPUT_PURCHASE_TEXTS.registered}
+      headingRef={headingRef}
+    >
+      <UndoneLine purchase={purchase} />
+      {isMissing ? <MissingGoods items={purchase.items} /> : label ? <p>{`${label}.`}</p> : null}
+    </StatusBlock>
+  );
+}
+
 function SupplierValue({ purchase }: { purchase: InputPurchase }) {
   const canRead = useCan("partner:read");
   if (purchase.supplier_name === null) return <>{REMOVED_SUPPLIER_LABEL}</>;
@@ -425,6 +482,7 @@ function InputPurchaseView({
   timedOut,
   onRefresh,
   onReversed,
+  onReceiptReversed,
 }: {
   purchase: InputPurchase;
   movements: MovementPage | undefined;
@@ -432,7 +490,9 @@ function InputPurchaseView({
   timedOut: boolean;
   onRefresh: () => void;
   onReversed: () => void;
+  onReceiptReversed: () => void;
 }) {
+  const priced = useCan("input_purchase:read");
   const canSeeTitles = useCan("title:read");
   const canSeeMovements = useCan("movement:read");
   const canReverse = useCan("movement:create");
@@ -450,11 +510,25 @@ function InputPurchaseView({
   const statusHeading = useRef<HTMLHeadingElement>(null);
   const reversed = useRef(false);
   const [reversing, setReversing] = useState(false);
+  const [undoing, setUndoing] = useState<{ entryId: string; receivedOn: string } | null>(null);
+  const [undoOpen, setUndoOpen] = useState(false);
+  const settings = useFinanceSettings({ enabled: purchase.awaits_delivery === true });
+  const showsDelivery = purchase.awaits_delivery === true && areInputReceiptsActive(settings.data);
   const entries = canSeeMovements && !awaitsGoods(purchase) ? hasEntries(movements) : null;
   const standing = purchase.status === "registered" && !purchase.undone;
   const undoableWithoutEntry =
     INPUT_PURCHASE_UNDO_ASKS_REASON && canSeeMovements && movements !== undefined && purchase.version !== undefined;
   const reversible = standing && (undoableWithoutEntry || reversibleEntry(movements?.data) !== null);
+  const undoReceipt: UndoReceipt = (receipt, entry) => {
+    setUndoing({ entryId: entry.id, receivedOn: receipt.received_on });
+    setUndoOpen(true);
+  };
+  const focusStatus = (event: Event) => {
+    if (!reversed.current) return;
+    reversed.current = false;
+    event.preventDefault();
+    statusHeading.current?.focus();
+  };
   const supplier = purchase.supplier_name ?? REMOVED_SUPPLIER_LABEL;
   const description = [
     supplier,
@@ -497,9 +571,11 @@ function InputPurchaseView({
             current={`Compra de ${supplier}`}
           />
         }
-        actions={<RowActions label={INPUT_PURCHASE_TEXTS.more} actions={menu} visibleLabel />}
+        actions={<RowActions label={INPUT_PURCHASE_TEXTS.more} actions={priced ? menu : []} visibleLabel />}
       />
-      {movementsLoaded ? (
+      {!priced ? (
+        <StatusWithoutValues purchase={purchase} headingRef={statusHeading} />
+      ) : movementsLoaded ? (
         <PurchaseStatus
           purchase={purchase}
           entries={entries}
@@ -518,71 +594,84 @@ function InputPurchaseView({
           <LabeledValue label="Fornecedor" value={<SupplierValue purchase={purchase} />} />
           <LabeledValue label="Data" value={<DateTime value={purchase.purchased_on} format="date" />} />
           <LabeledValue label="Nota" value={purchase.invoice_number} />
-          <LabeledValue label="Categoria" value={purchase.category_name ?? REMOVED_CATEGORY_LABEL} />
-          {purchase.freight_value === null ? null : (
+          {priced ? (
+            <LabeledValue label="Categoria" value={purchase.category_name ?? REMOVED_CATEGORY_LABEL} />
+          ) : null}
+          {!priced || purchase.freight_value === null ? null : (
             <LabeledValue
               label="Frete"
               value={<FreightValue value={purchase.freight_value} freightId={purchase.freight_id} />}
             />
           )}
-          {purchase.purchase_request_id ? (
+          {priced && purchase.purchase_request_id ? (
             <LabeledValue
               label={PURCHASE_REQUEST_TEXTS.label}
               value={<PurchaseRequestValue id={purchase.purchase_request_id} number={purchase.purchase_request_number} />}
             />
           ) : null}
-          {purchase.barter_contract_id ? (
+          {priced && purchase.barter_contract_id ? (
             <LabeledValue label="Troca" value={<BarterValue contractId={purchase.barter_contract_id} />} />
           ) : null}
         </LabeledValueList>
       </section>
       <ItemsSection purchase={purchase} />
-      <OperationInvoices operation="input_purchase" operationId={purchase.id} />
-      <section aria-labelledby="como-corrigir" className="flex flex-col gap-3">
-        <h2 id="como-corrigir" className="text-lg font-semibold">
-          {INPUT_PURCHASE_TEXTS.fix}
-        </h2>
-        {standing ? (
-          <>
-            <p className="max-w-prose text-sm">
-              {INPUT_PURCHASE_UNDO_ASKS_REASON
-                ? INPUT_PURCHASE_TEXTS.fixRegisteredWithReason(canRedo)
-                : INPUT_PURCHASE_TEXTS.fixRegistered(canRedo)}
-            </p>
-            {purchase.title_has_settlements ? (
-              <Alert variant="warning" role="status">
-                <TriangleAlert aria-hidden="true" />
-                <AlertDescription>{advice(INPUT_PURCHASE_TEXTS.fixSettled)}</AlertDescription>
-              </Alert>
-            ) : null}
-            <div className="flex flex-wrap items-center gap-3">
-              {canReverse && reversible ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="border-destructive text-destructive hover:text-destructive max-sm:w-full"
-                  onClick={() => setReversing(true)}
-                >
-                  {INPUT_PURCHASE_TEXTS.reverse}
-                </Button>
+      {showsDelivery ? (
+        <DeliverySection
+          purchase={purchase}
+          movements={movements}
+          timedOut={timedOut}
+          onRefresh={onRefresh}
+          onUndo={INPUT_PURCHASE_UNDO_ASKS_REASON && canReverse && canSeeMovements && standing ? undoReceipt : null}
+        />
+      ) : null}
+      {priced ? <OperationInvoices operation="input_purchase" operationId={purchase.id} /> : null}
+      {priced ? (
+        <section aria-labelledby="como-corrigir" className="flex flex-col gap-3">
+          <h2 id="como-corrigir" className="text-lg font-semibold">
+            {INPUT_PURCHASE_TEXTS.fix}
+          </h2>
+          {standing ? (
+            <>
+              <p className="max-w-prose text-sm">
+                {INPUT_PURCHASE_UNDO_ASKS_REASON
+                  ? INPUT_PURCHASE_TEXTS.fixRegisteredWithReason(canRedo)
+                  : INPUT_PURCHASE_TEXTS.fixRegistered(canRedo)}
+              </p>
+              {purchase.title_has_settlements ? (
+                <Alert variant="warning" role="status">
+                  <TriangleAlert aria-hidden="true" />
+                  <AlertDescription>{advice(INPUT_PURCHASE_TEXTS.fixSettled)}</AlertDescription>
+                </Alert>
               ) : null}
-              {canEditTitle && purchase.title_id ? (
-                <TextLink href={titleEditPath(purchase.title_id, "payable")}>{INPUT_PURCHASE_TEXTS.editTitle}</TextLink>
+              <div className="flex flex-wrap items-center gap-3">
+                {canReverse && reversible ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="border-destructive text-destructive hover:text-destructive max-sm:w-full"
+                    onClick={() => setReversing(true)}
+                  >
+                    {INPUT_PURCHASE_TEXTS.reverse}
+                  </Button>
+                ) : null}
+                {canEditTitle && purchase.title_id ? (
+                  <TextLink href={titleEditPath(purchase.title_id, "payable")}>{INPUT_PURCHASE_TEXTS.editTitle}</TextLink>
+                ) : null}
+              </div>
+            </>
+          ) : purchase.status === "reverted" ? (
+            <div className="flex flex-col items-start gap-1 text-sm">
+              <p>{advice(INPUT_PURCHASE_TEXTS.fixReverted)}</p>
+              {canSeeTitles && purchase.title_id ? (
+                <TextLink href={titleHref(purchase.title_id, "payable")}>{INPUT_PURCHASE_TEXTS.seeTitle}</TextLink>
               ) : null}
             </div>
-          </>
-        ) : purchase.status === "reverted" ? (
-          <div className="flex flex-col items-start gap-1 text-sm">
-            <p>{advice(INPUT_PURCHASE_TEXTS.fixReverted)}</p>
-            {canSeeTitles && purchase.title_id ? (
-              <TextLink href={titleHref(purchase.title_id, "payable")}>{INPUT_PURCHASE_TEXTS.seeTitle}</TextLink>
-            ) : null}
-          </div>
-        ) : (
-          <p className="text-sm">{INPUT_PURCHASE_TEXTS.fixCanceled}</p>
-        )}
-      </section>
-      {canSeeHistory ? (
+          ) : (
+            <p className="text-sm">{INPUT_PURCHASE_TEXTS.fixCanceled}</p>
+          )}
+        </section>
+      ) : null}
+      {priced && canSeeHistory ? (
         <TextLink href={historyPath("input_purchase", purchase.id)} className="self-start">
           {INPUT_PURCHASE_TEXTS.history}
         </TextLink>
@@ -594,12 +683,20 @@ function InputPurchaseView({
           reversed.current = true;
           onReversed();
         }}
-        onCloseAutoFocus={(event) => {
-          if (!reversed.current) return;
-          reversed.current = false;
-          event.preventDefault();
-          statusHeading.current?.focus();
+        onCloseAutoFocus={focusStatus}
+      />
+      <ReverseMovementDialog
+        open={undoOpen}
+        onOpenChange={setUndoOpen}
+        movementId={undoing?.entryId ?? ""}
+        record="input_purchase"
+        productName={null}
+        receiptOn={undoing?.receivedOn ?? null}
+        onReversed={() => {
+          reversed.current = true;
+          onReceiptReversed();
         }}
+        onCloseAutoFocus={focusStatus}
       />
     </div>
   );
@@ -619,7 +716,8 @@ function InputPurchaseLoader({ id }: { id: string }) {
     ...operationMovementsQueryOptions(movementParams),
     enabled: canSeeMovements,
     refetchInterval: movementWait.refetchWhile(
-      (page: MovementPage) => expectsEntries(cachedPurchase()) && !hasEntries(page),
+      (page: MovementPage) =>
+        (expectsEntries(cachedPurchase()) && !hasEntries(page)) || awaitsAnyReceipt(cachedPurchase(), page),
     ),
   });
   const purchase = useQuery({
@@ -629,6 +727,7 @@ function InputPurchaseLoader({ id }: { id: string }) {
         data.status === "registered" &&
         (reversalAsked ||
           Boolean(data.undone) ||
+          awaitsAnyReceipt(data, cachedMovements()) ||
           (expectsEntries(data) &&
             canSeeMovements &&
             cachedMovements() !== undefined &&
@@ -699,12 +798,20 @@ function InputPurchaseLoader({ id }: { id: string }) {
           purchaseWait.restart();
           void queryClient.invalidateQueries({ queryKey: inputPurchaseKeys.all });
         }}
+        onReceiptReversed={() => {
+          purchaseWait.restart();
+          movementWait.restart();
+          void queryClient.invalidateQueries({ queryKey: inputPurchaseKeys.all });
+        }}
       />
     </>
   );
 }
 
 export function InputPurchasePage({ id }: { id: string }) {
-  const canRead = useCan("input_purchase:read");
-  return canRead ? <InputPurchaseLoader id={id} /> : <ForbiddenState />;
+  return (
+    <InputPurchaseGuard>
+      <InputPurchaseLoader id={id} />
+    </InputPurchaseGuard>
+  );
 }

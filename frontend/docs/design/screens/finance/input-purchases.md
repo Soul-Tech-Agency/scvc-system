@@ -4,6 +4,8 @@
 
 Rules: `backend/crates/finance/docs/input-purchases.md` (Input purchases, InputPurchase, InputPurchase usecases), `backend/crates/inventory/docs/tickets-and-purchases.md` (Input purchases), `backend/crates/inventory/docs/stock-balances.md` (Average cost), `backend/crates/inventory/docs/transfers-and-reversals.md` (Reversing a movement). Contract: `src/infra/http/input_purchase.rs` (`finance_input_purchase_*`). Patterns: `design-system.md` 6.1, 6.2, 6.9 (finance), 7.1, 7.2, 7.4, 8.
 
+Who has `input_receipt:create` and not `input_purchase:read` sees the list without values: [input-purchase-receive.md](input-purchase-receive.md).
+
 ## Purpose
 
 A purchase of supplies (diesel, fertilizer, seeds, parts) from a supplier, usually typed from the supplier's nota fiscal: the supplier, the items with their quantities and total costs, and how it is paid. In one step it enters the stock, with the cost that updates the average cost of each item, and it makes the conta a pagar to the supplier.
