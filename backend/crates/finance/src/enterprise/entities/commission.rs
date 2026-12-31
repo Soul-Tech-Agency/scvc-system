@@ -79,6 +79,7 @@ fn status_of(value: Option<i64>) -> CommissionStatus {
 }
 
 impl Commission {
+    #[cfg(test)]
     pub fn on_delivery(
         brokerage: &Brokerage,
         delivery: &Delivery,
