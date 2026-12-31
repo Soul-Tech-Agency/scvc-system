@@ -99,6 +99,9 @@ pub trait PurchaseWithholdingRepository: Send + Sync {
         title_id: Option<Uuid>,
     ) -> Result<Vec<WaitingGuide>, RepositoryError>;
 
+    /// Whether a note is linked to the purchase, whatever its key or date.
+    async fn has_note(&self, company_id: Uuid, purchase_id: Uuid) -> Result<bool, RepositoryError>;
+
     /// The purchases that wait in a guide, the oldest first.
     async fn purchases_waiting_for_note(
         &self,

@@ -106279,6 +106279,89 @@
           }
         }
       },
+      "LateNoteCaseData": {
+        "type": "string",
+        "description": "`offer`: the producer isn't paid, so the taxes still fit; `paid`: he is, and nothing changes",
+        "enum": [
+          "offer",
+          "paid"
+        ]
+      },
+      "LateNoteData": {
+        "type": "object",
+        "required": [
+          "case",
+          "taxes",
+          "withheld_total",
+          "current_net_value",
+          "new_net_value",
+          "closed_month"
+        ],
+        "properties": {
+          "case": {
+            "$ref": "#/components/schemas/LateNoteCaseData"
+          },
+          "closed_month": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "The month closed in finance that refuses the change; `null` when none does",
+            "example": "2026-11-01"
+          },
+          "current_net_value": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "What the producer receives as it is",
+            "example": 1000000
+          },
+          "new_net_value": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "What he would receive with the taxes",
+            "example": 983700
+          },
+          "taxes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LateNoteTaxData"
+            }
+          },
+          "withheld_total": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Cents the taxes would take; `null` without a price, as the two below",
+            "example": 16300
+          }
+        }
+      },
+      "LateNoteTaxData": {
+        "type": "object",
+        "required": [
+          "name",
+          "rate"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "Funrural"
+          },
+          "rate": {
+            "type": "string",
+            "example": "1.63"
+          }
+        }
+      },
       "LaunchedMonthData": {
         "type": "object",
         "required": [
@@ -114662,6 +114745,17 @@
                 "items": {
                   "$ref": "#/components/schemas/PurchaseItemData"
                 }
+              },
+              "late_note": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/LateNoteData",
+                    "description": "The producer's note arrived late, and nothing was withheld; only in `GET /purchases/{id}`"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "net_value": {
                 "type": [

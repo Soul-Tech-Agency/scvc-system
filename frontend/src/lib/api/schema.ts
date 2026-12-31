@@ -15973,6 +15973,45 @@ export interface components {
             /** @example invalid_credential */
             reason: string;
         };
+        /**
+         * @description `offer`: the producer isn't paid, so the taxes still fit; `paid`: he is, and nothing changes
+         * @enum {string}
+         */
+        LateNoteCaseData: "offer" | "paid";
+        LateNoteData: {
+            case: components["schemas"]["LateNoteCaseData"];
+            /**
+             * Format: date
+             * @description The month closed in finance that refuses the change; `null` when none does
+             * @example 2026-11-01
+             */
+            closed_month: string | null;
+            /**
+             * Format: int64
+             * @description What the producer receives as it is
+             * @example 1000000
+             */
+            current_net_value: number | null;
+            /**
+             * Format: int64
+             * @description What he would receive with the taxes
+             * @example 983700
+             */
+            new_net_value: number | null;
+            taxes: components["schemas"]["LateNoteTaxData"][];
+            /**
+             * Format: int64
+             * @description Cents the taxes would take; `null` without a price, as the two below
+             * @example 16300
+             */
+            withheld_total: number | null;
+        };
+        LateNoteTaxData: {
+            /** @example Funrural */
+            name: string;
+            /** @example 1.63 */
+            rate: string;
+        };
         LaunchedMonthData: {
             /**
              * @description `yyyy-mm`: the month the payable is due in.
@@ -18812,6 +18851,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             items: components["schemas"]["PurchaseItemData"][];
+            late_note?: components["schemas"]["LateNoteData"] | null;
             /**
              * Format: int64
              * @example 2951100

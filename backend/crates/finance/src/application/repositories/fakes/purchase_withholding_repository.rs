@@ -22,6 +22,13 @@ struct Waiting<'a> {
     withholding: &'a PurchaseWithholding,
 }
 
+fn noted(state: &State, purchase_id: Uuid) -> bool {
+    state
+        .competence_sources
+        .get(&purchase_id)
+        .is_some_and(|(fiscal, documents)| !fiscal.is_empty() || !documents.is_empty())
+}
+
 fn waiting(state: &State, company_id: Uuid) -> Vec<Waiting<'_>> {
     let guide = |tax_id: Uuid, purchase: &Purchase| {
         let month = state.monthly_withholdings.iter().find(|month| {
@@ -41,10 +48,7 @@ fn waiting(state: &State, company_id: Uuid) -> Vec<Waiting<'_>> {
         .filter(|purchase| {
             purchase.company_id() == company_id
                 && purchase.status() == CommercialStatus::Priced
-                && state
-                    .competence_sources
-                    .get(&purchase.id())
-                    .is_none_or(|(fiscal, documents)| fiscal.is_empty() && documents.is_empty())
+                && !noted(state, purchase.id())
         })
         .flat_map(|purchase| {
             purchase
@@ -243,6 +247,15 @@ impl PurchaseWithholdingRepository for FakeFinance {
             ))
         });
         Ok(guides)
+    }
+
+    async fn has_note(&self, company_id: Uuid, purchase_id: Uuid) -> Result<bool, RepositoryError> {
+        let state = self.state();
+        Ok(state
+            .purchases
+            .iter()
+            .any(|purchase| purchase.company_id() == company_id && purchase.id() == purchase_id)
+            && noted(&state, purchase_id))
     }
 
     async fn purchases_waiting_for_note(

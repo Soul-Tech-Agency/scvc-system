@@ -14,6 +14,7 @@ use super::contracts_totals::active_company_kind;
 use super::title::{InstallmentBody, inputs};
 use crate::application::usecases::Labels;
 use crate::application::usecases::purchase::get::{GetPurchaseRequest, GetPurchaseUseCase};
+use crate::application::usecases::purchase::late_note::LateNote;
 use crate::application::usecases::purchase::list::{ListPurchasesRequest, ListPurchasesUseCase};
 use crate::application::usecases::purchase::register::{
     RegisterPurchaseRequest, RegisterPurchaseUseCase,
@@ -210,6 +211,64 @@ pub struct PurchaseOverContractData {
     value: Option<i64>,
 }
 
+/// `offer`: the producer isn't paid, so the taxes still fit; `paid`: he is, and nothing changes
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum LateNoteCaseData {
+    Offer,
+    Paid,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct LateNoteTaxData {
+    #[schema(example = "Funrural")]
+    name: String,
+    #[schema(example = "1.63")]
+    rate: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct LateNoteData {
+    case: LateNoteCaseData,
+    taxes: Vec<LateNoteTaxData>,
+    /// Cents the taxes would take; `null` without a price, as the two below
+    #[schema(required = true, example = 16_300)]
+    withheld_total: Option<i64>,
+    /// What the producer receives as it is
+    #[schema(required = true, example = 1_000_000)]
+    current_net_value: Option<i64>,
+    /// What he would receive with the taxes
+    #[schema(required = true, example = 983_700)]
+    new_net_value: Option<i64>,
+    /// The month closed in finance that refuses the change; `null` when none does
+    #[schema(required = true, example = "2026-11-01")]
+    closed_month: Option<NaiveDate>,
+}
+
+impl From<LateNote> for LateNoteData {
+    fn from(note: LateNote) -> Self {
+        Self {
+            case: if note.paid {
+                LateNoteCaseData::Paid
+            } else {
+                LateNoteCaseData::Offer
+            },
+            taxes: note
+                .taxes
+                .iter()
+                .map(|tax| LateNoteTaxData {
+                    name: tax.name().to_string(),
+                    rate: tax.rate().as_decimal(),
+                })
+                .collect(),
+            withheld_total: note.withheld,
+            current_net_value: note.current_net,
+            new_net_value: note.new_net,
+            closed_month: note.closed_month,
+        }
+    }
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct PurchaseData {
     id: Uuid,
@@ -244,6 +303,9 @@ pub struct PurchaseData {
     /// Absent when everything has one price; else `items` has the total, at the average price
     #[serde(skip_serializing_if = "Option::is_none")]
     over_contract: Option<PurchaseOverContractData>,
+    /// The producer's note arrived late, and nothing was withheld; only in `GET /purchases/{id}`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    late_note: Option<LateNoteData>,
     #[schema(required = true)]
     value: Option<i64>,
     withholdings: Vec<PurchaseWithholdingData>,
@@ -357,6 +419,7 @@ impl PurchaseData {
                     price_per_sack: over.price_per_sack,
                     value: reads_contracts.then_some(over.value),
                 }),
+            late_note: None,
             value: purchase.value(),
             withholdings: purchase
                 .withholdings()
@@ -568,13 +631,18 @@ pub async fn list(
 pub async fn get(
     State(finance): FinanceState,
     actor: Actor,
+    company_kind: Option<Extension<CompanyKind>>,
     ApiPath(id): ApiPath<Uuid>,
 ) -> Result<Json<PurchaseBody>, UseCaseError> {
+    let farm = active_company_kind(company_kind)? == CompanyKind::Farm;
     let response = GetPurchaseUseCase::new(finance.repositories.clone(), finance.ports.clone())
-        .handle(&actor, GetPurchaseRequest { id })
+        .handle(&actor, GetPurchaseRequest { id, farm })
         .await?;
     Ok(Json(PurchaseBody {
-        data: PurchaseData::new(&response.data, &response.labels, &actor),
+        data: PurchaseData {
+            late_note: response.late_note.map(LateNoteData::from),
+            ..PurchaseData::new(&response.data, &response.labels, &actor)
+        },
     }))
 }
 

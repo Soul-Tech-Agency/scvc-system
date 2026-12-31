@@ -4635,6 +4635,77 @@ async fn the_purchases_waiting_for_a_note_are_listed_by_guide_and_told_on_its_bi
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_late_note_is_told_only_on_the_purchase_until_its_tax_is_withheld(pool: PgPool) {
+    let api = api(&pool).await;
+    api.stock.set(
+        api.company_id,
+        api.soybean,
+        Some(api.producer),
+        Some(api.harvest),
+        2_000 * SACK,
+    );
+    api.created(
+        "/board-prices",
+        json!({ "product_id": api.soybean, "effective_at": "2026-03-01T08:00:00-03:00", "price_per_sack": 6_000 }),
+    )
+    .await;
+    api.created(
+        "/withholding-taxes",
+        json!({
+            "name": "Funrural", "rate": "1.63", "withheld_by_default": true, "active": true,
+            "payee_id": api.supplier, "due_day": 20
+        }),
+    )
+    .await;
+    let purchase = api
+        .created(
+            "/purchases",
+            json!({
+                "producer_id": api.producer, "product_id": api.soybean, "harvest_id": api.harvest,
+                "quantity": 500 * SACK, "purchased_on": "2026-03-10", "spot_price": {},
+                "producer_note": "without_note"
+            }),
+        )
+        .await;
+    let uri = format!("/purchases/{}", id(&purchase));
+    let read = async || api.ok(Method::GET, &uri, None).await["data"].clone();
+    assert!(read().await.get("late_note").is_none());
+
+    sqlx::query(
+        "INSERT INTO finance.fiscal_notes
+           (invoice_id, company_id, direction, status, operation, operation_id, source_version,
+            updated_at, issued_on)
+         VALUES ($1, $2, 'received', 'active', 'purchase', $3, 1, now(), '2026-03-20')",
+    )
+    .bind(Uuid::now_v7())
+    .bind(api.company_id)
+    .bind(Uuid::parse_str(&id(&purchase)).unwrap())
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        read().await["late_note"],
+        json!({
+            "case": "offer", "taxes": [{ "name": "Funrural", "rate": "1.63" }],
+            "withheld_total": 48_900, "current_net_value": 3_000_000,
+            "new_net_value": 2_951_100, "closed_month": null
+        })
+    );
+    let listed = api.ok(Method::GET, "/purchases", None).await;
+    assert!(listed["data"][0].get("late_note").is_none());
+
+    let accepted = api
+        .ok(
+            Method::PATCH,
+            &uri,
+            Some(json!({ "producer_note": "with_note" })),
+        )
+        .await;
+    assert_eq!(accepted["data"]["net_value"], 2_951_100);
+    assert!(read().await.get("late_note").is_none());
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_direct_recompute_leaves_a_guide_paid_in_part_as_it_is_and_answers_the_difference(
     pool: PgPool,
 ) {

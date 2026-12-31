@@ -313,6 +313,19 @@ impl PurchaseWithholdingRepository for PgPurchaseWithholdingRepository {
             .collect())
     }
 
+    async fn has_note(&self, company_id: Uuid, purchase_id: Uuid) -> Result<bool, RepositoryError> {
+        Ok(sqlx::query_scalar(concat!(
+            "SELECT EXISTS (SELECT 1 FROM finance.purchases p
+                            WHERE p.company_id = $1 AND p.id = $2 AND NOT (",
+            no_note!(),
+            "))"
+        ))
+        .bind(company_id)
+        .bind(purchase_id)
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
     async fn purchases_waiting_for_note(
         &self,
         company_id: Uuid,
