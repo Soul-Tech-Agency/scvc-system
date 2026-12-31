@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use super::{FakeFinance, State, paginate};
 use crate::application::repositories::traits::contract_attachment_repository::{
-    AttachmentAdded, ContractAttachmentRepository,
+    AttachmentAdded, AttachmentRemoved, ContractAttachmentRepository,
 };
 use crate::application::repositories::traits::service_contract_repository::{
     ServiceContractFilter, ServiceContractRepository, ServiceContractUsage, ServiceStatementFilter,

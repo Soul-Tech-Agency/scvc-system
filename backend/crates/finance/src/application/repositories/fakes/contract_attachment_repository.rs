@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 use super::FakeFinance;
 use crate::application::repositories::traits::contract_attachment_repository::{
-    AttachmentAdded, ContractAttachmentRepository,
+    AttachmentAdded, AttachmentRemoved, ContractAttachmentRepository,
 };
 use crate::enterprise::entities::contract_attachment::{ContractAttachment, LIMIT};
 
