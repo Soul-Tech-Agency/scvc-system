@@ -8447,7 +8447,7 @@
             }
           },
           "404": {
-            "description": "The credit card or the category doesn't exist in the company, or the category was removed (`not_found`)",
+            "description": "The credit card or the category doesn't exist in the company, or the category was removed, or is a payroll one and `payroll:read` is missing (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -106000,7 +106000,7 @@
           },
           "description": {
             "type": "string",
-            "description": "The B title's description",
+            "description": "The B title's description; \"Pagamento de pessoal\" to who can't see the payroll it pays",
             "example": "Peças do secador"
           },
           "discount": {

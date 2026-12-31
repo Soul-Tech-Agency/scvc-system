@@ -90,6 +90,9 @@ pub struct TitleFilter {
     pub payroll: Option<bool>,
     /// Searches the description, case-insensitively (bound as `$14`).
     pub q: Option<String>,
+    /// `q` finds a bill of a payroll payment between companies only by `PAYROLL_LINE`, the text
+    /// who can't see the payroll reads in it.
+    pub hide_payroll: bool,
     /// Only the titles with a live "Não cobrar" (#140 A2.6).
     pub not_charged: bool,
     /// Only the titles an encontro accepts (ADR 0048 D2.2): no payroll, withheld tax,

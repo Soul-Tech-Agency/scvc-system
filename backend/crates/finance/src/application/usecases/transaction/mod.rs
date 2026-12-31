@@ -5,9 +5,13 @@ pub mod remove;
 pub mod update;
 
 use serde_json::json;
+use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
 
 use crate::application::repositories::traits::transaction_repository::TransactionEntry;
-use crate::application::usecases::LabelIds;
+use crate::application::usecases::document::PAYROLL_LINE;
+use crate::application::usecases::intercompany::hidden_payroll;
+use crate::application::usecases::{LabelIds, Repositories};
 use crate::enterprise::entities::transaction::Transaction;
 use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 
@@ -27,6 +31,32 @@ pub fn transaction_json(transaction: &Transaction) -> serde_json::Value {
         "created_at": transaction.created_at(),
         "deleted_at": transaction.deleted_at(),
     })
+}
+
+/// The movements of a payroll payment between companies, and of the settlements of its bills, as
+/// who can't see the payroll reads them.
+async fn hide_payroll(
+    repositories: &Repositories,
+    actor: &Actor,
+    entries: &mut [TransactionEntry],
+) -> Result<(), UseCaseError> {
+    let ids: Vec<Uuid> = entries
+        .iter()
+        .filter(|entry| {
+            matches!(
+                entry.transaction.origin(),
+                TransactionOrigin::Intercompany(_) | TransactionOrigin::Settlement(_)
+            )
+        })
+        .map(|entry| entry.transaction.id())
+        .collect();
+    let hidden = hidden_payroll(repositories.sharing.as_ref(), actor, &ids).await?;
+    for entry in entries {
+        if hidden.contains(&entry.transaction.id()) {
+            entry.transaction.describe(PAYROLL_LINE)?;
+        }
+    }
+    Ok(())
 }
 
 pub fn label_ids<'a>(entries: impl Iterator<Item = &'a TransactionEntry>) -> LabelIds {

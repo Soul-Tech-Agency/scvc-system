@@ -32,6 +32,33 @@ macro_rules! payroll_record_titles {
     };
 }
 
+/// Whether the title in the alias given is of a payroll payment with another company's account, or
+/// of its refund (`is_payroll_payment!`). No other title matches a payment.
+macro_rules! is_intercompany_payroll_title {
+    ($title:literal) => {
+        concat!(
+            "EXISTS (SELECT 1 FROM finance.intercompany_payments pay
+                     WHERE pay.id = CASE
+                             WHEN ",
+            $title,
+            ".origin IN ('intercompany_receivable', 'intercompany_payable') THEN ",
+            $title,
+            ".origin_id
+                             WHEN ",
+            $title,
+            ".origin IN ('intercompany_refund_receivable', 'intercompany_refund_payable') THEN
+                               (SELECT r.payment_id FROM finance.intercompany_refunds r
+                                WHERE r.id = ",
+            $title,
+            ".origin_id)
+                           END
+                       AND ",
+            is_payroll_payment!(),
+            ")"
+        )
+    };
+}
+
 /// The CTEs of company `$1`'s Folha restriction: `restricted_titles`, the payroll records and the
 /// titles of the partners in the parameter given, and `restricted_documents`, the documents with
 /// any link row, unlinked ones included, to one of them or to a payment of a credit card's bill
@@ -72,4 +99,4 @@ macro_rules! restricted_documents {
     };
 }
 
-pub(super) use {payroll_record_titles, restricted_documents};
+pub(super) use {is_intercompany_payroll_title, payroll_record_titles, restricted_documents};

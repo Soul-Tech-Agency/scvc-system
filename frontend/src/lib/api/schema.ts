@@ -15731,7 +15731,7 @@ export interface components {
             /** @description Paid with a credit card, so it may be refunded, also after the account is no longer offered; nothing else of the card is shown. False once the card's company was deleted */
             credit_card: boolean;
             /**
-             * @description The B title's description
+             * @description The B title's description; "Pagamento de pessoal" to who can't see the payroll it pays
              * @example Peças do secador
              */
             description: string;
@@ -34496,7 +34496,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The credit card or the category doesn't exist in the company, or the category was removed (`not_found`) */
+            /** @description The credit card or the category doesn't exist in the company, or the category was removed, or is a payroll one and `payroll:read` is missing (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;

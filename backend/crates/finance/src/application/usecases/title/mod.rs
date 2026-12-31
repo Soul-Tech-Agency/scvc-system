@@ -11,9 +11,12 @@ pub mod update;
 use chrono::NaiveDate;
 use serde_json::json;
 use shared_kernel::value_objects::capped_money;
-use shared_kernel::{DomainError, RepositoryError, UseCaseError};
+use shared_kernel::{Actor, DomainError, RepositoryError, UseCaseError};
+use uuid::Uuid;
 
-use crate::application::usecases::LabelIds;
+use crate::application::usecases::document::PAYROLL_LINE;
+use crate::application::usecases::intercompany::hidden_payroll;
+use crate::application::usecases::{LabelIds, Repositories};
 use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::entities::title::{InstallmentDraft, Title};
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
@@ -47,6 +50,27 @@ pub fn capped_installments(installments: &[InstallmentInput]) -> Result<(), Doma
 pub struct TitleView {
     pub title: Title,
     pub settlements: Vec<Settlement>,
+}
+
+/// The bills of a payroll payment between companies as who can't see the payroll reads them. Only
+/// for what is answered, never for a bill that will be saved.
+async fn hide_payroll(
+    repositories: &Repositories,
+    actor: &Actor,
+    titles: Vec<&mut Title>,
+) -> Result<(), UseCaseError> {
+    let ids: Vec<Uuid> = titles
+        .iter()
+        .filter(|title| title.origin().is_intercompany())
+        .map(|title| title.id())
+        .collect();
+    let hidden = hidden_payroll(repositories.sharing.as_ref(), actor, &ids).await?;
+    for title in titles {
+        if hidden.contains(&title.id()) {
+            title.describe(PAYROLL_LINE)?;
+        }
+    }
+    Ok(())
 }
 
 pub fn check_version(title: &Title, version: Option<i64>) -> Result<(), UseCaseError> {

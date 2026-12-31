@@ -13,6 +13,9 @@ use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::bank_statement_repository::{
     BankStatementRepository, CloseRecord, PeriodRecord, StatementAccount, SystemEntry,
 };
+use crate::application::repositories::traits::sharing_repository::SharingRepository;
+use crate::application::usecases::document::PAYROLL_LINE;
+use crate::application::usecases::intercompany::hidden_payroll;
 use crate::application::usecases::rule;
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::bank_statement::{
@@ -242,6 +245,7 @@ pub struct ReconciliationReader {
     partners: Arc<dyn PartnerDirectory>,
     members: Arc<dyn MemberDirectory>,
     owners: Arc<dyn OwnerCount>,
+    sharing: Arc<dyn SharingRepository>,
     gate: Arc<ReadGate>,
 }
 
@@ -251,12 +255,14 @@ impl ReconciliationReader {
         partners: Arc<dyn PartnerDirectory>,
         members: Arc<dyn MemberDirectory>,
         owners: Arc<dyn OwnerCount>,
+        sharing: Arc<dyn SharingRepository>,
     ) -> Self {
         Self {
             statements,
             partners,
             members,
             owners,
+            sharing,
             gate: Arc::new(ReadGate::default()),
         }
     }
@@ -404,11 +410,11 @@ impl ReconciliationReader {
 
     pub async fn read_after_write(
         &self,
-        company_id: Uuid,
+        actor: &Actor,
         found: &StatementAccount,
         month: NaiveDate,
     ) -> Option<ReconciliationView> {
-        match self.read(company_id, found, month).await {
+        match self.read(actor, found, month).await {
             Ok(view) => Some(view),
             Err(UseCaseError::Domain(shared_kernel::DomainError::Rule {
                 code: "reconciliation_too_large",
@@ -495,10 +501,11 @@ impl ReconciliationReader {
 
     pub async fn read(
         &self,
-        company_id: Uuid,
+        actor: &Actor,
         found: &StatementAccount,
         month: NaiveDate,
     ) -> Result<ReconciliationView, UseCaseError> {
+        let company_id = actor.company_id();
         let month = first_day(month);
         let account = &found.account;
         let _permit = self.gate.enter(company_id).await?;
@@ -558,6 +565,8 @@ impl ReconciliationReader {
             self.partners.names(company_id, &partner_ids).await?
         };
         let owner_count = self.owners.owner_count(company_id).await?.max(1);
+        let entry_ids: Vec<Uuid> = loaded.entries.iter().map(|entry| entry.id).collect();
+        let hidden = hidden_payroll(self.sharing.as_ref(), actor, &entry_ids).await?;
 
         let lines: HashMap<Uuid, &StatementLine> = loaded
             .statement
@@ -578,11 +587,17 @@ impl ReconciliationReader {
             })
         };
         let system_row = |id: &Uuid| {
-            entries.get(id).map(|entry| SystemRow {
-                entry: (*entry).clone(),
-                partner_name: entry
-                    .partner_id
-                    .and_then(|partner_id| partners.get(&partner_id).cloned()),
+            entries.get(id).map(|entry| {
+                let mut row = SystemRow {
+                    entry: (*entry).clone(),
+                    partner_name: entry
+                        .partner_id
+                        .and_then(|partner_id| partners.get(&partner_id).cloned()),
+                };
+                if hidden.contains(id) {
+                    row.entry.description = PAYROLL_LINE.to_string();
+                }
+                row
             })
         };
         let reconciliation = &loaded.reconciliation;
@@ -705,7 +720,7 @@ impl GetReconciliationUseCase {
             .account(actor.company_id(), request.account_id)
             .await?
             .ok_or(UseCaseError::NotFound("account"))?;
-        let data = self.reader.read(actor.company_id(), &found, month).await?;
+        let data = self.reader.read(actor, &found, month).await?;
         Ok(GetReconciliationResponse { data })
     }
 }

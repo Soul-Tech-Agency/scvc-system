@@ -3,8 +3,8 @@ use std::collections::HashMap;
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use uuid::Uuid;
 
-use super::label_ids;
 use super::list::{ListTitlesRequest, TitleTotals};
+use super::{hide_payroll, label_ids};
 use crate::application::repositories::traits::credit_card_repository::Payable;
 use crate::application::usecases::document::summary::{TitleDocumentsSummary, title_summaries};
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels, page};
@@ -41,13 +41,22 @@ impl ListPayablesUseCase {
     ) -> Result<ListPayablesResponse, UseCaseError> {
         actor.require("title:read")?;
         let page = page(request.page, request.per_page)?;
-        let filter = request.filter()?;
+        let filter = request.filter(actor)?;
 
-        let payables = self
+        let mut payables = self
             .repositories
             .credit_cards
             .payables(actor.company_id(), &filter, today(), &page)
             .await?;
+        let shown = payables
+            .items
+            .iter_mut()
+            .filter_map(|item| match item {
+                Payable::Title(title) => Some(title.as_mut()),
+                Payable::Bill(_) => None,
+            })
+            .collect();
+        hide_payroll(&self.repositories, actor, shown).await?;
         let titles: Vec<&Title> = payables
             .items
             .iter()

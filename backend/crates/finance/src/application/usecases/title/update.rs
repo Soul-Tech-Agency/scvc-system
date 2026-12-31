@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use chrono::NaiveDate;
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::value_objects::PAYROLL_READ;
 use shared_kernel::{Actor, PeriodScope, UseCaseError};
 use uuid::Uuid;
 
@@ -9,6 +10,8 @@ use super::{
     InstallmentInput, TitleView, capped_installments, check_version, drafts, label_ids, title_json,
 };
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::document::{PAYROLL_LINE, sees_payroll};
+use crate::application::usecases::paid_by_other::may_be_payroll;
 use crate::application::usecases::period_lock;
 use crate::application::usecases::purchase_request_expense::{
     named_by, refuse_payroll, title_changed,
@@ -110,10 +113,20 @@ impl UpdateTitleUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("title"))?;
         check_version(&stored, request.version)?;
+        let payroll = stored.origin().is_intercompany()
+            && may_be_payroll(&self.repositories, actor, &stored).await?;
+        let hidden = payroll && !sees_payroll(actor);
         let mut title = stored.clone();
         let mut moved_into = None;
-        if let Some(description) = &request.description {
-            title.describe(description)?;
+        match &request.description {
+            Some(description) if !hidden => title.describe(description)?,
+            Some(description) if description.trim() != PAYROLL_LINE => {
+                return Err(invalid(
+                    "description",
+                    "Só quem vê a folha de pagamento muda a descrição desta conta.",
+                ));
+            }
+            _ => {}
         }
         if let Some(partner_id) = request.partner_id
             && partner_id != title.partner_id()
@@ -177,11 +190,15 @@ impl UpdateTitleUseCase {
                 .chain(title.partner_id())
                 .collect();
             subjects.dedup();
-            let action = ActionPerformed::new(actor, "finance.title.update", "title", title.id())
-                .before(title_json(&stored))
-                .after(title_json(&title))
-                .personal_fields(["/description"])
-                .subject_ids(subjects);
+            let mut action =
+                ActionPerformed::new(actor, "finance.title.update", "title", title.id())
+                    .before(title_json(&stored))
+                    .after(title_json(&title))
+                    .personal_fields(["/description"])
+                    .subject_ids(subjects);
+            if payroll {
+                action = action.read_permission(PAYROLL_READ);
+            }
             let mut changes = Changes::audited(action);
             let reclassified = title.category_id() != stored.category_id()
                 || title.planting_id() != stored.planting_id();
@@ -241,12 +258,15 @@ impl UpdateTitleUseCase {
             };
         }
 
-        let title = self
+        let mut title = self
             .repositories
             .titles
             .find(actor.company_id(), title.id())
             .await?
             .ok_or(UseCaseError::NotFound("title"))?;
+        if hidden {
+            title.describe(PAYROLL_LINE)?;
+        }
         let settlements = self
             .repositories
             .settlements

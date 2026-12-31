@@ -1167,22 +1167,33 @@ async fn only_who_sees_the_payroll_refunds_a_payroll_purchase_or_charge(pool: Pg
     assert_eq!(restricted(None).await, false);
 }
 
-/// The manual transaction takes a payroll category from who has no payroll permission, and so
-/// does a refund without a purchase; neither shows an amount of the payroll.
 #[sqlx::test(migrations = false)]
-async fn a_refund_takes_a_payroll_category_as_a_transaction_does(pool: PgPool) {
+async fn a_payroll_category_is_unknown_on_a_card_to_who_does_not_see_the_payroll(pool: PgPool) {
     let (api, _, card) = with_card(&pool).await;
-    let category = api.category("Energia").await;
+    let payroll = api.category("Energia").await;
+    let ordinary = api.category("Impostos").await;
+    let unknown = Uuid::now_v7().to_string();
     api.make_energy_payroll().await;
+    let send = async |granted: Option<&[&str]>, route: &str, body: Value| {
+        let uri = format!("{}/{route}", at("cards", &card));
+        api.keyed(granted, &uri, Uuid::now_v7(), &body).await
+    };
+    let body = |route: &str, category: &str| match route {
+        "charges" => charge_body(category, 100, "2026-01-21"),
+        _ => json!({ "amount": 100, "refunded_on": "2026-01-21", "category_id": category }),
+    };
     let clerk: Option<&[&str]> = Some(&["transaction:create"]);
-    let body = json!({ "amount": 100, "refunded_on": "2026-01-21", "category_id": category });
-    let uri = format!("{}/refunds", at("cards", &card));
+    let sees_payroll: Option<&[&str]> = Some(&["transaction:create", "payroll:read"]);
 
-    let (status, answer) = api.keyed(clerk, &uri, Uuid::now_v7(), &body).await;
-
-    assert_eq!(status, StatusCode::CREATED, "{answer}");
-    let line = api.detail(&card, "2026-02-05").await["lines"][0].clone();
-    assert_eq!(line["description"], "Reembolso no cartão");
+    for route in ["charges", "refunds"] {
+        let refused = send(clerk, route, body(route, &payroll)).await;
+        assert_eq!(refused, send(clerk, route, body(route, &unknown)).await);
+        assert_eq!(code(refused), not_found());
+        for (granted, category) in [(clerk, &ordinary), (sees_payroll, &payroll)] {
+            let (status, answer) = send(granted, route, body(route, category)).await;
+            assert_eq!(status, StatusCode::CREATED, "{route}: {answer}");
+        }
+    }
 }
 
 #[sqlx::test(migrations = false)]

@@ -7,7 +7,7 @@ use sqlx::{PgConnection, PgExecutor, PgPool};
 use uuid::Uuid;
 
 use super::document_repository::{bill_has_payroll, is_payroll_payment, restricted_in};
-use super::payroll_records::payroll_record_titles;
+use super::payroll_records::{is_intercompany_payroll_title, payroll_record_titles};
 use super::title_repository::{filtered_sql, like_pattern, status_text, titles_by_id};
 use super::{conflict, corrupt};
 use crate::application::repositories::traits::card_repository::CreditView;
@@ -393,14 +393,19 @@ const PAYABLES_TOTALS: &str = " SELECT count(*), COALESCE(SUM(open_amount), 0)::
             COALESCE(SUM(overdue_amount), 0)::bigint
      FROM payable";
 
-/// Whether the transaction `t`, or the expense it refunds, is of a payroll title or category, or is
-/// what another company paid or was refunded of a payroll title. Takes the settlement `s` of `t` and
-/// the joins of `payroll_joins!`.
+/// Whether the transaction `t`, or the expense it refunds, is of a payroll title or category, is
+/// what another company paid or was refunded of a payroll title, or pays the debt of such a payment.
+/// Takes the settlement `s` of `t` and the joins of `payroll_joins!`.
 macro_rules! is_payroll_entry {
     () => {
         concat!(
             "(EXISTS (SELECT 1 FROM finance.payroll_titles p
                   WHERE p.company_id = $1 AND p.title_id IN (s.title_id, fs.title_id))
+          OR EXISTS (SELECT 1 FROM finance.titles debt
+                     WHERE debt.company_id = $1 AND debt.id IN (s.title_id, fs.title_id)
+                       AND ",
+            is_intercompany_payroll_title!("debt"),
+            ")
           OR EXISTS (SELECT 1 FROM finance.categories c
                      WHERE c.company_id = $1 AND c.is_payroll
                        AND c.id IN (t.category_id, ft.category_id,

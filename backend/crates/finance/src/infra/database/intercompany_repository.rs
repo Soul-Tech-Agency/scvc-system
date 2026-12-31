@@ -1,6 +1,6 @@
 //! ADR 0025 S1-B: the payment row shared by two companies, its reads per side, and the locks its
 //! commits take (Delta 3b, Delta 4).
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::{Page, PageRequest, RepositoryError};
@@ -8,6 +8,8 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::conflict;
+use super::document_repository::is_payroll_payment;
+use super::payroll_records::is_intercompany_payroll_title;
 use crate::application::repositories::traits::credit_card_repository::REFUND_OVER_PURCHASE;
 use crate::application::repositories::traits::sharing_repository::{
     BothSidesLabel, DifferingBalance, ExpenseView, LiveOffer, OfferState, PaymentFilter,
@@ -295,6 +297,44 @@ pub(super) async fn views_of(
         .into_iter()
         .map(|row| view_of(company_id, row))
         .collect())
+}
+
+pub(super) async fn payroll_of(
+    pool: &PgPool,
+    company_id: Uuid,
+    ids: &[Uuid],
+) -> Result<HashSet<Uuid>, RepositoryError> {
+    if ids.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let found: Vec<Uuid> = sqlx::query_scalar(concat!(
+        "SELECT t.id FROM finance.titles t
+         WHERE t.company_id = $1 AND t.id = ANY($2) AND ",
+        is_intercompany_payroll_title!("t"),
+        " UNION ALL
+         SELECT m.id FROM finance.transactions m
+         LEFT JOIN finance.settlements s
+           ON m.origin = 'settlement' AND s.id = m.origin_id AND s.company_id = $1
+         LEFT JOIN finance.titles t ON t.id = s.title_id AND t.company_id = $1
+         LEFT JOIN finance.intercompany_payments pay
+           ON m.origin = 'intercompany' AND pay.id = m.origin_id
+         WHERE m.company_id = $1 AND m.id = ANY($2)
+           AND (",
+        is_intercompany_payroll_title!("t"),
+        " OR (pay.id IS NOT NULL AND ",
+        is_payroll_payment!(),
+        "))
+         UNION ALL
+         SELECT pay.id FROM finance.intercompany_payments pay
+         WHERE pay.id = ANY($2) AND (pay.expense_company_id = $1 OR pay.account_company_id = $1)
+           AND ",
+        is_payroll_payment!()
+    ))
+    .bind(company_id)
+    .bind(ids)
+    .fetch_all(pool)
+    .await?;
+    Ok(found.into_iter().collect())
 }
 
 const FILTER_VIEWS: &str = " WHERE (p.expense_company_id = $1 OR p.account_company_id = $1)

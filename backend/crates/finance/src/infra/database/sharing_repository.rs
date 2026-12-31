@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -261,6 +261,14 @@ impl SharingRepository for PgSharingRepository {
         id: Uuid,
     ) -> Result<Option<PaymentView>, RepositoryError> {
         payments::view(&self.pool, company_id, id).await
+    }
+
+    async fn intercompany_payroll(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashSet<Uuid>, RepositoryError> {
+        payments::payroll_of(&self.pool, company_id, ids).await
     }
 
     async fn intercompany_views(

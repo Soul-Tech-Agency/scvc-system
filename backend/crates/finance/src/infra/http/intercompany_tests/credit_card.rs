@@ -8,6 +8,8 @@ use crate::application::usecases::card::register::{
 use crate::application::usecases::fixtures::unique_name;
 use crate::enterprise::value_objects::calendar::{AFTER_TODAY, today};
 
+mod payroll;
+
 const NOT_NOW: &str =
     "Este cartão não pode ser usado agora. Fale com um dono da Fazenda São Carlos.";
 const NOT_REVERSED_NOW: &str =
@@ -20,11 +22,18 @@ struct Card {
 }
 
 impl Api {
-    /// A credit card of A that closes on the 25th, due on the 5th, offered to B.
+    /// A credit card of A offered to B.
     async fn offered_card(&self) -> Card {
+        let card = self.credit_card(self.farm).await;
+        self.offer(card.account_id).await;
+        card
+    }
+
+    /// A credit card that closes on the 25th, due on the 5th.
+    async fn credit_card(&self, company_id: Uuid) -> Card {
         let (status, bank) = self
             .finance(
-                self.farm,
+                company_id,
                 Method::POST,
                 "/accounts",
                 Some(json!({
@@ -39,7 +48,7 @@ impl Api {
         let card = RegisterCardUseCase::new(repositories(&self.pool))
             .offering_credit()
             .handle(
-                &self.actor(self.farm, Who::Owner),
+                &self.actor(company_id, Who::Owner),
                 RegisterCardRequest {
                     kind: "credit".to_string(),
                     name: "Cartão Exemplo".to_string(),
@@ -59,11 +68,9 @@ impl Api {
             .await
             .unwrap()
             .data;
-        let account_id = card.credit.unwrap().card.account_id();
-        self.offer(account_id).await;
         Card {
             id: card.card.id(),
-            account_id,
+            account_id: card.credit.unwrap().card.account_id(),
             bank,
         }
     }

@@ -96,7 +96,7 @@ impl RegisterRefundUseCase {
         let company_id = actor.company_id();
         self.check_payroll(actor, request).await?;
         let (lock, card) = card_to_enter(&self.repositories, actor, request.card_id).await?;
-        let refunded = self.refunded(company_id, request).await?;
+        let refunded = self.refunded(actor, request).await?;
         if request.refunded_on < card.controlled_from() {
             return Err(before_start(&card));
         }
@@ -182,9 +182,10 @@ impl RegisterRefundUseCase {
 
     async fn refunded(
         &self,
-        company_id: Uuid,
+        actor: &Actor,
         request: &RegisterRefundRequest,
     ) -> Result<Refunded, UseCaseError> {
+        let company_id = actor.company_id();
         match (request.entry_id, request.category_id) {
             (Some(entry_id), None) => {
                 let view = self
@@ -226,6 +227,7 @@ impl RegisterRefundUseCase {
                     .categories
                     .find(company_id, category_id)
                     .await?
+                    .filter(|category| !category.is_payroll() || sees_payroll(actor))
                     .ok_or(UseCaseError::NotFound("category"))?;
                 CashDirection::Out.check_category(category.kind())?;
                 Ok(Refunded {
