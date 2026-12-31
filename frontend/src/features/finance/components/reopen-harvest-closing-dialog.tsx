@@ -141,7 +141,7 @@ export function ReopenHarvestClosingDialog({
           <li>A sobra técnica e as vendas das cargas continuam como estão: o grão já saiu.</li>
           <li>
             Você poderá fechar a safra de novo, com os números de então. A sobra já lançada entra no resultado do novo
-            fechamento; só as cargas recusadas depois formam sobra nova.
+            fechamento; só o que mais tiver saído além do estoque da companhia pode virar sobra nova.
           </li>
           <li>Compras e retiradas digitadas à mão voltam a ser aceitas. Vendas e tickets da balança continuam como antes.</li>
         </ul>

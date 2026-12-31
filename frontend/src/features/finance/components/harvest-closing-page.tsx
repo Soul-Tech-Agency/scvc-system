@@ -85,13 +85,13 @@ export const HARVEST_CLOSING_TEXTS = {
     "Quando a safra foi fechada, estas cargas estavam recusadas por falta de entrada e sem venda. Veja a situação de cada uma no ticket.",
   missingNegative:
     "Quando a safra foi fechada, o estoque da companhia estava negativo. O saldo volta ao certo quando a entrada que falta for registrada.",
-  leftOut: "Deixadas de fora: continuam recusadas e sem venda.",
+  leftOut: "Quando a safra foi fechada, estas cargas foram deixadas de fora.",
   repostedLoads: "As outras cargas cabiam no estoque da companhia e foram lançadas de novo.",
   carriedHelp: "Vem de um fechamento reaberto.",
   lastLine:
-    "Cargas recusadas depois do fechamento não entram aqui. Registre-as à mão: um ajuste de estoque e, depois, o relançamento do ticket. Se a carga for um ticket manual, um dono precisa reabrir a safra antes.",
+    "Cargas pesadas depois do fechamento não entram aqui: elas saem do estoque mesmo sem saldo. Se o estoque da companhia ficar negativo nesta safra, registre a entrada que falta ou um ajuste de estoque, ou peça a um dono para reabrir a safra e fechar de novo. Compra e ticket manual só entram com a safra reaberta.",
   lastLineOwner:
-    "Cargas recusadas depois do fechamento não entram aqui. Registre-as à mão (um ajuste de estoque e, depois, o relançamento do ticket) ou, se for o dono, reabra a safra e feche de novo. Se a carga for um ticket manual, um dono precisa reabrir a safra antes.",
+    "Cargas pesadas depois do fechamento não entram aqui: elas saem do estoque mesmo sem saldo. Se o estoque da companhia ficar negativo nesta safra, registre a entrada que falta ou um ajuste de estoque, ou reabra a safra e feche de novo. Compra e ticket manual só entram com a safra reaberta.",
   history: "Fechamentos desta safra",
   notFoundTitle: "Fechamento não encontrado",
   notFoundText: "Confira o endereço ou volte para as safras.",
