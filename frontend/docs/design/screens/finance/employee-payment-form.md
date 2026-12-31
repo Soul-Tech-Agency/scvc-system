@@ -177,7 +177,7 @@ When a later salary already takes it, the first sentence of the first three come
 
 **A Salário typed by hand while a vale waits** (AC-20). The form reads the employee's vales up to the month (`GET /employee-payments?kind=advance&status=registered&to_month=`). With something waiting (`meta.totals.waiting_advances`), or taken by the automatic salary of the month that this one would replace: "Há R$ 500,00 de vale a descontar, que não sai de um salário lançado à mão. Digite o valor já sem ele." It is a notice under the month or, when the form will ask if it is a part, part of the text of "É o salário inteiro" (or "É outro pagamento"). Nothing waiting: nothing. The question of AC-19, for a later month not launched, isn't built.
 
-While another amount is read, the previous split leaves the screen.
+While another amount is read, or when reading it again fails, the previous split leaves the screen; the same for the vale of AC-20.
 
 After "Registrar e adicionar outro" the sentence, and only it, is in the next payment too, because the month is still the same; changing the month or the date there takes it away. So does choosing Salário, always. The same `Alert` and polite status then say "A observação sobre o mês fechado foi retirada."
 

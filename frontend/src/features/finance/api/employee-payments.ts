@@ -12,6 +12,7 @@ import { mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKey } from "@/lib/
 import type { components } from "@/lib/api/schema";
 import { isYearMonth } from "@/lib/month";
 
+import { staysOnSalary } from "../lib/employee-payments";
 import {
   advanceSplitKeys,
   cardBillKeys,
@@ -266,8 +267,8 @@ function useCarriedAdvances(
   month: string | null,
   enabled: boolean,
   select: (page: EmployeePaymentPage) => number,
-) {
-  return useQuery({
+): number | undefined {
+  const { data, isFetching, isError } = useQuery({
     queryKey: carriedAdvancesKeys.until(employeeId, month),
     queryFn: ({ signal }) =>
       fetchEmployeePayments(
@@ -286,6 +287,7 @@ function useCarriedAdvances(
     networkMode: "always",
     select,
   });
+  return isFetching || isError ? undefined : data;
 }
 
 function waitingAdvances({ meta }: EmployeePaymentPage): number {
@@ -304,7 +306,7 @@ export function useAdvancesStoppedBySalary(
   return useCarriedAdvances(employeeId, month, enabled, (page) =>
     page.data
       .flatMap(({ advance_carry: carry }) => (carry && !carry.stopped_by_month ? carry.deductions : []))
-      .filter((deduction) => deduction.month === month && !deduction.paid)
+      .filter((deduction) => deduction.month === month && !staysOnSalary(deduction))
       .reduce((total, deduction) => total + deduction.amount, waitingAdvances(page)),
   );
 }

@@ -353,6 +353,14 @@ export const REMOVED_SUPPLIER_LABEL = "Fornecedor removido";
 export const REMOVED_CARRIER_LABEL = "Transportadora removida";
 export const REMOVED_PRODUCT_LABEL = "Produto removido";
 
+export const INPUT_DELIVERY_LABELS = {
+  awaiting: "Falta receber",
+  partial: "Recebida em parte",
+  received: "Recebida",
+  received_with_difference: "Recebida com diferença",
+  not_received: "Não recebida",
+} as const;
+
 export function titleCountText(count: number): string {
   return plural(count, "conta", "contas");
 }

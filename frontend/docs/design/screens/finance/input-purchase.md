@@ -76,10 +76,11 @@ One block, always first; its title is the situation's word with the hidden prefi
 |---|---|---|
 | Registrada, the entries exist | "A compra está registrada: {total} a pagar a {fornecedor}. O estoque registrou as entradas." and the links "Ver a conta a pagar" and "Ver os movimentos" | none |
 | Registrada, the entries do not exist yet | "A compra está registrada: {total} a pagar a {fornecedor}." and the line "Aguardando o estoque: as entradas ainda não foram registradas. Costuma levar poucos segundos." | none |
+| Registrada, and nothing came yet (`delivery` `awaiting`, #107) | "A compra está registrada: {total} a pagar a {fornecedor}.", one "Falta receber: {quantidade}" for each item with something missing ("Falta receber: 3.000 kg de {produto}" in a purchase with two or more items), and the link "Ver a conta a pagar". No waiting line and no live refetch: the goods may take months | none |
 | Cancelada | "Esta compra foi cancelada e não gera conta a pagar. As entradas dela foram estornadas no estoque." | none |
 | Desfeita | `warning`: "O estoque estornou as entradas desta compra, mas a conta a pagar já tinha baixa e foi mantida. Estorne as baixas da conta para fechá-la." and the link "Ver a conta a pagar" | none |
 
-**Waiting for the stock** (6.13): while the purchase is Registrada and its entries do not exist (the movements of origin `input_purchase` are none), the page asks for the purchase and the movements every 3 seconds, up to 40 times, paused while the tab is hidden; when the entries appear a polite status says "O estoque registrou as entradas." After 2 minutes: "O estoque ainda não respondeu. Isso pode levar alguns minutos." and the `outline` `sm` button "Atualizar".
+**Waiting for the stock** (6.13): while the purchase is Registrada, isn't waiting for its goods, and its entries do not exist (the movements of origin `input_purchase` are none), the page asks for the purchase and the movements every 3 seconds, up to 40 times, paused while the tab is hidden; when the entries appear a polite status says "O estoque registrou as entradas." After 2 minutes: "O estoque ainda não respondeu. Isso pode levar alguns minutos." and the `outline` `sm` button "Atualizar".
 
 ## Content below the block
 
@@ -138,7 +139,7 @@ As built (flat names; Q34 answered):
 
 | Part | Fields |
 |---|---|
-| Purchase | `id`, `supplier_id`, `supplier_name`, `invoice_number`, `purchase_request_id`, `purchase_request_number`, `purchased_on`, `category_id`, `category_name`, `status` (`registered`, `canceled`, `reverted`), `total`, `items[]` (`product_id`, `product_name`, `product_category`, `product_subcategory`, `product_unit`, `quantity`, `cost`, `stock_cost`), `freight_value`, `freight_id`, `created_at` |
+| Purchase | `id`, `supplier_id`, `supplier_name`, `invoice_number`, `purchase_request_id`, `purchase_request_number`, `purchased_on`, `category_id`, `category_name`, `status` (`registered`, `canceled`, `reverted`), `total`, `items[]` (`product_id`, `product_name`, `product_category`, `product_subcategory`, `product_unit`, `quantity`, `cost`, `stock_cost`, `line`, `missing_quantity`), `freight_value`, `freight_id`, `created_at`, `delivery` (`awaiting`: nothing came yet; `null` for a purchase out of force) |
 | Conta | `title_id`, `title_description`, `title_amount`, `title_status`, `title_overdue`, `title_next_due_on`, `title_installments_count`, `title_has_settlements` |
 
 ## States and texts

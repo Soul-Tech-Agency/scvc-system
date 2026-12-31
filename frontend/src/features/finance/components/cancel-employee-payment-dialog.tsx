@@ -18,7 +18,7 @@ import {
   type AdvanceCarry,
   type EmployeePayment,
 } from "../api/employee-payments";
-import { REMOVED_EMPLOYEE_LABEL, employeePaymentKindLabel } from "../lib/employee-payments";
+import { REMOVED_EMPLOYEE_LABEL, employeePaymentKindLabel, staysOnSalary } from "../lib/employee-payments";
 import { titleHref } from "../lib/paths";
 import { useSettlementAdvice } from "../lib/settlement-advice";
 import { PERIOD_CLOSED, errorMonth } from "../period-close/lib/errors";
@@ -26,16 +26,18 @@ import { closeMonthPath } from "../period-close/lib/paths";
 import { LOCK_TEXTS } from "../period-close/lib/texts";
 import { TextLink } from "@/components/shared/text-link";
 
+type AdvancePart = AdvanceCarry["deductions"][number];
+
 export const CANCEL_EMPLOYEE_PAYMENT_TEXTS = {
   description:
     "O pagamento fica como Cancelado e a conta a pagar dele é removida. Se o mês estiver fechado, o dono precisa reabrir antes. Depois, se a conta já tem baixa, estorne a baixa e cancele o pagamento.",
   advance:
     "Se este vale foi descontado do salário do mês, o valor volta para o salário. Se o salário já tem pagamento, ele não muda.",
   changes: "Muda",
-  changed: (month: string, amount: number) => `${formatYearMonth(month)}: ${formatMoney(amount)} voltam para o salário`,
+  changed: ({ month, amount }: AdvancePart) => `${formatYearMonth(month)}: ${formatMoney(amount)} voltam para o salário`,
   keeps: "Não muda",
-  kept: (month: string, amount: number) =>
-    `${formatYearMonth(month)}, já pago: ${formatMoney(amount)} a acertar com o funcionário`,
+  kept: ({ month, amount, paid }: AdvancePart) =>
+    `${formatYearMonth(month)}, ${paid ? "já pago" : "mês fechado"}: ${formatMoney(amount)} a acertar com o funcionário`,
   monthsLoading: "Carregando os meses deste vale…",
   monthsFailed: "Não foi possível ver os meses deste vale.",
   confirm: "Cancelar pagamento",
@@ -71,12 +73,12 @@ function AdvanceMonths({ deductions }: Pick<AdvanceCarry, "deductions">) {
     {
       title: CANCEL_EMPLOYEE_PAYMENT_TEXTS.changes,
       text: CANCEL_EMPLOYEE_PAYMENT_TEXTS.changed,
-      rows: deductions.filter((deduction) => !deduction.paid),
+      rows: deductions.filter((deduction) => !staysOnSalary(deduction)),
     },
     {
       title: CANCEL_EMPLOYEE_PAYMENT_TEXTS.keeps,
       text: CANCEL_EMPLOYEE_PAYMENT_TEXTS.kept,
-      rows: deductions.filter((deduction) => deduction.paid),
+      rows: deductions.filter(staysOnSalary),
     },
   ].filter(({ rows }) => rows.length > 0);
   return (
@@ -85,8 +87,8 @@ function AdvanceMonths({ deductions }: Pick<AdvanceCarry, "deductions">) {
         <div key={title}>
           <p className="font-medium">{title}</p>
           <ul aria-label={title}>
-            {rows.map(({ salary_id, month, amount }) => (
-              <li key={salary_id}>{text(month, amount)}</li>
+            {rows.map((row) => (
+              <li key={row.salary_id}>{text(row)}</li>
             ))}
           </ul>
         </div>

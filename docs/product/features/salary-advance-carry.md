@@ -75,7 +75,7 @@ João's automatic salary is R$ 3.000,00. On 10/12/2026 a vale of R$ 3.800,00 of 
 **The vale undone**
 
 - **AC-9** Given the baixa of the vale is reversed, then no salary changes: the vale still exists. Only canceling it gives the money back, to every salary that can still change, in the same act (case h), and the other vales of that employee are counted again (AC-6).
-- **AC-10** Given case i, then the canceled vale says "R$ 2.999,99 foram descontados do salário de 12/2026, que já foi pago e não muda. Acerte esse valor com o funcionário." The cancel window names, before, the months that change and the ones that don't.
+- **AC-10** Given case i, then the canceled vale says "R$ 2.999,99 foram descontados do salário de 12/2026, que já foi pago e não muda. Acerte esse valor com o funcionário." The cancel window names, before, the months that change and the ones that don't. An unpaid salary of a closed month doesn't change either: "que está em mês fechado e não muda".
 
 **Closed month**
 
@@ -94,7 +94,7 @@ João's automatic salary is R$ 3.000,00. On 10/12/2026 a vale of R$ 3.800,00 of 
 | Where | Today | With this |
 |---|---|---|
 | "Salários do mês" | "Vales" with the total of the month | 12/2026: −R$ 2.999,99 and, under it, "Faltam R$ 800,01, no próximo salário". 01/2027: −R$ 800,01 and, under it, "do vale de 12/2026" |
-| The vale's page | "R$ 800,01 deste vale passaram do salário do mês e não foram descontados. Decida com o funcionário como acertar." | a line for each month, "Descontado do salário de 12/2026: R$ 2.999,99", and "Falta descontar: R$ 800,01, do próximo salário" while there is something left |
+| The vale's page | "R$ 800,01 deste vale passaram do salário do mês e não foram descontados. Decida com o funcionário como acertar." | a line for each month, "Descontado do salário de 12/2026: R$ 2.999,99", and "Falta descontar: R$ 800,01, do próximo salário" while there is something left, "dos próximos salários" when one isn't enough |
 | The salary's page and its bill in Contas a pagar | "Vale" | a line for each month it came from: "Vale de 12/2026", −R$ 800,01 |
 | The employee's page, "Salário lançado" | R$ 3.000,00 in each month, nothing about vales | under it, "A pagar: R$ 2.199,99, já sem o vale"; above the list, "Falta descontar R$ 800,01 de vale" |
 | "Resumo": the cost of the two months | R$ 3.800,01 + R$ 3.000,00 = R$ 6.800,01 | R$ 3.800,01 + R$ 2.199,99 = R$ 6.000,00 |

@@ -175,6 +175,7 @@ describe("a part of the automatic salary (#174, slice 3)", () => {
       advance_carry: {
         deductions: [
           { ...deduction, salary_id: salary.id },
+          { ...deduction, salary_id: "closed", month_closed: true },
           { salary_id: "november", month: "2026-11", amount: 70_000, paid: true },
         ],
         waiting_amount: 10_000,

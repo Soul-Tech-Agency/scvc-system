@@ -82,6 +82,7 @@ import {
   EMPLOYEE_PAYMENT_KIND_LABELS,
   defaultReferenceMonth,
   halfDaysText,
+  needsSeveralSalaries,
   referenceMonthEcho,
   referenceMonthHelp,
   referenceMonthLabel,
@@ -205,7 +206,7 @@ export function advanceSplitNotice(
   if (deductions.length === 1 && waiting === 0) return `${before}${advanceDeductedNotice(deductions[0].month)}`;
   const parts = deductions.map((part) => `${formatMoney(part.amount)} do salário de ${formatYearMonth(part.month)}`);
   if (waiting > 0) {
-    const severalSalaries = waiting > Math.max(...deductions.map(({ amount }) => amount));
+    const severalSalaries = needsSeveralSalaries(waiting, deductions.map(({ amount }) => amount));
     parts.push(`${formatMoney(waiting)} ${severalSalaries ? "dos próximos salários" : "do próximo salário"}`);
   }
   return `${before}Este vale será descontado em mais de um mês: ${SPLIT_LIST.format(parts)}.`;
@@ -478,7 +479,7 @@ function LaunchedNotice({ form, movedFrom }: { form: PaymentForm; movedFrom: str
   const staysInItsMonth = split.data === null && !split.isPlaceholderData;
   const stopped = useAdvancesStoppedBySalary(employee, month, { enabled: kind === "salary" && canReadPayments });
   const lines: string[] = [];
-  if (kind === "advance" && split.data) {
+  if (kind === "advance" && split.data && !split.isError) {
     if (!split.isPlaceholderData && !split.isFetching) lines.push(advanceSplitNotice(split.data, month));
   } else if (kind === "advance") {
     if (launched.data === "canceled") lines.push(advanceDeductedNotice(month));
@@ -492,7 +493,7 @@ function LaunchedNotice({ form, movedFrom }: { form: PaymentForm; movedFrom: str
   } else if (launched.data) {
     lines.push(launched.data === "canceled" ? salaryAutoCancelNotice(month) : salarySettledNotice(month));
   }
-  if (kind === "salary" && !asksPart && stopped.data) lines.push(advanceNotTakenText(stopped.data));
+  if (kind === "salary" && !asksPart && stopped) lines.push(advanceNotTakenText(stopped));
   if (lines.length === 0) return null;
   return (
     <Alert variant="warning" role="status">
@@ -532,7 +533,7 @@ function PaymentStep({
   const echo = typeof monthValue === "string" ? referenceMonthEcho(kind, monthValue) : null;
 
   const split = usePaymentSplit(form);
-  const advanceHelp = split.data
+  const advanceHelp = split.data && !split.isError
     ? EMPLOYEE_PAYMENT_FORM_TEXTS.advanceGoesOnHelp
     : EMPLOYEE_PAYMENT_FORM_TEXTS.advanceHelp;
 
