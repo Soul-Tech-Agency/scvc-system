@@ -115,6 +115,14 @@ const balanceOf = async (world: World, productId: string, ownerId: string | null
 const ticketStatus = async (world: World, ticketId: string) =>
   (await api<Ticket>(world, "get", `/tickets/${ticketId}`)).stock_status;
 
+async function approve(world: World, ticketId: string): Promise<void> {
+  const { manual } = await api<{ manual: { approval: { version: number } } }>(world, "get", `/tickets/${ticketId}`);
+  await api(world, "post", `/manual-tickets/${ticketId}/approve`, { version: manual.approval.version }, 200);
+}
+
+const bran = async (world: World) =>
+  (await api<{ id: string }>(world, "post", "/products", { name: "Farelo E2E", category: "other", unit: "kilogram" })).id;
+
 async function refusedLoad(world: World, productId: string): Promise<Ticket> {
   const sent = await api<Ticket>(world, "post", "/manual-tickets", {
     product_id: productId,
@@ -125,6 +133,7 @@ async function refusedLoad(world: World, productId: string): Promise<Ticket> {
     second_weighing_at: new Date(Date.now() - 60_000).toISOString(),
     tractor_plate: "XYZ9K88",
   });
+  await approve(world, sent.id);
   await expect.poll(() => ticketStatus(world, sent.id), { timeout: 30_000 }).toBe("rejected");
   return api<Ticket>(world, "get", `/tickets/${sent.id}`);
 }
@@ -220,7 +229,9 @@ test("works at the scale: corrects a discount, links a name, relaunches a load a
   });
   const products = await api<{ id: string }[]>(world, "get", "/product-aliases?per_page=100");
   await api(world, "patch", `/product-aliases/${products[0].id}`, { product_id: soy.productId });
-  const refused = await refusedLoad(world, soy.productId);
+  // The company's grain is no longer refused for lack of balance; its other products still are.
+  const meal = await bran(world);
+  const refused = await refusedLoad(world, meal);
 
   const codes = [
     "ticket:read",
@@ -282,7 +293,7 @@ test("works at the scale: corrects a discount, links a name, relaunches a load a
   await api(world, "post", "/movements", {
     kind: "entry",
     reason: "Teste de navegador",
-    lines: [{ product_id: soy.productId, harvest_id: soy.harvestId, quantity: 25_000_000 }],
+    lines: [{ product_id: meal, quantity: 25_000_000, cost: 100_000 }],
   });
   await open(member, "/balanca/tickets/recusados");
   await member.getByRole("button", { name: `Relançar o ticket ${refused.scale_code}`, exact: true }).click();
@@ -317,8 +328,8 @@ test("works at the scale: corrects a discount, links a name, relaunches a load a
 test("posts entries and exits: posts the entry a refused load was missing", async ({ page, browser }) => {
   test.setTimeout(240_000);
   const world = await newWorld(page, "lanca");
-  const soy = await grain(world);
-  await refusedLoad(world, soy.productId);
+  const meal = await bran(world);
+  await refusedLoad(world, meal);
   const codes = ["stock_entry_exit:create", "movement:read", "product:read", "harvest:read", "partner:read"];
   const { page: member, forbidden } = await hire(page, browser, world, (form) => tick(form, codes), codes);
 
@@ -335,14 +346,13 @@ test("posts entries and exits: posts the entry a refused load was missing", asyn
   await member.getByRole("radio", { name: /^Entrada/ }).check();
   await member.getByRole("button", { name: "Continuar", exact: true }).click();
   await member.getByRole("combobox", { name: "Produto", exact: true }).click();
-  await member.getByRole("option", { name: /^Soja E2E/ }).click();
-  await member.getByRole("combobox", { name: /^Safra/ }).click();
-  await member.getByRole("option", { name: /^Safra E2E/ }).click();
+  await member.getByRole("option", { name: /^Farelo E2E/ }).click();
   await member.getByRole("textbox", { name: "Quantidade" }).fill("25000");
+  await member.getByRole("textbox", { name: "Custo total" }).fill("1000,00");
   await checkAccessible(member);
   await member.getByRole("button", { name: "Registrar entrada", exact: true }).click();
   await expect(member.getByText("Entrada registrada.").first()).toBeVisible();
-  await expect.poll(() => balanceOf(world, soy.productId, null)).toBe(25_000_000);
+  await expect.poll(() => balanceOf(world, meal, null)).toBe(25_000_000);
   await allowed(member);
   await picture(member, "cargo-03-entradas");
   expect.soft(forbidden).toEqual([]);

@@ -55,8 +55,16 @@ async function settled(world: World, ticketId: string, status: "posted" | "rejec
   return api<Ticket>(world, "get", `/tickets/${ticketId}`);
 }
 
-function manualTicket(world: World, productId: string, data: Record<string, unknown>): Promise<Ticket> {
-  return api<Ticket>(world, "post", "/manual-tickets", {
+async function approve(world: World, ticketId: string): Promise<void> {
+  const { manual } = await api<{ manual: { approval: { version: number } } }>(world, "get", `/tickets/${ticketId}`);
+  await api(world, "post", `/manual-tickets/${ticketId}/approve`, { version: manual.approval.version }, 200);
+}
+
+const bran = async (world: World) =>
+  (await api<{ id: string }>(world, "post", "/products", { name: "Farelo E2E", category: "other", unit: "kilogram" })).id;
+
+async function manualTicket(world: World, productId: string, data: Record<string, unknown>): Promise<Ticket> {
+  const sent = await api<Ticket>(world, "post", "/manual-tickets", {
     product_id: productId,
     gross_weight_kg: 30_000,
     tare_weight_kg: 10_000,
@@ -64,6 +72,8 @@ function manualTicket(world: World, productId: string, data: Record<string, unkn
     tractor_plate: "ABC1D23",
     ...data,
   });
+  await approve(world, sent.id);
+  return sent;
 }
 
 async function fillShortTicket(page: Page, productName: RegExp): Promise<void> {
@@ -95,6 +105,7 @@ test("registers the short manual ticket and the net weight enters the producer's
 
   await fillShortTicket(page, /^Soja E2E/);
   const ticketId = await register(page);
+  await approve(world, ticketId);
 
   await settled(world, ticketId, "posted");
   expect(await balances(world, soy.productId)).toEqual([
@@ -110,8 +121,9 @@ test("registers the short manual ticket and the net weight enters the producer's
 test("sends again a load the stock refused, after the missing entry is posted", async ({ page }) => {
   test.setTimeout(150_000);
   const world = await newWorld(page, "recusada");
-  const soy = await grain(world);
-  const sent = await manualTicket(world, soy.productId, { direction: "outbound", own_stock: true });
+  // The company's grain is no longer refused for lack of balance; its other products still are.
+  const productId = await bran(world);
+  const sent = await manualTicket(world, productId, { direction: "outbound", own_stock: true });
   const refused = await settled(world, sent.id, "rejected");
   expect(refused.stock_rejection).not.toBeNull();
   const code = refused.scale_code;
@@ -127,7 +139,7 @@ test("sends again a load the stock refused, after the missing entry is posted", 
   await api(world, "post", "/movements", {
     kind: "entry",
     reason: "Teste de navegador",
-    lines: [{ product_id: soy.productId, harvest_id: soy.harvestId, quantity: 25_000_000 }],
+    lines: [{ product_id: productId, quantity: 25_000_000, cost: 100_000 }],
   });
   await open(page, "/balanca/tickets/recusados");
   await expect(page.getByText(/25\.000/).locator("visible=true").first()).toBeVisible();
@@ -138,8 +150,20 @@ test("sends again a load the stock refused, after the missing entry is posted", 
 
   await expect(page.getByText(`Ticket ${code} foi lançado no estoque.`).first()).toBeVisible({ timeout: 30_000 });
   await settled(world, sent.id, "posted");
-  expect(await total(world, soy.productId)).toBe(5_000_000);
+  expect(await total(world, productId)).toBe(5_000_000);
   await expect(relaunch).toHaveCount(0);
+});
+
+test("takes the company's grain below zero instead of refusing the load", async ({ page }) => {
+  test.setTimeout(120_000);
+  const world = await newWorld(page, "negativa");
+  const soy = await grain(world);
+  const sent = await manualTicket(world, soy.productId, { direction: "outbound", own_stock: true });
+
+  await settled(world, sent.id, "posted");
+  expect(await total(world, soy.productId)).toBe(-20_000_000);
+  await open(page, "/balanca/tickets/recusados");
+  await expect(page.getByText("Nenhuma carga recusada agora")).toBeVisible();
 });
 
 test("confirms both numbers of received tickets to mark a discount as moisture", async ({ page }) => {
@@ -221,6 +245,7 @@ test("puts the ticket in the harvest chosen on it, not in the newest one", async
   await checkAccessible(page);
   await picture(page, "er3-04-safra-escolhida");
   const ticketId = await register(page);
+  await approve(world, ticketId);
 
   expect((await settled(world, ticketId, "posted")).harvest_id).toBe(older.id);
   expect(await balances(world, soy.productId)).toEqual([
