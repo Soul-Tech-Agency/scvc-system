@@ -182,6 +182,7 @@ The same rules as in `../finance/title-form.md`, "Sending again". What is partic
 | Submitting | "Registrando…" with `Spinner`; every control disabled |
 | The record of the link is not found / not allowed | `Not found` / `ForbiddenState` |
 | Offline | the shell's banner; saving needs the signal |
+| Leaving by a link, the menu, the browser's Back, another company or "Sair" | asks first (`useLeaveGuard`) when something would be lost: files chosen, which no draft holds, or what was typed in a form opened with a parameter, which has no draft. "Sair sem registrar a observação?", with "As fotos e os vídeos que você escolheu serão perdidos.", "O que você digitou e as fotos e os vídeos que você escolheu serão perdidos." or "O que você digitou será perdido."; "Continuar editando" / "Sair desta tela". Refused files alone do not ask, and going back a step never does. While it saves: "Sair antes de terminar de salvar?" (6.3) |
 | Success | toasts above |
 
 ## Responsive

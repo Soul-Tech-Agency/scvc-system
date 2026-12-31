@@ -134,7 +134,11 @@ function Photo({ item }: { item: PhotoItem }) {
 
 const VIDEO_BUTTON = "max-w-full max-md:h-auto max-md:min-h-12 max-md:whitespace-normal";
 
-function Video({ item }: { item: VideoItem }) {
+function takeLostFocus(video: HTMLVideoElement | null) {
+  if (document.activeElement?.contains(video)) video?.focus();
+}
+
+function Video({ item, title }: { item: VideoItem; title: string }) {
   const [asked, setAsked] = useState(false);
   const [percent, setPercent] = useState(0);
   const [unplayable, setUnplayable] = useState(false);
@@ -155,7 +159,10 @@ function Video({ item }: { item: VideoItem }) {
     <div className="flex min-h-64 flex-col items-center justify-center gap-3 text-center text-sm">
       {isPlaying ? (
         <video
+          ref={takeLostFocus}
           src={url}
+          aria-label={title}
+          tabIndex={0}
           controls
           playsInline
           autoPlay
@@ -219,6 +226,7 @@ export function MediaViewer({ items, index, onIndexChange, onClose, onCloseAutoF
   const isVideo = (at: number) => items[at]?.kind === "video";
   const sameKind = items.filter((_, at) => isVideo(at) === isVideo(position));
   const number = item ? sameKind.indexOf(item) + 1 : 1;
+  const title = `${isVideo(position) ? "Vídeo" : "Foto"} ${number} de ${sameKind.length}`;
   const returnFocus = useReturnFocus(onCloseAutoFocus);
 
   const move = (delta: number) => {
@@ -239,7 +247,7 @@ export function MediaViewer({ items, index, onIndexChange, onClose, onCloseAutoF
         }}
       >
         <DialogHeader>
-          <DialogTitle>{`${isVideo(position) ? "Vídeo" : "Foto"} ${number} de ${sameKind.length}`}</DialogTitle>
+          <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{item?.caption ?? ""}</DialogDescription>
         </DialogHeader>
         {item ? (
@@ -256,7 +264,11 @@ export function MediaViewer({ items, index, onIndexChange, onClose, onCloseAutoF
               <ArrowLeft aria-hidden="true" />
             </Button>
             <div className="min-w-0 flex-1">
-              {item.kind === "video" ? <Video key={item.id} item={item} /> : <Photo key={item.id} item={item} />}
+              {item.kind === "video" ? (
+                <Video key={item.id} item={item} title={title} />
+              ) : (
+                <Photo key={item.id} item={item} />
+              )}
             </div>
             <Button
               type="button"

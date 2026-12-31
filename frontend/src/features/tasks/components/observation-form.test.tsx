@@ -1,4 +1,4 @@
-import { configure, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import type { ReactElement } from "react";
@@ -9,9 +9,11 @@ import type { components } from "@/lib/api/schema";
 import { meQueryOptions } from "@/lib/account/queries";
 import { draftKey } from "@/lib/drafts";
 import { HeicLoadError } from "@/lib/heic";
+import { leavePage } from "@/lib/leaving";
 import { notify } from "@/lib/notify";
 import { addDays, todayInBrasilia } from "@/lib/period";
 import { seriousAxeViolations } from "@/test/axe";
+import { fakeNavigation } from "@/test/browser-navigation";
 import { aCompany, aUser } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
@@ -552,6 +554,112 @@ describe("NewObservationPage", () => {
     const { container } = renderPage(<NewObservationPage />, { searchParams: `?setor=${SECTOR_ID}` });
     await screen.findByText("Moega · Silos e Armazenagem");
     expect(await seriousAxeViolations(container)).toEqual([]);
+  });
+});
+
+describe("leaving a new observation", () => {
+  const QUESTION = { name: "Sair sem registrar a observação?" };
+  const LEAVE = { name: "Sair desta tela" };
+  const typeText = async () =>
+    userEvent.type(await screen.findByLabelText("O que você viu ou fez"), "Tudo em ordem");
+
+  it("asks before a link throws away the chosen files and the text, and keeps both for who stays", async () => {
+    render(<a href="/tarefas/hoje">Hoje</a>);
+    await openFiles();
+    await choose(photo());
+    await rowOf("Foto 1");
+
+    await userEvent.click(screen.getByRole("link", { name: "Hoje" }));
+    const question = within(await screen.findByRole("alertdialog", QUESTION));
+    expect(
+      question.getByText("O que você digitou e as fotos e os vídeos que você escolheu serão perdidos."),
+    ).toBeInTheDocument();
+    await userEvent.click(question.getByRole("button", { name: "Continuar editando" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(router.push).not.toHaveBeenCalled();
+    expect(screen.getByText("Foto 1")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("link", { name: "Hoje" }));
+    await userEvent.click(await screen.findByRole("button", LEAVE));
+    expect(router.push).toHaveBeenCalledExactlyOnceWith("/tarefas/hoje");
+  });
+
+  it("asks for a text alone only in the form that keeps no draft of it", async () => {
+    const leave = vi.fn();
+    const { unmount } = renderPage(<NewObservationPage />);
+    await typeText();
+    act(() => leavePage(leave));
+    expect(leave).toHaveBeenCalledOnce();
+    unmount();
+
+    renderPage(<NewObservationPage />, { searchParams: `?setor=${SECTOR_ID}` });
+    await typeText();
+    act(() => leavePage(leave));
+    expect(await screen.findByRole("alertdialog", QUESTION)).toHaveTextContent("O que você digitou será perdido.");
+    expect(leave).toHaveBeenCalledOnce();
+  });
+
+  it("asks for the files where the text is kept, and never for refused files alone", async () => {
+    const leave = vi.fn();
+    renderPage(<NewObservationPage />);
+    await typeText();
+    await userEvent.click(screen.getByRole("radio", { name: "OK" }));
+    await userEvent.click(screen.getByRole("combobox", { name: "Setor" }));
+    await userEvent.click(await screen.findByRole("option", { name: /^Moega/ }));
+    await goToFiles();
+    await choose(fileOf(10, "nota.txt", "text/plain"));
+    await rowOf("Arquivo 1");
+    act(() => leavePage(leave));
+    expect(leave).toHaveBeenCalledOnce();
+
+    await choose(video());
+    await rowOf("Vídeo 1");
+    act(() => leavePage(leave));
+    expect(await screen.findByRole("alertdialog", QUESTION)).toHaveTextContent(
+      "As fotos e os vídeos que você escolheu serão perdidos.",
+    );
+    expect(leave).toHaveBeenCalledOnce();
+  });
+
+  it("goes back a step without asking, and asks before the browser's Back leaves the form", async () => {
+    const navigation = fakeNavigation();
+    await openFiles();
+    let held: Event | undefined;
+    act(() => {
+      held = navigation.back("step", { path: `${window.location.pathname}?etapa=1` });
+    });
+    expect(held?.defaultPrevented).toBe(false);
+
+    act(() => {
+      held = navigation.back("before");
+    });
+    expect(held?.defaultPrevented).toBe(true);
+    await userEvent.click(await screen.findByRole("button", LEAVE));
+    expect(navigation.traverseTo).toHaveBeenCalledExactlyOnceWith("before");
+  });
+
+  it("says that it is still saving while the answer doesn't come, and stops asking once it is saved", async () => {
+    const held = gate();
+    server.use(
+      http.post("/observations", async ({ response }) => {
+        await held.wait;
+        return response(201).json({ data: anObservation({ situation: "ok" }) });
+      }),
+    );
+    const leave = vi.fn();
+    await openFiles();
+    await choose(video());
+    await rowOf("Vídeo 1");
+    await register();
+    act(() => leavePage(leave));
+    expect(await screen.findByRole("alertdialog", { name: "Sair antes de terminar de salvar?" })).toBeInTheDocument();
+    held.open();
+
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith(`/tarefas/observacoes/${OBSERVATION_ID}`));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(leave).not.toHaveBeenCalled();
+    act(() => leavePage(leave));
+    expect(leave).toHaveBeenCalledOnce();
   });
 });
 
