@@ -9,6 +9,9 @@ pub mod cash_forecast_reader;
 pub mod category_repository;
 pub mod commission_repository;
 pub mod company_data_repository;
+#[cfg(test)]
+mod company_withdrawal_tests;
+mod company_withdrawals;
 pub mod competence;
 pub mod contract_attachment_repository;
 pub mod contract_link_repository;
@@ -319,7 +322,7 @@ pub(crate) mod testing {
         crate::migrate(pool).await.unwrap();
     }
 
-    const LATEST: [(&str, &str, &str); 51] = [
+    const LATEST: [(&str, &str, &str); 68] = [
         (
             "20261202100000",
             include_str!(
@@ -643,6 +646,15 @@ pub(crate) mod testing {
             ),
         ),
         (
+            "20270212100000",
+            include_str!(
+                "../../../migrations/20270212100000_add_offsets_encontro_company_idx.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20270212100000_add_offsets_encontro_company_idx.down.sql"
+            ),
+        ),
+        (
             "20270214100000",
             include_str!("../../../migrations/20270214100000_widen_long_texts.up.sql"),
             include_str!("../../../migrations/20270214100000_widen_long_texts.down.sql"),
@@ -683,6 +695,122 @@ pub(crate) mod testing {
             ),
             include_str!(
                 "../../../migrations/20270218110000_create_harvest_closing_refused_tickets.down.sql"
+            ),
+        ),
+        (
+            "20270219100000",
+            include_str!(
+                "../../../migrations/20270219100000_widen_offsets_purpose_and_transactions_origin.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20270219100000_widen_offsets_purpose_and_transactions_origin.down.sql"
+            ),
+        ),
+        (
+            "20270219100100",
+            include_str!(
+                "../../../migrations/20270219100100_validate_offsets_purpose_and_transactions_origin.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20270219100100_validate_offsets_purpose_and_transactions_origin.down.sql"
+            ),
+        ),
+        (
+            "20270219110000",
+            include_str!("../../../migrations/20270219110000_create_partner_credit_moves.up.sql"),
+            include_str!("../../../migrations/20270219110000_create_partner_credit_moves.down.sql"),
+        ),
+        (
+            "20270225100000",
+            include_str!("../../../migrations/20270225100000_create_contract_advances.up.sql"),
+            include_str!("../../../migrations/20270225100000_create_contract_advances.down.sql"),
+        ),
+        (
+            "20270302100000",
+            include_str!(
+                "../../../migrations/20270302100000_add_withdrawals_covered_quantity.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20270302100000_add_withdrawals_covered_quantity.down.sql"
+            ),
+        ),
+        (
+            "20270302100100",
+            include_str!(
+                "../../../migrations/20270302100100_validate_withdrawals_covered_quantity.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20270302100100_validate_withdrawals_covered_quantity.down.sql"
+            ),
+        ),
+        (
+            "20270305100000",
+            include_str!(
+                "../../../migrations/20270305100000_add_offsets_withholding_left_month_reason.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20270305100000_add_offsets_withholding_left_month_reason.down.sql"
+            ),
+        ),
+        (
+            "20270307100000",
+            include_str!(
+                "../../../migrations/20270307100000_add_commission_reversals_fixation_released.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20270307100000_add_commission_reversals_fixation_released.down.sql"
+            ),
+        ),
+        (
+            "20270308100000",
+            include_str!("../../../migrations/20270308100000_create_company_withdrawals.up.sql"),
+            include_str!("../../../migrations/20270308100000_create_company_withdrawals.down.sql"),
+        ),
+        (
+            "20270309100000",
+            include_str!("../../../migrations/20270309100000_add_withholding_guides.up.sql"),
+            include_str!("../../../migrations/20270309100000_add_withholding_guides.down.sql"),
+        ),
+        (
+            "20270311100000",
+            include_str!("../../../migrations/20270311100000_create_broker_debit_events.up.sql"),
+            include_str!("../../../migrations/20270311100000_create_broker_debit_events.down.sql"),
+        ),
+        (
+            "20270312100000",
+            include_str!("../../../migrations/20270312100000_create_purchase_fiscal_notes.up.sql"),
+            include_str!(
+                "../../../migrations/20270312100000_create_purchase_fiscal_notes.down.sql"
+            ),
+        ),
+        (
+            "20270313100000",
+            include_str!("../../../migrations/20270313100000_add_titles_machine.up.sql"),
+            include_str!("../../../migrations/20270313100000_add_titles_machine.down.sql"),
+        ),
+        (
+            "20270313110000",
+            include_str!("../../../migrations/20270313110000_add_contracts_former_partners.up.sql"),
+            include_str!(
+                "../../../migrations/20270313110000_add_contracts_former_partners.down.sql"
+            ),
+        ),
+        (
+            "20270313120000",
+            include_str!(
+                "../../../migrations/20270313120000_add_input_purchase_items_package.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20270313120000_add_input_purchase_items_package.down.sql"
+            ),
+        ),
+        (
+            "20270313130000",
+            include_str!(
+                "../../../migrations/20270313130000_add_harvest_closing_products_company_withdrawn.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20270313130000_add_harvest_closing_products_company_withdrawn.down.sql"
             ),
         ),
     ];

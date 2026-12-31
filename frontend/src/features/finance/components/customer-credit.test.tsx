@@ -142,6 +142,19 @@ describe("the customer's credit on the bill", () => {
     expect(item).not.toHaveTextContent(/Deixado|Motivo|null/);
   });
 
+  it("names the payment the next version made with a credit, and doesn't reverse it", async () => {
+    const title = {
+      ...aTitle({ kind: "receivable" }),
+      settlements: [aSettlement({ kind: "offset", account_id: null, account_name: null, offset_purpose: "credit_use" })],
+    };
+    serveTitle(() => title);
+    renderPage(<TitlePage kind="receivable" id={TITLE_ID} />);
+    expect((await screen.findAllByText("Crédito do cliente"))[0]).toBeInTheDocument();
+    expect(screen.getAllByText("não movimenta conta")[0]).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Estornar a baixa/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Corrigir/ })).not.toBeInTheDocument();
+  });
+
   it("says nothing without a credit", async () => {
     serveTitle(() => aTitle({ kind: "receivable" }));
     renderPage(<TitlePage kind="receivable" id={TITLE_ID} />);

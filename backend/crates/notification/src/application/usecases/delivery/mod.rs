@@ -14,7 +14,9 @@ pub mod send_scale_notice;
 pub mod send_withholding_tax_payment_changed;
 
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicI64, Ordering};
 
+use chrono::{DateTime, TimeDelta, Utc};
 use serde_json::json;
 use shared_kernel::events::{ActionPerformed, InboxEntry};
 use shared_kernel::value_objects::Channel;
@@ -27,13 +29,16 @@ use crate::application::ports::recipient_directory::{
 };
 use crate::application::repositories::traits::delivery_repository::DeliveryRepository;
 use crate::enterprise::entities::delivery::Delivery;
-use crate::enterprise::value_objects::delivery::content::Content;
+use crate::enterprise::value_objects::delivery::content::{Content, Text};
 use crate::enterprise::value_objects::delivery::destination::Destination;
+
+static DAILY_LIMIT_LOGGED: AtomicI64 = AtomicI64::new(0);
 
 const AN_INTEGRATION: &str = "Uma integração";
 const A_MEMBER: &str = "Um membro";
 const A_USER: &str = "um usuário da empresa";
 const A_USER_FIRST: &str = "Um usuário da empresa";
+const LAST_NOTICE: &str = "Este é o último aviso deste tipo nas próximas 24 horas. Se houver outros, eles só aparecem dentro do sistema.";
 
 pub struct Outgoing {
     pub user_id: Uuid,
@@ -140,6 +145,48 @@ fn registered(origin: &impl Origin, delivery: &Delivery) -> ActionPerformed {
     .subject_ids([delivery.user_id()])
 }
 
+/// Whether nothing was logged yet in the day of `now`; `logged` keeps the last day that was.
+fn first_in_the_day(logged: &AtomicI64, now: DateTime<Utc>) -> bool {
+    let day = now.timestamp() / 86_400;
+    logged.swap(day, Ordering::Relaxed) != day
+}
+
+async fn within_daily_limits(
+    delivery_repository: &dyn DeliveryRepository,
+    pending: Vec<(Outgoing, Text)>,
+) -> Result<Vec<(Outgoing, Text)>, UseCaseError> {
+    let now = Utc::now();
+    let mut kept = Vec::with_capacity(pending.len());
+    for (outgoing, mut text) in pending {
+        let template = outgoing.content.template();
+        if let Some(limit) = template.daily_limit() {
+            let sent = delivery_repository
+                .count_since(
+                    outgoing.user_id,
+                    outgoing.destination.channel(),
+                    template,
+                    now - TimeDelta::hours(24),
+                )
+                .await?;
+            if sent >= limit {
+                if first_in_the_day(&DAILY_LIMIT_LOGGED, now) {
+                    tracing::warn!(
+                        template = template.as_str(),
+                        max = limit,
+                        "the notices of one kind to a person reached their limit of 24 hours"
+                    );
+                }
+                continue;
+            }
+            if sent + 1 == limit {
+                text.body = format!("{}\n\n{LAST_NOTICE}", text.body);
+            }
+        }
+        kept.push((outgoing, text));
+    }
+    Ok(kept)
+}
+
 async fn deliver(
     origin: &impl Origin,
     delivery_repository: &dyn DeliveryRepository,
@@ -165,6 +212,7 @@ async fn deliver(
             Ok((outgoing, text))
         })
         .collect::<Result<Vec<_>, DomainError>>()?;
+    let pending = within_daily_limits(delivery_repository, pending).await?;
 
     let Some(last) = pending.len().checked_sub(1) else {
         delivery_repository.record_inbox(inbox).await?;
@@ -172,6 +220,7 @@ async fn deliver(
     };
 
     let mut deliveries = Vec::with_capacity(pending.len());
+    let mut failure = None;
     for (index, (outgoing, text)) in pending.into_iter().enumerate() {
         let template = outgoing.content.template();
         let message = Message {
@@ -181,7 +230,13 @@ async fn deliver(
             subject: text.subject,
             body: text.body,
         };
-        let provider_message_id = message_gateway.send(&message).await?;
+        let provider_message_id = match message_gateway.send(&message).await {
+            Ok(provider_message_id) => provider_message_id,
+            Err(error) => {
+                failure = failure.or(Some(error));
+                continue;
+            }
+        };
 
         let delivery = Delivery::new(
             inbox.event_id,
@@ -194,13 +249,16 @@ async fn deliver(
             .register(
                 &delivery,
                 &registered(origin, &delivery),
-                (index == last).then_some(inbox),
+                (index == last && failure.is_none()).then_some(inbox),
             )
             .await?;
         deliveries.push(delivery);
     }
 
-    Ok(deliveries)
+    match failure {
+        Some(error) => Err(error),
+        None => Ok(deliveries),
+    }
 }
 
 #[cfg(test)]
@@ -266,6 +324,8 @@ mod tests {
     use super::*;
     use crate::application::gateways::fakes::message_gateway::FakeMessageGateway;
     use crate::application::repositories::fakes::delivery_repository::FakeDeliveryRepository;
+    use crate::enterprise::entities::delivery::DeliveryRecord;
+    use crate::enterprise::value_objects::delivery::code::Code;
     use crate::enterprise::value_objects::delivery::content::LoginWith;
     use crate::enterprise::value_objects::delivery::template::Template;
 
@@ -282,6 +342,20 @@ mod tests {
             .iter()
             .flat_map(|recipient| Outgoing::by_email_and_whatsapp(recipient, notice()))
             .collect()
+    }
+
+    fn sent_by_email(user_id: Uuid, template: Template, hours_ago: i64) -> Delivery {
+        Delivery::restore(DeliveryRecord {
+            id: Uuid::now_v7(),
+            event_id: Uuid::now_v7(),
+            user_id,
+            channel: Channel::Email,
+            destination: "ana@example.com".to_string(),
+            template,
+            provider_message_id: None,
+            sent_at: Utc::now() - TimeDelta::hours(hours_ago),
+        })
+        .unwrap()
     }
 
     #[test]
@@ -391,9 +465,7 @@ mod tests {
             vec![Outgoing {
                 user_id: Uuid::now_v7(),
                 destination: Destination::new(Channel::Email, "ana@example.com").unwrap(),
-                content: Content::LoginCode(
-                    crate::enterprise::value_objects::delivery::code::Code::new("654321").unwrap(),
-                ),
+                content: Content::LoginCode(Code::new("654321").unwrap()),
             }],
         )
         .await
@@ -483,6 +555,50 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_send_that_fails_does_not_stop_the_next_ones_and_the_first_error_comes_back() {
+        let repository = FakeDeliveryRepository::default();
+        let entry = inbox("notification.MemberAdded");
+        let recipients = [ana(), bruno()];
+        let gateway = FakeMessageGateway::refusing(&["+5514999999999", "bruno@example.com"]);
+
+        let result = deliver(
+            &Caller::system(None),
+            &repository,
+            &gateway,
+            APP_NAME,
+            &entry,
+            outgoing(&recipients),
+        )
+        .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Gateway { source, .. }) if source.to_string() == "+5514999999999"
+        ));
+        let sent = |gateway: &FakeMessageGateway| -> Vec<String> {
+            let sent = gateway.sent().into_iter();
+            sent.map(|message| message.destination).collect()
+        };
+        assert_eq!(sent(&gateway), ["ana@example.com", "+5514988888888"]);
+        assert!(!repository.inbox_has(&entry));
+
+        let retry = FakeMessageGateway::default();
+        deliver(
+            &Caller::system(None),
+            &repository,
+            &retry,
+            APP_NAME,
+            &entry,
+            outgoing(&recipients),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(sent(&retry), ["+5514999999999", "bruno@example.com"]);
+        assert!(repository.inbox_has(&entry));
+    }
+
+    #[tokio::test]
     async fn a_retry_with_every_delivery_saved_records_only_the_inbox_entry() {
         let entry = inbox("notification.MemberAdded");
         let ana = ana();
@@ -564,6 +680,171 @@ mod tests {
             }))
         ));
         assert!(gateway.sent().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_sixth_notice_of_a_kind_in_24_hours_is_not_sent_and_the_event_is_done() {
+        let ana = ana();
+        let repository = FakeDeliveryRepository::with(
+            (1..=5)
+                .map(|hours| sent_by_email(ana.user_id, Template::MemberAdded, hours))
+                .collect(),
+        );
+        let gateway = FakeMessageGateway::default();
+        let entry = inbox("notification.MemberAdded");
+
+        let deliveries = deliver(
+            &Caller::system(None),
+            &repository,
+            &gateway,
+            APP_NAME,
+            &entry,
+            Outgoing::by_email_and_whatsapp(&ana, notice())
+                .into_iter()
+                .filter(|outgoing| outgoing.destination.channel() == Channel::Email)
+                .collect(),
+        )
+        .await
+        .unwrap();
+
+        assert!(deliveries.is_empty());
+        assert!(gateway.sent().is_empty());
+        assert!(repository.actions().is_empty());
+        assert!(repository.inbox_has(&entry));
+    }
+
+    #[tokio::test]
+    async fn the_fifth_notice_of_a_kind_says_it_is_the_last_one_and_the_fourth_does_not() {
+        let last = "\n\nEste é o último aviso deste tipo nas próximas 24 horas. Se houver outros, eles só aparecem dentro do sistema.";
+        let repository = FakeDeliveryRepository::default();
+        let gateway = FakeMessageGateway::default();
+        let ana = ana();
+
+        for _ in 0..5 {
+            deliver(
+                &Caller::system(None),
+                &repository,
+                &gateway,
+                APP_NAME,
+                &inbox("notification.MemberAdded"),
+                outgoing(std::slice::from_ref(&ana)),
+            )
+            .await
+            .unwrap();
+        }
+
+        let sent = gateway.sent();
+        let said: Vec<(Channel, bool)> = sent[6..]
+            .iter()
+            .map(|message| (message.channel, message.body.ends_with(last)))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                (Channel::Email, false),
+                (Channel::WhatsApp, false),
+                (Channel::Email, true),
+                (Channel::WhatsApp, true),
+            ]
+        );
+        assert_eq!(sent[8].body, format!("{}{last}", sent[6].body));
+    }
+
+    #[tokio::test]
+    async fn the_limit_of_one_channel_holds_neither_the_other_channel_nor_another_person() {
+        let (ana, bruno) = (ana(), bruno());
+        let repository = FakeDeliveryRepository::with(
+            (1..=5)
+                .map(|hours| sent_by_email(ana.user_id, Template::MemberAdded, hours))
+                .collect(),
+        );
+        let gateway = FakeMessageGateway::default();
+        let entry = inbox("notification.MemberAdded");
+
+        deliver(
+            &Caller::system(None),
+            &repository,
+            &gateway,
+            APP_NAME,
+            &entry,
+            outgoing(&[ana, bruno]),
+        )
+        .await
+        .unwrap();
+
+        let destinations: Vec<String> = gateway
+            .sent()
+            .into_iter()
+            .map(|message| message.destination)
+            .collect();
+        assert_eq!(
+            destinations,
+            ["+5514999999999", "bruno@example.com", "+5514988888888"]
+        );
+        assert!(repository.inbox_has(&entry));
+    }
+
+    #[tokio::test]
+    async fn a_notice_of_another_kind_or_of_more_than_24_hours_ago_does_not_count() {
+        let ana = ana();
+        let mut sent: Vec<Delivery> = (1..=4)
+            .map(|hours| sent_by_email(ana.user_id, Template::MemberAdded, hours))
+            .collect();
+        sent.push(sent_by_email(ana.user_id, Template::MemberAdded, 25));
+        sent.push(sent_by_email(ana.user_id, Template::CertificateExpiring, 1));
+        let repository = FakeDeliveryRepository::with(sent);
+        let gateway = FakeMessageGateway::default();
+
+        deliver(
+            &Caller::system(None),
+            &repository,
+            &gateway,
+            APP_NAME,
+            &inbox("notification.MemberAdded"),
+            outgoing(&[ana]),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(gateway.sent().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_code_is_sent_however_many_went_out_in_24_hours() {
+        let user_id = Uuid::now_v7();
+        let repository = FakeDeliveryRepository::with(
+            (0..100)
+                .map(|_| sent_by_email(user_id, Template::LoginCode, 1))
+                .collect(),
+        );
+        let gateway = FakeMessageGateway::default();
+
+        deliver(
+            &Caller::system(None),
+            &repository,
+            &gateway,
+            APP_NAME,
+            &inbox("notification.LoginCodeRequested"),
+            vec![Outgoing {
+                user_id,
+                destination: Destination::new(Channel::Email, "ana@example.com").unwrap(),
+                content: Content::LoginCode(Code::new("654321").unwrap()),
+            }],
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(gateway.sent().len(), 1);
+    }
+
+    #[test]
+    fn a_reached_limit_is_logged_once_in_each_day() {
+        let logged = AtomicI64::new(0);
+        let at = |time: &str| time.parse::<DateTime<Utc>>().unwrap();
+
+        assert!(first_in_the_day(&logged, at("2026-12-31T00:05:00Z")));
+        assert!(!first_in_the_day(&logged, at("2026-12-31T23:59:59Z")));
+        assert!(first_in_the_day(&logged, at("2027-01-01T00:00:00Z")));
     }
 
     #[test]

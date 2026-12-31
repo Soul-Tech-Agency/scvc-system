@@ -94,16 +94,18 @@ impl UpdateTaskUseCase {
             task.set_deadline(deadline);
         }
         task.place(
-            request.area_id.unwrap_or(task.area_id()),
+            request.area_id.or(task.area_id()),
             request.sector_id.unwrap_or(task.sector_id()),
-        );
+        )?;
 
         if task != before {
             let kept =
                 responsibles::canonical(&self.lookups, company_id, before.responsibles(), today)
                     .await?;
-            if task.area_id() != before.area_id() {
-                require_active_area(&*self.lookups.areas, company_id, task.area_id()).await?;
+            if let Some(area_id) = task.area_id()
+                && task.area_id() != before.area_id()
+            {
+                require_active_area(&*self.lookups.areas, company_id, area_id).await?;
             }
             if task.area_id() != before.area_id() || task.sector_id() != before.sector_id() {
                 require_sector_of_area(
@@ -210,7 +212,7 @@ mod tests {
         assert_eq!(updated.description(), Some("Moega 2"));
         assert_eq!(
             (updated.area_id(), updated.sector_id()),
-            (barracao.id(), Some(oficina.id()))
+            (Some(barracao.id()), Some(oficina.id()))
         );
         assert_eq!(updated.responsible_ids(), [world.pedro]);
         assert_eq!(updated.deadline(), Some(days_from_today(2)));
@@ -404,7 +406,7 @@ mod tests {
         let geral = world.area("Geral");
         let oficina = world.sector(&barracao, "Oficina", 7, &[]);
         let mut task = world.task(&barracao, &[world.joao]);
-        task.place(barracao.id(), Some(oficina.id()));
+        task.place(Some(barracao.id()), Some(oficina.id())).unwrap();
         world
             .store
             .commit(Changes {
@@ -438,7 +440,7 @@ mod tests {
         assert_eq!(invalid_of(kept_sector).0, "sector_id");
         assert_eq!(
             (cleared.data.area_id(), cleared.data.sector_id()),
-            (geral.id(), None)
+            (Some(geral.id()), None)
         );
     }
 
@@ -448,7 +450,7 @@ mod tests {
         let area = world.area("Barracão");
         let oficina = world.sector(&area, "Oficina", 7, &[]);
         let mut task = world.task(&area, &[world.joao]);
-        task.place(area.id(), Some(oficina.id()));
+        task.place(Some(area.id()), Some(oficina.id())).unwrap();
         let mut removed = oficina.clone();
         removed.remove(chrono::Utc::now());
         world

@@ -13,6 +13,7 @@ use crate::infra::database::corrupt;
 
 const CSV: &str = "tarefas/fotos_e_videos.csv";
 const FOLDER: &str = "tarefas/fotos-e-videos";
+const NO_AREA: &str = "sem-area";
 const NO_SECTOR: &str = "sem-setor";
 const NO_POINT: &str = "sem-ponto";
 const NO_NAME: &str = "sem-nome";
@@ -34,8 +35,8 @@ pub struct AttachmentRow {
     point: Option<String>,
     sector_id: Option<Uuid>,
     sector_name: Option<String>,
-    area_id: Uuid,
-    area_name: String,
+    area_id: Option<Uuid>,
+    area_name: Option<String>,
 }
 
 impl AttachmentRow {
@@ -68,7 +69,7 @@ pub async fn rows(
          JOIN tasks.observations o ON o.id = a.observation_id
          LEFT JOIN tasks.sectors s ON s.id = o.sector_id
          LEFT JOIN tasks.tasks t ON o.record_of = 'task' AND t.id = o.record_of_id
-         JOIN tasks.areas area ON area.id = COALESCE(s.area_id, t.area_id)
+         LEFT JOIN tasks.areas area ON area.id = COALESCE(s.area_id, t.area_id)
          WHERE a.company_id = $1 AND o.company_id = $1
          ORDER BY o.created_at, o.id, a.uploaded_at, a.id",
     )
@@ -164,8 +165,9 @@ pub fn paths(rows: &[AttachmentRow]) -> HashMap<Uuid, String> {
         .iter()
         .map(|row| vec![row.date.format("%Y-%m-%d").to_string()])
         .collect();
-    let areas = level(&kept, &days, |row| {
-        (row.area_id, row.area_id, segment(&row.area_name))
+    let areas = level(&kept, &days, |row| match (row.area_id, &row.area_name) {
+        (Some(id), Some(name)) => (Some(id), id, segment(name)),
+        _ => (None, Uuid::nil(), NO_AREA.to_string()),
     });
     let sectors = level(&kept, &areas, |row| {
         match (row.sector_id, &row.sector_name) {
@@ -278,8 +280,8 @@ mod tests {
             point: point.map(str::to_string),
             sector_id: sector.map(|(id, _)| id),
             sector_name: sector.map(|(_, name)| name.to_string()),
-            area_id: area.0,
-            area_name: area.1.to_string(),
+            area_id: Some(area.0),
+            area_name: Some(area.1.to_string()),
         }
     }
 
@@ -303,8 +305,11 @@ mod tests {
             at,
         );
         let loose = row(area, None, None, at);
+        let mut without_area = row(area, None, None, at);
+        without_area.area_id = None;
+        without_area.area_name = None;
 
-        let paths = paths(&[photo, second, loose]);
+        let paths = paths(&[photo, second, loose, without_area]);
 
         let mut found: Vec<&String> = paths.values().collect();
         found.sort();
@@ -314,6 +319,7 @@ mod tests {
                 "tarefas/fotos-e-videos/2026-10-17/Barracao/Oficina/telhado/0832-1.jpg",
                 "tarefas/fotos-e-videos/2026-10-17/Barracao/Oficina/telhado/0832-2.jpg",
                 "tarefas/fotos-e-videos/2026-10-17/Barracao/sem-setor/sem-ponto/0832-1.jpg",
+                "tarefas/fotos-e-videos/2026-10-17/sem-area/sem-setor/sem-ponto/0832-1.jpg",
             ]
         );
     }

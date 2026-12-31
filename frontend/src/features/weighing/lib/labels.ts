@@ -133,8 +133,10 @@ export function isWaiting(status: StockStatus): boolean {
   return WAITING_STATUSES.includes(status);
 }
 
+const HELD_BY_APPROVAL: readonly string[] = ["awaiting_approval", "approval_refused"];
+
 export function isRepostable(ticket: SituationTicket): boolean {
-  return REPOSTABLE_SITUATIONS.includes(situationOf(ticket));
+  return REPOSTABLE_SITUATIONS.includes(situationOf(ticket)) && !HELD_BY_APPROVAL.includes(ticket.stock_rejection ?? "");
 }
 
 function plural(count: number, one: string, many: string): string {

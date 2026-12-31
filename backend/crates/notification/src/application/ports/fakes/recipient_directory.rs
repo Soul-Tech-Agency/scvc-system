@@ -14,6 +14,7 @@ pub struct FakeRecipientDirectory {
     members: HashMap<Uuid, Vec<MemberRecipient>>,
     owners: HashMap<Uuid, Vec<Recipient>>,
     users: Vec<Recipient>,
+    company_names: HashMap<Uuid, String>,
 }
 
 pub fn recipient(name: &str, email: &str, phone: &str) -> Recipient {
@@ -40,6 +41,11 @@ impl FakeRecipientDirectory {
 
     pub fn with_users(mut self, users: Vec<Recipient>) -> Self {
         self.users = users;
+        self
+    }
+
+    pub fn with_company_name(mut self, company_id: Uuid, name: &str) -> Self {
+        self.company_names.insert(company_id, name.to_string());
         self
     }
 }
@@ -71,5 +77,9 @@ impl RecipientDirectory for FakeRecipientDirectory {
             .filter(|user| ids.contains(&user.user_id))
             .cloned()
             .collect())
+    }
+
+    async fn company_name(&self, company_id: Uuid) -> Result<Option<String>, UseCaseError> {
+        Ok(self.company_names.get(&company_id).cloned())
     }
 }

@@ -66,6 +66,16 @@ describe("TicketPage of a manual ticket", () => {
     expect(screen.getByRole("button", { name: "Relançar no estoque" })).toBeInTheDocument();
   });
 
+  it.each([
+    ["awaiting_approval", /^Este ticket manual espera a aprovação de um responsável\./],
+    ["approval_refused", /^Um responsável recusou este ticket manual\./],
+  ])("explains a ticket the next version left %s, with no way to relaunch it", async (stock_rejection, text) => {
+    serveTicket(aManualTicket({ stock_status: "rejected", stock_rejection }));
+    renderPage(<TicketPage id={MANUAL_TICKET_ID} />);
+    expect(await screen.findByText(text)).toHaveTextContent("Por enquanto, ele não pode ser aprovado nem relançado.");
+    expect(screen.queryByRole("button", { name: "Relançar no estoque" })).not.toBeInTheDocument();
+  });
+
   it("says a skipped manual ticket has a final weight of 0", async () => {
     serveTicket(aManualTicket({ stock_status: "skipped", net_weight_kg: 0, final_weight_kg: "0", stock_weight_kg: null }));
     renderPage(<TicketPage id={MANUAL_TICKET_ID} />);

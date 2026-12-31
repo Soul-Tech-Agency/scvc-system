@@ -531,6 +531,12 @@ mod tests {
             let request = RequestCompanyPurgeUseCase::new(users, companies);
 
             for round in 0..12 {
+                sqlx::query(
+                    "UPDATE party.company_purge_requests SET created_at = created_at - interval '1 day'",
+                )
+                .execute(&pool)
+                .await
+                .unwrap();
                 let company = farm(&pool, &first, round).await;
                 add_owner(&pool, &company, &second).await;
                 let asked = request

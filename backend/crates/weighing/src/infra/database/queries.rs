@@ -73,20 +73,34 @@ struct InboundTotalRow {
     final_kg_with_moisture: i64,
 }
 
+/// Whether the code `da` was marked as moisture when the ticket `t` arrived: marking or unmarking it
+/// counts only for the tickets received afterwards.
+macro_rules! moisture_on_arrival {
+    () => {
+        "COALESCE((
+                    SELECT c.moisture_before FROM weighing.discount_moisture_changes c
+                    WHERE c.alias_id = da.id AND c.changed_at > t.created_at
+                    ORDER BY c.changed_at
+                    LIMIT 1
+                  ), da.moisture)"
+    };
+}
+
 pub async fn find_inbound_totals(
     pool: &PgPool,
     company_id: Uuid,
     from: NaiveDate,
     to: NaiveDate,
 ) -> Result<Vec<InboundTotal>, RepositoryError> {
-    let rows: Vec<InboundTotalRow> = sqlx::query_as(
+    let rows: Vec<InboundTotalRow> = sqlx::query_as(concat!(
         "SELECT a.product_id,
                 round(sum(t.final_weight_grams) / 1000.0)::bigint AS final_kg,
                 round(coalesce(sum(t.final_weight_grams) FILTER (WHERE EXISTS (
                   SELECT 1 FROM weighing.ticket_discounts d
                   JOIN weighing.discount_aliases da ON da.id = d.alias_id
-                  WHERE d.ticket_id = t.id AND da.moisture AND d.weight_grams > 0
-                )), 0) / 1000.0)::bigint AS final_kg_with_moisture
+                  WHERE d.ticket_id = t.id AND d.weight_grams > 0 AND ",
+        moisture_on_arrival!(),
+        ")), 0) / 1000.0)::bigint AS final_kg_with_moisture
          FROM weighing.tickets t
          JOIN weighing.ticket_products p ON p.ticket_id = t.id
          JOIN weighing.product_aliases a ON a.id = p.alias_id
@@ -96,7 +110,7 @@ pub async fn find_inbound_totals(
            AND t.second_weighing_at < (($3::date + 1)::timestamp AT TIME ZONE 'America/Sao_Paulo')
          GROUP BY a.product_id
          ORDER BY a.product_id",
-    )
+    ))
     .bind(company_id)
     .bind(from)
     .bind(to)
@@ -223,14 +237,16 @@ pub async fn find_refused_own_stock_exits(
 
 macro_rules! service_ticket_select {
     () => {
-        "SELECT t.id, t.scale_code, t.direction, t.third_party, t.net_weight_kg, t.final_weight_grams,
+        concat!(
+            "SELECT t.id, t.scale_code, t.direction, t.third_party, t.net_weight_kg, t.final_weight_grams,
                 pra.partner_id AS owner_id, pa.product_id, k.stock_status, k.stock_movement_id,
                 coalesce((
                   SELECT array_agg(d.measured_value ORDER BY d.position)
                   FROM weighing.ticket_discounts d
                   JOIN weighing.discount_aliases da ON da.id = d.alias_id AND da.company_id = $1
-                  WHERE d.ticket_id = t.id AND da.moisture AND d.measured_value IS NOT NULL
-                ), '{}') AS moisture_values,
+                  WHERE d.ticket_id = t.id AND d.measured_value IS NOT NULL AND ",
+            moisture_on_arrival!(),
+            "), '{}') AS moisture_values,
                 t.second_weighing_at
          FROM weighing.tickets t
          JOIN weighing.ticket_stock k ON k.ticket_id = t.id
@@ -240,6 +256,7 @@ macro_rules! service_ticket_select {
          LEFT JOIN weighing.ticket_products p ON p.ticket_id = t.id
          LEFT JOIN weighing.product_aliases pa ON pa.id = p.alias_id AND pa.company_id = $1
          "
+        )
     };
 }
 

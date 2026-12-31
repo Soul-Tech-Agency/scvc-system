@@ -27,6 +27,7 @@ use crate::application::usecases::contract_attachment::send::{
     SendContractAttachmentRequest, SendContractAttachmentResponse, SendContractAttachmentUseCase,
 };
 use crate::application::usecases::fixtures::{Kit, date, inbox, sacks};
+use crate::application::usecases::forget_encontro_reasons::ForgetEncontroReasonsUseCase;
 use crate::enterprise::entities::contract::{Contract, ContractTerms};
 use crate::enterprise::entities::contract_attachment::ContractAttachment;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
@@ -308,10 +309,10 @@ async fn the_list_filters_by_signed_and_counts_it(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
-async fn removing_the_contract_marks_its_attachments_in_the_same_commit(pool: PgPool) {
+async fn a_removed_contract_keeps_its_copies_until_it_comes_back(pool: PgPool) {
     let pg = Pg::new(&pool).await;
     let contract = pg.contract(ContractKind::Purchase, None).await;
-    pg.sent(contract.id(), pdf("a")).await;
+    let copy = pg.sent(contract.id(), pdf("a")).await;
     pg.sent(contract.id(), pdf("b")).await;
 
     RemoveContractUseCase::new(
@@ -331,40 +332,102 @@ async fn removing_the_contract_marks_its_attachments_in_the_same_commit(pool: Pg
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(kept, 0);
-    assert!(pg.kit.storage.keys().is_empty());
-    assert_eq!(pg.audits("finance.contract_attachment.remove").await, 2);
+    let files = export_company(&pool, pg.kit.company_id)
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|entry| entry.path().starts_with("financeiro/contratos-assinados/"))
+        .count();
+    assert_eq!(kept, 2);
+    assert_eq!(files, 2);
+    assert_eq!(pg.kit.storage.keys().len(), 2);
+    assert_eq!(pg.audits("finance.contract_attachment.remove").await, 0);
     assert!(matches!(
         pg.send(&pg.kit.owner(), contract.id(), pdf("late")).await,
         Err(UseCaseError::NotFound("contract"))
     ));
+
+    sqlx::query("UPDATE finance.contracts SET deleted_at = NULL, removed_by = NULL")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let again = pg
+        .send(&pg.kit.owner(), contract.id(), pdf("a"))
+        .await
+        .unwrap();
+    assert!(!again.created);
+    assert_eq!(again.data.attachment.id(), copy.id());
 }
 
 #[sqlx::test(migrations = false)]
-async fn an_attachment_added_after_the_removal_read_fails_the_contract_removal(pool: PgPool) {
+async fn whoever_is_forgotten_takes_why_the_contract_was_removed_and_reopened_with_him(
+    pool: PgPool,
+) {
     let pg = Pg::new(&pool).await;
-    let contract = pg.contract(ContractKind::Purchase, None).await;
-    let mut removed = contract.clone();
-    removed.remove();
-    pg.sent(contract.id(), pdf("late")).await;
-    let mut changes = Changes::audited(ActionPerformed::new(
-        &Caller::system(None),
-        "finance.test",
-        "contract",
-        contract.id(),
-    ));
-    changes.contracts.push(Stored::Changed(removed));
-
-    let result = pg.repositories.unit_of_work.commit(changes).await;
-
-    assert!(result.is_err());
-    let deleted: Option<chrono::DateTime<chrono::Utc>> =
-        sqlx::query_scalar("SELECT deleted_at FROM finance.contracts WHERE id = $1")
+    let alone = pg.contract(ContractKind::Purchase, None).await;
+    let shared = pg.contract(ContractKind::Sale, None).await;
+    let brokered = pg.contract(ContractKind::Sale, None).await;
+    for (sql, contract, partner_id) in [
+        (
+            "INSERT INTO finance.contract_buyers (contract_id, partner_id, company_id, added_at)
+             VALUES ($1, $2, $3, now())",
+            &shared,
+            pg.kit.supplier,
+        ),
+        (
+            "INSERT INTO finance.brokerages
+               (id, contract_id, broker_id, company_id, rate_kind, rate_value, ended_at, created_at)
+             VALUES (gen_random_uuid(), $1, $2, $3, 'per_sack', 10, now(), now())",
+            &brokered,
+            pg.kit.broker,
+        ),
+    ] {
+        sqlx::query(sql)
+            .bind(contract.id())
+            .bind(partner_id)
+            .bind(pg.kit.company_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    sqlx::query(
+        "UPDATE finance.contracts SET deleted_at = now(), removal_reason = 'Digitado duas vezes',
+           reopened_at = now(), reopened_by = gen_random_uuid(), reopen_reason = 'Pediu mais prazo'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let reasons_without = async |partner_id| {
+        ForgetEncontroReasonsUseCase::new(pg.repositories.clone())
+            .handle(&pg.kit.system(), partner_id, inbox("finance.PartnerPurged"))
+            .await
+            .unwrap();
+        let mut left = Vec::new();
+        for contract in [&alone, &shared, &brokered] {
+            let reasons: (String, String) = sqlx::query_as(
+                "SELECT removal_reason, reopen_reason FROM finance.contracts WHERE id = $1",
+            )
             .bind(contract.id())
             .fetch_one(&pool)
             .await
             .unwrap();
-    assert!(deleted.is_none());
+            left.push([reasons.0, reasons.1]);
+        }
+        left
+    };
+    let typed = ["Digitado duas vezes", "Pediu mais prazo"];
+    let forgotten = ["Removido a pedido do titular"; 2];
+
+    assert_eq!(reasons_without(Uuid::now_v7()).await, [typed; 3]);
+    assert_eq!(
+        reasons_without(pg.kit.supplier).await,
+        [typed, forgotten, typed]
+    );
+    assert_eq!(
+        reasons_without(pg.kit.broker).await,
+        [typed, forgotten, forgotten]
+    );
+    assert_eq!(reasons_without(pg.kit.producer).await, [forgotten; 3]);
 }
 
 #[sqlx::test(migrations = false)]

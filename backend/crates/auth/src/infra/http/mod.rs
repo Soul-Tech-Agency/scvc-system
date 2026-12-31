@@ -10,6 +10,7 @@ use std::net::IpAddr;
 use std::sync::Arc;
 
 use axum::Router;
+use axum::extract::DefaultBodyLimit;
 use axum::http::HeaderName;
 use axum::http::header::{CACHE_CONTROL, PRAGMA};
 use axum::routing::{delete, get, post};
@@ -176,6 +177,7 @@ pub fn router(
 }
 
 const MIN_INTROSPECTION_SECRET: usize = 32;
+const TOKEN_BODY_LIMIT: usize = 16 * 1024;
 
 pub fn assistant_router(
     pool: PgPool,
@@ -242,8 +244,14 @@ pub fn assistant_router(
             get(assistant::metadata),
         )
         .route("/oauth/authorize", get(assistant::authorize))
-        .route("/oauth/token", post(assistant::token))
-        .route("/oauth/revoke", post(assistant::revoke))
+        .route(
+            "/oauth/token",
+            post(assistant::token).layer(DefaultBodyLimit::max(TOKEN_BODY_LIMIT)),
+        )
+        .route(
+            "/oauth/revoke",
+            post(assistant::revoke).layer(DefaultBodyLimit::max(TOKEN_BODY_LIMIT)),
+        )
         .route("/oauth/introspect", post(assistant::introspect))
         .route(
             "/auth/assistant/authorizations/{id}",

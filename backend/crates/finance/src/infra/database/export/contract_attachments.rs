@@ -33,7 +33,6 @@ struct AttachmentRow {
     original_name: Option<String>,
     contract_kind: String,
     contract_number: Option<String>,
-    contract_removed: bool,
 }
 
 pub struct ExportedAttachment {
@@ -71,8 +70,7 @@ pub async fn attachments(
     let rows: Vec<AttachmentRow> = sqlx::query_as(
         "SELECT a.id, a.company_id, a.contract_id, a.kind, a.content_type, a.size_bytes,
                 a.sha256, a.uploaded_by, a.uploaded_at, a.removed_by, a.removed_at, a.original_name,
-                c.kind AS contract_kind, c.number AS contract_number,
-                c.deleted_at IS NOT NULL AS contract_removed
+                c.kind AS contract_kind, c.number AS contract_number
          FROM finance.contract_attachments a
          JOIN finance.contracts c ON c.id = a.contract_id
          WHERE a.company_id = $1 AND c.company_id = $1
@@ -104,7 +102,7 @@ pub async fn attachments(
             original_name: row.original_name,
         })
         .map_err(corrupt)?;
-        if !attachment.is_removed() && !row.contract_removed {
+        if !attachment.is_removed() {
             kept.push(exported.len());
         }
         exported.push(ExportedAttachment {

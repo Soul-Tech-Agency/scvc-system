@@ -141,7 +141,7 @@ describe("ProfilePage", () => {
       await screen.findByRole("region", { name: "Situação: Pronto para emitir notas de teste" }),
     ).toBeInTheDocument();
     expect(screen.getByText("BOA SAFRA LTDA:11222333000181")).toBeInTheDocument();
-    expect(screen.getByText("30/06/2027")).toBeInTheDocument();
+    expect(screen.getByText("30/06/2099")).toBeInTheDocument();
     expect(screen.getByText("Válido")).toBeInTheDocument();
     expect(within(screen.getByRole("region", { name: "Ambiente das notas" })).getByText("Homologação")).toBeInTheDocument();
     const save = screen.getByRole("button", { name: "Salvar" });
@@ -363,7 +363,7 @@ describe("CertificateDialog on the profile", () => {
   it("sends the file and the password as multipart and updates the section", async () => {
     const success = vi.spyOn(notify, "success");
     const { set } = serveProfile(aFiscalProfile({ certificate: null }));
-    const renewed = aFiscalProfile({ certificate: { owner: "NOVO TITULAR", expires_at: "2027-10-01T12:00:00Z" } });
+    const renewed = aFiscalProfile({ certificate: { owner: "NOVO TITULAR", expires_at: "2099-10-01T12:00:00Z" } });
     const forms = serveCertificate(() => {
       set(renewed);
       return Response.json({ data: renewed });

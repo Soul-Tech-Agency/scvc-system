@@ -463,7 +463,7 @@ test.describe("The weighing, finance, commercial, and purge areas against the re
       name: "Soja E2E 2026",
       crop: "soybean",
       starts_on: "2026-01-01",
-      ends_on: "2026-12-31",
+      ends_on: inDays(90),
     });
     const contract = await post<{ id: string }>(space, "/contracts", {
       kind: "purchase",

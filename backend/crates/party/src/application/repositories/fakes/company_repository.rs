@@ -20,6 +20,7 @@ pub struct FakeCompanyRepository {
     inbox: Mutex<Vec<InboxEntry>>,
     stale: Mutex<Vec<Uuid>>,
     corrupt: Mutex<Vec<Uuid>>,
+    canceled: Mutex<Vec<Company>>,
 }
 
 impl FakeCompanyRepository {
@@ -97,6 +98,12 @@ impl FakeCompanyRepository {
             ));
         }
         companies[index] = with_version(company, company.version() + 1)?;
+        if company
+            .purge_request()
+            .is_some_and(|request| request.status() == CompanyPurgeStatus::Canceled)
+        {
+            self.canceled.lock().unwrap().push(company.clone());
+        }
         Ok(())
     }
 }
@@ -222,6 +229,34 @@ impl CompanyRepository for FakeCompanyRepository {
                 .purge_request()
                 .is_some_and(|request| request.id() == purge_request_id)
         }))
+    }
+
+    async fn save_purge_request(
+        &self,
+        company: &Company,
+        action: &ActionPerformed,
+        events: &[EventEnvelope],
+    ) -> Result<bool, RepositoryError> {
+        if let Some(request) = company.purge_request() {
+            let since = request.created_at() - chrono::TimeDelta::hours(24);
+            let others = self
+                .all()
+                .iter()
+                .filter(|stored| stored.id() != company.id())
+                .chain(self.canceled.lock().unwrap().iter())
+                .filter_map(Company::purge_request)
+                .filter(|other| {
+                    other.requested_by() == request.requested_by() && other.created_at() > since
+                })
+                .count();
+            if others as i64
+                >= crate::enterprise::entities::company_purge_request::PURGE_REQUESTS_A_DAY
+            {
+                return Ok(false);
+            }
+        }
+        self.save(company, action, events).await?;
+        Ok(true)
     }
 
     async fn list_removed_owned_by(
