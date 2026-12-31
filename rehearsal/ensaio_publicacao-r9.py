@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Ensaio 9: o 8 mais o que as chaves ligadas na versao grande gravam, a fixacao usada excluida, a pagina da
-fazenda, o que entrou na 46c, na 47k, na 47t, na 48d, na 51e, na 51i, na 53e e na 55d, e o que a volta-r16 trouxe. A
-imagem que nao baixou tenta de novo.
+fazenda, o que entrou na 46c, na 47k, na 47t, na 48d, na 51e, na 51i, na 53e, na 55d, na 56y e na 58f, e o que a
+volta-r16 trouxe. A imagem que nao baixou tenta de novo.
 SO NA NUVEM.
 
   python3 ensaio_publicacao-r9.py --antiga A --nova N --volta V --pasta PASTA_NOVA
@@ -31,8 +31,8 @@ r7, r1 = r8.r7, r8.r7.r1
 Parada, T, MOTIVO = r8.Parada, r8.T, r8.MOTIVO
 APAGADO = "Removido a pedido do titular"
 
-r7.NOVA = "b5e6f066647fee25b54628769b58675a34708733"
-r7.VOLTA = "bcc8882e8cf47c755d0a8ba33d8ee08965b6e873"
+r7.NOVA = "50bae4e9ff35550a0d76818e5ae50a7a6b9d6ad5"
+r7.VOLTA = "5e4a31e420736de71321e0efeed6ac0179fd108a"
 
 FASES = ("nova", "volta", "ida")
 GRUPOS = {
@@ -134,6 +134,14 @@ DA_NOTA = (
     "nova: compra aberta de uma nota recebida fica ligada a ela, e a nota não abre uma segunda",
     "volta: as duas compras abertas de nota e as notas delas são lidas iguais, e uma compra é desfeita lá",
     "ida de novo: a nota da compra desfeita na volta abre outra, e a da que vale continua recusada")
+MAQUINA = (
+    "nova: conta a pagar da fazenda diz de que máquina é, e a busca por ela não traz a outra conta",
+    "volta: a conta abre sem a máquina e é corrigida, e a máquina é desativada lá",
+    "ida de novo: a conta corrigida na volta continua com a máquina, e outra não pode mais ter essa")
+PARTES = (
+    "nova: o vídeo de uma observação sobe em partes e é anexado, e dois envios ficam pela metade",
+    "volta: esse vídeo abre, os dois envios não continuam e a limpeza os encerra, e um deles vai inteiro",
+    "ida de novo: a observação tem os dois vídeos, e os dois envios continuam encerrados")
 # (linha em que entrou, a migracao que diz se a nova a tem, os grupos dela)
 POR_LINHA = (
     ("46c", "inventory/migrations/20270310110000_add_products_package_grams",
@@ -152,7 +160,9 @@ TROCA = "motivo da troca de safra"
 POR_TEXTO = (("fazenda", FAZENDA, "NOVA", f'"{SAIDAS}"', "backend/openapi.json"),
              ("outra_safra", OUTRA_SAFRA, "NOVA", TROCA, "backend/crates/weighing/src"),
              ("via", VIA, "VOLTA", "removing_the_contract_keeps_its_attachments", "backend/crates/finance/src"),
-             ("limites", LIMITES, "VOLTA", "company_purge_day_limit", "backend/crates/party/src"))
+             ("limites", LIMITES, "VOLTA", "company_purge_day_limit", "backend/crates/party/src"),
+             ("maquina", MAQUINA, "NOVA", "Esta máquina está desativada", "backend/crates/finance/src"),
+             ("partes", PARTES, "NOVA", "tasks_observation_attachment", "backend/crates/shared_kernel/src"))
 A_ESPERA, SEM_SALARIO = "/purchase-withholdings/waiting-for-note", "title_without_salary:read"
 SEM_VENDA, GUIAS_DO_MES = "/company-withdrawals", "/purchase-withholdings/guides"
 PREMIO, RETIDO, EMBALAGEM = 50_000, 3_000, 20_000  # R$ 500,00; 1,5% de uma compra de R$ 2.000,00; 20 kg
@@ -161,6 +171,10 @@ VALOR, SACA_FIXA = 5_000_000, 13_000  # centavos: contrato de R$ 50.000,00 a R$ 
 A_FIXAR, SACAS = 18 * T, 300  # a carga do contrato a fixar; a comissao e de 1%
 COM_ARQUIVOS = {"ENSAIO_AMBIENTE": "development", "S3_ENDPOINT": "http://rustfs:9000"}
 PDF = b"%PDF-1.4\n% via assinada inventada\n%%EOF\n"
+PARTE = 1024 * 1024  # bytes: todas as partes de um envio, menos a ultima
+# o que a subida muda, um minuto depois, no que ja existia: (tabela, o numero que sobe, o que muda junto)
+NA_SUBIDA = (("fiscal.invoices", "version", ()), ("finance.fiscal_notes", "source_version", ("updated_at",)))
+CONVITES = "staff.time_clock_invitations"
 EMITENTE = "45723174000110"  # de todas as notas inventadas
 DOCUMENTOS = ("22.333.444/0001-81", "22.333.555/0001-98", "22.333.666/0001-02", "22.333.777/0001-00")
 PEDIDOS_DEMAIS = "Cada pessoa pede para apagar companhias no máximo 3 vezes em 24 horas. Tente de novo mais tarde."
@@ -214,11 +228,17 @@ def nota_xml(dia, namespaces):
             f"<total><ICMSTot><vNF>1234.56</vNF></ICMSTot></total><infAdic>{mais}</infAdic></infNFe></NFe>").encode()
 
 
+def video(n):
+    """Um MP4 inventado de duas partes: a segunda so tem 13 bytes."""
+    return b"\0\0\0\x18ftypisom" + b"\0" * PARTE + bytes([n])
+
+
 def multiparte(campo, tipo, dados, **textos):
-    """(tipo, corpo) do envio de um arquivo, com os textos antes dele, como um navegador manda."""
+    """(tipo, corpo) do envio de um arquivo, com os textos antes dele, como um navegador manda. Sem campo, so eles."""
     limite = uuid.uuid4().hex
     partes = [(f'name="{nome}"', texto.encode()) for nome, texto in textos.items()]
-    partes.append((f'name="{campo}"; filename="arquivo"\r\nContent-Type: {tipo}', dados))
+    if campo:
+        partes.append((f'name="{campo}"; filename="arquivo"\r\nContent-Type: {tipo}', dados))
     corpo = b"".join(f"--{limite}\r\nContent-Disposition: form-data; {cabeca}\r\n\r\n".encode() + conteudo + b"\r\n"
                      for cabeca, conteudo in partes)
     return f"multipart/form-data; boundary={limite}", corpo + f"--{limite}--\r\n".encode()
@@ -287,6 +307,26 @@ class Estado(r8.Estado):
             if n < len(itens) and itens[n] not in self.recusadas:
                 self.tenta(itens if n == 0 else itens[n:n + 1], getattr(self, f"{FASES[n]}_{nome}"))
 
+    # ---------- o que se compara numa troca ----------
+
+    def perdas(self, antes, depois):
+        """A comparacao de sempre, sem o que a propria subida faz um minuto depois: antes ou depois dele, da igual."""
+        antes = {tabela: dict(linhas) for tabela, linhas in antes.items()}
+        for tabela, numero, junto in NA_SUBIDA:
+            for chave, linha in antes.get(tabela, {}).items():
+                agora = depois.get(tabela, {}).get(chave, linha)
+                if agora[numero] > linha[numero]:
+                    antes[tabela][chave] = {**linha, **{campo: agora[campo] for campo in (numero, *junto)}}
+        sumiram = {chave for chave in antes.get(CONVITES, {}) if chave not in depois.get(CONVITES, {})}
+        if sumiram:
+            sem_uso = {quem for quem, in self.sql(
+                "SELECT id FROM staff.employees WHERE user_id IS NOT NULL OR deleted_at IS NOT NULL "
+                f"OR terminated_on < '{self.hoje}'")}
+            for chave in sumiram:
+                if antes[CONVITES][chave]["employee_id"] in sem_uso:
+                    del antes[CONVITES][chave]
+        return super().perdas(antes, depois)
+
     # ---------- a api com arquivos ----------
 
     def inventa_ambiente(self):
@@ -318,11 +358,11 @@ class Estado(r8.Estado):
         self.espera(180, "a api saudável", lambda: self.docker(
             "inspect", "-f", "{{.State.Health.Status}}", api).strip() == "healthy")
 
-    def manda(self, empresa, metodo, caminho, tipo="application/json", corpo=None):
+    def manda(self, empresa, metodo, caminho, tipo="application/json", corpo=None, mais=()):
         """(codigo, bytes), para o que nao e JSON na ida ou na volta."""
         codigo, _, veio = self.http("api", metodo, caminho, corpo, {
             "Origin": r1.base.SITE, "X-Forwarded-For": "203.0.113.7", "Cookie": self.sessao, "X-Company-Id": empresa,
-            "Content-Type": tipo})
+            "Content-Type": tipo, **dict(mais)})
         return codigo, veio
 
     def manda_arquivo(self, empresa, caminho, campo, tipo, dados, **textos):
@@ -660,6 +700,8 @@ class Estado(r8.Estado):
         iguais = navegador == self.navegador, no_banco == hashlib.sha256(self.navegador.encode()).hexdigest()
         if iguais != (True, True):
             erros.append(f"(mesmo cookie, mesmo hash): {iguais}")
+        if self.chaves.get("LOCKOUT_PROTECTION_ACTIVE") != "ligado" and self.conta_linhas("auth.login_activity"):
+            erros.append("auth.login_activity tem linhas, com a chave dela desligada")
         self.confere(NAVEGADOR[2], erros, "a sessão da volta vale; mesmo cookie e mesmo hash")
 
     # ---------- peso da embalagem da semente ----------
@@ -874,6 +916,111 @@ class Estado(r8.Estado):
         outra = self.compra_da_nota(self.nota_solta)[0]
         erros += self.confere_nota_na_compra(outra, self.nota_solta, 101) + self.segunda_compra(self.nota_solta)
         self.confere(DA_NOTA[2], erros, "a nota livre abre outra compra; a da que vale, 422 invoice_has_purchase")
+
+    # ---------- a maquina de uma conta da fazenda ----------
+
+    def abre_conta(self, descricao, **mais):
+        return self.pede(self.fazenda, "POST", "/titles", {
+            "kind": "payable", "category_id": self.oficina, "description": descricao, "confirm_duplicate": True,
+            "installments": [{"amount": 45_000, "due_on": self.hoje.isoformat()}], **mais})
+
+    def confere_maquina(self, descricao):
+        veio = [(c["description"], c["machine_name"], c["id"] == self.do_trator) for c in self.api(
+            "GET", f"/titles?machine_id={self.maquina}&per_page=100", empresa=self.fazenda)]
+        certo = [(descricao, "Trator inventado", True)]
+        return [] if veio == certo else [f"(conta, máquina, é a dela): {veio}, e não {certo}"]
+
+    def nova_maquina(self):
+        f = self.fazenda
+        self.maquina = self.api("POST", "/machines", {"name": "Trator inventado", "kind": "tractor"}, empresa=f)["id"]
+        self.oficina = self.api("POST", "/categories", {"name": "Oficina", "kind": "expense"}, empresa=f)["id"]
+        codigos, contas = zip(*(self.abre_conta(descricao, **mais) for descricao, mais in (
+            ("Revisão inventada", {"machine_id": self.maquina}), ("Material inventado", {}))))
+        if codigos != (201, 201):
+            raise Parada(f"abrir as duas contas respondeu {codigos}: {str(contas)[:300]}")
+        self.do_trator = contas[0]["data"]["id"]
+        self.confere(MAQUINA[0], self.confere_maquina("Revisão inventada"), "duas contas; a busca traz só a do trator")
+
+    def volta_maquina(self):
+        caminho = f"/titles/{self.do_trator}"
+        conta = self.api("GET", caminho, empresa=self.fazenda)
+        self.pede_ok(self.fazenda, "PATCH", caminho, {
+            "version": conta["version"], "description": "Revisão corrigida na volta",
+            "installments": [{"amount": 45_000, "due_on": (self.hoje + dt.timedelta(days=30)).isoformat()}]})
+        self.pede_ok(self.fazenda, "PATCH", f"/machines/{self.maquina}", {"active": False})
+        self.confere(MAQUINA[1], ["a conta mostra a máquina lá"] if "machine_id" in conta else [],
+                     "descrição e vencimento novos; máquina desativada")
+
+    def ida_maquina(self):
+        erros = self.confere_maquina("Revisão corrigida na volta")
+        erros += self.recusado("outra conta com ela", '"field": "machine_id"',
+                               lambda: self.abre_conta("Outra conta", machine_id=self.maquina))
+        self.confere(MAQUINA[2], erros, "a descrição da volta, com a máquina; conta nova com ela, 422 em machine_id")
+
+    # ---------- o arquivo de uma observacao, enviado em partes ----------
+
+    def manda_parte(self, envio, dados, n):
+        """(codigo, as partes recebidas ou a recusa) da parte n desse envio."""
+        parte = dados[(n - 1) * PARTE:n * PARTE]
+        codigo, veio = self.manda(self.f, "PUT", f"/uploads/{envio}/parts/{n}", "application/octet-stream", parte,
+                                  {"Part-Sha256": hashlib.sha256(parte).hexdigest()})
+        veio = json.loads(veio)
+        return codigo, veio["data"]["received"] if codigo == 200 else veio
+
+    def anexa(self, *arquivo, **textos):
+        """O id do anexo novo da observacao."""
+        codigo, veio = self.manda_arquivo(self.f, self.observada + "/attachments", *arquivo, **textos)
+        if codigo != 201:
+            raise Parada(f"anexar o vídeo respondeu {codigo}: {str(veio)[:300]}")
+        return veio["data"]["id"]
+
+    def abre_video(self, anexo, dados):
+        codigo, veio = self.manda(self.f, "GET", f"{self.observada}/attachments/{anexo}")
+        return [] if (codigo, veio) == (200, dados) else [f"o vídeo respondeu {codigo}, com {len(veio)} bytes"]
+
+    def nova_partes(self):
+        def cria(caminho, corpo):
+            return self.api("POST", caminho, corpo, empresa=self.f)["id"]
+
+        area = cria("/areas", {"name": "Área dos vídeos"})
+        setor = cria("/sectors", {"area_id": area, "name": "Setor dos vídeos", "frequency_days": 7})
+        observacao = cria("/observations", {"sector_id": setor, "situation": "ok", "text": "Vídeo inventado"})
+        self.observada = f"/observations/{observacao}"
+        with self.com_arquivos("partes"):
+            inteiro, *self.pela_metade = (cria("/uploads", {
+                "purpose": "tasks_observation_attachment", "target": {"observation_id": observacao},
+                "size_bytes": len(video(n)), "sha256": hashlib.sha256(video(n)).hexdigest()}) for n in (1, 2, 3))
+            veio = [self.manda_parte(envio, video(n), parte) for envio, n, parte in (
+                (inteiro, 1, 1), (inteiro, 1, 2), (self.pela_metade[0], 2, 1), (self.pela_metade[1], 3, 1))]
+            erros = [] if veio == [(200, [1]), (200, [1, 2]), (200, [1]), (200, [1])] else [f"as partes: {veio}"]
+            self.em_partes = self.anexa(None, None, None, upload_id=inteiro)
+            erros += self.abre_video(self.em_partes, video(1))
+        self.confere(PARTES[0], erros, "duas partes, anexado, os mesmos bytes; os outros dois com uma parte de duas")
+
+    def volta_partes(self):
+        """Um a pessoa cancela, o outro vence. Aqui os prazos vencem por SQL, e a limpeza e a de um minuto depois da
+        subida, com os arquivos ligados: so ela apaga as partes."""
+        cancelado, vencido = self.pela_metade
+        codigo, veio = self.manda_parte(cancelado, video(2), 2)
+        erros = [] if codigo == 422 and '"field": "purpose"' in json.dumps(veio) else [f"a parte 2: {codigo} {veio}"]
+        self.pede_ok(self.f, "DELETE", f"/uploads/{cancelado}", aceita=(204,))
+        self.sql("UPDATE upload.sessions SET ended_at = ended_at - interval '3 minutes' "
+                 f"WHERE id = '{cancelado}'; UPDATE upload.sessions SET expires_at = now() WHERE id = '{vencido}'")
+        with self.com_arquivos("partes-na-volta"):
+            erros += self.abre_video(self.em_partes, video(1))
+            self.de_novo = self.anexa("file", "video/mp4", video(2))
+            self.espera(180, "a limpeza dos dois envios", lambda: self.conta_linhas(
+                f"upload.sessions WHERE (id = '{cancelado}' AND state = 'canceled' AND cleaned_at IS NOT NULL) "
+                f"OR (id = '{vencido}' AND state = 'expired')") == 2, passo=5)
+        self.confere(PARTES[1], erros, "os mesmos bytes; 422 em purpose; um cancelado, sem as partes, um vencido; 201")
+
+    def ida_partes(self):
+        veio = {anexo["id"] for anexo in self.api("GET", self.observada, empresa=self.f)["attachments"]}
+        envios = [self.api("GET", f"/uploads/{envio}", empresa=self.f)["state"] for envio in self.pela_metade]
+        erros = [] if veio == {self.em_partes, self.de_novo} else [f"são {len(veio)} vídeos, ou outros"]
+        if envios != ["canceled", "expired"]:
+            erros.append(f"os envios: {envios}")
+        self.confere(PARTES[2], erros, "os dois vídeos; um envio cancelado e um vencido")
 
     # ---------- pedido de compra aprovado ----------
 
@@ -1602,8 +1749,10 @@ def mais_escritas():
               "/employee-payments", "/employee-payments/{id}/cancel", "/products", "/integration-keys",
               "/sales/{id}/cancel", "/auth/codes", "/auth/sessions", "/input-purchases", "/partners",
               "/purchase-requests", "/purchase-requests/{id}/choose", "/purchase-requests/{id}/approve",
-              "/contracts/{id}/attachments", "/companies", "/company/purge", "/invoices", "/sectors", "/observations")
-        + rotas("put", modelo + "/{id}/draft") + rotas("patch", "/contracts/{id}", "/procurement/settings")
+              "/contracts/{id}/attachments", "/companies", "/company/purge", "/invoices", "/sectors", "/observations",
+              "/machines", "/uploads", "/observations/{id}/attachments")
+        + rotas("put", modelo + "/{id}/draft", "/uploads/{id}/parts/{n}")
+        + rotas("patch", "/contracts/{id}", "/procurement/settings")
         + rotas("delete", "/fixations/{id}", "/transactions/{id}", "/settlements/{id}", "/contracts/{id}",
                 "/partner-credits/{id}/moves/{move_id}"))
     r7.ESCRITAS["volta"] += (
@@ -1611,11 +1760,12 @@ def mais_escritas():
               modelo + "/{id}/issue-preview", "/employee-payments", "/sales/{id}/cancel", "/partners/{id}/purge",
               "/auth/codes", "/auth/sessions", "/purchase-requests", "/purchase-requests/{id}/choose",
               "/purchase-requests/{id}/approve", "/company/purge", "/auth/company-purge-confirmations", "/invoices",
-              modelo, modelo + "/{id}/publish", "/printable-forms/issued")
-        + rotas("put", modelo + "/{id}/draft")
-        + rotas("patch", "/contracts/{id}", "/sales/{id}", "/products/{id}", "/integration-keys/{id}")
+              modelo, modelo + "/{id}/publish", "/printable-forms/issued", "/observations/{id}/attachments")
+        + rotas("put", modelo + "/{id}/draft", "/uploads/{id}/parts/{n}")
+        + rotas("patch", "/contracts/{id}", "/sales/{id}", "/products/{id}", "/integration-keys/{id}", "/titles/{id}",
+                "/machines/{id}")
         + rotas("delete", "/fixations/{id}", "/transactions/{id}", "/settlements/{id}", "/partners/{id}",
-                "/contracts/{id}"))
+                "/contracts/{id}", "/uploads/{id}"))
 
 
 def instala_chaves():
@@ -1675,16 +1825,52 @@ def autoteste_dos_arquivos():
     partes = email.message_from_bytes(f"Content-Type: {tipo}\r\n\r\n".encode() + corpo).get_payload()
     assert [(p.get_param("name", header="Content-Disposition"), p.get_payload(decode=True)) for p in partes] == [
         ("number", b"999"), ("xml", b"<a/>\r\n")]
+    tipo, corpo = multiparte(None, None, None, upload_id="1")
+    parte, = email.message_from_bytes(f"Content-Type: {tipo}\r\n\r\n".encode() + corpo).get_payload()
+    assert (parte.get_filename(), parte.get_payload(decode=True)) == (None, b"1")
+    assert [len(video(1)[n * PARTE:][:PARTE]) for n in range(3)] == [PARTE, 13, 0]
+
+
+def autoteste_da_comparacao():
+    """So passa o que a subida muda; o resto da linha, um numero que desce e o convite de quem ainda o usa, nao."""
+    mudo = Estado.__new__(Estado)
+    mudo.hoje, mudo.sql = dt.date(2027, 1, 5), lambda texto: [["saiu"]]
+    antes = {"fiscal.invoices": {"1": {"version": 3, "number": "7"}},
+             "finance.fiscal_notes": {"1": {"source_version": 3, "updated_at": "a", "status": "active"}},
+             CONVITES: {"saiu": {"employee_id": "saiu"}, "fica": {"employee_id": "fica"}},
+             "finance.titles": {"1": {"version": 1}}}
+    casos = (
+        ((), []),
+        ((("fiscal.invoices", "1", "version", 4), ("finance.fiscal_notes", "1", "source_version", 4),
+          ("finance.fiscal_notes", "1", "updated_at", "b"), (CONVITES, "saiu")), []),
+        ((("fiscal.invoices", "1", "version", 4), ("fiscal.invoices", "1", "number", "8")),
+         ["fiscal.invoices mudou em number"]),
+        ((("fiscal.invoices", "1", "version", 2),), ["fiscal.invoices mudou em version"]),
+        ((("finance.fiscal_notes", "1", "updated_at", "b"),), ["finance.fiscal_notes mudou em updated_at"]),
+        ((("finance.fiscal_notes", "1", "source_version", 4), ("finance.fiscal_notes", "1", "status", "inactive")),
+         ["finance.fiscal_notes mudou em status"]),
+        ((("fiscal.invoices", "1"),), ["fiscal.invoices perdeu uma linha"]),
+        (((CONVITES, "fica"),), [f"{CONVITES} perdeu uma linha"]),
+        ((("finance.titles", "1", "version", 2),), ["finance.titles mudou em version"]))
+    for mudancas, certo in casos:
+        depois = {tabela: {chave: dict(linha) for chave, linha in linhas.items()} for tabela, linhas in antes.items()}
+        for tabela, chave, *campo in mudancas:
+            if campo:
+                depois[tabela][chave][campo[0]] = campo[1]
+            else:
+                del depois[tabela][chave]
+        assert mudo.perdas(antes, depois) == certo, (mudancas, mudo.perdas(antes, depois))
 
 
 def autoteste():
     r8.autoteste()
     autoteste_da_rede()
     autoteste_dos_arquivos()
+    autoteste_da_comparacao()
     por_linha = [grupo for _, _, grupos in POR_LINHA for grupo in grupos.items()]
     grupos = [("fixacao", FIXACAO), ("pedido", PEDIDO), *(g[:2] for g in POR_TEXTO), *por_linha, *GRUPOS.values()]
     nomes = [item for _, itens in grupos for item in itens] + [V_PAGINAS]
-    assert len(set(nomes)) == len(nomes) == 73
+    assert len(set(nomes)) == len(nomes) == 79
     assert not set(nomes) & {*r7.ESPERAS, *r7.NOVOS, *r8.ITENS}
     for nome, itens in grupos:
         for fase, _ in zip(FASES, itens):

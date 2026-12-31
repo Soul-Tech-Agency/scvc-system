@@ -10,11 +10,11 @@ on:
       nova:
         description: New version (SHA or pushed branch)
         required: true
-        default: b5e6f066647fee25b54628769b58675a34708733
+        default: 50bae4e9ff35550a0d76818e5ae50a7a6b9d6ad5
       volta:
         description: Prepared way back (SHA or pushed branch)
         required: true
-        default: bcc8882e8cf47c755d0a8ba33d8ee08965b6e873
+        default: 5e4a31e420736de71321e0efeed6ac0179fd108a
 
 permissions:
   contents: read
