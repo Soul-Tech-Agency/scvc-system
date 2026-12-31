@@ -54,7 +54,7 @@ export function InputPurchaseReverse({
   const withoutEntry =
     INPUT_PURCHASE_UNDO_ASKS_REASON && purchase !== null && movements.isSuccess && entry === null;
   const fresh = useQuery({ ...inputPurchaseQueryOptions(purchase?.id ?? ""), enabled: withoutEntry });
-  const version = withoutEntry ? fresh.data?.version : undefined;
+  const version = withoutEntry && fresh.data?.awaits_delivery ? fresh.data.version : undefined;
   const undoneToo =
     purchase === null || purchase.title_has_settlements
       ? []

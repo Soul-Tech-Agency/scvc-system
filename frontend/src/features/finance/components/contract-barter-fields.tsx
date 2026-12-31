@@ -80,7 +80,7 @@ export function useBarterChoice(form: ContractForm, current: Contract | null, lo
       id: purchase.id,
       purchased_on: purchase.purchased_on,
       invoice_number: purchase.invoice_number,
-      total: purchase.total,
+      total: purchase.total ?? 0,
       products: purchase.items.map((item) => item.product_name ?? ""),
     }));
   const options = [...own, ...free];

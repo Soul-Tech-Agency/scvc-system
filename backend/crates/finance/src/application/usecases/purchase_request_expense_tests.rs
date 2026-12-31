@@ -116,6 +116,7 @@ async fn register_purchase_with(
                 freight: None,
                 purchase_request_id: Some(request),
                 purchase_request_version: version,
+                awaits_delivery: false,
                 retry: None,
             },
         )

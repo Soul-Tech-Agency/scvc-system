@@ -8,9 +8,10 @@ import {
 } from "@tanstack/react-query";
 
 import { api, companyHeaders, dataOf } from "@/lib/api/client";
-import { mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKey } from "@/lib/api/register-key";
+import { mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKey, useRegisterKeys } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
 import { movementKeys } from "@/lib/records/movements";
+import { stockBalanceKeys } from "@/lib/records/stock-balances";
 
 import {
   cardBillKeys,
@@ -63,6 +64,24 @@ export async function undoInputPurchase(
   return dataOf(await api.POST("/input-purchases/{id}/undo", { params: { path: { id } }, body })).data;
 }
 
+export const RECEIVE_INPUT_PATH = "/input-purchases/{id}/receipts";
+
+export type ReceiveInputBody = components["schemas"]["RegisterInputReceiptBody"];
+
+export async function receiveInput(
+  purchaseId: string,
+  body: ReceiveInputBody,
+  key: string,
+  companyId?: string,
+): Promise<{ purchase: InputPurchase; alreadySaved: boolean }> {
+  const result = await api.POST(RECEIVE_INPUT_PATH, {
+    body,
+    params: { path: { id: purchaseId }, header: { "Idempotency-Key": key } },
+    headers: companyHeaders(companyId),
+  });
+  return { purchase: dataOf(result).data, alreadySaved: result.response.status === 200 };
+}
+
 export function inputPurchaseListQueryOptions(params: InputPurchaseListParams) {
   return queryOptions({
     queryKey: inputPurchaseKeys.list(params),
@@ -88,6 +107,16 @@ export function alikeInputPurchasesQueryOptions(supplierId: string | null, categ
 
 export function useInputPurchases(params: InputPurchaseListParams) {
   return useQuery({ ...inputPurchaseListQueryOptions(params), placeholderData: keepPreviousData });
+}
+
+export const PENDING_DELIVERY_PARAMS: InputPurchaseListParams = { pending_delivery: true, page: 1, per_page: 1 };
+
+export function usePendingDeliveryCount({ enabled }: { enabled: boolean }) {
+  return useQuery({
+    queryKey: [...inputPurchaseKeys.list(PENDING_DELIVERY_PARAMS), "count"] as const,
+    queryFn: async ({ signal }) => (await fetchInputPurchases(PENDING_DELIVERY_PARAMS, signal)).meta.total,
+    enabled,
+  });
 }
 
 function refreshAfterInputPurchase(queryClient: QueryClient) {
@@ -130,5 +159,39 @@ export function useUndoInputPurchase() {
       return refreshAfterInputPurchase(queryClient);
     },
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+  });
+}
+
+export function useReceiveInput() {
+  const queryClient = useQueryClient();
+  const keyOf = useRegisterKeys(RECEIVE_INPUT_PATH);
+  return useMutation({
+    mutationFn: ({
+      purchaseId,
+      answerLost,
+      ...body
+    }: ReceiveInputBody & { purchaseId: string; answerLost?: boolean }) => {
+      const { companyId, send } = keyOf(purchaseId);
+      return send(
+        async (key, version) =>
+          refuseUnexpectedRepeat(
+            await receiveInput(purchaseId, { ...body, version: Number(version) }, key, companyId),
+            answerLost,
+          ),
+        String(body.version),
+      );
+    },
+    onSuccess: ({ purchase }) => {
+      queryClient.setQueryData(inputPurchaseKeys.detail(purchase.id), purchase);
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: inputPurchaseKeys.lists() }),
+        queryClient.invalidateQueries({ queryKey: movementKeys.all }),
+        queryClient.invalidateQueries({ queryKey: stockBalanceKeys.all }),
+      ]);
+    },
+    onError: (error) => {
+      if (mayHaveBeenSaved(error)) void queryClient.invalidateQueries({ queryKey: inputPurchaseKeys.all });
+      return refreshPermissionsOnForbidden(queryClient, error);
+    },
   });
 }

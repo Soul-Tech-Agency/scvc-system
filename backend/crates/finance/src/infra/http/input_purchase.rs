@@ -20,6 +20,9 @@ use crate::application::usecases::input_purchase::get::{
 use crate::application::usecases::input_purchase::list::{
     ListInputPurchasesRequest, ListInputPurchasesUseCase,
 };
+use crate::application::usecases::input_purchase::receive::{
+    ReceiveInputPurchaseRequest, ReceiveInputPurchaseUseCase, ReceivedItemInput,
+};
 use crate::application::usecases::input_purchase::register::{
     InputItemInput, PaidFromInput, PurchaseFreightInput, RegisterInputPurchaseRequest,
     RegisterInputPurchaseUseCase,
@@ -99,6 +102,8 @@ pub struct RegisterInputPurchaseBody {
     purchase_request_id: Option<Uuid>,
     /// That purchase request's version the caller saw; refused if it is another now
     purchase_request_version: Option<i64>,
+    /// `true`: the goods didn't come yet; else they enter the stock now
+    awaits_delivery: Option<bool>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -112,10 +117,15 @@ pub struct InputPurchaseItemData {
     product_subcategory: Option<String>,
     #[schema(required = true, example = "liter")]
     product_unit: Option<String>,
+    /// It has no page any more; its name comes still, unless it was deleted for good
+    #[schema(required = false, example = false)]
+    product_removed: bool,
     quantity: i64,
-    cost: i64,
+    #[schema(required = true)]
+    cost: Option<i64>,
     /// What the item enters the stock with: its cost and its share of the freight
-    stock_cost: i64,
+    #[schema(required = true)]
+    stock_cost: Option<i64>,
     /// Seeds in kg: grams per package, as they were when it was bought
     #[schema(required = true, example = 20_000)]
     package_grams: Option<i64>,
@@ -136,7 +146,7 @@ pub struct InputPurchaseItemData {
     missing_quantity: i64,
     /// The part of `stock_cost` still to come
     #[schema(required = false)]
-    missing_cost: i64,
+    missing_cost: Option<i64>,
 }
 
 /// `null` for the names and the texts typed when an integration key or the assistant asks
@@ -160,7 +170,8 @@ pub struct InputReceiptItemData {
     /// What came beyond what was bought
     excess: i64,
     /// What it entered the stock with
-    cost: i64,
+    #[schema(required = true)]
+    cost: Option<i64>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -184,7 +195,8 @@ pub struct InputPurchaseClosingData {
     #[schema(example = 1)]
     line: i16,
     quantity: i64,
-    cost: i64,
+    #[schema(required = true)]
+    cost: Option<i64>,
     /// `null` when an integration key or the assistant asks
     #[schema(required = true)]
     reason: Option<String>,
@@ -221,7 +233,8 @@ pub struct InputPurchaseData {
     #[schema(example = "registered")]
     status: String,
     /// What the supplier is paid: the items and the freight of the same nota
-    total: i64,
+    #[schema(required = true)]
+    total: Option<i64>,
     /// The freight in the cost of the items, `null` without one
     #[schema(required = true, example = 100_000)]
     freight_value: Option<i64>,
@@ -276,7 +289,7 @@ impl InputPurchaseData {
                 .category(purchase.category_id())
                 .map(|category| category.name().to_string()),
             status: purchase.status().as_str().to_string(),
-            total: purchase.total(),
+            total: Some(purchase.total()),
             freight_value: purchase.freight_value(),
             freight_id: purchase.freight_id(),
             items: purchase
@@ -293,16 +306,17 @@ impl InputPurchaseData {
                         product_subcategory: product
                             .and_then(|product| product.subcategory.clone()),
                         product_unit: product.map(|product| product.unit.clone()),
+                        product_removed: labels.product_removed(item.product_id()),
                         quantity: item.quantity(),
-                        cost: item.cost(),
-                        stock_cost,
+                        cost: Some(item.cost()),
+                        stock_cost: Some(stock_cost),
                         package_grams: item.package_grams(),
                         line,
                         received_quantity: delivered.received,
                         excess_quantity: delivered.excess,
                         closed_quantity: delivered.closed,
                         missing_quantity: delivered.missing,
-                        missing_cost: delivered.missing_cost,
+                        missing_cost: Some(delivered.missing_cost),
                     }
                 })
                 .collect(),
@@ -336,7 +350,7 @@ impl InputPurchaseData {
                             line: item.line,
                             quantity: item.quantity,
                             excess: item.excess,
-                            cost: item.cost,
+                            cost: Some(item.cost),
                         })
                         .collect(),
                     undone: undone_data(receipt.undone.as_ref(), labels),
@@ -349,7 +363,7 @@ impl InputPurchaseData {
                     id: closing.id,
                     line: closing.line,
                     quantity: closing.quantity,
-                    cost: closing.cost,
+                    cost: Some(closing.cost),
                     reason: closing.reason.clone(),
                     closed_by_name: name(closing.closed_by),
                     closed_at: closing.closed_at,
@@ -357,6 +371,41 @@ impl InputPurchaseData {
                 })
                 .collect(),
         }
+    }
+}
+
+impl InputPurchaseData {
+    /// Who only receives the goods sees no price.
+    fn seen_by(self, actor: &Actor) -> Self {
+        if actor.has("input_purchase:read") {
+            self
+        } else {
+            self.without_values()
+        }
+    }
+
+    fn without_values(mut self) -> Self {
+        self.total = None;
+        self.freight_value = None;
+        self.freight_id = None;
+        self.barter_contract_id = None;
+        self.title = TitleSummaryData::of(None, 0, 0, 0);
+        for item in &mut self.items {
+            item.cost = None;
+            item.stock_cost = None;
+            item.missing_cost = None;
+        }
+        for item in self
+            .receipts
+            .iter_mut()
+            .flat_map(|receipt| &mut receipt.items)
+        {
+            item.cost = None;
+        }
+        for closing in &mut self.closings {
+            closing.cost = None;
+        }
+        self
     }
 }
 
@@ -404,13 +453,13 @@ pub struct InputPurchaseListQuery {
     ),
     responses(
         (status = 200, description = "The same `Idempotency-Key` and body again: the input purchase the first request saved, as it is now, with `barter_contract_id` always `null`, and the payable's fields `null` for a caller without `input_purchase:read`; nothing is saved, and `inventory` registers no other entry", body = InputPurchaseBody),
-        (status = 201, description = "The input purchase and its payable; `inventory` then registers one entry per item in the company's own stock", body = InputPurchaseBody),
+        (status = 201, description = "The input purchase and its payable; `inventory` then registers one entry per item in the company's own stock, or none yet with `awaits_delivery`", body = InputPurchaseBody),
         (status = 400, description = "Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `input_purchase:create`, or `freight:create` when the freight is of a carrier (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The card, or: The supplier, the carrier, a product, the category, the account, or the purchase request (`purchase_request_id`) doesn't exist in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "`card_id` debits another account than `account_id`, or has another account of its own (`card_account_changed`); The category or the account was removed at the same time, or another expense of the same purchase request is being registered (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`), or the month of a bill already checked (`period_closed`); A grain product (`product_is_grain`), an income category (`category_kind_mismatch`), installments that don't add up (`installments_total_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`), changed since the version sent (`purchase_request_changed`), or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`); the `Idempotency-Key` already saved a purchase with another body (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`)", body = ErrorBody),
+        (status = 422, description = "The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`), or the month of a bill already checked (`period_closed`); A grain product (`product_is_grain`), an income category (`category_kind_mismatch`), installments that don't add up (`installments_total_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`), changed since the version sent (`purchase_request_changed`), or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`); `awaits_delivery` before it can be used (`input_receipt_unavailable`); the `Idempotency-Key` already saved a purchase with another body (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -443,6 +492,7 @@ pub async fn register(
                     freight: body.freight.map(Into::into),
                     purchase_request_id: body.purchase_request_id,
                     purchase_request_version: body.purchase_request_version,
+                    awaits_delivery: body.awaits_delivery.unwrap_or_default(),
                 },
             )
             .await?;
@@ -458,7 +508,7 @@ pub async fn register(
                 &response.data,
                 &response.labels,
                 None,
-                &Deliveries::default(),
+                &response.deliveries,
             ),
         }),
     ))
@@ -472,10 +522,10 @@ pub async fn register(
     security(("session" = []), ("integration_key" = [])),
     params(InputPurchaseListQuery),
     responses(
-        (status = 200, description = "The company's input purchases, latest first (`purchased_on`, `created_at`, then `id`); `product_id` finds the purchases with an item of that product; `from` and `to` are dates on `purchased_on`; `in_barter` finds the purchases in (`true`) or out of (`false`) a sale contract's barter part, and `barter_contract_id` names that contract", body = InputPurchaseListBody),
+        (status = 200, description = "The company's input purchases, latest first (`purchased_on`, `created_at`, then `id`); `product_id` finds the purchases with an item of that product; `from` and `to` are dates on `purchased_on`; `in_barter` finds the purchases in (`true`) or out of (`false`) a sale contract's barter part, and `barter_contract_id` names that contract; without `input_purchase:read`, the costs, the total, the freight, the payable, and that contract come empty", body = InputPurchaseListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `input_purchase:read` (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `input_purchase:read`, and `input_receipt:create` too (`forbidden`)", body = ErrorBody),
         (status = 422, description = "Invalid page, status, or period (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -514,6 +564,7 @@ pub async fn list(
                     response.barter_contracts.get(&purchase.id()).copied(),
                     response.deliveries.get(&purchase.id()).unwrap_or(&none),
                 )
+                .seen_by(&actor)
             })
             .collect(),
         meta: response.meta,
@@ -528,10 +579,10 @@ pub async fn list(
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The input purchase's id")),
     responses(
-        (status = 200, description = "The input purchase, with its items and its payable", body = InputPurchaseBody),
+        (status = 200, description = "The input purchase, with its items and its payable; without `input_purchase:read`, the costs, the total, the freight, the payable, and `barter_contract_id` come empty", body = InputPurchaseBody),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `input_purchase:read` (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `input_purchase:read`, and `input_receipt:create` too (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such input purchase in the company (`not_found`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -551,7 +602,8 @@ pub async fn get(
             &response.labels,
             response.barter_contract_id,
             &response.deliveries,
-        ),
+        )
+        .seen_by(&actor),
     }))
 }
 
@@ -614,6 +666,102 @@ pub async fn undo(
             &response.deliveries,
         ),
     }))
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RegisterInputReceiptItemBody {
+    /// The item's `line`
+    #[schema(example = 1)]
+    line: i16,
+    /// All that came, in the unit of the item's `quantity`
+    #[schema(minimum = 1, example = 1_000_000)]
+    quantity: i64,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RegisterInputReceiptBody {
+    /// The purchase's current `version`
+    #[schema(example = 0)]
+    version: i64,
+    #[schema(example = "2026-03-12")]
+    received_on: NaiveDate,
+    /// Required, and kept, only when more came than was missing
+    #[schema(example = "O fornecedor mandou a mais", max_length = 10000)]
+    excess_reason: Option<String>,
+    /// Only the items that came
+    items: Vec<RegisterInputReceiptItemBody>,
+}
+
+#[utoipa::path(
+    post,
+    path = "/input-purchases/{id}/receipts",
+    operation_id = "finance_input_receipt_register",
+    tag = "finance",
+    security(("session" = [])),
+    params(
+        ("id" = Uuid, Path, description = "The input purchase's id"),
+        ("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per receipt, sent again with every retry of the same request. For 7 days, the same key and body answer the purchase as it is now, and save nothing"),
+    ),
+    request_body = RegisterInputReceiptBody,
+    responses(
+        (status = 200, description = "The same `Idempotency-Key` and body again: the purchase as it is now; nothing is saved", body = InputPurchaseBody),
+        (status = 201, description = "The purchase with the new receipt; `inventory` then registers one entry per item that came, on `received_on`. No bill changes. Without `input_purchase:read`, the values come empty, as in `GET /input-purchases/{id}`", body = InputPurchaseBody),
+        (status = 400, description = "Malformed id, body or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `input_receipt:create`, or not a person on screen (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such input purchase in the company, or one of the products was deleted for good (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The purchase changed since `version`, or at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The purchase entered the stock at its register, or was undone (`input_purchase_not_waiting`); `invalid` on `items` (none, zero or less, a line repeated or that the purchase doesn't have), on `received_on` (after today) or on `excess_reason`; what was missing of an item was closed (`input_item_closed`); the month of `received_on` is closed (`period_closed`); `idempotency_key_reused`; the receipt that key saved was undone since (`idempotency_record_removed`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn receive(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    IdempotentJson(body, retry): IdempotentJson<RegisterInputReceiptBody>,
+) -> Result<(StatusCode, Json<InputPurchaseBody>), UseCaseError> {
+    let response =
+        ReceiveInputPurchaseUseCase::new(finance.repositories.clone(), finance.ports.clone())
+            .handle(
+                &actor,
+                ReceiveInputPurchaseRequest {
+                    id,
+                    version: body.version,
+                    received_on: body.received_on,
+                    excess_reason: body.excess_reason,
+                    items: body
+                        .items
+                        .iter()
+                        .map(|item| ReceivedItemInput {
+                            line: item.line,
+                            quantity: item.quantity,
+                        })
+                        .collect(),
+                    retry,
+                },
+            )
+            .await?;
+    let status = if response.replayed {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
+    let received = response.data;
+    Ok((
+        status,
+        Json(InputPurchaseBody {
+            data: InputPurchaseData::new(
+                &received.data,
+                &received.labels,
+                received.barter_contract_id,
+                &received.deliveries,
+            )
+            .seen_by(&actor),
+        }),
+    ))
 }
 
 #[derive(Debug, Deserialize, IntoParams)]

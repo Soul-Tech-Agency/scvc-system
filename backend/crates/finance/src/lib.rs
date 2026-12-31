@@ -21,7 +21,7 @@ pub use application::ports::partner_directory::{
     PartnerSummary,
 };
 pub use application::ports::planting_directory::{MachineInfo, PlantingDirectory, PlantingInfo};
-pub use application::ports::product_catalog::{ProductCatalog, ProductInfo};
+pub use application::ports::product_catalog::{ProductCatalog, ProductInfo, RecordedProductInfo};
 pub use application::ports::purchase_request_directory::{
     PurchaseRequestDirectory, PurchaseRequestInfo,
 };

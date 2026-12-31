@@ -49,7 +49,7 @@ const REVERSAL_REASON_CEILING: usize = 5_000;
 /// Why a payment carries interest or a discount: optional, and only when it has one of them.
 const ADJUSTMENT_REASON_MAX: usize = 10_000;
 
-/// Why an input purchase or one receipt of it is undone.
+/// Why an input purchase or one receipt of it is undone, or why more came than was bought.
 const INPUT_REASON_MAX: usize = 10_000;
 
 /// Any text, with line breaks, trimmed; empty when nothing was typed.
@@ -85,11 +85,20 @@ pub fn reversal_reason(input: &str) -> Result<String, DomainError> {
 
 /// `None` when nothing was typed.
 pub fn input_undo_reason(input: &str) -> Result<Option<String>, DomainError> {
+    input_reason(input, "reason")
+}
+
+/// Why more of an input came than was bought; `None` when nothing was typed.
+pub fn input_excess_reason(input: &str) -> Result<Option<String>, DomainError> {
+    input_reason(input, "excess_reason")
+}
+
+fn input_reason(input: &str, field: &'static str) -> Result<Option<String>, DomainError> {
     let max = (
         INPUT_REASON_MAX,
         "O motivo deve ter no máximo 10.000 caracteres.",
     );
-    let text = typed_reason(input, "reason", max)?;
+    let text = typed_reason(input, field, max)?;
     Ok((!text.is_empty()).then(|| text.to_string()))
 }
 

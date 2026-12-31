@@ -466,6 +466,7 @@ async fn an_input_purchase_paid_from_a_closed_month_is_refused() {
                 freight: None,
                 purchase_request_id: None,
                 purchase_request_version: None,
+                awaits_delivery: false,
             },
         )
         .await;
@@ -772,6 +773,7 @@ fn every_catalog_writer_commits_through_the_period_lock() {
         ("card/remove_payment.rs", "period_lock::commit("),
         ("account/register.rs", "period_lock::commit_opening("),
         ("account/update.rs", "period_lock::commit_opening("),
+        ("input_purchase/receive.rs", "period_lock::commit("),
         ("input_purchase/register.rs", "period_lock::commit("),
         ("input_purchase/undo.rs", "period_lock::commit("),
         ("employee_payment/register.rs", "period_lock::commit("),

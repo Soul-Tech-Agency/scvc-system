@@ -1,6 +1,7 @@
 //! #107: what a purchase of inputs still lacks, read from PostgreSQL.
 use std::sync::Arc;
 
+use shared_kernel::idempotency::RequestKey;
 use shared_kernel::{Actor, PageRequest, RepositoryError, UseCaseError};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -17,6 +18,10 @@ use crate::application::usecases::fixtures::{date, inbox, owner};
 use crate::application::usecases::forget_encontro_reasons::ForgetEncontroReasonsUseCase;
 use crate::application::usecases::input_purchase::get::{
     GetInputPurchaseRequest, GetInputPurchaseResponse, GetInputPurchaseUseCase,
+};
+use crate::application::usecases::input_purchase::receive::{
+    ReceiveInputPurchaseRequest, ReceiveInputPurchaseResponse, ReceiveInputPurchaseUseCase,
+    ReceivedItemInput,
 };
 use crate::application::usecases::input_purchase::reject_receipt::{
     RejectInputReceiptRequest, RejectInputReceiptUseCase,
@@ -699,4 +704,113 @@ async fn the_purge_of_the_company_leaves_no_receipt_or_closing(pool: PgPool) {
     .await
     .unwrap();
     assert_eq!(left, 0);
+}
+
+/// 3.100 kg of the 3.000 that were bought.
+async fn receive_by_id(
+    docs: &Docs,
+    actor: &Actor,
+    id: Uuid,
+    key: Option<Uuid>,
+) -> Result<ReceiveInputPurchaseResponse, UseCaseError> {
+    ReceiveInputPurchaseUseCase::new(docs.repositories.clone(), docs.kit.ports.clone())
+        .handle(
+            actor,
+            ReceiveInputPurchaseRequest {
+                id,
+                version: 0,
+                received_on: date("2026-03-12"),
+                excess_reason: Some("Veio a mais".to_string()),
+                items: vec![ReceivedItemInput {
+                    line: 1,
+                    quantity: 3_100_000,
+                }],
+                retry: key.map(|key| RequestKey {
+                    key,
+                    request_hash: "same".to_string(),
+                }),
+            },
+        )
+        .await
+}
+
+const CHANGED: &str = "Esta compra mudou desde que você abriu. Atualize e tente de novo.";
+
+fn refused_as_changed<T>(result: Result<T, UseCaseError>) -> bool {
+    matches!(result, Err(UseCaseError::Conflict { message, .. }) if message == CHANGED)
+}
+
+#[sqlx::test(migrations = false)]
+async fn of_two_receipts_at_the_same_time_one_is_saved_whole(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let id = waiting(&docs).await;
+    let owner = docs.owner();
+
+    let (first, second) = tokio::join!(
+        Box::pin(receive_by_id(&docs, &owner, id, None)),
+        Box::pin(receive_by_id(&docs, &owner, id, None))
+    );
+
+    assert_ne!(first.is_ok(), second.is_ok());
+    assert!(refused_as_changed(first) || refused_as_changed(second));
+    let answer = got(&docs, &owner, id).await;
+    assert_eq!(answer.data.version(), 1);
+    assert_eq!(answer.deliveries.receipts.len(), 1);
+    let receipt = &answer.deliveries.receipts[0];
+    assert_eq!(receipt.received_on, date("2026-03-12"));
+    assert_eq!(receipt.received_by, owner.user_id().unwrap());
+    assert_eq!(receipt.excess_reason.as_deref(), Some("Veio a mais"));
+    let item = receipt.items[0];
+    assert_eq!(
+        (item.quantity, item.excess, item.cost),
+        (3_100_000, 100_000, 1_000_000)
+    );
+    assert_eq!(undos_told(&pool, "finance.input_receipt.register").await, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_same_key_twice_at_the_same_time_saves_one_receipt(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let id = waiting(&docs).await;
+    let (owner, key) = (docs.owner(), Some(Uuid::now_v7()));
+
+    let (first, second) = tokio::join!(
+        Box::pin(receive_by_id(&docs, &owner, id, key)),
+        Box::pin(receive_by_id(&docs, &owner, id, key))
+    );
+
+    assert_ne!(first.unwrap().replayed, second.unwrap().replayed);
+    let answer = got(&docs, &owner, id).await;
+    assert_eq!(answer.deliveries.receipts.len(), 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_receipt_and_the_undo_of_its_purchase_never_both_go_through(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let owner = docs.owner();
+    let id = waiting(&docs).await;
+
+    let (received, undone) = tokio::join!(
+        Box::pin(receive_by_id(&docs, &owner, id, None)),
+        Box::pin(undo_by_id(&docs, id))
+    );
+
+    assert_ne!(received.is_ok(), undone.is_ok());
+    let answer = got(&docs, &owner, id).await;
+    assert_eq!(answer.data.undone().is_some(), undone.is_ok());
+    assert_eq!(
+        answer.deliveries.receipts.len(),
+        usize::from(received.is_ok())
+    );
+
+    let first_received = waiting(&docs).await;
+    receive_by_id(&docs, &owner, first_received, None)
+        .await
+        .unwrap();
+    assert!(undo_by_id(&docs, first_received).await.is_err());
+    let first_undone = waiting(&docs).await;
+    undo_by_id(&docs, first_undone).await.unwrap();
+    assert!(refused_as_changed(
+        receive_by_id(&docs, &owner, first_undone, None).await
+    ));
 }

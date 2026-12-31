@@ -29,6 +29,7 @@ use crate::enterprise::entities::employee_payment::EmployeePayment;
 use crate::enterprise::entities::fixation::Fixation;
 use crate::enterprise::entities::freight::Freight;
 use crate::enterprise::entities::harvest_closing::HarvestClosing;
+use crate::enterprise::entities::input_delivery::InputReceipt;
 use crate::enterprise::entities::input_purchase::InputPurchase;
 use crate::enterprise::entities::intercompany_payment::IntercompanyPayment;
 use crate::enterprise::entities::intercompany_refund::IntercompanyRefund;
@@ -388,6 +389,14 @@ pub struct UndoneReceipt {
     pub reason: &'static str,
 }
 
+/// A receipt of a purchase that waits, just saved.
+#[derive(Debug, Clone)]
+pub struct NewInputReceipt {
+    pub company_id: Uuid,
+    pub input_purchase_id: Uuid,
+    pub receipt: InputReceipt,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Changes {
     /// The request's `Idempotency-Key` and the record it saves: claimed first, before any lock.
@@ -487,6 +496,8 @@ pub struct Changes {
     pub input_purchases: Vec<Stored<InputPurchase>>,
     /// Each goes with its purchase in `input_purchases`, whose version goes up with it.
     pub undone_receipts: Vec<UndoneReceipt>,
+    /// As `undone_receipts`.
+    pub new_receipts: Vec<NewInputReceipt>,
     pub employee_payments: Vec<Stored<EmployeePayment>>,
     pub freights: Vec<Stored<Freight>>,
     pub withholding_taxes: Vec<Stored<WithholdingTax>>,
