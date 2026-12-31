@@ -83,6 +83,9 @@ pub struct EventEnvelope {
     pub actor: CallerKind,
     pub sensitive: bool,
     pub payload: serde_json::Value,
+    /// The tries that failed before this one, filled by the outbox's `claim`; never stored.
+    #[serde(skip)]
+    pub attempts: i32,
 }
 
 impl EventEnvelope {
@@ -104,6 +107,7 @@ impl EventEnvelope {
             actor,
             sensitive: E::SENSITIVE,
             payload: serde_json::to_value(event).unwrap_or(serde_json::Value::Null),
+            attempts: 0,
         }
     }
 }

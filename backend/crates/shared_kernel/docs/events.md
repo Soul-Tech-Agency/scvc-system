@@ -14,6 +14,7 @@ pub struct EventEnvelope {
     pub actor: CallerKind,
     pub sensitive: bool,
     pub payload: serde_json::Value,
+    pub attempts: i32,
 }
 
 impl EventEnvelope {
@@ -35,7 +36,7 @@ pub struct InboxEntry {
 ```
 
 - An event is **sensitive** (`SENSITIVE = true`, copied to the envelope's `sensitive`) when it carries a secret (`LoginCodeRequested`) or one person's data meant for one recipient (`TicketAwaitingLinkDetected`). A sensitive event is never logged (its `Debug` hides those fields), its payload is cleared when it fails for good, and it is never re-queued (see `crates/shared_kernel/docs/outbox-and-inbox.md`).
-- `EventEnvelope::new` generates the id (`Uuid::now_v7()`), sets `occurred_at` to now, copies `request_id` and `actor` from the origin, and serializes the payload. The envelope derives `Serialize`/`Deserialize`: the outbox stores it whole.
+- `EventEnvelope::new` generates the id (`Uuid::now_v7()`), sets `occurred_at` to now, copies `request_id` and `actor` from the origin, and serializes the payload. The envelope derives `Serialize`/`Deserialize`: the outbox stores it whole, but for `attempts`, the tries that failed before this one, which `claim` reads from the outbox's column (0 in a new envelope).
 - A subscriber handles one event type. Its `name()` is stable and unique: `<module>.<EventType>` (`weighing.PartnerPurged`). Its inbox entry is `InboxEntry { event_id: event.id, subscriber: self.name() }`.
 - `handle` returns an error to have the event delivered again later. An error message never includes the payload: the outbox keeps it in `last_error`. A subscriber maps a `decode` error to a fixed text (`event.decode().map_err(|_| "could not decode the <EventType> payload")?`), because serde's message can echo a payload value.
 

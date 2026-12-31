@@ -32,7 +32,7 @@ pub mod inbox {
 - `claim`, `delete`, and `retry` are used only by `app`'s dispatcher, inside its transaction:
 
 ```sql
-SELECT payload FROM outbox.events
+SELECT id, payload, attempts FROM outbox.events
 WHERE failed_at IS NULL AND next_attempt_at <= now() AND event_type = ANY($1)
 ORDER BY created_at, id
 LIMIT $2
