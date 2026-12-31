@@ -67,6 +67,10 @@ Phone (360 px): the pairs stack; each parcela is a block (number and due date as
 
 The baixa made with a credit reads "Crédito do cliente" in "Conta", with "—" in the last column, no "Comprovante", "Corrigir" or "Estornar".
 
+## Adiantamento do contrato
+
+`contract-advances.md`, sections 5 and 6 (`components/title-advance.tsx`): on the bill of a load whose contract has a balance, the notice "Este contrato tem {saldo} de adiantamento para abater." after the customer's credit, and `outline` "Abater adiantamento" after "Dar baixa"; in "A conta", "Abatido do adiantamento" between "Pago" and "Em aberto" (`advance_amount`; "Pago" leaves it out); in "Baixas", "Desfazer abatimento" on that row (`settlement:delete`, `contract:read`, `title:read`), with no "Corrigir", "Estornar" or "Comprovante". The parcela's "Pago" still includes what was deducted: the answer doesn't separate it there.
+
 ## Components
 
 `PageHeader` with `Breadcrumb`, `Badge`, `Alert`, `LabeledValue` (`dl`), `Table`, `Money`, `DateTime`, `Button`, `DropdownMenu`, `Dialog` (baixa), `ConfirmDialog` (`simple`: estornar a baixa, remover), `Skeleton`, `RequirePermission`.

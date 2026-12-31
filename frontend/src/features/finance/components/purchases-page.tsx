@@ -31,6 +31,7 @@ import {
 } from "../lib/commercial";
 import { isForbidden } from "../lib/page-errors";
 import { COMMERCIAL_PATHS, historyPath, movementPath, purchasePath, titleHref } from "../lib/paths";
+import { useAdvanceOffers } from "./advance-offers";
 import { useChipLabels, useCommercialFilters } from "./commercial-filters";
 import { CommercialStatusBadge } from "./finance-badges";
 import { CreateLink, FilteredEmpty, ListCount } from "@/components/shared/list-parts";
@@ -127,6 +128,7 @@ function PurchasesList() {
   const pending = usePendingPurchaseCount();
   const actionsFor = usePurchaseActions();
   const [pricing, setPricing] = useState<Purchase | null>(null);
+  const advances = useAdvanceOffers();
   const [reversing, setReversing] = useState<ReverseTarget | null>(null);
   const rows = purchases.data?.data;
   const chipRow = rows?.find((row) => row.contract_id === list.chipIds.contract);
@@ -306,7 +308,9 @@ function PurchasesList() {
           if (!open) setPricing(null);
         }}
         purchase={pricing}
+        onPriced={advances.saved}
       />
+      {advances.dialog}
       <OperationReverse
         target={reversing}
         onClose={() => setReversing(null)}

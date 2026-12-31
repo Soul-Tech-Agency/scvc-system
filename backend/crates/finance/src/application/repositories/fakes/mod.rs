@@ -214,6 +214,17 @@ pub struct FakeFinance {
     state: Mutex<State>,
 }
 
+/// Whether the entry gave back what was left of a contract's advance.
+fn gives_an_advance_back(state: &State, transaction_id: Uuid) -> bool {
+    state.contract_advance_moves.iter().any(|entry| {
+        entry.is_live()
+            && entry.target
+                == crate::enterprise::entities::contract_advance::AdvanceMoveTarget::Return {
+                    transaction_id,
+                }
+    })
+}
+
 impl FakeFinance {
     pub fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap()

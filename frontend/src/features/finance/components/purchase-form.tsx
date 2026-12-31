@@ -73,6 +73,7 @@ import {
   REGISTER_PURCHASE_PATH,
   purchaseDraftQueryOptions,
   useRegisterPurchase,
+  type Purchase,
   type PurchaseDraft,
 } from "../api/purchases";
 import { useClockOffset } from "../api/server-clock";
@@ -91,6 +92,7 @@ import {
   partOrigin,
   partsText,
 } from "../lib/commercial";
+import { offerOnArrival } from "../lib/advance-offers";
 import { isPricing, termsOf } from "../lib/contracts";
 import { COMMERCIAL_PATHS, WITHOUT_HARVEST_PARAM, contractPath, purchasePath } from "../lib/paths";
 import { brasiliaParts } from "../lib/moment";
@@ -962,6 +964,7 @@ function PurchaseForm({
     lastAnother.current = again;
     if (blockers.length > 0) return;
     let id = "";
+    let registered = null as Purchase | null;
     let alreadySaved = false;
     const save = async (body: PurchaseFormValues & { confirm_over_contract?: boolean }) => {
       const saved = await register.mutateAsync({
@@ -970,6 +973,7 @@ function PurchaseForm({
         answerLost: answerLost.current,
       });
       id = saved.purchase.id;
+      registered = saved.purchase;
       alreadySaved = saved.alreadySaved;
     };
     let purchase = valid;
@@ -1028,6 +1032,7 @@ function PurchaseForm({
       return;
     }
     if (!again) {
+      if (canReadPurchases && registered) offerOnArrival(registered);
       const next = canReadPurchases ? purchasePath(id) : (notePath ?? leavePath);
       if (prefill.ticket || draft) router.replace(next);
       else router.push(next);

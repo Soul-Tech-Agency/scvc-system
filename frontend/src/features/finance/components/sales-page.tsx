@@ -43,6 +43,7 @@ import {
   titleHref,
 } from "../lib/paths";
 import { isSplitSale } from "../lib/sale-split";
+import { useAdvanceOffers } from "./advance-offers";
 import { CancelSaleDialog } from "./commercial-dialogs";
 import { useChipLabels, useCommercialFilters, useTicketLinks } from "./commercial-filters";
 import { CommercialStatusBadge } from "./finance-badges";
@@ -230,6 +231,7 @@ function SalesList() {
   const actionsFor = useSaleActions();
   const [dialog, setDialog] = useState<SaleDialog | null>(null);
   const [open, setOpen] = useState(false);
+  const advances = useAdvanceOffers();
   const [reversing, setReversing] = useState<ReverseTarget | null>(null);
   const rows = sales.data?.data;
   const chipRow = rows?.find((row) => row.contract_id === list.chipIds.contract);
@@ -457,8 +459,12 @@ function SalesList() {
         open={open && dialog?.kind === "define"}
         onOpenChange={setOpen}
         sale={dialog?.kind === "define" ? dialog.sale : null}
-        onDone={refreshAll}
+        onDone={(updated) => {
+          refreshAll();
+          if (updated) advances.saved(updated);
+        }}
       />
+      {advances.dialog}
       <CancelSaleDialog
         sale={dialog?.kind === "cancel" ? dialog.sale : null}
         open={open && dialog?.kind === "cancel"}

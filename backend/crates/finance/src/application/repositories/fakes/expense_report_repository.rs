@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use shared_kernel::RepositoryError;
 use uuid::Uuid;
 
-use super::FakeFinance;
+use super::{FakeFinance, gives_an_advance_back};
 use crate::application::repositories::traits::expense_report_repository::{
     ExpenseLine, ExpenseRange, ExpenseReportRepository,
 };
@@ -96,7 +96,8 @@ impl ExpenseReportRepository for FakeFinance {
         for transaction in state.transactions.iter().filter(|transaction| {
             transaction.company_id() == company_id
                 && !transaction.is_removed()
-                && transaction.direction() == CashDirection::Out
+                && (transaction.direction() == CashDirection::Out
+                    || gives_an_advance_back(&state, transaction.id()))
                 && within(transaction.occurred_on())
         }) {
             let TransactionOrigin::Manual(category_id) = transaction.origin() else {
@@ -111,7 +112,11 @@ impl ExpenseReportRepository for FakeFinance {
             lines
                 .entry((category_id, category.is_payroll(), None))
                 .or_default()
-                .0 += transaction.amount();
+                .0 += if gives_an_advance_back(&state, transaction.id()) {
+                -transaction.amount()
+            } else {
+                transaction.amount()
+            };
         }
         Ok(lines
             .into_iter()

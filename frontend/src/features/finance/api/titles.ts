@@ -45,6 +45,8 @@ export type TitleWithPaymentAccount = TitleDetail & {
   waiting_for_note?: components["schemas"]["TitleWaitingForNoteData"] | null;
   guide_reversal_active?: boolean | null;
   second_guide_active?: boolean | null;
+  advance_amount?: number | null;
+  contract_advance?: components["schemas"]["TitleContractAdvanceData"] | null;
 };
 export type TitlePage = components["schemas"]["TitleListBody"];
 export type TitleRow = components["schemas"]["PayableData"];

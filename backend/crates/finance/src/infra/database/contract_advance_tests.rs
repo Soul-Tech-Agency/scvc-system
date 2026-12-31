@@ -1,14 +1,20 @@
 //! Advances on a contract, against Postgres. The deductions are written here by hand: the release
 //! that writes them comes after the one that reads them.
-use shared_kernel::events::ActionPerformed;
-use shared_kernel::{DomainError, RepositoryError, UseCaseError};
+use chrono::{NaiveDate, Utc};
+use shared_kernel::events::{ActionPerformed, MovementRegistered};
+use shared_kernel::value_objects::MovementKind;
+use shared_kernel::{DomainError, PageRequest, RepositoryError, UseCaseError};
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::company_data_repository::PgCompanyDataRepository;
+use super::dashboard_chart_queries::{find_categories_by_month, find_paid_by_partner};
 use super::document_tests::Docs;
 use super::export::export_company;
-use crate::application::repositories::traits::contract_repository::ContractAdvanceLine;
+use super::queries::{find_category_expenses, find_general_expenses};
+use crate::application::repositories::traits::contract_repository::{
+    AdvanceEntry, ContractAdvanceLine, ContractFilter,
+};
 use crate::application::repositories::traits::expense_report_repository::ExpenseRange;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::company::purge::{
@@ -16,6 +22,12 @@ use crate::application::usecases::company::purge::{
 };
 use crate::application::usecases::contract::remove::{
     RemoveContractRequest, RemoveContractUseCase,
+};
+use crate::application::usecases::contract_advance::deduct::{
+    DeductAdvanceRequest, DeductAdvanceUseCase,
+};
+use crate::application::usecases::contract_advance::give_back::{
+    GiveBackAdvanceRequest, GiveBackAdvanceUseCase,
 };
 use crate::application::usecases::contract_advance::link::{
     LinkAdvanceRequest, LinkAdvanceUseCase, ListLinkableEntriesRequest, ListLinkableEntriesUseCase,
@@ -26,13 +38,22 @@ use crate::application::usecases::contract_advance::register::{
 use crate::application::usecases::contract_advance::reverse::{
     ReverseAdvanceRequest, ReverseAdvanceUseCase,
 };
+use crate::application::usecases::contract_advance::undo_return::{
+    UndoReturnRequest, UndoReturnUseCase,
+};
 use crate::application::usecases::fixtures::{date, inbox, sacks};
 use crate::application::usecases::forget_encontro_reasons::ForgetEncontroReasonsUseCase;
+use crate::application::usecases::movement::apply::{ApplyMovementRequest, ApplyMovementUseCase};
 use crate::application::usecases::not_charged::reverse::{
     ReverseOffsetRequest, ReverseOffsetUseCase,
 };
 use crate::application::usecases::purchase::reject::{
     RejectPurchaseRequest, RejectPurchaseUseCase,
+};
+use crate::application::usecases::sale::cancel::{CancelSaleRequest, CancelSaleUseCase};
+use crate::application::usecases::sale::reallocation::LineRequest;
+use crate::application::usecases::sale::set_allocations::{
+    SetSaleAllocationsRequest, SetSaleAllocationsUseCase,
 };
 use crate::application::usecases::settlement::remove::{
     RemoveSettlementRequest, RemoveSettlementUseCase,
@@ -46,6 +67,7 @@ use crate::enterprise::entities::title::Title;
 use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
 use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::cash_direction::CashDirection;
+use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
@@ -76,8 +98,12 @@ fn test_changes(docs: &Docs) -> Changes {
 }
 
 async fn purchase(docs: &Docs) -> Contract {
+    contract_of(docs, ContractKind::Purchase).await
+}
+
+async fn contract_of(docs: &Docs, kind: ContractKind) -> Contract {
     let contract = docs.kit.contract(
-        ContractKind::Purchase,
+        kind,
         1_000,
         Pricing::Fixed(12_000),
         PaymentModality::OnDelivery,
@@ -303,7 +329,10 @@ async fn an_advance_is_stored_read_and_reversed_with_its_entry(pool: PgPool) {
             .await
             .unwrap()
     };
-    assert_eq!(entry_of(docs.company_id()).await, Some(false));
+    assert_eq!(
+        entry_of(docs.company_id()).await,
+        Some(AdvanceEntry::Registered)
+    );
 
     let other = Uuid::now_v7();
     assert_eq!(entry_of(other).await, None);
@@ -954,4 +983,299 @@ async fn the_expense_report_counts_the_advance_on_its_day_and_never_the_deductio
 
     assert_eq!(paid(date("2026-02-05"), date("2026-02-05")).await, 100_000);
     assert_eq!(paid(today(), today()).await, 0);
+}
+
+async fn give_back(
+    docs: &Docs,
+    contract: &Contract,
+    amount: i64,
+) -> Result<ContractAdvanceLine, UseCaseError> {
+    GiveBackAdvanceUseCase::new(docs.repositories.clone())
+        .allowing_advances()
+        .handle(
+            &docs.owner(),
+            GiveBackAdvanceRequest {
+                contract_id: contract.id(),
+                account_id: docs.account.id(),
+                amount,
+                returned_on: date("2026-02-20"),
+                retry: None,
+            },
+        )
+        .await
+        .map(|response| response.data)
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_return_is_stored_read_and_undone_with_its_entry(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let contract = purchase(&docs).await;
+    advance(&docs, &contract, 100_000).await.unwrap();
+    let kept = cash(&docs).await;
+
+    let saved = give_back(&docs, &contract, 30_000).await.unwrap();
+
+    assert_eq!(cash(&docs).await, kept + 30_000);
+    assert_eq!(read(&docs, &contract).await, [saved.clone()]);
+    assert_eq!(saved.balance(), 70_000);
+    let entry = &saved.moves[0].entry;
+    let AdvanceMoveTarget::Return { transaction_id } = entry.target else {
+        panic!("{entry:?}");
+    };
+    let contracts = &docs.repositories.contracts;
+    let other = Uuid::now_v7();
+    let guarded = contracts
+        .advance_of_transaction(docs.company_id(), transaction_id)
+        .await
+        .unwrap();
+    assert_eq!(guarded, Some(AdvanceEntry::Returned));
+    assert_eq!(
+        contracts.advance_of_return(other, entry.id).await.unwrap(),
+        None
+    );
+    let undo_return = async || {
+        UndoReturnUseCase::new(docs.repositories.clone())
+            .handle(
+                &docs.owner(),
+                UndoReturnRequest {
+                    id: entry.id,
+                    reason: REASON.to_string(),
+                },
+            )
+            .await
+    };
+
+    let (one, two) = tokio::join!(undo_return(), undo_return());
+
+    assert_ne!(one.is_ok(), two.is_ok(), "{one:?} {two:?}");
+    assert_eq!(cash(&docs).await, kept);
+    assert_eq!(read(&docs, &contract).await[0].balance(), 100_000);
+}
+
+#[sqlx::test(migrations = false)]
+async fn of_a_return_and_a_deduction_at_once_above_the_balance_one_is_saved(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let contract = purchase(&docs).await;
+    let saved = advance(&docs, &contract, 100_000).await.unwrap();
+    let (_, _, changes) = deduction(&docs, &saved, 60_000).await;
+    let work = &docs.repositories.unit_of_work;
+
+    let (deducted, given) = tokio::join!(work.commit(changes), give_back(&docs, &contract, 60_000));
+
+    assert_ne!(deducted.is_ok(), given.is_ok(), "{deducted:?} {given:?}");
+    assert_eq!(read(&docs, &contract).await[0].balance(), 40_000);
+}
+
+async fn reported(docs: &Docs, category: Uuid, from: NaiveDate, to: NaiveDate) -> [i64; 5] {
+    let company_id = docs.company_id();
+    let next = to + chrono::Duration::days(1);
+    let mut conn = docs.pool.acquire().await.unwrap();
+    let report = docs
+        .repositories
+        .expense_report
+        .sums(company_id, ExpenseRange { from, to }, false)
+        .await
+        .unwrap();
+    let categories = docs.repositories.categories.report(company_id, from, to);
+    let months = find_categories_by_month(&mut conn, company_id, CategoryKind::Expense, from, next)
+        .await
+        .unwrap();
+    let partners = find_paid_by_partner(&mut conn, company_id, from, next)
+        .await
+        .unwrap();
+    let expenses = find_category_expenses(&docs.pool, company_id, &[category], from, to)
+        .await
+        .unwrap();
+    let general = find_general_expenses(&docs.pool, company_id, from, to)
+        .await
+        .unwrap();
+    assert_eq!(
+        partners.iter().map(|line| line.amount).sum::<i64>(),
+        general
+    );
+    [
+        report.iter().map(|line| line.paid).sum(),
+        categories
+            .await
+            .unwrap()
+            .iter()
+            .filter(|line| line.category_id == category)
+            .map(|line| line.done)
+            .sum(),
+        months
+            .iter()
+            .filter(|line| line.id == category)
+            .flat_map(|line| &line.amounts)
+            .map(|amount| amount.amount)
+            .sum(),
+        expenses.iter().map(|line| line.amount).sum(),
+        general,
+    ]
+}
+
+#[sqlx::test(migrations = false)]
+async fn every_report_takes_a_return_off_the_category_of_its_advance_and_only_it(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let contract = purchase(&docs).await;
+    let category = docs.expense.id();
+    let paid = entry(&docs, category, CashDirection::Out, "2026-02-05").await;
+    link(&docs, &contract, paid.id()).await.unwrap();
+    let (from, to) = (date("2026-02-01"), date("2026-02-28"));
+    assert_eq!(reported(&docs, category, from, to).await, [2_000_000; 5]);
+
+    let saved = give_back(&docs, &contract, 500_000).await.unwrap();
+
+    assert_eq!(reported(&docs, category, from, to).await, [1_500_000; 5]);
+    let day = date("2026-02-20");
+    assert_eq!(reported(&docs, category, day, day).await, [-500_000; 5]);
+
+    UndoReturnUseCase::new(docs.repositories.clone())
+        .handle(
+            &docs.owner(),
+            UndoReturnRequest {
+                id: saved.moves[0].entry.id,
+                reason: REASON.to_string(),
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(reported(&docs, category, from, to).await, [2_000_000; 5]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_list_finds_the_contracts_with_something_left(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let contract = purchase(&docs).await;
+    let without = purchase(&docs).await;
+    advance(&docs, &contract, 100_000).await.unwrap();
+    let list = async |company_id, left| {
+        let filter = ContractFilter {
+            advance_balance: Some(left),
+            ..ContractFilter::default()
+        };
+        let page = PageRequest::new(None, None).unwrap();
+        let contracts = &docs.repositories.contracts;
+        let found = contracts.list(company_id, &filter, &page).await.unwrap();
+        assert_eq!(found.total, found.items.len() as i64);
+        found.items.iter().map(Contract::id).collect::<Vec<_>>()
+    };
+
+    assert_eq!(list(docs.company_id(), true).await, [contract.id()]);
+    assert_eq!(list(docs.company_id(), false).await, [without.id()]);
+    assert!(list(Uuid::now_v7(), true).await.is_empty());
+
+    give_back(&docs, &contract, 100_000).await.unwrap();
+
+    assert!(list(docs.company_id(), true).await.is_empty());
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_canceled_or_undone_sale_is_stored_with_its_deduction_given_back(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    for canceled in [true, false] {
+        let contract = contract_of(&docs, ContractKind::Sale).await;
+        advance(&docs, &contract, 100_000).await.unwrap();
+        let sale = docs.kit.sale(docs.kit.buyer, 100, "2026-03-10T15:00:00Z");
+        let mut changes = test_changes(&docs);
+        changes.sales.push(Stored::New(sale.clone()));
+        let work = &docs.repositories.unit_of_work;
+        work.commit(changes).await.unwrap();
+        SetSaleAllocationsUseCase::new(
+            docs.repositories.clone(),
+            docs.kit.ports.clone(),
+            docs.kit.fiscal_notes.clone(),
+        )
+        .handle(
+            &docs.owner(),
+            SetSaleAllocationsRequest {
+                id: sale.id(),
+                version: sale.version(),
+                allocations: vec![LineRequest {
+                    contract_id: contract.id(),
+                    quantity: sacks(100),
+                }],
+                remainder_price_per_sack: None,
+                confirm_over_contract: false,
+                confirm_end_allocations: true,
+                correction: None,
+            },
+        )
+        .await
+        .unwrap();
+        let sales = &docs.repositories.sales;
+        let stored = sales.find(docs.company_id(), sale.id()).await.unwrap();
+        let part = stored.unwrap().allocations().active()[0].id();
+        let titles = &docs.repositories.titles;
+        let bills = titles
+            .by_origins(docs.company_id(), &[TitleOrigin::SaleAllocation(part)])
+            .await
+            .unwrap();
+        let title = &bills[0];
+        DeductAdvanceUseCase::new(docs.repositories.clone())
+            .allowing_advances()
+            .handle(
+                &docs.owner(),
+                DeductAdvanceRequest {
+                    title_id: title.id(),
+                    version: title.version(),
+                    amount: 100_000,
+                    retry: None,
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(read(&docs, &contract).await[0].balance(), 0);
+
+        if canceled {
+            CancelSaleUseCase::new(docs.repositories.clone())
+                .handle(&docs.owner(), CancelSaleRequest { id: sale.id() })
+                .await
+                .unwrap();
+        } else {
+            let movement = MovementRegistered {
+                origin: None,
+                grain_debt_action_id: None,
+                price_per_sack: None,
+                due_on: None,
+                residue_of_ticket_id: None,
+                reverses_transfer_purpose: None,
+                actor_user_id: None,
+                covered_quantity: None,
+                movement_id: Uuid::now_v7(),
+                company_id: docs.company_id(),
+                product_id: docs.kit.soybean.id,
+                category: "grain".to_string(),
+                kind: MovementKind::Reversal,
+                transfer_purpose: None,
+                counterparty_id: None,
+                source_ticket_id: None,
+                input_purchase_id: None,
+                purchase_id: None,
+                reverses_id: Some(sale.movement_id()),
+                occurred_at: Utc::now(),
+                changes: Vec::new(),
+            };
+            ApplyMovementUseCase::new(docs.repositories.clone(), docs.kit.ports.clone())
+                .handle(
+                    &docs.system(),
+                    ApplyMovementRequest {
+                        movement,
+                        inbox: inbox("finance.MovementRegistered"),
+                    },
+                )
+                .await
+                .unwrap();
+        }
+
+        let stored = titles
+            .find_any(docs.company_id(), title.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(stored.is_reversed());
+        let lines = read(&docs, &contract).await;
+        assert_eq!(lines[0].balance(), 100_000);
+        assert!(!lines[0].moves[0].entry.is_live());
+    }
 }

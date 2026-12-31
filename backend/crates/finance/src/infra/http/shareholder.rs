@@ -26,7 +26,9 @@ use crate::application::usecases::shareholder::set_reference_price::{
 use crate::application::usecases::shareholder::unmark_bill_mark::{
     UnmarkShareholderBillMarkRequest, UnmarkShareholderBillMarkUseCase,
 };
-use crate::application::usecases::shareholder::{GrainDebt, PaidBill, PositionTitleLine};
+use crate::application::usecases::shareholder::{
+    GrainDebt, PaidBill, PositionAdvance, PositionTitleLine,
+};
 
 #[derive(Debug, Serialize, ToSchema)]
 #[schema(as = ShareholderPositionSummary)]
@@ -289,10 +291,48 @@ pub struct GrainDebtsData {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(as = ShareholderAdvanceLine)]
+pub struct AdvanceLineData {
+    /// `null` without `contract:read`
+    #[schema(required = true)]
+    contract_id: Option<Uuid>,
+    /// `null` without `contract:read`, or for a contract without a number
+    #[schema(required = true, example = "012/2027")]
+    contract_number: Option<String>,
+    /// The contract's: `open` or `closed`
+    #[schema(example = "open")]
+    status: String,
+    #[schema(example = 2_000_000)]
+    balance: i64,
+}
+
+impl AdvanceLineData {
+    fn new(line: &PositionAdvance) -> Self {
+        Self {
+            contract_id: line.contract_id,
+            contract_number: line.contract_number.clone(),
+            status: if line.closed { "closed" } else { "open" }.to_string(),
+            balance: line.balance,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[schema(as = ShareholderAdvances)]
+pub struct AdvancesOwedData {
+    total: i64,
+    truncated: bool,
+    #[schema(max_items = 500)]
+    items: Vec<AdvanceLineData>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct ShareholderOwesData {
     total: i64,
     paid_bills: PaidBillsData,
     open_receivables: OpenReceivablesData,
+    #[schema(required = false)]
+    advances: AdvancesOwedData,
     grain_debts: GrainDebtsData,
 }
 
@@ -401,6 +441,16 @@ impl From<ShareholderPosition> for PositionData {
                         .items
                         .iter()
                         .map(TitleLineData::new)
+                        .collect(),
+                },
+                advances: AdvancesOwedData {
+                    total: detail.advances.total,
+                    truncated: detail.advances.truncated,
+                    items: detail
+                        .advances
+                        .items
+                        .iter()
+                        .map(AdvanceLineData::new)
                         .collect(),
                 },
                 grain_debts: GrainDebtsData {

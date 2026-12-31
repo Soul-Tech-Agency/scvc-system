@@ -55,6 +55,13 @@ fn without_payroll(lines: &mut PartnerLines) {
     }
 }
 
+fn without_contracts(lines: &mut PartnerLines) {
+    for line in &mut lines.advances.items {
+        line.contract_id = None;
+        line.contract_number = None;
+    }
+}
+
 impl GetShareholderPositionUseCase {
     pub fn new(repositories: Repositories, ports: Ports, owners: Arc<dyn OwnerDirectory>) -> Self {
         Self {
@@ -82,6 +89,9 @@ impl GetShareholderPositionUseCase {
         }
         if !sees_payroll(actor) {
             snapshot.lines.values_mut().for_each(without_payroll);
+        }
+        if !actor.has("contract:read") {
+            snapshot.lines.values_mut().for_each(without_contracts);
         }
         let partner_name = self
             .ports
@@ -117,7 +127,9 @@ mod tests {
     use super::*;
     use crate::application::ports::fakes::owner_directory::FakeOwnerDirectory;
     use crate::application::usecases::shareholder::fixtures::Shareholders;
+    use crate::enterprise::entities::contract_advance::AdvanceMoveTarget;
     use crate::enterprise::entities::settlement::Settlement;
+    use crate::enterprise::value_objects::contract_kind::ContractKind;
     use crate::enterprise::value_objects::title_kind::TitleKind;
     use crate::enterprise::value_objects::title_origin::{TitleOrigin, TitleOriginKind};
 
@@ -551,5 +563,64 @@ mod tests {
             .unwrap();
         assert_eq!(kit.kit.store.commits(), 0);
         assert!(kit.kit.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_advance_not_deducted_yet_is_his_debt_and_deducting_it_keeps_the_net() {
+        let kit = Shareholders::new();
+        let bill = kit.open_payable(kit.magno, 4_800_000);
+        let advance = kit.advance(ContractKind::Purchase, kit.magno, 2_000_000);
+
+        let before = position(&kit, kit.magno).await.unwrap().detail;
+
+        assert_eq!(before.advances.total, 2_000_000);
+        assert_eq!(before.totals.shareholder_owes, 2_000_000);
+        assert_eq!(before.totals.net, 2_800_000);
+
+        kit.settle(&bill, 2_000_000, 0, 0, "2026-03-01");
+        let target = AdvanceMoveTarget::Deduction {
+            offset_id: Uuid::now_v7(),
+        };
+        kit.take(&advance, target, 2_000_000);
+
+        let after = position(&kit, kit.magno).await.unwrap().detail;
+        assert!(after.advances.items.is_empty());
+        assert_eq!(after.totals.shareholder_owes, 0);
+        assert_eq!(after.totals.net, 2_800_000);
+    }
+
+    #[tokio::test]
+    async fn what_is_left_on_a_closed_contract_still_counts_named_only_to_who_reads_contracts() {
+        let kit = Shareholders::new();
+        let advance = kit.advance(ContractKind::Purchase, kit.magno, 2_000_000);
+        kit.give_back(&advance, 500_000);
+        kit.kit.store.seed(|state| state.contracts[0].close());
+        let reader = kit
+            .kit
+            .member(&["shareholder_account:read", "contract:read"]);
+
+        let named = position_as(&kit, &reader, kit.magno).await.unwrap().detail;
+        let blind = position(&kit, kit.magno).await.unwrap().detail;
+
+        assert_eq!(named.advances.items.len(), 1);
+        let line = &named.advances.items[0];
+        assert_eq!(line.contract_id, Some(advance.contract_id));
+        assert_eq!((line.closed, line.balance), (true, 1_500_000));
+        assert_eq!(blind.advances.items[0].contract_id, None);
+        assert_eq!(blind.advances.items[0].contract_number, None);
+        assert_eq!(blind.totals, named.totals);
+    }
+
+    #[tokio::test]
+    async fn a_sale_contract_or_another_partners_advance_is_not_his_debt() {
+        let kit = Shareholders::new();
+        kit.advance(ContractKind::Sale, kit.magno, 1_000);
+        kit.advance(ContractKind::Purchase, kit.clovis, 2_000);
+        kit.advance(ContractKind::Purchase, kit.kit.producer, 3_000);
+
+        let detail = position(&kit, kit.magno).await.unwrap().detail;
+
+        assert!(detail.advances.items.is_empty());
+        assert_eq!(detail.totals.net, 0);
     }
 }

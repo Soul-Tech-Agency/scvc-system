@@ -22,6 +22,7 @@ use crate::enterprise::entities::settlement::{Settlement, SettlementDraft};
 use crate::enterprise::entities::shareholder_bill_mark::ShareholderBillMark;
 use crate::enterprise::entities::shareholder_reference_price::ShareholderReferencePrice;
 use crate::enterprise::entities::title::Title;
+use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::{TitleOrigin, TitleOriginKind};
 
@@ -36,6 +37,15 @@ fn audited() -> Changes {
 
 async fn mirror(pool: &PgPool, kit: &Shareholders) -> Repositories {
     let repositories = pg_repositories(pool);
+    let (contracts, transactions, advances, moves) = {
+        let state = kit.kit.store.state();
+        (
+            state.contracts.clone(),
+            state.transactions.clone(),
+            state.contract_advances.clone(),
+            state.contract_advance_moves.clone(),
+        )
+    };
     let (accounts, categories, titles, settlements, marks, prices) = {
         let state = kit.kit.store.state();
         (
@@ -55,7 +65,15 @@ async fn mirror(pool: &PgPool, kit: &Shareholders) -> Repositories {
     second.titles = titles.into_iter().map(Stored::New).collect();
     second.settlements = settlements.into_iter().map(Stored::New).collect();
     second.shareholder.reference_prices = prices;
+    second.contracts = contracts.into_iter().map(Stored::New).collect();
+    second.transactions = transactions.into_iter().map(Stored::New).collect();
     assert!(repositories.unit_of_work.commit(second).await.unwrap());
+    let mut third = audited();
+    third.contract_advances = advances.into_iter().map(Stored::New).collect();
+    assert!(repositories.unit_of_work.commit(third).await.unwrap());
+    let mut fourth = audited();
+    fourth.contract_advance_moves = moves.into_iter().map(Stored::New).collect();
+    assert!(repositories.unit_of_work.commit(fourth).await.unwrap());
     for mark in marks {
         let mut inserted = audited();
         inserted
@@ -452,6 +470,13 @@ async fn the_postgres_answer_matches_the_fakes(pool: PgPool) {
     );
     let bill = kit.paid_bill(2_000);
     kit.mark(&bill, kit.clovis);
+    let advance = kit.advance(ContractKind::Purchase, kit.magno, 2_000);
+    kit.give_back(&advance, 500);
+    kit.advance(ContractKind::Purchase, kit.magno, 300);
+    let spent = kit.advance(ContractKind::Purchase, kit.magno, 700);
+    kit.give_back(&spent, 700);
+    kit.advance(ContractKind::Sale, kit.clovis, 900);
+    kit.kit.store.seed(|state| state.contracts[0].close());
     let repositories = mirror(&pool, &kit).await;
 
     let fake = kit
@@ -473,11 +498,25 @@ async fn the_postgres_answer_matches_the_fakes(pool: PgPool) {
         assert_eq!(fake.open_receivables, postgres.open_receivables);
         assert_eq!(fake.paid_bills.total, postgres.paid_bills.total);
         assert_eq!(fake.paid_bills.count, postgres.paid_bills.count);
+        assert_eq!(fake.advances, postgres.advances);
     }
     assert_eq!(
         postgres.lines_of(kit.clovis).open_receivables.total,
         455_700
     );
+    let advances = postgres.lines_of(kit.magno).advances;
+    assert_eq!((advances.total, advances.count), (1_800, 2));
+    for limit in [0, 1] {
+        let cut = repositories
+            .shareholders
+            .position(kit.kit.company_id, None, limit)
+            .await
+            .unwrap()
+            .lines_of(kit.magno)
+            .advances;
+        assert_eq!((cut.total, cut.count), (1_800, 2));
+        assert_eq!(cut.items, advances.items[..limit]);
+    }
 }
 
 #[sqlx::test(migrations = false)]
@@ -489,6 +528,7 @@ async fn another_companys_title_or_mark_never_shows(pool: PgPool) {
     let other_bill = other.paid_bill(1_000);
     other.mark(&other_bill, kit.magno);
     other.price(kit.magno, 7_000);
+    other.advance(ContractKind::Purchase, kit.magno, 2_000);
     mirror(&pool, &other).await;
     let repositories = mirror(&pool, &kit).await;
 
@@ -501,6 +541,7 @@ async fn another_companys_title_or_mark_never_shows(pool: PgPool) {
     let lines = snapshot.lines_of(kit.magno);
     assert!(lines.open_payables.items.is_empty());
     assert!(lines.paid_bills.items.is_empty());
+    assert_eq!(lines.advances.total, 0);
     assert!(snapshot.prices.is_empty());
     assert!(
         repositories

@@ -5,20 +5,27 @@ use shared_kernel::value_objects::MovementKind;
 use shared_kernel::{DomainError, RepositoryError};
 
 use super::deduct::{DeductAdvanceRequest, DeductAdvanceResponse, DeductAdvanceUseCase};
+use super::give_back::{GiveBackAdvanceRequest, GiveBackAdvanceResponse, GiveBackAdvanceUseCase};
 use super::link::{
     LinkAdvanceRequest, LinkAdvanceUseCase, ListLinkableEntriesRequest,
     ListLinkableEntriesResponse, ListLinkableEntriesUseCase,
 };
 use super::register::{RegisterAdvanceRequest, RegisterAdvanceUseCase};
 use super::reverse::{ReverseAdvanceRequest, ReverseAdvanceUseCase};
+use super::undo_return::{UndoReturnRequest, UndoReturnUseCase};
 use super::*;
 use crate::application::repositories::traits::transaction_repository::EntryAdvance;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::brokerage::CONTRACT_STARTED;
+use crate::application::usecases::contract::close::{CloseContractRequest, CloseContractUseCase};
 use crate::application::usecases::contract::figures::ContractView;
 use crate::application::usecases::contract::get::{GetContractRequest, GetContractUseCase};
+use crate::application::usecases::contract::list::{ListContractsRequest, ListContractsUseCase};
 use crate::application::usecases::contract::remove::{
     RemoveContractRequest, RemoveContractUseCase,
+};
+use crate::application::usecases::contract::reopen::{
+    ReopenContractRequest, ReopenContractUseCase,
 };
 use crate::application::usecases::fixtures::{Kit, date, inbox, sacks};
 use crate::application::usecases::movement::apply::{ApplyMovementRequest, ApplyMovementUseCase};
@@ -1494,7 +1501,13 @@ fn deducted_on(kit: &Kit, advance: &ContractAdvance, title: &Title, amount: i64,
 fn told<T>(result: Result<T, UseCaseError>) -> (&'static str, String) {
     match result {
         Err(UseCaseError::Detailed(refused)) => (refused.code, refused.message),
-        Err(UseCaseError::Domain(DomainError::Rule { code, message })) => (code, message),
+        Err(UseCaseError::Domain(
+            DomainError::Rule { code, message }
+            | DomainError::Invalid {
+                field: code,
+                message,
+            },
+        )) => (code, message),
         Err(error) => panic!("unexpected error: {error:?}"),
         Ok(_) => panic!("not refused"),
     }
@@ -1842,6 +1855,14 @@ async fn the_bill_says_what_can_be_deducted_to_who_reads_contracts() {
     let closed = opened(&kit, &reader, &title).await;
     assert_eq!(closed.contract_advance, None);
     assert_eq!(closed.labels.advance_share(title.id()), 1_800);
+    let hidden = opened(&kit, &blind, &title).await;
+    assert_eq!(hidden.labels.advance_share(title.id()), 0);
+    assert_eq!(hidden.data.title.settled(), 1_800);
+    let mut ids = LabelIds::default();
+    ask_advances(&blind, &mut ids);
+    assert!(ids.title_money && !ids.advance_shares);
+    ask_advances(&reader, &mut ids);
+    assert!(ids.advance_shares);
     assert_eq!(closed.labels.not_charged_share(title.id(), None), 0);
 }
 
@@ -2070,4 +2091,397 @@ async fn removing_a_contract_says_how_each_kind_of_advance_leaves_it() {
 
         assert_eq!(told(removed), ("contract_in_use", expected.to_string()));
     }
+}
+
+fn return_request(contract: &Contract, account: &Account, amount: i64) -> GiveBackAdvanceRequest {
+    GiveBackAdvanceRequest {
+        contract_id: contract.id(),
+        account_id: account.id(),
+        amount,
+        returned_on: date("2026-03-10"),
+        retry: None,
+    }
+}
+
+async fn returned(
+    kit: &Kit,
+    actor: &Actor,
+    request: GiveBackAdvanceRequest,
+) -> Result<GiveBackAdvanceResponse, UseCaseError> {
+    GiveBackAdvanceUseCase::new(kit.repositories.clone())
+        .allowing_advances()
+        .handle(actor, request)
+        .await
+}
+
+async fn undo_return(
+    kit: &Kit,
+    actor: &Actor,
+    id: Uuid,
+) -> Result<ContractAdvanceLine, UseCaseError> {
+    UndoReturnUseCase::new(kit.repositories.clone())
+        .handle(
+            actor,
+            UndoReturnRequest {
+                id,
+                reason: REASON.to_string(),
+            },
+        )
+        .await
+}
+
+fn return_of(line: &ContractAdvanceLine) -> Uuid {
+    let entries = line.moves.iter().map(|used| &used.entry);
+    let mut live = entries.filter(|entry| entry.is_return() && entry.is_live());
+    live.next().unwrap().id
+}
+
+async fn cash(kit: &Kit, account: &Account) -> i64 {
+    let accounts = &kit.repositories.accounts;
+    let view = accounts.view(kit.company_id, account.id()).await.unwrap();
+    view.unwrap().balance
+}
+
+#[tokio::test]
+async fn what_is_left_goes_back_through_the_account_and_is_undone_with_its_entry() {
+    for (kind, direction, moved) in [
+        (ContractKind::Purchase, CashDirection::In, 300_000),
+        (ContractKind::Sale, CashDirection::Out, -300_000),
+    ] {
+        let kit = Kit::new();
+        let account = kit.account("Banco Exemplo", 5_000_000);
+        let contract = contract_of(&kit, kind, Pricing::Fixed(12_000));
+        save(&kit, &kit.owner(), request(&contract, &account, 1_000_000))
+            .await
+            .unwrap();
+        let before = cash(&kit, &account).await;
+
+        let saved = returned(
+            &kit,
+            &kit.owner(),
+            return_request(&contract, &account, 300_000),
+        )
+        .await
+        .unwrap()
+        .data;
+
+        assert_eq!(saved.balance(), 700_000);
+        assert_eq!(cash(&kit, &account).await, before + moved);
+        {
+            let state = kit.store.state();
+            let (paid, entry) = (&state.transactions[0], &state.transactions[1]);
+            assert_eq!(entry.origin(), paid.origin());
+            assert_eq!(
+                (entry.direction(), entry.occurred_on()),
+                (direction, date("2026-03-10"))
+            );
+            assert!(state.titles.is_empty());
+        }
+
+        let undone = undo_return(&kit, &kit.owner(), return_of(&saved))
+            .await
+            .unwrap();
+
+        assert_eq!(undone.balance(), 1_000_000);
+        assert_eq!(cash(&kit, &account).await, before);
+        assert_eq!(balance(&kit, &contract).await, 1_000_000);
+        assert!(kit.store.state().transactions[1].is_removed());
+        assert_eq!(
+            refusal(undo_return(&kit, &kit.owner(), return_of(&saved)).await),
+            "contract_advance_return_reversed"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_return_is_of_the_oldest_money_and_never_above_the_balance() {
+    let kit = Kit::new();
+    let account = kit.account("Banco Exemplo", 0);
+    let contract = purchase(&kit);
+    let title = delivered(&kit, &contract, 100, 2_000);
+    for amount in [1_500, 500] {
+        save(&kit, &kit.owner(), request(&contract, &account, amount))
+            .await
+            .unwrap();
+    }
+    deduct(&kit, &kit.owner(), &title, 1_000).await.unwrap();
+    let give = async |amount| {
+        returned(
+            &kit,
+            &kit.owner(),
+            return_request(&contract, &account, amount),
+        )
+        .await
+    };
+
+    let above = told(give(1_001).await);
+    let two = told(give(501).await);
+    let none = told(give(0).await);
+
+    assert_eq!(
+        above,
+        (
+            "amount",
+            "O valor passa do saldo do adiantamento.".to_string()
+        )
+    );
+    assert_eq!(two.0, "amount");
+    assert!(two.1.contains("que tem R$ 5,00 de saldo"), "{}", two.1);
+    assert_eq!(none.0, "amount");
+    assert_eq!(balance(&kit, &contract).await, 1_000);
+    assert_eq!(kit.store.state().transactions.len(), 2);
+
+    give(500).await.unwrap();
+    give(500).await.unwrap();
+    assert_eq!(balance(&kit, &contract).await, 0);
+    assert_eq!(told(give(1).await).0, "amount");
+}
+
+#[tokio::test]
+async fn closing_and_reopening_leave_the_balance_and_a_closed_contract_gives_it_back() {
+    let kit = Kit::new();
+    let account = kit.account("Banco Exemplo", 0);
+    let contract = purchase(&kit);
+    let other = purchase(&kit);
+    save(&kit, &kit.owner(), request(&contract, &account, 1_000))
+        .await
+        .unwrap();
+    let list = async |actor: &Actor, left: &str| {
+        ListContractsUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                actor,
+                ListContractsRequest {
+                    page: None,
+                    per_page: None,
+                    kind: None,
+                    partner_id: None,
+                    product_id: None,
+                    harvest_id: None,
+                    payment_modality: None,
+                    status: None,
+                    number: None,
+                    broker_id: None,
+                    signed: None,
+                    complete: None,
+                    advance_balance: Some(left.to_string()),
+                },
+            )
+            .await
+            .map(|found| {
+                let found = found.data.iter().map(|view| view.contract.id());
+                found.collect::<Vec<Uuid>>()
+            })
+    };
+
+    CloseContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+        .handle(
+            &kit.owner(),
+            CloseContractRequest {
+                id: contract.id(),
+                charge: None,
+            },
+        )
+        .await
+        .unwrap();
+
+    let owner = kit.owner();
+    assert_eq!(balance(&kit, &contract).await, 1_000);
+    assert_eq!(list(&owner, "true").await.unwrap(), [contract.id()]);
+    assert_eq!(list(&owner, "false").await.unwrap(), [other.id()]);
+    assert_eq!(refusal(list(&owner, "sim").await), "advance_balance");
+    let blind = kit.member(&["contract:read"]);
+    assert_eq!(refusal(list(&blind, "true").await), "forbidden");
+    returned(&kit, &owner, return_request(&contract, &account, 400))
+        .await
+        .unwrap();
+
+    ReopenContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+        .handle(
+            &owner,
+            ReopenContractRequest {
+                id: contract.id(),
+                reason: "Ainda vai ter carga.".to_string(),
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(balance(&kit, &contract).await, 600);
+    returned(&kit, &owner, return_request(&contract, &account, 600))
+        .await
+        .unwrap();
+    assert!(list(&owner, "true").await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_closed_month_takes_no_return_and_undoes_none() {
+    let kit = Kit::new();
+    let account = kit.account("Banco Exemplo", 0);
+    let contract = purchase(&kit);
+    save(&kit, &kit.owner(), request(&contract, &account, 1_000))
+        .await
+        .unwrap();
+    let send = || return_request(&contract, &account, 400);
+    let saved = returned(&kit, &kit.owner(), send()).await.unwrap().data;
+    kit.store
+        .close_period(kit.company_id, account.id(), date("2026-03-01"));
+
+    let again = returned(&kit, &kit.owner(), send()).await;
+    let undone = undo_return(&kit, &kit.owner(), return_of(&saved)).await;
+
+    assert_eq!(refusal(again), "period_closed");
+    assert_eq!(refusal(undone), "period_closed");
+    assert_eq!(balance(&kit, &contract).await, 600);
+}
+
+#[tokio::test]
+async fn only_a_person_with_the_payments_permissions_returns_and_undoes() {
+    let kit = Kit::new();
+    let account = kit.account("Banco Exemplo", 0);
+    let contract = purchase(&kit);
+    save(&kit, &kit.owner(), request(&contract, &account, 1_000))
+        .await
+        .unwrap();
+    let reads = ["contract:read", "title:read"];
+    let settles = kit.member(&[reads[0], reads[1], "settlement:create"]);
+    let deletes = kit.member(&[reads[0], reads[1], "settlement:delete"]);
+    let key = Actor::integration(
+        Some(Uuid::now_v7()),
+        Uuid::now_v7(),
+        kit.company_id,
+        [reads[0], reads[1], "settlement:create", "settlement:delete"]
+            .map(str::to_string)
+            .into(),
+    );
+    let assistant = kit.owner().with_assistant_connection(Uuid::now_v7());
+    let stranger = Kit::new().owner();
+    let send = || return_request(&contract, &account, 400);
+
+    for actor in [&key, &assistant, &deletes] {
+        assert_eq!(refusal(returned(&kit, actor, send()).await), "forbidden");
+    }
+    assert_eq!(
+        refusal(returned(&kit, &stranger, send()).await),
+        "not_found"
+    );
+    let saved = returned(&kit, &settles, send()).await.unwrap().data;
+    let id = return_of(&saved);
+    for actor in [&key, &assistant, &settles] {
+        assert_eq!(refusal(undo_return(&kit, actor, id).await), "forbidden");
+    }
+    assert_eq!(refusal(undo_return(&kit, &stranger, id).await), "not_found");
+    assert_eq!(refusal(undo_return(&kit, &deletes, id).await), "ok");
+}
+
+#[tokio::test]
+async fn while_the_release_has_it_off_nothing_is_returned_and_what_was_is_undone() {
+    let kit = Kit::new();
+    let account = kit.account("Banco Exemplo", 0);
+    let contract = purchase(&kit);
+    save(&kit, &kit.owner(), request(&contract, &account, 1_000))
+        .await
+        .unwrap();
+    let send = || return_request(&contract, &account, 400);
+    let saved = returned(&kit, &kit.owner(), send()).await.unwrap().data;
+
+    let off = GiveBackAdvanceUseCase::new(kit.repositories.clone())
+        .handle(&kit.owner(), send())
+        .await;
+
+    assert_eq!(refusal(off), "contract_advance_unavailable");
+    undo_return(&kit, &kit.owner(), return_of(&saved))
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn returning_twice_with_the_same_key_returns_once() {
+    let kit = Kit::new();
+    let account = kit.account("Banco Exemplo", 0);
+    let contract = purchase(&kit);
+    let actor = kit.owner();
+    save(&kit, &actor, request(&contract, &account, 1_000))
+        .await
+        .unwrap();
+    let key = Uuid::now_v7();
+    let send = || GiveBackAdvanceRequest {
+        retry: Some(RequestKey {
+            key,
+            request_hash: "a".repeat(64),
+        }),
+        ..return_request(&contract, &account, 400)
+    };
+
+    let first = returned(&kit, &actor, send()).await.unwrap();
+    let again = returned(&kit, &actor, send()).await.unwrap();
+
+    assert_eq!((first.replayed, again.replayed), (false, true));
+    assert_eq!(again.data.balance(), 600);
+    assert_eq!(kit.store.state().transactions.len(), 2);
+}
+
+#[tokio::test]
+async fn a_return_goes_to_an_own_bank_or_cash_account_on_a_day_it_takes() {
+    let kit = Kit::new();
+    let account = kit.account("Banco Exemplo", 0);
+    let contract = purchase(&kit);
+    save(&kit, &kit.owner(), request(&contract, &account, 1_000))
+        .await
+        .unwrap();
+    let tomorrow = GiveBackAdvanceRequest {
+        returned_on: today() + Duration::days(1),
+        ..return_request(&contract, &account, 400)
+    };
+    let elsewhere = GiveBackAdvanceRequest {
+        account_id: Uuid::now_v7(),
+        ..return_request(&contract, &account, 400)
+    };
+
+    assert_eq!(
+        refusal(returned(&kit, &kit.owner(), tomorrow).await),
+        "returned_on"
+    );
+    assert_eq!(
+        refusal(returned(&kit, &kit.owner(), elsewhere).await),
+        "not_found"
+    );
+    assert_eq!(kit.store.state().transactions.len(), 1);
+}
+
+#[tokio::test]
+async fn an_advance_and_the_entry_of_its_live_return_stay_until_it_is_undone() {
+    let kit = Kit::new();
+    let account = kit.account("Banco Exemplo", 0);
+    let contract = purchase(&kit);
+    let entry = kit.manual_transaction(&account, CashDirection::Out, 1_000, "2026-01-10");
+    let line = link(&kit, &kit.owner(), link_request(&contract, entry.id()))
+        .await
+        .unwrap();
+    let saved = returned(
+        &kit,
+        &kit.owner(),
+        return_request(&contract, &account, 1_000),
+    )
+    .await
+    .unwrap()
+    .data;
+    let given = kit.store.state().transactions[1].clone();
+
+    let removed = RemoveTransactionUseCase::new(kit.repositories.clone())
+        .explaining(Some("Lancei duas vezes.".to_string()))
+        .handle(&kit.owner(), RemoveTransactionRequest { id: given.id() })
+        .await;
+
+    assert_eq!(given.origin(), entry.origin());
+    let (code, message) = told(removed);
+    assert_eq!(code, "transaction_of_contract_advance");
+    assert!(message.contains("Estorne a devolução no contrato."));
+    assert_eq!(
+        refusal(undo(&kit, &kit.owner(), &line.advance).await),
+        "contract_advance_in_use"
+    );
+    undo_return(&kit, &kit.owner(), return_of(&saved))
+        .await
+        .unwrap();
+    undo(&kit, &kit.owner(), &line.advance).await.unwrap();
 }

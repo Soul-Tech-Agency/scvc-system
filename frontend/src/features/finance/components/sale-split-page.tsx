@@ -49,6 +49,7 @@ import {
   type Sale,
   type SplitCandidate,
 } from "../api/sales";
+import { offerOnArrival } from "../lib/advance-offers";
 import { buyerName, operationTitle, sacksText, spotDueSentence, ticketText } from "../lib/commercial";
 import { TO_BE_FIXED_LABEL, contractCountText, contractShortName, contractTitle } from "../lib/contracts";
 import { isForbidden, isNotFound } from "../lib/page-errors";
@@ -503,6 +504,7 @@ function SplitEditor({
         if (!seen) throw error;
         return put(true);
       });
+      if (origin.href === salePath(sale.id)) offerOnArrival(saved);
       leave(
         saved.status === "priced" && sale.status !== "priced" && origin.href === salePath(sale.id)
           ? SALE_SPLIT_TEXTS.priced

@@ -39,6 +39,14 @@ pub fn advance_direction(kind: ContractKind) -> CashDirection {
     }
 }
 
+/// What is left goes back the way it came.
+pub fn return_direction(kind: ContractKind) -> CashDirection {
+    match advance_direction(kind) {
+        CashDirection::Out => CashDirection::In,
+        CashDirection::In => CashDirection::Out,
+    }
+}
+
 impl ContractAdvance {
     pub fn register(
         contract: &Contract,

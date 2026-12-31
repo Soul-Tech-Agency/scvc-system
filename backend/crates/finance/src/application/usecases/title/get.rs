@@ -160,6 +160,7 @@ impl GetTitleUseCase {
             label_ids(std::iter::once(&title), &settlements),
             &title,
         );
+        ids.advance_shares = sees_advances(actor);
         ids.accounts
             .extend(reversed_payments.iter().filter_map(Settlement::account_id));
         let labels = load_labels(&self.repositories, &self.ports, actor.company_id(), ids).await?;
