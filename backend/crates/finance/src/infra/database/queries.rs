@@ -9,8 +9,8 @@ use uuid::Uuid;
 use super::document_repository::{bill_has_payroll, is_payroll_payment};
 use super::expense_refunds::{expense_refunds, is_payroll_refund, refunded_by_category};
 use super::figure_rules::{
-    entry_amount, is_advance_return, is_charged, is_outside, is_own_category, is_payroll_title,
-    reversed_shares, title_adjustments,
+    due_amount, entry_amount, is_advance_return, is_charged, is_outside, is_own_category,
+    is_payroll_title, reversed_shares, still_owed, title_adjustments,
 };
 use super::payroll_records::{payroll_record_titles, restricted_documents};
 use super::sale_repository::{SaleRow, assemble};
@@ -318,42 +318,33 @@ pub async fn find_category_expenses_without_payroll(
     category_expenses(pool, company_id, category_ids, from, to, true).await
 }
 
-async fn category_expenses(
-    pool: &PgPool,
-    company_id: Uuid,
-    category_ids: &[Uuid],
-    from: NaiveDate,
-    to: NaiveDate,
-    without_payroll: bool,
-) -> Result<Vec<CategoryExpense>, RepositoryError> {
-    if category_ids.is_empty() {
-        return Ok(Vec::new());
-    }
-    let rows: Vec<(Uuid, i64)> = sqlx::query_as(concat!(
-        "WITH ",
-        expense_refunds!(),
-        ", ",
-        refunded_by_category!("$3", "$4", "$5"),
-        ", due AS MATERIALIZED (
-           SELECT t.category_id, SUM(i.amount) - COALESCE(SUM(v.amount), 0) AS amount
+pub(super) const CATEGORY_EXPENSES: &str = concat!(
+    "WITH ",
+    expense_refunds!(),
+    ", ",
+    refunded_by_category!("$3", "$4", "$5"),
+    ", due AS MATERIALIZED (
+           SELECT t.category_id, SUM(",
+    due_amount!(),
+    ") - COALESCE(SUM(v.amount), 0) AS amount
            FROM finance.titles t
            JOIN finance.installments i ON i.title_id = t.id
            LEFT JOIN ",
-        reversed_shares!(),
-        " v ON v.title_id = i.title_id AND v.installment_number = i.number
+    reversed_shares!(),
+    " v ON v.title_id = i.title_id AND v.installment_number = i.number
            WHERE t.company_id = $1 AND t.category_id = ANY($2) AND t.deleted_at IS NULL
              AND NOT ($5 AND t.origin = 'employee_payment')
              AND t.reversed_by_offset_id IS NULL AND i.due_on BETWEEN $3 AND $4
            GROUP BY t.category_id
          ), manual AS MATERIALIZED (
            SELECT x.category_id, SUM(",
-        entry_amount!(),
-        ") AS amount
+    entry_amount!(),
+    ") AS amount
            FROM finance.transactions x
            WHERE x.company_id = $1 AND x.category_id = ANY($2) AND x.deleted_at IS NULL
              AND x.origin = 'manual' AND (x.direction = 'out' OR ",
-        is_advance_return!(),
-        ")
+    is_advance_return!(),
+    ")
              AND x.occurred_on BETWEEN $3 AND $4
            GROUP BY x.category_id
          )
@@ -367,14 +358,27 @@ async fn category_expenses(
          WHERE c.company_id = $1 AND c.id = ANY($2) AND c.deleted_at IS NULL
            AND NOT ($5 AND c.is_payroll)
          ORDER BY c.id"
-    ))
-    .bind(company_id)
-    .bind(category_ids)
-    .bind(from)
-    .bind(to)
-    .bind(without_payroll)
-    .fetch_all(pool)
-    .await?;
+);
+
+async fn category_expenses(
+    pool: &PgPool,
+    company_id: Uuid,
+    category_ids: &[Uuid],
+    from: NaiveDate,
+    to: NaiveDate,
+    without_payroll: bool,
+) -> Result<Vec<CategoryExpense>, RepositoryError> {
+    if category_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows: Vec<(Uuid, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(still_owed(CATEGORY_EXPENSES)))
+        .bind(company_id)
+        .bind(category_ids)
+        .bind(from)
+        .bind(to)
+        .bind(without_payroll)
+        .fetch_all(pool)
+        .await?;
     Ok(rows
         .into_iter()
         .map(|(category_id, amount)| CategoryExpense {

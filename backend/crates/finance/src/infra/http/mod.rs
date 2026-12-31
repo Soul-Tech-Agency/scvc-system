@@ -1283,6 +1283,8 @@ pub struct StatementsApiDoc;
         shareholder::OpenReceivablesData,
         shareholder::AdvanceLineData,
         shareholder::AdvancesOwedData,
+        shareholder::ReturnLineData,
+        shareholder::ReturnsData,
         shareholder::GrainDebtsData,
         shareholder::ShareholderOwesData,
         shareholder::PositionNetData,

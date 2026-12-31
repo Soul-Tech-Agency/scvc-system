@@ -7,8 +7,8 @@ use uuid::Uuid;
 
 use super::expense_refunds::{expense_refunds, is_payroll_refund, refunds_by_category};
 use super::figure_rules::{
-    entry_amount, is_advance_return, is_charged, is_payroll_title, manual_entries_by_category,
-    settled_amount, settlements_by_category,
+    due_amount, entry_amount, is_advance_return, is_charged, is_payroll_title,
+    manual_entries_by_category, settled_amount, settlements_by_category, still_owed,
 };
 use crate::application::repositories::traits::expense_report_repository::{
     ExpenseLine, ExpenseRange, ExpenseReportRepository,
@@ -78,7 +78,9 @@ pub(super) const INSTALLMENTS: &str = concat!(
     is_payroll_title!(),
     " AS payroll,
             t.partner_id,
-            SUM(i.amount)::bigint
+            SUM(",
+    due_amount!(),
+    ")::bigint
      FROM finance.installments i
      JOIN finance.titles t ON t.id = i.title_id
      JOIN finance.categories c ON c.id = t.category_id
@@ -158,13 +160,14 @@ impl ExpenseReportRepository for PgExpenseReportRepository {
             lines.entry((category_id, payroll, payee_id)).or_default().0 -= amount;
         }
         if with_due {
-            let due: Vec<(Uuid, bool, Option<Uuid>, i64)> = sqlx::query_as(INSTALLMENTS)
-                .persistent(false)
-                .bind(company_id)
-                .bind(range.from)
-                .bind(range.to)
-                .fetch_all(&self.pool)
-                .await?;
+            let due: Vec<(Uuid, bool, Option<Uuid>, i64)> =
+                sqlx::query_as(sqlx::AssertSqlSafe(still_owed(INSTALLMENTS)))
+                    .persistent(false)
+                    .bind(company_id)
+                    .bind(range.from)
+                    .bind(range.to)
+                    .fetch_all(&self.pool)
+                    .await?;
             for (category_id, payroll, payee_id, amount) in due {
                 lines.entry((category_id, payroll, payee_id)).or_default().2 += amount;
             }
