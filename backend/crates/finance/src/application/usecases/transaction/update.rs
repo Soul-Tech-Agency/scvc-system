@@ -19,7 +19,7 @@ use crate::enterprise::entities::transaction::{Transaction, TransactionCorrectio
 use crate::enterprise::value_objects::cash_direction::CashDirection;
 use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 
-pub const MONEY_EDIT_ENDED: &str = "Conta, valor, data e entrada ou saída de um lançamento não são mais corrigidos. Remova o lançamento e registre outro.";
+pub const MONEY_EDIT_ENDED: &str = "Conta, valor, data e entrada ou saída de um lançamento não são mais corrigidos. Estorne o lançamento e registre outro.";
 
 /// What moves a balance is accepted only when equal to what is saved, for the screens of the
 /// versions before, which send every field.

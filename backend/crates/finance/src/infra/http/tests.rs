@@ -9255,7 +9255,7 @@ async fn a_transaction_and_a_transfer_are_corrected_in_place_through_patch(pool:
             body["error"],
             json!({
                 "code": "transaction_edit_ended",
-                "message": "Conta, valor, data e entrada ou saída de um lançamento não são mais corrigidos. Remova o lançamento e registre outro."
+                "message": "Conta, valor, data e entrada ou saída de um lançamento não são mais corrigidos. Estorne o lançamento e registre outro."
             })
         );
     }
