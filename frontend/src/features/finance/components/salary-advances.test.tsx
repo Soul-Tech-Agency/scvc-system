@@ -56,11 +56,11 @@ describe("the vale taken off the salary", () => {
       }),
     );
     renderPage(<EmployeePaymentPage id={EMPLOYEE_PAYMENT_ID} />);
-    expect(await screen.findByText(/^Há vale deste mês não descontado/)).toBeInTheDocument();
+    expect(await screen.findByText(/^Há vale não descontado: R\$/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Descontar" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Vale descontado do salário."));
     expect(await screen.findByText("Salário bruto")).toBeInTheDocument();
-    expect(screen.queryByText(/^Há vale deste mês não descontado/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Há vale não descontado: R\$/)).not.toBeInTheDocument();
   });
 
   it("offers no button on a salary with a payment and tells what to settle by hand", async () => {

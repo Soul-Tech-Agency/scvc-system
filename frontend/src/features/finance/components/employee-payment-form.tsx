@@ -54,10 +54,12 @@ import {
   mayBePart,
   openSalaryOf,
   scheduledSalaryQueryOptions,
+  useAdvanceSplit,
   useEmploymentKind,
   useOpenScheduledSalary,
   useRegisterEmployeePayment,
   useScheduledSalaryLaunched,
+  type AdvanceSplit,
   type SalaryDuplicate,
   type ScheduledSalaryOutcome,
 } from "../api/employee-payments";
@@ -156,6 +158,21 @@ export function advanceByHandNotice(month: string, amount: number | null): strin
 
 export function advanceMovedNotice(month: string, refused: string): string {
   return `O vale conta no salário de ${formatYearMonth(month)}, não no de ${formatYearMonth(refused)}. Se você digitar esse salário à mão, desconte o vale nele.`;
+}
+
+const SPLIT_LIST = new Intl.ListFormat("pt-BR", { type: "conjunction" });
+
+export function advanceSplitNotice({ deductions, waiting_amount: waiting }: AdvanceSplit): string {
+  if (deductions.length === 0) {
+    return "Este vale será descontado a partir do próximo salário lançado automaticamente.";
+  }
+  if (deductions.length === 1 && waiting === 0) return advanceDeductedNotice(deductions[0].month);
+  const parts = deductions.map(({ month, amount }) => `${formatMoney(amount)} do salário de ${formatYearMonth(month)}`);
+  if (waiting > 0) {
+    const severalSalaries = waiting > Math.max(...deductions.map(({ amount }) => amount));
+    parts.push(`${formatMoney(waiting)} ${severalSalaries ? "dos próximos salários" : "do próximo salário"}`);
+  }
+  return `Este vale será descontado em mais de um mês: ${SPLIT_LIST.format(parts)}.`;
 }
 
 export function launchInText(month: string): string {
@@ -410,8 +427,13 @@ function LaunchedNotice({ form, movedFrom }: { form: PaymentForm; movedFrom: str
     enabled: canReadPayments,
   });
   const asksPart = useAsksPart({ kind, employee, month, amount });
+  const split = useAdvanceSplit(employee, month, typeof amount === "number" ? amount : null, {
+    enabled: kind === "advance" && canReadPayments,
+  });
   const lines: string[] = [];
-  if (kind === "advance") {
+  if (kind === "advance" && split.data) {
+    if (!split.isPlaceholderData) lines.push(advanceSplitNotice(split.data));
+  } else if (kind === "advance") {
     if (launched.data === "canceled") lines.push(advanceDeductedNotice(month));
     if (launched.data === "warning") lines.push(advanceByHandNotice(month, typeof amount === "number" ? amount : null));
     else if (movedFrom !== null && !launched.isLoading) lines.push(advanceMovedNotice(month, movedFrom));

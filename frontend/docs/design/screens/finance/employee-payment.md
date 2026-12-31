@@ -92,7 +92,7 @@ The due date and the overdue mark come from the conta (`title_next_due_on`, `tit
 | Observações | the text, or "—" | `notes` |
 | Registrado em | `DateTime` (date only) | `created_at` |
 
-An alert above it: "Há vale deste mês não descontado: R$ 500,00." with the button "Descontar" (`POST /employee-payments/{id}/deduct-advances`, `employee_payment:create`), or, when the salary has a payment, the amount to settle by hand and no button. On a vale that passed the salary: "R$ 500,01 deste vale passaram do salário do mês e não foram descontados. Decida com o funcionário como acertar."
+An alert above it: "Há vale não descontado: R$ 500,00." (never "deste mês": it may come from an earlier one) with the button "Descontar" (`POST /employee-payments/{id}/deduct-advances`, `employee_payment:create`), or, when the salary has a payment, the amount to settle by hand and no button. On a vale that passed the salary: "R$ 500,01 deste vale passaram do salário do mês e não foram descontados. Decida com o funcionário como acertar."
 
 ### A conta a pagar
 
