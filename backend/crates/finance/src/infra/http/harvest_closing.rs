@@ -19,7 +19,7 @@ use crate::application::usecases::harvest_closing::list::{
     ListHarvestClosingsRequest, ListHarvestClosingsUseCase,
 };
 use crate::application::usecases::harvest_closing::preview::{
-    PreviewHarvestClosingRequest, PreviewHarvestClosingUseCase,
+    OutsideStock, PreviewHarvestClosingRequest, PreviewHarvestClosingUseCase,
 };
 use crate::application::usecases::harvest_closing::reopen::{
     ReopenHarvestClosingRequest, ReopenHarvestClosingUseCase,
@@ -303,6 +303,29 @@ impl From<&ClosingView> for HarvestClosingData {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+pub struct OutsideStockData {
+    #[schema(required = true)]
+    harvest_id: Option<Uuid>,
+    #[schema(required = true, example = "Soja 2024/25")]
+    harvest_name: Option<String>,
+    #[schema(example = 6_000_000)]
+    quantity: i64,
+    /// Sem safra, or in a harvest that started before this one
+    earlier: bool,
+}
+
+impl From<&OutsideStock> for OutsideStockData {
+    fn from(stock: &OutsideStock) -> Self {
+        Self {
+            harvest_id: stock.harvest.as_ref().map(|harvest| harvest.id),
+            harvest_name: stock.harvest.as_ref().map(|harvest| harvest.name.clone()),
+            quantity: stock.quantity,
+            earlier: stock.earlier,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct PreviewProductData {
     #[serde(flatten)]
     product: ClosingProductData,
@@ -310,6 +333,9 @@ pub struct PreviewProductData {
     board_price_id: Option<Uuid>,
     #[schema(required = true, example = 12_000)]
     price_per_sack: Option<i64>,
+    /// The company's grain of the product that this harvest's account doesn't use: sem safra, or in another harvest already started; `null` without `stock_balance:read`
+    #[schema(required = true)]
+    outside_stock: Option<Vec<OutsideStockData>>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -452,6 +478,14 @@ pub async fn preview(
                         .board_price
                         .as_ref()
                         .map(|lousa| lousa.price_per_sack()),
+                    outside_stock: response.outside_stock.as_ref().map(|outside| {
+                        outside
+                            .get(&product.product.product_id)
+                            .into_iter()
+                            .flatten()
+                            .map(OutsideStockData::from)
+                            .collect()
+                    }),
                 })
                 .collect(),
             tickets_in_review: response.tickets_in_review,

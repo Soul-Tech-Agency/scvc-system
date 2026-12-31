@@ -7271,6 +7271,38 @@ async fn the_companys_own_negative_closes_discounted_from_the_house_and_in_the_s
 }
 
 #[sqlx::test(migrations = false)]
+async fn the_closing_preview_answers_the_companys_grain_outside_the_harvest(pool: PgPool) {
+    let api = api(&pool).await;
+    let path = format!("/harvest-closings/preview?harvest_id={}", api.harvest);
+    for (owner, harvest_id, quantity) in [
+        (Some(api.producer), Some(api.harvest), 48_000_000),
+        (None, None, 6_000_000),
+        (None, Some(api.old_harvest), 3_000_000),
+    ] {
+        api.stock
+            .set(api.company_id, api.soybean, owner, harvest_id, quantity);
+    }
+
+    let shown = api.ok(Method::GET, &path, None).await;
+    let (status, hidden) = api
+        .call(Some(&["harvest_closing:create"]), Method::GET, &path, None)
+        .await;
+
+    assert_eq!(
+        shown["data"]["products"][0]["outside_stock"],
+        json!([
+            { "harvest_id": null, "harvest_name": null, "quantity": 6_000_000, "earlier": true },
+            { "harvest_id": api.old_harvest, "harvest_name": "Soja 2024/25", "quantity": 3_000_000, "earlier": true },
+        ])
+    );
+    assert_eq!(status, StatusCode::OK, "{hidden}");
+    assert_eq!(
+        hidden["data"]["products"][0].get("outside_stock"),
+        Some(&Value::Null)
+    );
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_harvest_closes_records_its_sobra_and_reopens_through_the_routes(pool: PgPool) {
     use crate::application::ports::ticket_directory::RefusedExit;
     use shared_kernel::events::{HarvestSurplusMovement, HarvestSurplusRecorded};

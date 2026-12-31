@@ -14,7 +14,9 @@ use super::list::{ListHarvestClosingsRequest, ListHarvestClosingsUseCase};
 use super::preview::{PreviewHarvestClosingRequest, PreviewHarvestClosingUseCase};
 use super::reopen::{ReopenHarvestClosingRequest, ReopenHarvestClosingUseCase};
 use super::{ClosingInput, ClosingTicketView, ClosingView, MISSING_ENTRY, TECHNICAL_SURPLUS};
+use crate::application::ports::fakes::harvest_catalog::FakeHarvestCatalog;
 use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
+use crate::application::ports::harvest_catalog::HarvestInfo;
 use crate::application::ports::ticket_directory::RefusedExit;
 use crate::application::usecases::fixtures::{
     Kit, PARTNER_NAMES, date, decode, inbox, moment, sacks,
@@ -1673,6 +1675,126 @@ async fn the_preview_counts_a_waiting_ticket_without_a_harvest_only_from_its_fir
         .unwrap();
 
     assert_eq!(preview.tickets_awaiting_approval, 2);
+}
+
+/// Where the grain outside the harvest is, how much, and `earlier`.
+type OutsideLine = (Option<String>, i64, bool);
+
+/// The soybean's lines of the grain outside the harvest.
+async fn outside(kit: &Kit, actor: &Actor) -> Option<Vec<OutsideLine>> {
+    PreviewHarvestClosingUseCase::new(kit.repositories.clone(), kit.ports.clone())
+        .handle(
+            actor,
+            PreviewHarvestClosingRequest {
+                harvest_id: Some(kit.harvest.id),
+            },
+        )
+        .await
+        .unwrap()
+        .outside_stock
+        .map(|outside| {
+            outside
+                .get(&kit.soybean.id)
+                .into_iter()
+                .flatten()
+                .map(|stock| {
+                    let name = stock.harvest.as_ref().map(|harvest| harvest.name.clone());
+                    (name, stock.quantity, stock.earlier)
+                })
+                .collect()
+        })
+}
+
+#[tokio::test]
+async fn the_preview_shows_the_companys_grain_outside_the_harvest() {
+    let mut example = example();
+    let another = |name: &str, starts_on: &str| HarvestInfo {
+        id: Uuid::now_v7(),
+        name: name.to_string(),
+        starts_on: date(starts_on),
+        ..example.kit.harvest.clone()
+    };
+    let later = another("Soja de inverno", "2026-05-01");
+    let ahead = another("Soja futura", "2999-09-01");
+    example.kit.ports.harvests = Arc::new(
+        FakeHarvestCatalog::default()
+            .with(example.kit.company_id, example.kit.harvest.clone())
+            .with(example.kit.company_id, example.kit.old_harvest.clone())
+            .with(example.kit.company_id, later.clone())
+            .with(example.kit.company_id, ahead.clone()),
+    );
+    let kit = &example.kit;
+    for (owner, harvest_id, count) in [
+        (None, Some(kit.harvest.id), 10),
+        (None, Some(later.id), 30),
+        (None, Some(kit.old_harvest.id), 40),
+        (None, Some(ahead.id), 50),
+        (None, Some(Uuid::now_v7()), 60),
+        (None, None, 100),
+        (Some(kit.producer), None, 70),
+        (Some(kit.producer), Some(kit.old_harvest.id), 80),
+    ] {
+        kit.stock.set(
+            kit.company_id,
+            kit.soybean.id,
+            owner,
+            harvest_id,
+            sacks(count),
+        );
+    }
+    kit.stock
+        .set(kit.company_id, kit.corn.id, None, None, sacks(20));
+    kit.stock
+        .set(Uuid::now_v7(), kit.soybean.id, None, None, sacks(90));
+
+    assert_eq!(
+        outside(kit, &example.owner).await,
+        Some(vec![
+            (None, sacks(100), true),
+            (Some("Soja 2024/25".to_string()), sacks(40), true),
+            (Some("Soja de inverno".to_string()), sacks(30), false),
+        ])
+    );
+    let view = preview(kit, &example.owner).await.unwrap();
+    assert_eq!(
+        view.products[0].product.missing_quantity,
+        Some(20_799_000 - sacks(10)),
+        "only the harvest's own balance enters the account"
+    );
+}
+
+#[tokio::test]
+async fn a_balance_below_zero_is_no_grain_outside_the_harvest() {
+    let example = example();
+    let kit = &example.kit;
+    for harvest_id in [None, Some(kit.old_harvest.id)] {
+        kit.stock.set(
+            kit.company_id,
+            kit.soybean.id,
+            None,
+            harvest_id,
+            -sacks(100),
+        );
+    }
+
+    assert_eq!(outside(kit, &example.owner).await, Some(Vec::new()));
+}
+
+#[tokio::test]
+async fn the_grain_outside_the_harvest_is_only_for_who_reads_the_balances() {
+    let example = example();
+    let kit = &example.kit;
+    kit.stock
+        .set(kit.company_id, kit.soybean.id, None, None, sacks(100));
+
+    let closes = kit.member(&["harvest_closing:create"]);
+    let reads_too = kit.member(&["harvest_closing:create", "stock_balance:read"]);
+
+    assert_eq!(outside(kit, &closes).await, None);
+    assert_eq!(
+        outside(kit, &reads_too).await,
+        Some(vec![(None, sacks(100), true)])
+    );
 }
 
 fn soybean_stock(kit: &Kit, grams: i64) {
