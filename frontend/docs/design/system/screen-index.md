@@ -45,6 +45,7 @@ Contact change, audit, and stock (backlog #2, #4, #5):
 | Safras | `/estoque/safras` | `screens/inventory/harvests.md` |
 | Cadastrar ou editar safra | `/estoque/safras/nova`, `/estoque/safras/{id}` | `screens/inventory/harvest-form.md` |
 | Custos da safra | `/estoque/safras/{id}/custos` | `screens/inventory/harvest-costs.md` |
+| Saídas antigas e a safra (the owner of a grain merchant) | `/estoque/safras/saidas-antigas` | `screens/inventory/old-exits.md` |
 | Resíduo da limpeza | `/estoque/residuo-da-limpeza` | `screens/inventory/residue-settings.md` |
 | Movimento do resíduo (the report below that form) | `/estoque/residuo-da-limpeza` | `screens/inventory/residue-report.md` |
 | Dívidas de grão: what changes when quirera is owed ("Doação", "Cobrar") | `/estoque/dividas-de-grao` | `screens/inventory/residue-debt-money.md` |

@@ -19,7 +19,7 @@ import { LoadingState } from "@/components/shared/loading-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Field, FieldLabel } from "@/components/ui/field";
-import { useCan } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { DATE_MESSAGES } from "@/lib/form-schemas";
 import { formatCalendarDate, formatCalendarPeriod } from "@/lib/formatters";
@@ -33,6 +33,7 @@ import { isCalendarDate } from "@/lib/validators";
 import { useCanReadHarvestClosings, useHarvestClosingLinks, type HarvestClosingLinks } from "../api/harvest-closings";
 import { useHarvests } from "../api/harvests";
 import { harvestCountText, harvestSeasonText } from "../lib/labels";
+import { OLD_EXITS_PATH, OLD_EXITS_TITLE } from "../lib/old-exits";
 import { isForbidden } from "../lib/page-errors";
 import { isInProgress } from "../lib/stock-math";
 import { CreateLink, FilteredEmpty, ListCount } from "@/components/shared/list-parts";
@@ -159,6 +160,8 @@ function useHarvestActions(closingLinks: (harvestId: string) => HarvestClosingLi
 
 function HarvestsList() {
   const canCreate = useCan("harvest:create");
+  const isOwner = useIsOwner();
+  const isGrainMerchant = useActiveCompany()?.company.kind === "grain_merchant";
   const pagination = usePaginationParams();
   const { filters, setFilters, clearFilters, isFiltered, activeKeys } =
     useListFilters(harvestFilters);
@@ -260,6 +263,7 @@ function HarvestsList() {
       <PageHeader
         title="Safras"
         count={<ListCount text={total === undefined ? null : harvestCountText(total)} />}
+        links={isOwner && isGrainMerchant ? [{ label: OLD_EXITS_TITLE, href: OLD_EXITS_PATH }] : []}
         primaryAction={
           canCreate ? <CreateLink href="/estoque/safras/nova">Nova safra</CreateLink> : null
         }
