@@ -329,7 +329,6 @@ mod tests {
 
     async fn approved_and_undone(world: &World, without_harvest: bool) -> Ticket {
         let ticket = RegisterManualTicketUseCase::new(world.store.clone(), world.sources())
-            .with_approval()
             .handle(
                 &owner(world.company_id),
                 RegisterManualTicketRequest {

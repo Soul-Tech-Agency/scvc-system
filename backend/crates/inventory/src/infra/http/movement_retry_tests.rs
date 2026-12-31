@@ -521,7 +521,7 @@ async fn an_exit_that_emptied_the_stock_is_replayed(pool: PgPool) {
 
     assert_eq!(again["data"]["id"], saved["data"]["id"]);
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(answer["error"]["code"], "insufficient_stock");
+    assert_eq!(answer["error"]["code"], "negative_balance_unconfirmed");
 }
 
 #[sqlx::test(migrations = false)]

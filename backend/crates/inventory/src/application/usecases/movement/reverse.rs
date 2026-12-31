@@ -1419,7 +1419,6 @@ mod tests {
 
     #[tokio::test]
     async fn an_assistant_or_a_key_never_takes_the_companys_grain_below_zero_undoing_an_increase() {
-        let _next_release = crate::enterprise::stock_policy::company_negative::switch_on();
         let company_id = Uuid::now_v7();
         let product = soybean(company_id);
         let increase = manual(
@@ -1465,7 +1464,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn undoing_a_purchase_whose_grain_left_is_refused_until_the_next_release_asks_a_person() {
+    async fn undoing_a_purchase_whose_grain_left_asks_a_person_and_refuses_everyone_else() {
         let company_id = Uuid::now_v7();
         let product = soybean(company_id);
         let joao = Some(Uuid::now_v7());
@@ -1506,12 +1505,6 @@ mod tests {
         };
         let person = member(company_id, &["movement:create"]);
 
-        assert!(matches!(
-            usecase.handle(&person, request(true)).await.err(),
-            Some(UseCaseError::Domain(DomainError::Rule { code, .. })) if code == "insufficient_stock"
-        ));
-
-        let _next_release = crate::enterprise::stock_policy::company_negative::switch_on();
         for refused in [
             integration(company_id, &["movement:create"]),
             member(company_id, &["movement:create"]).with_assistant_connection(Uuid::now_v7()),
@@ -1552,7 +1545,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn ac7_the_company_stock_never_goes_below_zero_even_confirmed() {
+    async fn ac7_the_companys_diesel_never_goes_below_zero_even_confirmed() {
         let company_id = Uuid::now_v7();
         let product = diesel(company_id);
         let increase = manual(

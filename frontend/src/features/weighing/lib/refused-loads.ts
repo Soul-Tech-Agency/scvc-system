@@ -20,7 +20,7 @@ import {
 import { REMOVALS_HREF, SEE_REMOVALS } from "./scale-removal";
 import { participantOf, rejectionCause } from "./ticket-view";
 
-export const REPOST_MANY_ACTIVE: boolean = false;
+export const REPOST_MANY_ACTIVE: boolean = true;
 
 const NO_BALANCE = "insufficient_stock";
 const UNKNOWN_BLOCKER = "Não dá para relançar agora. Abra o ticket para ver o motivo.";

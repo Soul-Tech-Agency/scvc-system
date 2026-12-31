@@ -478,7 +478,6 @@ mod tests {
     };
     use crate::enterprise::entities::harvest::Harvest;
     use crate::enterprise::entities::movement::{MovementDraft, MovementLine};
-    use crate::enterprise::stock_policy::company_negative;
     use crate::enterprise::value_objects::movement::line_cost::LineCost;
 
     const SACK: i64 = 60_000;
@@ -1061,12 +1060,18 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_company_stock_has_to_cover_the_entry_until_its_grain_may_go_below_zero() {
+    async fn the_companys_own_grain_may_go_below_zero_and_its_other_products_have_to_cover_the_entry()
+     {
         let mut world = World::new();
         let actor = owner(world.company_id);
         let own = world.key(None, None);
         let entry = world.ticket(own);
+        let case = world.usecase(world.store(&entry, own, 50));
+        assert_eq!(case.preview(&actor, entry.id()).await.blockers, []);
 
+        world.product = urea(world.company_id);
+        let own = world.key(None, None);
+        let entry = world.ticket(own);
         let case = world.usecase(world.store(&entry, own, 50));
         let preview = case.preview(&actor, entry.id()).await;
         assert_eq!(preview.blockers, [Blocker::InsufficientStock]);
@@ -1074,17 +1079,6 @@ mod tests {
         assert_eq!(code(&refused), "insufficient_stock");
         let covered = world.usecase(world.store(&entry, own, 500));
         assert_eq!(covered.preview(&actor, entry.id()).await.blockers, []);
-
-        let _next_release = company_negative::switch_on();
-        assert_eq!(case.preview(&actor, entry.id()).await.blockers, []);
-        world.product = urea(world.company_id);
-        let own = world.key(None, None);
-        let entry = world.ticket(own);
-        let other = world.usecase(world.store(&entry, own, 50));
-        assert_eq!(
-            other.preview(&actor, entry.id()).await.blockers,
-            [Blocker::InsufficientStock]
-        );
     }
 
     #[tokio::test]

@@ -998,7 +998,8 @@ mod tests {
                     ),
                     current,
                     0,
-                ),
+                )
+                .with_products(std::slice::from_ref(&scale.soybean)),
         );
         scale.usecase.movement_repository = movements.clone();
         scale.usecase.stock_balance_repository = movements.clone();
@@ -1117,18 +1118,25 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_companys_own_stock_goes_oldest_first_and_never_below_zero() {
+    async fn the_companys_own_stock_goes_oldest_first_and_only_the_current_harvest_below_zero() {
         let scale = with_own_stock(40, 200);
+        let current = Some(scale.current.id());
 
         let outcome = post(&scale, own(&scale, 100)).await;
         let beyond = post(&scale, own(&scale, 141)).await;
 
         assert_eq!(
             portions(&outcome),
-            [(Some(scale.old.id()), 40), (Some(scale.current.id()), 60)]
+            [(Some(scale.old.id()), 40), (current, 60)]
         );
-        assert_eq!(beyond, Outcome::Rejected("insufficient_stock"));
-        assert_eq!(scale.movements.stored().len(), 2);
+        assert_eq!(portions(&beyond), [(current, 141)]);
+        assert_eq!(
+            posted(&scale).negative_balance,
+            Some(TicketNegativeBalance {
+                harvest_id: current,
+                quantity: -1,
+            })
+        );
     }
 
     #[tokio::test]
@@ -1526,14 +1534,32 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_own_stock_exit_without_enough_anywhere_is_rejected_with_insufficient_stock() {
+    async fn an_own_stock_exit_without_enough_anywhere_leaves_the_latest_started_harvest_below_zero()
+     {
+        let scale = scale(&[]);
+
+        let outcome = post(&scale, own(&scale, 1_000)).await;
+
+        let latest = Some(scale.current.id());
+        assert_eq!(harvest_of(&outcome), latest);
+        assert_eq!(
+            posted(&scale).negative_balance,
+            Some(TicketNegativeBalance {
+                harvest_id: latest,
+                quantity: -1_000,
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn an_own_exit_of_a_product_outside_grain_beyond_the_balance_is_rejected() {
         let scale = scale(&[]);
 
         let outcome = post(
             &scale,
             PostTicketStockRequest {
-                owner_id: None,
-                ..exit(&scale, 1_000)
+                product_id: scale.urea.id(),
+                ..own(&scale, 1_000)
             },
         )
         .await;
@@ -1613,20 +1639,27 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_chosen_own_stock_exit_without_enough_stock_is_rejected() {
+    async fn a_chosen_own_stock_exit_without_enough_stock_goes_negative_there() {
         let scale = scale(&[]);
+        let old = Some(scale.old.id());
 
         let outcome = post(
             &scale,
             PostTicketStockRequest {
-                owner_id: None,
-                harvest_id: Some(scale.old.id()),
-                ..exit(&scale, 1_000)
+                harvest_id: old,
+                ..own(&scale, 1_000)
             },
         )
         .await;
 
-        assert_eq!(outcome, Outcome::Rejected("insufficient_stock"));
+        assert_eq!(harvest_of(&outcome), old);
+        assert_eq!(
+            posted(&scale).negative_balance,
+            Some(TicketNegativeBalance {
+                harvest_id: old,
+                quantity: -1_000,
+            })
+        );
     }
 
     #[tokio::test]

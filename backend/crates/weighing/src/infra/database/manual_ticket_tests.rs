@@ -115,18 +115,19 @@ fn creator(pg: &PgWorld) -> Actor {
     member(pg.company_id(), &["manual_ticket:create"])
 }
 
+/// A ticket typed before the approval existed: it went to the stock at once.
 pub(super) async fn create(pg: &PgWorld, request: RegisterManualTicketRequest) -> Ticket {
     usecase(pg)
+        .before_the_approval()
         .handle(&creator(pg), request)
         .await
         .unwrap()
         .data
 }
 
-/// A ticket typed with the approval on, as the database keeps it.
+/// A ticket as a person types it now, as the database keeps it.
 pub(super) async fn create_waiting(pg: &PgWorld, request: RegisterManualTicketRequest) -> Ticket {
     let ticket = usecase(pg)
-        .with_approval()
         .handle(&creator(pg), request)
         .await
         .unwrap()
@@ -1606,7 +1607,7 @@ async fn a_manual_ticket_is_corrected_in_the_database_with_registry_ids(pool: Pg
     assert_eq!(stored.corrections(), corrected.corrections());
     assert!(stored.manual().unwrap().source_document.is_none());
     assert!(stored.participant(PartnerType::Carrier).is_none());
-    assert_eq!(stored.stock().status(), StockStatus::Requested);
+    assert!(stored.waits_for_approval());
     let producer: Option<Uuid> = sqlx::query_scalar(
         "SELECT a.partner_id FROM weighing.ticket_participants p
          JOIN weighing.participant_aliases a ON a.id = p.alias_id
@@ -2164,7 +2165,6 @@ async fn a_ticket_typed_before_the_rule_is_stored_waiting_once_a_correction_move
         pg.tickets(),
         pg.sources(),
     )
-    .with_approval()
     .handle(
         &member(pg.company_id(), &["ticket:update"]),
         crate::application::usecases::ticket::update::UpdateTicketRequest {

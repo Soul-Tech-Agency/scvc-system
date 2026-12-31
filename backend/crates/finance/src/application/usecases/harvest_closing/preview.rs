@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use super::{ClosingView, Known, prepare, view};
 use crate::application::usecases::{Ports, Repositories, invalid};
-use crate::enterprise::value_objects::calendar::start_of;
+use crate::enterprise::value_objects::calendar::{end_of, start_of};
 
 pub struct PreviewHarvestClosingRequest {
     pub harvest_id: Option<Uuid>,
@@ -59,7 +59,7 @@ impl PreviewHarvestClosingUseCase {
                 &prepared.product_ids,
                 harvest_id,
                 start_of(prepared.harvest.starts_on),
-                now,
+                now.min(end_of(prepared.harvest.ends_on)),
             )
             .await?;
         let tickets_in_review = prepared.tickets_in_review;

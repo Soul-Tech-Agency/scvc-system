@@ -187,8 +187,8 @@ impl World {
         })
     }
 
-    /// A ticket of 10 t of the company's own grain refused by the stock, which holds 1 t: the
-    /// sobra of its harvest.
+    /// A ticket of 10 t of the company's own grain refused by the stock, which holds 1 t, before
+    /// that grain could go below zero (EST-10): the sobra of its harvest.
     async fn refused_exit(&self) -> String {
         self.created(
             "/movements",
@@ -256,8 +256,17 @@ impl World {
             )
             .await;
         }
-        self.run_jobs().await;
+        self.api.dispatcher.deliver_pending().await;
         let id = ticket["id"].as_str().unwrap().to_string();
+        sqlx::query(
+            "UPDATE weighing.ticket_stock
+             SET stock_status = 'rejected', stock_rejection = 'insufficient_stock'
+             WHERE ticket_id = $1::uuid",
+        )
+        .bind(&id)
+        .execute(&self.api.pool)
+        .await
+        .unwrap();
         assert_eq!(
             self.stock_of(&id).await,
             ("rejected".to_string(), json!("insufficient_stock"))

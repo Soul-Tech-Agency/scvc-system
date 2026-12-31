@@ -27,7 +27,8 @@ macro_rules! filter_balances {
             AND ($8::text IS NULL OR p.subcategory = $8)
             AND ($9::boolean OR b.quantity <> 0)
             AND (NOT $10::boolean OR b.quantity < 0)
-            AND (b.harvest_id IS NULL OR b.harvest_id <> ALL($11::uuid[]))
+            AND (b.harvest_id IS NULL OR (b.owner_id IS NULL AND b.quantity < 0)
+                 OR b.harvest_id <> ALL($11::uuid[]))
             AND ($12::uuid IS NULL OR NOT EXISTS (
                  SELECT 1 FROM inventory.negative_balance_dismissals d
                  WHERE d.company_id = b.company_id AND d.user_id = $12
@@ -163,7 +164,7 @@ impl StockBalanceRepository for PgStockBalanceRepository {
               AND s.owner_id IS NOT DISTINCT FROM b.owner_id
               AND s.harvest_id IS NOT DISTINCT FROM b.harvest_id
              WHERE b.company_id = $1 AND b.quantity < 0
-               AND (b.harvest_id IS NULL OR b.harvest_id <> ALL($2::uuid[]))
+               AND (b.harvest_id IS NULL OR b.owner_id IS NULL OR b.harvest_id <> ALL($2::uuid[]))
                AND NOT EXISTS (
                  SELECT 1 FROM inventory.negative_balance_dismissals d
                  WHERE d.company_id = b.company_id AND d.user_id = $3

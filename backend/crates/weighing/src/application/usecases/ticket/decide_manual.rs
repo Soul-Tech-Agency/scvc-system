@@ -174,7 +174,6 @@ mod tests {
     async fn create(world: &World, actor: &Actor, request: RegisterManualTicketRequest) -> Ticket {
         let ticket = RegisterManualTicketUseCase::new(world.store.clone(), world.sources())
             .with_clock(Arc::new(|| "2026-12-15T12:00:00-03:00".parse().unwrap()))
-            .with_approval()
             .handle(actor, request)
             .await
             .unwrap()

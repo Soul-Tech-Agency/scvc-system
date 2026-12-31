@@ -151,7 +151,7 @@ describe("HarvestClosingFormPage", () => {
     await user.click(screen.getByRole("button", { name: "Fechar safra" }));
     const dialog = await screen.findByRole("alertdialog");
     expect(
-      within(dialog).getByText("Falta entrada de 246,65 sc de Soja: os tickets 1201 e 1202 continuam recusados, sem venda."),
+      within(dialog).getByText("Falta entrada de 246,65 sc de Soja: os tickets 1201 e 1202 continuam recusados, sem venda, até alguém relançar."),
     ).toBeInTheDocument();
     expect(within(dialog).queryByText(/sobra técnica/)).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Fechar safra" }));

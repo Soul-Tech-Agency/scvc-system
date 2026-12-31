@@ -829,8 +829,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn switched_on_a_charge_past_the_company_stock_is_accepted_and_says_so() {
-        let _next_release = crate::enterprise::stock_policy::company_negative::switch_on();
+    async fn a_charge_past_the_company_stock_is_accepted_and_says_so() {
         let world = world_with(80 * SACK);
 
         let response = charge(&world, &world.owner, request(&world)).await.unwrap();
@@ -841,30 +840,6 @@ mod tests {
         let records = world.debts.records();
         let after = records[0].actions[0].after.as_ref().unwrap();
         assert_eq!(after["negative_balances"][0]["quantity"], -20 * SACK);
-    }
-
-    #[tokio::test]
-    async fn refuses_when_the_company_stock_is_short_and_writes_nothing() {
-        let world = world_with(50 * SACK);
-
-        let result = charge(&world, &world.owner, request(&world)).await;
-
-        let Err(UseCaseError::StockShortfall {
-            code,
-            message,
-            shortfall,
-            ..
-        }) = result
-        else {
-            panic!("expected a stock shortfall");
-        };
-        assert_eq!(code, "insufficient_stock");
-        assert_eq!(
-            message,
-            "O estoque da companhia não tem 100,00 sc de Soja em Soja 2025/26 para cobrir esta dívida. Registre as entradas que faltam ou compre o grão antes de cobrar."
-        );
-        assert_eq!(shortfall.current, 50 * SACK);
-        assert_nothing_written(&world);
     }
 
     #[tokio::test]

@@ -672,14 +672,6 @@ fn manual_producer(
 }
 
 #[cfg(test)]
-impl UpdateTicketUseCase {
-    pub fn with_approval(mut self) -> Self {
-        self.approval_active = true;
-        self
-    }
-}
-
-#[cfg(test)]
 impl UpdateTicketRequest {
     pub fn new(id: Uuid, reason: &str) -> Self {
         Self {
@@ -1928,6 +1920,7 @@ mod manual_tests {
     use crate::application::usecases::ticket::repost_surplus::{
         RepostSurplusTicketsRequest, RepostSurplusTicketsUseCase,
     };
+    use crate::enterprise::value_objects::manual_ticket::{ManualApproval, ManualTicketData};
     use crate::enterprise::value_objects::stock_status::StockStatus;
 
     struct Setup {
@@ -1960,6 +1953,7 @@ mod manual_tests {
             }
         }
 
+        /// Typed before the approval existed: it went to the stock at once.
         async fn manual(&self, gross: i32) -> Ticket {
             self.manual_with(gross, Vec::new()).await
         }
@@ -1970,6 +1964,7 @@ mod manual_tests {
             discounts: Vec<(ManualDiscountKind, Decimal)>,
         ) -> Ticket {
             RegisterManualTicketUseCase::new(self.world.store.clone(), self.sources())
+                .before_the_approval()
                 .handle(
                     &owner(self.world.company_id),
                     RegisterManualTicketRequest {
@@ -2850,7 +2845,13 @@ mod manual_tests {
             .await
             .unwrap();
 
-        assert_eq!(corrected.manual(), ticket.manual());
+        assert_eq!(
+            corrected.manual(),
+            Some(&ManualTicketData {
+                approval: ManualApproval::Waiting,
+                ..ticket.manual().unwrap().clone()
+            })
+        );
         assert_eq!(corrected.scale_code(), "M-1");
         assert_eq!(corrected.scale_id(), ticket.scale_id());
         assert!(!corrected.third_party());
@@ -2923,7 +2924,7 @@ mod manual_tests {
     }
 
     #[tokio::test]
-    async fn with_the_rule_on_an_old_ticket_undone_corrected_and_relaunched_waits_for_approval() {
+    async fn an_old_ticket_undone_corrected_and_relaunched_waits_for_approval() {
         for (corrected, waits) in [(true, true), (false, false)] {
             let s = setup();
             let ticket = s.manual(45_000).await;
@@ -2936,7 +2937,6 @@ mod manual_tests {
             let actor = member(s.world.company_id, &["ticket:update"]);
             if corrected {
                 UpdateTicketUseCase::new(s.world.store.clone(), s.sources())
-                    .with_approval()
                     .handle(
                         &actor,
                         UpdateTicketRequest {

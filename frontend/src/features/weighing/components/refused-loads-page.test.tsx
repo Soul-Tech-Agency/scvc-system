@@ -26,7 +26,7 @@ import { RefusedLoadsPage } from "./refused-loads-page";
 type LoadData = components["schemas"]["RefusedTicketData"];
 type TicketData = components["schemas"]["TicketData"];
 
-const flag = vi.hoisted(() => ({ many: false }));
+const flag = vi.hoisted(() => ({ many: true }));
 const wait = vi.hoisted(() => ({ intervalMs: 10, maxTries: 500 }));
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -121,7 +121,7 @@ async function repost(code: string) {
 
 beforeEach(() => {
   resetNavigation();
-  flag.many = false;
+  flag.many = true;
   wait.maxTries = 500;
 });
 
@@ -149,7 +149,7 @@ describe("RefusedLoadsPage", () => {
     expect(
       screen.getByText("«Depois, só esta» não soma as outras cargas. Relance da mais antiga à mais nova."),
     ).toBeInTheDocument();
-    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(row).getByRole("checkbox", { name: "Marcar o ticket 48213" })).not.toBeChecked();
     expect(screen.queryByRole("heading", { name: "De mês fechado" })).not.toBeInTheDocument();
     expect(stock.queries).toEqual(["page=1&per_page=100"]);
     expect(stock.sent).toEqual([]);
@@ -178,6 +178,7 @@ describe("RefusedLoadsPage", () => {
 
     expect(await screen.findByRole("heading", { name: "Nenhuma carga recusada agora" })).toBeInTheDocument();
     expect(screen.getByText(MAY_COME_BACK)).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Cargas marcadas" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ver tickets" })).toHaveAttribute(
       "href",
       "/balanca/tickets?situacao=rejected&periodo=todos",
@@ -594,7 +595,8 @@ describe("posting several loads again", () => {
     return dialog;
   }
 
-  it("is off until the company's own stock can go negative", async () => {
+  it("marks nothing while it is switched off", async () => {
+    flag.many = false;
     serveStock(three);
     renderPage(<RefusedLoadsPage />);
 
@@ -604,7 +606,6 @@ describe("posting several loads again", () => {
   });
 
   it("goes from the oldest to the newest, one at a time, and keeps marked what was refused", async () => {
-    flag.many = true;
     const stock = serveStock(three);
     renderPage(<RefusedLoadsPage />);
     const dialog = await sendAll();
@@ -630,7 +631,6 @@ describe("posting several loads again", () => {
   });
 
   it("goes on after a refusal of the API and stops when the connection is lost", async () => {
-    flag.many = true;
     const stock = serveStock(three);
     server.use(
       http.post("/tickets/{id}/repost", ({ params, response }) => {

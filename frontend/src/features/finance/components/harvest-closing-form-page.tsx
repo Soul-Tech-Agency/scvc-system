@@ -90,7 +90,7 @@ export const HARVEST_CLOSING_FORM_TEXTS = {
   chooseSurplusOwner: "Só o dono pode escolher: ela entra no resultado da safra sem entrada de dinheiro nem de grão.",
   chooseEntry: "Cobrir com entrada",
   chooseEntryLoads:
-    "Não entra na sobra nem no resultado. As cargas continuam recusadas e sem venda até você lançar a entrada que faltou.",
+    "Não entra na sobra nem no resultado. As cargas continuam recusadas e sem venda até alguém relançar os tickets. Lance antes a entrada que faltou, senão o estoque da companhia fica negativo.",
   chooseEntryNegative:
     "Não entra na sobra nem no resultado. O saldo continua negativo até você lançar a entrada que faltou.",
   missingHelp:
@@ -516,8 +516,8 @@ function confirmationLines(
     } else if (missing > 0) {
       lines.push(
         codes.length === 1
-          ? `Falta entrada de ${sacks(missing)} de ${name}: o ticket ${codes[0]} continua recusado, sem venda.`
-          : `Falta entrada de ${sacks(missing)} de ${name}: os tickets ${ticketCodes(codes)} continuam recusados, sem venda.`,
+          ? `Falta entrada de ${sacks(missing)} de ${name}: o ticket ${codes[0]} continua recusado, sem venda, até alguém relançar.`
+          : `Falta entrada de ${sacks(missing)} de ${name}: os tickets ${ticketCodes(codes)} continuam recusados, sem venda, até alguém relançar.`,
       );
     } else if (codes.length === 1) {
       lines.push(

@@ -66,7 +66,7 @@ impl From<EntryUse> for EntryReversalUseData {
     }
 }
 
-/// `insufficient_stock` is the company's own stock, which can't go below zero
+/// `insufficient_stock` is the company's own stock of a product other than grain, which can't go below zero
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum EntryReversalBlockerKindData {
@@ -279,7 +279,7 @@ pub async fn preview(
         (status = 403, description = "Missing `ticket:update`, `movement:create` or `stock_balance:read`, an integration key or an assistant connection (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No entry of a ticket with this id in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The balance is not the one the preview showed (`balance_changed`); nothing was accepted, read the preview again", body = ErrorBody),
-        (status = 422, description = "What the preview's `blockers` say, in the same order: `movement_not_reversible` (already undone), `period_closed` with `month`, `harvest_closing_in_force` with `harvest_id`, or `insufficient_stock` (the company's own stock)", body = ErrorBody),
+        (status = 422, description = "What the preview's `blockers` say, in the same order: `movement_not_reversible` (already undone), `period_closed` with `month`, `harvest_closing_in_force` with `harvest_id`, or `insufficient_stock` (the company's own stock of a product other than grain)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

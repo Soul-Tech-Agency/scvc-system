@@ -248,7 +248,7 @@ describe("TicketsPage states", () => {
       expect(screen.getByRole("combobox", { name: "Correção: Todos" })).toBeInTheDocument();
     });
 
-    it("offers the nine situations in the words of the spec", async () => {
+    it("offers the eleven situations in the words of the spec", async () => {
       serveTickets(() => [posted]);
       renderPage(<TicketsPage />);
 
@@ -265,6 +265,8 @@ describe("TicketsPage states", () => {
         "Lançamento desfeito",
         "Conferir duplicado",
         "Não lançado",
+        "Esperando aprovação",
+        "Recusado na aprovação",
       ]);
     });
 

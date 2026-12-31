@@ -71,6 +71,7 @@ pub(super) fn job(pg: &PgWorld) -> RequestTicketStockUseCase {
 
 pub(super) async fn posted_manual_exit(pg: &PgWorld) -> Ticket {
     let ticket = RegisterManualTicketUseCase::new(pg.tickets(), pg.sources())
+        .before_the_approval()
         .handle(
             &owner(pg.company_id()),
             RegisterManualTicketRequest {

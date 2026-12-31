@@ -26,7 +26,7 @@ vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 5_000 });
 
 const NOTICE =
-  "Saiu mais do que havia no estoque. Para cobrir o saldo de um parceiro, registre a entrada, a venda da empresa para ele ou uma transferência de outro parceiro. Para cobrir o da companhia, registre uma transferência de outro saldo.";
+  "Saiu mais do que havia no estoque. Para cobrir o saldo de um parceiro, registre a entrada, a venda da empresa para ele ou uma transferência de outro parceiro. Para cobrir o da companhia, registre a entrada que faltou ou uma transferência de outro saldo.";
 
 const ureiaJoao = aStockBalance({
   product_id: "u1",
@@ -216,7 +216,7 @@ describe("StockBalancesPage: negative balances (AC-18 to AC-21)", () => {
     expect(await screen.findByText("Nenhum saldo negativo")).toBeInTheDocument();
     expect(
       screen.getByText(
-        'Nenhum saldo está negativo agora. Saldos de safras fechadas não aparecem; ligue "Mostrar safras fechadas" para vê-los.',
+        'Nenhum saldo está negativo agora. Saldos de parceiros em safras fechadas não aparecem; ligue "Mostrar safras fechadas" para vê-los.',
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(NOTICE)).toBeNull();

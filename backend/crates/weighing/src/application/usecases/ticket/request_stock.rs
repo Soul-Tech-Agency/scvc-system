@@ -206,7 +206,6 @@ mod tests {
     {
         let world = World::new();
         let ticket = RegisterManualTicketUseCase::new(world.store.clone(), world.sources())
-            .with_approval()
             .handle(
                 &owner(world.company_id),
                 RegisterManualTicketRequest {

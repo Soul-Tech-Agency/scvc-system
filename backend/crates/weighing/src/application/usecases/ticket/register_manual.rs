@@ -37,9 +37,10 @@ use crate::enterprise::value_objects::ticket_import::{
 use crate::enterprise::value_objects::weights::{check_weighings, check_weights, moment};
 
 pub const MANUAL_TICKET_PERMISSION: &str = "manual_ticket:create";
-/// Whether a new manual ticket waits for a responsible person. Off until no version that can't read
-/// the approval runs: such a version lets anyone with `ticket:update` post a waiting ticket.
-pub const MANUAL_APPROVAL_ACTIVE: bool = false;
+/// Whether a new manual ticket waits for a responsible person (user, 2026-12-30). Going back is only
+/// to a version that reads the approval: an older one lets anyone with `ticket:update` post a
+/// waiting ticket.
+pub const MANUAL_APPROVAL_ACTIVE: bool = true;
 const NOT_IN_KILOGRAMS: &str = "O ticket só aceita produto medido em quilos.";
 const PRODUCER_OR_OWN_STOCK: &str = "Escolha o produtor ou o estoque da companhia.";
 
@@ -345,9 +346,10 @@ impl RegisterManualTicketUseCase {
         }
     }
 
+    /// As the tickets typed before the approval existed were saved.
     #[cfg(test)]
-    pub fn with_approval(mut self) -> Self {
-        self.approval_active = true;
+    pub fn before_the_approval(mut self) -> Self {
+        self.approval_active = false;
         self
     }
 
@@ -545,6 +547,9 @@ mod tests {
     use crate::application::ports::fakes::closed_harvests::FakeClosedHarvests;
     use crate::application::repositories::traits::scale_repository::ScaleRepository;
     use crate::application::usecases::fixtures::{World, integration, member, owner, system};
+    use crate::application::usecases::ticket::decide_manual::{
+        DecideManualTicketRequest, DecideManualTicketUseCase, ManualTicketDecision,
+    };
     use crate::application::usecases::ticket::remove::{RemoveTicketRequest, RemoveTicketUseCase};
     use crate::enterprise::entities::scale::ScaleKind;
     use crate::enterprise::value_objects::stock_status::StockStatus;
@@ -607,6 +612,23 @@ mod tests {
             .data
     }
 
+    async fn approved(world: &World, request: RegisterManualTicketRequest) -> Ticket {
+        let ticket = create(world, request).await;
+        let ticket = world.store.ticket(ticket.id()).unwrap();
+        DecideManualTicketUseCase::new(world.store.clone(), world.sources())
+            .handle(
+                &owner(world.company_id),
+                DecideManualTicketRequest {
+                    id: ticket.id(),
+                    version: ticket.version(),
+                    decision: ManualTicketDecision::Approve,
+                },
+            )
+            .await
+            .unwrap()
+            .data
+    }
+
     fn invalid_field(result: Result<RegisterManualTicketResponse, UseCaseError>) -> &'static str {
         match result {
             Err(UseCaseError::Domain(DomainError::Invalid { field, .. })) => field,
@@ -655,19 +677,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn with_the_approval_off_a_new_ticket_goes_to_the_stock_and_needs_none() {
-        let world = World::new();
-
-        let ticket = create(&world, manual(&world)).await;
-
-        assert_eq!(ticket.stock().status(), StockStatus::Requested);
-        assert_eq!(
-            ticket.manual().unwrap().approval,
-            ManualApproval::NotRequired
-        );
-    }
-
-    #[tokio::test]
     async fn a_retry_answers_a_ticket_already_approved_as_it_was_created() {
         let world = World::new();
         let actor = creator(&world);
@@ -679,7 +688,6 @@ mod tests {
             ..manual(&world)
         };
         let waiting = usecase(&world)
-            .with_approval()
             .handle(&actor, request())
             .await
             .unwrap()
@@ -698,11 +706,7 @@ mod tests {
                 .unwrap();
         });
 
-        let replayed = usecase(&world)
-            .with_approval()
-            .handle(&actor, request())
-            .await
-            .unwrap();
+        let replayed = usecase(&world).handle(&actor, request()).await.unwrap();
 
         assert!(replayed.replayed);
         assert!(replayed.data.waits_for_approval());
@@ -732,10 +736,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_inbound_ticket_is_requested_with_every_stock_field() {
+    async fn an_inbound_ticket_is_requested_with_every_stock_field_once_approved() {
         let world = World::new();
 
-        let ticket = create(&world, manual(&world)).await;
+        let ticket = approved(&world, manual(&world)).await;
 
         assert_eq!(ticket.stock().status(), StockStatus::Requested);
         assert_eq!(
@@ -766,7 +770,7 @@ mod tests {
     async fn the_weights_the_plate_the_product_the_client_and_the_date_are_enough() {
         let world = World::new();
 
-        let ticket = create(
+        let ticket = approved(
             &world,
             RegisterManualTicketRequest {
                 partners: vec![(PartnerType::Producer, world.magno)],
@@ -789,7 +793,7 @@ mod tests {
     async fn an_outbound_own_stock_ticket_has_no_owner_and_names_its_customer_and_harvest() {
         let world = World::new();
 
-        let ticket = create(
+        let ticket = approved(
             &world,
             RegisterManualTicketRequest {
                 direction: "outbound".to_string(),
@@ -837,7 +841,7 @@ mod tests {
             ..manual(&world)
         };
 
-        let ticket = create(&world, request()).await;
+        let ticket = approved(&world, request()).await;
         let second = create(&world, request()).await;
 
         let shown: Vec<_> = ticket
@@ -1192,6 +1196,10 @@ mod tests {
                 "source_document": "000.123",
                 "created_by_user_id": ticket.manual().unwrap().created_by_user_id,
                 "via_assistant": false,
+                "approval": {
+                    "status": "waiting", "decided_at": null, "decided_by_user_id": null,
+                    "reason": null,
+                },
             })
         );
         for field in [

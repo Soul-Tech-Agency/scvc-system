@@ -198,9 +198,9 @@ mod tests {
     async fn undone_manual(world: &World, approved: bool) -> Ticket {
         let register = RegisterManualTicketUseCase::new(world.store.clone(), world.sources());
         let register = if approved {
-            register.with_approval()
-        } else {
             register
+        } else {
+            register.before_the_approval()
         };
         let ticket = register
             .handle(
