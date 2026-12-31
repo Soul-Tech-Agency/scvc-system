@@ -8,7 +8,7 @@ use super::use_on_bill::{UseCreditRequest, UseCreditUseCase};
 use super::*;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::commercial::undo_sale;
-use crate::application::usecases::fixtures::{Kit, date};
+use crate::application::usecases::fixtures::{Kit, WITHOUT_PAY, date};
 use crate::application::usecases::receiving_capacity::{
     ReceivingCapacityRequest, ReceivingCapacityUseCase,
 };
@@ -792,6 +792,29 @@ async fn a_return_is_not_dated_before_the_money_came_in_nor_after_today() {
             .await;
         assert_eq!(code_of(result), "returned_on");
     }
+}
+
+#[tokio::test]
+async fn a_payroll_bill_does_not_exist_for_who_may_not_see_the_pay() {
+    let kit = Kit::new();
+    let (credit_id, _) = credited(&kit, 5_000).await;
+    let payroll = bill(
+        &kit,
+        TitleKind::Receivable,
+        TitleOrigin::EmployeePayment(Uuid::now_v7()),
+        1_000,
+    );
+    let commits = kit.store.commits();
+    let without_pay = kit.member(&["settlement:create", "title:read", WITHOUT_PAY]);
+    let clerk = kit.member(&["settlement:create", "title:read"]);
+
+    let hidden = use_credit(&kit, &without_pay, credit_id, &payroll, 100).await;
+
+    assert!(matches!(hidden, Err(UseCaseError::NotFound("title"))));
+    assert_eq!(kit.store.commits(), commits);
+    use_credit(&kit, &clerk, credit_id, &payroll, 100)
+        .await
+        .unwrap();
 }
 
 #[tokio::test]

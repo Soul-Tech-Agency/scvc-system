@@ -166,6 +166,8 @@ async fn a_payroll_bill_answers_as_one_that_does_not_exist(pool: PgPool) {
         .unwrap();
     let salary = api.payable(300_000).await;
     make_payroll(&api, salary).await;
+    let receivable = api.title(api.grain, TitleKind::Receivable, 500).await;
+    let partner = Uuid::now_v7();
     let pairs = intercompany_not_charged_router(
         pool.clone(),
         api.owners.clone(),
@@ -223,6 +225,40 @@ async fn a_payroll_bill_answers_as_one_that_does_not_exist(pool: PgPool) {
                 &api.docs,
                 Method::GET,
                 format!("/titles/{title}/documents"),
+                None,
+            ),
+            (
+                &api.finance,
+                Method::GET,
+                format!("/titles/{title}/encontro-candidates"),
+                None,
+            ),
+            (
+                &api.finance,
+                Method::POST,
+                "/offsets".to_string(),
+                Some(json!({
+                    "purpose": "encontro",
+                    "payable": { "title_id": title, "installment_number": 1, "version": 999 },
+                    "receivable": {
+                        "title_id": receivable, "installment_number": 1, "version": 999,
+                    },
+                    "amount": 100, "settled_on": "2026-11-12", "reason": "Acordo com o parceiro",
+                })),
+            ),
+            (
+                &api.finance,
+                Method::POST,
+                format!("/titles/{title}/paid-by-other"),
+                Some(json!({
+                    "version": 999, "installment_number": 1, "paid_on": "2026-11-12",
+                    "reimburse": true, "partner_id": partner,
+                })),
+            ),
+            (
+                &api.finance,
+                Method::DELETE,
+                format!("/titles/{title}/paid-by-other/1"),
                 None,
             ),
         ]

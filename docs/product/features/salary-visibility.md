@@ -87,7 +87,7 @@ Maria Souza has a salary of R$ 3.000,00 to pay, and there is a power bill of R$ 
 ### The first day and the switch
 
 - **AC-1** Given the release, then every member and key sees exactly what they saw before, and no saved permission is changed.
-- **AC-2** Given a member or key with "Ver" in "Contas a pagar e a receber", then under the matrix there is "Ver o salário de cada pessoa", on, with "Salários, vales, férias, 13º, diárias e as guias de FGTS, INSS e IRRF, em Contas a pagar, Baixas, Lançamentos e Auditoria.".
+- **AC-2** Given a member or key with "Ver" in "Contas a pagar e a receber", then under the matrix there is "Ver o salário de cada pessoa", on, with "Salários, vales, férias, 13º, diárias e as guias de FGTS, INSS e IRRF, em Contas a pagar, Baixas, Lançamentos e Auditoria.". In Lançamentos it takes away only whose pay it is and what for: the date and the amount of each payment stay, as "Pagamento de pessoal" (see What this doesn't hide).
 - **AC-3** Given the owner turns it off for Carla and saves, then from her next request she doesn't see the pay. Turning it on again gives it back. Both are in the audit.
 - **AC-4** Given "Ver" is marked in Pagamentos a funcionários or in Folha, then the switch is on and locked with "Incluído em «Ver Pagamentos a funcionários»." (or Folha), as the matrix already does. The owner unmarks those first.
 - **AC-5** Given someone new gets "Ver" in Contas a pagar, then the switch starts off. "Marcar tudo" turns it on, because it marks Folha too.
@@ -112,7 +112,10 @@ Maria Souza has a salary of R$ 3.000,00 to pay, and there is a power bill of R$ 
 
 - Who has Baixas, Lançamentos or Auditoria without Contas a pagar keeps what he sees today; in the first two, "Salário 09/2026" and the amount, without the name. So does who may change a bill, an entry or a baixa: the answer is the record. To take it away, the owner takes that permission.
 - With a single employee, a total of salaries is his pay (accepted, above).
-- A salary typed in an ordinary category is an ordinary bill. The bank may write the person's name in its own line.
+- In Lançamentos, the payments between companies, the card's bill and the bank matching, each payment of pay keeps its own line, with the date and the amount, as "Pagamento de pessoal". With few employees, that shows whose it is: with João and Maria alone, who knows the team tells the two lines apart. Who must not know even the amount can't have Lançamentos nor the bank matching.
+- In the bank matching the line sits beside the bank's own, whose text can show the person's name ("PIX MARIA SOUZA"), with any number of employees.
+- An input purchase in a payroll category keeps its total and its category in Compras de insumos: it is a supplier's amount, not a person's pay. Its bill is hidden like any other in that category.
+- A salary typed in an ordinary category is an ordinary bill.
 
 ## What an older version does with the new data
 
@@ -138,8 +141,8 @@ Each is at most a day and can go live alone. None has a migration. The switch is
 | # | What goes live | Module | Depends on | With the others |
 |---|---|---|---|---|
 | 1 | The two codes, what they imply, who can give them (AC-1, AC-6). Nobody notices. **Built**, with the narrow code opening nothing until the last of 2 to 4 | `shared_kernel`, `party`, `auth`, `finance` (its list of permissions), `app`, one line in the frontend | nothing | integration task, alone |
-| 2 | Contas a pagar, the bill, the categories (AC-7 without its notice, AC-8 for the bill, AC-11, AC-15). **Built:** also hidden are the bills between companies of a salary another company paid, and the payment to an employee from who only cancels them; who has `employee_payment:create` still gets the payroll categories, only for that form | `finance` | 1 | yes, except with `finance` |
-| 3 | Baixas, Lançamentos, between companies, bank matching (AC-8 for the baixa and the entry, AC-9, AC-10, AC-14, AC-15). **Built:** a filter by category or by plantio doesn't find a hidden line, or it would tell which one is pay; the balances that differ between companies leave the payroll ones out | `finance` | 1 | yes, except with `finance` |
+| 2 | Contas a pagar, the bill, the categories (AC-7 without its notice, AC-8 for the bill, AC-11, AC-15). **Built:** also hidden are the bills between companies of a salary another company paid, and the payment to an employee from who only cancels them; who has `employee_payment:create` still gets the payroll categories, only for that form; an encontro de contas, "pago por outra pessoa", a customer's credit and the sócio's mark answer as for a bill that doesn't exist | `finance` | 1 | yes, except with `finance` |
+| 3 | Baixas, Lançamentos, between companies, bank matching (AC-8 for the baixa and the entry, AC-9, AC-10, AC-14, AC-15). **Built:** a filter by category or by plantio doesn't find a hidden line, or it would tell which one is pay; the balances that differ between companies leave the payroll ones out, also for who may not see the pay in the other company; the card's bill keeps the line without the bill, the baixa and the payment between companies it opened | `finance` | 1 | yes, except with `finance` |
 | 4 | Auditoria (AC-12, AC-14, AC-15) | `audit`, `app` | 1 | yes |
 | 5 | Only if Q2 is (b): the guides stay in the places of slices 2 to 4 | `finance`, `app` | 2, 3, 4 and Q2 | yes, except with `finance` |
 | 6 | The switch for people and keys, the notice, the texts (AC-2 to AC-5, AC-13) | frontend | the others in production | yes |

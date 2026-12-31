@@ -23,7 +23,7 @@ use crate::application::usecases::settlement::settlement_json;
 use crate::application::usecases::sharing::both_companies;
 use crate::application::usecases::title::check_version;
 use crate::application::usecases::{
-    Repositories, attempt_of, hidden_pay, invalid, record_removed, refuse_hidden_pay, rule,
+    Repositories, attempt_of, hides_pay, invalid, record_removed, refuse_hidden_pay, rule,
 };
 use crate::enterprise::entities::intercompany_settlement::{
     IntercompanySettlement, PairKind, PairSide,
@@ -520,7 +520,8 @@ impl ListDifferingBalancesUseCase {
         }
     }
 
-    /// Only the balances with companies whose titles the user may read too. Changes nothing.
+    /// Only the balances with companies whose titles the user may read too, and whose pay, when it
+    /// is one of a payroll payment. Changes nothing.
     pub async fn handle(&self, actor: &Actor) -> Result<Vec<DifferingBalance>, UseCaseError> {
         let user_id = actor.caller().require_user()?;
         actor.require("title:read")?;
@@ -530,19 +531,25 @@ impl ListDifferingBalancesUseCase {
             .differing_balances(actor.company_id())
             .await?;
         let ids: Vec<Uuid> = balances.iter().map(|balance| balance.title_id).collect();
-        let hidden = hidden_pay(self.repositories.titles.as_ref(), actor, &ids).await?;
-        let mut allowed: HashMap<Uuid, bool> = HashMap::new();
+        let payroll = self
+            .repositories
+            .titles
+            .payroll_among(actor.company_id(), &ids)
+            .await?;
+        let mut allowed: HashMap<(Uuid, bool), bool> = HashMap::new();
         let mut shown = Vec::new();
-        for balance in balances
-            .into_iter()
-            .filter(|balance| !hidden.contains(&balance.title_id))
-        {
+        for balance in balances {
+            let of_pay = payroll.contains(&balance.title_id);
+            if of_pay && hides_pay(actor) {
+                continue;
+            }
             let other = balance.other_company_id;
-            let may_read = match allowed.get(&other) {
+            let may_read = match allowed.get(&(other, of_pay)) {
                 Some(known) => *known,
                 None => {
-                    let known = self.owners.allows(other, user_id, "title:read").await?;
-                    allowed.insert(other, known);
+                    let known = self.owners.allows(other, user_id, "title:read").await?
+                        && (!of_pay || self.owners.allows(other, user_id, "salary:read").await?);
+                    allowed.insert((other, of_pay), known);
                     known
                 }
             };

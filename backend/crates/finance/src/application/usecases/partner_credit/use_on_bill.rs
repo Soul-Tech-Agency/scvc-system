@@ -9,7 +9,7 @@ use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::not_charged::{offset_summary, title_summary};
 use crate::application::usecases::reversal::waits_only_for_its_payments;
 use crate::application::usecases::title::check_version;
-use crate::application::usecases::{Repositories, invalid, period_lock, rule};
+use crate::application::usecases::{Repositories, invalid, period_lock, refuse_hidden_pay, rule};
 use crate::enterprise::entities::offset::Offset;
 use crate::enterprise::entities::partner_credit::{CreditMoveTarget, PartnerCreditMove};
 use crate::enterprise::value_objects::calendar::today;
@@ -53,6 +53,7 @@ impl UseCreditUseCase {
         capped_money("amount", request.amount)?;
         let company_id = actor.company_id();
         let line = credit_of(&self.repositories, actor, request.credit_id).await?;
+        refuse_hidden_pay(&self.repositories, actor, request.title_id, "title").await?;
         let mut title = self
             .repositories
             .titles
