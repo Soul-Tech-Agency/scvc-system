@@ -936,6 +936,7 @@ mod tests {
                     "procurement_quote_update",
                     "tasks_attachment_remove",
                     "tasks_observation_register",
+                    "tasks_routine_run_conclude",
                     "tasks_task_change_status",
                     "tasks_task_comment_register",
                     "tasks_task_comment_update",

@@ -665,6 +665,15 @@ tasks_observation_get                      read       -        Consultar observa
 tasks_observation_list                     read       -        Listar observações
 tasks_observation_register                 write      -        Cadastrar observação
 tasks_observation_update                   write      -        Atualizar observação
+tasks_routine_get                          read       -        Consultar rotina
+tasks_routine_list                         read       -        Listar rotinas
+tasks_routine_register                     write      -        Cadastrar rotina
+tasks_routine_remove                       write      soft     Remover rotina
+tasks_routine_run_conclude                 write      -        Concluir execução da rotina
+tasks_routine_run_get                      read       -        Consultar execução da rotina
+tasks_routine_run_list                     read       -        Listar execuções das rotinas
+tasks_routine_run_list_mine                read       -        Listar minhas rotinas de hoje
+tasks_routine_update                       write      -        Atualizar rotina
 tasks_sector_get                           read       -        Consultar setor
 tasks_sector_list                          read       -        Listar setores
 tasks_sector_register                      write      -        Cadastrar setor

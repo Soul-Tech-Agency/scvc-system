@@ -112,11 +112,12 @@ What is new or due for the caller, computed on every read and never sent (ADR 00
 
 ## Retries of a register
 
-`POST /tasks` and `POST /observations` take an optional `Idempotency-Key` (`crates/shared_kernel/docs/register-retries.md`), kept in `tasks.write_idempotency` for 7 days. The same key and body again answer 200 with the record as it is now, and save nothing: no second number, event, audit record, or task opened by a finding. The permission is checked before the key.
+`POST /tasks`, `POST /observations` and `POST /routines` take an optional `Idempotency-Key` (`crates/shared_kernel/docs/register-retries.md`), kept in `tasks.write_idempotency` for 7 days. The same key and body again answer 200 with the record as it is now, and save nothing: no second number, event, audit record, or task opened by a finding. The permission is checked before the key.
 
 - **A step** (`POST /tasks/{id}/steps`) sent again answers 200 with the task's steps as they are now; removed since, 422 `idempotency_record_removed`. A step refused at the limit keeps no key.
 - **A task** changed since is answered only to who can open it; to anyone else the key answers 422 `idempotency_key_reused`.
 - **An observation** is always answered to its author, who is who sent the key.
+- **A routine** changed since is answered only to who has `routine:read`; removed since, 422 `idempotency_record_removed`.
 
 ## Steps
 

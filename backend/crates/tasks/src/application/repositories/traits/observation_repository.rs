@@ -12,6 +12,7 @@ use crate::enterprise::value_objects::observation_situation::ObservationSituatio
 pub enum RecordKind {
     Inspection,
     Task,
+    RoutineRun,
 }
 
 impl RecordKind {
@@ -19,6 +20,7 @@ impl RecordKind {
         match self {
             RecordKind::Inspection => "inspection",
             RecordKind::Task => "task",
+            RecordKind::RoutineRun => "routine_run",
         }
     }
 }

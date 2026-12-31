@@ -46,6 +46,8 @@ use crate::enterprise::value_objects::task_situation::TaskSituation;
 use crate::enterprise::value_objects::task_status::TaskStatus;
 use crate::enterprise::value_objects::text::TASK_TITLE;
 
+mod routines;
+
 struct Db {
     pool: PgPool,
     company_id: Uuid,
@@ -1261,8 +1263,8 @@ async fn simultaneous_registers_all_succeed_with_consecutive_numbers(pool: PgPoo
 
     use crate::application::ports::fakes::employee_directory::FakeEmployeeDirectory;
     use crate::application::ports::fakes::member_directory::FakeMemberDirectory;
-    use crate::application::usecases::labels::Lookups;
     use crate::application::usecases::task::register::{RegisterTaskRequest, RegisterTaskUseCase};
+    use crate::infra::lookups;
 
     migrate(&pool).await;
     let members = Arc::new(FakeMemberDirectory::default());
@@ -1270,7 +1272,6 @@ async fn simultaneous_registers_all_succeed_with_consecutive_numbers(pool: PgPoo
     let (ana, joao) = (Uuid::now_v7(), Uuid::now_v7());
     members.add(company_id, ana, "Ana");
     members.add(company_id, joao, "João");
-    let areas = Arc::new(PgAreaRepository::new(pool.clone()));
     let area = Area::new(company_id, "Geral").unwrap();
     PgUnitOfWork::new(pool.clone())
         .commit(Changes {
@@ -1281,19 +1282,11 @@ async fn simultaneous_registers_all_succeed_with_consecutive_numbers(pool: PgPoo
         .unwrap();
     let register = || {
         RegisterTaskUseCase::new(
-            Lookups {
-                areas: areas.clone(),
-                sectors: Arc::new(PgSectorRepository::new(pool.clone())),
-                tasks: Arc::new(PgTaskRepository::new(pool.clone())),
-                attachments: Arc::new(
-                    crate::infra::database::attachment_repository::PgAttachmentRepository::new(
-                        pool.clone(),
-                    ),
-                ),
-                steps: Arc::new(PgTaskStepRepository::new(pool.clone())),
-                members: members.clone(),
-                employees: Arc::new(FakeEmployeeDirectory::default()),
-            },
+            lookups(
+                &pool,
+                members.clone(),
+                Arc::new(FakeEmployeeDirectory::default()),
+            ),
             Arc::new(PgUnitOfWork::new(pool.clone())),
         )
     };
@@ -1765,6 +1758,25 @@ fn to(place: usize) -> Option<StepMove> {
 }
 
 impl Db {
+    /// How many statements wait for a lock, as soon as one does.
+    async fn waiting_for_a_lock(&self) -> i64 {
+        let mut waiting = 0_i64;
+        for _ in 0..500 {
+            waiting = sqlx::query_scalar(
+                "SELECT count(*) FROM pg_stat_activity
+                 WHERE datname = current_database() AND wait_event_type = 'Lock'",
+            )
+            .fetch_one(&self.pool)
+            .await
+            .unwrap();
+            if waiting > 0 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        waiting
+    }
+
     /// Runs `write` while another transaction holds the task, proves it waits for the lock, runs
     /// `meanwhile` in that transaction, and only then lets `write` go on.
     async fn behind_the_lock<T: Send + 'static>(
@@ -1780,21 +1792,11 @@ impl Db {
             .await
             .unwrap();
         let running = tokio::spawn(write);
-        let mut waiting = 0_i64;
-        for _ in 0..500 {
-            waiting = sqlx::query_scalar(
-                "SELECT count(*) FROM pg_stat_activity
-                 WHERE datname = current_database() AND wait_event_type = 'Lock'",
-            )
-            .fetch_one(&self.pool)
-            .await
-            .unwrap();
-            if waiting > 0 {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        }
-        assert_eq!(waiting, 1, "the write doesn't wait for the task's lock");
+        assert_eq!(
+            self.waiting_for_a_lock().await,
+            1,
+            "the write doesn't wait for the task's lock"
+        );
         sqlx::query(meanwhile)
             .bind(task.id())
             .execute(&mut *holder)

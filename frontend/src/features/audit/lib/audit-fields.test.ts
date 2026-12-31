@@ -186,6 +186,14 @@ describe("audit fields", () => {
     expect(fieldDisplay(["method"], "bank_account")).toEqual({ type: "text", text: "Conta bancária (TED)" });
   });
 
+  it("writes when a routine repeats and what its run checked in words", () => {
+    expect(fieldDisplay(["recurrence", "kind"], "weekly")).toEqual({ type: "text", text: "Em dias da semana" });
+    expect(fieldDisplay(["recurrence", "weekdays"], [1, 4, 7])).toEqual({ type: "text", text: "seg, qui, dom" });
+    expect(fieldLabelText(["recurrence", "every_days"])).toBe("Repetição · A cada quantos dias");
+    expect(fieldLabelText(["items", 1, "checked"])).toBe("Itens · 2 · Marcado");
+    expect(fieldDisplay(["status"], "pending")).toEqual({ type: "text", text: "Pendente" });
+  });
+
   it("uses the Dashboard's own words for its numbers and charts", () => {
     expect(VALUE_LABELS.chart).toEqual(CHART_TITLES);
     for (const [id, name] of Object.entries(VALUE_LABELS.metric)) expect(name).toBe(metricName(id));

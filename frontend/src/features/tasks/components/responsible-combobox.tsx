@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type Ref } from "react";
 
 import { AsyncCombobox, type ComboboxOption } from "@/components/shared/async-combobox";
 import { Button } from "@/components/ui/button";
+import { CHIP_NAME_LOADING } from "@/lib/chip-name";
 import { formatCount } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 
@@ -12,6 +13,7 @@ import {
   PEOPLE_PICKER_LIMIT,
   refKey,
   refOf,
+  sameRef,
   useTaskPeople,
   type PersonRef,
   type PickerPerson,
@@ -91,11 +93,18 @@ export function ResponsibleCombobox({
   const listed = people.slice(0, PEOPLE_PICKER_LIMIT);
 
   const [picked, setPicked] = useState<readonly Responsible[]>([]);
+  const nameless = value.some((ref) => ![...selected, ...picked].some((person) => sameRef(person, ref)));
+  const everyone = useTaskPeople("", nameless, { companyId });
+  const unknown = (ref: PersonRef): Responsible =>
+    nameless && everyone.isPending
+      ? { ...unknownResponsible(ref), name: CHIP_NAME_LOADING, access: true, status: "active" }
+      : unknownResponsible(ref);
   const known = new Map<string, Responsible>();
+  for (const person of everyone.data?.data ?? []) known.set(refKey(person), responsibleOf(person));
   for (const person of selected) known.set(refKey(person), person);
   for (const person of people) known.set(refKey(person), responsibleOf(person));
   for (const person of picked) known.set(refKey(person), person);
-  const chosen = value.map((ref) => known.get(refKey(ref)) ?? unknownResponsible(ref));
+  const chosen = value.map((ref) => known.get(refKey(ref)) ?? unknown(ref));
   const chosenKeys = new Set(value.map(refKey));
   const atLimit = max !== undefined && value.length >= max;
 

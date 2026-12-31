@@ -281,7 +281,7 @@ async fn a_contract_by_value_breaks_no_read(pool: PgPool) {
             .find(|line| line.contains(&contract.id().to_string()))
             .unwrap();
         assert!(
-            line.trim_end().ends_with(&format!("{by};;;;;;;;")),
+            line.trim_end().ends_with(&format!("{by};;;;;;;;;")),
             "{line}"
         );
     }

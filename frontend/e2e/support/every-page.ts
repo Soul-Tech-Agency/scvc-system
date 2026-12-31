@@ -98,6 +98,7 @@ export const RECORDS: [string, string][] = [
   ["/painel/", "card_of_dashboard"],
   ["/parceiros/", "partner"],
   ["/tarefas/observacoes/", "observation"],
+  ["/tarefas/rotinas/", "routine"],
   ["/tarefas/setores/", "sector"],
   ["/tarefas/", "task"],
 ];
@@ -310,6 +311,15 @@ export async function records(world: World, browser: Browser, kind: Kind, proble
   await made("task", async () => {
     const area = await create("/areas", { name: "Área E2E" });
     await made("sector", () => create("/sectors", { area_id: area, name: "Setor E2E", frequency_days: 7 }));
+    await made("routine", () =>
+      create("/routines", {
+        title: "Rotina E2E",
+        area_id: area,
+        responsibles: [{ kind: "member", id: world.userId }],
+        recurrence: { kind: "daily" },
+        items: [{ text: "Item E2E" }],
+      }),
+    );
     return create("/tasks", { title: "Tarefa E2E", area_id: area, responsible_ids: [world.userId] });
   });
   await made("observation", () => create("/observations", { sector_id: ids.sector, text: "Observação E2E", situation: "ok" }));

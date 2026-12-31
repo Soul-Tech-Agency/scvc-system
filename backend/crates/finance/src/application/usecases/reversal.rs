@@ -366,7 +366,7 @@ async fn release_parts(
     for book in &mut books {
         book.take_changed_bill(changes);
     }
-    take_back(repositories, company_id, &mut books, &origins, Some(cause)).await?;
+    take_back(repositories, &mut books, &origins, Some(cause)).await?;
     for book in &mut books {
         book.reconcile()?;
     }

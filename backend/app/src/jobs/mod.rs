@@ -14,6 +14,7 @@ mod invoice_import_expiry;
 mod invoice_import_zips;
 mod notes_in_processing;
 mod request_keys;
+mod routine_runs;
 mod run_pool;
 mod salary_launch;
 mod scale_auto_reversal_summaries;
@@ -299,6 +300,7 @@ pub fn all(
         expired_documents::job(gateways.file_storage.clone()),
         expired_statements::job(),
         upload_sessions::job(gateways.file_storage.clone()),
+        routine_runs::job(),
         salary_launch::daily(chrono::Utc::now()),
         salary_launch::at_startup(),
         employee_terminations::daily(chrono::Utc::now()),
@@ -632,6 +634,7 @@ mod tests {
                 ("expired_documents", DAY),
                 ("expired_statements", DAY),
                 ("upload_sessions", 5 * MINUTE),
+                ("routine_runs", 15 * MINUTE),
                 ("salary_launch", DAY),
                 ("salary_launch_startup", DAY),
                 ("employee_terminations", DAY),
@@ -879,6 +882,7 @@ mod tests {
                 "scale_removals",
                 "ticket_alerts",
                 "scheduled_company_purges",
+                "routine_runs",
                 "employee_terminations",
                 "employee_terminations_startup",
             ]

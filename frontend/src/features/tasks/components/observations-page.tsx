@@ -1,6 +1,5 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
 import { MessageSquareText } from "lucide-react";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useState } from "react";
@@ -8,7 +7,6 @@ import { useState } from "react";
 import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
 import { EmptyState } from "@/components/shared/empty-state";
 import { FilterBar } from "@/components/shared/filter-bar";
-import type { FilterChip } from "@/components/shared/filter-chips";
 import { FilterField } from "@/components/shared/filter-field";
 import { FilterSelect } from "@/components/shared/filter-select";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
@@ -25,7 +23,7 @@ import { periodDateParams, todayInBrasilia, usePeriodParams, type PeriodValue } 
 import type { ObservationListParams } from "../api/keys";
 import { useObservations, type Observation, type ObservationSituation, type RecordKind } from "../api/observations";
 import { NEW_OBSERVATION_PATH, OBSERVATION_SITUATION_LABELS, observationHref, personName, taskHref } from "../lib/labels";
-import { AREAS_PAGE_SIZE, SECTORS_PAGE_SIZE, areaListQueryOptions, sectorListQueryOptions } from "../api/areas";
+import { useAreaChips } from "./area-chips";
 import { AreaSelect, SectorSelect } from "./area-select";
 import { CreateLink, FilteredEmpty, FoundAnnouncement } from "@/components/shared/list-parts";
 import { useMemberChipName } from "./member-chip-name";
@@ -39,8 +37,6 @@ const DEFAULT_PERIOD = "7d";
 const SITUATION_FILTERS = ["problem", "ok", "done", "minor", "moderate", "severe"] as const;
 const RECORD_KINDS = ["inspection", "task"] as const;
 const SHEET_KEYS = ["area", "setor", "situacao", "autor", "tipo"] as const;
-const LOADING_NAME = "…";
-const NOT_FOUND_NAME = "não encontrado";
 
 type SituationFilter = (typeof SITUATION_FILTERS)[number];
 
@@ -113,40 +109,6 @@ function TaskCell({ observation, canRead }: { observation: Observation; canRead:
   return canRead ? <TextLink href={taskHref(task.id)}>{text}</TextLink> : <span>{text}</span>;
 }
 
-function useObservationChips(
-  filters: { area: string | null; setor: string | null; autor: string | null },
-  setFilters: (patch: { area?: null; setor?: null }) => void,
-): FilterChip[] {
-  const areas = useQuery({
-    ...areaListQueryOptions({ per_page: AREAS_PAGE_SIZE, include_removed: true }),
-    enabled: filters.area !== null,
-  });
-  const sectors = useQuery({
-    ...sectorListQueryOptions({ per_page: SECTORS_PAGE_SIZE, include_removed: true }),
-    enabled: filters.setor !== null,
-  });
-  const chips: FilterChip[] = [];
-  if (filters.area) {
-    const name = areas.data?.data.find((area) => area.id === filters.area)?.name;
-    chips.push({
-      key: "area",
-      label: "Área",
-      value: name ?? (areas.isPending ? LOADING_NAME : NOT_FOUND_NAME),
-      onRemove: () => setFilters({ area: null, setor: null }),
-    });
-  }
-  if (filters.setor) {
-    const name = sectors.data?.data.find((sector) => sector.id === filters.setor)?.name;
-    chips.push({
-      key: "setor",
-      label: "Setor",
-      value: name ?? (sectors.isPending ? LOADING_NAME : NOT_FOUND_NAME),
-      onRemove: () => setFilters({ setor: null }),
-    });
-  }
-  return chips;
-}
-
 function ObservationsList() {
   const canCreate = useCan("observation:create");
   const canReadTasks = useCan("task:read");
@@ -167,7 +129,7 @@ function ObservationsList() {
     ...(filters.tarefa ? { task_id: filters.tarefa } : {}),
   };
   const observations = useObservations(params);
-  const moreChips = useObservationChips(filters, (patch) => setFilters(patch));
+  const moreChips = useAreaChips(filters, (patch) => setFilters(patch));
   const authorName = useMemberChipName(filters.autor);
 
   if (isApiError(observations.error) && observations.error.status === 403) return <ForbiddenState />;

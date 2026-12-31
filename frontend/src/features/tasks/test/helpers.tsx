@@ -7,6 +7,7 @@ import { API_URL, http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 
 import type { PickerPerson } from "../api/people";
+import type { Routine } from "../api/routines";
 import { ANA, JOAO, JOAO_ID, LUIZ_ID, ME_ID, PEDRO, PEDRO_ID } from "./factories";
 
 type AreaData = components["schemas"]["AreaData"];
@@ -61,6 +62,22 @@ export function serveSectors(rows: Sector[]): Served {
     http.get("/sectors/{id}", ({ params, response }) => {
       const sector = rows.find((row) => row.id === params.id);
       return sector ? response(200).json({ data: wire(sector) }) : response(404).json(NOT_FOUND);
+    }),
+  );
+  return served;
+}
+
+export function serveRoutines(rows: Routine[]): Served {
+  const served: Served = { queries: [] };
+  server.use(
+    http.get("/routines", ({ request, response }) => {
+      const query = new URL(request.url).searchParams;
+      served.queries.push(query);
+      return response(200).json({ data: wire(rows), meta: pageMeta(query, rows.length) });
+    }),
+    http.get("/routines/{id}", ({ params, response }) => {
+      const routine = rows.find((row) => row.id === params.id);
+      return routine ? response(200).json({ data: wire(routine) }) : response(404).json(NOT_FOUND);
     }),
   );
   return served;

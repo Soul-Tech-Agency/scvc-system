@@ -8,7 +8,7 @@ use shared_kernel::value_objects::{PAYROLL_READ, capped_money};
 use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
-use super::{card_race, label_ids, settlement_json};
+use super::{card_race, label_ids, marked_json};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::card::used::{CardUse, UsedCard, with_card};
 use crate::application::usecases::commercial::payment_month;
@@ -192,17 +192,11 @@ impl RegisterSettlementUseCase {
         })?;
 
         let mut after = json!({
-            "settlement": settlement_json(&settlement),
+            "settlement": marked_json(&settlement, &marks),
             "transaction_id": transaction.id(),
         });
         if let Some(reason) = settlement.adjustment_reason() {
             after["settlement"]["adjustment_reason"] = json!(reason);
-        }
-        if !marks.is_empty() {
-            after["settlement"]["commissions"] = marks
-                .iter()
-                .map(|mark| json!({ "commission_id": mark.commission_id, "amount": mark.amount }))
-                .collect();
         }
         let mut changes = Changes::default();
         if let Some(card) = card {

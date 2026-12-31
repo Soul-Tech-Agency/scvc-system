@@ -247,6 +247,8 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
   charge_profiles: "Encargos da folha",
   charged_quantity: "Quantidade cobrada",
   chart: "Gráfico",
+  checked: "Marcado",
+  checked_item_ids: "Itens marcados",
   choice: "Loja escolhida",
   chosen_at: "Escolhido em",
   chosen_by: "Escolhido por",
@@ -279,6 +281,8 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
   competence_pending_reason: "Motivo de a competência não ter mudado",
   competence_source: "Origem da competência",
   component: "Parte da guia",
+  concluded_at: "Concluído em",
+  concluded_by: "Concluído por",
   concluded_on: "Concluído em",
   confirm_end_allocations: "Confirmou desfazer a divisão da venda",
   confirm_over_contract: "Confirmou passar do contrato",
@@ -370,6 +374,7 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
   environment: "Ambiente",
   estimated_quantity: "Quantidade estimada",
   event_id: "Evento",
+  every_days: "A cada quantos dias",
   excess: "Quantidade que passou",
   excluded: "Fora da conciliação",
   exemption_reason: "Motivo da desoneração",
@@ -474,6 +479,7 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
   issuer_document: "CNPJ ou CPF de quem emitiu",
   issuer_name: "Nome de quem emitiu",
   item: "Item",
+  item_id: "Item",
   items: "Itens",
   keep_unverified_signature: "Aceitou a assinatura não conferida",
   kept_at: "Mantido em",
@@ -683,6 +689,7 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
   record_of: "Vistoria ou tarefa",
   recorded: "Registrada",
   records: "Registros",
+  recurrence: "Repetição",
   reduced_amount: "Valor abatido",
   reduction: "Redução",
   reference: "Referência",
@@ -740,6 +747,8 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
   reverted: "Impostos desfeitos",
   reverted_tax_ids: "Impostos desfeitos",
   revoked_at: "Revogado em",
+  routine_id: "Rotina",
+  routine_run_id: "Execução da rotina",
   row: "Linha",
   row_id: "Conexão da companhia",
   rows: "Arquivos da importação",
@@ -749,6 +758,7 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
   rule_id: "Regra fiscal",
   run_id: "Folha ou recálculo",
   run_type: "Tipo da folha",
+  runs: "Execuções",
   sale: "Venda",
   sale_contract_id: "Contrato de venda",
   sale_id: "Venda",
@@ -797,6 +807,7 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
   source: "Origem",
   source_document: "Nº do documento de origem",
   spot_price: "Preço do dia",
+  start_date: "Começa em",
   started_on: "Começou em",
   statement_id: "Extrato",
   statement_mode: "Extrato bancário",
@@ -896,6 +907,7 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
   waived_by_service_contract_id: "Isento pelo contrato de serviço",
   waived_quantity: "Quantidade isenta",
   waiver_allocations: "Isenção por contrato",
+  weekdays: "Dias da semana",
   weighed_on: "Data da pesagem",
   weight_check: "Peso conferido",
   weight_kg: "Peso (kg)",
@@ -1110,6 +1122,7 @@ export const VALUE_LABELS: Readonly<Record<string, Readonly<Record<string, strin
     form: "Formulário",
     inspection: "Vistoria",
     task: "Tarefa",
+    routine_run: "Execução da rotina",
     observation: "Observação",
     user: "Pessoa com acesso",
     employee: "Funcionário",
@@ -1126,6 +1139,7 @@ export const VALUE_LABELS: Readonly<Record<string, Readonly<Record<string, strin
     credit: "Crédito",
     carry: "Levado para a próxima fatura",
   },
+  "recurrence.kind": { daily: "Todo dia", every_n_days: "A cada alguns dias", weekly: "Em dias da semana" },
   new_kind: EMPLOYMENT_KINDS,
   account_kind: BANK_ACCOUNT_KIND_LABELS,
   movement_kind: {
@@ -2058,6 +2072,7 @@ function itemText(path: FieldPath, value: unknown, index: number): string {
   if (typeof value === "number" && Number.isSafeInteger(value) && fieldKind(path) === "duration") {
     return `${WEEKDAYS[index]} ${formatDuration(value)}`;
   }
+  if (typeof value === "number" && path.at(-1) === "weekdays") return WEEKDAYS[value - 1] ?? String(value);
   return JSON.stringify(value) ?? "";
 }
 

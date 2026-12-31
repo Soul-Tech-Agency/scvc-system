@@ -5,7 +5,7 @@ use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, IdempotentJson};
-use shared_kernel::{Actor, PageMeta, UseCaseError};
+use shared_kernel::{Actor, PageMeta, PageRequest, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
@@ -51,6 +51,7 @@ impl From<ActionBody> for ActionRequest {
 pub struct RegisterObservationBody {
     date: Option<NaiveDate>,
     task_id: Option<Uuid>,
+    routine_run_id: Option<Uuid>,
     sector_id: Option<Uuid>,
     #[schema(example = "telhado")]
     point: Option<String>,
@@ -199,6 +200,7 @@ pub struct ObservationListQuery {
     situation: Option<Vec<ObservationSituationData>>,
     author_id: Option<Uuid>,
     task_id: Option<Uuid>,
+    routine_run_id: Option<Uuid>,
     record_of: Option<RecordKindData>,
 }
 
@@ -219,12 +221,25 @@ impl ObservationListQuery {
                     .push(parsed_enum(&value)?),
                 "author_id" => query.author_id = Some(parsed(&value)?),
                 "task_id" => query.task_id = Some(parsed(&value)?),
+                "routine_run_id" => query.routine_run_id = Some(parsed(&value)?),
                 "record_of" => query.record_of = Some(parsed_enum(&value)?),
                 _ => {}
             }
         }
         Some(query)
     }
+}
+
+fn no_observations(
+    actor: &Actor,
+    query: &ObservationListQuery,
+) -> Result<Json<ObservationListBody>, UseCaseError> {
+    actor.require("observation:read")?;
+    let page = PageRequest::new(query.page, query.per_page)?;
+    Ok(Json(ObservationListBody {
+        data: Vec::new(),
+        meta: PageMeta::new(&page, 0),
+    }))
 }
 
 #[utoipa::path(
@@ -236,17 +251,17 @@ impl ObservationListQuery {
     params(("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per observation, sent again with every retry of the same request. For 7 days, the same key and body answer the observation the first request saved, and save nothing")),
     request_body(
         content = RegisterObservationBody,
-        description = "Without `task_id`, an inspection of `sector_id`; with it, an observation recorded on the task (its sector by default). `date` is today in Brasília when not sent. `action` opens a task in the same request: only for `minor`, `moderate`, or `severe`, and required for `severe`; its responsibles default to the sector's caretakers and its priority to the situation's"
+        description = "Without `task_id` or `routine_run_id`, an inspection of `sector_id`; with one of them, an observation recorded on the task or the run (its sector by default). `date` is today in Brasília when not sent. `action` opens a task in the same request: only for `minor`, `moderate`, or `severe`, and required for `severe`; its responsibles default to the sector's caretakers and its priority to the situation's"
     ),
     responses(
         (status = 200, description = "The same `Idempotency-Key` and body again: the observation the first request saved, as it is now; nothing is saved", body = ObservationBody),
         (status = 201, description = "The observation, authored by the calling user, with the task it opened", body = ObservationBody),
         (status = 400, description = "Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `observation:create` and, on a task, not its responsible, or an integration key (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "No such task or sector in the company (`not_found`)", body = ErrorBody),
+        (status = 403, description = "Missing `observation:create` and, on a task or a run, not its responsible, or an integration key (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such task, run or sector in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "Another task took the number at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Invalid data (`invalid`, with `field`): no text, no situation, a future date, an inspection without sector, a removed sector, or an action not allowed or incomplete (`action`, `action.title`, `action.responsibles` — also when no responsible is sent and the sector has no active caretaker — or `action.responsible_ids`); the `Idempotency-Key` was already used in another request (`idempotency_key_reused`)", body = ErrorBody),
+        (status = 422, description = "Invalid data (`invalid`, with `field`): no text, no situation, a future date, both `task_id` and `routine_run_id`, an inspection or a run without sector, a removed sector, or an action not allowed or incomplete (`action`, `action.title`, `action.responsibles` — also when no responsible is sent and the sector has no active caretaker — or `action.responsible_ids`); the `Idempotency-Key` was already used in another request (`idempotency_key_reused`)", body = ErrorBody),
         (status = 429, description = "More than 120 observations registered by this user in 10 minutes (`too_many_requests`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -256,6 +271,10 @@ pub async fn register(
     actor: Actor,
     IdempotentJson(body, retry): IdempotentJson<RegisterObservationBody>,
 ) -> Result<(StatusCode, Json<ObservationBody>), UseCaseError> {
+    if body.routine_run_id.is_some() {
+        actor.require("observation:create")?;
+        return Err(UseCaseError::NotFound("routine_run"));
+    }
     let response = usecases
         .register_observation
         .handle(
@@ -289,7 +308,7 @@ pub async fn register(
         (status = 200, description = "The company's observations by `date`, `created_at`, and `id`, descending; `situation` repeats; `area_id` is the sector's current area (the task's area without a sector)", body = ObservationListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `observation:read`, and with `task_id`, unable to get that task (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `observation:read`, and with `task_id`, unable to get that task, or with `routine_run_id`, not its responsible (`forbidden`)", body = ErrorBody),
         (status = 404, description = "With `task:read` and `task_id` but without `observation:read`, no such task (`not_found`)", body = ErrorBody),
         (status = 422, description = "Invalid page (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
@@ -302,6 +321,9 @@ pub async fn list(
     ApiQuery(pairs): ApiQuery<Vec<(String, String)>>,
 ) -> Result<Json<ObservationListBody>, Response> {
     let query = ObservationListQuery::from_pairs(pairs).ok_or_else(bad_query)?;
+    if query.routine_run_id.is_some() {
+        return no_observations(&actor, &query).map_err(IntoResponse::into_response);
+    }
     let response = usecases
         .list_observations
         .handle(
@@ -347,7 +369,7 @@ pub async fn list(
         (status = 200, description = "The observation, with the task it opened as it is now", body = ObservationBody),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Without `observation:read`: not its author nor able to get its task, or one that doesn't exist (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Without `observation:read`: not its author, able to get its task nor responsible of its run, or one that doesn't exist (`forbidden`)", body = ErrorBody),
         (status = 404, description = "With `observation:read`, no such observation in the company (`not_found`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )

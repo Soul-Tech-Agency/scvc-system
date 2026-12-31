@@ -222,6 +222,22 @@ pub async fn same_person(
     Ok(people)
 }
 
+/// The person a list is filtered by, when one was sent (see `same_person`).
+pub async fn sent_person(
+    lookups: &Lookups,
+    company_id: Uuid,
+    id: Option<Uuid>,
+    employee: bool,
+    today: NaiveDate,
+) -> Result<Option<Vec<PersonRef>>, UseCaseError> {
+    match id {
+        Some(id) => same_person(lookups, company_id, id, employee, today)
+            .await
+            .map(Some),
+        None => Ok(None),
+    }
+}
+
 pub fn added(before: &[PersonRef], after: &[PersonRef]) -> Vec<PersonRef> {
     after
         .iter()
