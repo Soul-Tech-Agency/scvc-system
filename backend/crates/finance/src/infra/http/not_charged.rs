@@ -20,7 +20,7 @@ use crate::application::usecases::not_charged::register::{
     RegisterNotChargedRequest, RegisterNotChargedUseCase,
 };
 use crate::application::usecases::not_charged::reverse::{
-    ReverseOffsetRequest, ReverseOffsetUseCase,
+    ReverseOffsetRequest, ReverseOffsetUseCase, may_reverse,
 };
 use crate::application::usecases::not_charged::token::PreviewKey;
 use crate::application::usecases::not_charged::{NotChargedInput, require_owner};
@@ -400,11 +400,11 @@ pub async fn register(
     params(("id" = Uuid, Path, description = "The offset's id")),
     request_body = ReverseOffsetBody,
     responses(
-        (status = 200, description = "A \"Não cobrar\" (`not_charged` or `creditor_forgave`) or an encontro (`encontro`, with `title_id`; both titles open again) reversed whole: its rows are kept, marked reversed with who and why, and the installments open again; a broker's bill of undone loads falls with it, or is removed. The title as `finance_title_get` answers it", body = NotChargedTitleBody),
+        (status = 200, description = "A \"Não cobrar\" (`not_charged` or `creditor_forgave`), an encontro (`encontro`, with `title_id`; both titles open again) or a part of a contract's advance deducted from a bill (`contract_advance`, back on the advance) reversed whole: its rows are kept, marked reversed with who and why, and the installments open again; a broker's bill of undone loads falls with it, or is removed. The title as `finance_title_get` answers it", body = NotChargedTitleBody),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Not an owner of the active company, an integration key, or an assistant connection (`forbidden`); checked before the body is validated", body = ErrorBody),
-        (status = 404, description = "No such \"Não cobrar\" or encontro in the company, or it was already reversed (`not_found`)", body = ErrorBody),
+        (status = 403, description = "Not an owner of the active company, an integration key, or an assistant connection (`forbidden`); checked before the body is validated. For a `contract_advance`, missing `settlement:delete`, `contract:read` or `title:read`, or not a person on screen", body = ErrorBody),
+        (status = 404, description = "No such \"Não cobrar\", encontro or deduction in the company, or it was already reversed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The title changed since `version` or at the same time (`conflict`)", body = ErrorBody),
         (status = 422, description = "`invalid` on `reason` (10 to 200 characters, no control or invisible character) or on `title_id` (missing for an encontro, or not one of the offset's titles); `offset_is_intercompany` (an `intercompany_not_charged` offset: reverse it through the pair between the companies); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); `period_closed` (the month of its date is closed)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
@@ -416,7 +416,7 @@ pub async fn reverse(
     ApiPath(id): ApiPath<Uuid>,
     request: Result<ApiJson<ReverseOffsetBody>, Response>,
 ) -> Response {
-    if let Err(error) = require_owner(&actor) {
+    if let Err(error) = may_reverse(&actor) {
         return error.into_response();
     }
     let request = match request {

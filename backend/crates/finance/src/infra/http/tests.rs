@@ -3483,6 +3483,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                     "/card-labels",
                     "/titles/{id}/paid-by-other",
                     "/titles/{id}/not-charged",
+                    "/titles/{id}/advance-deductions",
                     "/intercompany-settlements",
                     "/intercompany-settlements/both-sides",
                 ]

@@ -44046,7 +44046,7 @@
         },
         "responses": {
           "200": {
-            "description": "A \"Não cobrar\" (`not_charged` or `creditor_forgave`) or an encontro (`encontro`, with `title_id`; both titles open again) reversed whole: its rows are kept, marked reversed with who and why, and the installments open again; a broker's bill of undone loads falls with it, or is removed. The title as `finance_title_get` answers it",
+            "description": "A \"Não cobrar\" (`not_charged` or `creditor_forgave`), an encontro (`encontro`, with `title_id`; both titles open again) or a part of a contract's advance deducted from a bill (`contract_advance`, back on the advance) reversed whole: its rows are kept, marked reversed with who and why, and the installments open again; a broker's bill of undone loads falls with it, or is removed. The title as `finance_title_get` answers it",
             "content": {
               "application/json": {
                 "schema": {
@@ -44076,7 +44076,7 @@
             }
           },
           "403": {
-            "description": "Not an owner of the active company, an integration key, or an assistant connection (`forbidden`); checked before the body is validated",
+            "description": "Not an owner of the active company, an integration key, or an assistant connection (`forbidden`); checked before the body is validated. For a `contract_advance`, missing `settlement:delete`, `contract:read` or `title:read`, or not a person on screen",
             "content": {
               "application/json": {
                 "schema": {
@@ -44086,7 +44086,7 @@
             }
           },
           "404": {
-            "description": "No such \"Não cobrar\" or encontro in the company, or it was already reversed (`not_found`)",
+            "description": "No such \"Não cobrar\", encontro or deduction in the company, or it was already reversed (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -84177,6 +84177,152 @@
         ]
       }
     },
+    "/titles/{id}/advance-deductions": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_contract_advance_deduct",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The bill's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional: a UUID per deduction, sent again with every retry of the same request. For 7 days, the same key and body answer the bill as it is now, and save nothing",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeductContractAdvanceBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The same `Idempotency-Key` and body again: the bill and the balance as they are now; nothing is saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdvanceDeductedBody"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Deducted today from the bill of a load of the contract, the oldest advance first: one offset (`contract_advance`) per advance, which settles the earliest due installment first; no account and no transaction. `POST /offsets/{id}/reverse` undoes each one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdvanceDeductedBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id, body or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `settlement:create`, `contract:read` or `title:read`, or not a person on screen (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such bill in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The bill changed since its `version`, or the advance was used or reversed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`contract_advance_unavailable`; `invalid` on `amount`: 0 or less, above the balance or above what the bill owes; `contract_advance_other_bill`: not the bill of a load of a contract; `contract_advance_bill_undone`; `title_reversed`; `title_has_settlements`: marked to be paid back to a person; in a closed month (`period_closed`); `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/titles/{id}/documents": {
       "get": {
         "tags": [
@@ -89001,6 +89147,44 @@
             "format": "int64",
             "description": "What no salary took yet",
             "example": 80001
+          }
+        }
+      },
+      "AdvanceDeductedBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AdvanceDeductedData"
+          }
+        }
+      },
+      "AdvanceDeductedData": {
+        "type": "object",
+        "description": "The bill and the contract after the deduction",
+        "required": [
+          "title_id",
+          "title_open_amount",
+          "balance"
+        ],
+        "properties": {
+          "balance": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What the contract still has in advance",
+            "example": 0
+          },
+          "title_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title_open_amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What the bill still owes",
+            "example": 2800000
           }
         }
       },
@@ -100839,6 +101023,29 @@
             "example": 3
           }
         }
+      },
+      "DeductContractAdvanceBody": {
+        "type": "object",
+        "required": [
+          "amount",
+          "version"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Cents, above 0, at most the contract's balance in advance and what the bill still owes",
+            "example": 2000000,
+            "minimum": 1
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The bill's version the screen read",
+            "example": 3
+          }
+        },
+        "additionalProperties": false
       },
       "DefaultDueBody": {
         "type": "object",

@@ -85,6 +85,7 @@ const PAID_BY_OTHER_UNDONE: &str = "Pagamento com cartão de outra pessoa desfei
 const REFUNDED: &str = "Reembolso entre companhias.";
 const REFUND_UNDONE: &str = "Reembolso entre companhias estornado.";
 const CREDIT_USED: &str = "Crédito do cliente usado nesta conta.";
+const ADVANCE_DEDUCTED: &str = "Abatido do adiantamento do contrato.";
 
 pub struct ReversalDraft {
     pub settled_on: NaiveDate,
@@ -631,6 +632,20 @@ impl Offset {
         let mut planned = Self::refund(title, amount, used_on, created_by)?;
         planned.offset.purpose = OffsetPurpose::CreditUse;
         planned.offset.reason = Some(CREDIT_USED.to_string());
+        Ok(planned)
+    }
+
+    /// Takes a part of a contract's advance off what the bill still owes, earliest due first, with
+    /// no account and no transaction: the money moved when the advance was made.
+    pub fn deduct_advance(
+        title: &mut Title,
+        amount: i64,
+        deducted_on: NaiveDate,
+        created_by: Uuid,
+    ) -> Result<PlannedOffset, DomainError> {
+        let mut planned = Self::refund(title, amount, deducted_on, created_by)?;
+        planned.offset.purpose = OffsetPurpose::ContractAdvance;
+        planned.offset.reason = Some(ADVANCE_DEDUCTED.to_string());
         Ok(planned)
     }
 

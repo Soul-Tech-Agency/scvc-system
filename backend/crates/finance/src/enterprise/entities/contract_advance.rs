@@ -113,6 +113,20 @@ impl ContractAdvanceMove {
         self.reversed.is_none()
     }
 
+    pub fn reverse(&mut self, by: Uuid, reason: &str) {
+        if self.is_live() {
+            self.reversed = Some(AdvanceReversal {
+                by,
+                at: shared_kernel::now(),
+                reason: reason.to_string(),
+            });
+        }
+    }
+
+    pub fn takes(&self, offset: Uuid) -> bool {
+        matches!(self.target, AdvanceMoveTarget::Deduction { offset_id } if offset_id == offset)
+    }
+
     pub fn is_return(&self) -> bool {
         matches!(self.target, AdvanceMoveTarget::Return { .. })
     }

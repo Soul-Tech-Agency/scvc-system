@@ -8473,6 +8473,22 @@ export interface paths {
         patch: operations["finance_title_update"];
         trace?: never;
     };
+    "/titles/{id}/advance-deductions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_contract_advance_deduct"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/titles/{id}/documents": {
         parameters: {
             query?: never;
@@ -9106,6 +9122,26 @@ export interface components {
              * @example 80001
              */
             waiting_amount: number;
+        };
+        AdvanceDeductedBody: {
+            data: components["schemas"]["AdvanceDeductedData"];
+        };
+        /** @description The bill and the contract after the deduction */
+        AdvanceDeductedData: {
+            /**
+             * Format: int64
+             * @description What the contract still has in advance
+             * @example 0
+             */
+            balance: number;
+            /** Format: uuid */
+            title_id: string;
+            /**
+             * Format: int64
+             * @description What the bill still owes
+             * @example 2800000
+             */
+            title_open_amount: number;
         };
         AdvanceDeductionData: {
             /**
@@ -13281,6 +13317,20 @@ export interface components {
              * @example 3
              */
             version?: number | null;
+        };
+        DeductContractAdvanceBody: {
+            /**
+             * Format: int64
+             * @description Cents, above 0, at most the contract's balance in advance and what the bill still owes
+             * @example 2000000
+             */
+            amount: number;
+            /**
+             * Format: int64
+             * @description The bill's version the screen read
+             * @example 3
+             */
+            version: number;
         };
         DefaultDueBody: {
             data: components["schemas"]["DefaultDueData"];
@@ -61329,7 +61379,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description A "Não cobrar" (`not_charged` or `creditor_forgave`) or an encontro (`encontro`, with `title_id`; both titles open again) reversed whole: its rows are kept, marked reversed with who and why, and the installments open again; a broker's bill of undone loads falls with it, or is removed. The title as `finance_title_get` answers it */
+            /** @description A "Não cobrar" (`not_charged` or `creditor_forgave`), an encontro (`encontro`, with `title_id`; both titles open again) or a part of a contract's advance deducted from a bill (`contract_advance`, back on the advance) reversed whole: its rows are kept, marked reversed with who and why, and the installments open again; a broker's bill of undone loads falls with it, or is removed. The title as `finance_title_get` answers it */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -61356,7 +61406,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not an owner of the active company, an integration key, or an assistant connection (`forbidden`); checked before the body is validated */
+            /** @description Not an owner of the active company, an integration key, or an assistant connection (`forbidden`); checked before the body is validated. For a `contract_advance`, missing `settlement:delete`, `contract:read` or `title:read`, or not a person on screen */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -61365,7 +61415,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such "Não cobrar" or encontro in the company, or it was already reversed (`not_found`) */
+            /** @description No such "Não cobrar", encontro or deduction in the company, or it was already reversed (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -90488,6 +90538,111 @@ export interface operations {
                 };
             };
             /** @description Installments with a settlement (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it), a generated title's total (`title_total_fixed`), the category of an inter-company title (`title_category_fixed`), a category of the other kind (`category_kind_mismatch`), or invalid data (`invalid`, with `field`), such as other installments for a broker's payable (`installments`) or a plantio or machine on a title that isn't a manual payable (`planting_id`, `machine_id`), an inactive machine (`machine_id`), or a partner change on a title that isn't a manual payable (`partner_id`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_contract_advance_deduct: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional: a UUID per deduction, sent again with every retry of the same request. For 7 days, the same key and body answer the bill as it is now, and save nothing */
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                /** @description The bill's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeductContractAdvanceBody"];
+            };
+        };
+        responses: {
+            /** @description The same `Idempotency-Key` and body again: the bill and the balance as they are now; nothing is saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdvanceDeductedBody"];
+                };
+            };
+            /** @description Deducted today from the bill of a load of the contract, the oldest advance first: one offset (`contract_advance`) per advance, which settles the earliest due installment first; no account and no transaction. `POST /offsets/{id}/reverse` undoes each one */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdvanceDeductedBody"];
+                };
+            };
+            /** @description Malformed id, body or `Idempotency-Key` (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `settlement:create`, `contract:read` or `title:read`, or not a person on screen (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such bill in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The bill changed since its `version`, or the advance was used or reversed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `contract_advance_unavailable`; `invalid` on `amount`: 0 or less, above the balance or above what the bill owes; `contract_advance_other_bill`: not the bill of a load of a contract; `contract_advance_bill_undone`; `title_reversed`; `title_has_settlements`: marked to be paid back to a person; in a closed month (`period_closed`); `idempotency_key_reused` */
             422: {
                 headers: {
                     [name: string]: unknown;

@@ -14,6 +14,9 @@ use crate::application::repositories::traits::contract_repository::{
 };
 use crate::application::usecases::Labels;
 use crate::application::usecases::contract::figures::ContractView;
+use crate::application::usecases::contract_advance::deduct::{
+    DeductAdvanceRequest, DeductAdvanceUseCase,
+};
 use crate::application::usecases::contract_advance::link::{
     LinkAdvanceRequest, LinkAdvanceUseCase, ListLinkableEntriesRequest, ListLinkableEntriesUseCase,
 };
@@ -182,6 +185,34 @@ pub struct LinkContractAdvanceBody {
     /// It passes what the contract is still worth and the person saw it
     #[serde(default)]
     confirm_above_contract: bool,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DeductContractAdvanceBody {
+    /// Cents, above 0, at most the contract's balance in advance and what the bill still owes
+    #[schema(example = 2_000_000, minimum = 1)]
+    amount: i64,
+    /// The bill's version the screen read
+    #[schema(example = 3)]
+    version: i64,
+}
+
+/// The bill and the contract after the deduction
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AdvanceDeductedData {
+    title_id: Uuid,
+    /// What the bill still owes
+    #[schema(example = 2_800_000)]
+    title_open_amount: i64,
+    /// What the contract still has in advance
+    #[schema(example = 0)]
+    balance: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AdvanceDeductedBody {
+    data: AdvanceDeductedData,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -415,6 +446,63 @@ pub async fn link(
         StatusCode::CREATED
     };
     Ok((status, Json(response.data.into())))
+}
+
+#[utoipa::path(
+    post,
+    path = "/titles/{id}/advance-deductions",
+    operation_id = "finance_contract_advance_deduct",
+    tag = "finance",
+    security(("session" = [])),
+    params(
+        ("id" = Uuid, Path, description = "The bill's id"),
+        ("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per deduction, sent again with every retry of the same request. For 7 days, the same key and body answer the bill as it is now, and save nothing"),
+    ),
+    request_body = DeductContractAdvanceBody,
+    responses(
+        (status = 200, description = "The same `Idempotency-Key` and body again: the bill and the balance as they are now; nothing is saved", body = AdvanceDeductedBody),
+        (status = 201, description = "Deducted today from the bill of a load of the contract, the oldest advance first: one offset (`contract_advance`) per advance, which settles the earliest due installment first; no account and no transaction. `POST /offsets/{id}/reverse` undoes each one", body = AdvanceDeductedBody),
+        (status = 400, description = "Malformed id, body or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `settlement:create`, `contract:read` or `title:read`, or not a person on screen (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such bill in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The bill changed since its `version`, or the advance was used or reversed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "`contract_advance_unavailable`; `invalid` on `amount`: 0 or less, above the balance or above what the bill owes; `contract_advance_other_bill`: not the bill of a load of a contract; `contract_advance_bill_undone`; `title_reversed`; `title_has_settlements`: marked to be paid back to a person; in a closed month (`period_closed`); `idempotency_key_reused`", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn deduct(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    IdempotentJson(body, retry): IdempotentJson<DeductContractAdvanceBody>,
+) -> Result<(StatusCode, Json<AdvanceDeductedBody>), UseCaseError> {
+    let response = DeductAdvanceUseCase::new(finance.repositories.clone())
+        .handle(
+            &actor,
+            DeductAdvanceRequest {
+                title_id: id,
+                version: body.version,
+                amount: body.amount,
+                retry,
+            },
+        )
+        .await?;
+    let status = if response.replayed {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
+    Ok((
+        status,
+        Json(AdvanceDeductedBody {
+            data: AdvanceDeductedData {
+                title_id: response.title_id,
+                title_open_amount: response.open_amount,
+                balance: response.balance,
+            },
+        }),
+    ))
 }
 
 #[utoipa::path(

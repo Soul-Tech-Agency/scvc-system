@@ -1,7 +1,8 @@
 use chrono::Duration;
-use shared_kernel::DomainError;
 use shared_kernel::idempotency::RequestKey;
+use shared_kernel::{DomainError, RepositoryError};
 
+use super::deduct::{DeductAdvanceRequest, DeductAdvanceResponse, DeductAdvanceUseCase};
 use super::link::{
     LinkAdvanceRequest, LinkAdvanceUseCase, ListLinkableEntriesRequest,
     ListLinkableEntriesResponse, ListLinkableEntriesUseCase,
@@ -17,6 +18,13 @@ use crate::application::usecases::contract::remove::{
     RemoveContractRequest, RemoveContractUseCase,
 };
 use crate::application::usecases::fixtures::{Kit, date, sacks};
+use crate::application::usecases::not_charged::reverse::{
+    ReverseOffsetRequest, ReverseOffsetUseCase,
+};
+use crate::application::usecases::sale::reallocation::LineRequest;
+use crate::application::usecases::sale::set_allocations::{
+    SetSaleAllocationsRequest, SetSaleAllocationsUseCase,
+};
 use crate::application::usecases::transaction::get::{
     GetTransactionRequest, GetTransactionUseCase,
 };
@@ -149,6 +157,63 @@ async fn undo(
             },
         )
         .await
+}
+
+fn bill(kit: &Kit, id: Uuid) -> Title {
+    let state = kit.store.state();
+    let stored = state.titles.iter().find(|title| title.id() == id);
+    stored.unwrap().clone()
+}
+
+async fn deduct(
+    kit: &Kit,
+    actor: &Actor,
+    title: &Title,
+    amount: i64,
+) -> Result<DeductAdvanceResponse, UseCaseError> {
+    DeductAdvanceUseCase::new(kit.repositories.clone())
+        .allowing_advances()
+        .handle(
+            actor,
+            DeductAdvanceRequest {
+                title_id: title.id(),
+                version: bill(kit, title.id()).version(),
+                amount,
+                retry: None,
+            },
+        )
+        .await
+}
+
+async fn give_back(kit: &Kit, actor: &Actor, offset_id: Uuid) -> Result<(), UseCaseError> {
+    let title_id = kit
+        .store
+        .state()
+        .settlements
+        .iter()
+        .find(|settlement| settlement.offset_id() == Some(offset_id))
+        .map(|settlement| settlement.title_id())
+        .unwrap();
+    ReverseOffsetUseCase::new(kit.repositories.clone(), kit.ports.clone())
+        .handle(
+            actor,
+            ReverseOffsetRequest {
+                id: offset_id,
+                reason: REASON.to_string(),
+                version: bill(kit, title_id).version(),
+            },
+        )
+        .await
+        .map(|_| ())
+}
+
+fn offsets(kit: &Kit) -> Vec<(Uuid, i64)> {
+    let state = kit.store.state();
+    let live = state
+        .offsets
+        .iter()
+        .filter(|offset| offset.deleted_at().is_none());
+    live.map(|offset| (offset.id(), offset.amount())).collect()
 }
 
 async fn read(kit: &Kit, actor: &Actor, contract: &Contract) -> ContractView {
@@ -288,7 +353,7 @@ async fn a_wrong_day_amount_account_or_contract_saves_nothing() {
     assert!(state.transactions.is_empty() && state.contract_advances.is_empty());
 }
 
-fn delivered(kit: &Kit, contract: &Contract, sacks_count: i64, open: i64) {
+fn delivered(kit: &Kit, contract: &Contract, sacks_count: i64, open: i64) -> Title {
     let mut purchase = Purchase::new(PurchaseDraft {
         company_id: kit.company_id,
         producer_id: kit.producer,
@@ -317,6 +382,7 @@ fn delivered(kit: &Kit, contract: &Contract, sacks_count: i64, open: i64) {
     .unwrap();
     kit.store_title(&title);
     kit.store.seed(|state| state.purchases.push(purchase));
+    title
 }
 
 #[tokio::test]
@@ -1003,4 +1069,315 @@ async fn linking_twice_with_the_same_key_saves_one_advance() {
     assert_eq!(answers[0].data.advance.id, answers[1].data.advance.id);
     assert_eq!((answers[0].replayed, answers[1].replayed), (false, true));
     assert_eq!(kit.store.state().contract_advances.len(), 1);
+}
+
+#[tokio::test]
+async fn a_deduction_takes_the_oldest_money_first_and_moves_no_account() {
+    let kit = Kit::new();
+    let account = kit.account("Banco Exemplo", 0);
+    let contract = purchase(&kit);
+    let newer = RegisterAdvanceRequest {
+        paid_on: date("2026-02-06"),
+        ..request(&contract, &account, 1_500_000)
+    };
+    save(&kit, &kit.owner(), newer).await.unwrap();
+    save(&kit, &kit.owner(), request(&contract, &account, 2_000_000))
+        .await
+        .unwrap();
+    let title = delivered(&kit, &contract, 400, 3_200_000);
+
+    let saved = deduct(&kit, &kit.owner(), &title, 3_000_000).await.unwrap();
+
+    assert_eq!(
+        (saved.open_amount, saved.balance, saved.replayed),
+        (200_000, 500_000, false)
+    );
+    assert_eq!(bill(&kit, title.id()).open_amount(), 200_000);
+    assert_eq!(balance(&kit, &contract).await, 500_000);
+    let amounts: Vec<i64> = offsets(&kit).iter().map(|offset| offset.1).collect();
+    assert_eq!(amounts, [2_000_000, 1_000_000]);
+    assert_eq!(kit.store.state().transactions.len(), 2);
+}
+
+#[tokio::test]
+async fn an_advance_received_is_deducted_from_the_part_of_its_own_contract_only() {
+    let kit = Kit::new();
+    let account = kit.account("Banco Exemplo", 0);
+    let mine = contract_of(&kit, ContractKind::Sale, Pricing::Fixed(12_000));
+    let other = contract_of(&kit, ContractKind::Sale, Pricing::Fixed(12_000));
+    save(&kit, &kit.owner(), request(&mine, &account, 100_000))
+        .await
+        .unwrap();
+    let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+    let split = SetSaleAllocationsUseCase::new(
+        kit.repositories.clone(),
+        kit.ports.clone(),
+        kit.fiscal_notes.clone(),
+    )
+    .handle(
+        &kit.owner(),
+        SetSaleAllocationsRequest {
+            id: sale.id(),
+            version: sale.version(),
+            allocations: [&mine, &other]
+                .map(|contract| LineRequest {
+                    contract_id: contract.id(),
+                    quantity: sacks(40),
+                })
+                .into(),
+            remainder_price_per_sack: None,
+            confirm_over_contract: false,
+            confirm_end_allocations: false,
+            correction: None,
+        },
+    )
+    .await
+    .unwrap()
+    .data;
+    let bill_of = |contract: &Contract| {
+        let origin = TitleOrigin::SaleAllocation(split.allocation_of(contract.id()).unwrap().id());
+        let state = kit.store.state();
+        let found = state.titles.iter().find(|title| title.origin() == origin);
+        found.unwrap().clone()
+    };
+    let (its, others) = (bill_of(&mine), bill_of(&other));
+
+    assert_eq!(
+        refusal(deduct(&kit, &kit.owner(), &others, 1_000).await),
+        "amount"
+    );
+    let saved = deduct(&kit, &kit.owner(), &its, 100_000).await.unwrap();
+
+    assert_eq!(saved.balance, 0);
+    assert_eq!(
+        bill(&kit, its.id()).open_amount(),
+        its.open_amount() - 100_000
+    );
+}
+
+#[tokio::test]
+async fn a_closed_contract_and_a_load_of_a_closed_month_still_take_the_deduction() {
+    let kit = Kit::new();
+    let account = kit.account("Banco Exemplo", 0);
+    let contract = purchase(&kit);
+    save(&kit, &kit.owner(), request(&contract, &account, 1_000))
+        .await
+        .unwrap();
+    let title = delivered(&kit, &contract, 100, 5_000);
+    kit.store.seed(|state| {
+        for stored in &mut state.contracts {
+            stored.close();
+        }
+    });
+    kit.store.close_month(kit.company_id, date("2026-02-01"));
+
+    let saved = deduct(&kit, &kit.owner(), &title, 1_000).await.unwrap();
+
+    assert_eq!(saved.open_amount, 4_000);
+    let offset = kit.store.state().offsets[0].clone();
+    assert_eq!(offset.settled_on(), today());
+}
+
+#[tokio::test]
+async fn a_bill_that_can_not_take_the_deduction_refuses_it_and_nothing_is_saved() {
+    let kit = Kit::new();
+    let account = kit.account("Banco Exemplo", 0);
+    let contract = purchase(&kit);
+    save(&kit, &kit.owner(), request(&contract, &account, 2_000))
+        .await
+        .unwrap();
+    let title = delivered(&kit, &contract, 100, 1_500);
+    let marked = delivered(&kit, &contract, 100, 5_000);
+    let loose = kit.manual_title(TitleKind::Payable, "2026-04-10", 5_000);
+    let undone = delivered(&kit, &contract, 100, 5_000);
+    kit.store.seed(|state| {
+        let find = |title: &&mut Title| title.id() == marked.id();
+        let stored = state.titles.iter_mut().find(find).unwrap();
+        stored
+            .reimburse(1, kit.supplier, date("2026-03-10"))
+            .unwrap();
+        let TitleOrigin::Purchase(id) = undone.origin() else {
+            panic!("not a purchase's bill");
+        };
+        let load = state.purchases.iter_mut().find(|load| load.id() == id);
+        load.unwrap().undo(true, None);
+    });
+    let commits = kit.store.commits();
+
+    for (title, amount, expected) in [
+        (&title, 0, "amount"),
+        (&title, 1_501, "amount"),
+        (&undone, 2_001, "contract_advance_bill_undone"),
+        (&marked, 2_001, "title_has_settlements"),
+        (&marked, 1_000, "title_has_settlements"),
+        (&loose, 1_000, "contract_advance_other_bill"),
+    ] {
+        assert_eq!(
+            refusal(deduct(&kit, &kit.owner(), title, amount).await),
+            expected
+        );
+    }
+    assert_eq!(
+        refusal(deduct(&kit, &Kit::new().owner(), &title, 1_000).await),
+        "not_found"
+    );
+    let stale = DeductAdvanceUseCase::new(kit.repositories.clone())
+        .allowing_advances()
+        .handle(
+            &kit.owner(),
+            DeductAdvanceRequest {
+                title_id: title.id(),
+                version: title.version() + 1,
+                amount: 1_000,
+                retry: None,
+            },
+        )
+        .await;
+    assert!(matches!(
+        stale,
+        Err(UseCaseError::Repository(RepositoryError::Conflict(_)))
+    ));
+    assert_eq!(kit.store.commits(), commits);
+    assert!(kit.store.state().offsets.is_empty());
+}
+
+#[tokio::test]
+async fn a_deduction_undone_opens_the_bill_and_gives_the_balance_back() {
+    let kit = Kit::new();
+    let account = kit.account("Banco Exemplo", 0);
+    let contract = purchase(&kit);
+    let advance = save(&kit, &kit.owner(), request(&contract, &account, 2_000))
+        .await
+        .unwrap()
+        .advance;
+    let title = delivered(&kit, &contract, 100, 5_000);
+    deduct(&kit, &kit.owner(), &title, 2_000).await.unwrap();
+    let offset_id = offsets(&kit)[0].0;
+    assert_eq!(
+        refusal(undo(&kit, &kit.owner(), &advance).await),
+        "contract_advance_in_use"
+    );
+
+    give_back(&kit, &kit.owner(), offset_id).await.unwrap();
+
+    assert_eq!(bill(&kit, title.id()).open_amount(), 5_000);
+    assert_eq!(balance(&kit, &contract).await, 2_000);
+    let kept = kit.store.state().contract_advance_moves[0].clone();
+    assert_eq!(kept.reversed.unwrap().reason, REASON);
+    assert!(offsets(&kit).is_empty());
+    assert_eq!(
+        refusal(give_back(&kit, &kit.owner(), offset_id).await),
+        "not_found"
+    );
+    assert_eq!(refusal(undo(&kit, &kit.owner(), &advance).await), "ok");
+}
+
+#[tokio::test]
+async fn a_deduction_stays_while_its_bill_is_owed_to_who_paid_the_rest_or_its_month_is_closed() {
+    let kit = Kit::new();
+    let account = kit.account("Banco Exemplo", 0);
+    let contract = purchase(&kit);
+    save(&kit, &kit.owner(), request(&contract, &account, 2_000))
+        .await
+        .unwrap();
+    let marked = delivered(&kit, &contract, 100, 5_000);
+    deduct(&kit, &kit.owner(), &marked, 1_000).await.unwrap();
+    kit.store.seed(|state| {
+        let find = |title: &&mut Title| title.id() == marked.id();
+        let stored = state.titles.iter_mut().find(find).unwrap();
+        stored.reimburse(1, kit.supplier, today()).unwrap();
+    });
+    let closed = delivered(&kit, &contract, 100, 5_000);
+    deduct(&kit, &kit.owner(), &closed, 1_000).await.unwrap();
+    let [first, second] = offsets(&kit)[..] else {
+        panic!("two deductions");
+    };
+
+    assert_eq!(
+        refusal(give_back(&kit, &kit.owner(), first.0).await),
+        "installment_marked_for_reimbursement"
+    );
+    kit.store.close_month(kit.company_id, today());
+    assert_eq!(
+        refusal(give_back(&kit, &kit.owner(), second.0).await),
+        "period_closed"
+    );
+    assert_eq!(balance(&kit, &contract).await, 0);
+}
+
+#[tokio::test]
+async fn deducting_asks_who_pays_and_undoing_who_reverses_payments_always_on_screen() {
+    let kit = Kit::new();
+    let account = kit.account("Banco Exemplo", 0);
+    let contract = purchase(&kit);
+    save(&kit, &kit.owner(), request(&contract, &account, 2_000))
+        .await
+        .unwrap();
+    let title = delivered(&kit, &contract, 100, 5_000);
+    let reads = ["contract:read", "title:read"];
+    let with = |permission| kit.member(&[reads[0], reads[1], permission]);
+    let (settles, deletes) = (with("settlement:create"), with("settlement:delete"));
+    let key = Actor::integration(
+        Some(Uuid::now_v7()),
+        Uuid::now_v7(),
+        kit.company_id,
+        [reads[0], reads[1], "settlement:create", "settlement:delete"]
+            .map(str::to_string)
+            .into(),
+    );
+    let assistant = kit.owner().with_assistant_connection(Uuid::now_v7());
+
+    for actor in [&key, &assistant, &deletes] {
+        assert_eq!(
+            refusal(deduct(&kit, actor, &title, 1_000).await),
+            "forbidden"
+        );
+    }
+    deduct(&kit, &settles, &title, 1_000).await.unwrap();
+    let offset_id = offsets(&kit)[0].0;
+    for actor in [&key, &assistant, &settles] {
+        assert_eq!(
+            refusal(give_back(&kit, actor, offset_id).await),
+            "forbidden"
+        );
+    }
+    assert_eq!(refusal(give_back(&kit, &deletes, offset_id).await), "ok");
+}
+
+#[tokio::test]
+async fn deducting_twice_with_the_same_key_deducts_once_and_with_the_switch_off_never() {
+    let kit = Kit::new();
+    let account = kit.account("Banco Exemplo", 0);
+    let contract = purchase(&kit);
+    save(&kit, &kit.owner(), request(&contract, &account, 2_000))
+        .await
+        .unwrap();
+    let title = delivered(&kit, &contract, 100, 5_000);
+    let (key, actor) = (Uuid::now_v7(), kit.owner());
+    let send = || DeductAdvanceRequest {
+        title_id: title.id(),
+        version: title.version(),
+        amount: 1_000,
+        retry: Some(RequestKey {
+            key,
+            request_hash: "a".repeat(64),
+        }),
+    };
+
+    let off = DeductAdvanceUseCase::new(kit.repositories.clone())
+        .handle(&actor, send())
+        .await;
+    assert_eq!(refusal(off), "contract_advance_unavailable");
+    for replayed in [false, true] {
+        let answer = DeductAdvanceUseCase::new(kit.repositories.clone())
+            .allowing_advances()
+            .handle(&actor, send())
+            .await
+            .unwrap();
+        assert_eq!(
+            (answer.open_amount, answer.balance, answer.replayed),
+            (4_000, 1_000, replayed)
+        );
+    }
+    assert_eq!(offsets(&kit).len(), 1);
 }

@@ -522,6 +522,31 @@ fn check_credit_moves(state: &State, changes: &Changes) -> Result<(), Repository
     Ok(())
 }
 
+fn check_advance_moves(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
+    for change in &changes.contract_advance_moves {
+        let entry = change.entity();
+        let mut moved = state
+            .contract_advance_moves
+            .iter()
+            .filter(|stored| stored.advance_id == entry.advance_id && stored.is_live());
+        let fits = match change {
+            Stored::New(_) => {
+                let taken: i64 = moved.map(|stored| stored.amount).sum();
+                state.contract_advances.iter().any(|advance| {
+                    advance.id == entry.advance_id
+                        && advance.is_live()
+                        && taken + entry.amount <= advance.amount
+                })
+            }
+            Stored::Changed(_) => moved.any(|stored| stored.id == entry.id),
+        };
+        if !fits {
+            return Err(conflict("contract_advances"));
+        }
+    }
+    Ok(())
+}
+
 fn check_company_withdrawals(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
     for change in &changes.company_withdrawals {
         let row = change.entity();
@@ -1489,6 +1514,7 @@ impl UnitOfWork for FakeFinance {
         check_purged_marks(&state, &changes)?;
         check_credit_moves(&state, &changes)?;
         check_advances(&state, &changes)?;
+        check_advance_moves(&state, &changes)?;
         check_company_withdrawals(&state, &changes)?;
         let (new_months, month_titles, guide_exits) = plan_months(&state, &changes)?;
         let writes = !changes.sharing_links.is_empty()
@@ -1577,6 +1603,7 @@ impl UnitOfWork for FakeFinance {
             partner_credits,
             partner_credit_moves,
             contract_advances,
+            contract_advance_moves,
             linked_entry,
             offsets,
             board_prices,
@@ -1811,6 +1838,20 @@ impl UnitOfWork for FakeFinance {
                         .find(|stored| stored.id == advance.id)
                     {
                         *stored = advance;
+                    }
+                }
+            }
+        }
+        for change in contract_advance_moves {
+            match change {
+                Stored::New(entry) => state.contract_advance_moves.push(entry),
+                Stored::Changed(entry) => {
+                    if let Some(stored) = state
+                        .contract_advance_moves
+                        .iter_mut()
+                        .find(|stored| stored.id == entry.id)
+                    {
+                        *stored = entry;
                     }
                 }
             }

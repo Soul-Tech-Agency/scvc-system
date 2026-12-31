@@ -23,7 +23,7 @@ use crate::enterprise::entities::commission::CommissionMark;
 use crate::enterprise::entities::commission_reversal::{BrokerDebitProposal, CommissionReversal};
 use crate::enterprise::entities::company_withdrawal::CompanyWithdrawal;
 use crate::enterprise::entities::contract::Contract;
-use crate::enterprise::entities::contract_advance::ContractAdvance;
+use crate::enterprise::entities::contract_advance::{ContractAdvance, ContractAdvanceMove};
 use crate::enterprise::entities::contract_link::ContractLink;
 use crate::enterprise::entities::employee_payment::EmployeePayment;
 use crate::enterprise::entities::fixation::Fixation;
@@ -444,6 +444,9 @@ pub struct Changes {
     /// A new one goes with its contract in `touched_contracts`, which refuses it on a contract
     /// closed, removed or given a broker meanwhile.
     pub contract_advances: Vec<Stored<ContractAdvance>>,
+    /// Written under their advance's lock, which refuses one that is not live anymore and what
+    /// passes of its balance.
+    pub contract_advance_moves: Vec<Stored<ContractAdvanceMove>>,
     /// The entry a new advance links, as the use case read it: it only gets a new version, so of
     /// linking it and changing it at the same time one is refused.
     pub linked_entry: Option<Transaction>,

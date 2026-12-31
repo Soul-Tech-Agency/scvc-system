@@ -293,6 +293,10 @@ pub fn router(
             "/contract-advances/{id}/reverse",
             post(contract_advance::reverse),
         )
+        .route(
+            "/titles/{id}/advance-deductions",
+            post(contract_advance::deduct),
+        )
         .route("/contracts/{id}/reopen", post(contract::reopen))
         .route("/contracts/{id}/restore", post(contract::restore))
         .route("/contracts/{id}/tolerance", post(contract::tolerance))
@@ -1064,6 +1068,7 @@ pub struct StatementsApiDoc;
         contract_advance::register,
         contract_advance::linkable,
         contract_advance::link,
+        contract_advance::deduct,
         contract_advance::reverse,
         partner_credit::use_on_bill,
         partner_credit::give_back,

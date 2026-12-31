@@ -149,6 +149,7 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
   additional_buyer_ids: "Outros compradores",
   additional_info: "Informações complementares",
   adjustment_reason: "Motivo do ajuste",
+  advance_deductions: "Abatimentos do adiantamento",
   advance_id: "Adiantamento",
   advance_ids: "Adiantamentos",
   agreed_value: "Valor do contrato",

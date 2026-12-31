@@ -271,6 +271,86 @@ pub(super) async fn forget_texts(
     Ok(())
 }
 
+/// Under the advance's lock, read again after it: nothing is taken from an advance reversed
+/// meanwhile, and two at once never take more than its amount.
+pub(super) async fn write_moves(
+    conn: &mut PgConnection,
+    changes: &[Stored<ContractAdvanceMove>],
+) -> Result<(), RepositoryError> {
+    let mut changes: Vec<_> = changes.iter().collect();
+    changes.sort_by_key(|change| change.entity().advance_id);
+    for change in changes {
+        let entry = change.entity();
+        let amount: Option<i64> = sqlx::query_scalar(
+            "SELECT amount FROM finance.contract_advances
+             WHERE id = $1 AND company_id = $2 AND reversed_at IS NULL FOR UPDATE",
+        )
+        .bind(entry.advance_id)
+        .bind(entry.company_id)
+        .fetch_optional(&mut *conn)
+        .await?;
+        let amount = amount.ok_or_else(|| conflict("contract_advances"))?;
+        match change {
+            Stored::New(entry) => {
+                let taken: i64 = sqlx::query_scalar(
+                    "SELECT COALESCE(SUM(amount), 0)::bigint FROM finance.contract_advance_moves
+                     WHERE company_id = $1 AND contract_advance_id = $2 AND reversed_at IS NULL",
+                )
+                .bind(entry.company_id)
+                .bind(entry.advance_id)
+                .fetch_one(&mut *conn)
+                .await?;
+                if taken + entry.amount > amount {
+                    return Err(conflict("contract_advances"));
+                }
+                let (offset_id, transaction_id) = match entry.target {
+                    AdvanceMoveTarget::Deduction { offset_id } => (Some(offset_id), None),
+                    AdvanceMoveTarget::Return { transaction_id } => (None, Some(transaction_id)),
+                };
+                sqlx::query(
+                    "INSERT INTO finance.contract_advance_moves
+                       (id, company_id, contract_advance_id, offset_id, transaction_id, amount,
+                        moved_on, created_by, created_at)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+                )
+                .bind(entry.id)
+                .bind(entry.company_id)
+                .bind(entry.advance_id)
+                .bind(offset_id)
+                .bind(transaction_id)
+                .bind(entry.amount)
+                .bind(entry.moved_on)
+                .bind(entry.created_by)
+                .bind(entry.created_at)
+                .execute(&mut *conn)
+                .await?;
+            }
+            Stored::Changed(entry) => {
+                let reversed = entry
+                    .reversed
+                    .as_ref()
+                    .ok_or_else(|| conflict("contract_advances"))?;
+                let updated = sqlx::query(
+                    "UPDATE finance.contract_advance_moves
+                     SET reversed_by = $3, reversed_at = $4, reversal_reason = $5
+                     WHERE id = $1 AND company_id = $2 AND reversed_at IS NULL",
+                )
+                .bind(entry.id)
+                .bind(entry.company_id)
+                .bind(reversed.by)
+                .bind(reversed.at)
+                .bind(&reversed.reason)
+                .execute(&mut *conn)
+                .await?;
+                if updated.rows_affected() == 0 {
+                    return Err(conflict("contract_advances"));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The advances of these contracts, or the one asked, each with what was done with it.
 pub(super) async fn find(
     pool: &PgPool,

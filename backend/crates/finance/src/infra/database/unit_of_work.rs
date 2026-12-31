@@ -3922,6 +3922,7 @@ impl PgUnitOfWork {
             super::contract_advances::hold_linked_entry(&mut tx, entry).await?;
         }
         super::contract_advances::write(&mut tx, &changes.contract_advances).await?;
+        super::contract_advances::write_moves(&mut tx, &changes.contract_advance_moves).await?;
         for mark in &changes.card_marks {
             write_mark(&mut tx, mark).await?;
         }

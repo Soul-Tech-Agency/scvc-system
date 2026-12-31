@@ -13,9 +13,11 @@ use crate::enterprise::value_objects::money::value_of;
 use crate::enterprise::value_objects::pricing::Pricing;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
+pub mod deduct;
 pub mod link;
 pub mod register;
 pub mod reverse;
+pub mod undo_deduction;
 
 /// On only in a release after the one that first reads the advances and their offsets: the version
 /// before that one can't read them, and there would be no way back.

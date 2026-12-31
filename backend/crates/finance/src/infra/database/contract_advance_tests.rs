@@ -27,10 +27,14 @@ use crate::application::usecases::contract_advance::reverse::{
 };
 use crate::application::usecases::fixtures::{date, inbox};
 use crate::application::usecases::forget_encontro_reasons::ForgetEncontroReasonsUseCase;
+use crate::application::usecases::not_charged::reverse::{
+    ReverseOffsetRequest, ReverseOffsetUseCase,
+};
 use crate::application::usecases::settlement::remove::{
     RemoveSettlementRequest, RemoveSettlementUseCase,
 };
 use crate::enterprise::entities::contract::Contract;
+use crate::enterprise::entities::contract_advance::{AdvanceMoveTarget, ContractAdvanceMove};
 use crate::enterprise::entities::offset::{Offset, OffsetRecord};
 use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::entities::title::Title;
@@ -684,4 +688,123 @@ async fn of_two_people_at_once_one_links_the_entry(pool: PgPool) {
 
     assert_ne!(first.is_ok(), second.is_ok(), "{first:?} {second:?}");
     assert_eq!(count(&pool, LIVE_ADVANCES).await, 1);
+}
+
+/// A bill of 1.000,00 and the changes that take `amount` of the advance off it.
+async fn deduction(docs: &Docs, line: &ContractAdvanceLine, amount: i64) -> (Title, Uuid, Changes) {
+    let mut title = docs
+        .title_with(
+            TitleKind::Payable,
+            &docs.expense,
+            TitleOrigin::Purchase(Uuid::now_v7()),
+        )
+        .await;
+    let by = Uuid::now_v7();
+    let planned = Offset::deduct_advance(&mut title, amount, today(), by).unwrap();
+    let offset_id = planned.offset.id();
+    let mut changes = test_changes(docs);
+    changes.titles.push(Stored::Changed(title.clone()));
+    changes.offsets.push(Stored::New(planned.offset));
+    changes
+        .settlements
+        .extend(planned.settlements.into_iter().map(Stored::New));
+    changes
+        .contract_advance_moves
+        .push(Stored::New(ContractAdvanceMove {
+            id: Uuid::now_v7(),
+            company_id: docs.company_id(),
+            advance_id: line.advance.id,
+            target: AdvanceMoveTarget::Deduction { offset_id },
+            amount,
+            moved_on: today(),
+            created_by: by,
+            created_at: shared_kernel::now(),
+            reversed: None,
+        }));
+    (title, offset_id, changes)
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_deduction_is_stored_and_undone_with_its_bill(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let contract = purchase(&docs).await;
+    let saved = advance(&docs, &contract, 100_000).await.unwrap();
+    let kept = cash(&docs).await;
+    let (title, offset_id, changes) = deduction(&docs, &saved, 40_000).await;
+    docs.repositories
+        .unit_of_work
+        .commit(changes)
+        .await
+        .unwrap();
+    let contracts = &docs.repositories.contracts;
+    let line = contracts
+        .advance_of_offset(docs.company_id(), offset_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(line.balance(), 60_000);
+    assert_eq!(line.moves[0].title_id, Some(title.id()));
+    assert_eq!(
+        contracts
+            .advance_of_offset(Uuid::now_v7(), offset_id)
+            .await
+            .unwrap(),
+        None
+    );
+    assert_eq!(cash(&docs).await, kept);
+
+    let undone = ReverseOffsetUseCase::new(docs.repositories.clone(), docs.kit.ports.clone())
+        .handle(
+            &docs.owner(),
+            ReverseOffsetRequest {
+                id: offset_id,
+                reason: REASON.to_string(),
+                version: title.version() + 1,
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(undone.data.title.settled(), 0);
+    let lines = read(&docs, &contract).await;
+    assert_eq!(lines[0].balance(), 100_000);
+    let reversed = lines[0].moves[0].entry.reversed.as_ref();
+    assert_eq!(reversed.unwrap().reason, REASON);
+}
+
+#[sqlx::test(migrations = false)]
+async fn of_two_deductions_at_once_above_the_balance_one_is_saved(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let contract = purchase(&docs).await;
+    let saved = advance(&docs, &contract, 50_000).await.unwrap();
+    let (_, _, one) = deduction(&docs, &saved, 40_000).await;
+    let (_, _, other) = deduction(&docs, &saved, 40_000).await;
+
+    let work = &docs.repositories.unit_of_work;
+    let (one, other) = tokio::join!(work.commit(one), work.commit(other));
+
+    assert_ne!(one.is_ok(), other.is_ok(), "{one:?} {other:?}");
+    assert!(is_conflict(one.and(other).map_err(UseCaseError::from)));
+    assert_eq!(read(&docs, &contract).await[0].balance(), 10_000);
+}
+
+#[sqlx::test(migrations = false)]
+async fn nothing_is_deducted_from_an_advance_reversed_meanwhile(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let contract = purchase(&docs).await;
+    let saved = advance(&docs, &contract, 50_000).await.unwrap();
+    let (title, _, changes) = deduction(&docs, &saved, 40_000).await;
+    undo(&docs, &saved).await.unwrap();
+
+    let result = docs.repositories.unit_of_work.commit(changes).await;
+
+    assert!(is_conflict(result.map_err(UseCaseError::from)));
+    let stored = docs
+        .repositories
+        .titles
+        .find(docs.company_id(), title.id())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.settled(), 0);
 }
