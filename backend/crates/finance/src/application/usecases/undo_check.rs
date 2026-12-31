@@ -11,7 +11,7 @@ use super::brokerage::{refuse_closed_bills, sale_commission_origins};
 use super::commercial::{fixation_titles, release_fixation_items, sale_title_origins, title_of};
 use super::not_charged::origin_guard::settled_refusal;
 use super::period_lock::{closed_months, refusal_of};
-use super::reversal::{ReversalCause, asked_by};
+use super::reversal::asked_by;
 use super::sale::invoiced::refuse_undo;
 use crate::application::ports::fiscal_note_directory::FiscalNoteDirectory;
 use crate::application::repositories::traits::unit_of_work::Changes;
@@ -21,6 +21,7 @@ use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::period_touch::ClosedPeriod;
+use crate::enterprise::value_objects::reversal_cause::ReversalCause;
 use crate::enterprise::value_objects::reversal_reason::ReversalReason;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
