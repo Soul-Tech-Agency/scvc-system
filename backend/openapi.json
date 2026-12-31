@@ -14724,7 +14724,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The day's report: who recorded observations with a sector that day, each area (by name) with its sectors observed that day (by name, under their current area), each with its score (one decimal, from 1 to 5) and its observations grouped by point (without a point first), and falta visitar with each sector's last observation (`null` when never)",
+            "description": "The day's report: who recorded observations with a sector that day, each area (by name) with its sectors observed that day (by name, under their current area), each with its score (one decimal, from 1 to 5) and its observations grouped by point (without a point first), falta visitar with each sector's last observation (`null` when never), and the day's routine runs not done, done late, or with items left unchecked",
             "content": {
               "application/json": {
                 "schema": {
@@ -41621,6 +41621,15 @@
             }
           },
           {
+            "name": "routine_run_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
             "name": "record_of",
             "in": "query",
             "required": false,
@@ -41661,7 +41670,7 @@
             }
           },
           "403": {
-            "description": "Missing `observation:read`, and with `task_id`, unable to get that task (`forbidden`)",
+            "description": "Missing `observation:read`, and with `task_id`, unable to get that task, or with `routine_run_id`, not its responsible (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -41737,7 +41746,7 @@
           }
         ],
         "requestBody": {
-          "description": "Without `task_id`, an inspection of `sector_id`; with it, an observation recorded on the task (its sector by default). `date` is today in Brasília when not sent. `action` opens a task in the same request: only for `minor`, `moderate`, or `severe`, and required for `severe`; its responsibles default to the sector's caretakers and its priority to the situation's",
+          "description": "Without `task_id` or `routine_run_id`, an inspection of `sector_id`; with one of them, an observation recorded on the task or the run (its sector by default). `date` is today in Brasília when not sent. `action` opens a task in the same request: only for `minor`, `moderate`, or `severe`, and required for `severe`; its responsibles default to the sector's caretakers and its priority to the situation's",
           "content": {
             "application/json": {
               "schema": {
@@ -41789,7 +41798,7 @@
             }
           },
           "403": {
-            "description": "Missing `observation:create` and, on a task, not its responsible, or an integration key (`forbidden`)",
+            "description": "Missing `observation:create` and, on a task or a run, not its responsible, or an integration key (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -41799,7 +41808,7 @@
             }
           },
           "404": {
-            "description": "No such task or sector in the company (`not_found`)",
+            "description": "No such task, run or sector in the company (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -41819,7 +41828,7 @@
             }
           },
           "422": {
-            "description": "Invalid data (`invalid`, with `field`): no text, no situation, a future date, an inspection without sector, a removed sector, or an action not allowed or incomplete (`action`, `action.title`, `action.responsibles` — also when no responsible is sent and the sector has no active caretaker — or `action.responsible_ids`); the `Idempotency-Key` was already used in another request (`idempotency_key_reused`)",
+            "description": "Invalid data (`invalid`, with `field`): no text, no situation, a future date, both `task_id` and `routine_run_id`, an inspection or a run without sector, a removed sector, or an action not allowed or incomplete (`action`, `action.title`, `action.responsibles` — also when no responsible is sent and the sector has no active caretaker — or `action.responsible_ids`); the `Idempotency-Key` was already used in another request (`idempotency_key_reused`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -41912,7 +41921,7 @@
             }
           },
           "403": {
-            "description": "Without `observation:read`: not its author nor able to get its task, or one that doesn't exist (`forbidden`)",
+            "description": "Without `observation:read`: not its author, able to get its task nor responsible of its run, or one that doesn't exist (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -65404,6 +65413,1096 @@
         "security": [
           {
             "session": []
+          }
+        ]
+      }
+    },
+    "/routine-runs": {
+      "get": {
+        "tags": [
+          "tasks"
+        ],
+        "operationId": "tasks_routine_run_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            },
+            "example": 1
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            },
+            "example": 20
+          },
+          {
+            "name": "routine_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/RunSituationData"
+            }
+          },
+          {
+            "name": "responsible_kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PersonKindData"
+            }
+          },
+          {
+            "name": "responsible_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The runs of the company's routines, the removed ones included, by `day` descending, title, then `id`; `from` and `to` are on `day`; `status` is `pending` (of today), `not_done` (of a past day) or `done`; `responsible_id` as in the list of routines",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoutineRunListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `routine:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid page (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/routine-runs/mine": {
+      "get": {
+        "tags": [
+          "tasks"
+        ],
+        "operationId": "tasks_routine_run_list_mine",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            },
+            "example": 1
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            },
+            "example": 20
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Hoje: today's runs, in Brasília, that have the calling user among their responsibles, concluded or not, by title, then `id`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoutineRunListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "An integration key has no runs of its own (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid page (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/routine-runs/{id}": {
+      "get": {
+        "tags": [
+          "tasks"
+        ],
+        "operationId": "tasks_routine_run_get",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The run's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The run",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoutineRunBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Without `routine:read`: not its responsible, or one that doesn't exist (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "With `routine:read`, no such run in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/routine-runs/{id}/conclude": {
+      "post": {
+        "tags": [
+          "tasks"
+        ],
+        "operationId": "tasks_routine_run_conclude",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The run's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConcludeRoutineRunBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The run, concluded now by the calling user; a past day's run too",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoutineRunBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Without `routine:update`: not its responsible, or one that doesn't exist; or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "With `routine:update`, no such run in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The run was changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An id that isn't of its items (`invalid`, on `checked_item_ids`), or it was already concluded (`run_concluded`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/routines": {
+      "get": {
+        "tags": [
+          "tasks"
+        ],
+        "operationId": "tasks_routine_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            },
+            "example": 1
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            },
+            "example": 20
+          },
+          {
+            "name": "area_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "sector_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "responsible_kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PersonKindData"
+            }
+          },
+          {
+            "name": "responsible_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "include_removed",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The company's routines not removed (the removed ones too with `include_removed=true`), by title, then `id`; `responsible_id` is a user's id, which also finds the employee linked to him, or an employee's with `responsible_kind=employee`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoutineListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `routine:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid page (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "tasks"
+        ],
+        "operationId": "tasks_routine_register",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional: a UUID per routine, sent again with every retry of the same request. For 7 days, the same key and body answer the routine the first request saved, and save nothing",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterRoutineBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The same `Idempotency-Key` and body again: the routine the first request saved, as it is now; nothing is saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoutineBody"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "The routine; today's run is already made when it is due today",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoutineBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request, an unknown field or a malformed `Idempotency-Key` (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `routine:create` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Its area or sector was removed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid data (`invalid`, with `field`): no title, no active area, a sector not active in it, no responsible or more than 10, one who isn't a current member or employee of the company, `every_days` outside 2 to 365, no `weekdays`, more than 30 `items`, or an item without text (`items.{n}.text`, from 0); the `Idempotency-Key` was already used in another request, or in one the caller can't read (`idempotency_key_reused`), or its routine was removed (`idempotency_record_removed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/routines/{id}": {
+      "get": {
+        "tags": [
+          "tasks"
+        ],
+        "operationId": "tasks_routine_get",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The routine's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The routine",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoutineBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `routine:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such routine in the company, or it was removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "tasks"
+        ],
+        "operationId": "tasks_routine_remove",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The routine's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The routine, removed: it makes no more runs, and the runs already made stay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoutineBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `routine:delete` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such routine in the company, or it was removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The routine was changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "tasks"
+        ],
+        "operationId": "tasks_routine_update",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The routine's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Only the fields that change; `sector_id: null` clears it; any other field answers 400",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateRoutineBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The routine with the changes, which apply from tomorrow: the runs up to today stay as the routine was",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoutineBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `routine:update` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such routine in the company, or it was removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The routine was changed, or its area or sector removed, at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid data (`invalid`, with `field`), as in the register; an added responsible must be a current member or employee (a kept one may have left), and an item's `id` must be one of the routine's (`items`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
           }
         ]
       }
@@ -93557,6 +94656,23 @@
           }
         }
       },
+      "ConcludeRoutineRunBody": {
+        "type": "object",
+        "required": [
+          "checked_item_ids"
+        ],
+        "properties": {
+          "checked_item_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The `item_id` of each item done; the others stay unchecked."
+          }
+        },
+        "additionalProperties": false
+      },
       "ConfirmCompanyPurgeBody": {
         "type": "object",
         "required": [
@@ -96435,7 +97551,8 @@
           "date",
           "inspected_by",
           "areas",
-          "not_visited"
+          "not_visited",
+          "routines"
         ],
         "properties": {
           "areas": {
@@ -96459,6 +97576,13 @@
             "items": {
               "$ref": "#/components/schemas/NotVisitedData"
             }
+          },
+          "routines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReportRoutineData"
+            },
+            "description": "The day's runs still pending, concluded after it, or with items left unchecked, by title."
           }
         }
       },
@@ -119209,7 +120333,8 @@
         "type": "string",
         "enum": [
           "inspection",
-          "task"
+          "task",
+          "routine_run"
         ]
       },
       "RecordOfData": {
@@ -119265,6 +120390,75 @@
             "example": "monthly"
           }
         }
+      },
+      "RecurrenceBody": {
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "every_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Only for `every_n_days`: from 2 to 365, counted from `start_date`.",
+            "example": 3
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RecurrenceKindData"
+          },
+          "weekdays": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "description": "Only for `weekly`: at least one, from 1 (Monday) to 7 (Sunday)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "RecurrenceData": {
+        "type": "object",
+        "required": [
+          "kind",
+          "every_days",
+          "weekdays"
+        ],
+        "properties": {
+          "every_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "example": 3
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RecurrenceKindData"
+          },
+          "weekdays": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "description": "From 1 (Monday) to 7 (Sunday), in order; empty unless `weekly`."
+          }
+        }
+      },
+      "RecurrenceKindData": {
+        "type": "string",
+        "enum": [
+          "daily",
+          "every_n_days",
+          "weekly"
+        ]
       },
       "RedirectBody": {
         "type": "object",
@@ -121262,6 +122456,13 @@
             ],
             "example": "telhado"
           },
+          "routine_run_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
           "sector_id": {
             "type": [
               "string",
@@ -121942,6 +123143,56 @@
             "type": "string"
           }
         }
+      },
+      "RegisterRoutineBody": {
+        "type": "object",
+        "required": [
+          "area_id",
+          "recurrence"
+        ],
+        "properties": {
+          "area_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoutineItemBody"
+            },
+            "description": "0 to 30, in order; absent = none."
+          },
+          "recurrence": {
+            "$ref": "#/components/schemas/RecurrenceBody"
+          },
+          "responsibles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PersonRefBody"
+            },
+            "description": "1 to 10 people, `{kind, id}`, from `GET /tasks/people`."
+          },
+          "sector_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "start_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "Today in Brasília when not sent."
+          },
+          "title": {
+            "type": "string",
+            "example": "Tratar as galinhas"
+          }
+        },
+        "additionalProperties": false
       },
       "RegisterRubricBody": {
         "allOf": [
@@ -124001,7 +125252,8 @@
         "required": [
           "kind",
           "id",
-          "task_number"
+          "task_number",
+          "routine_title"
         ],
         "properties": {
           "id": {
@@ -124014,6 +125266,13 @@
           "kind": {
             "$ref": "#/components/schemas/RecordKindData"
           },
+          "routine_title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Tratar as galinhas"
+          },
           "task_number": {
             "type": [
               "integer",
@@ -124021,6 +125280,60 @@
             ],
             "format": "int64",
             "example": 7
+          }
+        }
+      },
+      "ReportRoutineData": {
+        "type": "object",
+        "required": [
+          "run_id",
+          "title",
+          "responsibles",
+          "status",
+          "not_done",
+          "late",
+          "concluded_at",
+          "unchecked_items"
+        ],
+        "properties": {
+          "concluded_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "late": {
+            "type": "boolean",
+            "description": "Concluded after its day."
+          },
+          "not_done": {
+            "type": "boolean",
+            "description": "Não feita: still pending after its day."
+          },
+          "responsibles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResponsibleData"
+            }
+          },
+          "run_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RunStatusData"
+          },
+          "title": {
+            "type": "string",
+            "example": "Tratar as galinhas"
+          },
+          "unchecked_items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The items left unchecked when it was concluded; empty while it is pending."
           }
         }
       },
@@ -124996,6 +126309,261 @@
           }
         }
       },
+      "RoutineBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RoutineData"
+          }
+        }
+      },
+      "RoutineData": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "area",
+          "sector",
+          "responsibles",
+          "recurrence",
+          "start_date",
+          "items",
+          "created_at",
+          "deleted_at"
+        ],
+        "properties": {
+          "area": {
+            "$ref": "#/components/schemas/RefData"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deleted_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoutineItemData"
+            }
+          },
+          "recurrence": {
+            "$ref": "#/components/schemas/RecurrenceData"
+          },
+          "responsibles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResponsibleData"
+            }
+          },
+          "sector": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RefData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "title": {
+            "type": "string",
+            "example": "Tratar as galinhas"
+          }
+        }
+      },
+      "RoutineItemBody": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The id of an item the routine already has; without it, the item is new."
+          },
+          "text": {
+            "type": "string",
+            "example": "Ração"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RoutineItemData": {
+        "type": "object",
+        "required": [
+          "id",
+          "text"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "text": {
+            "type": "string",
+            "example": "Ração"
+          }
+        }
+      },
+      "RoutineListBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoutineData"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "RoutineRunBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RoutineRunData"
+          }
+        }
+      },
+      "RoutineRunData": {
+        "type": "object",
+        "required": [
+          "id",
+          "routine_id",
+          "day",
+          "title",
+          "area",
+          "sector",
+          "responsibles",
+          "items",
+          "status",
+          "not_done",
+          "late",
+          "concluded_by",
+          "concluded_at",
+          "caller_is_responsible"
+        ],
+        "properties": {
+          "area": {
+            "$ref": "#/components/schemas/RefData"
+          },
+          "caller_is_responsible": {
+            "type": "boolean"
+          },
+          "concluded_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "concluded_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PersonData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "day": {
+            "type": "string",
+            "format": "date"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RunItemData"
+            }
+          },
+          "late": {
+            "type": "boolean",
+            "description": "Concluded after its day."
+          },
+          "not_done": {
+            "type": "boolean",
+            "description": "Não feita: still pending after its day."
+          },
+          "responsibles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResponsibleData"
+            }
+          },
+          "routine_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sector": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RefData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/RunStatusData"
+          },
+          "title": {
+            "type": "string",
+            "description": "This and the fields down to `items` are the routine's when the run was made.",
+            "example": "Tratar as galinhas"
+          }
+        }
+      },
+      "RoutineRunListBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoutineRunData"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
       "RubricBody": {
         "type": "object",
         "required": [
@@ -125593,6 +127161,28 @@
           }
         }
       },
+      "RunItemData": {
+        "type": "object",
+        "required": [
+          "item_id",
+          "text",
+          "checked"
+        ],
+        "properties": {
+          "checked": {
+            "type": "boolean",
+            "description": "`false` until the run is concluded."
+          },
+          "item_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "text": {
+            "type": "string",
+            "example": "Ração"
+          }
+        }
+      },
       "RunListBody": {
         "type": "object",
         "required": [
@@ -125646,6 +127236,21 @@
             "format": "int64"
           }
         }
+      },
+      "RunSituationData": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "not_done",
+          "done"
+        ]
+      },
+      "RunStatusData": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "done"
+        ]
       },
       "RunSummaryData": {
         "type": "object",
@@ -139137,6 +140742,69 @@
           }
         }
       },
+      "UpdateRoutineBody": {
+        "type": "object",
+        "properties": {
+          "area_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "items": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/RoutineItemBody"
+            },
+            "description": "The whole list, in order; absent = unchanged, `[]` clears."
+          },
+          "recurrence": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RecurrenceBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "responsibles": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/PersonRefBody"
+            },
+            "description": "1 to 10 people, `{kind, id}`; absent = unchanged."
+          },
+          "sector_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "start_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "UpdateRubricBody": {
         "allOf": [
           {
@@ -142247,7 +143915,7 @@
     },
     {
       "name": "tasks",
-      "description": "Areas, sectors, tasks, observations with their photos and videos, and the day's inspection report"
+      "description": "Areas, sectors, tasks, routines, observations with their photos and videos, and the day's inspection report"
     },
     {
       "name": "staff",

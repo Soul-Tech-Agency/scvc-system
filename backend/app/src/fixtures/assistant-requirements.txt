@@ -152,6 +152,10 @@ tasks_area_update sector:update
 tasks_attachment_remove usecase
 tasks_observation_register usecase
 tasks_observation_update observation:update
+tasks_routine_register routine:create
+tasks_routine_remove routine:delete
+tasks_routine_run_conclude usecase
+tasks_routine_update routine:update
 tasks_sector_register sector:create
 tasks_sector_remove sector:delete
 tasks_sector_update sector:update

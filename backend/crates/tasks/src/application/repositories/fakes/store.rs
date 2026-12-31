@@ -999,6 +999,7 @@ impl ObservationRepository for FakeStore {
                     && filter.record_of.is_none_or(|kind| match kind {
                         RecordKind::Inspection => observation.record_of() == RecordOf::Inspection,
                         RecordKind::Task => observation.record_of().task_id().is_some(),
+                        RecordKind::RoutineRun => false,
                     })
             })
             .collect();

@@ -6693,6 +6693,102 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/routine-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["tasks_routine_run_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/routine-runs/mine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["tasks_routine_run_list_mine"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/routine-runs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["tasks_routine_run_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/routine-runs/{id}/conclude": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["tasks_routine_run_conclude"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/routines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["tasks_routine_list"];
+        put?: never;
+        post: operations["tasks_routine_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/routines/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["tasks_routine_get"];
+        put?: never;
+        post?: never;
+        delete: operations["tasks_routine_remove"];
+        options?: never;
+        head?: never;
+        patch: operations["tasks_routine_update"];
+        trace?: never;
+    };
     "/sales": {
         parameters: {
             query?: never;
@@ -11403,6 +11499,10 @@ export interface components {
             message: string;
             months: string[];
         };
+        ConcludeRoutineRunBody: {
+            /** @description The `item_id` of each item done; the others stay unchecked. */
+            checked_item_ids: string[];
+        };
         ConfirmCompanyPurgeBody: {
             /** @example 012345 */
             code: string;
@@ -12375,6 +12475,8 @@ export interface components {
             date: string;
             inspected_by: components["schemas"]["PersonData"][];
             not_visited: components["schemas"]["NotVisitedData"][];
+            /** @description The day's runs still pending, concluded after it, or with items left unchecked, by title. */
+            routines: components["schemas"]["ReportRoutineData"][];
         };
         DashboardAccountOptionData: {
             /** Format: uuid */
@@ -20138,7 +20240,7 @@ export interface components {
             titles: components["schemas"]["GuideTitleBody"][];
         };
         /** @enum {string} */
-        RecordKindData: "inspection" | "task";
+        RecordKindData: "inspection" | "task" | "routine_run";
         RecordOfData: {
             /** Format: uuid */
             id: string | null;
@@ -20156,6 +20258,29 @@ export interface components {
             /** @example monthly */
             run_type: string;
         };
+        RecurrenceBody: {
+            /**
+             * Format: int32
+             * @description Only for `every_n_days`: from 2 to 365, counted from `start_date`.
+             * @example 3
+             */
+            every_days?: number | null;
+            kind: components["schemas"]["RecurrenceKindData"];
+            /** @description Only for `weekly`: at least one, from 1 (Monday) to 7 (Sunday). */
+            weekdays?: number[] | null;
+        };
+        RecurrenceData: {
+            /**
+             * Format: int32
+             * @example 3
+             */
+            every_days: number | null;
+            kind: components["schemas"]["RecurrenceKindData"];
+            /** @description From 1 (Monday) to 7 (Sunday), in order; empty unless `weekly`. */
+            weekdays: number[];
+        };
+        /** @enum {string} */
+        RecurrenceKindData: "daily" | "every_n_days" | "weekly";
         RedirectBody: {
             data: components["schemas"]["RedirectData"];
         };
@@ -21021,6 +21146,8 @@ export interface components {
             /** @example telhado */
             point?: string | null;
             /** Format: uuid */
+            routine_run_id?: string | null;
+            /** Format: uuid */
             sector_id?: string | null;
             situation?: components["schemas"]["ObservationSituationData"] | null;
             /** Format: uuid */
@@ -21280,6 +21407,24 @@ export interface components {
             /** @example third_parties */
             component: string;
             description: string;
+        };
+        RegisterRoutineBody: {
+            /** Format: uuid */
+            area_id: string;
+            /** @description 0 to 30, in order; absent = none. */
+            items?: components["schemas"]["RoutineItemBody"][];
+            recurrence: components["schemas"]["RecurrenceBody"];
+            /** @description 1 to 10 people, `{kind, id}`, from `GET /tasks/people`. */
+            responsibles?: components["schemas"]["PersonRefBody"][];
+            /** Format: uuid */
+            sector_id?: string | null;
+            /**
+             * Format: date
+             * @description Today in Brasília when not sent.
+             */
+            start_date?: string | null;
+            /** @example Tratar as galinhas */
+            title?: string;
         };
         RegisterRubricBody: components["schemas"]["RubricTermsBody"] & {
             /** @example 150 */
@@ -22029,11 +22174,29 @@ export interface components {
             /** Format: uuid */
             id: string | null;
             kind: components["schemas"]["RecordKindData"];
+            /** @example Tratar as galinhas */
+            routine_title: string | null;
             /**
              * Format: int64
              * @example 7
              */
             task_number: number | null;
+        };
+        ReportRoutineData: {
+            /** Format: date-time */
+            concluded_at: string | null;
+            /** @description Concluded after its day. */
+            late: boolean;
+            /** @description Não feita: still pending after its day. */
+            not_done: boolean;
+            responsibles: components["schemas"]["ResponsibleData"][];
+            /** Format: uuid */
+            run_id: string;
+            status: components["schemas"]["RunStatusData"];
+            /** @example Tratar as galinhas */
+            title: string;
+            /** @description The items left unchecked when it was concluded; empty while it is pending. */
+            unchecked_items: string[];
         };
         ReportSectorData: {
             /** Format: uuid */
@@ -22440,6 +22603,78 @@ export interface components {
             at: string;
             reason: string | null;
         };
+        RoutineBody: {
+            data: components["schemas"]["RoutineData"];
+        };
+        RoutineData: {
+            area: components["schemas"]["RefData"];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            deleted_at: string | null;
+            /** Format: uuid */
+            id: string;
+            items: components["schemas"]["RoutineItemData"][];
+            recurrence: components["schemas"]["RecurrenceData"];
+            responsibles: components["schemas"]["ResponsibleData"][];
+            sector: components["schemas"]["RefData"] | null;
+            /** Format: date */
+            start_date: string;
+            /** @example Tratar as galinhas */
+            title: string;
+        };
+        RoutineItemBody: {
+            /**
+             * Format: uuid
+             * @description The id of an item the routine already has; without it, the item is new.
+             */
+            id?: string | null;
+            /** @example Ração */
+            text?: string;
+        };
+        RoutineItemData: {
+            /** Format: uuid */
+            id: string;
+            /** @example Ração */
+            text: string;
+        };
+        RoutineListBody: {
+            data: components["schemas"]["RoutineData"][];
+            meta: components["schemas"]["PageMeta"];
+        };
+        RoutineRunBody: {
+            data: components["schemas"]["RoutineRunData"];
+        };
+        RoutineRunData: {
+            area: components["schemas"]["RefData"];
+            caller_is_responsible: boolean;
+            /** Format: date-time */
+            concluded_at: string | null;
+            concluded_by: components["schemas"]["PersonData"] | null;
+            /** Format: date */
+            day: string;
+            /** Format: uuid */
+            id: string;
+            items: components["schemas"]["RunItemData"][];
+            /** @description Concluded after its day. */
+            late: boolean;
+            /** @description Não feita: still pending after its day. */
+            not_done: boolean;
+            responsibles: components["schemas"]["ResponsibleData"][];
+            /** Format: uuid */
+            routine_id: string;
+            sector: components["schemas"]["RefData"] | null;
+            status: components["schemas"]["RunStatusData"];
+            /**
+             * @description This and the fields down to `items` are the routine's when the run was made.
+             * @example Tratar as galinhas
+             */
+            title: string;
+        };
+        RoutineRunListBody: {
+            data: components["schemas"]["RoutineRunData"][];
+            meta: components["schemas"]["PageMeta"];
+        };
         RubricBody: {
             data: components["schemas"]["RubricData"];
         };
@@ -22626,6 +22861,14 @@ export interface components {
             /** Format: uuid */
             run_id: string;
         };
+        RunItemData: {
+            /** @description `false` until the run is concluded. */
+            checked: boolean;
+            /** Format: uuid */
+            item_id: string;
+            /** @example Ração */
+            text: string;
+        };
         RunListBody: {
             data: components["schemas"]["RunSummaryData"][];
             meta: components["schemas"]["RunListMeta"];
@@ -22640,6 +22883,10 @@ export interface components {
             /** Format: int64 */
             total: number;
         };
+        /** @enum {string} */
+        RunSituationData: "pending" | "not_done" | "done";
+        /** @enum {string} */
+        RunStatusData: "pending" | "done";
         RunSummaryData: {
             /** Format: date */
             competence: string;
@@ -27174,6 +27421,20 @@ export interface components {
             description: string;
             /** Format: int64 */
             version: number;
+        };
+        UpdateRoutineBody: {
+            /** Format: uuid */
+            area_id?: string | null;
+            /** @description The whole list, in order; absent = unchanged, `[]` clears. */
+            items?: components["schemas"]["RoutineItemBody"][] | null;
+            recurrence?: components["schemas"]["RecurrenceBody"] | null;
+            /** @description 1 to 10 people, `{kind, id}`; absent = unchanged. */
+            responsibles?: components["schemas"]["PersonRefBody"][] | null;
+            /** Format: uuid */
+            sector_id?: string | null;
+            /** Format: date */
+            start_date?: string | null;
+            title?: string | null;
         };
         UpdateRubricBody: components["schemas"]["RubricTermsBody"] & {
             /** Format: int64 */
@@ -39200,7 +39461,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The day's report: who recorded observations with a sector that day, each area (by name) with its sectors observed that day (by name, under their current area), each with its score (one decimal, from 1 to 5) and its observations grouped by point (without a point first), and falta visitar with each sector's last observation (`null` when never) */
+            /** @description The day's report: who recorded observations with a sector that day, each area (by name) with its sectors observed that day (by name, under their current area), each with its score (one decimal, from 1 to 5) and its observations grouped by point (without a point first), falta visitar with each sector's last observation (`null` when never), and the day's routine runs not done, done late, or with items left unchecked */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -58898,6 +59159,7 @@ export interface operations {
                 situation?: components["schemas"]["ObservationSituationData"][];
                 author_id?: string;
                 task_id?: string;
+                routine_run_id?: string;
                 record_of?: components["schemas"]["RecordKindData"];
             };
             header?: {
@@ -58936,7 +59198,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `observation:read`, and with `task_id`, unable to get that task (`forbidden`) */
+            /** @description Missing `observation:read`, and with `task_id`, unable to get that task, or with `routine_run_id`, not its responsible (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -58987,7 +59249,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description Without `task_id`, an inspection of `sector_id`; with it, an observation recorded on the task (its sector by default). `date` is today in Brasília when not sent. `action` opens a task in the same request: only for `minor`, `moderate`, or `severe`, and required for `severe`; its responsibles default to the sector's caretakers and its priority to the situation's */
+        /** @description Without `task_id` or `routine_run_id`, an inspection of `sector_id`; with one of them, an observation recorded on the task or the run (its sector by default). `date` is today in Brasília when not sent. `action` opens a task in the same request: only for `minor`, `moderate`, or `severe`, and required for `severe`; its responsibles default to the sector's caretakers and its priority to the situation's */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RegisterObservationBody"];
@@ -59030,7 +59292,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `observation:create` and, on a task, not its responsible, or an integration key (`forbidden`) */
+            /** @description Missing `observation:create` and, on a task or a run, not its responsible, or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -59039,7 +59301,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such task or sector in the company (`not_found`) */
+            /** @description No such task, run or sector in the company (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -59057,7 +59319,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data (`invalid`, with `field`): no text, no situation, a future date, an inspection without sector, a removed sector, or an action not allowed or incomplete (`action`, `action.title`, `action.responsibles` — also when no responsible is sent and the sector has no active caretaker — or `action.responsible_ids`); the `Idempotency-Key` was already used in another request (`idempotency_key_reused`) */
+            /** @description Invalid data (`invalid`, with `field`): no text, no situation, a future date, both `task_id` and `routine_run_id`, an inspection or a run without sector, a removed sector, or an action not allowed or incomplete (`action`, `action.title`, `action.responsibles` — also when no responsible is sent and the sector has no active caretaker — or `action.responsible_ids`); the `Idempotency-Key` was already used in another request (`idempotency_key_reused`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -59129,7 +59391,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Without `observation:read`: not its author nor able to get its task, or one that doesn't exist (`forbidden`) */
+            /** @description Without `observation:read`: not its author, able to get its task nor responsible of its run, or one that doesn't exist (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -76282,6 +76544,746 @@ export interface operations {
                 };
             };
             /** @description The residue product is not in kilograms (`product_not_in_kilograms`), or `invalid`: the grain is not a grain product, the residue product is a grain product or the grain itself, a repeated grain, or not 1 to 100 rows (with `field`, and `index` for a row) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    tasks_routine_run_list: {
+        parameters: {
+            query?: {
+                /** @example 1 */
+                page?: number;
+                /** @example 20 */
+                per_page?: number;
+                routine_id?: string;
+                from?: string;
+                to?: string;
+                status?: components["schemas"]["RunSituationData"];
+                responsible_kind?: components["schemas"]["PersonKindData"];
+                responsible_id?: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The runs of the company's routines, the removed ones included, by `day` descending, title, then `id`; `from` and `to` are on `day`; `status` is `pending` (of today), `not_done` (of a past day) or `done`; `responsible_id` as in the list of routines */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoutineRunListBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `routine:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid page (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    tasks_routine_run_list_mine: {
+        parameters: {
+            query?: {
+                /** @example 1 */
+                page?: number;
+                /** @example 20 */
+                per_page?: number;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Hoje: today's runs, in Brasília, that have the calling user among their responsibles, concluded or not, by title, then `id` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoutineRunListBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description An integration key has no runs of its own (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid page (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    tasks_routine_run_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The run's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoutineRunBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Without `routine:read`: not its responsible, or one that doesn't exist (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description With `routine:read`, no such run in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    tasks_routine_run_conclude: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The run's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConcludeRoutineRunBody"];
+            };
+        };
+        responses: {
+            /** @description The run, concluded now by the calling user; a past day's run too */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoutineRunBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Without `routine:update`: not its responsible, or one that doesn't exist; or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description With `routine:update`, no such run in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The run was changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description An id that isn't of its items (`invalid`, on `checked_item_ids`), or it was already concluded (`run_concluded`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    tasks_routine_list: {
+        parameters: {
+            query?: {
+                /** @example 1 */
+                page?: number;
+                /** @example 20 */
+                per_page?: number;
+                area_id?: string;
+                sector_id?: string;
+                responsible_kind?: components["schemas"]["PersonKindData"];
+                responsible_id?: string;
+                include_removed?: boolean;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The company's routines not removed (the removed ones too with `include_removed=true`), by title, then `id`; `responsible_id` is a user's id, which also finds the employee linked to him, or an employee's with `responsible_kind=employee` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoutineListBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `routine:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid page (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    tasks_routine_register: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional: a UUID per routine, sent again with every retry of the same request. For 7 days, the same key and body answer the routine the first request saved, and save nothing */
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterRoutineBody"];
+            };
+        };
+        responses: {
+            /** @description The same `Idempotency-Key` and body again: the routine the first request saved, as it is now; nothing is saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoutineBody"];
+                };
+            };
+            /** @description The routine; today's run is already made when it is due today */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoutineBody"];
+                };
+            };
+            /** @description Malformed request, an unknown field or a malformed `Idempotency-Key` (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `routine:create` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Its area or sector was removed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid data (`invalid`, with `field`): no title, no active area, a sector not active in it, no responsible or more than 10, one who isn't a current member or employee of the company, `every_days` outside 2 to 365, no `weekdays`, more than 30 `items`, or an item without text (`items.{n}.text`, from 0); the `Idempotency-Key` was already used in another request, or in one the caller can't read (`idempotency_key_reused`), or its routine was removed (`idempotency_record_removed`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    tasks_routine_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The routine's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The routine */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoutineBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `routine:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such routine in the company, or it was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    tasks_routine_remove: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The routine's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The routine, removed: it makes no more runs, and the runs already made stay */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoutineBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `routine:delete` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such routine in the company, or it was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The routine was changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    tasks_routine_update: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The routine's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Only the fields that change; `sector_id: null` clears it; any other field answers 400 */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateRoutineBody"];
+            };
+        };
+        responses: {
+            /** @description The routine with the changes, which apply from tomorrow: the runs up to today stay as the routine was */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoutineBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `routine:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such routine in the company, or it was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The routine was changed, or its area or sector removed, at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid data (`invalid`, with `field`), as in the register; an added responsible must be a current member or employee (a kept one may have left), and an item's `id` must be one of the routine's (`items`) */
             422: {
                 headers: {
                     [name: string]: unknown;

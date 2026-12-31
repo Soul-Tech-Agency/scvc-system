@@ -19,6 +19,7 @@ mod e4_qa;
 mod files;
 mod notice;
 mod retries;
+mod routines;
 mod steps;
 
 #[derive(Clone, Copy)]

@@ -2,6 +2,8 @@ mod area;
 mod attachment;
 mod daily_report;
 mod observation;
+mod routine;
+mod routine_run;
 mod sector;
 mod task;
 mod task_comment;
@@ -122,7 +124,7 @@ data_enum!(PriorityData, Priority, { High, Medium, Low });
 data_enum!(TaskStatusData, TaskStatus, { ToDo, InProgress, Done, Canceled });
 data_enum!(TaskSituationData, TaskSituation, { OnSchedule, DueToday, Overdue, OnTime, Late });
 data_enum!(ObservationSituationData, ObservationSituation, { Ok, Done, Minor, Moderate, Severe });
-data_enum!(RecordKindData, RecordKind, { Inspection, Task });
+data_enum!(RecordKindData, RecordKind, { Inspection, Task, RoutineRun });
 data_enum!(AttachmentKindData, AttachmentKind, { Photo, Video });
 data_enum!(TaskFileKindData, TaskFileKind, { Excel, Pdf, Photo, Word });
 data_enum!(TimelineKindData, TimelineKind, { Comment, Concluded, Created, FileAdded, FileRemoved, Observation, Status });
@@ -504,6 +506,17 @@ pub fn router(
             "/observations/{id}/attachments/{attachment_id}/preview",
             get(attachment::preview),
         )
+        .route("/routines", post(routine::register).get(routine::list))
+        .route(
+            "/routines/{id}",
+            get(routine::get)
+                .patch(routine::update)
+                .delete(routine::remove),
+        )
+        .route("/routine-runs", get(routine_run::list))
+        .route("/routine-runs/mine", get(routine_run::list_mine))
+        .route("/routine-runs/{id}", get(routine_run::get))
+        .route("/routine-runs/{id}/conclude", post(routine_run::conclude))
         .route("/daily-reports/{date}", get(daily_report::get))
         .with_state(Arc::new(usecases))
 }
@@ -552,6 +565,15 @@ pub fn router(
         attachment::file,
         attachment::preview,
         attachment::remove,
+        routine::register,
+        routine::list,
+        routine::get,
+        routine::update,
+        routine::remove,
+        routine_run::list,
+        routine_run::list_mine,
+        routine_run::get,
+        routine_run::conclude,
         daily_report::get,
     ),
     components(schemas(
@@ -626,7 +648,25 @@ pub fn router(
         attachment::AttachmentData,
         attachment::AttachmentBody,
         attachment::SendAttachmentForm,
+        routine::RecurrenceKindData,
+        routine::RecurrenceBody,
+        routine::RecurrenceData,
+        routine::RoutineItemBody,
+        routine::RoutineItemData,
+        routine::RegisterRoutineBody,
+        routine::UpdateRoutineBody,
+        routine::RoutineData,
+        routine::RoutineBody,
+        routine::RoutineListBody,
+        routine_run::RunStatusData,
+        routine_run::RunSituationData,
+        routine_run::RunItemData,
+        routine_run::RoutineRunData,
+        routine_run::RoutineRunBody,
+        routine_run::RoutineRunListBody,
+        routine_run::ConcludeRoutineRunBody,
         daily_report::ReportRecordData,
+        daily_report::ReportRoutineData,
         daily_report::ReportObservationData,
         daily_report::ReportPointData,
         daily_report::ReportSectorData,
@@ -636,7 +676,7 @@ pub fn router(
         daily_report::DailyReportBody,
     )),
     modifiers(&ActiveCompanyHeader),
-    tags((name = "tasks", description = "Areas, sectors, tasks, observations with their photos and videos, and the day's inspection report"))
+    tags((name = "tasks", description = "Areas, sectors, tasks, routines, observations with their photos and videos, and the day's inspection report"))
 )]
 pub struct ApiDoc;
 
