@@ -131,7 +131,7 @@ export function useInvoiceRefusalFix(
       case "recipient_incomplete":
         return buyerLink ?? line(REFUSAL_FIX_TEXTS.askRecipient);
       case "carrier_incomplete":
-        return <CarrierFix ticketId={buyer?.ticketId ?? null} renderLink={renderLink} />;
+        return message.includes("mais de um CNPJ") ? null : <CarrierFix ticketId={buyer?.ticketId ?? null} renderLink={renderLink} />;
       case "product_without_ncm":
         return canFixProductTax
           ? renderLink("/fiscal/produtos", REFUSAL_FIX_TEXTS.informNcm)

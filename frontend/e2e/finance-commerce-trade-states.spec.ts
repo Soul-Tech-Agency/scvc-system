@@ -414,6 +414,51 @@ for (const dataset of DATASETS) {
       await expect(opener).toBeFocused();
     });
 
+    test("asks which of the buyer's CNPJs the note goes to", { tag: "@visual" }, async ({ page }) => {
+      const sent: unknown[] = [];
+      const documents = [
+        { id: id(61), unit_name: "Filial Norte", document: "11222333000262", missing: [] },
+        { id: id(62), unit_name: "Filial Sul", document: "11222333000343", missing: ["address"] },
+        { id: id(63), unit_name: null, document: "11222333000181", missing: [] },
+      ];
+      await open(page, `/comercial/vendas/${id(22)}`, dataset, {
+        "POST /invoices/issue/preview": (request) =>
+          request.postDataJSON().recipient_document_id
+            ? { status: 200, body: { data: anInvoicePreview() } }
+            : {
+                status: 422,
+                body: errorBody(
+                  "recipient_document_required",
+                  "Escolha o CNPJ do comprador para esta nota.",
+                  "recipient_document_id",
+                ),
+              },
+        "GET /invoices/issue/recipients": () => ({ status: 200, body: { data: { documents } } }),
+        "POST /invoices/issue": (request) => {
+          sent.push(request.postDataJSON());
+          return { status: 201, body: { data: anInvoice({ id: id(50), operation_id: id(22) }) } };
+        },
+      });
+      await page.getByRole("button", { name: "Emitir nota fiscal" }).click();
+      const dialog = page.getByRole("dialog", { name: "Emitir nota fiscal" });
+      const north = dialog.getByRole("radio", { name: "Filial Norte" });
+      await expect(north).not.toBeChecked();
+      await expect(dialog.getByText("11.222.333/0003-43 · Falta endereço")).toBeVisible();
+      await expectReachable(page, dialog);
+      expect(await wcagViolations(page)).toEqual([]);
+
+      await dialog.getByRole("button", { name: "Emitir nota", exact: true }).click();
+      await expect(north).toBeFocused();
+      await expect(dialog.getByRole("alert")).toHaveText("Escolha o CNPJ do comprador para esta nota.");
+      expect(await wcagViolations(page)).toEqual([]);
+
+      await page.keyboard.press("Space");
+      await expect(north).toBeChecked();
+      await dialog.getByRole("button", { name: "Emitir nota", exact: true }).click();
+      await expect(dialog).toBeHidden();
+      expect(sent).toEqual([{ sale_id: id(22), recipient_document_id: id(61), additional_info: null }]);
+    });
+
     test("shows a note issued outside the system and asks before issuing another", { tag: "@visual" }, async ({ page }) => {
       const outside = anInvoice({
         id: id(51),

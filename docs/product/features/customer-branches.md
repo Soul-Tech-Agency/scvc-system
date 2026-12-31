@@ -101,7 +101,7 @@ Slices 1 to 9 have no migration and change no record. If an older version comes 
 - **Slice 3 (built):** `prepare` (`fiscal/.../invoice/issuing.rs`) gets the chosen document, and the derived profile comes from it. The resend and the 5-minute check take it from the note's own `recipient_document`, so the two columns of ADR 0044 (3-B) can wait. A profile set by hand is the customer's, for all its branches; the preview shows the rule used. The customer's tax profile page still reads the single document (`partner_tax_profile/mod.rs:44`): with several, it suggests none.
 - **Slice 5 (server built, off):** with `SEVERAL_DOCUMENTS_OPEN`, a second document only for who has a CNPJ and isn't a carrier, and who has several can't become one (`carrier_single_document`). The last sentence of AC-10 holds for another number too, on any of several, named or not (`document_in_use`); with one CNPJ, correcting it stays free, because a note not signed yet follows the registration. A note sent again, or left unsigned, goes to the corrected CNPJ of its branch (AC-9): the number of before stays as a removed document. When two branches had that number, the note isn't sent again: a new one is issued. Missing: the screens.
 - **Slices 6 and 7** need no new route: the search finds by the first 8 digits, and `GET /invoices?operation=sale&operation_id=` answers the CNPJ. **Slice 8** needs a read by sale, imported notes included: `active_issued_invoices_for_sales` has only the ones issued here.
-- In the same change: `sale-contract-several-buyers.md`, `contract-buyers.md`, `contracts.md` (Several buyers), `issuing.md`, `partners.md`. "Documentos fiscais" and the choice in the dialog have no screen design yet.
+- In the same change: `sale-contract-several-buyers.md`, `contract-buyers.md`, `contracts.md` (Several buyers), `issuing.md`, `partners.md`. The choice in the dialog is drawn in `frontend/docs/design/screens/fiscal/issue-invoice-dialog.md`; "Documentos fiscais" has no screen design there yet.
 
 ## Slices (each at most a day, except 11)
 
@@ -110,7 +110,7 @@ Slices 1 to 9 have no migration and change no record. If an older version comes 
 | 1 | A contract takes only branches of the same company (AC-1, AC-2) | `finance`, frontend | no | nothing |
 | 2 | Any CNPJ finds the customer, and several aren't "incompleto" (AC-4): built, 2026-12-31 | `party`, `app` | no | nothing |
 | 3 | The note to the chosen branch, in the API (AC-6 to AC-10): built, 2026-12-31 | `fiscal`, `app`, `mcp` | no | 2 |
-| 4 | The choice in "Emitir nota fiscal" (AC-6 to AC-9) | frontend | no | 3 |
+| 4 | The choice in "Emitir nota fiscal" (AC-6 to AC-9): built, 2026-12-31; with one CNPJ the dialog shows nothing new | frontend | no | 3 |
 | 5 | "Documentos fiscais", and the switch opens (AC-3, AC-4; AC-13 to AC-15, which are tests): server built, off, 2026-12-31 | `party`, frontend | no | 2 to 4 |
 | 6 | "Adicionar como filial" in "Novo parceiro" and in the import (AC-5) | frontend | no | 5 |
 | 7 | The branch on the bill and on the sale (AC-11) | frontend | no | 5 |
