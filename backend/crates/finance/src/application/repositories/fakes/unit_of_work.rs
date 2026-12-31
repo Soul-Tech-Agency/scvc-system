@@ -39,6 +39,7 @@ use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
 use crate::enterprise::entities::partner_credit::{CreditMoveTarget, PartnerCreditMove};
 use crate::enterprise::entities::repeating_salary_lines::RepeatingSalaryLines;
 use crate::enterprise::entities::settings::Settings;
+use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
 use crate::enterprise::value_objects::account_kind::AccountKind;
 use crate::enterprise::value_objects::commission_status::CommissionStatus;
