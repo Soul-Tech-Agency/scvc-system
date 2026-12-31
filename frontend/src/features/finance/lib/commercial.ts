@@ -5,6 +5,7 @@ import { isCalendarDate } from "@/lib/validators";
 
 import type { Purchase } from "../api/purchases";
 import type { Sale, SaleItem } from "../api/sales";
+import type { DefaultTerm } from "../api/settings";
 import type { Withdrawal } from "../api/withdrawals";
 import type { ContractTerms } from "./contracts";
 import { brasiliaParts } from "./moment";
@@ -287,6 +288,17 @@ export function contractDueDate(terms: Pick<ContractTerms, "modality" | "days" |
 
 export function spotDueSentence(date: string, word: TitleWord): string {
   return `A conta a ${word} vence em ${formatCalendarDate(date)}.`;
+}
+
+export function defaultDueSentence(term: DefaultTerm, word: TitleWord, fromToday = false): string {
+  const days = plural(term.business_days, "dia útil", "dias úteis");
+  const start = fromToday ? "de hoje" : word === "pagar" ? "da compra" : "da venda";
+  return `A conta a ${word} vence em ${formatCalendarDate(term.due_on)}: ${days} depois ${start}, o prazo padrão da companhia.`;
+}
+
+export function typedDueSentence(due: string, standard: string | null, word: TitleWord): string {
+  const sentence = spotDueSentence(due, word);
+  return standard === null ? sentence : `${sentence} O padrão seria ${formatCalendarDate(standard)}.`;
 }
 
 export function installmentsDueSentence(dates: readonly string[]): string | null {

@@ -5,6 +5,7 @@ import {
   buyerName,
   contractDueDate,
   contractDueSentence,
+  defaultDueSentence,
   fixationReceivables,
   installmentsDueSentence,
   partsText,
@@ -24,6 +25,7 @@ import {
   saleOrigin,
   salePriceSummary,
   spotDueSentence,
+  typedDueSentence,
 } from "./commercial";
 
 function plain(text: string | null): string | null {
@@ -179,6 +181,23 @@ describe("due dates", () => {
     );
     expect(contractDueDate({ modality: "term", days: 30, dueOn: null }, "2026-03-09")).toBe("2026-04-08");
     expect(contractDueDate({ modality: "term", days: null, dueOn: "2026-01-01" }, "2026-03-09")).toBe("2026-03-09");
+  });
+
+  it("says where a date without a contract comes from", () => {
+    const term = { business_days: 5, due_on: "2026-03-17" };
+    expect(defaultDueSentence(term, "pagar")).toBe(
+      "A conta a pagar vence em 17/03/2026: 5 dias úteis depois da compra, o prazo padrão da companhia.",
+    );
+    expect(defaultDueSentence({ business_days: 1, due_on: "2026-03-11" }, "receber")).toBe(
+      "A conta a receber vence em 11/03/2026: 1 dia útil depois da venda, o prazo padrão da companhia.",
+    );
+    expect(defaultDueSentence(term, "receber", true)).toBe(
+      "A conta a receber vence em 17/03/2026: 5 dias úteis depois de hoje, o prazo padrão da companhia.",
+    );
+    expect(typedDueSentence("2026-03-31", "2026-03-17", "pagar")).toBe(
+      "A conta a pagar vence em 31/03/2026. O padrão seria 17/03/2026.",
+    );
+    expect(typedDueSentence("2026-03-31", null, "pagar")).toBe("A conta a pagar vence em 31/03/2026.");
   });
 
   it("leaves the sentence out when the due date passes the year 9999", () => {

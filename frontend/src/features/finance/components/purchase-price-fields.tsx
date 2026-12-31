@@ -332,7 +332,7 @@ export function PurchasePriceFields({
               {...controlProps}
               ref={field.ref}
               name={field.name}
-              value={field.value === undefined ? suggested : field.value}
+              value={typed === undefined ? suggested : typed}
               onChange={field.onChange}
               onBlur={field.onBlur}
               suffix={PURCHASE_PRICE_TEXTS.perSack}

@@ -234,13 +234,15 @@ describe("SalePage", () => {
     await userEvent.click(within(dialog).getByRole("combobox", { name: "Comprador" }));
     await userEvent.click(await screen.findByRole("option", { name: /^Empresa B/ }));
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Preço por saca" }), "5800");
-    expect(within(dialog).getByRole("textbox", { name: "Vencimento" })).toHaveValue("11/03/2026");
-    expect(plain(within(dialog).getByText(/^Valor:/, { ignore: "[role=status]" }))).toBe(
-      "Valor: R$ 26.100,00. A conta a receber vence em 11/03/2026.",
+    const due = within(dialog).getByRole("textbox", { name: "Vencimento" });
+    await waitFor(() => expect(due).toHaveValue("11/03/2026"));
+    expect(due).toHaveAccessibleDescription(
+      "A conta a receber vence em 11/03/2026. Essa data já passou: a conta nasce vencida. Confira.",
     );
+    expect(plain(within(dialog).getByText(/^Valor:/, { ignore: "[role=status]" }))).toBe("Valor: R$ 26.100,00.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Definir comprador e preço" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Venda precificada."));
-    expect(bodies).toEqual([{ buyer_id: BUYER_ID, price_per_sack: 5_800 }]);
+    expect(bodies).toEqual([{ buyer_id: BUYER_ID, price_per_sack: 5_800, due_on: "2026-03-11" }]);
     expect(await screen.findByRole("heading", { level: 2, name: "Situação: Precificada" })).toHaveFocus();
   });
 

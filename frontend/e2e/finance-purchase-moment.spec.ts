@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { aBoardPrice } from "@/features/finance/test/factories";
 import { errorBody, pageOf } from "@/test/factories";
 
-import { SHORT, expectAccessible, id, open } from "./finance-commerce-world";
+import { SHORT, daysFromToday, expectAccessible, id, open } from "./finance-commerce-world";
 import { chooseFirstOption } from "./support/combobox";
 import type { Handlers } from "./support/mock-api";
 import { answerNote } from "./support/producer-note";
@@ -15,6 +15,7 @@ const dayPrices: Handlers = { "GET /board-prices": () => ({ status: 200, body: p
 const dateBox = (page: Page) => page.getByRole("textbox", { name: "Data da compra" });
 const timeBox = (page: Page) => page.getByRole("textbox", { name: "Hora da compra" });
 const submit = (page: Page) => page.getByRole("button", { name: "Registrar compra", exact: true });
+const br = (date: string) => date.split("-").reverse().join("/");
 
 function brasiliaTime(instant: number): string {
   return new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" }).format(instant);
@@ -78,6 +79,39 @@ for (const width of [360, 1024]) {
           purchased_at: "2026-03-10T11:00:00-03:00",
           spot_price: { board_price_id: afternoon.id },
         });
+      });
+
+      test("the due date starts on the company's term, changes, and goes back to it", async ({ page }) => {
+        const term = { business_days: 5, due_on: daysFromToday(7) };
+        let body: unknown = null;
+        await open(page, "/comercial/compras/nova", SHORT, (world) => ({
+          ...dayPrices,
+          "GET /finance/default-due": () => ({ status: 200, body: { data: { sale: null, purchase: term } } }),
+          "POST /purchases": (request) => {
+            body = request.postDataJSON();
+            return { status: 201, body: { data: world.pendingPurchase } };
+          },
+        }));
+        await fillGrain(page);
+        const due = page.getByRole("textbox", { name: "Vencimento", exact: true });
+        await expect(due).toHaveValue(br(term.due_on));
+        await expect(due).toHaveAccessibleDescription(
+          `A conta a pagar vence em ${br(term.due_on)}: 5 dias úteis depois da compra, o prazo padrão da companhia.`,
+        );
+        await expectAccessible(page);
+
+        await due.fill(br(daysFromToday(30)));
+        await expect(due).toHaveAccessibleDescription(
+          `A conta a pagar vence em ${br(daysFromToday(30))}. O padrão seria ${br(term.due_on)}.`,
+        );
+        const back = page.getByRole("button", { name: "Usar o padrão" });
+        if (width === 360) expect((await back.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+        await expectAccessible(page);
+        await back.click();
+        await expect(due).toBeFocused();
+        await expect(due).toHaveValue(br(term.due_on));
+        await submit(page).click();
+        await expect.poll(() => body).toMatchObject({ due_on: term.due_on });
       });
 
       test("the page and Definir preço show the hour of the purchase", async ({ page }, info) => {

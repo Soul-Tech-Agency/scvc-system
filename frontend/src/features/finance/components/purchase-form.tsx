@@ -47,7 +47,7 @@ import {
   mayHaveBeenSaved,
   useRegisterKey,
 } from "@/lib/api/register-key";
-import { formatMoney } from "@/lib/formatters";
+import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { isInvalidNumber } from "@/lib/form-schemas";
 import { formatPercent } from "@/lib/percent";
@@ -81,7 +81,6 @@ import {
   installmentsDueSentence,
   partOrigin,
   partsText,
-  spotDueSentence,
 } from "../lib/commercial";
 import { isPricing, termsOf } from "../lib/contracts";
 import { COMMERCIAL_PATHS, WITHOUT_HARVEST_PARAM, contractPath, purchasePath } from "../lib/paths";
@@ -122,6 +121,7 @@ import { BOARD_PRICE_SELECT_TEXTS } from "./board-price-select";
 import { ClosedHarvestNotice } from "./closed-harvest-notice";
 import { CONTRACT_SELECT_TEXTS } from "./contract-select";
 import { InfoNotice } from "./detail-parts";
+import { DueDateField, useDueDate } from "./due-date-field";
 import { InstallmentsField } from "./installments-field";
 import { isOverContract } from "./over-contract-confirm";
 import { AboveBalanceOffers, PURCHASE_ABOVE_BALANCE, producerBalanceText } from "./purchase-above-balance";
@@ -225,6 +225,7 @@ const API_ERRORS: ApiErrorOptions<PurchaseFormInput> = {
     contract: "contract",
     "contract.contract_id": "contract",
     "contract.board_price_id": "boardPrice",
+    due_on: "due",
     producer_note: "producerNote",
     withholding_tax_ids: "withholdings",
     withholding_reason: "withholdingReason",
@@ -486,6 +487,7 @@ function MomentFields({
               onEdit("date");
               field.onChange(next);
               if (form.getFieldState("time").error) void form.trigger("time");
+              if (form.getFieldState("due").error) void form.trigger("due");
             }}
             onBlur={field.onBlur}
           />
@@ -656,12 +658,14 @@ function PurchaseForm({
   }
   const fixation =
     pricing === "contract" && priceInput.contractPricing === "to_be_fixed" && chosen?.agreed_value == null;
-  const dueDate = date ? (pricing === "contract" && terms ? contractDueDate(terms, date) : date) : today;
+  const due = useDueDate({ word: "pagar", date: pricing === "spot" ? date : null, typed: values.due });
+  const choosesDue = pricing === "spot" && payment === "single";
+  const dueDate = date ? (pricing === "contract" && terms ? contractDueDate(terms, date) : (due.standard ?? date)) : today;
   const installmentDates = (values.installments ?? []).map((row) => row?.due_on ?? "").filter(isCalendarDate);
   let dueSentence: string | null = null;
   if (priced && date) {
     if (payment === "installments") dueSentence = installmentsDueSentence(installmentDates);
-    else if (pricing === "spot") dueSentence = spotDueSentence(date, "pagar");
+    else if (pricing === "spot") dueSentence = due.spoken;
     else if (terms) dueSentence = contractDueSentence(terms, date, "pagar");
   }
   const detail = priceDetail(priceInput);
@@ -814,7 +818,9 @@ function PurchaseForm({
     if (error.code === HARVEST_CLOSED) void queryClient.invalidateQueries({ queryKey: harvestClosingKeys.all });
   };
 
-  const onSubmit = async (valid: PurchaseFormValues) => {
+  const onSubmit = async ({ due_on, ...checked }: PurchaseFormValues) => {
+    const dueOn = due_on ?? (choosesDue && !held && checked.purchased_on === date ? due.standard : null);
+    const valid: PurchaseFormValues = dueOn ? { ...checked, due_on: dueOn } : checked;
     setStatus("");
     const again = another.current;
     another.current = false;
@@ -852,8 +858,10 @@ function PurchaseForm({
       await sendAsking();
     } catch (error) {
       if (isFirstAnswerLost(error)) answerLost.current = true;
-      if (isLostAnswer(error)) form.setValue("quantity", valid.quantity);
-      else overConfirmed.current = null;
+      if (isLostAnswer(error)) {
+        form.setValue("quantity", valid.quantity);
+        if (valid.due_on) form.setValue("due", valid.due_on);
+      } else overConfirmed.current = null;
       setHeld(
         isLostAnswer(error) && valid.purchased_at
           ? { purchased_on: valid.purchased_on, purchased_at: valid.purchased_at }
@@ -907,6 +915,7 @@ function PurchaseForm({
       contractPremium: locked ? current.contractPremium : null,
       premium: 0,
       price: undefined,
+      due: null,
       installments: [{ due_on: valid.purchased_on, amount: null }],
       withholdings: locked ? current.withholdings : null,
       withholdingReason: "",
@@ -1229,7 +1238,7 @@ function PurchaseForm({
                   { value: "single", label: PURCHASE_FORM_TEXTS.single },
                   { value: "installments", label: PURCHASE_FORM_TEXTS.split },
                 ]}
-                description={dueSentence ?? undefined}
+                description={choosesDue ? undefined : (dueSentence ?? undefined)}
                 note={
                   payment === "installments" && pricing === "contract" ? PURCHASE_FORM_TEXTS.splitReplaces : undefined
                 }
@@ -1238,6 +1247,7 @@ function PurchaseForm({
                 }
                 className="sm:grid-cols-2"
               />
+              {choosesDue ? <DueDateField due={due} /> : null}
               {payment === "installments" ? (
                 <InstallmentsField key={`installments-${resetKey}`} expectedTotal={net} defaultDueOn={dueDate} />
               ) : null}
@@ -1293,7 +1303,14 @@ function PurchaseForm({
                 value={net !== null ? <Money value={net} className="font-semibold" /> : null}
               />
             ) : null}
-            {priced ? null : <LabeledValue label={PURCHASE_FORM_TEXTS.dueLabel} value={LATER_DUE_SENTENCE} />}
+            {choosesDue ? (
+              <LabeledValue
+                label={PURCHASE_FORM_TEXTS.dueLabel}
+                value={due.date ? <span className="tabular-nums">{formatCalendarDate(due.date)}</span> : null}
+              />
+            ) : priced ? null : (
+              <LabeledValue label={PURCHASE_FORM_TEXTS.dueLabel} value={LATER_DUE_SENTENCE} />
+            )}
           </LabeledValueList>
           {withTaxes && !priced ? (
             <p className="text-sm text-muted-foreground">{WITHHOLDING_TEXTS.laterAmounts}</p>

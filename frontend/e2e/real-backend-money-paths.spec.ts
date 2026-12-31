@@ -24,6 +24,7 @@ type Sale = {
   status: string;
   title_id: string | null;
   title_amount: number | null;
+  title_next_due_on: string | null;
   allocations: Allocation[];
 };
 
@@ -72,10 +73,16 @@ async function pendingSale(world: World) {
   return { soy, buyer, saleId: sale.id, read: () => api<Sale>(world, "get", `/sales/${sale.id}`) };
 }
 
-test("prices a sale and creates its receivable once", async ({ page }) => {
+test("prices a sale and creates its receivable once, due by the company's term", async ({ page }) => {
   test.setTimeout(150_000);
   const world = await newWorld(page, "venda");
+  await api(world, "patch", "/finance/settings", { buyer_payment_business_days: 5 });
   const { saleId, read } = await pendingSale(world);
+  const { sale: term } = await api<{ sale: { due_on: string } }>(
+    world,
+    "get",
+    `/finance/default-due?on=${dayInBrasilia()}`,
+  );
 
   await open(page, `/comercial/vendas/${saleId}`);
   await page
@@ -85,12 +92,15 @@ test("prices a sale and creates its receivable once", async ({ page }) => {
     .click();
   const dialog = page.getByRole("dialog", { name: "Definir o comprador e o preço" });
   await dialog.getByRole("textbox", { name: "Preço por saca" }).fill("130,00");
+  await expect(dialog.getByRole("textbox", { name: "Vencimento" })).toHaveValue(term.due_on.split("-").reverse().join("/"));
   await checkAccessible(page);
   await dialog.getByRole("button", { name: "Definir comprador e preço", exact: true }).click();
   await expect(page.getByText("Venda precificada.").first()).toBeVisible();
 
   await expect.poll(async () => (await read()).title_amount, { timeout: 30_000 }).toBe(1_300_000);
-  expect((await read()).status).toBe("priced");
+  const priced = await read();
+  expect(priced.status).toBe("priced");
+  expect(priced.title_next_due_on).toBe(term.due_on);
   expect(await api<unknown[]>(world, "get", "/titles?kind=receivable")).toHaveLength(1);
   await picture(page, "venda-precificada");
 });
