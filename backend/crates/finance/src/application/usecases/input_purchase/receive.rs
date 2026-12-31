@@ -9,7 +9,7 @@ use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, once};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::get::{GetInputPurchaseRequest, GetInputPurchaseResponse, GetInputPurchaseUseCase};
+use super::get::{GetInputPurchaseResponse, GetInputPurchaseUseCase};
 use super::{find_waiting, told_as_changed};
 use crate::application::repositories::traits::unit_of_work::{Changes, NewInputReceipt, Stored};
 use crate::application::usecases::undo_check::live_receipts;
@@ -84,7 +84,7 @@ impl ReceiveInputPurchaseUseCase {
             }
         };
         let data = GetInputPurchaseUseCase::new(self.repositories.clone(), self.ports.clone())
-            .handle(actor, GetInputPurchaseRequest { id: request.id })
+            .read(actor, request.id)
             .await?;
         Ok(ReceiveInputPurchaseResponse { data, replayed })
     }
