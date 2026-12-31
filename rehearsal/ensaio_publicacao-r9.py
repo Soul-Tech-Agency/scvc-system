@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Ensaio 9: o 8 mais o que as chaves ligadas na versao grande gravam, a fixacao usada excluida, a pagina da
-fazenda e o que entrou na 46c, na 47k, na 47t e na 48d. A imagem que nao baixou tenta de novo. SO NA NUVEM.
+fazenda e o que entrou na 46c, na 47k, na 47t, na 48d, na 51e e na 51i. A imagem que nao baixou tenta de novo.
+SO NA NUVEM.
 
   python3 ensaio_publicacao-r9.py --antiga A --nova N --volta V --pasta PASTA_NOVA
   python3 ensaio_publicacao-r9.py --autoteste
@@ -24,8 +25,8 @@ r7, r1 = r8.r7, r8.r7.r1
 Parada, T, MOTIVO = r8.Parada, r8.T, r8.MOTIVO
 APAGADO = "Removido a pedido do titular"
 
-r7.NOVA = "a6df39e5c6a4a8ed473c7ef12c80289a410a3c05"
-r7.VOLTA = "e1e28c5f3e085e5b7538313e792f355c377413ac"
+r7.NOVA = "b371276192898dc9d34f6b87cf1168aa11626019"
+r7.VOLTA = "c41e37855bbc866ddc86a134a219d3b745275970"
 
 FASES = ("nova", "volta", "ida")
 GRUPOS = {
@@ -80,7 +81,7 @@ CHAVE = (
 RETIRADAS = (
     "nova: saída da companhia sem venda fica registrada, com o motivo ou à espera dele",
     "volta: desfazer o ticket desfaz a retirada, excluir quem recebeu apaga o motivo, e venda cancelada lá não entra",
-    "ida de novo: a desfeita sai da lista, e a que esperava é respondida")
+    "ida de novo: a desfeita sai do total, e a que esperava é respondida")
 NAVEGADOR = (
     "nova: a entrada grava o cookie do navegador, e no banco fica só o hash dele",
     "volta: a sessão da nova vale, e a pessoa entra com esse cookie, que lá ninguém grava",
@@ -90,9 +91,17 @@ LISTA_GUIAS = (
     "volta: gravar compra lá não muda a guia anotada em cada retenção, nem a compra de cada estorno",
     "ida de novo: a lista de guias soma com a compra da volta")
 RECEBIMENTO = (
-    "nova: a entrada de um insumo grava vazio o recebimento dela, que nenhuma compra manda ainda",
-    "volta: lê essa entrada e a desfaz, como hoje",
-    "ida de novo: a entrada continua desfeita, e nem ela nem o estorno têm recebimento")
+    "nova: a compra de um insumo entra no estoque com o recebimento vazio, que nenhuma compra manda ainda",
+    "volta: lê essa entrada e a desfaz, e a compra fica cancelada, como hoje",
+    "ida de novo: a compra continua cancelada, e nem a entrada nem o estorno têm recebimento")
+REMOVIDO = (
+    "nova: contrato só é removido com o motivo, e fica em \"Removidos\"",
+    "volta: o contrato removido não aparece, e o motivo e a via assinada continuam no banco",
+    "ida de novo: ele está em \"Removidos\" com o motivo, e volta para a lista com a via assinada")
+OUTRA_SAFRA = (
+    "nova: saída relançada em outra safra só entra com o motivo, que fica no histórico",
+    "volta: a troca de safra é feita sem motivo, como hoje, e o motivo dado na nova continua no histórico",
+    "ida de novo: a saída trocada na volta está na outra safra, e só sai dela com o motivo")
 # (linha em que entrou, a migracao que diz se a nova a tem, os grupos dela)
 POR_LINHA = (
     ("46c", "inventory/migrations/20270310110000_add_products_package_grams",
@@ -100,8 +109,13 @@ POR_LINHA = (
     ("47k", "auth/migrations/20270311110000_add_sessions_device_hash",
      {"retiradas": RETIRADAS, "navegador": NAVEGADOR}),
     ("47t", "finance/migrations/20270309100000_add_withholding_guides", {"lista_guias": LISTA_GUIAS}),
-    ("48d", "inventory/migrations/20270312100000_add_movements_input_receipt", {"recebimento": RECEBIMENTO}))
+    ("48d", "inventory/migrations/20270312100000_add_movements_input_receipt", {"recebimento": RECEBIMENTO}),
+    ("51e", "finance/migrations/20270310100000_add_contracts_removal_reason", {"removido": REMOVIDO}))
 SAIDAS, CAPACIDADE = "/movements/at-grain-merchants", "/finance/reports/receiving-capacity"
+TROCA = "motivo da troca de safra"
+# o que entrou sem migracao: (grupo, itens, o texto que diz se a nova o tem, onde ele esta)
+POR_TEXTO = (("fazenda", FAZENDA, f'"{SAIDAS}"', "backend/openapi.json"),
+             ("outra_safra", OUTRA_SAFRA, TROCA, "backend/crates/weighing/src"))
 A_ESPERA, SEM_SALARIO = "/purchase-withholdings/waiting-for-note", "title_without_salary:read"
 SEM_VENDA, GUIAS_DO_MES = "/company-withdrawals", "/purchase-withholdings/guides"
 PREMIO, RETIDO, EMBALAGEM = 50_000, 3_000, 20_000  # R$ 500,00; 1,5% de uma compra de R$ 2.000,00; 20 kg
@@ -159,10 +173,11 @@ class Estado(r8.Estado):
     def prepara(self):
         super().prepara()
         self.grupos = [("fixacao", FIXACAO)]
-        if r7.git("grep", "-qF", f'"{SAIDAS}"', r1.NOVA, "--", "backend/openapi.json").returncode == 0:
-            self.grupos.append(("fazenda", FAZENDA))
-        else:
-            self.nota("página das saídas da fazenda: não existe na nova: parte pulada")
+        for nome, itens, texto, onde in POR_TEXTO:
+            if r7.git("grep", "-qF", texto, r1.NOVA, "--", onde).returncode == 0:
+                self.grupos.append((nome, itens))
+            else:
+                self.nota(f"{texto} não existe na nova: parte pulada: {nome}")
         for linha, marca, grupos in POR_LINHA:
             if r7.git("cat-file", "-e", f"{r1.NOVA}:backend/crates/{marca}.up.sql").returncode == 0:
                 self.grupos += grupos.items()
@@ -196,9 +211,13 @@ class Estado(r8.Estado):
     def manual(self, placa, bruto, aprova=True, **mais):
         """Com a aprovacao ligada o ticket digitado espera; quem so o quer no estoque o aprova aqui."""
         ticket = super().manual(placa, bruto, **mais)
-        if aprova and self.aprovacao(ticket).get("status") == "waiting":
-            self.decide(ticket, "approve")
+        if aprova:
+            self.aprova_se_espera(ticket)
         return ticket
+
+    def aprova_se_espera(self, ticket):
+        if self.aprovacao(ticket).get("status") == "waiting":
+            self.decide(ticket, "approve")
 
     def espera_estoque(self, qual, situacao):
         """A carga de soja que o ensaio 7 ve recusada entra, com a companhia podendo ficar abaixo de zero."""
@@ -211,7 +230,8 @@ class Estado(r8.Estado):
     def cria_dados(self):
         mes = super().cria_dados()
         for nomes, passo in ((("negativo",), self.prepara_cevada), (("fazenda",), self.prepara_vinculo),
-                             (("fixacao", "aprovacao", "valor", "formulario", "retiradas"), self.prepara_sorgo)):
+                             (("fixacao", "aprovacao", "valor", "formulario", "retiradas", "removido", "outra_safra"),
+                              self.prepara_sorgo)):
             itens = [item for nome, itens in self.grupos if nome in nomes for item in itens]
             if itens:
                 self.tenta(itens, passo)
@@ -254,8 +274,12 @@ class Estado(r8.Estado):
         self.safras["sorghum"] = self.api("POST", "/harvests", {
             "name": "Sorgo em aberto", "crop": "sorghum", "starts_on": (self.hoje - dias).isoformat(),
             "ends_on": (self.hoje + dias).isoformat()}, empresa=self.f)["id"]
-        self.movimento("adjustment", 100 * T, safra=self.safras["sorghum"], produto=sorgo, direction="increase",
-                       reason="Contagem inventada de sorgo")
+        self.safra_de_antes = self.api("POST", "/harvests", {
+            "name": "Sorgo de antes", "crop": "sorghum", "starts_on": (self.hoje - 3 * dias).isoformat(),
+            "ends_on": (self.hoje - dias - dt.timedelta(days=1)).isoformat()}, empresa=self.f)["id"]
+        for safra, gramas in ((self.safras["sorghum"], 100 * T), (self.safra_de_antes, 20 * T)):
+            self.movimento("adjustment", gramas, safra=safra, produto=sorgo, direction="increase",
+                           reason="Contagem inventada de sorgo")
 
     def prepara_vinculo(self):
         """A fazenda ligada ao cadastro dela na cerealista, com 5 t guardadas e uma saida de 2 t."""
@@ -412,14 +436,17 @@ class Estado(r8.Estado):
         return [] if veio == certo else [f"retiradas: {sorted(veio.values())}, e não {sorted(certo.values())}"]
 
     def confere_sem_venda(self, filtro, *certas):
-        """(ticket, situacao, para que, motivo, gramas) de cada uma da lista, e as gramas do total."""
+        """(ticket, situacao, para que, motivo, gramas) de cada uma da lista, e as gramas do total, que so conta a
+        desfeita quando a lista e so delas."""
         veio = self.pede_ok(self.f, "GET", f"{SEM_VENDA}?per_page=100{filtro}")
         linhas = sorted([r["ticket_id"], r["status"], r["purpose"] or "", r["reason"] or "", r["quantity"]]
                         for r in veio["data"])
         soma, certo = veio["meta"]["totals"]["quantity"], sorted(map(list, certas))
+        contam = sum(c[-1] for c in certo if filtro or c[1] != "undone")
         self.da_lista = {r["ticket_id"]: r for r in veio["data"]}
-        return [] if (linhas, soma) == (certo, sum(c[-1] for c in certo)) else [
-            f"lista{filtro}: {[linha[1:] for linha in linhas]}, total {soma} g, e não {[c[1:] for c in certo]}"]
+        return [] if (linhas, soma) == (certo, contam) else [
+            f"lista{filtro}: {[linha[1:] for linha in linhas]}, total {soma} g, e não {[c[1:] for c in certo]}, "
+            f"total {contam} g"]
 
     def nova_retiradas(self):
         self.recebeu = self.pessoa_nova("Comunidade Exemplo", "customer", self.f)
@@ -442,14 +469,14 @@ class Estado(r8.Estado):
         self.confere(RETIRADAS[1], erros, "a doada desfeita e sem o motivo; a que espera igual; a de lá fora")
 
     def ida_retiradas(self):
-        espera = [self.sem_resposta, "waiting", "", "", 6 * T]
-        erros = self.confere_sem_venda("&status=undone", (self.doada, "undone", "donation", APAGADO, 4 * T))
-        erros += self.confere_sem_venda("", espera)
+        desfeita = self.doada, "undone", "donation", APAGADO, 4 * T
+        erros = self.confere_sem_venda("&status=undone", desfeita)
+        erros += self.confere_sem_venda("", desfeita, (self.sem_resposta, "waiting", "", "", 6 * T))
         linha = self.da_lista[self.sem_resposta]
         self.pede_ok(self.f, "PATCH", f"{SEM_VENDA}/{linha['id']}", {
             "version": linha["version"], "purpose": "own_use", "reason": MOTIVO})
-        erros += self.confere_sem_venda("", (self.sem_resposta, "answered", "own_use", MOTIVO, 6 * T))
-        self.confere(RETIRADAS[2], erros, "só a de 6 t na lista; respondida como uso próprio")
+        erros += self.confere_sem_venda("", desfeita, (self.sem_resposta, "answered", "own_use", MOTIVO, 6 * T))
+        self.confere(RETIRADAS[2], erros, "as duas na lista, total de 6 t; a de 6 t respondida como uso próprio")
 
     # ---------- entrada com o cookie do navegador ----------
 
@@ -530,33 +557,140 @@ class Estado(r8.Estado):
 
     # ---------- entrada de insumo, com o recebimento vazio ----------
 
+    def situacao_da_compra(self):
+        return self.api("GET", f"/input-purchases/{self.compra_de_insumo}", empresa=self.f)["status"]
+
     def confere_entrada(self, desfeita):
-        """A pagina do movimento e o saldo do insumo; no banco, o recebimento dele e o do estorno."""
+        """A compra, a pagina da entrada dela e o saldo do insumo; no banco, o recebimento dela e o do estorno."""
         m = self.api("GET", f"/movements/{self.do_insumo}", empresa=self.f)
         saldo = self.sql("SELECT coalesce(sum(quantity), 0) FROM inventory.stock_balances "
                          f"WHERE product_id = '{self.insumo}'")[0][0]
         recebimentos = [vazio for _, vazio in self.sql(
             "SELECT id, coalesce(input_receipt_id::text, '') FROM inventory.movements "
             f"WHERE '{self.do_insumo}' IN (id, origin_id)")]
-        veio = m["kind"], bool(m["reversed_by_id"]), int(saldo), recebimentos
-        certo = ("entry", True, 0, ["", ""]) if desfeita else ("entry", False, T, [""])
-        return [] if veio == certo else [f"(tipo, desfeita, gramas, recebimentos): {veio}, e não {certo}"]
+        veio = self.situacao_da_compra(), m["kind"], bool(m["reversed_by_id"]), int(saldo), recebimentos
+        certo = ("canceled", "entry", True, 0, ["", ""]) if desfeita else ("registered", "entry", False, T, [""])
+        return [] if veio == certo else [f"(compra, tipo, desfeita, gramas, recebimentos): {veio}, e não {certo}"]
 
     def nova_recebimento(self):
         self.insumo = self.api("POST", "/products", {
             "name": "Semente recebida", "category": "seed", "subcategory": "wheat", "unit": "kilogram"},
             empresa=self.f)["id"]
-        self.do_insumo = self.api("POST", "/movements", {"kind": "entry", "lines": [
-            {"product_id": self.insumo, "quantity": T, "cost": 100_000}]}, empresa=self.f)["id"]
-        self.confere(RECEBIMENTO[0], self.confere_entrada(False), "1 t no estoque, sem recebimento")
+        despesa = self.api("POST", "/categories", {"name": "Insumos inventados", "kind": "expense"},
+                           empresa=self.f)["id"]
+        self.compra_de_insumo = self.api("POST", "/input-purchases", {
+            "supplier_id": self.pessoa_nova("Fornecedor Exemplo", "supplier", self.f), "category_id": despesa,
+            "purchased_on": self.hoje.isoformat(), "items": [
+                {"product_id": self.insumo, "quantity": T, "cost": 100_000}],
+            "installments": [{"due_on": self.hoje.isoformat(), "amount": 100_000}]}, empresa=self.f)["id"]
+        self.do_insumo = self.espera(120, "a entrada do insumo no estoque", lambda: self.sql(
+            "SELECT id FROM inventory.movements WHERE origin = 'input_purchase' "
+            f"AND origin_id = '{self.compra_de_insumo}'"))[0][0]
+        self.confere(RECEBIMENTO[0], self.confere_entrada(False), "compra registrada; 1 t no estoque, sem recebimento")
 
     def volta_recebimento(self):
         erros = self.confere_entrada(False)
         self.pede_ok(self.f, "POST", f"/movements/{self.do_insumo}/reverse", {})
-        self.confere(RECEBIMENTO[1], erros + self.confere_entrada(True), "1 t lida; desfeita, saldo zero")
+        self.espera(120, "a compra de insumo cancelada", lambda: self.situacao_da_compra() == "canceled")
+        self.confere(RECEBIMENTO[1], erros + self.confere_entrada(True),
+                     "1 t lida; desfeita, saldo zero, compra cancelada")
 
     def ida_recebimento(self):
-        self.confere(RECEBIMENTO[2], self.confere_entrada(True), "saldo zero; os dois sem recebimento")
+        self.confere(RECEBIMENTO[2], self.confere_entrada(True), "cancelada, saldo zero; os dois sem recebimento")
+
+    # ---------- contrato removido com o motivo ----------
+
+    def contratos(self, mais=""):
+        return {c["id"]: c for c in self.api("GET", f"/contracts?per_page=100{mais}", empresa=self.f)}
+
+    def confere_removido(self):
+        c = self.contratos("&status=removed").get(self.engano, {})
+        veio = self.engano in self.contratos(), c.get("removal_reason"), bool(c.get("removed_by_name"))
+        return [] if veio == (False, MOTIVO, True) else [f"(na lista, motivo em \"Removidos\", com o nome): {veio}"]
+
+    def nova_removido(self):
+        """A via assinada entra no banco sem o arquivo: no ensaio nao ha onde guarda-lo."""
+        self.engano = self.api("POST", "/contracts", self.venda_de_sorgo(
+            quantity=12 * T, pricing="fixed", price_per_sack=SACA_FIXA, payment_modality="on_delivery"),
+            empresa=self.f)["id"]
+        self.sql("INSERT INTO finance.contract_attachments (id, company_id, contract_id, kind, content_type, "
+                 f"size_bytes, sha256, uploaded_by, uploaded_at) VALUES ('{uuid.uuid4()}', '{self.f}', "
+                 f"'{self.engano}', 'document', 'application/pdf', 1000, '{'a' * 64}', '{self.pessoa}', now())")
+        caminho = f"/contracts/{self.engano}"
+        erros = self.recusado("sem motivo", "Informe o motivo, com pelo menos 10 caracteres.",
+                              lambda: self.pede(self.f, "DELETE", caminho))
+        self.pede_ok(self.f, "DELETE", caminho, {"reason": MOTIVO})
+        self.confere(REMOVIDO[0], erros + self.confere_removido(), "422 sem motivo; com ele, em \"Removidos\"")
+
+    def volta_removido(self):
+        veio = self.pede(self.f, "GET", f"/contracts/{self.engano}")[0], self.engano in self.contratos(), self.sql(
+            "SELECT c.removal_reason, count(a.id) FROM finance.contracts c LEFT JOIN finance.contract_attachments a "
+            f"ON a.contract_id = c.id AND a.removed_at IS NULL WHERE c.id = '{self.engano}' GROUP BY c.id")
+        self.confere(REMOVIDO[1], [] if veio == (404, False, [[MOTIVO, "1"]]) else [
+            f"(página, na lista, motivo e vias no banco): {veio}"], "404; o motivo e uma via no banco")
+
+    def ida_removido(self):
+        erros = self.confere_removido()
+        versao = self.contratos("&status=removed")[self.engano]["version"]
+        self.pede_ok(self.f, "POST", f"/contracts/{self.engano}/restore", {"version": versao})
+        c = self.contratos().get(self.engano, {})
+        veio = c.get("signed"), c.get("removal_reason"), self.engano in self.contratos("&status=removed")
+        if veio != (True, None, False):
+            erros.append(f"depois de voltar, (via assinada, motivo, em \"Removidos\"): {veio}")
+        self.confere(REMOVIDO[2], erros, "de volta na lista, com a via assinada")
+
+    # ---------- saida relancada em outra safra ----------
+
+    def relanca_em(self, ticket, safra, **motivo):
+        return self.pede(self.f, "POST", f"/tickets/{ticket}/repost", {"harvest_id": safra, **motivo})
+
+    def troca_de_safra(self, ticket, safra, **motivo):
+        """Aprovado antes, o ticket digitado espera de novo: a safra mudou."""
+        codigo, corpo = self.relanca_em(ticket, safra, **motivo)
+        if codigo != 200:
+            raise Parada(f"relançar em outra safra respondeu {codigo}: {str(corpo)[:300]}")
+        self.aprova_se_espera(ticket)
+        self.espera_estoque(ticket, "posted")
+
+    def motivos_da_troca(self):
+        return self.sql("SELECT after->>'reason' FROM audit.change_records WHERE action = 'weighing.ticket.repost' "
+                        f"AND entity_id = '{self.trocada}' AND after->>'reason' IS NOT NULL")
+
+    def confere_outra_safra(self, gramas):
+        linhas = self.api("GET", f"/stock-balances?harvest_id={self.safra_de_antes}&company_stock=true", empresa=self.f)
+        veio = [linha["quantity"] for linha in linhas], self.motivos_da_troca()
+        return [] if veio == ([gramas], [[MOTIVO]]) else [
+            f"(gramas na outra safra, motivos): {veio}, e não {gramas} g"]
+
+    def nova_outra_safra(self):
+        """Sem o motivo pede tambem a aba aberta antes da troca de versao, e uma chave de integracao."""
+        self.trocada = self.saida_de_sorgo("STU1V23", 18_000, partners={"customer": self.cliente})[0]
+        self.pede_desfazer(self.trocada, "feito")
+        erros = self.recusado("sem motivo", f"Informe o {TROCA}.",
+                              lambda: self.relanca_em(self.trocada, self.safra_de_antes))
+        self.troca_de_safra(self.trocada, self.safra_de_antes, reason=MOTIVO)
+        self.espera(120, "o motivo no histórico", self.motivos_da_troca)
+        self.confere(OUTRA_SAFRA[0], erros + self.confere_outra_safra(17 * T),
+                     "422 sem motivo; 3 t saíram da outra safra")
+
+    def volta_outra_safra(self):
+        erros = self.confere_outra_safra(17 * T)
+        self.trocada_la = self.saida_de_sorgo("STU2V23", 19_000, partners={"customer": self.cliente})[0]
+        self.pede_desfazer(self.trocada_la, "feito")
+        erros += self.recusado("com motivo", "bad_request",
+                               lambda: self.relanca_em(self.trocada_la, self.safra_de_antes, reason=MOTIVO))
+        self.troca_de_safra(self.trocada_la, self.safra_de_antes)
+        self.confere(OUTRA_SAFRA[1], erros + self.confere_outra_safra(13 * T),
+                     "mais 4 t saíram da outra safra, sem motivo; com ele, que lá não existe, 400")
+
+    def ida_outra_safra(self):
+        erros = self.confere_outra_safra(13 * T)
+        self.pede_desfazer(self.trocada_la, "feito")
+        erros += self.recusado("sem motivo", f"Informe o {TROCA}.",
+                               lambda: self.relanca_em(self.trocada_la, self.safras["sorghum"]))
+        self.troca_de_safra(self.trocada_la, self.safras["sorghum"], reason=MOTIVO)
+        self.confere(OUTRA_SAFRA[2], erros + self.confere_outra_safra(17 * T),
+                     "422 sem motivo; as 4 t voltaram para ela")
 
     # ---------- chave de integracao com permissao so da nova ----------
 
@@ -1012,9 +1146,9 @@ def mais_escritas():
               "/contracts", "/fixations", "/titles", "/settlements", "/transactions", "/partner-credits/{id}/use",
               "/partner-credits/{id}/return", modelo, modelo + "/{id}/publish", modelo + "/{id}/issue-preview",
               "/employee-payments", "/employee-payments/{id}/cancel", "/products", "/integration-keys",
-              "/sales/{id}/cancel", "/auth/codes", "/auth/sessions")
+              "/sales/{id}/cancel", "/auth/codes", "/auth/sessions", "/input-purchases", "/partners")
         + rotas("put", modelo + "/{id}/draft") + rotas("patch", "/contracts/{id}")
-        + rotas("delete", "/fixations/{id}", "/transactions/{id}", "/settlements/{id}",
+        + rotas("delete", "/fixations/{id}", "/transactions/{id}", "/settlements/{id}", "/contracts/{id}",
                 "/partner-credits/{id}/moves/{move_id}"))
     r7.ESCRITAS["volta"] += (
         rotas("post", "/tickets", "/tickets/{id}/repost", "/manual-tickets", "/movements", "/contracts", "/fixations",
@@ -1075,9 +1209,9 @@ def autoteste():
     r8.autoteste()
     autoteste_da_rede()
     por_linha = [grupo for _, _, grupos in POR_LINHA for grupo in grupos.items()]
-    grupos = [("fixacao", FIXACAO), ("fazenda", FAZENDA), *por_linha, *GRUPOS.values()]
+    grupos = [("fixacao", FIXACAO), *(g[:2] for g in POR_TEXTO), *por_linha, *GRUPOS.values()]
     nomes = [item for _, itens in grupos for item in itens] + [V_PAGINAS]
-    assert len(set(nomes)) == len(nomes) == 48
+    assert len(set(nomes)) == len(nomes) == 54
     assert not set(nomes) & {*r7.ESPERAS, *r7.NOVOS, *r8.ITENS}
     for nome, itens in grupos:
         for fase, _ in zip(FASES, itens):
