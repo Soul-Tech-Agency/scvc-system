@@ -5,6 +5,9 @@ use uuid::Uuid;
 
 use super::cancel::{CancelEmployeePaymentRequest, CancelEmployeePaymentUseCase};
 use super::register::{RegisterEmployeePaymentRequest, RegisterEmployeePaymentUseCase};
+use super::repeating_lines::{
+    RepeatingLineRequest, SetRepeatingLinesRequest, SetRepeatingLinesUseCase,
+};
 use super::salary_advances_tests::{cancel, deduct, pay, payment, raise, salary};
 use super::scheduled_salary::{
     CancelScheduledSalaryRequest, CancelScheduledSalaryUseCase, ChangeScheduledSalaryAmountOutcome,
@@ -410,6 +413,89 @@ async fn a_salary_typed_by_hand_stops_the_advance_until_it_is_canceled() {
     cancel(&case.kit, manual.id()).await;
     assert_eq!(paid(&case.kit, case.december), 1);
     assert_eq!(paid(&case.kit, february), 300_000 - 30_001 - 20_000);
+}
+
+async fn repeat(kit: &Kit, employee_id: Uuid, amount: i64) -> Result<(), UseCaseError> {
+    SetRepeatingLinesUseCase::new(kit.repositories.clone(), kit.ports.clone())
+        .handle(
+            &kit.member(&WRITER),
+            SetRepeatingLinesRequest {
+                employee_id,
+                version: 0,
+                first_month: "2026-12".to_string(),
+                lines: vec![RepeatingLineRequest {
+                    name: "INSS".to_string(),
+                    kind: "deduct".to_string(),
+                    amount: Some(amount),
+                    rate: None,
+                    notes: None,
+                    last_month: None,
+                }],
+            },
+        )
+        .await
+        .map(|_| ())
+}
+
+#[tokio::test]
+async fn a_salary_due_in_a_closed_month_is_never_written_without_what_it_took() {
+    let kit = Kit::new();
+    let jose = kit.employee("José");
+    let december = december(&kit, jose).await;
+    let vale = vale(&kit, jose, "2026-12", 380_000).await;
+    kit.store.close_month(kit.company_id, date("2027-01-01"));
+
+    assert_eq!(
+        raise(&kit, december.id, 350_000).await,
+        ChangeScheduledSalaryAmountOutcome::Refused {
+            code: "period_closed".to_string()
+        }
+    );
+    for refused in [
+        repeat(&kit, jose, 25_000).await,
+        discount(&kit, december, 25_000).await,
+    ] {
+        assert!(
+            matches!(refused, Err(UseCaseError::PeriodClosed { .. })),
+            "{refused:?}"
+        );
+    }
+
+    assert_eq!(paid(&kit, december), 1);
+    assert_eq!(took(&kit, vale, december), 299_999);
+}
+
+#[tokio::test]
+async fn a_stopped_advance_keeps_what_it_took_and_the_line_that_does_not_fit_is_refused() {
+    let case = Case::new().await;
+    recorded(&case.kit, case.jose, "salary", "2027-01", 300_000).await;
+    raise(&case.kit, case.december.id, 310_000).await;
+    assert_eq!(paid(&case.kit, case.december), 10_001);
+
+    for refused in [
+        discount(&case.kit, case.december, 25_000).await,
+        repeat(&case.kit, case.jose, 25_000).await,
+    ] {
+        let Err(UseCaseError::Domain(DomainError::Rule { code, message })) = refused else {
+            panic!("{refused:?}");
+        };
+        assert_eq!(code, "salary_deductions_exceed");
+        assert_eq!(
+            message,
+            "O salário de 12/2026 já tem vale que não passa para outro mês. Os descontos passam em R$ 150,00 do que cabe: além do vale, cabem até R$ 100,00."
+        );
+    }
+    assert_eq!(
+        raise(&case.kit, case.december.id, 299_999).await,
+        ChangeScheduledSalaryAmountOutcome::Refused {
+            code: "salary_deductions_exceed".to_string()
+        }
+    );
+    assert_eq!(paid(&case.kit, case.december), 10_001);
+
+    discount(&case.kit, case.december, 10_000).await.unwrap();
+    assert_eq!(paid(&case.kit, case.december), 1);
+    assert_eq!(taken(&case.kit, case.vale), 299_999);
 }
 
 #[tokio::test]

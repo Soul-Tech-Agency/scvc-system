@@ -19,9 +19,9 @@ pub struct CarryAdvance {
     pub taken: Vec<Deduction>,
 }
 
-/// What each salary takes of each advance, both in the order they count. At least one cent is left
-/// on a salary, none takes an advance of a later month, and an advance is never taken past its
-/// amount.
+/// What each salary takes of each advance, both in the order they count, but a stopped advance first:
+/// what it loses no other salary takes. At least one cent is left on a salary, none takes an advance
+/// of a later month, and an advance is never taken past its amount.
 pub fn carry(salaries: &[CarrySalary], advances: &[CarryAdvance]) -> Vec<Vec<Deduction>> {
     let mut takes: Vec<Vec<Deduction>> = advances
         .iter()
@@ -38,11 +38,14 @@ pub fn carry(salaries: &[CarrySalary], advances: &[CarryAdvance]) -> Vec<Vec<Ded
                 .collect()
         })
         .collect();
+    let mut order: Vec<usize> = (0..advances.len()).collect();
+    order.sort_by_key(|index| !advances[*index].stopped);
     for salary in salaries {
         let Some(mut left) = salary.left else {
             continue;
         };
-        for (advance, takes) in advances.iter().zip(&mut takes) {
+        for index in &order {
+            let (advance, takes) = (&advances[*index], &mut takes[*index]);
             if advance.month > salary.month {
                 continue;
             }
@@ -196,5 +199,29 @@ mod tests {
         };
 
         assert_eq!(by_salary(&salaries, &[stopped]), [299_999, 0]);
+    }
+
+    #[test]
+    fn an_advance_of_an_earlier_month_never_takes_the_place_of_a_stopped_one() {
+        let salaries = [
+            salary(DECEMBER, Some(300_000)),
+            salary(JANUARY, Some(300_000)),
+        ];
+        let taken = Deduction {
+            salary_id: salaries[1].id,
+            amount: 250_000,
+        };
+        let stopped = CarryAdvance {
+            stopped: true,
+            ..advance(JANUARY, 250_000, vec![taken])
+        };
+
+        let takes = carry(&salaries, &[advance(DECEMBER, 400_000, vec![]), stopped]);
+
+        assert_eq!(takes[1], [taken]);
+        assert_eq!(
+            takes[0].iter().map(|take| take.amount).collect::<Vec<_>>(),
+            [299_999, 49_999]
+        );
     }
 }

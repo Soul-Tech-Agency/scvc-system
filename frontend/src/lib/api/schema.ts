@@ -44027,7 +44027,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not an automatic salary, or canceled (`not_scheduled_salary`), its payable has a settlement (`title_has_settlements`), the month has no advance to deduct (`no_advance_to_deduct`), or its month or the one its payable is due in is closed (`period_closed`) */
+            /** @description Not an automatic salary, or canceled (`not_scheduled_salary`), its payable has a settlement (`title_has_settlements`), the month has no advance to deduct (`no_advance_to_deduct`), it leaves no room for an advance taken already (`salary_deductions_exceed`), or its month or the one its payable is due in is closed (`period_closed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
