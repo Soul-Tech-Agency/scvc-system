@@ -1,3 +1,4 @@
+pub mod accept_entry_reversal;
 pub mod changes;
 pub mod get;
 pub mod list;
@@ -31,7 +32,7 @@ use crate::application::repositories::traits::movement_repository::{
 };
 use crate::application::repositories::traits::product_repository::ProductRepository;
 use crate::application::usecases::{LabelIds, Labels, load_labels, rule, unique};
-use crate::enterprise::entities::movement::{Movement, MovementLine};
+use crate::enterprise::entities::movement::{BalanceKey, Movement, MovementLine};
 use crate::enterprise::value_objects::movement::origin::MovementOrigin;
 
 pub const PRODUCT_NOT_FOUND: &str = "product_not_found";
@@ -72,6 +73,15 @@ async fn refuse_a_closed_harvest(
     let Some(harvest_id) = touched.into_iter().find(|id| closed.contains(id)) else {
         return Ok(());
     };
+    Err(closed_harvest(harvests, company_id, harvest_id, action).await?)
+}
+
+async fn closed_harvest(
+    harvests: &dyn HarvestRepository,
+    company_id: Uuid,
+    harvest_id: Uuid,
+    action: &str,
+) -> Result<UseCaseError, UseCaseError> {
     let name = harvests
         .find_any(company_id, harvest_id)
         .await?
@@ -79,7 +89,7 @@ async fn refuse_a_closed_harvest(
             || harvest_id.to_string(),
             |harvest| harvest.name().to_string(),
         );
-    Err(UseCaseError::Refused {
+    Ok(UseCaseError::Refused {
         code: HARVEST_CLOSING_IN_FORCE,
         message: format!(
             "A safra {name} está fechada. Reabra o fechamento da safra antes de {action}."
@@ -87,6 +97,16 @@ async fn refuse_a_closed_harvest(
         reason: None,
         harvest_id: Some(harvest_id),
     })
+}
+
+/// The balance the grain of a ticket's entry is in: `moves` are the harvest corrections in force
+/// that moved it, the last first.
+fn place_of(entry: &Movement, moves: &[Movement]) -> BalanceKey {
+    moves
+        .first()
+        .and_then(|last| last.lines().iter().find(|line| line.quantity() > 0))
+        .unwrap_or(entry.first_line())
+        .balance_key()
 }
 
 /// The purchase of a transfer or of the entries of an input purchase goes by its own id: finance

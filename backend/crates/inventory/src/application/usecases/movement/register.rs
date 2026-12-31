@@ -1041,6 +1041,7 @@ mod tests {
     };
     use crate::enterprise::entities::harvest::Harvest;
     use crate::enterprise::value_objects::crop::Crop;
+    use crate::enterprise::value_objects::movement::entry_reversal_acceptance::EntryReversalAcceptance;
 
     struct World {
         company_id: Uuid,
@@ -3557,6 +3558,37 @@ mod tests {
             entry_id: Uuid,
         ) -> Result<Vec<Movement>, shared_kernel::RepositoryError> {
             self.0.find_moves_of(company_id, entry_id).await
+        }
+
+        async fn taken_since(
+            &self,
+            entry: &Movement,
+            balance: crate::enterprise::entities::movement::BalanceKey,
+            page: &shared_kernel::PageRequest,
+        ) -> Result<
+            crate::application::repositories::traits::movement_repository::Taken,
+            shared_kernel::RepositoryError,
+        > {
+            self.0.taken_since(entry, balance, page).await
+        }
+
+        async fn accept_entry_reversal(
+            &self,
+            acceptance: &EntryReversalAcceptance,
+            action: shared_kernel::events::ActionPerformed,
+        ) -> Result<(), shared_kernel::RepositoryError> {
+            self.0.accept_entry_reversal(acceptance, action).await
+        }
+
+        async fn find_entry_reversal_acceptance(
+            &self,
+            company_id: Uuid,
+            movement_id: Uuid,
+            accepted_by: Uuid,
+        ) -> Result<Option<EntryReversalAcceptance>, shared_kernel::RepositoryError> {
+            self.0
+                .find_entry_reversal_acceptance(company_id, movement_id, accepted_by)
+                .await
         }
 
         async fn list(

@@ -2,9 +2,10 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Mutex;
 
 use async_trait::async_trait;
+use chrono_tz::America::Sao_Paulo;
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
 use shared_kernel::idempotency::{Attempt, CLAIMED, Stored};
-use shared_kernel::value_objects::MovementKind;
+use shared_kernel::value_objects::{MovementKind, TransferPurpose};
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
@@ -13,7 +14,7 @@ use crate::application::ports::undo_check::UndoAccounts;
 use crate::application::repositories::traits::movement_repository::{
     AcceptedByFinance, BatchLimits, Checked, Confirmation, ExitReversal, LineBalance,
     MovementFilter, MovementRepository, NegativeBalance, PARTNER_DEBT, RecordMovements,
-    Registration, Shortfall, UsedItem,
+    Registration, Shortfall, Taken, UsedItem,
 };
 
 type Staged = (
@@ -23,13 +24,13 @@ type Staged = (
     Vec<LineBalance>,
 );
 use crate::enterprise::entities::harvest::Harvest;
+pub use crate::enterprise::entities::movement::BalanceKey;
 use crate::enterprise::entities::movement::{Movement, MovementLine};
 use crate::enterprise::entities::product::Product;
 use crate::enterprise::stock_policy::{self, NegativePolicy};
+use crate::enterprise::value_objects::movement::entry_reversal_acceptance::EntryReversalAcceptance;
 use crate::enterprise::value_objects::movement::line_cost::LineCost;
 use crate::enterprise::value_objects::movement::origin::{MovementOrigin, OriginKind};
-
-pub type BalanceKey = (Uuid, Uuid, Option<Uuid>, Option<Uuid>);
 
 #[derive(Default)]
 pub struct FakeMovementRepository {
@@ -45,6 +46,7 @@ pub struct FakeMovementRepository {
     attempts: Mutex<Vec<(Attempt, Uuid)>>,
     covering: Mutex<HashMap<(Uuid, Uuid), (Uuid, String)>>,
     moves: Mutex<HashMap<Uuid, Uuid>>,
+    acceptances: Mutex<Vec<EntryReversalAcceptance>>,
     held: Mutex<Vec<UndoAccounts>>,
 }
 
@@ -107,6 +109,15 @@ impl FakeMovementRepository {
     pub fn with_move_of(self, entry_id: Uuid, correction: Movement) -> Self {
         self.moves.lock().unwrap().insert(correction.id(), entry_id);
         self.with_movement(correction)
+    }
+
+    pub fn with_acceptance(self, acceptance: EntryReversalAcceptance) -> Self {
+        self.acceptances.lock().unwrap().push(acceptance);
+        self
+    }
+
+    pub fn acceptances(&self) -> Vec<EntryReversalAcceptance> {
+        self.acceptances.lock().unwrap().clone()
     }
 
     pub fn balance(&self, key: BalanceKey) -> (i64, i64) {
@@ -253,7 +264,13 @@ impl FakeMovementRepository {
             if policy == NegativePolicy::OnConfirmation && below && !confirmed {
                 return Err(Registration::NegativeUnconfirmed(shortfall));
             }
-            if policy == NegativePolicy::Always
+            if let NegativePolicy::Accepted(accepted) = policy
+                && below
+                && shortfall.resulting != accepted
+            {
+                return Err(Registration::InsufficientStock(shortfall));
+            }
+            if matches!(policy, NegativePolicy::Always | NegativePolicy::Accepted(_))
                 || (policy == NegativePolicy::OnConfirmation && confirmed)
             {
                 lines.push(LineBalance {
@@ -272,13 +289,15 @@ impl FakeMovementRepository {
                 let Some(left) = balance.0.checked_add(line.quantity()) else {
                     return Err(Registration::Overflow(index, number));
                 };
-                // Like Pg: the average cost while covered (none for a ticket's residue), the
+                // Like Pg: the average cost while covered (its own for what a ticket put in), the
                 // whole remaining value when the exit crosses zero, and no value at or below 0.
                 let moved = -line.quantity();
                 let taken = if balance.0 <= moved {
                     balance.1
-                } else if movement.reversed_origin() == Some(OriginKind::TicketResidue) {
-                    0
+                } else if movement.undone_from().is_some()
+                    || movement.reversed_origin() == Some(OriginKind::TicketResidue)
+                {
+                    (-line.cost().known().unwrap_or_default()).min(balance.1)
                 } else {
                     average_cost(balance.1, moved, balance.0)
                 };
@@ -409,6 +428,81 @@ impl MovementRepository for FakeMovementRepository {
         corrections
             .sort_by_key(|movement| std::cmp::Reverse((movement.created_at(), movement.id())));
         Ok(corrections)
+    }
+
+    async fn taken_since(
+        &self,
+        entry: &Movement,
+        balance: BalanceKey,
+        page: &PageRequest,
+    ) -> Result<Taken, RepositoryError> {
+        let moves = self.moves.lock().unwrap().clone();
+        let day = |movement: &Movement| {
+            movement
+                .occurred_at()
+                .with_timezone(&Sao_Paulo)
+                .date_naive()
+        };
+        let taken = |movement: &Movement| {
+            movement
+                .lines()
+                .iter()
+                .filter(|line| line.balance_key() == balance && line.quantity() < 0)
+                .map(|line| -line.quantity())
+                .sum::<i64>()
+        };
+        let mut movements: Vec<Movement> = self
+            .stored()
+            .into_iter()
+            .filter(|movement| {
+                taken(movement) > 0
+                    && movement.kind() != MovementKind::Reversal
+                    && movement.reversed_by_id().is_none()
+                    && moves.get(&movement.id()) != Some(&entry.id())
+                    && (movement.created_at() >= entry.created_at() || day(movement) >= day(entry))
+            })
+            .collect();
+        movements
+            .sort_by_key(|movement| std::cmp::Reverse((movement.occurred_at(), movement.id())));
+        let purchased = movements
+            .iter()
+            .filter(|movement| movement.transfer_purpose() == Some(TransferPurpose::Purchase))
+            .map(taken)
+            .sum();
+        Ok(Taken {
+            page: paginate(movements, page),
+            purchased,
+        })
+    }
+
+    async fn accept_entry_reversal(
+        &self,
+        acceptance: &EntryReversalAcceptance,
+        action: ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let mut acceptances = self.acceptances.lock().unwrap();
+        acceptances.retain(|earlier| {
+            (earlier.movement_id, earlier.accepted_by)
+                != (acceptance.movement_id, acceptance.accepted_by)
+        });
+        acceptances.push(acceptance.clone());
+        self.actions.lock().unwrap().push(action);
+        Ok(())
+    }
+
+    async fn find_entry_reversal_acceptance(
+        &self,
+        company_id: Uuid,
+        movement_id: Uuid,
+        accepted_by: Uuid,
+    ) -> Result<Option<EntryReversalAcceptance>, RepositoryError> {
+        Ok(self.acceptances().into_iter().find(|acceptance| {
+            (
+                acceptance.company_id,
+                acceptance.movement_id,
+                acceptance.accepted_by,
+            ) == (company_id, movement_id, accepted_by)
+        }))
     }
 
     async fn list(

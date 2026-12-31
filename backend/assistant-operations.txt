@@ -443,6 +443,8 @@ inventory_movement_batch_register          write      -        Registrar movimen
 inventory_movement_get                     read       -        Consultar movimentação de estoque
 inventory_movement_list                    read       -        Listar movimentações de estoque
 inventory_movement_register                write      -        Registrar movimentação de estoque
+inventory_movement_reversal_accept         closed     -        -
+inventory_movement_reversal_preview        closed     -        -
 inventory_movement_reverse                 write      soft     Estornar movimentação de estoque
 inventory_negative_balance_dismiss         closed     -        -
 inventory_product_get                      read       -        Consultar produto

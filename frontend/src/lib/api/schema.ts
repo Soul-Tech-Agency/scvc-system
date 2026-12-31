@@ -3988,6 +3988,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/movements/{id}/reversal-acceptance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["inventory_movement_reversal_accept"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/movements/{id}/reversal-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["inventory_movement_reversal_preview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/movements/{id}/reverse": {
         parameters: {
             query?: never;
@@ -8416,6 +8448,10 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AcceptEntryReversalBody: {
+            /** @description The one of the preview just shown */
+            preview_token: string;
+        };
         AccountBalanceData: {
             /** Format: uuid */
             account_id: string;
@@ -13485,6 +13521,109 @@ export interface components {
         EndedSessionsBody: {
             data: components["schemas"]["SessionData"][];
         };
+        EntryReversalBlockerData: {
+            /**
+             * Format: uuid
+             * @description Only of a `closed_harvest`
+             */
+            harvest_id: string | null;
+            /** @example Milho 2026 */
+            harvest_name: string | null;
+            kind: components["schemas"]["EntryReversalBlockerKindData"];
+            /**
+             * @description Only of a `closed_month`
+             * @example 2026-10
+             */
+            month: string | null;
+        };
+        /**
+         * @description `insufficient_stock` is the company's own stock, which can't go below zero
+         * @enum {string}
+         */
+        EntryReversalBlockerKindData: "not_posted" | "closed_month" | "closed_harvest" | "insufficient_stock";
+        EntryReversalPreviewBody: {
+            data: components["schemas"]["EntryReversalPreviewData"];
+        };
+        /** @description Every quantity is in grams */
+        EntryReversalPreviewData: {
+            /**
+             * Format: int64
+             * @description `null` without `stock_balance:read`
+             * @example -27000000
+             */
+            balance_after: number | null;
+            /**
+             * Format: int64
+             * @description `null` without `stock_balance:read`
+             * @example 3000000
+             */
+            balance_now: number | null;
+            /** @description The closed months first, then the closed harvests */
+            blockers: components["schemas"]["EntryReversalBlockerData"][];
+            can_accept: boolean;
+            /** @example grain */
+            category: string | null;
+            /**
+             * Format: int64
+             * @example 30000000
+             */
+            entry_quantity: number;
+            /**
+             * @description Of the balance the grain is in now, also when the entry was moved; `null` without one
+             * @example Milho 2026
+             */
+            harvest_name: string | null;
+            own_stock: boolean;
+            /**
+             * @description `null` for the company's own stock
+             * @example Ana
+             */
+            owner_name: string | null;
+            /** @description `null` when the caller can't accept */
+            preview_token: string | null;
+            /** @example Milho */
+            product_name: string | null;
+            /**
+             * Format: int64
+             * @description The purchases of every page together
+             * @example 27000000
+             */
+            purchased_quantity: number | null;
+            /** @example kilogram */
+            unit: string | null;
+            /** @description The balance no longer has the whole entry, so undoing it needs the acceptance */
+            used: boolean;
+            /** @description What took from that balance since, newest first; `null` without `movement:read` */
+            uses: components["schemas"]["EntryReversalUseData"][] | null;
+            /**
+             * Format: int64
+             * @example 1
+             */
+            uses_total: number | null;
+            /** @description The permissions it takes, all of them; an owner has them */
+            who_can: string[];
+        };
+        EntryReversalUseData: {
+            /** @example Compra de Milho, Ana */
+            description: string;
+            kind: components["schemas"]["EntryReversalUseKindData"];
+            /** Format: uuid */
+            movement_id: string;
+            /** Format: date-time */
+            occurred_at: string;
+            /**
+             * Format: uuid
+             * @description Only of a `purchase`
+             */
+            purchase_id: string | null;
+            /**
+             * Format: int64
+             * @example 27000000
+             */
+            quantity: number;
+        };
+        /** @enum {string} */
+        EntryReversalUseKindData: "purchase" | "withdrawal" | "sale" | "transfer" | "loss" | "adjustment";
         ErrorBalance: {
             /**
              * Format: int64
@@ -55599,6 +55738,184 @@ export interface operations {
             };
             /** @description No movement with a line in the company (`not_found`) */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    inventory_movement_reversal_accept: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The movement of a ticket's entry (the ticket's `stock_movement_id`) */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcceptEntryReversalBody"];
+            };
+        };
+        responses: {
+            /** @description Accepted. Nothing is undone yet: for 10 minutes, `POST /tickets/{id}/revert` of the same person may leave the balance exactly as the preview showed. Asked again, it accepts again */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Malformed id or body, an unknown body field (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `ticket:update`, `movement:create` or `stock_balance:read`, an integration key or an assistant connection (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No entry of a ticket with this id in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The balance is not the one the preview showed (`balance_changed`); nothing was accepted, read the preview again */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description What the preview's `blockers` say, in the same order: `movement_not_reversible` (already undone), `period_closed` with `month`, `harvest_closing_in_force` with `harvest_id`, or `insufficient_stock` (the company's own stock) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    inventory_movement_reversal_preview: {
+        parameters: {
+            query?: {
+                /** @example 1 */
+                page?: number;
+                /** @example 20 */
+                per_page?: number;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The movement of a ticket's entry (the ticket's `stock_movement_id`) */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What undoing the entry would do: the balance after it, below zero when its grain was used, what took from that balance since, and what forbids it. `page` and `per_page` go through `uses`. Nothing is written */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntryReversalPreviewBody"];
+                };
+            };
+            /** @description Malformed id or query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `ticket:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No entry of a ticket with this id in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid page (`invalid`, with `field`) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

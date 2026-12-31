@@ -139,6 +139,7 @@ describe("audit labels", () => {
     expect(actionOptions("movement")).toEqual([
       { value: "inventory.movement.register", label: "Registro de movimento" },
       { value: "inventory.movement.reverse", label: "Estorno de movimento" },
+      { value: "inventory.movement.accept_reversal", label: "Aceite para desfazer entrada já usada" },
     ]);
     expect(actionOptions("user")).toEqual([
       { value: "audit.records.anonymize", label: "Anonimização de dados pessoais" },

@@ -57,6 +57,7 @@ export const USECASE_NOUNS: Readonly<Record<string, string>> = {
 export const ACTION_LABELS: Readonly<Record<string, string>> = {
   "inventory.movement.register": "Registro de movimento",
   "inventory.movement.reverse": "Estorno de movimento",
+  "inventory.movement.accept_reversal": "Aceite para desfazer entrada já usada",
   "inventory.residue_setting.update": "Alteração do produto do resíduo",
   "inventory.negative_balance.dismiss": "Ciência do aviso de saldos negativos",
   "party.company_purge_request.register": "Pedido para apagar a companhia",
@@ -128,7 +129,7 @@ const KNOWN_ACTIONS: readonly (readonly [string, string, readonly string[]])[] =
   ["inventory", "product", ["register", "update", "remove", "purge"]],
   ["inventory", "residue_setting", ["update"]],
   ["inventory", "harvest", ["register", "update", "remove", "purge"]],
-  ["inventory", "movement", ["register", "reverse"]],
+  ["inventory", "movement", ["register", "reverse", "accept_reversal"]],
   ["party", "partner_payment_account", ["register", "update", "remove"]],
   ["party", "company_purge_request", ["register", "confirm", "cancel", "start"]],
   ["notification", "delivery", ["register"]],
