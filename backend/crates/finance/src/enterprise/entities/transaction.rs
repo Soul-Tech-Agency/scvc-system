@@ -150,7 +150,6 @@ impl Transaction {
         self.amount
     }
 
-    #[cfg(test)]
     pub fn signed_amount(&self) -> i64 {
         self.amount * self.direction.sign()
     }

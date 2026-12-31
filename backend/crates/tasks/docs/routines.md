@@ -54,7 +54,8 @@ One day of one routine.
 
 ## How runs are made
 
-- Every 15 minutes, `app` runs `CreateRoutineRunsUseCase`: for each routine not removed, it creates the runs due from 6 days before today up to today that don't exist yet, never before `start_date` or `applies_from`. The 6 days cover a server that was down. One transaction per company, with one `ActionPerformed` (`tasks.routine_run.create_due`, entity `company`, with how many); a company that fails doesn't hold the others.
+- Every 15 minutes, `app` runs `CreateRoutineRunsUseCase`: for each routine not removed, it creates the runs due from 6 days before today up to today that don't exist yet, never before `start_date` or `applies_from`. The 6 days cover a server that was down. One transaction per company, with one `ActionPerformed` (`tasks.routine_run.create_due`, entity `company`, with how many); a company that fails, or takes more than 30 seconds, doesn't hold the others. The companies whose newest run is the oldest come first, so a run of the job that was cut goes on from where it stopped.
+- A removed company gets no new runs; brought back, it gets the ones of the last 6 days and of today, by the same rule.
 - `register` creates today's run at once when the routine is due today, so Hoje shows it.
 - `update` first creates the runs due and missing up to today, from the routine as it was: a change applies from the next day, also when the new recurrence is due today, and runs already made keep what they were.
 - A day is made once: `(routine_id, day)` is unique, and a day already made is left as it is. The routine is locked before its run is written, so a change and the job wait for each other.
@@ -69,7 +70,7 @@ One day of one routine.
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| routine register | owner or `routine:create` | see How runs are made; retries in `docs/tasks.md` (Retries of a register) |
+| routine register | owner or `routine:create` | up to 200 active routines per company, counted with the company's registrations in line; at most 120 observations and routines per person or key in 10 minutes (`backend/app/docs/middleware.md`); see How runs are made; retries in `docs/tasks.md` (Retries of a register) |
 | routine get / list | owner or `routine:read` | filters `area_id`, `sector_id`, `responsible_id` (with `responsible_kind=employee`, an employee's), `include_removed`; ordered by title, then `id`; `get` doesn't find a removed one |
 | routine update | owner or `routine:update` | every field; see How runs are made |
 | routine remove | owner or `routine:delete` | |
@@ -89,6 +90,7 @@ The standard routes `/routines` (register, list, get, update, remove); `GET /rou
 | Code | Status | Message | When |
 |---|---|---|---|
 | `run_concluded` | 422 | Esta rotina já foi concluída. | `conclude` of a run already `Done` |
+| `routine_limit` | 422 | Esta companhia já tem 200 rotinas ativas. Remova uma que não usa mais para cadastrar outra. | `register` in a company with 200 routines not removed |
 
 ## Tables
 

@@ -101,6 +101,7 @@ mod tests {
         CreateRoutineRunsUseCase::new(
             world.store.clone(),
             world.store.clone(),
+            world.companies.clone(),
             world.store.clone(),
         )
         .handle(&Caller::system(None), CreateRoutineRunsRequest)

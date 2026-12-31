@@ -1,4 +1,5 @@
 use super::*;
+use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
 
 fn register_body() -> Value {
     json!({
@@ -204,7 +205,8 @@ async fn a_change_applies_from_tomorrow_and_todays_run_keeps_the_old_list(pool: 
     let (status, changed) = api
         .owner(Method::PATCH, &path("/routines", &routine), Some(change))
         .await;
-    crate::infra::create_routine_runs(pool.clone(), None)
+    let companies = Arc::new(FakeCompanyDirectory::default());
+    crate::infra::create_routine_runs(pool.clone(), companies, None)
         .await
         .unwrap();
     let runs = api.runs_of_today(api.joao).await;

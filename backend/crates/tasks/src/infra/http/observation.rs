@@ -254,7 +254,7 @@ impl ObservationListQuery {
         (status = 404, description = "No such task, run or sector in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "Another task took the number at the same time (`conflict`)", body = ErrorBody),
         (status = 422, description = "Invalid data (`invalid`, with `field`): no text, no situation, a future date, both `task_id` and `routine_run_id`, an inspection or a run without sector, a removed sector, or an action not allowed or incomplete (`action`, `action.title`, `action.responsibles` — also when no responsible is sent and the sector has no active caretaker — or `action.responsible_ids`); the `Idempotency-Key` was already used in another request (`idempotency_key_reused`)", body = ErrorBody),
-        (status = 429, description = "More than 120 observations registered by this user in 10 minutes (`too_many_requests`)", body = ErrorBody),
+        (status = 429, description = "More than 120 observations and routines registered by this user in 10 minutes (`too_many_requests`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
