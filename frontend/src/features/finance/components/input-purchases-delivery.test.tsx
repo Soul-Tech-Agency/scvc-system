@@ -136,15 +136,49 @@ describe("InputPurchasesPage, the delivery", () => {
     ).toBeInTheDocument();
   });
 
-  it.each([false, undefined])("is today's list with the switch %s, even with the filter in the address", async (active) => {
+  it.each([false, undefined])("is today's list with the switch %s and no purchase that waits", async (active) => {
     serveSwitch(active);
-    const purchases = serveCount(3);
-    renderPage(<InputPurchasesPage />, { searchParams: "?entrega=falta" });
+    const purchases = serveInputPurchases(() => [purchase(0, { delivery: "received", awaits_delivery: false })]);
+    renderPage(<InputPurchasesPage />);
     expect((await screen.findAllByText("Fornecedor 0")).length).toBeGreaterThan(0);
-    await waitFor(() => expect(purchases.queries.at(-1)?.has("pending_delivery")).toBe(false));
-    expect(purchases.queries.some(isCount)).toBe(false);
-    expect(screen.queryByText(/Falta receber/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Recebida")).not.toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: /^Entrega/ })).not.toBeInTheDocument();
     expect(screen.getByText(/Cada compra entra no estoque com o custo/)).toBeInTheDocument();
+    expect(purchases.queries).toHaveLength(1);
+  });
+
+  it("keeps showing what is missing with the switch turned off again", async () => {
+    serveSwitch(false);
+    serveCount(3);
+    renderPage(<InputPurchasesPage />);
+    expect(await screen.findByText("Falta receber")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Entrega: Todas" })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Falta receber em 3 compras" })).toBeInTheDocument();
+    expect(screen.getByText(/Cada compra entra no estoque com o custo/)).toBeInTheDocument();
+  });
+
+  it("keeps the filter when a page without a waiting purchase comes next", async () => {
+    serveSwitch(false);
+    const purchases = serveInputPurchases((query) => {
+      if (isCount(query)) return [purchase(0)];
+      return query.get("status") === "canceled"
+        ? [purchase(1, { status: "canceled", delivery: null })]
+        : [purchase(0, { delivery: "awaiting", awaits_delivery: true })];
+    });
+    renderPage(<InputPurchasesPage />);
+    expect(await screen.findByText("Falta receber")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("combobox", { name: "Situação: Todas" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Canceladas" }));
+    await waitFor(() => expect(purchases.queries.some((query) => query.get("status") === "canceled")).toBe(true));
+    expect((await screen.findAllByText("Fornecedor 1")).length).toBeGreaterThan(0);
+    expect(screen.getByRole("combobox", { name: "Entrega: Todas" })).toBeInTheDocument();
+  });
+
+  it("honours the filter in the address with the switch off, and lets it be removed", async () => {
+    serveSwitch(false);
+    const purchases = serveInputPurchases(() => []);
+    renderPage(<InputPurchasesPage />, { searchParams: "?entrega=falta" });
+    expect(await screen.findByRole("combobox", { name: "Entrega: Falta receber" })).toBeInTheDocument();
+    expect(purchases.queries[0].get("pending_delivery")).toBe("true");
   });
 });

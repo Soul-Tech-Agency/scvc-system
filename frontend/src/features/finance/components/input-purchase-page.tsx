@@ -43,7 +43,6 @@ import {
   type InputPurchaseItem,
 } from "../api/input-purchases";
 import { inputPurchaseKeys } from "../api/keys";
-import { areInputReceiptsActive, useFinanceSettings } from "../api/settings";
 import { operationMovementParams, operationMovementsQueryOptions, type MovementPage } from "../api/stock";
 import { UNKNOWN_UNIT_TEXT, awaitsAnyReceipt, deliveryLabel, undoneSentence } from "../lib/input-delivery";
 import {
@@ -509,8 +508,7 @@ function InputPurchaseView({
   const [reversing, setReversing] = useState(false);
   const [undoing, setUndoing] = useState<{ entryId: string; receivedOn: string } | null>(null);
   const [undoOpen, setUndoOpen] = useState(false);
-  const settings = useFinanceSettings({ enabled: purchase.awaits_delivery === true });
-  const showsDelivery = purchase.awaits_delivery === true && areInputReceiptsActive(settings.data);
+  const showsDelivery = purchase.awaits_delivery === true;
   const entries = canSeeMovements && !broughtNothing(purchase) ? hasEntries(movements) : null;
   const standing = purchase.status === "registered" && !purchase.undone;
   const undoableWithoutEntry =

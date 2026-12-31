@@ -17,7 +17,7 @@ import { ProductCombobox } from "@/components/shared/product-combobox";
 import { FilterField } from "@/components/shared/filter-field";
 import { openPeriodControl } from "../lib/open-period";
 import { Button } from "@/components/ui/button";
-import { useCan } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { periodDateParams, periodLabel, type PeriodValue, todayInBrasilia, usePeriodParams } from "@/lib/period";
@@ -183,7 +183,9 @@ function InputPurchasesList() {
   const filtersSupplier = priced || canReadPartners;
   const filtersProduct = priced || canReadProducts;
   const settings = useFinanceSettings();
-  const showsDelivery = areInputReceiptsActive(settings.data);
+  const receiptsActive = areInputReceiptsActive(settings.data);
+  const companyId = useActiveCompany()?.company.id;
+  const [waitsIn, setWaitsIn] = useState<string | undefined>();
   const pagination = usePaginationParams();
   const { filters, setFilters, clearFilters, activeKeys } = useListFilters(purchaseFilters);
   const supplierChipName = usePartnerChipName(filters.fornecedor);
@@ -197,9 +199,14 @@ function InputPurchasesList() {
     ...(filters.fornecedor ? { supplier_id: filters.fornecedor } : {}),
     ...(filters.produto ? { product_id: filters.produto } : {}),
     ...(filters.situacao ? { status: filters.situacao } : {}),
-    ...(filters.entrega && (showsDelivery || settings.isPending) ? { pending_delivery: true } : {}),
+    ...(filters.entrega ? { pending_delivery: true } : {}),
   };
   const purchases = useInputPurchases(params);
+  const waitsHere =
+    !purchases.isPlaceholderData && (purchases.data?.data ?? []).some((each) => each.awaits_delivery === true);
+  if (waitsHere && waitsIn !== companyId) setWaitsIn(companyId);
+  const showsDelivery =
+    receiptsActive || filters.entrega !== null || waitsHere || (waitsIn !== undefined && waitsIn === companyId);
   const offersPending = showsDelivery && filters.entrega === null;
   const pending = usePendingDeliveryCount({ enabled: offersPending });
   const pendingCount = offersPending && !pending.isError ? (pending.data ?? 0) : 0;
@@ -209,8 +216,7 @@ function InputPurchasesList() {
   if (isForbidden(purchases.error)) return <ForbiddenState />;
 
   const periodChanged = period.value.preset !== DEFAULT_INPUT_PURCHASE_PERIOD;
-  const activeCount =
-    activeKeys.filter((key) => key !== "entrega" || showsDelivery).length + Number(periodChanged);
+  const activeCount = activeKeys.length + Number(periodChanged);
   const isFiltered = activeCount > 0;
 
   const clearAll = () => {
@@ -285,7 +291,7 @@ function InputPurchasesList() {
     <EmptyState
       icon={PackagePlus}
       title={INPUT_PURCHASES_TEXTS.emptyTitle}
-      description={showsDelivery ? INPUT_PURCHASES_TEXTS.waitingEmptyText : INPUT_PURCHASES_TEXTS.emptyText}
+      description={receiptsActive ? INPUT_PURCHASES_TEXTS.waitingEmptyText : INPUT_PURCHASES_TEXTS.emptyText}
       action={
         <div className="flex flex-wrap justify-center gap-2">
           <Button type="button" variant="outline" onClick={() => openPeriodControl(periodRef.current, areaRef.current)}>
@@ -332,7 +338,7 @@ function InputPurchasesList() {
     {
       key: "entrega",
       label: "Entrega",
-      value: showsDelivery && filters.entrega ? INPUT_DELIVERY_LABELS.awaiting : null,
+      value: filters.entrega ? INPUT_DELIVERY_LABELS.awaiting : null,
       onRemove: () => setFilters({ entrega: null }),
     },
     {
@@ -430,7 +436,7 @@ function InputPurchasesList() {
             ) : null}
           </>
         }
-        description={showsDelivery ? INPUT_PURCHASES_TEXTS.waitingDescription : INPUT_PURCHASES_TEXTS.description}
+        description={receiptsActive ? INPUT_PURCHASES_TEXTS.waitingDescription : INPUT_PURCHASES_TEXTS.description}
         primaryAction={createLink}
       />
       <div className="mb-4">{filterArea}</div>
