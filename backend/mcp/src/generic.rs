@@ -10,7 +10,7 @@ use crate::corrections::{self, Batch};
 use crate::enrichers;
 use crate::operations::{Class, Delete};
 use crate::privacy::{self, Employees};
-use crate::tools::Assistant;
+use crate::tools::{Assistant, SEARCH_PAGE};
 use crate::writes::{NO_EMPLOYEES, ONLY_MANUAL, is_employee_type, items_of};
 
 /// Record names by path, read at most once within one preview (Peneira N-2).
@@ -26,6 +26,8 @@ const SAME_REQUEST: &str =
     "Um pedido de compra por vez neste lote. Separe as mudanças do mesmo pedido.";
 const SOFT_REMOVED: &str = "fica registrado, mas não volta para as telas";
 const PHYSICAL_REMOVED: &str = "Este registro não poderá ser recuperado.";
+/// The most pages of a list read to find the record a write starts from.
+const RECORD_PAGES: usize = 10;
 
 fn matches_type(kind: &str, value: &Value) -> bool {
     match kind {
@@ -252,11 +254,12 @@ fn current_read<'a>(
     Some(CurrentRead::Listed { read, param })
 }
 
-fn item_with(items: &Value, id: &Value) -> Option<Value> {
+/// The item the path's `param` names: by its own field of that name or, without one, by its `id`.
+fn item_with(items: &Value, param: &str, id: &Value) -> Option<Value> {
     items
         .as_array()?
         .iter()
-        .find(|item| item["id"].is_string() && &item["id"] == id)
+        .find(|item| item.get(param).unwrap_or(&item["id"]) == id)
         .cloned()
 }
 
@@ -462,6 +465,7 @@ impl Assistant {
         employees: &Employees,
         read: &Operation,
         path_args: &Map<String, Value>,
+        query_args: &Map<String, Value>,
     ) -> Result<Option<(Value, Value)>, ToolFailure> {
         let args: Map<String, Value> = path_args
             .iter()
@@ -472,7 +476,7 @@ impl Assistant {
             })
             .map(|(name, value)| (name.clone(), value.clone()))
             .collect();
-        let Ok((path, query)) = read.build_request(&args, &Map::new()) else {
+        let Ok((path, query)) = read.build_request(&args, query_args) else {
             return Ok(None);
         };
         let response = self.state.api.get(identity, &path, &query).await?;
@@ -502,6 +506,40 @@ impl Assistant {
         Ok(Some((body["data"].take(), read_data)))
     }
 
+    /// The item of a list the path's `param` names, read page by page until it comes.
+    async fn listed(
+        &self,
+        identity: &Identity,
+        employees: &Employees,
+        list: &Operation,
+        path_args: &Map<String, Value>,
+        param: &str,
+        id: &Value,
+    ) -> Result<Option<(Value, Value)>, ToolFailure> {
+        let paged = list.has_query("per_page");
+        for page in 1..=RECORD_PAGES {
+            let mut query = Map::new();
+            if paged {
+                query.insert("page".to_owned(), json!(page));
+                query.insert("per_page".to_owned(), json!(SEARCH_PAGE));
+            }
+            let Some((items, read_items)) = self
+                .fetch(identity, employees, list, path_args, &query)
+                .await?
+            else {
+                break;
+            };
+            if let Some(read) = item_with(&read_items, param, id) {
+                return Ok(item_with(&items, param, id).map(|item| (item, read)));
+            }
+            let read = read_items.as_array().map_or(0, Vec::len);
+            if !paged || read < SEARCH_PAGE {
+                break;
+            }
+        }
+        Ok(None)
+    }
+
     async fn before(
         &self,
         identity: &Identity,
@@ -511,7 +549,7 @@ impl Assistant {
         let operation = prepared.operation;
         let found = match current_read(&self.state.catalog, operation, &identity.scope) {
             Some(CurrentRead::Record(read)) => {
-                self.fetch(identity, employees, read, &prepared.path_args)
+                self.fetch(identity, employees, read, &prepared.path_args, &Map::new())
                     .await?
             }
             Some(CurrentRead::ItemOf {
@@ -521,45 +559,52 @@ impl Assistant {
                 param,
             }) => {
                 match self
-                    .fetch(identity, employees, read, &prepared.path_args)
+                    .fetch(identity, employees, read, &prepared.path_args, &Map::new())
                     .await?
                 {
                     Some((record, read_record)) => {
-                        let listed = match list {
-                            Some(list) if record[key].is_null() => {
-                                self.fetch(identity, employees, list, &prepared.path_args)
-                                    .await?
-                            }
-                            _ => None,
-                        };
-                        let (items, read_items) = listed
-                            .as_ref()
-                            .map_or((&record[key], &read_record[key]), |(items, read_items)| {
-                                (items, read_items)
-                            });
                         let id = &prepared.path_args[param];
-                        let mut child = item_with(items, id)
-                            .ok_or_else(|| ToolFailure::new("Registro não encontrado."))?;
+                        let found = match list {
+                            Some(list) if record[key].is_null() => {
+                                self.listed(
+                                    identity,
+                                    employees,
+                                    list,
+                                    &prepared.path_args,
+                                    param,
+                                    id,
+                                )
+                                .await?
+                            }
+                            _ => item_with(&record[key], param, id).map(|child| {
+                                let read = item_with(&read_record[key], param, id);
+                                (child, read.unwrap_or_default())
+                            }),
+                        };
+                        let (mut child, read_child) =
+                            found.ok_or_else(|| ToolFailure::new("Registro não encontrado."))?;
                         if child.get("version").is_none_or(Value::is_null)
                             && !record["version"].is_null()
                         {
                             child["version"] = record["version"].clone();
                         }
-                        let read_child = item_with(read_items, id).unwrap_or_default();
                         Some((child, read_child))
                     }
                     None => None,
                 }
             }
             Some(CurrentRead::Listed { read, param }) => self
-                .fetch(identity, employees, read, &Map::new())
+                .listed(
+                    identity,
+                    employees,
+                    read,
+                    &Map::new(),
+                    param,
+                    &prepared.path_args[param],
+                )
                 .await
                 .ok()
-                .flatten()
-                .and_then(|(list, read_list)| {
-                    let id = &prepared.path_args[param];
-                    Some((item_with(&list, id)?, item_with(&read_list, id)?))
-                }),
+                .flatten(),
             None => None,
         };
         if found.is_none() && changes(operation) && operation.id != OWN_NAME {

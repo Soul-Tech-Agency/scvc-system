@@ -1,11 +1,13 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 
-use axum::extract::Path;
+use axum::extract::{Path, Query};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Json};
 use axum::routing::{get, post};
 use serde_json::{Value, json};
 
+use super::text_search::page_of;
 use super::writes::{Shared, write, write_api};
 use super::{CONNECTION, EMPLOYEE, FULL, INCOMPLETE_PARTNER, TOKEN, WRITER, server_with};
 
@@ -1826,6 +1828,73 @@ async fn a_list_only_removal_shows_the_listed_record() {
     .await;
     assert!(!error, "{answer}");
     assert_eq!(answer["items"][0]["before"]["partner"], "Parceiro");
+}
+
+fn listed_id(at: usize) -> String {
+    format!("0190a8a8-7b1c-7c3e-8f00-{at:012}")
+}
+
+#[tokio::test]
+async fn a_record_past_the_first_page_of_its_list_is_found_and_shown() {
+    let server = server_with(|resource| {
+        write_api(resource, Shared::default())
+            .route(
+                "/machines",
+                get(|Query(query): Query<HashMap<String, String>>| async move {
+                    let machine =
+                        |at| json!({ "id": listed_id(at), "name": format!("Trator {at}") });
+                    page_of((0..1_001).map(machine).collect(), &query)
+                }),
+            )
+            .route(
+                "/service-contracts/{id}",
+                get(|Path(id): Path<String>| async move { Json(json!({ "data": { "id": id } })) }),
+            )
+            .route(
+                "/service-contracts/{id}/tickets",
+                get(|Query(query): Query<HashMap<String, String>>| async move {
+                    let link =
+                        |at| json!({ "id": listed_id(at + 500), "ticket_id": listed_id(at) });
+                    page_of((0..101).map(link).collect(), &query)
+                }),
+            )
+    })
+    .await;
+    let rename = |at: usize| {
+        json!([{
+            "operation_id": "farming_machine_update",
+            "path_params": { "id": listed_id(at) },
+            "body": { "name": "Trator azul" },
+        }])
+    };
+    for at in [0, 100, 999] {
+        let (error, answer) = preview(&server, FULL, rename(at)).await;
+        assert!(!error, "{answer}");
+        assert_eq!(
+            answer["items"][0]["before"],
+            json!({ "name": format!("Trator {at}") })
+        );
+    }
+    for past_the_last_page_read in [1_000, 1_001] {
+        let (error, answer) = preview(&server, FULL, rename(past_the_last_page_read)).await;
+        assert!(error);
+        assert_eq!(
+            answer,
+            "Item 0: Este registro não está disponível para o assistente."
+        );
+    }
+    let unlink = |ticket: usize| {
+        json!([{
+            "operation_id": "finance_service_ticket_link_remove",
+            "path_params": { "id": REQUEST, "ticket_id": listed_id(ticket) },
+        }])
+    };
+    let (error, answer) = preview(&server, FULL, unlink(100)).await;
+    assert!(!error, "{answer}");
+    assert_eq!(answer["items"][0]["before"]["id"], json!(listed_id(600)));
+    let (error, answer) = preview(&server, FULL, unlink(600)).await;
+    assert!(error);
+    assert_eq!(answer, "Item 0: Registro não encontrado.");
 }
 
 #[tokio::test]

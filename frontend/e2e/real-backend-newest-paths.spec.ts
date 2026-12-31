@@ -377,3 +377,236 @@ test("says the day's limit of companies on the form and keeps what was typed", a
   await checkAccessible(page);
   await picture(page, "g13-05-limite-de-companhias");
 });
+
+async function customerWorld(page: Page, label: string) {
+  const world = await newWorld(page, label);
+  const soy = await grain(world);
+  const buyer = await newPartner(world, "Compradora E2E", "customer");
+  await api(world, "post", "/movements", {
+    kind: "entry",
+    lines: [{ product_id: soy.productId, harvest_id: soy.harvestId, quantity: sacks(1000) }],
+  });
+  const exit = () =>
+    approvedTicket(world, {
+      direction: "outbound",
+      product_id: soy.productId,
+      own_stock: true,
+      partners: { customer: buyer.id },
+      gross_weight_kg: 30_000,
+      tractor_plate: "ABC1D23",
+    });
+  return { world, soy, buyer, exit };
+}
+
+async function onlySale(world: World) {
+  const sales = () => api<{ id: string }[]>(world, "get", "/sales?per_page=100");
+  await expect.poll(async () => (await sales()).length, { timeout: 30_000 }).toBe(1);
+  return (await sales())[0]!.id;
+}
+
+test("removes a contract typed by mistake, brings it back, and lists what holds one with a load", async ({ page }) => {
+  test.setTimeout(180_000);
+  const { world, soy, buyer, exit } = await customerWorld(page, "contratoengano");
+  const contractOf = (number: string) =>
+    api<{ id: string }>(world, "post", "/contracts", {
+      kind: "sale",
+      number,
+      partner_id: buyer.id,
+      product_id: soy.productId,
+      harvest_id: soy.harvestId,
+      quantity: sacks(500),
+      delivery_from: dayInBrasilia(-10),
+      delivery_until: dayInBrasilia(60),
+      pricing: "fixed",
+      price_per_sack: 12_000,
+      payment_modality: "on_delivery",
+    });
+  const { id } = await contractOf("902/2026");
+  const read = () =>
+    api<{ number: string; status: string; removed_by_name?: string | null; delivered: number }>(
+      world,
+      "get",
+      `/contracts/${id}`,
+    );
+  const copies = async () =>
+    (await api<{ attachments: { removed_at: string | null }[] }>(world, "get", `/contracts/${id}`)).attachments.filter(
+      (each) => each.removed_at === null,
+    );
+  const copy = page.getByRole("button", { name: /^Abrir .*contrato/ });
+  const openCopy = async () => {
+    const answered = page.waitForResponse(
+      (response) => response.request().method() === "GET" && /\/attachments\/[^/]+$/.test(new URL(response.url()).pathname),
+    );
+    await copy.click();
+    expect((await answered).status()).toBe(200);
+  };
+
+  await open(page, `/comercial/contratos/${id}`);
+  await page.getByRole("button", { name: "Adicionar vias" }).first().click();
+  const sheet = page.getByRole("dialog", { name: "Adicionar vias assinadas" });
+  await sheet
+    .locator("input[type=file]")
+    .last()
+    .setInputFiles({ name: "contrato.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n%%EOF\n") });
+  await sheet.getByRole("button", { name: "Enviar", exact: true }).click();
+  await expect.poll(async () => (await copies()).length).toBe(1);
+
+  await open(page, `/comercial/contratos/${id}`);
+  await page.getByRole("button", { name: "Mais ações" }).click();
+  await page.getByRole("menuitem", { name: "Remover" }).click();
+  const removal = page.getByRole("alertdialog", { name: /^Remover o contrato de venda 902\/2026/ });
+  await removal.getByRole("textbox", { name: "Motivo" }).fill("Digitado duas vezes.");
+  await checkAccessible(page);
+  await removal.getByRole("button", { name: "Remover", exact: true }).click();
+  await expect(page.getByText("Contrato removido.").first()).toBeVisible();
+  const by = (await read()).removed_by_name!;
+  const when = br(dayInBrasilia());
+
+  await open(page, "/comercial/contratos?situacao=removidos");
+  const row = page.getByRole("row").filter({ hasText: "Digitado duas vezes." });
+  await expect(row).toContainText(by);
+  await expect(row).toContainText(when);
+  await checkAccessible(page);
+  await row.getByRole("link", { name: /902\/2026/ }).click();
+  await expect(page.getByText(`Contrato removido por ${by} em ${when}.`)).toBeVisible();
+  await expect(page.getByText("Motivo: Digitado duas vezes.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Adicionar vias" })).toHaveCount(0);
+  await openCopy();
+  await checkAccessible(page);
+  await picture(page, "g14-01-contrato-removido");
+
+  await page.getByRole("button", { name: "Trazer de volta" }).click();
+  const restore = page.getByRole("alertdialog", { name: /^Trazer de volta o contrato de venda 902\/2026/ });
+  await restore.getByRole("button", { name: "Trazer de volta" }).click();
+  await expect(page.getByText("Contrato de volta.").first()).toBeVisible();
+  await expect(page.getByText(/^Contrato removido por /)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Adicionar vias" }).first()).toBeVisible();
+  await openCopy();
+  expect(await read()).toMatchObject({ number: "902/2026", status: "open" });
+  expect(await copies()).toHaveLength(1);
+
+  const loaded = await contractOf("903/2026");
+  await exit();
+  await api(world, "patch", `/sales/${await onlySale(world)}`, { contract_id: loaded.id });
+  await expect
+    .poll(async () => (await api<{ delivered: number }>(world, "get", `/contracts/${loaded.id}`)).delivered, {
+      timeout: 30_000,
+    })
+    .toBeGreaterThan(0);
+  await open(page, `/comercial/contratos/${loaded.id}`);
+  await page.getByRole("button", { name: "Mais ações" }).click();
+  await page.getByRole("menuitem", { name: "Remover" }).click();
+  const steps = page.getByRole("alertdialog", { name: "Ainda não dá para remover" });
+  await expect(steps.getByRole("listitem")).toHaveCount(2);
+  await expect(steps.getByRole("listitem").nth(1)).toContainText("Tire as cargas do contrato");
+  await expect(steps.getByRole("textbox")).toHaveCount(0);
+  await checkAccessible(page);
+  await picture(page, "g14-02-falta-desfazer");
+});
+
+test("asks why the harvest of an undone exit changes and keeps the reason in the audit", async ({ page }) => {
+  test.setTimeout(180_000);
+  const { world, soy, exit } = await customerWorld(page, "trocasafra");
+  const older = await api<{ id: string }>(world, "post", "/harvests", {
+    name: "Safra Antiga E2E",
+    crop: "soybean",
+    starts_on: dayInBrasilia(-500),
+    ends_on: dayInBrasilia(-201),
+  });
+  await api(world, "post", "/movements", {
+    kind: "entry",
+    lines: [{ product_id: soy.productId, harvest_id: older.id, quantity: sacks(1000) }],
+  });
+  const id = await exit();
+  const ticket = () =>
+    api<{ stock_status: string; manual?: { approval?: { status: string; version: number } | null } | null }>(
+      world,
+      "get",
+      `/tickets/${id}`,
+    );
+  await api(world, "post", `/tickets/${id}/revert`, { reason: "Saiu na safra errada." }, 200);
+  await expect.poll(async () => (await ticket()).stock_status, { timeout: 30_000 }).toBe("reverted");
+
+  await open(page, `/balanca/tickets/${id}`);
+  await page.getByRole("button", { name: "Relançar no estoque" }).click();
+  const dialog = page.getByRole("dialog", { name: /^Relançar o ticket .+ no estoque\?$/ });
+  await dialog.getByRole("combobox", { name: /^Safra/ }).click();
+  await page.getByRole("option", { name: /^Safra E2E/ }).click();
+  await dialog.getByRole("button", { name: "Relançar no estoque" }).click();
+  const reason = dialog.getByRole("textbox", { name: "Motivo da troca de safra" });
+  await expect(reason).toHaveAttribute("aria-invalid", "true");
+  expect((await ticket()).stock_status).toBe("reverted");
+  await checkAccessible(page);
+  await picture(page, "g14-03-motivo-da-safra");
+  await reason.fill("Preferência do produtor");
+  await dialog.getByRole("button", { name: "Relançar no estoque" }).click();
+  await expect(dialog).toHaveCount(0);
+  const { manual, stock_status } = await ticket();
+  if (stock_status === "rejected" && manual?.approval?.status === "waiting") {
+    await api(world, "post", `/manual-tickets/${id}/approve`, { version: manual.approval.version }, 200);
+  }
+  await expect.poll(async () => (await ticket()).stock_status, { timeout: 30_000 }).toBe("posted");
+
+  let recordId: string | undefined;
+  await expect
+    .poll(
+      async () => {
+        const records = await api<{ id: string }[]>(world, "get", `/change-records?entity_id=${id}&per_page=100`);
+        for (const record of records) {
+          const detail = await api<unknown>(world, "get", `/change-records/${record.id}`);
+          if (JSON.stringify(detail).includes("Preferência do produtor")) recordId = record.id;
+        }
+        return recordId;
+      },
+      { timeout: 60_000 },
+    )
+    .toBeDefined();
+  await open(page, `/auditoria/alteracoes/${recordId}`);
+  await expect(page.getByText("Preferência do produtor").locator("visible=true").first()).toBeVisible();
+  await expect(page.getByText("Motivo", { exact: true }).locator("visible=true").first()).toBeVisible();
+});
+
+test("warns that the instalments end before a split sale's price changes", async ({ page }) => {
+  test.setTimeout(150_000);
+  const { world, exit } = await customerWorld(page, "parcelasfim");
+  await exit();
+  const saleId = await onlySale(world);
+  await api(world, "patch", `/sales/${saleId}`, { price_per_sack: 12_000 });
+  const sale = () => api<{ title_id: string | null }>(world, "get", `/sales/${saleId}`);
+  await expect.poll(async () => (await sale()).title_id, { timeout: 30_000 }).not.toBeNull();
+  const bill = async (id: string) =>
+    api<{ amount: number; version: number; installments: { amount: number; due_on: string }[] }>(
+      world,
+      "get",
+      `/titles/${id}`,
+    );
+  const first = (await sale()).title_id!;
+  const { amount, version } = await bill(first);
+  const share = Math.floor(amount / 3);
+  await api(world, "patch", `/titles/${first}`, {
+    version,
+    installments: [share, share, amount - 2 * share].map((part, index) => ({
+      amount: part,
+      due_on: dayInBrasilia(30 * (index + 1)),
+    })),
+  });
+  const lost = "Estava em 3 parcelas: a nova vem em uma só e pode ser dividida de novo na página da conta.";
+
+  await open(page, `/comercial/vendas/${saleId}/dividir`);
+  await page.getByRole("textbox", { name: /^Preço por saca da parte sem contrato/ }).fill("121,00");
+  await expect(page.getByRole("listitem").filter({ hasText: lost })).toContainText("é estornada e feita de novo");
+  expect((await bill(first)).installments).toHaveLength(3);
+  await checkAccessible(page);
+  await page.getByRole("button", { name: "Salvar divisão" }).click();
+  const question = page.getByRole("alertdialog", { name: "Mudar a divisão desta venda?" });
+  await expect(question).toContainText(lost);
+  await checkAccessible(page);
+  await picture(page, "g14-04-parcelas-acabam");
+  await question.getByRole("button", { name: "Mudar a divisão" }).click();
+  await expect(page.getByText("Divisão salva.").first()).toBeVisible();
+
+  await expect.poll(async () => (await sale()).title_id, { timeout: 30_000 }).not.toBe(first);
+  const made = await bill((await sale()).title_id!);
+  expect(made.amount).toBeGreaterThan(amount);
+  expect(made.installments).toEqual([expect.objectContaining({ amount: made.amount, due_on: dayInBrasilia(30) })]);
+});
