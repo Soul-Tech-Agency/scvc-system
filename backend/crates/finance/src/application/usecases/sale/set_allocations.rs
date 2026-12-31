@@ -1398,6 +1398,40 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_remainder_of_a_split_stays_due_on_the_sales_date_and_the_whole_load_by_the_term() {
+        let t = two_part_load();
+        t.kit.payment_terms(Some(2), None);
+        let due = |sale: &Sale| {
+            receivable_of(&t.kit, TitleOrigin::Sale(sale.id()))
+                .unwrap()
+                .installments()[0]
+                .due_on()
+        };
+
+        let split = set(
+            &t.kit,
+            SetSaleAllocationsRequest {
+                remainder_price_per_sack: Some(6_000),
+                ..request(&t.sale, vec![line(&t.c031, 17_219_400)])
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(due(&split), date("2026-03-05"));
+
+        let whole = set(
+            &t.kit,
+            SetSaleAllocationsRequest {
+                remainder_price_per_sack: Some(6_000),
+                ..priced_change(&split, Vec::new())
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(due(&whole), date("2026-03-09"));
+    }
+
+    #[tokio::test]
     async fn an_omitted_remainder_price_stays_while_the_remainder_keeps_its_grams() {
         let t = two_part_load();
         let priced = set(

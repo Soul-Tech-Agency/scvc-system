@@ -30,6 +30,8 @@ const WITHOUT_NOTE: &str = "Sem nota do produtor: o Funrural não será retido d
 const NOTE_UNANSWERED: &str = "Nota do produtor não informada: se a empresa retém imposto, a compra só é lançada com a resposta. O produtor tem nota, emitida ou a emitir?";
 const TAXES_KEPT: &str = "Os impostos desta compra não mudam.";
 const NOTE_MISSING: &str = "Nota do produtor não informada.";
+const DUE_UNREAD: &str =
+    "Vencimento: pelo prazo padrão da empresa (não foi possível calcular a data agora).";
 const NOTE_BACK: &str = "Nota do produtor passa a \"com nota\": os impostos dele voltam a valer; se houver imposto retido, o valor a pagar diminui.";
 
 const fn sc(sacks: i64) -> i64 {
@@ -494,10 +496,16 @@ async fn a_purchases_preview_says_its_moment_or_that_it_has_none() {
     ] {
         let item = register_with(sc(10), Some(HARVEST), PRODUCT, extra.clone());
         let shown = preview(&server, json!([item])).await;
+        let due = if extra["spot_price"].is_null() {
+            vec![]
+        } else {
+            vec![DUE_UNREAD]
+        };
         let expected = [
             vec!["Empresa: Fazenda Boa"],
             expected,
             vec![NOTE_UNANSWERED],
+            due,
         ]
         .concat();
         assert_eq!(shown["items"][0]["lines"], json!(expected), "{extra}");

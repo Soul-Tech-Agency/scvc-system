@@ -2640,6 +2640,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/finance/default-due": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_default_due_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/finance/reports/categories": {
         parameters: {
             query?: never;
@@ -12936,6 +12952,25 @@ export interface components {
              */
             version?: number | null;
         };
+        DefaultDueBody: {
+            data: components["schemas"]["DefaultDueData"];
+        };
+        DefaultDueData: {
+            purchase: components["schemas"]["DefaultTermData"] | null;
+            sale: components["schemas"]["DefaultTermData"] | null;
+        };
+        DefaultTermData: {
+            /**
+             * Format: int32
+             * @example 5
+             */
+            business_days: number;
+            /**
+             * Format: date
+             * @example 2026-03-17
+             */
+            due_on: string;
+        };
         /** @enum {string} */
         DeletionReasonData: "duplicate" | "wrong_producer" | "wrong_product" | "wrong_weight_redone" | "truck_cancelled" | "test" | "redone" | "other";
         DeliveryCommissionData: {
@@ -20965,6 +21000,11 @@ export interface components {
             /** @description Required (`true`) to buy above what the purchase contract still has */
             confirm_over_contract?: boolean;
             contract?: components["schemas"]["ContractPriceBody"] | null;
+            /**
+             * Format: date
+             * @description Only with `spot_price` and without `installments`: the payable's due date, not before the purchase's; without it, the company's term for producers (`GET /finance/default-due`)
+             */
+            due_on?: string | null;
             /** Format: uuid */
             harvest_id?: string | null;
             installments?: components["schemas"]["InstallmentBody"][] | null;
@@ -26825,6 +26865,11 @@ export interface components {
             /** @description Required (`true`) to price by a purchase contract with less left than the quantity */
             confirm_over_contract?: boolean;
             contract?: components["schemas"]["ContractPriceBody"] | null;
+            /**
+             * Format: date
+             * @description Only with `spot_price` and without `installments`: the payable's due date, not before the purchase's; without it, the company's term for producers (`GET /finance/default-due`)
+             */
+            due_on?: string | null;
             installments?: components["schemas"]["InstallmentBody"][] | null;
             /**
              * Format: int64
@@ -26935,7 +26980,7 @@ export interface components {
             contract_id?: string | null;
             /**
              * Format: date
-             * @description Only with `price_per_sack`: the receivable's due date, not before the sale's; without it, the sale's date
+             * @description Only with `price_per_sack`: the receivable's due date, not before the sale's; without it, the company's term for buyers (`GET /finance/default-due`)
              */
             due_on?: string | null;
             /**
@@ -46678,6 +46723,72 @@ export interface operations {
             };
             /** @description `from` before today in Brasília, `to` before `from` or more than a year ahead, or a `group` that isn't `day`, `week` or `month` (`invalid`) */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_default_due_get: {
+        parameters: {
+            query: {
+                /**
+                 * @description The day of the sale or of the purchase
+                 * @example 2026-03-10
+                 */
+                on: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description When the bill of a sale or a purchase of that day without a contract is due, by the settings' `buyer_payment_business_days` and `producer_payment_business_days`; the date a write without `due_on` gets */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DefaultDueBody"];
+                };
+            };
+            /** @description No `on`, or not a date (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not a member of the company (`forbidden`) */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

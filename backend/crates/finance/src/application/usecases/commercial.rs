@@ -177,9 +177,28 @@ pub fn check_net_total(installments: &[InstallmentDraft], net: i64) -> Result<()
     Ok(())
 }
 
-pub fn purchase_title(
+/// When the payable of a purchase is due: by its contract or, without one, on the date a person
+/// chose or by the company's term for producers (FIN-02).
+pub async fn purchase_due(
+    repositories: &Repositories,
     purchase: &Purchase,
     contract: Option<&Contract>,
+    chosen: Option<NaiveDate>,
+) -> Result<NaiveDate, UseCaseError> {
+    if let Some(contract) = contract {
+        return Ok(contract.due_date(purchase.purchased_on()));
+    }
+    if let Some(chosen) = chosen {
+        return Ok(chosen);
+    }
+    let settings = repositories.settings.get(purchase.company_id()).await?;
+    Ok(settings.purchase_due(purchase.purchased_on()))
+}
+
+/// The priced purchase's payable: the installments it names or a single one, due on `due_on`.
+pub fn purchase_title(
+    purchase: &Purchase,
+    due_on: NaiveDate,
     product_name: Option<&str>,
     category_id: Uuid,
     installments: Option<Vec<InstallmentDraft>>,
@@ -194,9 +213,7 @@ pub fn purchase_title(
         }
         None if value <= 0 => return Ok(None),
         None => vec![InstallmentDraft {
-            due_on: contract.map_or(purchase.purchased_on(), |contract| {
-                contract.due_date(purchase.purchased_on())
-            }),
+            due_on,
             amount: value,
         }],
     };
@@ -257,21 +274,11 @@ fn describe_sale(sale: &Sale, contract: Option<&Contract>, product_name: Option<
     }
 }
 
-pub fn sale_title(
-    sale: &Sale,
-    contract: Option<&Contract>,
-    product_name: Option<&str>,
-    category_id: Uuid,
-) -> Result<Option<Title>, DomainError> {
-    let due_on = contract.map_or(sale.sold_on(), |contract| contract.due_date(sale.sold_on()));
-    sale_title_due_on(sale, contract, due_on, product_name, category_id)
-}
-
 /// The priced sale's receivable, due on `due_on`.
 pub fn sale_title_due_on(
     sale: &Sale,
     contract: Option<&Contract>,
-    due_on: chrono::NaiveDate,
+    due_on: NaiveDate,
     product_name: Option<&str>,
     category_id: Uuid,
 ) -> Result<Option<Title>, DomainError> {

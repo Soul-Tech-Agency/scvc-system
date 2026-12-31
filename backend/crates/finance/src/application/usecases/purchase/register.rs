@@ -8,7 +8,7 @@ use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, Detailed, DetailedStatus, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
-use super::{ContractInput, SpotPriceInput, label_ids, purchase_json};
+use super::{ContractInput, SpotPriceInput, check_due_on, label_ids, purchase_json, single_due_on};
 use crate::application::ports::harvest_catalog::HarvestInfo;
 use crate::application::repositories::traits::unit_of_work::{
     Changes, HARVEST_CLOSED, PRODUCER_GRAIN_CHANGED, Stored,
@@ -18,7 +18,7 @@ use crate::application::usecases::brokerage::{
     books_json, brokers, earn, purchase_delivery, settle_books, write_books,
 };
 use crate::application::usecases::commercial::{
-    check_negotiation, price_over_contract, price_purchase, purchase_title,
+    check_negotiation, price_over_contract, price_purchase, purchase_due, purchase_title,
 };
 use crate::application::usecases::contract::register::check_harvest;
 use crate::application::usecases::employee_payment::salary_month::{ROUNDS, contention};
@@ -126,6 +126,7 @@ pub struct RegisterPurchaseUseCase {
     confirm_over_contract: bool,
     over_contract_quantity: Option<i64>,
     typed_price: Option<i64>,
+    due_on: Option<NaiveDate>,
 }
 
 impl RegisterPurchaseUseCase {
@@ -136,6 +137,7 @@ impl RegisterPurchaseUseCase {
             confirm_over_contract: false,
             over_contract_quantity: None,
             typed_price: None,
+            due_on: None,
         }
     }
 
@@ -143,6 +145,12 @@ impl RegisterPurchaseUseCase {
     /// contract, for the sacks above it.
     pub fn typing_price(mut self, price_per_sack: Option<i64>) -> Self {
         self.typed_price = price_per_sack;
+        self
+    }
+
+    /// The due date a person chose for the bill in place of the company's term.
+    pub fn choosing_due_on(mut self, due_on: Option<NaiveDate>) -> Self {
+        self.due_on = due_on;
         self
     }
 
@@ -279,6 +287,12 @@ impl RegisterPurchaseUseCase {
                 "As parcelas só podem ser informadas junto com o preço da compra.",
             ));
         }
+        check_due_on(
+            self.due_on,
+            request.purchased_on,
+            request.spot_price.is_some(),
+            request.installments.is_some(),
+        )?;
         require_partner(&self.ports, actor.company_id(), request.producer_id).await?;
         period_lock::check_stock_month(
             &self.repositories,
@@ -374,9 +388,16 @@ impl RegisterPurchaseUseCase {
         let title = if purchase.value().is_some() {
             let category =
                 system_category(&self.repositories, actor, SystemCategory::GrainPurchase).await?;
-            purchase_title(
+            let due_on = purchase_due(
+                &self.repositories,
                 &purchase,
                 contract.as_ref(),
+                self.due_on,
+            )
+            .await?;
+            purchase_title(
+                &purchase,
+                due_on,
                 Some(&product.name),
                 category.id(),
                 request.installments.as_deref().map(drafts),
@@ -421,6 +442,7 @@ impl RegisterPurchaseUseCase {
         .after(json!({
             "purchase": purchase_json(&purchase),
             "title_id": title.as_ref().map(|title| title.id()),
+            "due_on": title.as_ref().and_then(single_due_on),
             "over_contract_excess": excess,
             "withholding_months": months_json(&months),
             "commissions": books_json(&books),
@@ -878,6 +900,168 @@ mod tests {
                 .parse::<chrono::DateTime<chrono::Utc>>()
                 .unwrap()
         );
+    }
+
+    fn at_the_lousa(kit: &Kit) -> RegisterPurchaseRequest {
+        RegisterPurchaseRequest {
+            spot_price: Some(SpotPriceInput {
+                board_price_id: None,
+                premium: None,
+            }),
+            ..request(kit, 100, "2026-03-10")
+        }
+    }
+
+    #[tokio::test]
+    async fn without_a_contract_the_payable_is_due_by_the_producers_term_or_on_the_typed_date() {
+        for (term, typed, due) in [
+            (None, None, "2026-03-10"),
+            (Some(0), None, "2026-03-10"),
+            (Some(5), None, "2026-03-17"),
+            (Some(5), Some("2026-03-10"), "2026-03-10"),
+            (None, Some("2026-04-30"), "2026-04-30"),
+        ] {
+            let kit = Kit::new();
+            with_stock(&kit, 1_000);
+            kit.board_price(kit.soybean.id, "2026-03-10T11:00:00Z", 6_000);
+            kit.payment_terms(Some(30), term);
+
+            RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .choosing_due_on(typed.map(date))
+                .handle(&kit.owner(), at_the_lousa(&kit))
+                .await
+                .unwrap();
+
+            let title = kit.store.titles().remove(0);
+            assert_eq!(title.installments().len(), 1);
+            assert_eq!(
+                title.installments()[0].due_on(),
+                date(due),
+                "{term:?} {typed:?}"
+            );
+            let after = kit.store.actions().pop().unwrap().after.unwrap();
+            assert_eq!(after["due_on"], due);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_contract_and_typed_installments_keep_their_dates_whatever_the_term() {
+        let kit = Kit::new();
+        with_stock(&kit, 1_000);
+        kit.board_price(kit.soybean.id, "2026-03-10T11:00:00Z", 6_000);
+        kit.payment_terms(Some(30), Some(5));
+        let contract = kit.contract(
+            ContractKind::Purchase,
+            500,
+            Pricing::Fixed(6_000),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        let usecase = RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        usecase
+            .handle(
+                &kit.owner(),
+                RegisterPurchaseRequest {
+                    contract: Some(ContractInput {
+                        contract_id: contract.id(),
+                        board_price_id: None,
+                    }),
+                    ..request(&kit, 100, "2026-03-10")
+                },
+            )
+            .await
+            .unwrap();
+        usecase
+            .handle(
+                &kit.owner(),
+                RegisterPurchaseRequest {
+                    installments: Some(vec![InstallmentInput {
+                        due_on: date("2026-05-09"),
+                        amount: 600_000,
+                    }]),
+                    ..at_the_lousa(&kit)
+                },
+            )
+            .await
+            .unwrap();
+
+        let mut due: Vec<_> = kit
+            .store
+            .titles()
+            .iter()
+            .map(|title| title.installments()[0].due_on())
+            .collect();
+        due.sort();
+        assert_eq!(due, [date("2026-03-10"), date("2026-05-09")]);
+    }
+
+    #[tokio::test]
+    async fn a_due_date_is_typed_only_with_a_price_without_contract_and_never_before_the_purchase()
+    {
+        let kit = Kit::new();
+        with_stock(&kit, 1_000);
+        kit.board_price(kit.soybean.id, "2026-03-10T11:00:00Z", 6_000);
+        let contract = kit.contract(
+            ContractKind::Purchase,
+            500,
+            Pricing::Fixed(6_000),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        let without_contract =
+            "O vencimento só pode ser escolhido junto com o preço de uma compra sem contrato.";
+        for (request, due_on, message) in [
+            (
+                request(&kit, 100, "2026-03-10"),
+                "2026-03-20",
+                without_contract,
+            ),
+            (
+                RegisterPurchaseRequest {
+                    contract: Some(ContractInput {
+                        contract_id: contract.id(),
+                        board_price_id: None,
+                    }),
+                    ..request(&kit, 100, "2026-03-10")
+                },
+                "2026-03-20",
+                without_contract,
+            ),
+            (
+                RegisterPurchaseRequest {
+                    installments: Some(vec![InstallmentInput {
+                        due_on: date("2026-05-09"),
+                        amount: 600_000,
+                    }]),
+                    ..at_the_lousa(&kit)
+                },
+                "2026-03-20",
+                "Informe o vencimento ou as parcelas, não os dois.",
+            ),
+            (
+                at_the_lousa(&kit),
+                "2026-03-09",
+                "O vencimento não pode ser antes da data da compra.",
+            ),
+        ] {
+            let refused = RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .choosing_due_on(Some(date(due_on)))
+                .handle(&kit.owner(), request)
+                .await
+                .err();
+
+            match refused {
+                Some(UseCaseError::Domain(DomainError::Invalid {
+                    field: "due_on",
+                    message: said,
+                })) => assert_eq!(said, message),
+                other => panic!("expected the refusal, got {other:?}"),
+            }
+        }
+        assert!(kit.store.state().purchases.is_empty());
     }
 
     #[tokio::test]

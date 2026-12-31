@@ -25277,6 +25277,93 @@
         ]
       }
     },
+    "/finance/default-due": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_default_due_get",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "on",
+            "in": "query",
+            "description": "The day of the sale or of the purchase",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-03-10"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "When the bill of a sale or a purchase of that day without a contract is due, by the settings' `buyer_payment_business_days` and `producer_payment_business_days`; the date a write without `due_on` gets",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DefaultDueBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No `on`, or not a date (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of the company (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
     "/finance/reports/categories": {
       "get": {
         "tags": [
@@ -98144,6 +98231,67 @@
           }
         }
       },
+      "DefaultDueBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/DefaultDueData"
+          }
+        }
+      },
+      "DefaultDueData": {
+        "type": "object",
+        "required": [
+          "sale",
+          "purchase"
+        ],
+        "properties": {
+          "purchase": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DefaultTermData",
+                "description": "`null`: no term for producers, the payable is due on the day of the purchase"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sale": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DefaultTermData",
+                "description": "`null`: no term for buyers, the receivable is due on the day of the sale"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "DefaultTermData": {
+        "type": "object",
+        "required": [
+          "business_days",
+          "due_on"
+        ],
+        "properties": {
+          "business_days": {
+            "type": "integer",
+            "format": "int32",
+            "example": 5
+          },
+          "due_on": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-03-17"
+          }
+        }
+      },
       "DeletionReasonData": {
         "type": "string",
         "enum": [
@@ -120878,6 +121026,14 @@
               }
             ]
           },
+          "due_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "Only with `spot_price` and without `installments`: the payable's due date, not before the purchase's; without it, the company's term for producers (`GET /finance/default-due`)"
+          },
           "harvest_id": {
             "type": [
               "string",
@@ -137955,6 +138111,14 @@
               }
             ]
           },
+          "due_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "Only with `spot_price` and without `installments`: the payable's due date, not before the purchase's; without it, the company's term for producers (`GET /finance/default-due`)"
+          },
           "installments": {
             "type": [
               "array",
@@ -138304,7 +138468,7 @@
               "null"
             ],
             "format": "date",
-            "description": "Only with `price_per_sack`: the receivable's due date, not before the sale's; without it, the sale's date"
+            "description": "Only with `price_per_sack`: the receivable's due date, not before the sale's; without it, the company's term for buyers (`GET /finance/default-due`)"
           },
           "price_per_sack": {
             "type": [

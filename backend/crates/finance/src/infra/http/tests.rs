@@ -3151,6 +3151,7 @@ fn every_operation_documents_the_responses_it_can_give() {
             if method == "get"
                 && !by_id
                 && path != "/finance/settings"
+                && path != "/finance/default-due"
                 && path != "/finance/reports/receiving-capacity"
                 && path != "/contracts/notices"
                 && path != "/partner-contracts/next-number"
@@ -3252,7 +3253,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 230);
+    assert_eq!(total, 231);
 }
 
 impl Api {
@@ -7465,6 +7466,108 @@ async fn the_owner_sets_the_shareholders_and_the_payment_terms(pool: PgPool) {
         (StatusCode::UNPROCESSABLE_ENTITY, "invalid")
     );
     assert_eq!(member, StatusCode::FORBIDDEN);
+}
+
+#[sqlx::test(migrations = false)]
+async fn any_member_reads_the_default_due_dates_and_bills_without_a_contract_take_them(
+    pool: PgPool,
+) {
+    let api = api(&pool).await;
+    let uri = "/finance/default-due?on=2026-03-10";
+    let none = json!({ "sale": null, "purchase": null });
+    assert_eq!(api.ok(Method::GET, uri, None).await["data"], none);
+    api.ok(
+        Method::PATCH,
+        "/finance/settings",
+        Some(json!({ "buyer_payment_business_days": 2, "producer_payment_business_days": 5 })),
+    )
+    .await;
+
+    let (status, due) = api.call(Some(&[]), Method::GET, uri, None).await;
+    assert_eq!(status, StatusCode::OK, "{due}");
+    assert_eq!(
+        due["data"],
+        json!({
+            "sale": { "business_days": 2, "due_on": "2026-03-12" },
+            "purchase": { "business_days": 5, "due_on": "2026-03-17" },
+        })
+    );
+    let stranger = api.another_company();
+    assert_eq!(stranger.ok(Method::GET, uri, None).await["data"], none);
+    for uri in ["/finance/default-due", "/finance/default-due?on=ontem"] {
+        let (status, code) = api.error(Method::GET, uri, None).await;
+        assert_eq!(
+            (status, code.as_str()),
+            (StatusCode::BAD_REQUEST, "bad_request")
+        );
+    }
+
+    api.stock.set(
+        api.company_id,
+        api.soybean,
+        Some(api.producer),
+        Some(api.harvest),
+        800 * SACK,
+    );
+    api.created(
+        "/board-prices",
+        json!({ "product_id": api.soybean, "effective_at": "2026-03-10T08:00:00-03:00", "price_per_sack": 6_000 }),
+    )
+    .await;
+    let purchase = |due_on: Value| {
+        json!({
+            "producer_id": api.producer, "product_id": api.soybean, "harvest_id": api.harvest,
+            "quantity": 100 * SACK, "purchased_on": "2026-03-10", "spot_price": {},
+            "due_on": due_on,
+        })
+    };
+    let due_of = async |record: &Value| {
+        let title = api
+            .ok(
+                Method::GET,
+                &format!("/titles/{}", record["title_id"].as_str().unwrap()),
+                None,
+            )
+            .await;
+        title["data"]["installments"][0]["due_on"].clone()
+    };
+    let by_the_term = api.created("/purchases", purchase(Value::Null)).await;
+    let typed = api
+        .created("/purchases", purchase(json!("2026-04-30")))
+        .await;
+    assert_eq!(due_of(&by_the_term).await, "2026-03-17");
+    assert_eq!(due_of(&typed).await, "2026-04-30");
+    let (status, refused) = api
+        .owner(
+            Method::POST,
+            "/purchases",
+            Some(purchase(json!("2026-03-09"))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(refused["error"]["field"], "due_on");
+
+    let mut unpriced = purchase(Value::Null);
+    unpriced.as_object_mut().unwrap().remove("spot_price");
+    let waiting = api.created("/purchases", unpriced).await;
+    let priced = api
+        .ok(
+            Method::PATCH,
+            &format!("/purchases/{}", id(&waiting)),
+            Some(json!({ "spot_price": {}, "due_on": "2026-05-04" })),
+        )
+        .await;
+    assert_eq!(due_of(&priced["data"]).await, "2026-05-04");
+
+    let sale = api.sale_of(&api.exit_to(Some(api.buyer), 100)).await;
+    let sold = api
+        .ok(
+            Method::PATCH,
+            &format!("/sales/{sale}"),
+            Some(json!({ "price_per_sack": 6_500 })),
+        )
+        .await;
+    assert_eq!(due_of(&sold["data"]).await, "2026-03-12");
 }
 
 #[sqlx::test(migrations = false)]
