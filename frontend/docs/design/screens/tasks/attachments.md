@@ -81,7 +81,7 @@ The row is the app's `UploadFileRow`. Every state has an icon and words; color i
 | Not a photo (JPG, PNG, WEBP; a HEIC becomes JPEG) or a video (MP4, MOV, WEBM) | "Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM)." |
 | Empty file | "O arquivo está vazio." |
 | A photo that cannot be decoded (a damaged file, HEIC included) | "Não foi possível ler esta foto. Envie em JPG, PNG ou WEBP." |
-| An MP4 or MOV that cannot be read | "Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM)." |
+| An MP4 or MOV that cannot be read | "Não foi possível ler este vídeo. Escolha de novo ou grave outro." |
 | The HEIC converter could not be downloaded (60 s): "Não enviado.", with "Tentar de novo" | "A internet está fraca e a foto não foi preparada. Tente de novo. Se não der, recarregue a página." |
 | A photo still above 10 MB after the reduction | "A foto passa de 10 MB." |
 | A video above 60 MB | "O vídeo passa de 60 MB. Grave um vídeo mais curto." |
