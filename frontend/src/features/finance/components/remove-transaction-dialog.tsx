@@ -9,6 +9,7 @@ import { REMOVED_ACCOUNT_LABEL } from "../lib/labels";
 import { isNotFound } from "../lib/page-errors";
 import { titlePath } from "../lib/paths";
 import { EXPLAINED_REVERSAL_REASON } from "../lib/reversal-reason";
+import { useSettlementAdvice } from "../lib/settlement-advice";
 import { PERIOD_CLOSED } from "../period-close/lib/errors";
 import { TextLink } from "@/components/shared/text-link";
 
@@ -40,9 +41,10 @@ export function removeTransactionDescription(transaction: Transaction): string {
 
 function SettlementHint({ transaction }: { transaction: Transaction }) {
   const canSeeTitles = useCan("title:read");
+  const advice = useSettlementAdvice();
   return (
     <>
-      <span className="block">{REMOVE_TRANSACTION_TEXTS.settlementHint}</span>
+      <span className="block">{advice(REMOVE_TRANSACTION_TEXTS.settlementHint)}</span>
       {canSeeTitles && transaction.title_id ? (
         <TextLink
           href={titlePath(transaction.title_id, transaction.direction === "in" ? "in" : "out")}

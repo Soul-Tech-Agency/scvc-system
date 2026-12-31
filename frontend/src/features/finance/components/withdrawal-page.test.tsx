@@ -190,6 +190,50 @@ describe("WithdrawalPage", () => {
     expect(screen.queryByText("Nada a receber: a retirada não é cobrada.")).not.toBeInTheDocument();
   });
 
+  it("sends who can't reverse a baixa to who can, on the page", async () => {
+    let current = aWithdrawal({ title_has_settlements: true, ticket_id: null });
+    serveWithdrawal(() => current);
+    const membership = restrictedTo("withdrawal:read");
+    const priced = renderPage(<WithdrawalPage id={WITHDRAWAL_ID} />, { membership });
+    expect(
+      await screen.findByText(
+        "A conta a receber já tem baixa. Para mudar a taxa, peça a quem pode estornar a baixa antes.",
+      ),
+    ).toBeInTheDocument();
+    priced.unmount();
+
+    current = aWithdrawal({ status: "reverted", title_has_settlements: true });
+    renderPage(<WithdrawalPage id={WITHDRAWAL_ID} />, { membership });
+    expect(await screen.findByText(/Peça a quem pode estornar as baixas da conta para fechá-la\.$/)).toBeInTheDocument();
+    expect(screen.getByText("Peça a quem pode estornar as baixas da conta a receber.")).toBeInTheDocument();
+  });
+
+  it("sends who can't reverse a baixa to who can, when the fee or the não cobrar is refused", async () => {
+    serveSettingsOf(300);
+    serveWithdrawal(() => aWithdrawal());
+    const refusal = errorBody("title_has_settlements", "A conta já tem baixas. Estorne as baixas antes.");
+    server.use(
+      http.patch("/withdrawals/{id}", ({ response }) => response(422).json(refusal)),
+      http.post("/withdrawals/{id}/cancel", ({ response }) => response(422).json(refusal)),
+    );
+    renderPage(<WithdrawalPage id={WITHDRAWAL_ID} />, {
+      membership: restrictedTo("withdrawal:read", "withdrawal:update"),
+    });
+    const asked = "Peça a quem pode estornar a baixa da conta a receber antes de mudar a taxa.";
+    await userEvent.click(await screen.findByRole("button", { name: "Não cobrar" }));
+    const confirm = await screen.findByRole("alertdialog", { name: "Não cobrar esta retirada?" });
+    await userEvent.click(within(confirm).getByRole("button", { name: "Não cobrar" }));
+    expect(await within(confirm).findByText(asked)).toBeInTheDocument();
+    await userEvent.click(within(confirm).getByRole("button", { name: "Cancelar" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+
+    const status = screen.getByRole("heading", { level: 2, name: "Situação: Taxa definida" }).closest("[role='status']");
+    await userEvent.click(within(status as HTMLElement).getByRole("button", { name: "Definir taxa" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Definir taxa" }));
+    expect(await within(dialog).findByText(asked)).toBeInTheDocument();
+  });
+
   it("keeps the fee and the não cobrar disabled after a baixa", async () => {
     serveSettingsOf(300);
     serveWithdrawal(() => aWithdrawal({ title_has_settlements: true, ticket_id: null }));

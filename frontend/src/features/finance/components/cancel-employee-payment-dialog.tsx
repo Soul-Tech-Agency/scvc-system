@@ -9,6 +9,7 @@ import { notify } from "@/lib/notify";
 import { useCancelEmployeePayment, type EmployeePayment } from "../api/employee-payments";
 import { REMOVED_EMPLOYEE_LABEL, employeePaymentKindLabel } from "../lib/employee-payments";
 import { titleHref } from "../lib/paths";
+import { useSettlementAdvice } from "../lib/settlement-advice";
 import { TextLink } from "@/components/shared/text-link";
 
 export const CANCEL_EMPLOYEE_PAYMENT_TEXTS = {
@@ -58,6 +59,7 @@ export function CancelEmployeePaymentDialog({
   onCloseAutoFocus?: (event: Event) => void;
 }) {
   const cancel = useCancelEmployeePayment();
+  const description = useSettlementAdvice()(CANCEL_EMPLOYEE_PAYMENT_TEXTS.description);
   return (
     <ConfirmDialog
       open={open && target !== null}
@@ -65,8 +67,8 @@ export function CancelEmployeePaymentDialog({
       title={target ? cancelPaymentTitle(target) : ""}
       description={
         target?.kind === "advance"
-          ? `${CANCEL_EMPLOYEE_PAYMENT_TEXTS.description} ${CANCEL_EMPLOYEE_PAYMENT_TEXTS.advance}`
-          : CANCEL_EMPLOYEE_PAYMENT_TEXTS.description
+          ? `${description} ${CANCEL_EMPLOYEE_PAYMENT_TEXTS.advance}`
+          : description
       }
       confirmLabel={CANCEL_EMPLOYEE_PAYMENT_TEXTS.confirm}
       pendingLabel={CANCEL_EMPLOYEE_PAYMENT_TEXTS.pending}

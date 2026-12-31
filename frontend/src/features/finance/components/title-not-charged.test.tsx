@@ -87,13 +87,18 @@ describe("the Não cobrado section", () => {
     expect(screen.queryByRole("heading", { name: "Não cobrado" })).not.toBeInTheDocument();
   });
 
-  it("disables Remover with the Não cobrado hint", async () => {
+  it.each([
+    ["the owner", undefined, "Estorne o Não cobrado antes."],
+    [
+      "who isn't one",
+      restrictedTo("title:read", "title:delete", "settlement:delete"),
+      "Peça a um dono para estornar o Não cobrado antes.",
+    ],
+  ])("disables Remover with the Não cobrado hint, for %s", async (_, membership, hint) => {
     serveTitle(() => waived());
-    renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);
+    renderPage(<TitlePage id={TITLE_ID} kind="receivable" />, { membership });
     await userEvent.click(await screen.findByRole("button", { name: "Mais ações" }));
-    expect(await screen.findByRole("menuitem", { name: /Remover/ })).toHaveAccessibleDescription(
-      "Estorne o Não cobrado antes.",
-    );
+    expect(await screen.findByRole("menuitem", { name: /Remover/ })).toHaveAccessibleDescription(hint);
   });
 
   it("shows the status Não cobrado on a conta closed only by it", async () => {

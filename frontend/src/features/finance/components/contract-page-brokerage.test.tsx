@@ -319,6 +319,25 @@ describe("ContractPage, the broker", () => {
     expect(within(section("Ligações")).getByRole("link", { name: "011/2026 · Produtor A" })).toBeInTheDocument();
   });
 
+  it("sends who can't reverse the broker's payment to who can, when removing the contract", async () => {
+    serve(() => brokered);
+    server.use(
+      http.delete("/contracts/{id}", ({ response }) =>
+        response(422).json(errorBody("title_has_settlements", "A conta já tem baixas. Estorne as baixas antes.")),
+      ),
+    );
+    renderPage(<ContractPage id={SALE_CONTRACT_ID} />, { membership: restrictedTo("contract:read", "contract:delete") });
+    await userEvent.click(await screen.findByRole("button", { name: "Mais ações" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Remover" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
+    expect(
+      await within(dialog).findByText(
+        "A conta a pagar do corretor já tem pagamento. Peça a quem pode estornar a baixa dela antes de remover o contrato.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("warns that the broker leaves with the contract and explains a paid conta", async () => {
     serve(() => brokered);
     server.use(

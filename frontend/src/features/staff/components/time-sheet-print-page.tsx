@@ -16,6 +16,7 @@ import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
 import { documentTypeLabel, formatCalendarDate, formatDate, formatDocument, formatDuration, formatTime } from "@/lib/formatters";
 import { formatYearMonth, isYearMonth, monthTitle, spokenMonth } from "@/lib/month";
+import { onlyWhileShown } from "@/lib/only-while-shown";
 
 import { useTimeSheet, type SheetDay, type TimeSheet } from "../api/time-clock";
 import { DIFFERENCE_NOTE, SITUATION_LABELS, countsText, hasExpectedHours, periodText } from "../lib/expected-hours";
@@ -38,13 +39,6 @@ const PRINT_CSS = `@page { size: A4 portrait; margin: 10mm 15mm; }
 }`;
 const COMPARED_WIDTHS = ["w-[16mm]", "w-[78mm]", "w-[17mm]", "w-[16mm]", "w-[18mm]", "w-[35mm]"];
 const DECLARATION = "Declaro que as marcações acima correspondem à minha jornada de trabalho neste mês.";
-
-function onlyWhileShown(style: HTMLStyleElement | null) {
-  if (style) style.media = "";
-  return () => {
-    if (style) style.media = "not all";
-  };
-}
 
 export type Note = "adjusted" | "incomplete" | "long" | "disregarded";
 

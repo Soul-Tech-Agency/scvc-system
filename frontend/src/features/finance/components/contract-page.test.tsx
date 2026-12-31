@@ -319,6 +319,20 @@ describe("ContractPage", () => {
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(message);
   });
 
+  it.each([
+    ["who can reverse a baixa", undefined, "estorne a baixa antes."],
+    [
+      "who can't",
+      restrictedTo("contract:read", "fixation:read", "fixation:delete"),
+      "peça a quem pode estornar a baixa antes.",
+    ],
+  ])("says to %s what to do before removing a used fixation already received", async (_, membership, step) => {
+    serveSaleContract();
+    renderPage(<ContractPage id={SALE_CONTRACT_ID} />, { membership });
+    await userEvent.click(await screen.findByRole("button", { name: "Remover a fixação de 10/03/2026" }));
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent(`Com algum valor já recebido, ${step}`);
+  });
+
   it("removes a fixation and shows a refusal for money received", async () => {
     const success = vi.spyOn(notify, "success");
     serveSaleContract();

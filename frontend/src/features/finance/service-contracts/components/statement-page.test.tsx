@@ -122,6 +122,31 @@ describe("StatementPage", () => {
     expect(screen.queryByRole("button", { name: "Estornar medição" })).not.toBeInTheDocument();
   });
 
+  it("sends who can't bill again or reverse a baixa to who can", async () => {
+    serveServiceContract(
+      aServiceContract({
+        flagged_tickets: [
+          { ticket_id: "01960000-0000-7000-8000-000000000101", scale_code: "48213", statement_id: STATEMENT_ID, code: "ticket_changed_after_billing" },
+        ],
+      }),
+    );
+    serveStatement(aStatement({ title_status: "partial", title_has_settlements: true }));
+    serveCategory();
+    renderPage(<StatementPage contractId={CONTRACT_ID} id={STATEMENT_ID} />, {
+      membership: restrictedTo("service_contract:read", "service_statement:read"),
+    });
+    expect(
+      await screen.findByText(
+        "1 ticket desta medição foi alterado depois dela. Peça a quem pode estornar a medição e cobrar de novo. Esta medição não muda sozinha.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "A conta a receber desta medição já tem baixa. Para estornar a medição, peça a quem pode estornar antes as baixas.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("hides the reverse when the receivable already has a baixa", async () => {
     serveServiceContract(aServiceContract());
     serveStatement(aStatement({ title_status: "partial", title_has_settlements: true }));

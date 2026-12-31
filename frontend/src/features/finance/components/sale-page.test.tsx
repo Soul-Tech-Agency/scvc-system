@@ -391,7 +391,26 @@ describe("SalePage", () => {
     expect(await screen.findByRole("heading", { level: 2, name: "Situação: Pendente" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Definir comprador e preço" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Cancelar venda" })).not.toBeInTheDocument();
+    expect(screen.getByText(/^Peça a quem pode definir o comprador e o preço, .* peça para cancelar a venda: /)).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Notas fiscais" })).not.toBeInTheDocument();
+  });
+
+  it("sends who can't reverse a baixa to who can", async () => {
+    let current = aSale({ ...transfer, title_has_settlements: true });
+    serveSale(() => current);
+    const membership = restrictedTo("sale:read");
+    const priced = renderPage(<SalePage id={SALE_ID} />, { membership });
+    expect(
+      await screen.findByText(
+        "A conta a receber desta venda tem baixa. Peça a quem pode estornar a baixa antes: com baixa, a venda não é desfeita.",
+      ),
+    ).toBeInTheDocument();
+    priced.unmount();
+
+    current = aSale({ ...transfer, status: "reverted", title_has_settlements: true });
+    renderPage(<SalePage id={SALE_ID} />, { membership });
+    expect(await screen.findByText(/Peça a quem pode estornar as baixas da conta para fechá-la\.$/)).toBeInTheDocument();
+    expect(screen.getByText("Peça a quem pode estornar as baixas da conta a receber.")).toBeInTheDocument();
   });
 
   it("shows the page states", async () => {

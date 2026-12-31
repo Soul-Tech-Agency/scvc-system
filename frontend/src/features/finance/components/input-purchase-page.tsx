@@ -59,6 +59,7 @@ import {
   titleEditPath,
   titleHref,
 } from "../lib/paths";
+import { useSettlementAdvice } from "../lib/settlement-advice";
 import { unitCost } from "../lib/unit-cost";
 import { useCanAll } from "../lib/use-can-all";
 import { BlocksSkeleton, TitleSkeleton } from "./detail-parts";
@@ -288,6 +289,7 @@ function PurchaseStatus({
   onRefresh: () => void;
   headingRef: RefObject<HTMLHeadingElement | null>;
 }) {
+  const advice = useSettlementAdvice();
   if (purchase.status === "canceled") {
     return (
       <StatusBlock variant="default" icon={Ban} title={INPUT_PURCHASE_TEXTS.canceled} headingRef={headingRef}>
@@ -298,7 +300,7 @@ function PurchaseStatus({
   if (purchase.status === "reverted") {
     return (
       <StatusBlock variant="warning" icon={Undo2} title={INPUT_PURCHASE_TEXTS.reverted} headingRef={headingRef}>
-        <p>{INPUT_PURCHASE_TEXTS.revertedText}</p>
+        <p>{advice(INPUT_PURCHASE_TEXTS.revertedText)}</p>
         <StatusLinks purchase={purchase} withMovements={false} />
       </StatusBlock>
     );
@@ -377,6 +379,7 @@ function InputPurchaseView({
     ...(purchase.freight_id === null ? [] : ["freight:create"]),
   );
   const canEditTitle = useCan("title:update");
+  const advice = useSettlementAdvice();
   const canSeeHistory = useCan("change_record:read");
   const statusHeading = useRef<HTMLHeadingElement>(null);
   const reversed = useRef(false);
@@ -470,7 +473,7 @@ function InputPurchaseView({
             {purchase.title_has_settlements ? (
               <Alert variant="warning" role="status">
                 <TriangleAlert aria-hidden="true" />
-                <AlertDescription>{INPUT_PURCHASE_TEXTS.fixSettled}</AlertDescription>
+                <AlertDescription>{advice(INPUT_PURCHASE_TEXTS.fixSettled)}</AlertDescription>
               </Alert>
             ) : null}
             <div className="flex flex-wrap items-center gap-3">
@@ -491,7 +494,7 @@ function InputPurchaseView({
           </>
         ) : purchase.status === "reverted" ? (
           <div className="flex flex-col items-start gap-1 text-sm">
-            <p>{INPUT_PURCHASE_TEXTS.fixReverted}</p>
+            <p>{advice(INPUT_PURCHASE_TEXTS.fixReverted)}</p>
             {canSeeTitles && purchase.title_id ? (
               <TextLink href={titleHref(purchase.title_id, "payable")}>{INPUT_PURCHASE_TEXTS.seeTitle}</TextLink>
             ) : null}

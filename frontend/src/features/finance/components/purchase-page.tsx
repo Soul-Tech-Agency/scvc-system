@@ -66,6 +66,7 @@ import {
   titleHref,
 } from "../lib/paths";
 import { producerNoteLabel } from "../lib/producer-note";
+import { useSettlementAdvice } from "../lib/settlement-advice";
 import { useCanAll } from "../lib/use-can-all";
 import {
   WITHHOLDING_REASON_TEXTS,
@@ -123,7 +124,10 @@ export const PURCHASE_TEXTS = {
   canceledNoTitle: "Nada a pagar: a compra foi cancelada.",
   awaitingShort: "Aguardando o estoque",
   fix: "Como corrigir",
-  fixPending: "Defina o preço para gerar a conta a pagar. Se a compra foi registrada por engano, estorne.",
+  fixPending: (canPrice: boolean, canUndo: boolean) =>
+    `${canPrice ? "Defina o preço" : "Peça a quem pode definir o preço"} para gerar a conta a pagar. Se a compra foi registrada por engano, ${
+      canUndo ? "estorne" : "peça a quem pode estornar"
+    }.`,
   fixPriced: (canRedo: boolean) =>
     `Se esta compra foi registrada por engano, você pode estornar. O estoque volta ao que era e a conta a pagar fica como Estornada. Para mudar o preço ou a quantidade, ${
       canRedo ? "estorne e registre a compra de novo" : "peça a quem pode estornar e registrar a compra de novo"
@@ -220,6 +224,7 @@ function PurchaseStatus({
   const canUpdate = useCan("purchase:update");
   const canCreate = useCan("purchase:create");
   const canSeeTitles = useCan("title:read");
+  const advice = useSettlementAdvice();
   const titleLinks =
     canSeeTitles && purchase.title_id
       ? [{ href: titleHref(purchase.title_id, "payable"), label: PURCHASE_TEXTS.seeTitle }]
@@ -255,7 +260,7 @@ function PurchaseStatus({
   if (purchase.status === "reverted") {
     return (
       <StatusBlock variant="warning" icon={Undo2} title={commercialStatusLabel("reverted", "purchase")} headingRef={headingRef}>
-        <p>{PURCHASE_TEXTS.revertedText}</p>
+        <p>{advice(PURCHASE_TEXTS.revertedText)}</p>
         <StatusLinks links={titleLinks} />
       </StatusBlock>
     );
@@ -426,6 +431,7 @@ function ChangeTaxesButton({ purchase }: { purchase: Purchase }) {
   const canUpdate = useCan("purchase:update");
   const canReadTaxes = useCan("withholding_tax:read");
   const reasonId = useId();
+  const advice = useSettlementAdvice();
   if (!canUpdate || !canReadTaxes || (purchase.status !== "pending" && purchase.status !== "priced")) return null;
   const locked = purchase.status === "priced" && purchase.title_has_settlements === true;
   if (locked) {
@@ -435,7 +441,7 @@ function ChangeTaxesButton({ purchase }: { purchase: Purchase }) {
           {PURCHASE_TEXTS.changeTaxes}
         </Button>
         <p id={reasonId} className="max-w-xs text-sm text-muted-foreground md:text-right">
-          {PURCHASE_TEXTS.changeTaxesLocked}
+          {advice(PURCHASE_TEXTS.changeTaxesLocked)}
         </p>
       </div>
     );
@@ -573,6 +579,7 @@ function FixSection({
   const canRedo = useCanAll("movement:create", "purchase:create", "partner:read", "product:read", "harvest:read");
   const canReverseMovements = useCan("movement:create");
   const canSeeTitles = useCan("title:read");
+  const advice = useSettlementAdvice();
   const reverseButton =
     canReverseMovements && canReverse(purchase) ? (
       <Button
@@ -588,7 +595,7 @@ function FixSection({
   if (purchase.status === "pending") {
     body = (
       <>
-        <p className="max-w-prose text-sm">{PURCHASE_TEXTS.fixPending}</p>
+        <p className="max-w-prose text-sm">{PURCHASE_TEXTS.fixPending(canUpdate, canReverseMovements)}</p>
         <div className="flex flex-wrap gap-3">
           {canUpdate ? (
             <Button type="button" variant="outline" onClick={onDefinePrice} className="max-sm:w-full">
@@ -607,7 +614,7 @@ function FixSection({
           <Alert variant="warning" role="status">
             <TriangleAlert aria-hidden="true" />
             <AlertDescription className="flex flex-col items-start gap-1">
-              <p>{PURCHASE_TEXTS.fixSettled}</p>
+              <p>{advice(PURCHASE_TEXTS.fixSettled)}</p>
               {canSeeTitles && purchase.title_id ? (
                 <TextLink href={titleHref(purchase.title_id, "payable")} className="text-current underline">
                   {PURCHASE_TEXTS.seeTitle}
@@ -622,7 +629,7 @@ function FixSection({
   } else if (purchase.status === "reverted") {
     body = (
       <div className="flex flex-col items-start gap-1 text-sm">
-        <p>{PURCHASE_TEXTS.fixReverted}</p>
+        <p>{advice(PURCHASE_TEXTS.fixReverted)}</p>
         {canSeeTitles && purchase.title_id ? (
           <TextLink href={titleHref(purchase.title_id, "payable")}>{PURCHASE_TEXTS.seeTitle}</TextLink>
         ) : null}

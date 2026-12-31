@@ -35,6 +35,7 @@ import {
   sortedAllocations,
 } from "../lib/withdrawal-waiver";
 import { serviceContractPath } from "../service-contracts/lib/names";
+import { useSettlementAdvice } from "../lib/settlement-advice";
 import { SHAREHOLDER_TEXTS, shareholderCase } from "../lib/shareholder-exemption";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import {
@@ -206,6 +207,7 @@ function WithdrawalStatus({
   const canSeeTitles = useCan("title:read");
   const isOwner = useIsOwner();
   const settings = useFinanceSettings();
+  const advice = useSettlementAdvice();
   const settled = withdrawal.title_has_settlements === true;
   const titleLinks =
     canSeeTitles && withdrawal.title_id
@@ -302,7 +304,7 @@ function WithdrawalStatus({
   if (withdrawal.status === "reverted") {
     return (
       <StatusBlock variant="warning" icon={Undo2} title={commercialStatusLabel("reverted", "withdrawal")} headingRef={headingRef}>
-        <p>{WITHDRAWAL_TEXTS.revertedText}</p>
+        <p>{advice(WITHDRAWAL_TEXTS.revertedText)}</p>
         <StatusLinks links={titleLinks} />
       </StatusBlock>
     );
@@ -372,6 +374,7 @@ function FixSection({
   const canSeeTitles = useCan("title:read");
   const canOpenTickets = useTicketLinks();
   const canSeeHistory = useCan("change_record:read");
+  const advice = useSettlementAdvice();
   const settled = withdrawal.title_has_settlements === true;
   const titleLink =
     canSeeTitles && withdrawal.title_id ? (
@@ -440,7 +443,7 @@ function FixSection({
     body = settled ? (
       <>
         <div className="flex flex-col items-start gap-1 text-sm">
-          <p className="max-w-prose">{WITHDRAWAL_TEXTS.fixSettled}</p>
+          <p className="max-w-prose">{advice(WITHDRAWAL_TEXTS.fixSettled)}</p>
           {titleLink}
         </div>
         {origin}
@@ -455,7 +458,7 @@ function FixSection({
   } else if (withdrawal.status === "reverted") {
     body = (
       <div className="flex flex-col items-start gap-1 text-sm">
-        <p>{WITHDRAWAL_TEXTS.fixReverted}</p>
+        <p>{advice(WITHDRAWAL_TEXTS.fixReverted)}</p>
         {titleLink}
       </div>
     );

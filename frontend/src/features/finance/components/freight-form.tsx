@@ -80,6 +80,7 @@ import {
 } from "../lib/labels";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { OPERATION_PATHS, ticketPath, titleHref } from "../lib/paths";
+import { useSettlementAdvice } from "../lib/settlement-advice";
 import { useCanAll } from "../lib/use-can-all";
 import { usePoliteText } from "../lib/use-polite-text";
 import {
@@ -334,6 +335,7 @@ function FreightFormBody({ mode }: { mode: Mode }) {
   const canReadPartners = useCan("partner:read");
   const canReadFreights = useCan("freight:read");
   const canRedo = useCanAll("freight:delete", "freight:create", "partner:read");
+  const advice = useSettlementAdvice();
   const leavePath = canReadFreights ? OPERATION_PATHS.freights : "/";
   const [ticket, setTicket] = useState<Ticket | null>(mode.kind === "create" ? mode.ticket : null);
   const editTicket = useQuery({
@@ -645,7 +647,7 @@ function FreightFormBody({ mode }: { mode: Mode }) {
         <Alert variant="info" role="status">
           <Info aria-hidden="true" />
           <AlertDescription className="flex flex-col items-start gap-1">
-            <p>{FREIGHT_FORM_TEXTS.settled}</p>
+            <p>{advice(FREIGHT_FORM_TEXTS.settled)}</p>
             {current.title_id ? (
               <Link href={titleHref(current.title_id, "payable")} className="font-medium">
                 {FREIGHT_FORM_TEXTS.seeTitle}

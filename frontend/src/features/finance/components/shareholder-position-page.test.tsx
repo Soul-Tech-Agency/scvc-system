@@ -1,5 +1,6 @@
 import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Activity, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { saveBlob } from "@/lib/files";
@@ -62,6 +63,20 @@ function noPrice(): ShareholderPosition {
 
 function plain(element: HTMLElement): string {
   return (element.textContent ?? "").replace(/ /g, " ");
+}
+
+function KeptPage() {
+  const [shown, setShown] = useState(true);
+  return (
+    <>
+      <button type="button" onClick={() => setShown((visible) => !visible)}>
+        Trocar de página
+      </button>
+      <Activity mode={shown ? "visible" : "hidden"}>
+        <ShareholderPositionPage partnerId={PARTNER_ID} />
+      </Activity>
+    </>
+  );
 }
 
 describe("Posição do sócio (detail)", () => {
@@ -372,6 +387,19 @@ describe("Posição do sócio (detail)", () => {
     expect(await screen.findByRole("heading", { level: 2, name: "Não cobrado (fora das somas)" })).toBeInTheDocument();
     expect(screen.getByText("Motivo: Acordo entre sócios")).toBeInTheDocument();
     expect(screen.getByText("Decidido por Lauro em 10/12/2026")).toBeInTheDocument();
+  });
+
+  it("sets the paper only while it is the page on the screen", async () => {
+    serve(() => aPosition());
+    renderInCompany(<KeptPage />);
+    await screen.findByRole("button", { name: "Imprimir ou salvar PDF" });
+    const rules = [...document.querySelectorAll("style")].find((style) => style.textContent?.includes("@page"));
+    expect(rules?.media).toBe("");
+    await userEvent.click(screen.getByRole("button", { name: "Trocar de página" }));
+    expect(rules?.isConnected).toBe(true);
+    expect(rules?.media).toBe("not all");
+    await userEvent.click(screen.getByRole("button", { name: "Trocar de página" }));
+    expect(rules?.media).toBe("");
   });
 
   it("downloads the CSV built in the browser and prints the page (AC-29a)", async () => {

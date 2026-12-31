@@ -319,6 +319,15 @@ describe("TransactionsPage", () => {
     expect(remove).toHaveTextContent("Desfaça a devolução na conta a receber.");
   });
 
+  it("sends who can't undo a customer's credit given back to who can", async () => {
+    setup([aTransaction({ origin: "credit_return", origin_id: "x1", category_id: null, category_name: null })]);
+    renderPage(<TransactionsPage />, { membership: restrictedTo("transaction:read", "transaction:delete", "title:read") });
+    const menu = await openMenu("Tarifa bancária");
+    expect(within(menu).getByRole("menuitem", { name: /^Estornar/ })).toHaveTextContent(
+      "Peça a quem pode desfazer a devolução na conta a receber.",
+    );
+  });
+
   describe("on a credit card", () => {
     const charge = aTransaction({ account_id: CARD_ID, account_name: "Cartão Exemplo", description: "Anuidade" });
     const itemsOf = async (description: string) =>
@@ -552,7 +561,14 @@ describe("TransactionsPage", () => {
     await waitFor(() => expect(success).toHaveBeenCalledWith("Transferência estornada."));
   });
 
-  it("shows the refusal of a baixa's lançamento inside the dialog", async () => {
+  it.each([
+    ["who can reverse the baixa", undefined, "estorne a baixa na página da conta."],
+    [
+      "who can't",
+      restrictedTo("transaction:read", "transaction:delete", "account:read"),
+      "peça a quem pode estornar a baixa na página da conta.",
+    ],
+  ])("shows the refusal of a baixa's lançamento inside the dialog, to %s", async (_, membership, step) => {
     setup([fee]);
     server.use(
       http.delete("/transactions/{id}", ({ response }) =>
@@ -561,7 +577,7 @@ describe("TransactionsPage", () => {
         ),
       ),
     );
-    renderPage(<TransactionsPage />);
+    renderPage(<TransactionsPage />, { membership });
     const menu = await openMenu("Tarifa bancária");
     await userEvent.click(within(menu).getByRole("menuitem", { name: "Estornar" }));
     const dialog = await screen.findByRole("alertdialog");
@@ -569,7 +585,7 @@ describe("TransactionsPage", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
     const alert = await within(dialog).findByRole("alert");
     expect(alert).toHaveTextContent("Este lançamento é de uma baixa: estorne a baixa para removê-lo.");
-    expect(alert).toHaveTextContent("Para desfazer este lançamento, estorne a baixa na página da conta.");
+    expect(alert).toHaveTextContent(`Para desfazer este lançamento, ${step}`);
   });
 
   it("shows the refusal of a closed month inside the dialog, with the reason kept", async () => {

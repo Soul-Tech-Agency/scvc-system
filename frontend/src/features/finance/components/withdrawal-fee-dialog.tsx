@@ -34,6 +34,7 @@ import { useFinanceSettings } from "../api/settings";
 import { useUpdateWithdrawal, withdrawalQueryOptions, type Withdrawal } from "../api/withdrawals";
 import { producerName, sacksText } from "../lib/commercial";
 import { FINANCE_PATHS, titleHref } from "../lib/paths";
+import { useSettlementAdvice } from "../lib/settlement-advice";
 import { SHAREHOLDER_TEXTS } from "../lib/shareholder-exemption";
 import { usePoliteText } from "../lib/use-polite-text";
 import {
@@ -138,6 +139,7 @@ function FeeForm({
   const queryClient = useQueryClient();
   const isOwner = useIsOwner();
   const canSeeTitles = useCan("title:read");
+  const advice = useSettlementAdvice();
   const settings = useFinanceSettings();
   const defaultFee = settings.data?.drying_cleaning_fee_per_sack ?? null;
   const [current, setCurrent] = useState(savedFee(withdrawal));
@@ -245,7 +247,7 @@ function FeeForm({
           <CircleAlert aria-hidden="true" />
           <AlertDescription className="flex flex-col items-start gap-1">
             <p>{blocking.message}</p>
-            <p>{WITHDRAWAL_FEE_TEXTS.settled}</p>
+            <p>{advice(WITHDRAWAL_FEE_TEXTS.settled)}</p>
             {canSeeTitles && withdrawal.title_id ? (
               <TextLink href={titleHref(withdrawal.title_id, "receivable")} className="text-current underline">
                 {WITHDRAWAL_FEE_TEXTS.seeTitle}
