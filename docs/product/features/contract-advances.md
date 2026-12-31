@@ -1,6 +1,6 @@
 # Advances on a grain contract ("Adiantamentos")
 
-**Status:** specified; Q1 to Q3 decided by the user (2026-12-30); slices 1 to 5, the server of slices 7 and 8, and the screens of slices 6 (but the ticket's undo), 7 and 8 built, registering, linking, deducting and returning switched off by `CONTRACT_ADVANCE_ACTIVE` in the server and `CONTRACT_ADVANCES_OFFERED` on the screen; the server of slices 9 and 10 built too; next are the ticket's undo and the screens of slices 9 and 10 · **Track:** Full (money, migration) · **Modules:** `finance`, frontend; read by `mcp` · **Company kinds:** grain merchant (purchase and sale contracts) and farm (sale contracts only) · **Input:** user, 2026-12-29, CON-21 ("existe um adiantamento no pagamento do contrato, acho bom que isso seja explícito") and CON-P2 ("Ligar ao contrato e abater, com confirmação") · **Rules:** [Contracts](../../../backend/crates/finance/docs/contracts.md), [Titles and settlements](../../../backend/crates/finance/docs/titles-and-settlements.md), [Purchases, sales, withdrawals](../../../backend/crates/finance/docs/purchases-sales-withdrawals.md), [Period close](../../../backend/crates/finance/docs/period-close.md), [Brokerage](../../../backend/crates/finance/docs/brokerage.md) · Related: [barter](barter.md), [contract-short-close-charge](contract-short-close-charge.md)
+**Status:** specified; Q1 to Q3 decided by the user (2026-12-30); slices 1 to 5, the server of slices 7 and 8, and the screens of slices 6 (but the ticket's undo) to 10 built, registering, linking, deducting and returning switched off by `CONTRACT_ADVANCE_ACTIVE` in the server and `CONTRACT_ADVANCES_OFFERED` on the screen; the server of slices 9 and 10 built too; next is the ticket's undo · **Track:** Full (money, migration) · **Modules:** `finance`, frontend; read by `mcp` · **Company kinds:** grain merchant (purchase and sale contracts) and farm (sale contracts only) · **Input:** user, 2026-12-29, CON-21 ("existe um adiantamento no pagamento do contrato, acho bom que isso seja explícito") and CON-P2 ("Ligar ao contrato e abater, com confirmação") · **Rules:** [Contracts](../../../backend/crates/finance/docs/contracts.md), [Titles and settlements](../../../backend/crates/finance/docs/titles-and-settlements.md), [Purchases, sales, withdrawals](../../../backend/crates/finance/docs/purchases-sales-withdrawals.md), [Period close](../../../backend/crates/finance/docs/period-close.md), [Brokerage](../../../backend/crates/finance/docs/brokerage.md) · Related: [barter](barter.md), [contract-short-close-charge](contract-short-close-charge.md)
 
 All names and figures here are invented.
 
@@ -219,7 +219,7 @@ Each is at most one day. "Useful" says what the user has once it is live.
 | 9 | Fixations' bills (sale contracts a fixar), API and proposal | 26, 31 | 5, 6 | contracts a fixar too |
 | 10 | Cash forecast | 49 | 5 | the forecast counts the advances |
 
-Slices 2, 3, and 4 are plan item N9b; 5, 6, and 9 are N9c. Slice 7 may run beside 5. Until slice 9, a fixation's bill offers no deduction and the contract says "Abatimento em contrato a fixar ainda não está disponível.".
+Slices 2, 3, and 4 are plan item N9b; 5, 6, and 9 are N9c. Slice 7 may run beside 5.
 
 ## Out of scope
 

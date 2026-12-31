@@ -59,6 +59,8 @@ A `Dialog` (it has fields; never an `AlertDialog`), `sm:max-w-md` (`sm:max-w-2xl
 
 ### Errors (the dialog stays open and keeps what was typed)
 
+A refusal that leaves only "Fechar" puts the focus on it; one with an action, on the action.
+
 | Answer | Where | Text |
 |---|---|---|
 | 422 `invalid` on `amount`, `settled_on`, `reason` | under the field, step 1 (a preview error in step 2 sends the person back to step 1 with the message) | the API's message |

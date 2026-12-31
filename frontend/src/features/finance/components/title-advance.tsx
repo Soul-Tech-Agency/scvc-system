@@ -76,6 +76,7 @@ export function useTitleAdvance(
             offsetId: settlement.offset_id,
             titleId: title.id,
             ...deductionOnBill(title.settlements, settlement.offset_id),
+            asksLoad: (title.payment_loads?.length ?? 0) > 0,
           });
           setUndoOpen(true);
         }

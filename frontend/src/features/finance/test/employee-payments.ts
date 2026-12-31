@@ -157,7 +157,10 @@ export function serveEmployeePaymentSummary(rows: (query: URLSearchParams) => Em
   return record;
 }
 
-export function serveEmploymentKind(kindOf: (partnerId: string) => "registered" | "day_laborer" | null): void {
+export function serveEmploymentKind(
+  kindOf: (partnerId: string) => "registered" | "day_laborer" | null,
+  overrides: Partial<components["schemas"]["EmployeeData"]> = {},
+): void {
   server.use(
     http.get("/employees", ({ request, response }) => {
       const partnerId = new URL(request.url).searchParams.get("partner_id") ?? "";
@@ -193,6 +196,7 @@ export function serveEmploymentKind(kindOf: (partnerId: string) => "registered" 
               version: 1,
               created_at: "2026-01-05T12:00:00Z",
               deleted_at: null,
+              ...overrides,
             },
           ]
         : [];

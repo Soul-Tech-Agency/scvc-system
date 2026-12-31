@@ -272,7 +272,9 @@ describe("Não cobrar: API errors", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Conferir" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(text);
     expect(within(dialog).queryByRole("button", { name: "Conferir" })).not.toBeInTheDocument();
-    await userEvent.click(within(dialog).getByText("Fechar", { selector: "button" }));
+    const close = within(dialog).getByText("Fechar", { selector: "button" });
+    await waitFor(() => expect(close).toHaveFocus());
+    await userEvent.click(close);
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
@@ -289,7 +291,9 @@ describe("Não cobrar: API errors", () => {
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(message);
     expect(error).not.toHaveBeenCalled();
     expect(within(dialog).queryByRole("button", { name: "Confirmar" })).not.toBeInTheDocument();
-    await userEvent.click(within(dialog).getByText("Fechar", { selector: "button" }));
+    const close = within(dialog).getByText("Fechar", { selector: "button" });
+    await waitFor(() => expect(close).toHaveFocus());
+    await userEvent.click(close);
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 

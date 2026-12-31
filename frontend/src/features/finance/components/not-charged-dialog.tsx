@@ -507,7 +507,7 @@ function NotChargedFlow({
     if (pending) return;
     if (problem?.action === "refresh" || problem?.action === "recheck" || problem?.action === "resend")
       problemAction.current?.focus();
-    else if (problem?.action === "another") backButton.current?.focus();
+    else if (problem?.action === "another" || problem?.action === "close") backButton.current?.focus();
     else if (problem?.action === null) confirmButton.current?.focus();
   }, [problem, pending]);
 
@@ -744,7 +744,7 @@ function NotChargedFlow({
       </fieldset>
       <DialogFooter className="max-sm:flex-col-reverse max-sm:gap-2">
         {closing ? (
-          <Button type="button" variant="outline" className="max-sm:w-full" onClick={onClose}>
+          <Button ref={backButton} type="button" variant="outline" className="max-sm:w-full" onClick={onClose}>
             {NOT_CHARGED_TEXTS.close}
           </Button>
         ) : step === 1 ? (

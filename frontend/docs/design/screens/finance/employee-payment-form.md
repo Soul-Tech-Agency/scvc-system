@@ -217,6 +217,19 @@ While it applies, for who can choose the part, the notice of step 1 is "Já exis
 
 **Refusals of a part:** one of the account or of the date, `period_closed` included, goes under that field. `settlement_exceeds_installment`, `conflict`, `not_found` and `forbidden` go to the `Alert` at the top of step 2 with the API's message; the salary is read again, and the next save asks again. In a closed month a part is accepted, because paying is free, and "É o salário inteiro" gets the `Alert` of "Closed month".
 
+**A month not launched yet** (#183, AC-19 and AC-20; the texts beside the buttons and the line under the title are proposed). For a Salário of a month after the current one, with `employee_payment:read`, when no Salário of that month is registered and, for who has `employee:read`, the employee is active, has an automatic salary bigger than the value and it starts by that month. "Já foi pago" or "A pagar":
+
+```
+O salário de 01/2027 ainda não foi lançado. Este pagamento é uma parte dele?
+Nada foi registrado ainda.
+[ É uma parte ]          Fica registrado como Adiantamento (vale) de 01/2027 e sai do
+                         salário quando ele for lançado.
+[ É o salário inteiro ]  O salário automático de 01/2027 não será lançado.
+                                                                          [ Voltar ]
+```
+
+With vale of that month not taken off yet, or of an earlier one that goes on, "É o salário inteiro" also says "Há R$ 500,00 de vale a descontar, que não sai de um salário lançado à mão. Digite o valor já sem ele." "É uma parte" sends the same payment with `kind: advance`; "É o salário inteiro" registers it as typed, and if the month was launched meanwhile the server's question comes. When a read fails, nothing is asked.
+
 At 320 px each button takes the full width, with its sentence right under it (`aria-describedby`), and the window scrolls. Focus starts on "Voltar".
 
 ## Sending again

@@ -31,7 +31,6 @@ export const ADVANCE_TEXTS = {
   rowBalance: "Saldo",
   linked: "Lançamento já existente",
   reversedBadge: "Estornado",
-  saleToBeFixed: "Abatimento em contrato a fixar ainda não está disponível.",
   seeTitle: "Ver a conta",
   seeContract: "Ver o contrato",
   register: "Registrar adiantamento",
@@ -272,16 +271,20 @@ export function undoDeductionTitle(amount: number): string {
   return `Desfazer o abatimento de ${formatMoney(amount)}?`;
 }
 
-export function loadOfText(loadOn: string): string {
-  return `Carga de ${formatDate(loadOn)}`;
+export function billOriginText(on: string, fixation: boolean | undefined): string {
+  return `${fixation ? "Fixação" : "Carga"} de ${formatDate(on)}`;
 }
 
-export function openBillText({ load_on, due_on, open_amount }: AdvanceOpenTitle): string {
-  return `${loadOfText(load_on)} · vence ${formatDate(due_on)} · falta ${formatMoney(open_amount)}`;
+export function openBillText({ load_on, fixation, due_on, open_amount }: AdvanceOpenTitle): string {
+  return `${billOriginText(load_on, fixation)} · vence ${formatDate(due_on)} · falta ${formatMoney(open_amount)}`;
 }
 
-export function deductFromLoadName(load: { id: string; on: string }, loads: readonly { id: string; on: string }[]): string {
-  const name = `Abater adiantamento da carga de ${formatDate(load.on)}`;
+export function deductFromLoadName(
+  load: { id: string; on: string },
+  loads: readonly { id: string; on: string }[],
+  what: "carga" | "fixação" = "carga",
+): string {
+  const name = `Abater adiantamento da ${what} de ${formatDate(load.on)}`;
   const sameDay = loads.filter((other) => other.on === load.on);
   if (sameDay.length < 2) return name;
   return `${name}, ${sameDay.findIndex((other) => other.id === load.id) + 1} de ${sameDay.length}`;

@@ -11,6 +11,7 @@ import { restrictedTo } from "@/test/render";
 
 import type { AdvanceOpenTitle, ContractAdvance } from "../api/contract-advances";
 import type { Contract } from "../api/contracts";
+import type { Fixation } from "../api/fixations";
 import type { Purchase } from "../api/purchases";
 import type { Sale } from "../api/sales";
 import { aBillAdvance, aLoadBill, advancesOf, anAdvance, anAdvanceMove } from "../test/contract-advances";
@@ -18,6 +19,7 @@ import {
   SPLIT_CONTRACT_A,
   TITLE_ID,
   aContract,
+  aFixation,
   aPurchase,
   aSale,
   aSaleAllocation,
@@ -29,11 +31,13 @@ import {
   serveAccounts,
   serveContract,
   serveContractLinks,
+  serveContracts,
   serveFixations,
   servePurchases,
   serveSales,
 } from "../test/helpers";
 import { ContractPage } from "./contract-page";
+import { ContractsPage } from "./contracts-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 
@@ -77,10 +81,15 @@ function withAdvances(open: AdvanceOpenTitle[], ...items: ContractAdvance[]): Pi
 
 function show(
   contract: Contract,
-  { purchases = [], sales = [], ...options }: { purchases?: Purchase[]; sales?: Sale[] } & Parameters<typeof renderPage>[1] = {},
+  {
+    purchases = [],
+    sales = [],
+    fixations = [],
+    ...options
+  }: { purchases?: Purchase[]; sales?: Sale[]; fixations?: Fixation[] } & Parameters<typeof renderPage>[1] = {},
 ) {
   serveContractLinks(() => []);
-  serveFixations(() => []);
+  serveFixations(() => fixations);
   servePurchases(() => purchases);
   serveSales(() => sales);
   serveAccounts([anAccount()]);
@@ -280,5 +289,143 @@ describe("the bills of the loads", () => {
     expect(await seriousAxeViolations()).toEqual([]);
     setViewportWidth(320);
     expect(await seriousAxeViolations()).toEqual([]);
+  });
+});
+
+describe("the bills of the fixations", () => {
+  const FROM_THE_FIXATION = "Abater adiantamento da fixação de 10/03/2026";
+  const fixation = aFixation({
+    receivable_settled_amount: 1_500_000,
+    receivable_open_amount: 6_300_000,
+    receivable_advance_amount: 1_000_000,
+    receivable_advance_available: 1_000_000,
+  });
+  const bill: AdvanceOpenTitle = {
+    title_id: TITLE_ID,
+    load_on: "2026-03-10",
+    due_on: "2026-04-10",
+    open_amount: 6_300_000,
+    fixation: true,
+  };
+
+  function answerFixation(registered: Fixation) {
+    server.use(http.post("/fixations", ({ response }) => response(201).json({ data: registered })));
+  }
+
+  async function registerFixation() {
+    const dialog = await screen.findByRole("dialog", { name: "Registrar fixação" });
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Preço por saca (do comprador)" }), "13000");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Registrar fixação" }));
+  }
+
+  it("shows what was deducted, received and left, and deducts from the fixation", async () => {
+    const other = aFixation({ id: "f2", fixed_on: "2026-03-20", receivable_id: null, receivable_amount: null });
+    show(aSaleContract(withAdvances([bill, { ...bill, title_id: OTHER_TITLE }], anAdvance())), {
+      fixations: [fixation, other],
+    });
+    expect(screen.queryByText(/ainda não está disponível/)).not.toBeInTheDocument();
+    const list = await screen.findByRole("list", { name: "Fixações do contrato" });
+    const [first, second] = within(list).getAllByRole("listitem");
+    expect(plain(first)).toContain("AbatidoR$ 10.000,00RecebidoR$ 5.000,00Em abertoR$ 63.000,00");
+    expect(plain(second)).not.toContain("Abatido");
+    expect(within(list).getAllByRole("button", { name: /^Abater/ })).toHaveLength(1);
+    await userEvent.click(within(first).getByRole("button", { name: FROM_THE_FIXATION }));
+    await amount();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    await userEvent.click(within(await block()).getByRole("button", { name: DEDUCT }));
+    const dialog = await screen.findByRole("dialog", { name: DEDUCT });
+    expect(within(dialog).getByRole("combobox", { name: "Conta" })).toHaveTextContent(
+      "Fixação de 10/03/2026 · vence 10/04/2026 · falta R$ 63.000,00",
+    );
+  });
+
+  it.each([
+    ["with the switch off", false, aSaleContract(withAdvances([bill], anAdvance()))],
+    ["on a contract without an advance", true, aSaleContract(withAdvances([]))],
+  ] as const)("keeps today's table %s, and reads nothing more", async (_, on, contract) => {
+    offered.value = on;
+    const read = show(contract, { fixations: [aFixation()] });
+    const table = await screen.findByRole("table", { name: "Fixações do contrato" });
+    expect(table).not.toHaveTextContent("Abatido");
+    expect(screen.queryByRole("button", { name: FROM_THE_FIXATION })).not.toBeInTheDocument();
+    expect(read).toEqual([]);
+  });
+
+  it("offers to deduct right after registering the fixation, and leaves the person on Fixações", async () => {
+    show(aSaleContract(withAdvances([], anAdvance())));
+    answerFixation(fixation);
+    await userEvent.click((await screen.findAllByRole("button", { name: "Registrar fixação" }))[0]);
+    await registerFixation();
+    const dialog = await screen.findByRole("dialog", { name: DEDUCT });
+    await amount();
+    await waitFor(() => expect(within(dialog).getByRole("heading", { name: DEDUCT })).toHaveFocus());
+    await userEvent.click(within(dialog).getByRole("button", { name: "Agora não" }));
+    await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: "Fixações" })).toHaveFocus());
+  });
+
+  it("offers nothing after a fixation with nothing to deduct", async () => {
+    const read = show(aSaleContract(withAdvances([], anAdvance())));
+    answerFixation(aFixation());
+    await userEvent.click((await screen.findAllByRole("button", { name: "Registrar fixação" }))[0]);
+    await registerFixation();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(read).toEqual([]);
+  });
+
+  it.each([
+    ["offers it from the contracts list too", true],
+    ["offers nothing from the list with the switch off", false],
+  ] as const)("%s", async (_, on) => {
+    offered.value = on;
+    serveContracts(() => [aSaleContract({ partner_name: "Ana" })]);
+    server.use(http.get("/titles/{id}", ({ response }) => response(200).json({ data: aLoadBill() })));
+    answerFixation(fixation);
+    renderPage(<ContractsPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Ações do contrato com Ana" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Registrar fixação" }));
+    await registerFixation();
+    if (on) expect(await screen.findByRole("dialog", { name: DEDUCT })).toBeInTheDocument();
+    else await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("names the fixation in the advance's movements, and asks which load when undoing", async () => {
+    show(
+      aSaleContract(
+        withAdvances(
+          [],
+          anAdvance({
+            balance: 1_500_000,
+            moves: [anAdvanceMove({ offset_id: "o1", load_on: "2026-03-10", fixation: true })],
+          }),
+        ),
+      ),
+    );
+    const undone = "01960000-0000-7000-8000-0000000c0011";
+    const title = {
+      ...aLoadBill(),
+      payment_loads: [
+        { sale_id: "01960000-0000-7000-8000-0000000c0010", sold_on: "2026-03-05", quantity: 6_000_000, value: 150_000, undone: false },
+        { sale_id: undone, sold_on: "2026-03-06", quantity: 6_000_000, value: 150_000, undone: true },
+      ],
+    };
+    const bodies: unknown[] = [];
+    server.use(
+      http.get("/titles/{id}", ({ response }) => response(200).json({ data: title })),
+      http.post("/offsets/{id}/reverse", async ({ request, response }) => {
+        bodies.push(await request.json());
+        return response(200).json({ data: aLoadBill() });
+      }),
+    );
+    const section = await block();
+    expect(within(section).getByText(/· Fixação de 10\/03\/2026$/)).toBeInTheDocument();
+    await userEvent.click(within(section).getByRole("button", { name: UNDO }));
+    const dialog = await screen.findByRole("alertdialog");
+    await userEvent.click(await within(dialog).findByRole("radio", { name: /^Carga de 06\/03\/2026/ }));
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo" }), "Abatido na conta errada.");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Desfazer abatimento" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({ title_id: TITLE_ID, load_sale_id: undone });
   });
 });
