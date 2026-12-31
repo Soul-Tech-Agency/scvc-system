@@ -1,22 +1,50 @@
-import { focusManager } from "@tanstack/react-query";
+import { focusManager, onlineManager } from "@tanstack/react-query";
 import { act, configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { components } from "@/lib/api/schema";
 import { seriousAxeViolations } from "@/test/axe";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
-import { renderInCompany, restrictedTo } from "@/test/render";
+import { createTestQueryClient, renderInCompany, restrictedTo } from "@/test/render";
+import { gate } from "@/test/uploads";
 
+import { dailyReportKeys } from "../api/keys";
 import type { RoutineRun } from "../api/routine-runs";
 import type { Task } from "../api/tasks";
-import { SECTOR_ID, aRoutineRun, aTask, concludedRun } from "../test/factories";
-import { errorJson, pageMeta, wire } from "../test/helpers";
+import { ALL_VISITED } from "../lib/inspection-round";
+import { AREA_ID, SECTOR_ID, aRoutineRun, aSector, aTask, concludedRun } from "../test/factories";
+import { errorJson, pageMeta, serveSectors, wire } from "../test/helpers";
 import { TodayPage } from "./today-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 5_000 });
+
+type ReportData = components["schemas"]["DailyReportData"];
+
+const TODAY = "2026-10-17";
+const DOES_THE_ROUND = ["observation:create", "observation:read"];
+const SHED = { id: AREA_ID, name: "Barracão" };
+const VISITED: ReportData["areas"] = [
+  { ...SHED, sectors: [{ id: SECTOR_ID, name: "Oficina", score: 5, points: [] }] },
+];
+const toVisit = (sectors: number): ReportData["not_visited"] =>
+  Array.from({ length: sectors }, (_, index) => ({
+    area: SHED,
+    sector: { id: `s${index}`, name: `Setor ${index}` },
+    last_observed_on: null,
+  }));
+const aReport = (report: Partial<ReportData> = {}): ReportData => ({
+  date: TODAY,
+  inspected_by: [],
+  areas: [],
+  not_visited: [],
+  routines: [],
+  ...report,
+});
 
 const watered = concludedRun(aRoutineRun({ id: "r1", title: "Dar água aos bezerros" }), []);
 const swept = aRoutineRun({ id: "r2", title: "Limpar a moega", sector: { id: SECTOR_ID, name: "Moega" }, items: [] });
@@ -40,7 +68,29 @@ function serveToday(runs: RoutineRun[], tasks: Task[]) {
   return calls;
 }
 
-const open = () => renderInCompany(<TodayPage />, { membership: restrictedTo() });
+function serveReport(report: Partial<ReportData> = {}): string[] {
+  const days: string[] = [];
+  server.use(
+    http.get("/daily-reports/{date}", ({ params, response }) => {
+      days.push(params.date);
+      return response(200).json({ data: aReport({ date: params.date, ...report }) });
+    }),
+  );
+  return days;
+}
+
+function refuseReport(status: number) {
+  server.use(
+    http.get("/daily-reports/{date}", ({ response }) =>
+      response.untyped(HttpResponse.json(errorJson("refused", "Erro inesperado."), { status })),
+    ),
+  );
+}
+
+const open = (...permissions: string[]) =>
+  renderInCompany(<TodayPage />, { membership: restrictedTo(...permissions) });
+
+const round = () => screen.findByRole("region", { name: "Vistoria de hoje" });
 
 const links = (block: HTMLElement) =>
   within(block)
@@ -54,6 +104,7 @@ describe("TodayPage", () => {
   });
 
   afterEach(() => {
+    onlineManager.setOnline(true);
     focusManager.setFocused(undefined);
     vi.useRealTimers();
   });
@@ -138,5 +189,152 @@ describe("TodayPage", () => {
       focusManager.setFocused(true);
     });
     await waitFor(() => expect(calls).toEqual({ runs: 2, tasks: 2 }));
+  });
+
+  it("never shows yesterday's routines and tasks as today's when the day turns with the page open", async () => {
+    serveToday([watered], [later]);
+    open();
+    expect(await screen.findByText("1 de 1 feita")).toBeInTheDocument();
+    expect(await screen.findByText("Nenhuma tarefa atrasada nem para hoje.")).toBeInTheDocument();
+
+    vi.setSystemTime(new Date("2026-10-18T10:00:00Z"));
+    server.use(
+      http.get("/routine-runs/mine", ({ response }) => response(500).json(errorJson("internal", "Erro inesperado."))),
+      http.get("/tasks/mine", ({ response }) => response(500).json(errorJson("internal", "Erro inesperado."))),
+    );
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    expect(await screen.findByText("Domingo, 18/10/2026")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getAllByText("Erro inesperado.")).toHaveLength(2));
+    expect(screen.queryByText("1 de 1 feita")).not.toBeInTheDocument();
+    expect(screen.queryByText("Nenhuma tarefa atrasada nem para hoje.")).not.toBeInTheDocument();
+
+    serveToday([fed], [dueToday]);
+    for (const retry of screen.getAllByRole("button", { name: "Tentar de novo" })) await userEvent.click(retry);
+    expect(await screen.findByText("0 de 1 feita")).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Limpar o pátio" })).toBeInTheDocument();
+  });
+
+  it("says that there is no connection when the day turns without signal", async () => {
+    serveToday([watered], [dueToday]);
+    const { rerender } = open();
+    await screen.findByText("1 de 1 feita");
+    await screen.findByText("Vence hoje");
+    onlineManager.setOnline(false);
+    vi.setSystemTime(new Date("2026-10-18T10:00:00Z"));
+    rerender(<TodayPage />);
+    expect(screen.getAllByText("Sem conexão com o servidor. Confira a internet e tente de novo.")).toHaveLength(2);
+    expect(screen.queryByText("Vence hoje")).not.toBeInTheDocument();
+    expect(screen.queryByText("1 de 1 feita")).not.toBeInTheDocument();
+  });
+});
+
+describe("the round on the page Hoje", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-17T15:00:00Z"));
+  });
+
+  afterEach(() => vi.useRealTimers());
+
+  it.each<[number, ReportData["areas"], string, string]>([
+    [3, VISITED, "3 setores faltam visitar.", "Fazer a vistoria"],
+    [1, [], "1 setor falta visitar.", "Fazer a vistoria"],
+    [0, VISITED, ALL_VISITED, "Ver a vistoria"],
+  ])("tells who does the round that %i sectors are left, reading only the day's report", async (left, areas, text, link) => {
+    serveToday([fed], [dueToday]);
+    const days = serveReport({ areas, not_visited: toVisit(left) });
+    const sectors = serveSectors([aSector()]);
+    const { container } = open(...DOES_THE_ROUND);
+    const block = await round();
+    expect(within(block).getByText(text)).toBeInTheDocument();
+    expect(links(block)).toEqual([[link, "/tarefas/vistoria"]]);
+    expect([days, sectors.queries.length]).toEqual([[TODAY], 0]);
+    expect(await seriousAxeViolations(container)).toEqual([]);
+  });
+
+  it("asks whether the company has sectors only when the report names none", async () => {
+    serveToday([], []);
+    serveReport();
+    const sectors = serveSectors([aSector()]);
+    open(...DOES_THE_ROUND);
+    expect(await round()).toHaveTextContent(ALL_VISITED);
+    expect(sectors.queries.map(String)).toEqual(["per_page=1"]);
+    expect(screen.queryByText("Nada para você hoje")).not.toBeInTheDocument();
+  });
+
+  it.each<[string[]]>([[["observation:create"]], [DOES_THE_ROUND]])(
+    "isn't there in a company without sectors, for who has %j",
+    async (permissions) => {
+      serveToday([], []);
+      serveReport();
+      serveSectors([]);
+      open(...permissions);
+      expect(await screen.findByRole("heading", { name: "Nada para você hoje" })).toBeInTheDocument();
+      expect(screen.queryByRole("region")).not.toBeInTheDocument();
+    },
+  );
+
+  it("doesn't count for who can't read the observations", async () => {
+    serveToday([fed], []);
+    const days = serveReport({ not_visited: toVisit(2) });
+    serveSectors([aSector()]);
+    open("observation:create");
+    const block = await round();
+    expect(within(block).getByText("Registre o que viu em cada setor.")).toBeInTheDocument();
+    expect(links(block)).toEqual([["Fazer a vistoria", "/tarefas/vistoria"]]);
+    expect(days).toEqual([]);
+  });
+
+  it("does the same when the API refuses the day", async () => {
+    serveToday([fed], []);
+    refuseReport(403);
+    serveSectors([aSector()]);
+    open(...DOES_THE_ROUND);
+    expect(within(await round()).getByText("Registre o que viu em cada setor.")).toBeInTheDocument();
+    expect(screen.queryByText("Erro inesperado.")).not.toBeInTheDocument();
+  });
+
+  it("says in its own block that the day couldn't be read, and tries again", async () => {
+    serveToday([], []);
+    refuseReport(500);
+    serveSectors([aSector()]);
+    open(...DOES_THE_ROUND);
+    const block = await round();
+    expect(within(block).getByText("Erro inesperado.")).toBeInTheDocument();
+    serveReport({ not_visited: toVisit(2) });
+    await userEvent.click(within(block).getByRole("button", { name: "Tentar de novo" }));
+    expect(await within(block).findByText("2 setores faltam visitar.")).toBeInTheDocument();
+  });
+
+  it("stays hidden while nobody knows whether there are sectors, without saying that there is nothing", async () => {
+    const held = gate();
+    serveToday([], []);
+    server.use(
+      http.get("/sectors", async ({ request, response }) => {
+        await held.wait;
+        return response(200).json({ data: wire([aSector()]), meta: pageMeta(new URL(request.url).searchParams, 1) });
+      }),
+    );
+    open("observation:create");
+    await waitFor(() => expect(screen.queryByRole("region")).not.toBeInTheDocument());
+    expect(screen.getByText("Carregando…")).toBeInTheDocument();
+    expect(screen.queryByText("Nada para você hoje")).not.toBeInTheDocument();
+    held.open();
+    expect(await round()).toHaveTextContent("Registre o que viu em cada setor.");
+  });
+
+  it("asks nothing and shows nothing without observation:create, even with the day already read", async () => {
+    serveToday([fed], []);
+    const days = serveReport();
+    const sectors = serveSectors([aSector()]);
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(dailyReportKeys.detail(TODAY), aReport({ not_visited: toVisit(2) }));
+    renderInCompany(<TodayPage />, { membership: restrictedTo("observation:read"), queryClient });
+    await screen.findByText("0 de 1 feita");
+    expect(screen.queryByText("Vistoria de hoje")).not.toBeInTheDocument();
+    expect([days.length, sectors.queries.length]).toEqual([0, 0]);
   });
 });

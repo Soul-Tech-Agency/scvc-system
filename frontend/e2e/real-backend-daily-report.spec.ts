@@ -390,7 +390,9 @@ test("walks the round as the server has it, returns from the form and lands who 
   await page.getByLabel("Escolher arquivos").setInputFiles([{ name: "tela.png", mimeType: "image/png", buffer }]);
   await expect(shown("Pronta")).toBeVisible();
   await save();
-  await expect(page).toHaveURL(/\/tarefas\/observacoes\/[0-9a-f-]{36}$/, { timeout: 30_000 });
+  await expect(page).toHaveURL(new RegExp(`/tarefas/observacoes/[0-9a-f-]{36}\\?setor=${ids["Galinheiro"]}$`), {
+    timeout: 30_000,
+  });
   await expect(page.getByRole("heading", { level: 2, name: "Fotos e vídeos (1)" })).toBeVisible({ timeout: 30_000 });
 
   const member = await newMember(browser, world, ["observation:create"]);

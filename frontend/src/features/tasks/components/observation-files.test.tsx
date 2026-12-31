@@ -12,7 +12,7 @@ import { aCompany } from "@/test/factories";
 import { XhrOverFetch } from "@/test/finance-documents/xhr-over-fetch";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
-import { resetNavigation } from "@/test/navigation";
+import { resetNavigation, router, setLocation } from "@/test/navigation";
 import { renderInCompany, restrictedTo } from "@/test/render";
 import { fileOf, gate } from "@/test/uploads";
 
@@ -306,6 +306,20 @@ describe("ObservationFiles, sending", () => {
     expect(leave).toHaveBeenCalledOnce();
     await waitFor(() => expect(screen.queryByText("Foto 1")).not.toBeInTheDocument());
     expect(state.sent).toHaveLength(1);
+  });
+
+  it("asks before going back to the round while something was not sent", async () => {
+    setLocation(`/tarefas/observacoes/${OBSERVATION_ID}`, "setor=shop");
+    const state = serve();
+    state.answer = () => never;
+    keep(photo());
+    open({ membership: restrictedTo("observation:create") });
+    await waitFor(() => expect(state.sent).toHaveLength(1));
+    await userEvent.click(screen.getByRole("link", { name: "Voltar para a vistoria" }));
+    const question = await screen.findByRole("alertdialog", { name: "Sair sem terminar o envio?" });
+    expect(router.push).not.toHaveBeenCalled();
+    await userEvent.click(within(question).getByRole("button", { name: "Sair desta tela" }));
+    expect(router.push).toHaveBeenCalledExactlyOnceWith("/tarefas/vistoria?setor=shop");
   });
 });
 

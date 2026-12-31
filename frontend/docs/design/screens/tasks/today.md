@@ -1,6 +1,6 @@
 # Hoje
 
-**Route:** `/tarefas/hoje` · **Layout:** App · **Phone-first** (6.22) · **Users:** every employee (the farm hand, the weigher, the farm manager) and anyone with routines or tasks · **Permission to open:** every member (no permission); the block "Vistoria de hoje", not built yet, needs `observation:create`
+**Route:** `/tarefas/hoje` · **Layout:** App · **Phone-first** (6.22) · **Users:** every employee (the farm hand, the weigher, the farm manager) and anyone with routines or tasks · **Permission to open:** every member (no permission); the block "Vistoria de hoje" needs `observation:create`
 
 Rules: `backend/crates/tasks/docs/routines.md` (Hoje, RoutineRun, Concluding a run), `backend/crates/tasks/docs/tasks.md` (Minhas tarefas), tasks-and-routines **AC-25**, **AC-9**. Patterns: `design-system.md` 6.6, 6.9, 6.22, 7.4.
 
@@ -51,7 +51,7 @@ Phone (360 px):
 | +----------------------------+ |
 | Ver todas as minhas tarefas (5)|  link
 |                                |
-| Vistoria de hoje               |  h2 (not built yet)
+| Vistoria de hoje               |  h2
 | 3 setores faltam visitar.      |
 | [      Fazer a vistoria      ] |
 +--------------------------------+
@@ -85,15 +85,15 @@ The person's open tasks that are **Atrasada** or **Vence hoje**, from the same c
 
 ### Vistoria de hoje (`observation:create`)
 
-Not built yet. The page of the round it leads to exists (`inspection-round.md`).
+The way to the page of the round (`inspection-round.md`).
 
 | Case | Text | Button |
 |---|---|---|
 | the person also has `observation:read` and sectors are missing | "{n} setores faltam visitar." (1: "1 setor falta visitar.") | "Fazer a vistoria" (`default`) |
 | the person also has `observation:read` and none is missing | "Todos os setores que pedem visita hoje já foram visitados." | "Ver a vistoria" (`outline`) |
-| the person lacks `observation:read` | "Registre o que viu em cada setor." (the count needs the right to read the day's observations; the owner gives it with `observation:create` to who does the round, Q125, 14.1) | "Fazer a vistoria" (`default`) |
+| the person lacks `observation:read`, or the API answers 403 | "Registre o que viu em cada setor." (the count needs the right to read the day's observations; the owner gives it with `observation:create` to who does the round, Q125, 14.1) | "Fazer a vistoria" (`default`) |
 
-Both go to `/tarefas/vistoria`. The count is `not_visited.length` of the day's report: `GET /daily-reports/{hoje}` (`tasks_daily_report_get`, needs `observation:read`). The block is hidden for a member with no `observation:create`.
+Both go to `/tarefas/vistoria`. The count is `not_visited.length` of the day's report: `GET /daily-reports/{hoje}` (`tasks_daily_report_get`, needs `observation:read`). The block is hidden for a member with no `observation:create`, in a company with no sector, and while it is not known whether there is one. The report answers that when it names a sector; when it names none, fails, or cannot be read, `GET /sectors?per_page=1` (`tasks_sector_list`) does.
 
 This is the screen's only primary button, and it appears only for who does the round. For the others the screen has none: the job is to read and open.
 
@@ -101,10 +101,11 @@ This is the screen's only primary button, and it appears only for who does the r
 
 | State | What the user sees |
 |---|---|
-| Loading, first | the real header with today's date; a skeleton of 2 cards under each heading |
+| Loading, first | the real header with today's date; a skeleton of 2 cards under each heading; 3 cards without a heading while only the round is left to know |
+| The day turns with the page open | the new date and the skeletons again: what was read yesterday never shows as today's |
 | Empty (no routine, no open task, no round) | `Empty` with icon `Sun`, title "Nada para você hoje", text "Quando houver uma rotina ou uma tarefa para você, ela aparece aqui." |
 | A block failed | `Alert` (destructive) inside that block with the API's message and "Tentar de novo"; the other blocks stay |
-| Offline | the shell's banner |
+| Offline | the shell's banner; a block with nothing read today shows "Sem conexão com o servidor. Confira a internet e tente de novo." with "Tentar de novo" |
 | No permission | not possible for the page; the third block is simply absent without `observation:create` |
 
 The date line is "Sábado, 17/10/2026" (the weekday spelled out, then the date; Brasília time; the weekday is a convenience, not a relative word).
