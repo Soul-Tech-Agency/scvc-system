@@ -336,26 +336,32 @@ async fn write_phones(conn: &mut PgConnection, partner: &Partner) -> Result<(), 
     Ok(())
 }
 
+/// Tells whether the address changed.
 pub(super) async fn write_address(
     conn: &mut PgConnection,
     partner: &Partner,
-) -> Result<(), RepositoryError> {
+) -> Result<bool, RepositoryError> {
     let Some(address) = partner.address() else {
-        sqlx::query("DELETE FROM party.partner_addresses WHERE partner_id = $1")
+        let cleared = sqlx::query("DELETE FROM party.partner_addresses WHERE partner_id = $1")
             .bind(partner.id())
             .execute(&mut *conn)
             .await?;
-        return Ok(());
+        return Ok(cleared.rows_affected() > 0);
     };
 
-    sqlx::query(
-        "INSERT INTO party.partner_addresses
+    let written = sqlx::query(
+        "INSERT INTO party.partner_addresses AS stored
            (partner_id, street, number, complement, district, city, city_code, state, zip)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
          ON CONFLICT (partner_id) DO UPDATE SET
            street = EXCLUDED.street, number = EXCLUDED.number, complement = EXCLUDED.complement,
            district = EXCLUDED.district, city = EXCLUDED.city, city_code = EXCLUDED.city_code,
-           state = EXCLUDED.state, zip = EXCLUDED.zip",
+           state = EXCLUDED.state, zip = EXCLUDED.zip
+         WHERE (stored.street, stored.number, stored.complement, stored.district, stored.city,
+                stored.city_code, stored.state, stored.zip)
+           IS DISTINCT FROM
+               (EXCLUDED.street, EXCLUDED.number, EXCLUDED.complement, EXCLUDED.district,
+                EXCLUDED.city, EXCLUDED.city_code, EXCLUDED.state, EXCLUDED.zip)",
     )
     .bind(partner.id())
     .bind(address.street())
@@ -368,7 +374,7 @@ pub(super) async fn write_address(
     .bind(address.zip())
     .execute(&mut *conn)
     .await?;
-    Ok(())
+    Ok(written.rows_affected() > 0)
 }
 
 impl PgPartnerRepository {
@@ -401,9 +407,9 @@ impl PgPartnerRepository {
         .bind(partner.deleted_at())
         .execute(&mut *tx)
         .await?;
-        write_address(&mut tx, partner).await?;
+        let new_address = write_address(&mut tx, partner).await?;
         write_phones(&mut tx, partner).await?;
-        super::partner_document_repository::sync_documents(&mut tx, partner).await?;
+        super::partner_document_repository::sync_documents(&mut tx, partner, new_address).await?;
         outbox::enqueue(&mut tx, action, &[]).await?;
         tx.commit().await?;
         Ok(())
@@ -652,9 +658,9 @@ async fn write_partner(
     if updated.rows_affected() != 1 {
         return Err(RepositoryError::Conflict("party.partners".to_string()));
     }
-    write_address(conn, partner).await?;
+    let new_address = write_address(conn, partner).await?;
     write_phones(conn, partner).await?;
-    super::partner_document_repository::sync_documents(conn, partner).await
+    super::partner_document_repository::sync_documents(conn, partner, new_address).await
 }
 
 async fn delete_partner(conn: &mut PgConnection, partner: &Partner) -> Result<(), RepositoryError> {

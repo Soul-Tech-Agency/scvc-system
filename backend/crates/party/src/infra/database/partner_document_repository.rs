@@ -262,9 +262,12 @@ async fn update_root(conn: &mut PgConnection, partner: &Partner) -> Result<(), R
     Ok(())
 }
 
+/// The only document takes the partner's address just when this write changed it: the partner keeps
+/// the address of a removed document, which isn't the one of the document that stayed.
 pub(super) async fn sync_documents(
     conn: &mut PgConnection,
     partner: &Partner,
+    new_address: bool,
 ) -> Result<(), RepositoryError> {
     let active = active_documents(conn, partner.company_id(), partner.id()).await?;
     if let Some(deleted_at) = partner.deleted_at() {
@@ -298,7 +301,9 @@ pub(super) async fn sync_documents(
             let mut fields = only.fields().clone();
             fields.document = document.clone();
             fields.state_registration = partner.state_registration().cloned();
-            fields.address = partner.address().cloned();
+            if new_address {
+                fields.address = partner.address().cloned();
+            }
             if &fields != only.fields() {
                 if only.document() != document {
                     claim(conn, partner.company_id(), partner.id(), document).await?;
@@ -753,6 +758,7 @@ mod tests {
         use crate::enterprise::entities::partner_document::DocumentFields;
         use crate::enterprise::entities::partner_documents::PartnerDocuments;
         use crate::infra::database::partner_repository::PgPartnerRepository;
+        use crate::infra::database::queries::{find_fiscal_documents, find_partners_for_print};
         use crate::infra::database::testing::migrate;
 
         fn action(id: Uuid) -> ActionPerformed {
@@ -1346,6 +1352,88 @@ mod tests {
                 active_documents_of(&pool, stored.id()).await,
                 ["11444777000242"]
             );
+        }
+
+        async fn cities_of(pool: &PgPool, company_id: Uuid, partner_id: Uuid) -> Vec<String> {
+            let fiscal = find_fiscal_documents(pool, company_id, &[partner_id])
+                .await
+                .unwrap()
+                .into_iter()
+                .find(|document| !document.removed)
+                .unwrap();
+            let printed = find_partners_for_print(pool, company_id, &[partner_id])
+                .await
+                .unwrap()
+                .remove(0);
+            [fiscal.address, printed.address]
+                .into_iter()
+                .flatten()
+                .map(|address| address.city().to_string())
+                .collect()
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn the_cnpj_that_stayed_takes_the_partners_address_only_when_an_edit_changes_it(
+            pool: PgPool,
+        ) {
+            migrate(&pool).await;
+            let company_id = company(&pool, "11222333000181").await;
+            let partners = PgPartnerRepository::new(pool.clone());
+            let mut stored = partner(company_id, "Loja Exemplo", "11444777000161");
+            stored.change_address(Some(address("Bauru")));
+            partners
+                .register(&stored, &action(stored.id()))
+                .await
+                .unwrap();
+            change_documents(
+                &pool,
+                company_id,
+                stored.id(),
+                DocumentWriteKind::Insert,
+                |set| set.register(cnpj_fields("11444777000242"), true).unwrap(),
+            )
+            .await;
+            change_documents(
+                &pool,
+                company_id,
+                stored.id(),
+                DocumentWriteKind::Update,
+                |set| set.remove(set.active()[0].id()).unwrap(),
+            )
+            .await;
+            assert_eq!(
+                active_documents_of(&pool, stored.id()).await,
+                ["11444777000242"]
+            );
+            let mut left = partners
+                .find_by_id(company_id, stored.id())
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(left.address().unwrap().city(), "Bauru");
+
+            left.rename("Loja Exemplo SA").unwrap();
+            partners
+                .save(&left, left.document(), &action(left.id()))
+                .await
+                .unwrap();
+            let same_address = cities_of(&pool, company_id, left.id()).await;
+            left.change_address(Some(address("Marília")));
+            partners
+                .save(&left, left.document(), &action(left.id()))
+                .await
+                .unwrap();
+            let new_address = cities_of(&pool, company_id, left.id()).await;
+            left.change_address(None);
+            partners
+                .save(&left, left.document(), &action(left.id()))
+                .await
+                .unwrap();
+            let no_address = cities_of(&pool, company_id, left.id()).await;
+
+            assert!(same_address.is_empty(), "{same_address:?}");
+            assert_eq!(new_address, ["Marília", "Marília"]);
+            assert!(no_address.is_empty(), "{no_address:?}");
         }
 
         #[sqlx::test(migrations = false)]
