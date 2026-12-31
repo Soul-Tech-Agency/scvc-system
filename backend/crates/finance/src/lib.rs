@@ -102,8 +102,8 @@ pub use infra::http::{
     ApiDoc, DocumentsApiDoc, NotChargedPreviewKey, StatementsApiDoc, attach_targets_router,
     card_preview_router, documents_router, intercompany_not_charged_router, not_charged_router,
     router, service_contracts_router, shareholder_router, sharing_router, statements_router,
-    upload_prechecks, with_fiscal_notes, with_owner_directory, with_salary_launches,
-    with_staged_uploads, withholdings_router,
+    upload_prechecks, with_fiscal_notes, with_month_key, with_owner_directory,
+    with_salary_launches, with_staged_uploads, withholdings_router,
 };
 
 /// Asked before the stock undoes an operation: 422 `sale_invoiced` while a sale has a live NF-e, and

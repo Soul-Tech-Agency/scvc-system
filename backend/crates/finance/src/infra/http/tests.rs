@@ -8022,6 +8022,47 @@ async fn employee_payments_create_their_payables_list_summarize_and_cancel(pool:
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_salary_typed_on_a_month_that_changed_since_it_was_seen_answers_409(pool: PgPool) {
+    let mut api = api(&pool).await;
+    api.router = with_month_key(
+        api.router.clone(),
+        NotChargedPreviewKey::new(&[7u8; 32]).unwrap(),
+    );
+    let jose = Uuid::now_v7();
+    api.partners.set(api.company_id, jose, "José");
+    api.partners.set_types(
+        api.company_id,
+        jose,
+        &[shared_kernel::value_objects::PartnerType::Employee],
+    );
+    let salaries = api.category("Salários").await;
+    let month =
+        format!("/employee-payments/month-salary?employee_id={jose}&reference_month=2026-09");
+    let payment = |kind: &str, seen: &Value| {
+        json!({
+            "employee_id": jose, "kind": kind, "reference_month": "2026-09", "amount": 50_000,
+            "category_id": salaries, "due_on": "2026-10-05", "month_seen": seen
+        })
+    };
+    let seen = api.ok(Method::GET, &month, None).await["data"]["month_seen"].clone();
+    api.created("/employee-payments", payment("advance", &Value::Null))
+        .await;
+
+    assert_eq!(
+        api.error(
+            Method::POST,
+            "/employee-payments",
+            Some(payment("salary", &seen))
+        )
+        .await,
+        (StatusCode::CONFLICT, "salary_month_changed".to_string())
+    );
+    let seen = api.ok(Method::GET, &month, None).await["data"]["month_seen"].clone();
+    api.created("/employee-payments", payment("salary", &seen))
+        .await;
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_daily_wage_with_days_too_large_is_invalid_on_days(pool: PgPool) {
     let api = api(&pool).await;
     let antonio = Uuid::now_v7();

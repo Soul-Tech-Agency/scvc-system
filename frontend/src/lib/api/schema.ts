@@ -17977,6 +17977,11 @@ export interface components {
              */
             left_amount: number | null;
             /**
+             * @description Opaque: sent back in `POST /employee-payments`, which refuses the `salary` when the month changed
+             *     since. It holds no amount
+             */
+            month_seen?: string | null;
+            /**
              * @description The automatic salary of the month is still to come. `false` for a month launched already (even if
              *     canceled since), typed by hand, closed or stopped, and for who has no automatic salary in it
              */
@@ -21886,6 +21891,11 @@ export interface components {
             employee_id: string;
             /** @example salary */
             kind: string;
+            /**
+             * @description Only for a `salary`: the `month_seen` of `GET /employee-payments/month-salary`, refused when the
+             *     month's advances or salaries changed since. Without it nothing is compared
+             */
+            month_seen?: string | null;
             notes?: string | null;
             paid_from?: components["schemas"]["PaidFromBody"] | null;
             /** @example 2026-09 */
@@ -45431,7 +45441,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `card_id` debits another account than `account_id`, or has another account of its own (`card_account_changed`); The category or the account was removed at the same time, or the month's payments kept changing during the registration (`conflict`) */
+            /** @description `card_id` debits another account than `account_id`, or has another account of its own (`card_account_changed`); The category or the account was removed at the same time, or the month's payments kept changing during the registration (`conflict`); the month's advances or salaries changed since `month_seen` (`salary_month_changed`) */
             409: {
                 headers: {
                     [name: string]: unknown;
