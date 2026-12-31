@@ -129,6 +129,7 @@ export const ACCOUNTANT_PERMISSIONS: readonly string[] = [
   "product_tax:read",
   "product_tax:update",
   "fiscal_profile:read",
+  "product:read",
 ];
 
 export function isOwnerGrantedPermission(code: string): boolean {
