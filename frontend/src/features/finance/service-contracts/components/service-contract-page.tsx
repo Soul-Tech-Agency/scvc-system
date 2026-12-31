@@ -32,7 +32,7 @@ import {
 import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
 import { focusPageHeading } from "@/lib/focus-page-heading";
-import { formatCalendarDate, formatCount } from "@/lib/formatters";
+import { formatCalendarDate, formatCount, formatDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { usePageError } from "@/lib/page-hold";
 import { todayInBrasilia } from "@/lib/period";
@@ -43,6 +43,7 @@ import { SignedBadgeLink } from "../../components/signed-badge";
 import { SignedCopiesSection } from "../../components/signed-copies-section";
 import { historyPath } from "../../lib/paths";
 import { isForbidden, isNotFound } from "../../lib/page-errors";
+import { useSettlementAdvice } from "../../lib/settlement-advice";
 import { serviceSignedCopies } from "../api/attachments";
 import {
   LINKS_PAGE_SIZE,
@@ -83,6 +84,7 @@ import {
   ServiceStatusBadge,
   StatementStatusBadge,
   UnbilledBadge,
+  useBillAgainText,
 } from "./service-badges";
 import {
   CloseServiceContractDialog,
@@ -118,7 +120,7 @@ export const SERVICE_PAGE_TEXTS = {
   changeNumber: "Mudar o número",
   periodPassed: "O período do contrato passou.",
   truncated: "Só os primeiros 1.000 tickets cobrados foram conferidos.",
-  flaggedText: "Estorne a medição e cobre de novo. A medição já feita não muda sozinha.",
+  flaggedText: "A medição já feita não muda sozinha.",
   seeStatement: "Ver medição",
   seeTicket: "Ver ticket",
   unlink: "Desvincular",
@@ -139,7 +141,7 @@ export const SERVICE_PAGE_TEXTS = {
 };
 
 export function closedNotice(closedAt: string | null): string {
-  return `Este contrato foi encerrado em ${formatCalendarDate((closedAt ?? "").slice(0, 10))}. Ele não recebe mais tickets nem medições. As medições já feitas continuam aqui e podem ser estornadas. Para cobrar de novo, reabra o contrato.`;
+  return `Este contrato foi encerrado em ${formatDate(closedAt)}. Ele não recebe mais tickets nem medições. As medições já feitas continuam aqui e podem ser estornadas. Para cobrar de novo, reabra o contrato.`;
 }
 
 export function flaggedTitle(count: number): string {
@@ -162,12 +164,12 @@ export function unlinkWaiverText(remaining: number, ticket: number): { warning: 
     const fresh = Math.min(ticket, -after);
     return {
       warning: true,
-      text: `${head} Será criada uma cobrança pendente da taxa de retirada sobre a parte nova, ${sacks(fresh)}, para o financeiro aprovar ou dispensar.`,
+      text: `${head} Será criada uma cobrança pendente da taxa de secagem e limpeza sobre a parte nova, ${sacks(fresh)}, para o financeiro aprovar ou dispensar.`,
     };
   }
   return {
     warning: true,
-    text: `${head} Será criada uma cobrança pendente da taxa de retirada sobre essa diferença, para o financeiro aprovar ou dispensar.`,
+    text: `${head} Será criada uma cobrança pendente da taxa de secagem e limpeza sobre essa diferença, para o financeiro aprovar ou dispensar.`,
   };
 }
 
@@ -209,6 +211,7 @@ function percentOf(progress: string | null): number {
 function Notices({ contract }: { contract: ServiceContract }) {
   const canUpdate = useCan("service_contract:update");
   const flagged = contract.flagged_tickets ?? [];
+  const billAgain = useBillAgainText();
   const [reopening, setReopening] = useState(false);
   const queryClient = useQueryClient();
   return (
@@ -231,7 +234,7 @@ function Notices({ contract }: { contract: ServiceContract }) {
           <TriangleAlert aria-hidden="true" />
           <AlertTitle>{flaggedTitle(flagged.length)}</AlertTitle>
           <AlertDescription className="flex flex-col gap-2">
-            <p>{SERVICE_PAGE_TEXTS.flaggedText}</p>
+            <p>{`${billAgain} ${SERVICE_PAGE_TEXTS.flaggedText}`}</p>
             <ul className="flex flex-col gap-1">
               {flagged.slice(0, 5).map((each) => (
                 <li key={each.ticket_id} className="flex flex-wrap items-center gap-2">
@@ -631,6 +634,7 @@ function StatementsSection({
   const canCreate = useCan("service_statement:create");
   const canReverse = useCan("service_statement:delete");
   const canTitles = useCan("title:read");
+  const advice = useSettlementAdvice();
   const queryClient = useQueryClient();
   const statements = useContractStatements(contract.id, { enabled: canRead });
   const [reversing, setReversing] = useState<ServiceStatement | null>(null);
@@ -671,7 +675,7 @@ function StatementsSection({
         kind: "destructive",
         label: SERVICE_PAGE_TEXTS.reverse,
         onSelect: () => setReversing(statement),
-        disabledHint: hasSettlements(statement) ? STATEMENT_TEXTS.settled : null,
+        disabledHint: hasSettlements(statement) ? advice(STATEMENT_TEXTS.settled) : null,
       });
     }
     return actions;

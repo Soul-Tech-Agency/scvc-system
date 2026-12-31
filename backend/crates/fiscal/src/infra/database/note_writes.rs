@@ -9,6 +9,7 @@ use shared_kernel::{Caller, PeriodScope, RepositoryError, UseCaseError};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
+use super::ticket_writes::untie;
 use crate::application::ports::closed_months::ClosedMonths;
 use crate::application::repositories::traits::import_repository::{
     FilePlace, NoteDetails, NoteFile, NoteOutcome, NoteWrite, TitleGuard, XmlChange,
@@ -70,6 +71,18 @@ async fn closed_among(
     Ok(port.closed(company_id, &months).await?.first().copied())
 }
 
+pub fn month_closed(month: NaiveDate) -> RepositoryError {
+    RepositoryError::PeriodClosed {
+        message: format!(
+            "O mês {} está fechado no financeiro. Para fazer esta alteração, o dono precisa reabrir o mês.",
+            month.format("%m/%Y")
+        ),
+        scope: PeriodScope::Month,
+        month,
+        account_id: None,
+    }
+}
+
 /// Refuses changing or removing a received note of a closed month, or moving one into it. A note
 /// entered late belongs to the month it was recorded in, so the closed month of its date locks
 /// nothing in it.
@@ -99,15 +112,7 @@ pub async fn refuse_closed(
         .collect();
     match closed_among(conn, closed_months, company_id, &dates).await? {
         None => Ok(()),
-        Some(month) => Err(RepositoryError::PeriodClosed {
-            message: format!(
-                "O mês {} está fechado no financeiro. Para fazer esta alteração, o dono precisa reabrir o mês.",
-                month.format("%m/%Y")
-            ),
-            scope: PeriodScope::Month,
-            month,
-            account_id: None,
-        }),
+        Some(month) => Err(month_closed(month)),
     }
 }
 
@@ -341,6 +346,8 @@ pub async fn link(
     Ok(())
 }
 
+/// Taken after the month and before the note's row, everywhere: whoever makes a bill from the note
+/// holds it too, and two orders would leave two writes waiting for each other.
 pub async fn lock_title_link(
     conn: &mut PgConnection,
     invoice_id: Uuid,
@@ -352,7 +359,7 @@ pub async fn lock_title_link(
     Ok(())
 }
 
-async fn retype(
+pub async fn retype(
     conn: &mut PgConnection,
     company_id: Uuid,
     invoice_id: Uuid,
@@ -522,6 +529,9 @@ async fn apply_write(
         } => {
             let new_date = xml.as_ref().map(|xml| xml.data.issued_on);
             refuse_closed(conn, closed_months, company_id, *invoice_id, new_date).await?;
+            if operation.is_some() {
+                lock_title_link(conn, *invoice_id).await?;
+            }
             let removed: Option<bool> = sqlx::query_scalar(
                 "SELECT deleted_at IS NOT NULL FROM fiscal.invoices
                  WHERE id = $1 AND company_id = $2 AND direction = 'received'
@@ -569,7 +579,7 @@ async fn apply_write(
                         });
                     }
                     Err(error) => return Err(RepositoryError::from(error).into()),
-                    Ok(_) => {}
+                    Ok(_) => untie(conn, *invoice_id).await?,
                 }
             } else if removed {
                 return Ok(Applied {
@@ -578,7 +588,6 @@ async fn apply_write(
                 });
             }
             if let Some(operation) = operation {
-                lock_title_link(conn, *invoice_id).await?;
                 let held = match guard {
                     Some(guard) => guard.holds_title(*invoice_id).await?,
                     None => true,

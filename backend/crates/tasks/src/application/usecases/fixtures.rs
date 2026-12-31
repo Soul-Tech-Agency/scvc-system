@@ -14,6 +14,8 @@ use crate::application::usecases::labels::Lookups;
 use crate::enterprise::entities::area::Area;
 use crate::enterprise::entities::attachment::{Attachment, AttachmentUpload};
 use crate::enterprise::entities::observation::{NewObservation, Observation};
+use crate::enterprise::entities::routine::{ItemInput, NewRoutine, Routine};
+use crate::enterprise::entities::routine_run::{Conclusion, RoutineRun};
 use crate::enterprise::entities::sector::{NewSector, Sector};
 use crate::enterprise::entities::task::{NewTask, Task, UnnumberedTask};
 use crate::enterprise::value_objects::brasilia::today;
@@ -22,6 +24,7 @@ use crate::enterprise::value_objects::people::{CARETAKERS, RESPONSIBLES};
 use crate::enterprise::value_objects::person_ref::PersonRef;
 use crate::enterprise::value_objects::priority::Priority;
 use crate::enterprise::value_objects::record_of::RecordOf;
+use crate::enterprise::value_objects::recurrence::{Recurrence, RecurrenceKind};
 use crate::enterprise::value_objects::task_origin::TaskOrigin;
 use crate::enterprise::value_objects::text::TASK_TITLE;
 
@@ -97,6 +100,8 @@ impl World {
             tasks: self.store.clone(),
             attachments: self.store.clone(),
             steps: self.store.clone(),
+            routines: self.store.clone(),
+            runs: self.store.clone(),
             members: self.members.clone(),
             employees: self.employees.clone(),
         }
@@ -134,6 +139,13 @@ impl World {
 
     pub fn area(&self, name: &str) -> Area {
         let area = Area::new(self.company_id, name).unwrap();
+        self.store.add_area(area.clone());
+        area
+    }
+
+    pub fn removed_area(&self, name: &str) -> Area {
+        let mut area = Area::new(self.company_id, name).unwrap();
+        area.remove(shared_kernel::now());
         self.store.add_area(area.clone());
         area
     }
@@ -207,6 +219,85 @@ impl World {
 
     pub fn task(&self, area: &Area, responsibles: &[Uuid]) -> Task {
         self.task_with(area, responsibles, None, Priority::Medium)
+    }
+
+    fn daily_routine(
+        &self,
+        title: &str,
+        area: &Area,
+        responsibles: &[PersonRef],
+        items: &[&str],
+        created_on: NaiveDate,
+    ) -> Routine {
+        let items: Vec<ItemInput> = items
+            .iter()
+            .map(|text| ItemInput {
+                id: None,
+                text: text.to_string(),
+            })
+            .collect();
+        Routine::new(
+            NewRoutine {
+                company_id: self.company_id,
+                title,
+                area_id: area.id(),
+                sector_id: None,
+                responsibles,
+                recurrence: Recurrence::new(RecurrenceKind::Daily, None, &[]).unwrap(),
+                start_date: None,
+                items: &items,
+            },
+            created_on,
+        )
+        .unwrap()
+    }
+
+    /// A daily routine registered today, without its run of today.
+    pub fn routine(&self, area: &Area, responsibles: &[PersonRef], items: &[&str]) -> Routine {
+        let routine = self.daily_routine("Tratar as galinhas", area, responsibles, items, today());
+        self.store.add_routine(routine.clone());
+        routine
+    }
+
+    pub fn titled_routine(&self, title: &str, area: &Area, responsibles: &[PersonRef]) -> Routine {
+        let routine = self.daily_routine(title, area, responsibles, &[], today());
+        self.store.add_routine(routine.clone());
+        routine
+    }
+
+    /// A daily routine registered, and due, since `day`.
+    pub fn routine_since(
+        &self,
+        area: &Area,
+        responsibles: &[PersonRef],
+        day: NaiveDate,
+    ) -> Routine {
+        let routine = self.daily_routine("Tratar as galinhas", area, responsibles, &[], day);
+        self.store.add_routine(routine.clone());
+        routine
+    }
+
+    pub fn removed_routine(&self, area: &Area, responsibles: &[PersonRef]) -> Routine {
+        let mut routine =
+            self.daily_routine("Tratar as galinhas", area, responsibles, &[], today());
+        routine.remove(shared_kernel::now());
+        self.store.add_routine(routine.clone());
+        routine
+    }
+
+    pub fn run(&self, routine: &Routine, day: NaiveDate) -> RoutineRun {
+        let run = RoutineRun::of(routine, day);
+        self.store.add_run(run.clone());
+        run
+    }
+
+    /// Concluded now, with nothing checked.
+    pub fn concluded_run(&self, routine: &Routine, day: NaiveDate, by: Uuid) -> RoutineRun {
+        let mut run = RoutineRun::of(routine, day);
+        let at = shared_kernel::now();
+        run.conclude(&[], Conclusion { by, at }).unwrap();
+        self.store.add_run(run.clone());
+        run
     }
 
     pub fn observation(

@@ -42,7 +42,7 @@ export function reverseText(statement: Pick<ServiceStatement, "total" | "items">
   if (statement.total === 0) {
     return `A medição fica no histórico como Estornada. ${tickets} Esta ação não pode ser desfeita.`;
   }
-  return `A conta a receber de ${formatMoney(statement.total)} é removida e a medição fica no histórico como Estornada. ${tickets} Esta ação não pode ser desfeita.`;
+  return `A conta a receber de ${formatMoney(statement.total)} e a medição ficam no histórico como Estornadas. ${tickets} Esta ação não pode ser desfeita.`;
 }
 
 export function ReverseStatementDialog({

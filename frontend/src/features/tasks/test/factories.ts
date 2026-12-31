@@ -1,5 +1,6 @@
 import type { Responsible } from "../api/people";
 import type { Observation } from "../api/observations";
+import type { Routine } from "../api/routines";
 import type { Task, TaskSummary } from "../api/tasks";
 import type { TaskFile } from "../api/files";
 import type { TimelineEntry } from "../api/timeline";
@@ -20,6 +21,7 @@ export const AREA_ID = "01960000-0000-7000-8000-00000000a001";
 export const SECTOR_ID = "01960000-0000-7000-8000-00000000b001";
 export const TASK_ID = "01960000-0000-7000-8000-00000000c001";
 export const OBSERVATION_ID = "01960000-0000-7000-8000-00000000d001";
+export const ROUTINE_ID = "01960000-0000-7000-8000-00000000e001";
 
 export function aPerson(overrides: Partial<Responsible> = {}): Responsible & PersonData {
   const userId = overrides.user_id ?? JOAO_ID;
@@ -85,6 +87,7 @@ export function aTask(overrides: Partial<Task> = {}): Task {
     requester: ANA,
     responsibles: [EMPLOYEE_JOAO, EMPLOYEE_PEDRO],
     caller_is_responsible: false,
+    is_new: false,
     priority: "high",
     deadline: "2026-10-20",
     status: "to_do",
@@ -94,6 +97,26 @@ export function aTask(overrides: Partial<Task> = {}): Task {
     cancel_reason: null,
     origin: { kind: "manual", observation_id: null },
     created_at: "2026-10-17T11:00:00Z",
+    ...overrides,
+  };
+}
+
+export function aRoutine(overrides: Partial<Routine> = {}): Routine {
+  return {
+    id: ROUTINE_ID,
+    title: "Tratar as galinhas",
+    area: { id: AREA_ID, name: "Silos e Armazenagem" },
+    sector: null,
+    responsibles: [aResponsible({ name: "João" })],
+    recurrence: { kind: "daily", every_days: null, weekdays: [] },
+    start_date: "2026-10-01",
+    items: [
+      { id: "item-racao", text: "Ração" },
+      { id: "item-agua", text: "Água" },
+      { id: "item-ovos", text: "Ovos" },
+    ],
+    created_at: "2026-10-01T12:00:00Z",
+    deleted_at: null,
     ...overrides,
   };
 }

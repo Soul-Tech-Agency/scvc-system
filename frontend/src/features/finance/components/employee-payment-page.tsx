@@ -30,6 +30,8 @@ import {
 import { REMOVED_CATEGORY_LABEL } from "../lib/labels";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { OPERATION_PATHS, titleHref } from "../lib/paths";
+import { useSettlementAdvice } from "../lib/settlement-advice";
+import { useCanAll } from "../lib/use-can-all";
 import { CancelEmployeePaymentDialog } from "./cancel-employee-payment-dialog";
 import { BlocksSkeleton, TitleSkeleton } from "./detail-parts";
 import { employeeLink, isPaymentOverdue, paymentDueOn } from "./employee-payments-page";
@@ -53,9 +55,12 @@ export const EMPLOYEE_PAYMENT_TEXTS = {
   about: "O pagamento",
   title_section: "A conta a pagar",
   fix: "Como corrigir",
-  fixRegistered:
-    "Se o valor, o tipo ou o mês estiverem errados, cancele o pagamento e registre de novo. Só o vencimento pode ser mudado direto na conta a pagar.",
-  fixSettled: "A conta a pagar tem baixa. Estorne a baixa antes de cancelar o pagamento.",
+  fixRegistered: (canRedo: boolean) =>
+    `Se o valor, o tipo ou o mês estiverem errados, ${
+      canRedo ? "cancele o pagamento e registre de novo" : "peça a quem pode cancelar e registrar de novo"
+    }. Só o vencimento pode ser mudado direto na conta a pagar.`,
+  fixSettled:
+    "A conta a pagar tem baixa. Se o mês estiver fechado, o dono precisa reabrir antes. Depois, estorne a baixa e cancele o pagamento.",
   fixCanceled: "Nada a corrigir: este pagamento não vale.",
   cancel: "Cancelar pagamento",
 };
@@ -94,6 +99,8 @@ function PaymentView({ payment, onCanceled }: { payment: EmployeePayment; onCanc
   const canSeeTitles = useCan("title:read");
   const canSeeEmployees = useCan("employee:read");
   const canCancel = useCan("employee_payment:delete");
+  const canRedo = useCanAll("employee_payment:delete", "employee_payment:create", "partner:read", "category:read");
+  const advice = useSettlementAdvice();
   const [today] = useState(() => todayInBrasilia());
   const statusHeading = useRef<HTMLHeadingElement>(null);
   const canceled = useRef(false);
@@ -198,11 +205,11 @@ function PaymentView({ payment, onCanceled }: { payment: EmployeePayment; onCanc
         </h2>
         {registered ? (
           <>
-            <p className="max-w-prose text-sm">{EMPLOYEE_PAYMENT_TEXTS.fixRegistered}</p>
+            <p className="max-w-prose text-sm">{EMPLOYEE_PAYMENT_TEXTS.fixRegistered(canRedo)}</p>
             {payment.title_has_settlements ? (
               <Alert variant="warning" role="status">
                 <TriangleAlert aria-hidden="true" />
-                <AlertDescription>{EMPLOYEE_PAYMENT_TEXTS.fixSettled}</AlertDescription>
+                <AlertDescription>{advice(EMPLOYEE_PAYMENT_TEXTS.fixSettled)}</AlertDescription>
               </Alert>
             ) : null}
             {canCancel ? (

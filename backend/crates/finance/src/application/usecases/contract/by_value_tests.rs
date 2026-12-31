@@ -5,6 +5,7 @@ use uuid::Uuid;
 use super::close::{CloseContractRequest, CloseContractUseCase};
 use super::figures::{ContractFigures, view};
 use super::register::{RegisterContractRequest, RegisterContractResponse, RegisterContractUseCase};
+use super::tolerate::{TolerateContractRequest, TolerateContractUseCase};
 use super::update::{UpdateContractRequest, UpdateContractResponse, UpdateContractUseCase};
 use crate::application::usecases::fixtures::{Kit, date, sacks};
 use crate::application::usecases::purchase::ContractInput;
@@ -110,7 +111,6 @@ async fn register(
     request: RegisterContractRequest,
 ) -> Result<RegisterContractResponse, UseCaseError> {
     RegisterContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
-        .opening_by_value()
         .handle(&kit.owner(), request)
         .await
 }
@@ -120,7 +120,6 @@ async fn update(
     request: UpdateContractRequest,
 ) -> Result<UpdateContractResponse, UseCaseError> {
     UpdateContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
-        .opening_by_value()
         .handle(&kit.owner(), request)
         .await
 }
@@ -152,6 +151,13 @@ async fn figures_of(kit: &Kit, contract_id: Uuid) -> ContractFigures {
 
 /// Buys 300 sc under the contract.
 async fn buy(kit: &Kit, contract_id: Uuid, day: &str) -> Result<(), UseCaseError> {
+    kit.stock.set(
+        kit.company_id,
+        kit.soybean.id,
+        Some(kit.producer),
+        Some(kit.harvest.id),
+        sacks(10_000),
+    );
     RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
         .handle(
             &kit.owner(),
@@ -173,7 +179,6 @@ async fn buy(kit: &Kit, contract_id: Uuid, day: &str) -> Result<(), UseCaseError
                 withholding_tax_ids: Some(Vec::new()),
                 withholding_reason: None,
                 installments: None,
-                confirm_negative_balance: true,
             },
         )
         .await
@@ -207,8 +212,10 @@ async fn deliver(kit: &Kit, contract_id: Uuid) -> Option<bool> {
 async fn switched_off_nothing_by_value_is_registered_or_updated() {
     let kit = Kit::new();
     let contract = by_quantity(&kit, ContractKind::Sale);
-    let registering = RegisterContractUseCase::new(kit.repositories.clone(), kit.ports.clone());
-    let updating = UpdateContractUseCase::new(kit.repositories.clone(), kit.ports.clone());
+    let registering = RegisterContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+        .without_by_value();
+    let updating =
+        UpdateContractUseCase::new(kit.repositories.clone(), kit.ports.clone()).without_by_value();
 
     for request in [
         sale(&kit),
@@ -421,6 +428,44 @@ async fn before_any_load_the_agreement_and_the_mode_change_both_ways() {
     let action = &kit.store.actions()[1];
     assert_eq!(action.before.as_ref().unwrap()["agreed_value"], VALUE);
     assert!(action.after.as_ref().unwrap()["agreed_value"].is_null());
+}
+
+#[tokio::test]
+async fn between_quantity_and_value_the_tolerated_difference_is_taken_off() {
+    let kit = Kit::new();
+    let id = by_quantity(&kit, ContractKind::Sale).id();
+    let tolerate = async || {
+        TolerateContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                TolerateContractRequest {
+                    id,
+                    tolerated: true,
+                },
+            )
+            .await
+            .unwrap();
+    };
+
+    tolerate().await;
+    let by_value = update(&kit, value(id, VALUE)).await.unwrap().data;
+    assert!(by_value.tolerated.is_none());
+    assert!(kit.store.state().tolerances.is_empty());
+    let record = kit.store.actions().pop().unwrap();
+    assert!(record.before.unwrap()["tolerated_at"].is_string());
+    assert!(record.after.unwrap()["tolerated_at"].is_null());
+
+    tolerate().await;
+    let less = update(&kit, value(id, VALUE / 2)).await.unwrap().data;
+    assert!(less.tolerated.is_some());
+
+    let by_sacks = UpdateContractRequest {
+        quantity: Some(sacks(50)),
+        ..patch(id)
+    };
+    let by_sacks = update(&kit, by_sacks).await.unwrap().data;
+    assert!(by_sacks.tolerated.is_none());
+    assert!(kit.store.state().tolerances.is_empty());
 }
 
 #[tokio::test]
@@ -696,10 +741,8 @@ async fn the_permission_and_the_company_are_checked() {
     let foreign = kit.contract_of_another_company(ContractKind::Sale, None);
     kit.store
         .seed(|state| state.contracts.push(foreign.clone()));
-    let registering = RegisterContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
-        .opening_by_value();
-    let updating =
-        UpdateContractUseCase::new(kit.repositories.clone(), kit.ports.clone()).opening_by_value();
+    let registering = RegisterContractUseCase::new(kit.repositories.clone(), kit.ports.clone());
+    let updating = UpdateContractUseCase::new(kit.repositories.clone(), kit.ports.clone());
     let reader = kit.member(&["contract:read"]);
 
     assert_eq!(
@@ -730,8 +773,7 @@ async fn the_same_request_sent_twice_registers_one_contract() {
     };
 
     let owner = kit.owner();
-    let registering = RegisterContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
-        .opening_by_value();
+    let registering = RegisterContractUseCase::new(kit.repositories.clone(), kit.ports.clone());
 
     let first = registering.handle(&owner, request()).await.unwrap();
     let second = registering.handle(&owner, request()).await.unwrap();

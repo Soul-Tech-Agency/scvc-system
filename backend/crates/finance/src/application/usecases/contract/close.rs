@@ -97,7 +97,7 @@ impl CloseContractUseCase {
                     .before(contract_json(&stored))
                     .after(after)
                     .personal_fields(["/notes"])
-                    .subject_ids(std::iter::once(contract.partner_id()).chain(broker_ids));
+                    .subject_ids(contract.buyer_ids().into_iter().chain(broker_ids));
             let mut changes = Changes::audited(action);
             changes.contracts.push(Stored::Changed(contract.clone()));
             changes.periods.extend(title.iter().flat_map(due_months));

@@ -47,7 +47,7 @@ import {
   type Sale,
   type SplitCandidate,
 } from "../api/sales";
-import { buyerName, operationTitle, sacksText, ticketText } from "../lib/commercial";
+import { buyerName, operationTitle, sacksText, spotDueSentence, ticketText } from "../lib/commercial";
 import { TO_BE_FIXED_LABEL, contractCountText, contractShortName, contractTitle } from "../lib/contracts";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { COMMERCIAL_PATHS, contractPath, newContractPath, salePath, titleHref } from "../lib/paths";
@@ -61,6 +61,7 @@ import {
   hasSettledFixation,
   hasSettledPart,
   kgAndSacks,
+  keptDueDate,
   keptPrice,
   kgText,
   lineDueDate,
@@ -79,6 +80,7 @@ import {
   type Named,
 } from "../lib/sale-split";
 import { rowBlur } from "../lib/row-blur";
+import { useSettlementAdvice } from "../lib/settlement-advice";
 import { usePoliteText } from "../lib/use-polite-text";
 import { useSaleHasNote } from "../lib/use-sale-has-note";
 import { oneParagraph, characterCount } from "../schemas/not-charged-schema";
@@ -91,6 +93,7 @@ import {
 } from "../schemas/sale-split-schema";
 import { UNCONFIRMED_CODE, useConfirmInForm, type FormQuestion } from "./confirm-in-form";
 import { BlocksSkeleton, InfoNotice, RefreshAlert, TitleSkeleton } from "./detail-parts";
+import { useDueDate } from "./due-date-field";
 import { ContractStatusBadge, ToBeFixedBadge } from "./finance-badges";
 import { SalePriceDialog } from "./sale-price-dialog";
 
@@ -121,6 +124,7 @@ export const SALE_SPLIT_TEXTS = {
   remainderPrice: "Preço por saca da parte sem contrato",
   perSack: "por saca",
   noPrice: "Sem preço, esta parte não gera conta a receber.",
+  dueUnread: "Não foi possível ver o vencimento: ele é calculado ao salvar.",
   changes: "O que muda ao salvar",
   submit: "Salvar divisão",
   pending: "Salvando…",
@@ -328,7 +332,7 @@ function SplitActions({
       data-bottom-actions
       className="sticky bottom-0 z-10 -mx-4 flex flex-col gap-2 border-t bg-background p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] md:mx-0 md:flex-row md:items-center md:justify-between md:px-0"
     >
-      <div className="min-w-0">{summary}</div>
+      <div className="min-w-0 md:flex-1">{summary}</div>
       <div className="flex flex-col-reverse gap-2 md:flex-row">
         <Button type="button" variant="outline" onClick={() => (isDirty ? setDiscarding(true) : onCancel())}>
           {CANCEL_LABEL}
@@ -378,6 +382,7 @@ function SplitEditor({
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const canCreate = useCan("contract:create");
   const canSeeTitles = useCan("title:read");
+  const advice = useSettlementAdvice();
   const save = useSetSaleAllocations(sale.id);
   const { candidates } = suggestion;
   const [start] = useState(() => startingLines(sale, suggestion, fromContract));
@@ -403,6 +408,23 @@ function SplitEditor({
   const sum = splitSum(lines);
   const rest = sale.quantity - sum;
   const remainderPrice = remainderPriceOf({ lines, remainder }, sale);
+  const billClosed = sale.contract_id === null && sale.title_id !== null && sale.title_next_due_on === null;
+  const billDue = billClosed
+    ? null
+    : keptDueDate(
+        sale,
+        lines.map((line) => line.contract),
+      );
+  const standardDue = useDueDate({
+    word: "receber",
+    date: rest > 0 && remainderPrice > 0 && billDue === null && !billClosed ? sale.sold_on : null,
+    pricedLater: true,
+  });
+  const remainderDue = billDue
+    ? spotDueSentence(billDue, "receber")
+    : standardDue.failed
+      ? SALE_SPLIT_TEXTS.dueUnread
+      : standardDue.sentence;
   const hasLocked = hasSettledPart(sale);
   const backToLine = useRef<number | null>(null);
   const saveButton = useRef<HTMLButtonElement>(null);
@@ -514,7 +536,7 @@ function SplitEditor({
       const titleId = errorTitleId(error);
       const message =
         titleId !== null && sale.items.some((item) => item.fixation_receivable_id === titleId)
-          ? SALE_SPLIT_TEXTS.fixationBelow
+          ? advice(SALE_SPLIT_TEXTS.fixationBelow)
           : error.message;
       const placed = atItsLine(error, message, hasRemainder);
       if (REFRESH_CODES.includes(error.code)) {
@@ -561,7 +583,7 @@ function SplitEditor({
               {row.name}
             </span>
           </p>
-          <p className="text-sm text-muted-foreground">{SALE_SPLIT_TEXTS.settled}</p>
+          <p className="text-sm text-muted-foreground">{advice(SALE_SPLIT_TEXTS.settled)}</p>
           {row.lockedTitle && canSeeTitles ? (
             <TextLink href={titleHref(row.lockedTitle, "receivable")} className="self-start text-sm">
               {SALE_SPLIT_TEXTS.seeTitle}
@@ -753,7 +775,7 @@ function SplitEditor({
         <p className="font-medium tabular-nums">{`Peso do ticket ${kgAndSacks(sale.quantity)}`}</p>
         <InfoNotice
           messages={[
-            ...(hasLocked ? [SALE_SPLIT_TEXTS.settled] : []),
+            ...(hasLocked ? [advice(SALE_SPLIT_TEXTS.settled)] : []),
             ...(start.suggested ? [SALE_SPLIT_TEXTS.suggested] : []),
           ]}
         />
@@ -876,7 +898,8 @@ function SplitEditor({
             ) : null}
             {remainderPrice > 0 ? (
               <p className="text-sm tabular-nums">
-                {`Venda avulsa: ${formatMoney(valueOf(rest, remainderPrice))}. A conta a receber vence em ${formatCalendarDate(sale.sold_on)}.`}
+                {`Venda avulsa: ${formatMoney(valueOf(rest, remainderPrice))}. `}
+                {remainderDue}
               </p>
             ) : (
               <>

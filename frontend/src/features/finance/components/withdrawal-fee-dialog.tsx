@@ -26,6 +26,7 @@ import { isApiError } from "@/lib/api/api-error";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
+import { GRAMS_PER_SACA } from "@/lib/units";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
 import { withdrawalKeys } from "../api/keys";
@@ -33,6 +34,7 @@ import { useFinanceSettings } from "../api/settings";
 import { useUpdateWithdrawal, withdrawalQueryOptions, type Withdrawal } from "../api/withdrawals";
 import { producerName, sacksText } from "../lib/commercial";
 import { FINANCE_PATHS, titleHref } from "../lib/paths";
+import { useSettlementAdvice } from "../lib/settlement-advice";
 import { SHAREHOLDER_TEXTS } from "../lib/shareholder-exemption";
 import { usePoliteText } from "../lib/use-polite-text";
 import {
@@ -44,6 +46,8 @@ import { RefreshAlert } from "./detail-parts";
 import { TextLink } from "@/components/shared/text-link";
 import { valueOf } from "@/lib/grain-value";
 
+const SPLIT_LOAD_ROUNDING_CENTS = 1;
+
 export const WITHDRAWAL_FEE_TEXTS = {
   fee: "Taxa de secagem e limpeza",
   perSack: "por saca",
@@ -53,7 +57,6 @@ export const WITHDRAWAL_FEE_TEXTS = {
   submit: "Definir taxa",
   pending: "Salvando…",
   done: "Taxa definida.",
-  saved: "Alterações salvas.",
   settled: "Estorne a baixa da conta a receber antes de mudar a taxa.",
   seeTitle: "Ver a conta a receber",
 };
@@ -72,13 +75,30 @@ export function defaultFeeHelp(fee: number): string {
   return `A taxa padrão da companhia é ${formatMoney(fee)} por saca. Mude só nesta retirada, por exemplo para não cobrar o grão que o produtor comprou para retirar.`;
 }
 
-export function feeLine(quantity: number, fee: number, date: string): string {
+function valueLine({ charged_quantity: charged, quantity, withdrawn_on }: Withdrawal, fee: number, amount: string): string {
+  if (charged < quantity) return `Valor: ${sacksText(charged)} × ${formatMoney(fee)} = ${amount}.`;
   if (fee === 0) return WITHDRAWAL_FEE_TEXTS.zero;
-  return `Valor: ${formatMoney(valueOf(quantity, fee))}. A conta a receber vence em ${formatCalendarDate(date)}.`;
+  return `Valor: ${amount}. A conta a receber vence em ${formatCalendarDate(withdrawn_on)}.`;
 }
 
-export function waivedFeeLine(charged: number, fee: number): string {
-  return `Valor: ${sacksText(charged)} × ${formatMoney(fee)} = ${formatMoney(valueOf(charged, fee))}.`;
+function feeLines(withdrawal: Withdrawal, fee: number): string[] {
+  const { charge, charged_quantity, ticket_id, title_id, title_amount } = withdrawal;
+  const computed = valueOf(charged_quantity, fee);
+  const saved =
+    charge?.fee_per_sack === fee && Math.abs(charge.value - computed) <= SPLIT_LOAD_ROUNDING_CENTS
+      ? charge.value
+      : null;
+  const value = saved ?? computed;
+  const rounded = (BigInt(charged_quantity) * BigInt(fee)) % BigInt(GRAMS_PER_SACA) !== BigInt(0);
+  const amount = `${ticket_id !== null && saved === null && rounded ? "cerca de " : ""}${formatMoney(value)}`;
+  const line = valueLine(withdrawal, fee, amount);
+  if (title_id === null || title_amount === null || title_amount === value) return [line];
+  return [
+    line,
+    value === 0
+      ? `A conta a receber de ${formatMoney(title_amount)} será removida.`
+      : `A conta a receber muda de ${formatMoney(title_amount)} para ${amount}.`,
+  ];
 }
 
 export function currentFeeText(fee: number): string {
@@ -119,10 +139,13 @@ function FeeForm({
   const queryClient = useQueryClient();
   const isOwner = useIsOwner();
   const canSeeTitles = useCan("title:read");
+  const advice = useSettlementAdvice();
   const settings = useFinanceSettings();
   const defaultFee = settings.data?.drying_cleaning_fee_per_sack ?? null;
   const [current, setCurrent] = useState(savedFee(withdrawal));
   const [rereadFee, setRereadFee] = useState<number | null>(null);
+  const [latest, setLatest] = useState(withdrawal);
+  const [given, setGiven] = useState(withdrawal);
   const seen = useRef(current);
   const form = useForm<WithdrawalFeeInput, unknown, WithdrawalFeeValues>({
     resolver: zodResolver(withdrawalFeeSchema),
@@ -134,13 +157,13 @@ function FeeForm({
   const [typed, setTyped] = useState(false);
   const typedNow = useRef(false);
   const waived = withdrawal.waived_quantity > 0;
-  const line =
-    typeof fee === "number" && fee >= 0
-      ? withdrawal.charged_quantity < withdrawal.quantity
-        ? waivedFeeLine(withdrawal.charged_quantity, fee)
-        : feeLine(withdrawal.quantity, fee, withdrawal.withdrawn_on)
-      : "";
-  const polite = usePoliteText(line);
+  const lines = typeof fee === "number" && fee >= 0 ? feeLines(latest, fee) : [];
+  const polite = usePoliteText(lines.join(" "));
+
+  if (withdrawal !== given) {
+    setGiven(withdrawal);
+    setLatest(withdrawal);
+  }
 
   useEffect(() => {
     form.setFocus("fee");
@@ -177,7 +200,9 @@ function FeeForm({
       return;
     }
     try {
-      takeReread(await queryClient.fetchQuery({ ...withdrawalQueryOptions(withdrawal.id), staleTime: 0 }));
+      const fresh = await queryClient.fetchQuery({ ...withdrawalQueryOptions(withdrawal.id), staleTime: 0 });
+      setLatest(fresh);
+      takeReread(fresh);
     } catch {
       setBlocking(shown);
     }
@@ -186,11 +211,6 @@ function FeeForm({
 
   const onSubmit = async (body: WithdrawalFeeValues) => {
     setBlocking(null);
-    if (current !== null && body.fee_per_sack === current) {
-      notify.success(WITHDRAWAL_FEE_TEXTS.saved);
-      onDone();
-      return;
-    }
     try {
       await update.mutateAsync(body);
     } catch (error) {
@@ -227,7 +247,7 @@ function FeeForm({
           <CircleAlert aria-hidden="true" />
           <AlertDescription className="flex flex-col items-start gap-1">
             <p>{blocking.message}</p>
-            <p>{WITHDRAWAL_FEE_TEXTS.settled}</p>
+            <p>{advice(WITHDRAWAL_FEE_TEXTS.settled)}</p>
             {canSeeTitles && withdrawal.title_id ? (
               <TextLink href={titleHref(withdrawal.title_id, "receivable")} className="text-current underline">
                 {WITHDRAWAL_FEE_TEXTS.seeTitle}
@@ -267,8 +287,15 @@ function FeeForm({
           />
         )}
       />
-      {line ? <p className="text-sm tabular-nums">{line}</p> : null}
+      {lines.map((line) => (
+        <p key={line} className="text-sm tabular-nums">
+          {line}
+        </p>
+      ))}
       {waived ? <p className="text-sm tabular-nums">{`${sacksText(withdrawal.waived_quantity)} saíram com isenção e não entram no valor.`}</p> : null}
+      {withdrawal.uncovered_quantity > 0 ? (
+        <p className="text-sm tabular-nums">{`${sacksText(withdrawal.uncovered_quantity)} são grão a comprar e não entram no valor.`}</p>
+      ) : null}
       <p role="status" className="sr-only">
         {polite}
       </p>

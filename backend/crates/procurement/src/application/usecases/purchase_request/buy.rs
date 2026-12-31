@@ -81,7 +81,7 @@ impl BuyPurchaseRequestUseCase {
         let action = change_action(actor, "buy", &before, &purchase_request);
         self.repositories
             .requests
-            .save(&purchase_request, &action, &[])
+            .save(&purchase_request, &action)
             .await?;
         purchase_request.saved();
 
@@ -581,7 +581,6 @@ mod tests {
                 .contains(&"/bought/bought_by".to_string())
         );
         assert!(action.subject_ids.is_empty());
-        assert!(kit.store.events().is_empty());
     }
 
     #[tokio::test]

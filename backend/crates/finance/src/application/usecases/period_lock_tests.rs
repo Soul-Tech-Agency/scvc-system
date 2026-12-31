@@ -325,6 +325,7 @@ async fn removing_a_manual_transaction_in_a_closed_month_is_refused() {
     locked.close(&locked.cash, "2026-10-01");
 
     let refused = RemoveTransactionUseCase::new(locked.kit.repositories.clone())
+        .explaining(Some("Lancei duas vezes.".to_string()))
         .handle(
             &locked.owner(),
             RemoveTransactionRequest { id: closed.id() },
@@ -380,6 +381,7 @@ async fn removing_a_transfer_with_a_closed_side_is_refused() {
     locked.close(&bank, "2026-10-01");
 
     let refused = RemoveTransactionUseCase::new(locked.kit.repositories.clone())
+        .explaining(Some("Lancei duas vezes.".to_string()))
         .handle(&locked.owner(), RemoveTransactionRequest { id: outgoing })
         .await;
 
@@ -701,12 +703,16 @@ fn only_the_catalog_s_writers_create_or_change_a_transaction() {
             "card/remove_entry.rs",
             "card/remove_payment.rs",
             "commercial.rs",
+            "contract_advance/register.rs",
+            "contract_advance/reverse.rs",
             "intercompany/both_sides.rs",
             "intercompany/refund.rs",
             "intercompany/register.rs",
             "intercompany/remove.rs",
             "intercompany/remove_refund.rs",
             "intercompany/reverse_both_sides.rs",
+            "partner_credit/give_back.rs",
+            "partner_credit/undo.rs",
             "refund_proof.rs",
             "settlement/register.rs",
             "settlement/remove.rs",
@@ -721,6 +727,8 @@ fn only_the_catalog_s_writers_create_or_change_a_transaction() {
 fn every_catalog_writer_commits_through_the_period_lock() {
     for (file, guard) in [
         ("account/transfer.rs", "period_lock::commit("),
+        ("contract_advance/register.rs", "period_lock::commit("),
+        ("contract_advance/reverse.rs", "period_lock::commit("),
         ("encontro.rs", "period_lock::commit("),
         ("card/pay_bill.rs", "period_lock::commit("),
         ("card/remove_payment.rs", "period_lock::commit("),
@@ -734,6 +742,9 @@ fn every_catalog_writer_commits_through_the_period_lock() {
         ("intercompany/remove_refund.rs", "counterparties.check("),
         ("intercompany/both_sides.rs", "first_closed("),
         ("intercompany/reverse_both_sides.rs", "save_both("),
+        ("partner_credit/give_back.rs", "period_lock::commit("),
+        ("partner_credit/undo.rs", "period_lock::commit("),
+        ("partner_credit/use_on_bill.rs", "period_lock::commit("),
         ("settlement/register.rs", "period_lock::commit("),
         ("settlement/remove.rs", "period_lock::commit("),
         ("title/update.rs", "period_lock::commit("),
@@ -1207,7 +1218,8 @@ async fn an_entry_of_a_removed_account_is_not_undone_and_a_closed_month_answers_
             .id()
     };
     let (in_closed, in_open) = (id_on("2026-10-10"), id_on("2026-11-10"));
-    let undo = RemoveTransactionUseCase::new(locked.kit.repositories.clone());
+    let undo = RemoveTransactionUseCase::new(locked.kit.repositories.clone())
+        .explaining(Some("Lancei duas vezes.".to_string()));
 
     let refused = undo
         .handle(&locked.owner(), RemoveTransactionRequest { id: in_closed })

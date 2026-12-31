@@ -304,8 +304,8 @@ for (const dataset of DATASETS) {
       await expect(dialog).toBeHidden();
 
       await page.getByRole("button", { name: "Cancelar venda" }).click();
-      await expect(page.getByRole("alertdialog", { name: "Cancelar esta venda?" })).toBeVisible();
-      await expectInsideViewport(page, "alertdialog");
+      await expect(page.getByRole("dialog", { name: "Cancelar esta venda?" })).toBeVisible();
+      await expectInsideViewport(page, "dialog");
       expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
       expect(await wcagViolations(page)).toEqual([]);
     });

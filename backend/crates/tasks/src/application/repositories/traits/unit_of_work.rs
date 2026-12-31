@@ -6,6 +6,8 @@ use uuid::Uuid;
 
 use crate::enterprise::entities::area::Area;
 use crate::enterprise::entities::observation::Observation;
+use crate::enterprise::entities::routine::Routine;
+use crate::enterprise::entities::routine_run::RoutineRun;
 use crate::enterprise::entities::sector::Sector;
 use crate::enterprise::entities::task::{Task, UnnumberedTask};
 use crate::enterprise::entities::task_event::TaskEvent;
@@ -46,8 +48,19 @@ pub struct Changes {
     pub observations: Vec<Stored<Observation>>,
     pub new_tasks: Vec<TaskToNumber>,
     pub tasks: Vec<Task>,
+    /// Who adds people to `tasks`; `None` for an integration key.
+    pub assigned_by: Option<Uuid>,
+    /// The members (user ids) stored on `tasks` who are now employees (partner ids).
+    pub linked: Vec<(Uuid, Uuid)>,
+    /// The employees (partner ids) in `new_tasks` and `tasks` without login: never told of them.
+    pub without_login: Vec<Uuid>,
     /// The changes of status of `tasks`; a new task's creation is written with it.
     pub task_events: Vec<TaskEvent>,
+    pub routines: Vec<Stored<Routine>>,
+    /// Written after `routines`; a day already made and a removed routine are left as they are.
+    pub new_runs: Vec<RoutineRun>,
+    /// The runs concluded now.
+    pub runs: Vec<RoutineRun>,
     pub actions: Vec<ActionPerformed>,
     /// Claimed first, for the record of this id.
     pub attempt: Option<(Attempt, Uuid)>,

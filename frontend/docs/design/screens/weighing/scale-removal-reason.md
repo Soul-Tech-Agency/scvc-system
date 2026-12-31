@@ -1,6 +1,6 @@
 # Motivo da exclusão
 
-**Route:** none. A dialog (`ScaleRemovalReasonDialog`) opened from the review screen (`scale-review.md`), from the ticket (`ticket-scale-status.md`), and from the tickets list; and a group of fields (`ScaleRemovalReasonFields`) that the review decisions "Estornar do estoque" and "Manter no sistema" carry inside their own dialogs · **Layout:** dialog · **Users:** the office clerk and the owner (set it and fix it later), the scale operator and anyone with `ticket:read` (read it) · **Permission:** read with owner or `ticket:read`; set and change with owner or `ticket:update`; an integration key never sets it · **Company kind:** grain merchant only
+**Route:** none. A dialog (`ScaleRemovalReasonDialog`) opened from the review screen (`scale-review.md`), from the ticket (`ticket-scale-status.md`), and from the tickets list; and a group of fields (`ScaleRemovalReasonFields`) that the review decisions "Aceitar" and "Manter como está" carry inside their own dialogs · **Layout:** dialog · **Users:** the office clerk and the owner (set it and fix it later), the scale operator and anyone with `ticket:read` (read it) · **Permission:** read with owner or `ticket:read`; set and change with owner or `ticket:update`; an integration key never sets it · **Company kind:** grain merchant only
 
 Rules: `docs/product/features/scale-app.md` (AC-85 to AC-90; SA-39 (a) and SA-40 (b) decided), `docs/adr/0008-ticket-removed-at-scale.md` (§R6, §R10: the list of reasons, the route, the pairing). Patterns: `design-system.md` 6.3, 6.4, 6.5, 6.9, 6.12, 8, 9.
 
@@ -21,7 +21,7 @@ A ticket whose reason is missing shows **Motivo pendente** everywhere it appears
 | 5 | Caminhão desistiu ou cancelou | `truck_cancelled` | |
 | 6 | Teste | `test` | |
 | 7 | Outro | `other` | required text, at least 10 characters |
-| (system only) | Refeito no ticket {código} | `redone` | set by the automatic pairing when a strong match links the new ticket and the reason is still empty; it appears as the current value, never as a choice; "pelo sistema" is its author |
+| (system only) | Refeito no ticket {código} | `redone` | set by the automatic pairing while it existed (it ended on 2026-12-29, BAL-41); it appears as the current value, never as a choice; "pelo sistema" is its author |
 
 The seven choices are a `Select` (up to 7 options, 5.1; typing the first letters picks an option, which is the keyboard path of the clerk filling many). When the current value is `redone`, the `Select` shows it as a disabled first option, already selected, so it reads as the current value and cannot be chosen again; picking any other option replaces it (a person may change it).
 
@@ -40,7 +40,7 @@ The dialog (opened to set or change the reason alone):
 |                                                                |
 | Novo ticket (opcional)                                         |
 | [ 48214 · 14/10/2026 09:30 · Fulano Exemplo · 17.580 kg  v ]    |
-| Sugerido pelo sistema. Os dois tickets ficam ligados.          |
+| Os dois tickets ficam ligados.                                 |
 |                                                                |
 |        [ Cancelar ] [ Salvar e próximo ] [ Salvar motivo ]     |
 +----------------------------------------------------------------+
@@ -59,7 +59,7 @@ With "Outro":
 
 Phone (360 px): the dialog is full width at the bottom, with rounded top corners; the fields at 44 px; the footer stacks with the main button on top ("Salvar motivo"), "Salvar e próximo" under it only when it exists, "Cancelar" last. The picker of the new ticket opens as a bottom `Sheet` (6.12).
 
-The same fields, as part of "Estornar do estoque" or "Manter no sistema" (`scale-review.md`), appear under the sentence of consequences, with the label "Motivo da exclusão" and no extra footer button.
+The same fields, as part of "Aceitar" or "Manter como está" (`scale-review.md`), appear under the sentence of consequences, with the label "Motivo da exclusão" and no extra footer button.
 
 ## Components
 
@@ -70,13 +70,13 @@ The same fields, as part of "Estornar do estoque" or "Manter no sistema" (`scale
 | Label | Type | Mask | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|---|
 | Motivo | `Select`, placeholder "Escolha o motivo" | none | yes | the current reason, or empty | "Informe o motivo da exclusão para continuar." | `reason` |
-| Novo ticket (opcional) | `TicketCombobox`; shown only when "Peso errado (refeito em outro ticket)" is chosen | none | no | the confirmed or suggested pair, if any | the API's message for `scale_redo_in_use`: "Este ticket já está ligado a outro ticket excluído na balança." | `redo_ticket_id` |
+| Novo ticket (opcional) | `TicketCombobox`; shown only when "Peso errado (refeito em outro ticket)" is chosen | none | no | the confirmed pair, or the one of "Confirmar" on a suggestion from before; else empty | the API's message for `scale_redo_in_use`: "Este ticket já está ligado a outro ticket excluído na balança." | `redo_ticket_id` |
 | Explique o motivo | `Textarea`, 3 rows, no counter: the limit is never shown until it is reached; shown only when "Outro" is chosen | none | yes, at least 10 characters after trimming | the current note, if any | "Descreva o motivo com pelo menos 10 caracteres." (AC-86) · "Use no máximo 10.000 caracteres." | `note` |
 
-- **`TicketCombobox`** searches the scale's tickets by code, as `GET /tickets?scale_id={id}&search={texto}&scale_redo_target=true&per_page=10` (`weighing_ticket_list`; the filter makes the API leave out tickets that cannot be the new one, ADR 0008 §R18), debounced 300 ms, minimum 1 character; options in this order: the pair suggested by the system (`scale_redos[]` with `status` `suggested`; with the hidden-and-visible word "Sugerido"), the other candidates of the pairing (`scale_redo_candidates[]`; "Possível"), then the search results. Each option: the code in `font-medium`, then "{data hora} · {produtor} · {peso final} kg" in `text-muted-foreground`. A ticket that is itself "Excluído na balança", the ticket being edited, and a ticket of another scale are not offered (the screen filters the search results; the API refuses them too). Empty search: "Nenhum ticket encontrado nesta balança." Error: the shared option "Não foi possível carregar. Tentar de novo." (6.12). A first option "Sem novo ticket" clears the field. Without `ticket:read` the field cannot appear (the dialog needs it anyway).
+- **`TicketCombobox`** searches the scale's tickets by code, as `GET /tickets?scale_id={id}&search={texto}&scale_redo_target=true&per_page=10` (`weighing_ticket_list`; the filter makes the API leave out tickets that cannot be the new one, ADR 0008 §R18), debounced 300 ms, minimum 1 character; options: only the search results, never a suggestion (user, 2026-12-29, BAL-41). Before typing: "Digite o código do ticket para buscar." Each option: the code in `font-medium`, then "{data hora} · {produtor} · {peso final} kg" in `text-muted-foreground`. A ticket that is itself "Excluído na balança", the ticket being edited, and a ticket of another scale are not offered (the screen filters the search results; the API refuses them too). Empty search: "Nenhum ticket encontrado nesta balança." Error: the shared option "Não foi possível carregar. Tentar de novo." (6.12). A first option "Sem novo ticket" clears the field. Without `ticket:read` the field cannot appear (the dialog needs it anyway).
 - **Texts of the "Novo ticket (opcional)" picker** (Maestro-approved 2026-12-13, as built): trigger placeholder "Escolha o novo ticket"; search field label "Buscar ticket pelo código"; sheet title (small screens) "Novo ticket"; polite announcement when the field appears "Campo Novo ticket, opcional".
 - **A pair already there.** When a pair exists (`confirmed` by the system or a person), the field shows it chosen. Below the fields, in `text-sm text-muted-foreground`: "Ligado ao ticket {código}." and the `ghost` `sm` button "Desfazer ligação" (`POST /scale-redos/{redo_id}/reject`, ADR 0008 §R11; 422 `scale_redo_not_open`, "Esta ligação já foi desfeita.", as an `Alert` with "Atualizar"; toast "Ligação desfeita."). Changing the reason away from "Peso errado" keeps the pair (ADR §R6): the line stays and says so.
-- **Choosing another new ticket** replaces the pair: the person's choice wins over the automatic one (ADR §R6). No extra confirmation; the field's description says "Os dois tickets ficam ligados."
+- **Choosing another new ticket** replaces the pair, confirmed or only suggested before: the old pair is undone (ADR §R6). No extra confirmation; the field's description says "Os dois tickets ficam ligados."
 - **The author line.** Under "Motivo", when there is a current reason: "Definido por {nome} em {data hora}" ("pelo sistema" when the pairing set it; "por um ex-membro" when the name is `null`), `text-sm text-muted-foreground`.
 - **The scale user.** In the description: "Excluído na balança por {usuário da balança} em {data hora}" when `removed_by_scale_user` came; otherwise only "excluído na balança em {data hora}". This name is personal data: it appears on the page, never in a toast or a live region.
 
@@ -95,12 +95,12 @@ The same fields, as part of "Estornar do estoque" or "Manter no sistema" (`scale
 | State | What the user sees |
 |---|---|
 | Opening | the title and the description at once; the fields are filled from the ticket already loaded, so there is no skeleton; the "Novo ticket" picker loads on focus |
-| Loading the candidates | the field shows a `Skeleton` line with the hidden text "Carregando…" |
+| Searching the new ticket | the list shows `Skeleton` lines with the hidden text "Carregando…" |
 | Saving | "Salvando…" on the button; the form disabled |
 | 422 `invalid` | the API's message under the field named in `field` (`reason`, `note`), with focus on it |
 | 422 `scale_removal_reason_required` | not possible in this dialog; in the decision dialogs the field shows the one text "Informe o motivo da exclusão para continuar." under "Motivo" |
 | 409 `scale_redo_in_use` | under "Novo ticket", the API's message, with focus on the field |
-| 404 `not_found` with the new ticket's id | `Alert` `destructive` inside the dialog with the API's message and "Atualizar" (reads the candidates again) |
+| 404 `not_found` with the new ticket's id | `Alert` `destructive` inside the dialog with the API's message and "Atualizar" |
 | 409 `conflict` | `Alert` `destructive` inside the dialog with the API's message and "Atualizar" |
 | 403 | toast with the API's message; the dialog closes |
 | Network failure | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; what was typed stays |
@@ -127,7 +127,7 @@ The same fields, as part of "Estornar do estoque" or "Manter no sistema" (`scale
 - Every field has a visible label tied by `htmlFor`; the description of "Novo ticket" is tied with `aria-describedby`.
 - On validation errors focus goes to the first invalid field; the error is text with the `CircleAlert` icon, not only red.
 - The fields that appear after a choice ("Novo ticket", "Explique o motivo") are announced politely ("Campo Explique o motivo, obrigatório") and take no focus by themselves; focus moves to "Explique o motivo" only when the person chose "Outro" with the keyboard, so typing can go on.
-- "Sugerido" and "Possível" are words, not colors. A `Select` option disabled for `redone` keeps its text visible.
+- A `Select` option disabled for `redone` keeps its text visible.
 
 ## Acceptance criteria covered
 
@@ -137,11 +137,11 @@ From `docs/product/features/scale-app.md`:
 |---|---|
 | AC-85 ("Motivo pendente" everywhere; the filter; the warning; the review decisions need it) | the badge, the "Sem motivo" view, the decision dialogs of `scale-review.md` |
 | AC-86 (the fixed list and "Outro" with a text; "Motivo da exclusão: {motivo}" with who and when) | the table of reasons and the reading texts |
-| AC-87 (the new ticket, the suggested pair first, same scale, not excluded) | `TicketCombobox` |
+| AC-87 (the new ticket by hand, same scale, not excluded) | `TicketCombobox` |
 | AC-88 ("Excluído na balança por {usuário da balança}") | the description of the dialog |
 | AC-89 (the old deletions of tickets the system holds enter with "Motivo pendente") | "Sem motivo" and "Salvar e próximo" |
 | AC-90 (set and change, audited before and after) | the same call; the history of `ticket-scale-status.md` shows each change |
-| AC-78 ("Refeito no ticket {código}" by the automatic pairing) | `redone` |
+| AC-78 ("Refeito no ticket {código}", from the automatic pairing that ended) | `redone` |
 
 ## Open points
 

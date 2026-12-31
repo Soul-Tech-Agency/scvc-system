@@ -61,9 +61,9 @@ In edit and view mode, the partner is a small group of sibling pages, reached wi
 |---|---|---|---|
 | Dados | `/parceiros/{id}` | this one | always |
 | Contas para pagamento | `/parceiros/{id}/contas-para-pagamento` | `payment-accounts.md` | owner or `partner_payment_account:read` |
-| Impostos retidos | `/parceiros/{id}/impostos-retidos` | `producer-withholdings.md` | owner or `withholding_tax:read` |
+| Impostos retidos | `/parceiros/{id}/impostos-retidos` | `producer-withholdings.md` | grain merchant only: owner or `withholding_tax:read` |
 
-The `SectionNav` is not drawn on `/parceiros/novo` (a partner that does not exist yet has no other page) and not when only "Dados" is visible. Each page keeps its own `h1` and `<title>` ("Dados" keeps the partner's name; the others say "Contas para pagamento de {nome}" and "Impostos retidos de {nome}"), and the breadcrumb is `Parceiros / {nome}` on all three. "Impostos retidos" shows for every partner and not only for producers: the module requires no type, and a partner who is a cerealista can sell grain too (Q31). The member who may not open a page does not see its link; a direct link shows `ForbiddenState`.
+The `SectionNav` is not drawn on `/parceiros/novo` (a partner that does not exist yet has no other page) and not when only "Dados" is visible. Each page keeps its own `h1` and `<title>` ("Dados" keeps the partner's name; the others say "Contas para pagamento de {nome}" and "Impostos retidos de {nome}"), and the breadcrumb is `Parceiros / {nome}` on all three. "Impostos retidos" shows for every partner and not only for producers: the module requires no type, and a partner who is a cerealista can sell grain too (Q31). The member who may not open a page does not see its link; a direct link shows `ForbiddenState`. In a farm, which has no withheld taxes, "Impostos retidos" is not drawn and its address shows the not-found state.
 
 **A member who can register accounts but not read them (Q122).** A member with `partner_payment_account:create` and without `:read` has no "Contas para pagamento" link and cannot open the accounts list, which is where "Nova conta para pagamento" lives. So the header of "Dados" (edit and read-only views, never `/parceiros/novo`) gets the button **"Nova conta para pagamento"** (`outline`, icon `Plus`, a link to `/parceiros/{id}/contas-para-pagamento/nova`), beside "Remover parceiro" when that one shows. It is shown **only** when the member has `:create` and does not have `:read` (an owner has `:read`, so never to an owner): whoever reads the accounts uses the button of the list. It does not depend on `partner:update`. Below 640 px it is a full-width 44 px button under the title, above "Remover parceiro". It is a link like the ones of the `SectionNav`: it leaves the page without asking, as they do (6.3 asks only on `Cancelar`). The form it opens returns to this page (`payment-account-form.md`, "Where the page goes back to").
 
@@ -141,7 +141,7 @@ The form reads these parameters when it opens:
 |---|---|
 | `tipo` | checks that type (the API's value: `broker`, `supplier`, `producer`, ...) |
 | `nome` | fills "Nome" (trimmed, up to 200 characters); used when a purchase request sends the clerk to register a supplier whose name was already typed |
-| `retorno` | a relative path (only a value that starts with a single `/`, as in 12's `retorno`): after a successful save the form goes there with `parceiro={id}` added, and "Cancelar" goes there too |
+| `retorno` | a page of the app (only a path that starts with a single `/`, as in 12's `retorno`; the form rebuilds it from its path and parameters, without a `parceiro` already in it, and ignores anything else): after a successful save the form goes there with `parceiro={id}` added, and "Cancelar" goes there without it |
 | `lote` and `arquivo` | ids of an import batch and one of its files, always both (`screens/fiscal/import.md` 5.6). The form reads the file's `partner_draft` through `GET /invoice-imports/{lote}` and pre-fills from it |
 | `nota` | the id of a received note, when the conta from its duplicatas needs the partner (`screens/fiscal/import.md` 11.4). The form reads `GET /invoices/{nota}/partner-draft` and pre-fills from it. Ignored when `lote` is present |
 
@@ -151,11 +151,14 @@ This is what lets the finance forms opened from a purchase request (`screens/pro
 
 - **Filled, and all editable:** "Nome" (the suggested form of ADR 0018 Decision 6 and Erratum 1), "CPF ou CNPJ", the types, the inscrição estadual, the address, and the phone. A note with no XML gives only name, document and types, and a batch's PDF with only its key gives no name: the member types it, and the second sentence of the line below does not show. Nothing is saved until the member saves, through the normal `POST /partners` with all the rules of this page.
 - **A line on top** (`Alert`, `info`): "Dados da nota. O nome foi ajustado para maiúsculas e minúsculas: confira." The second sentence shows only when the name differs from the note's.
+- **What came from the note** is said under each field it filled, and read with it: "Da nota." while the value is the note's, "Na nota: {valor}" once the member changes it. Under the types: "Sugestão pela nota: {tipos}." The address has one mark, under its title, and the block opens filled.
+- **A value the form would refuse** (a document or an inscrição estadual that fails the checks, a phone without DDD) arrives **empty with "Na nota: {valor}"** under the field, so it never blocks the form. The address is filled whole or not at all: with a part missing it stays closed and empty, with the note's text under the title.
 - **While loading:** `Skeleton` on the fields. The form's own draft (6.20) is neither read nor written in this mode, because the batch or the note is the source.
-- **The partner already exists** (`nota`, the answer's `partner` is set): nothing is pre-filled and the line is "Já existe o parceiro {nome} com este documento." with "Voltar" to `retorno`; for a removed one, "O parceiro {nome} com este documento foi removido."
+- **Nothing is kept.** What came from the note lives only in the open page: leaving it, signing out or changing the company drops it, and a reload reads the note again. Without `partner:create` the note isn't read at all.
+- **The partner already exists** (the answer's `partner` is set): no form; the line is "Já existe o parceiro {nome} com este documento." with "Voltar" to `retorno` with him chosen (`parceiro={id}`). For a removed one, "O parceiro {nome} com este documento foi removido." and the empty form.
 - **Draft not available** (an id that is not the member's, a batch that expired, a file or note with no draft, 403 or 404, or 422 for an issued note): the form opens empty with the line "Não foi possível trazer os dados da nota. Preencha o cadastro."; `retorno` still works.
 - **"Salvar e cadastrar outro" is not offered** in this mode: the member is on the way back to the batch.
-- **A taken document:** 409 `partner_document_in_use` shows under the field, as anywhere on this page. Each CNPJ is its own partner: a branch never pre-selects its head office.
+- **A taken document:** 409 `partner_document_in_use` shows under the field, as anywhere on this page. When it is the note's own document (somebody registered it meanwhile), the form reads the note again and adds "É {nome}." and the link "Voltar com este parceiro", to `retorno` with him chosen: nobody is registered twice. Each CNPJ is its own partner: a branch never pre-selects its head office.
 
 ## Read-only view
 
@@ -190,9 +193,9 @@ Who has `partner:read` but not `partner:update` sees the same page without a for
 |---|---|---|
 | Open the page (edit) | loads the partner | `GET /partners/{id}` (`party_partner_get`) → the same item as the list, `address` being `null` when there is none |
 | Cadastrar parceiro (submit; Enter) | on 201: toast "Parceiro cadastrado.", back to `/parceiros` (or to `retorno`, with `parceiro={id}` added) | `POST /partners` `{ name, phones, document, types, state_registration?, address? }` (`party_partner_register`; `RegisterPartnerBody`) → 201 with the partner. `address` is `{ street, number, complement?, district, city, city_code, state, zip }` |
-| Salvar e cadastrar outro (new only) | saves, toast "Parceiro cadastrado.", empties the form, focus on "Nome" | `POST /partners` |
+| Salvar e cadastrar outro (new only; not from an imported note) | saves, toast "Parceiro cadastrado.", empties the form, focus on "Nome" | `POST /partners` |
 | Salvar (edit) | sends only the changed fields. The address goes as a whole object when any of its fields changed, and as `address: null` when "Limpar endereço" emptied it; an inscrição estadual that was emptied goes as `state_registration: null`; a field that did not change is not sent. When nothing changed, no request is made at all, and the screen still shows the toast and goes back, as if it had saved. Toast "Alterações salvas."; back to `/parceiros` | `PATCH /partners/{id}` (`party_partner_update`; `UpdatePartnerBody` in `openapi.json`) → 200 with the partner. The document may be changed (same uniqueness rule); an unknown field is a 400 `bad_request` |
-| Remover parceiro (edit) | `simple` `ConfirmDialog` as in `partners.md`; success toast "Parceiro removido." and back to the list | `DELETE /partners/{id}` (`party_partner_remove`) |
+| Remover parceiro (edit) | the dialog of `partners.md`, with the warning of what he still has open; success toast "Parceiro removido." and back to the list | `DELETE /partners/{id}` (`party_partner_remove`) |
 | Nova conta para pagamento (header, edit and read-only views; `partner_payment_account:create` without `:read`) | goes to `/parceiros/{id}/contas-para-pagamento/nova` (Q122) | none |
 | Cancelar | back to `/parceiros` (or to `retorno`); with unsaved changes, asks "Descartar as alterações?"; a new one without `partner:read` goes to `/`, and the list in the breadcrumb is not a link | none |
 
@@ -203,7 +206,7 @@ Who has `partner:read` but not `partner:update` sees the same page without a for
 | Loading (edit) | the real title area, then skeleton blocks for the fields |
 | Submitting | "Cadastrando…" or "Salvando…" on the button; the form disabled |
 | 422 `invalid` | the API's message under the field in `field`; a field of the address opens the block; a field not in the form goes to an `Alert` at the top |
-| 409 `partner_document_in_use` (on register and on update; the 409 has no `field`) | under "CPF ou CNPJ", with the focus on it: the API's message, "Já existe um parceiro com este CPF ou CNPJ nesta companhia." |
+| 409 `partner_document_in_use` (on register and on update; the 409 has no `field`) | under "CPF ou CNPJ", with the focus on it: the API's message, "Já existe um parceiro com este CPF ou CNPJ nesta companhia."; from an imported note, also the way back with him chosen ("What the link can preset") |
 | 409 `conflict` (on update: the partner was changed at the same time) | `Alert` destructive at the top: the API's message with the button "Atualizar", which loads the partner again |
 | Not found (edit) | the not-found state (6.7), "Voltar para parceiros" |
 | Read-only (edit without `partner:update`) | the read-only view above: the fields as `LabeledValue`s, the address with one row per field, no buttons except "Voltar" (and "Remover parceiro" with `partner:delete`), and `Alert` info "Você pode ver estes dados, mas não pode alterá-los." |

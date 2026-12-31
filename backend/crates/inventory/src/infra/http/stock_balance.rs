@@ -97,7 +97,7 @@ pub struct StockBalanceListQuery {
     subcategory: Option<String>,
     include_zero: Option<bool>,
     negative: Option<bool>,
-    /// `true` leaves out the balances of the harvests with a closing in force ("Fechar safra", partial included). With `negative=true`, the balances the notice counts.
+    /// `true` leaves out the balances of the harvests with a closing in force ("Fechar safra", partial included), except the company's own below zero. With `negative=true`, the balances the notice counts.
     exclude_closed_harvests: Option<bool>,
     /// `true` leaves out the negative balances the person asking has dismissed ("Estou ciente"), until they double or go below zero again. With `negative=true` and `exclude_closed_harvests=true`, the balances the bell counts.
     exclude_dismissed: Option<bool>,
@@ -111,7 +111,7 @@ pub struct StockBalanceListQuery {
     security(("session" = []), ("integration_key" = [])),
     params(StockBalanceListQuery),
     responses(
-        (status = 200, description = "The company's balances, by product name, then owner and harvest; zero balances only with `include_zero=true`; `company_stock=true` keeps the company's own stock and `without_harvest=true` the stock without harvest; `negative=true` keeps only the balances below zero (a partner's balance of any product, after a ticket exit, a withdrawal, or a purchase beyond the balance; never the company's own stock). `quantity` is in the product's smallest unit and is below zero only for a partner's balance; `negative` is `quantity < 0`; `value` is in cents (0 for grain and for a negative balance); `average_cost` is in cents per kilogram, liter, or unit, rounded half up, and `null` for grain and for an empty or negative balance", body = StockBalanceListBody),
+        (status = 200, description = "The company's balances, by product name, then owner and harvest; zero balances only with `include_zero=true`; `company_stock=true` keeps the company's own stock and `without_harvest=true` the stock without harvest; `negative=true` keeps only the balances below zero. `quantity` is in the product's smallest unit, below zero when more left than there was; `value` is in cents (0 for grain and for a negative balance); `average_cost` is in cents per kilogram, liter, or unit, and `null` for grain and for an empty or negative balance", body = StockBalanceListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `stock_balance:read` (`forbidden`)", body = ErrorBody),
@@ -195,7 +195,7 @@ pub struct NegativeBalanceDismissalBody {
         description = "`balances` are the ones the notice counted, as read (`negative=true&exclude_closed_harvests=true&exclude_dismissed=true`), so nothing the person has not seen is hidden. Any other field answers 400 `bad_request`"
     ),
     responses(
-        (status = 200, description = "\"Estou ciente\": hides from the notice, for this person only, the balances sent that are still below zero, and answers how many; one covered meanwhile, of a closed harvest, or already hidden is skipped, and with none left nothing is written. No balance changes, and `GET /stock-balances` without `exclude_dismissed` still lists them. A balance is counted again once it is at least twice as negative as when it was hidden, or covered (0 or more) and negative again", body = NegativeBalanceDismissalBody),
+        (status = 200, description = "\"Estou ciente\": hides from the notice, for this person only, the balances sent that are still below zero, and answers how many; one covered meanwhile, a partner's in a closed harvest, or already hidden is skipped, and with none left nothing is written. No balance changes, and `GET /stock-balances` without `exclude_dismissed` still lists them. A balance is counted again once it is at least twice as negative as when it was hidden, or covered (0 or more) and negative again", body = NegativeBalanceDismissalBody),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `stock_balance:read`, or not a person: an integration key or an assistant connection gets `forbidden`", body = ErrorBody),

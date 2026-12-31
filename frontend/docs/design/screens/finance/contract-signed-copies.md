@@ -112,7 +112,7 @@ Same table as `screens/tasks/attachments.md` (Preparando, Pronta, Aguardando, En
 
 ### Removing a file
 
-`ConfirmDialog` `simple` from the row's menu. Title "Remover esta via?"; text "O arquivo {file_name} é apagado de vez e não há como recuperá-lo. O contrato continua." (when it is the last: add "Sem ela, o contrato volta a ficar sem via assinada."); buttons "Cancelar" and "Remover" (pending "Removendo…"). Success: toast "Via removida."; the row becomes the line "Via removida por {nome} em {data}.". Error: a toast, the dialog stays open and a retry finishes it; 404 (already removed) closes it and reads the contract again; 403 "Você não tem permissão para esta ação.". Focus returns to the heading of the section. The audit records who, name, type, size and SHA-256, never the content (AC-41).
+`ConfirmDialog` `simple` from the row's menu. Title "Remover esta via?"; text "O arquivo {file_name} é apagado de vez e não há como recuperá-lo. O contrato continua." (when it is the last: add "Sem ela, o contrato volta a ficar sem via assinada."; on a removed contract the end is only "O contrato continua removido."); buttons "Cancelar" and "Remover" (pending "Removendo…"). Success: toast "Via removida."; the row becomes the line "Via removida por {nome} em {data}.". Error: a toast, the dialog stays open and a retry finishes it; 404 (already removed) closes it and reads the contract again; 403 "Você não tem permissão para esta ação.". Focus returns to the heading of the section. The audit records who, name, type, size and SHA-256, never the content (AC-41).
 
 ## The counter on the home
 
@@ -134,7 +134,7 @@ Group **"Geral"** (new, first in the sidebar, kinds: every), one entry **"Dashbo
 
 ## Closed and removed contracts
 
-Closed: the section and the sheet work as on an open one (a closed contract has no "Editar", yet "Adicionar vias" stays for `contract:update`); removal is also allowed (open point 3). Removed contract: the page is a 404 and its files go with it (AC-42); the list no longer has it, so the counter drops.
+Closed: the section and the sheet work as on an open one (a closed contract has no "Editar", yet "Adicionar vias" stays for `contract:update`); removal is also allowed (open point 3). Removed contract (#162, `contract-by-mistake.md`): its files are kept and shown on its page to open, download, and, for who may change contracts, remove (somebody's request to erase their data doesn't wait for the contract to come back, and it can't come back without its partner). None is added there, and there is no counter, limit, or removed files ("Nenhuma via guardada." when there is none). They come back with it; the counter of the list drops while it is removed.
 
 ## Printing
 

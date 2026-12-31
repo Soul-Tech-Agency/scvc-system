@@ -35,6 +35,7 @@ pub struct VisiblePending {
     pub sales: Option<i64>,
     pub contracts_to_deliver: Option<i64>,
     pub contracts_to_receive: Option<i64>,
+    pub customer_credits: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -154,6 +155,7 @@ fn forecast(
             sales: shown("sale:read", pending.sales),
             contracts_to_deliver: shown("contract:read", pending.contracts_to_deliver),
             contracts_to_receive: shown("contract:read", pending.contracts_to_receive),
+            customer_credits: pending.customer_credits,
         },
     })
 }
@@ -231,6 +233,7 @@ mod tests {
                 sales: 2,
                 contracts_to_deliver: 3,
                 contracts_to_receive: 4,
+                customer_credits: 5,
             },
             ..ForecastFigures::default()
         }
@@ -329,6 +332,7 @@ mod tests {
                 sales: Some(2),
                 contracts_to_deliver: None,
                 contracts_to_receive: None,
+                customer_credits: 5,
             }
         );
     }

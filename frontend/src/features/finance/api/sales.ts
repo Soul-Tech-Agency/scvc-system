@@ -13,6 +13,7 @@ import type { components } from "@/lib/api/schema";
 import { canSplitSale } from "../lib/sale-split";
 import {
   commissionKeys,
+  companyWithdrawalKeys,
   contractKeys,
   fixationKeys,
   saleKeys,
@@ -24,6 +25,7 @@ export type Sale = components["schemas"]["SaleData"];
 export type SaleItem = components["schemas"]["SaleItemData"];
 export type SalePage = components["schemas"]["SaleListBody"];
 export type UpdateSaleBody = components["schemas"]["UpdateSaleBody"];
+export type CancelSaleBody = components["schemas"]["CancelSaleBody"];
 export type SaleAllocation = components["schemas"]["SaleAllocationData"];
 export type SetSaleAllocationsBody = components["schemas"]["SetSaleAllocationsBody"];
 export type AllocationSuggestion = components["schemas"]["AllocationSuggestionData"];
@@ -51,8 +53,8 @@ export async function fetchAllocationSuggestion(id: string, signal?: AbortSignal
   return dataOf(await api.GET("/sales/{id}/allocation-suggestion", { params: { path: { id } }, signal })).data;
 }
 
-export async function cancelSale(id: string): Promise<Sale> {
-  return dataOf(await api.POST("/sales/{id}/cancel", { params: { path: { id } } })).data;
+export async function cancelSale(id: string, answer?: CancelSaleBody): Promise<Sale> {
+  return dataOf(await api.POST("/sales/{id}/cancel", { params: { path: { id } }, body: answer })).data;
 }
 
 export function saleListQueryOptions(params: SaleListParams) {
@@ -143,8 +145,12 @@ export function useSetSaleAllocations(id: string) {
 export function useCancelSale() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: cancelSale,
-    onSuccess: () => refreshAfterSale(queryClient),
+    mutationFn: ({ id, answer }: { id: string; answer?: CancelSaleBody }) => cancelSale(id, answer),
+    onSuccess: () =>
+      Promise.all([
+        refreshAfterSale(queryClient),
+        queryClient.invalidateQueries({ queryKey: companyWithdrawalKeys.all }),
+      ]),
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
   });
 }

@@ -83,6 +83,13 @@ pub const UNMARK_REASON: TextRules = TextRules {
     too_long: "O motivo deve ter no máximo 200 caracteres.",
 };
 
+pub const WITHDRAWAL_REASON: TextRules = TextRules {
+    field: "reason",
+    missing: "Informe o motivo.",
+    invalid: "O motivo tem caracteres inválidos.",
+    too_long: "O motivo deve ter no máximo 200 caracteres.",
+};
+
 impl TextRules {
     fn invalid(&self, message: &str) -> DomainError {
         DomainError::Invalid {

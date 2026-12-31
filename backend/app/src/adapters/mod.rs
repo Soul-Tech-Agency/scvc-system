@@ -1,4 +1,5 @@
 mod audit_company_data;
+mod audit_payment_account_changes;
 mod audit_stock_changes;
 mod audit_tax_rule_history;
 mod auth_integration_key_directory;
@@ -31,6 +32,7 @@ mod finance_ticket_link_directory;
 mod finance_undo_guard;
 mod fiscal_company_data;
 mod fiscal_note_directory;
+mod fiscal_note_reader;
 mod fiscal_pending_ports;
 mod inventory_company_data;
 mod inventory_harvest_catalog;
@@ -43,7 +45,9 @@ mod party_auth_actor_directory;
 mod party_company_data;
 mod party_company_directory;
 mod party_company_document;
+mod party_company_link_directory;
 mod party_company_print_source;
+mod party_employee_history;
 mod party_member_directory;
 mod party_membership_directory;
 mod party_owner_count;
@@ -54,30 +58,35 @@ mod party_partner_print_source;
 mod party_recipient_directory;
 mod party_user_directory;
 mod payroll_company_data;
+mod payroll_cost_center_directory;
 mod printable_forms_company_data;
 mod procurement_company_data;
 mod procurement_purchase_request_directory;
 mod staff_company_data;
 mod staff_employee_directory;
+mod staff_employee_links;
 mod staff_payroll_employee_directory;
 mod tasks_company_data;
 mod tasks_task_directory;
 #[cfg(test)]
 pub(crate) mod testing;
+pub mod time_clock_limits;
 mod weighing_company_data;
 mod weighing_covered_tickets;
 mod weighing_ticket_directory;
+mod weighing_ticket_undo;
 
 use std::sync::Arc;
 
 use sqlx::PgPool;
 
 pub use audit_company_data::AuditCompanyData;
+pub use audit_payment_account_changes::AuditPaymentAccountChanges;
 pub use audit_stock_changes::AuditStockChanges;
 pub use audit_tax_rule_history::AuditTaxRuleHistory;
 pub use auth_integration_key_directory::AuthIntegrationKeyDirectory;
 pub use closed_harvests::InventoryFinanceClosedHarvests;
-pub use closed_months::FinanceClosedMonths;
+pub use closed_months::{FinanceClosedMonths, connections_apart};
 pub use dashboard_catalog_options::DashboardCatalogOptions;
 pub use dashboard_company_data::DashboardCompanyData;
 pub use dashboard_evaluation_sources::DashboardEvaluationSources;
@@ -105,6 +114,7 @@ pub use finance_ticket_link_directory::FinanceTicketLinkDirectory;
 pub use finance_undo_guard::FinanceUndoGuard;
 pub use fiscal_company_data::FiscalCompanyData;
 pub use fiscal_note_directory::FiscalNoteDirectory;
+pub use fiscal_note_reader::FiscalNoteReader;
 pub use inventory_company_data::InventoryCompanyData;
 pub use inventory_harvest_catalog::InventoryHarvestCatalog;
 pub use inventory_manual_exits::InventoryManualExits;
@@ -116,7 +126,9 @@ pub use party_auth_actor_directory::PartyAuthActorDirectory;
 pub use party_company_data::PartyCompanyData;
 pub use party_company_directory::PartyCompanyDirectory;
 pub use party_company_document::PartyCompanyDocument;
+pub use party_company_link_directory::PartyCompanyLinkDirectory;
 pub use party_company_print_source::PartyCompanyPrintSource;
+pub use party_employee_history::PartyEmployeeHistory;
 pub use party_member_directory::PartyMemberDirectory;
 pub use party_membership_directory::PartyMembershipDirectory;
 pub use party_owner_count::PartyOwnerCount;
@@ -127,18 +139,23 @@ pub use party_partner_print_source::PartyPartnerPrintSource;
 pub use party_recipient_directory::PartyRecipientDirectory;
 pub use party_user_directory::PartyUserDirectory;
 pub use payroll_company_data::PayrollCompanyData;
+pub use payroll_cost_center_directory::PayrollCostCenterDirectory;
 pub use printable_forms_company_data::PrintableFormsCompanyData;
 pub use procurement_company_data::ProcurementCompanyData;
 pub use procurement_purchase_request_directory::ProcurementPurchaseRequestDirectory;
 pub use staff_company_data::StaffCompanyData;
 pub use staff_employee_directory::StaffEmployeeDirectory;
+pub use staff_employee_links::StaffEmployeeLinks;
 pub use staff_payroll_employee_directory::StaffPayrollEmployeeDirectory;
 pub use tasks_company_data::TasksCompanyData;
 pub use tasks_task_directory::TasksTaskDirectory;
 pub use weighing_company_data::WeighingCompanyData;
 pub use weighing_covered_tickets::WeighingCoveredTickets;
 pub use weighing_ticket_directory::WeighingTicketDirectory;
+pub use weighing_ticket_undo::WeighingTicketUndo;
 
+/// The purge asks inside its transaction, so `pool` is apart from the one it writes on (ADR 0045
+/// R2.3).
 pub fn partner_purge_guard(pool: &PgPool) -> party::PartnerPurgeGuard {
     party::PartnerPurgeGuard::new(
         Arc::new(InventoryStockDirectory::new(pool.clone())),
@@ -147,8 +164,15 @@ pub fn partner_purge_guard(pool: &PgPool) -> party::PartnerPurgeGuard {
 }
 
 pub fn fiscal_ports(pool: &PgPool) -> fiscal::FiscalPorts {
+    fiscal_ports_with(pool, connections_apart(pool))
+}
+
+/// Fiscal asks finance while a write of its own holds a connection and the note's lock, so both
+/// ports of finance share `apart`, connections apart from those of `pool` (ADR 0045 R2.3), except
+/// the search for what a note matches, which no write asks for.
+pub fn fiscal_ports_with(pool: &PgPool, apart: PgPool) -> fiscal::FiscalPorts {
     fiscal::FiscalPorts {
-        finance: Arc::new(FinanceOperationDirectory::new(pool.clone())),
+        finance: Arc::new(FinanceOperationDirectory::new(apart.clone()).searching_on(pool.clone())),
         partners: Arc::new(PartyPartnerDetails::new(pool.clone())),
         companies: Arc::new(PartyCompanyDirectory::new(pool.clone())),
         products: Arc::new(InventoryProductCatalog::new(pool.clone())),
@@ -156,7 +180,7 @@ pub fn fiscal_ports(pool: &PgPool) -> fiscal::FiscalPorts {
         documents: Arc::new(FinanceDocumentDirectory::new(pool.clone())),
         members: Arc::new(PartyMemberDirectory::new(pool.clone())),
         keys: Arc::new(AuthIntegrationKeyDirectory::new(pool.clone())),
-        closed_months: Arc::new(FinanceClosedMonths::apart(pool)),
+        closed_months: Arc::new(FinanceClosedMonths::new(apart)),
     }
 }
 

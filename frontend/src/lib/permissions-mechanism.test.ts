@@ -56,11 +56,13 @@ describe("the mechanisms of the permissions matrix (6.10)", () => {
     expect(resourceHint("quote")).toBe(
       "Preços das lojas e a compra. Editar também escolhe a loja, marca a compra e a desfaz. Dê Ver junto.",
     );
-    expect(resourceHint("purchase_approval")).toBe("Criar aprova ou não aprova a compra.");
+    expect(resourceHint("purchase_approval")).toBe(
+      "Criar aprova ou não aprova a compra. Dê Ver em Pedidos de compra junto.",
+    );
     expect(resourceHint("finance_report")).toBe(
       "Inclui o fechamento de safra e os cards do dashboard que usam esses números. Pelo assistente, inclui também os totais das categorias da folha (salários e encargos). Quem vê Contas a pagar vê ali o salário de cada funcionário.",
     );
-    expect(Object.keys(RESOURCE_HINTS)).toEqual(["movement", "stock_entry_exit", "purchase_request", "quote", "purchase_approval", "camera", "printable_form", "finance_report"]);
+    expect(Object.keys(RESOURCE_HINTS)).toEqual(["movement", "stock_entry_exit", "purchase_request", "quote", "purchase_approval", "field_application", "routine", "payroll_summary", "camera", "printable_form", "finance_report"]);
   });
 
   it("names the third action Cancelar for the payments to employees", () => {

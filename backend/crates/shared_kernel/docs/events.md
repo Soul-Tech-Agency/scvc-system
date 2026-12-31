@@ -14,6 +14,7 @@ pub struct EventEnvelope {
     pub actor: CallerKind,
     pub sensitive: bool,
     pub payload: serde_json::Value,
+    pub attempts: i32,
 }
 
 impl EventEnvelope {
@@ -35,7 +36,7 @@ pub struct InboxEntry {
 ```
 
 - An event is **sensitive** (`SENSITIVE = true`, copied to the envelope's `sensitive`) when it carries a secret (`LoginCodeRequested`) or one person's data meant for one recipient (`TicketAwaitingLinkDetected`). A sensitive event is never logged (its `Debug` hides those fields), its payload is cleared when it fails for good, and it is never re-queued (see `crates/shared_kernel/docs/outbox-and-inbox.md`).
-- `EventEnvelope::new` generates the id (`Uuid::now_v7()`), sets `occurred_at` to now, copies `request_id` and `actor` from the origin, and serializes the payload. The envelope derives `Serialize`/`Deserialize`: the outbox stores it whole.
+- `EventEnvelope::new` generates the id (`Uuid::now_v7()`), sets `occurred_at` to now, copies `request_id` and `actor` from the origin, and serializes the payload. The envelope derives `Serialize`/`Deserialize`: the outbox stores it whole, but for `attempts`, the tries that failed before this one, which `claim` reads from the outbox's column (0 in a new envelope).
 - A subscriber handles one event type. Its `name()` is stable and unique: `<module>.<EventType>` (`weighing.PartnerPurged`). Its inbox entry is `InboxEntry { event_id: event.id, subscriber: self.name() }`.
 - `handle` returns an error to have the event delivered again later. An error message never includes the payload: the outbox keeps it in `last_error`. A subscriber maps a `decode` error to a fixed text (`event.decode().map_err(|_| "could not decode the <EventType> payload")?`), because serde's message can echo a payload value.
 
@@ -98,13 +99,14 @@ Every event, its payload, and who publishes and consumes it. Ids are `Uuid`, tim
 |---|---|---|---|
 | `UserRegistered` | `user_id`, `email: Option<String>` (`#[serde(default)]`; `None` for a user without e-mail), `phone`, `confirmation_channel: Channel` | `party` | `auth` |
 | `EmployeeTerminated` | `company_id`, `employee_id`, `user_id: Option<Uuid>` (the linked account whose access ends; `None` without one), `terminated_on: NaiveDate` | `staff` | `party` |
+| `TimeClockReleased` | `company_id`, `employee_id`, `user_id` (the account linked to the employee) | `staff` | `party` |
 | `UserConfirmed` | `user_id`, `channel: Option<Channel>` (`#[serde(default)]`; the channel the confirmed `SignUp` code went by; `None` in payloads stored before it existed) | `auth` | `party` |
 | `UserRemoved` | `user_id` | `party` | `auth` |
 | `UserPurged` | `user_id` | `party` | `auth`, `notification`, `audit`, `data_export` |
 | `ContactChangeRequested` | `user_id`, `channel: Channel`, `destination` (the new e-mail or phone) | `party` | `auth` |
 | `ContactChangeConfirmed` | `user_id`, `channel: Channel`, `destination` | `auth` | `party` |
 | `MemberAdded` | `company_id`, `company_name`, `user_id` | `party` | `notification` |
-| `MemberRemoved` | `company_id`, `user_id`, `removed_at` | `party` | none yet |
+| `MemberRemoved` | `company_id`, `user_id`, `removed_at` | `party` | `dashboard`, `app` (uploads in parts, time clock) |
 | `CompanyRemoved` | `company_id` | `party` | `auth`, `monitoring` |
 | `CompanyPurgeRequested` | `purge_request_id`, `company_id`, `user_id`, `channel: Channel`, `destination` (the owner's e-mail or phone) | `party` | `auth` |
 | `CompanyPurgeConfirmed` | `purge_request_id`, `user_id` | `auth` | `party` |
@@ -112,9 +114,9 @@ Every event, its payload, and who publishes and consumes it. Ids are `Uuid`, tim
 | `CompanyPurgeCanceled` | `company_id`, `company_name`, `canceled_by: Option<Uuid>` | `party` | `notification` |
 | `CompanyExportRequested` | `purge_request_id`, `company_id`, `company_name`, `requested_by`, `owner_ids: Vec<Uuid>` | `party` | `data_export` |
 | `CompanyExportReady` | `export_id`, `company_id`, `company_name`, `requested_by`, `owner_ids: Vec<Uuid>`, `expires_at`, `owners_can_download: bool` (`false` when missing) | `data_export` | `party`, `notification` |
-| `CompanyPurged` | `company_id` | `party` | `weighing`, `inventory`, `finance`, `fiscal`, `auth`, `audit`, `staff`, `procurement`, `tasks`, `farming`, `drying`, `monitoring` |
+| `CompanyPurged` | `company_id` | `party` | `weighing`, `inventory`, `finance`, `fiscal`, `auth`, `audit`, `staff`, `procurement`, `tasks`, `farming`, `drying`, `monitoring`, `payroll`, `printable_forms`, `dashboard`, `app` (uploads in parts, outbox) |
 | `CompanyAssistantDisabled` | `company_id` | `party` | `auth` |
-| `PartnerPurged` | `partner_id`, `company_id` | `party` | `weighing`, `audit`, `staff` |
+| `PartnerPurged` | `partner_id`, `company_id` | `party` | `weighing`, `audit`, `staff`, `inventory` |
 | `PartnerPaymentAccountChanged` | `company_id`, `company_name`, `partner_id`, `partner_name`, `account_id`, `method: String` (`pix`, `bank_account`, `boleto`, `check`, or `cash`), `change: String` (`added` or `updated`), `primary: bool`, `changed_by: Option<Uuid>` | `party` | `notification` |
 | `ProductPurged` | `product_id`, `company_id` | `inventory` | `weighing` |
 | `LoginCodeRequested` (sensitive) | `user_id`, `purpose: LoginCodePurpose`, `channel: Channel`, `destination`, `code`, `expires_at` | `auth` | `notification` |
@@ -130,15 +132,14 @@ Every event, its payload, and who publishes and consumes it. Ids are `Uuid`, tim
 | `TicketScaleRemovalToReview` | `company_id`, `scale_id`, `scale_name`, `responsible_user_id`, `ticket_id`, `scale_code`, `kind: ScaleReviewKind` (`removal` or `change`, `#[serde(default)]` `removal`) (a deletion or change episode went to review; at most once per ticket in 24 hours) | `weighing` | `notification` |
 | `ScaleAutoReversalCapReached` | `company_id`, `scale_id`, `scale_name`, `daily_cap: i64` (an episode went to review for the daily cap; at most once per scale in 24 hours) | `weighing` | `notification` |
 | `ScaleAutoReversalsSummarized` | `company_id`, `scale_id`, `scale_name`, `responsible_user_id`, `day: NaiveDate` (the previous day, Brasília), `ticket_count: i64` (>= 1), `scale_codes: Vec<String>` (the codes of the tickets reversed automatically that day) | `weighing` | `notification` |
-| `MovementRegistered` | `movement_id`, `company_id`, `product_id`, `category: String` (the product's category as stored, e.g., `grain`), `kind: MovementKind`, `transfer_purpose: Option<TransferPurpose>`, `counterparty_id: Option<Uuid>`, `source_ticket_id: Option<Uuid>`, `input_purchase_id: Option<Uuid>`, `purchase_id: Option<Uuid>`, `reverses_id: Option<Uuid>`, `occurred_at`, `changes: Vec<BalanceChange>` (`company_id`, `product_id`, `owner_id: Option<Uuid>`, `harvest_id: Option<Uuid>`, `delta: i64`); each of the following is `#[serde(default)]` and `None` in events written before it (ADR 0046 I-0): `origin: Option<String>` (the movement's origin as stored, R2.7), `grain_debt_action_id: Option<Uuid>`, `price_per_sack: Option<i64>` (cents), `due_on: Option<NaiveDate>`, `residue_of_ticket_id: Option<Uuid>` (D2.3), `reverses_transfer_purpose: Option<TransferPurpose>` (R5.1), `actor_user_id: Option<Uuid>` (R5.4) | `inventory` | `finance` |
-| `PurchaseRegistered` | `purchase_id`, `company_id`, `producer_id`, `product_id`, `harvest_id: Option<Uuid>`, `quantity: i64`, `occurred_at` | `finance` | `inventory` |
+| `MovementRegistered` | `movement_id`, `company_id`, `product_id`, `category: String` (the product's category as stored, e.g., `grain`), `kind: MovementKind`, `transfer_purpose: Option<TransferPurpose>`, `counterparty_id: Option<Uuid>`, `source_ticket_id: Option<Uuid>`, `input_purchase_id: Option<Uuid>`, `purchase_id: Option<Uuid>`, `reverses_id: Option<Uuid>`, `occurred_at`, `changes: Vec<BalanceChange>` (`company_id`, `product_id`, `owner_id: Option<Uuid>`, `harvest_id: Option<Uuid>`, `delta: i64`); each of the following is `#[serde(default)]` and `None` in events written before it (ADR 0046 I-0): `origin: Option<String>` (the movement's origin as stored, R2.7), `grain_debt_action_id: Option<Uuid>`, `price_per_sack: Option<i64>` (cents), `due_on: Option<NaiveDate>`, `residue_of_ticket_id: Option<Uuid>` (D2.3), `reverses_transfer_purpose: Option<TransferPurpose>` (R5.1), `actor_user_id: Option<Uuid>` (R5.4), `covered_quantity: Option<i64>` (grams, EST-18: in an exit from a partner's balance, the part his balance covered, 0 when it was already at or below zero; the rest is grain he has to buy and pays no fee; `None` on every other movement, and then a reader takes the whole quantity) | `inventory` | `finance` |
+| `PurchaseRegistered` | `purchase_id`, `company_id`, `producer_id`, `product_id`, `harvest_id: Option<Uuid>`, `quantity: i64`, `occurred_at`, `fiscal_invoice_id: Option<Uuid>` (`#[serde(default)]`, left out without one; the received note the purchase was started from, #154; empty until `finance` takes the note) | `finance` | `inventory` |
 | `PurchaseRejected` | `purchase_id`, `company_id`, `code` | `inventory` | `finance` |
-| `InputPurchaseRegistered` | `input_purchase_id`, `company_id`, `occurred_at`, `items: Vec<InputPurchaseItem>` (`product_id`, `quantity: i64`, `cost: i64`) | `finance` | `inventory` |
+| `InputReceiptRejected` | `company_id`, `input_purchase_id`, `input_receipt_id`, `code` (the goods of that receipt can never enter the stock, such as a product deleted for good on the way; none of them entered) | `inventory` | none yet |
+| `InputPurchaseRegistered` | `input_purchase_id`, `input_receipt_id: Option<Uuid>` (`#[serde(default)]`; the receipt that brought these goods; `None` when the whole purchase enters at its register, and in older events), `company_id`, `occurred_at`, `items: Vec<InputPurchaseItem>` (`product_id`, `quantity: i64`, `cost: i64`) | `finance` | `inventory` |
 | `WithholdingTaxPaymentChanged` | `company_id`, `tax_id`, `tax_name`, `previous_payee_id`, `previous_payee_name: Option<String>`, `payee_id`, `payee_name: Option<String>` (a name is `None` when `PartnerDirectory` no longer finds the partner), `previous_due_day: i16`, `due_day: i16`, `changed_by: Option<Uuid>`, `previous_due_day_adjustment: Option<String>` and `due_day_adjustment: Option<String>` (`#[serde(default)]`; `none` or `previous_business_day`, the tax's rule for a due day without bank service, before and after; `None` only in payloads stored before they existed, read as an unchanged adjustment) | `finance` | `notification` |
 | `WithholdingCompetenceStale` | `company_id`, `purchase_ids: Vec<Uuid>` (at most `WithholdingCompetenceStale::MAX_PURCHASES` = 500; a larger set is split into several events), `cause: String` (`document`, `fiscal_note`, or `apply_busy`; the list is `WithholdingCompetenceStale::CAUSES`), `requested_by: Option<Uuid>` (the user behind the trigger; `None` for the system or an integration key), `request_id: Option<Uuid>`, `replay: bool` (`#[serde(default)]`; `true` when it defers a replayed `FiscalNoteChanged`, so the subscriber only marks `awaiting_recompute` or `competence_only` and never moves money; `false` otherwise and in payloads stored before it existed): the withholding competence of these purchases was not resolved in the triggering transaction and must be resolved again. After 10 failed attempts the dispatcher dead-letters it; the purchases keep their stored month, and the recovery is to requeue the event or to run the owner route (ADR 0028 Delta 1 §1, Delta 2 §2) | `finance` | `finance` |
 | `PurchaseRequestExpenseChanged` | `company_id`, `purchase_request_id`, `origin: String` (`input_purchase` or `title`), `origin_id`, `amount: i64` (cents), `recorded: bool` (`false` when the expense was undone) | `finance` | `procurement` |
-| `PurchaseApprovalRequested` | `company_id`, `company_name`, `purchase_request_id`, `number` (the text `012/2026`), `item`, `store_name`, `amount: i64` (cents), `quote_count: i32`, `lowest: Option<bool>` (`None` without a quote), `reason: Option<String>`, `chosen_by: Option<Uuid>`, `recipient_ids: Vec<Uuid>` | `procurement` | `notification` |
-| `PurchaseApprovalDecided` | `company_id`, `company_name`, `purchase_request_id`, `number`, `item`, `store_name`, `amount: i64` (cents), `decision: String` (`approved` or `rejected`), `note: Option<String>`, `decided_by: Uuid`, `recipient_id: Uuid` | `procurement` | `notification` |
 | `HarvestClosed` | `closing_id`, `company_id`, `harvest_id`, `occurred_at`, `surplus: Vec<HarvestSurplus>` (`product_id`, `quantity: i64`, `ticket_ids: Vec<Uuid>`) | `finance` | `inventory` |
 | `HarvestSurplusRecorded` | `closing_id`, `company_id`, `harvest_id`, `movements: Vec<HarvestSurplusMovement>` (`product_id`, `movement_id`), `ticket_ids: Vec<Uuid>` | `inventory` | `finance`, `weighing` |
 | `HarvestSurplusRejected` | `closing_id`, `company_id`, `code` | `inventory` | `finance` |
@@ -167,4 +168,5 @@ Every event, its payload, and who publishes and consumes it. Ids are `Uuid`, tim
 | `ActionPerformed` | see above | every module | `audit` |
 | `RequestHandled` | see above | `app` | `audit` |
 
+- `PurchaseApprovalRequested` and `PurchaseApprovalDecided` (`procurement`) are retired: nothing publishes them since the approval's notices are only in the bell (user, 2026-12-29, BAL-52), and nothing ever subscribed to them. A row an earlier version wrote stays in the outbox, untouched, because the dispatcher only takes the types that have a subscriber. Their names aren't used again.
 - `UserRegistered.email` was a `String` until accounts without e-mail; it became `Option<String>`. That changes a field's type, which `backend/docs/events-and-queries.md` doesn't allow. It is accepted here because every payload already stored holds a string, which still decodes into the `Option`, and production only rolls forward.

@@ -9,6 +9,7 @@ import { waitForHydration } from "./support/hydration";
 import { horizontalOverflow, mockApi, signedIn, storeActiveCompany, type Handlers } from "./support/mock-api";
 
 type Report = components["schemas"]["HarvestComparisonData"];
+type BalanceLine = components["schemas"]["GrainMerchantBalanceData"];
 
 const HARVEST = "01960000-0000-7000-8000-0000000000f1";
 
@@ -48,6 +49,7 @@ function report(rows: Report["rows"]): Report {
     crop: "soybean",
     harvest_id: HARVEST,
     harvest_name: "Soja 2025/26",
+    interest_total: 0,
     rows,
     season: null,
     applications_total: 0,
@@ -317,6 +319,46 @@ test.describe("Posição da safra da fazenda (#58 slice 2)", () => {
       expect({ cut: seen.cut, broken: seen.broken, outside: seen.outside }).toEqual({ cut: [], broken: [], outside: [] });
     });
   }
+
+  test("shows the balance at each linked cerealista inside the screen, in the light and dark themes (#61)", { tag: "@visual" }, async ({ page }) => {
+    const company = farmWith(...ALL, "stock_balance:read");
+    const harvest = (name: string, quantity: number) => ({ name, starts_on: "2025-09-01", ends_on: "2026-08-31", quantity });
+    const lines: BalanceLine[] = [
+      {
+        link_id: "l1",
+        grain_merchant: { id: "g1", name: LONG_NAME },
+        status: "ok",
+        quantity: sacks(1_000_000),
+        harvests: [harvest("Soja 25/26", sacks(600_000)), harvest("Soja 25/26 tardia", sacks(400_000))],
+      },
+      {
+        link_id: "l2",
+        grain_merchant: { id: "g2", name: "Armazém Dois" },
+        status: "ok",
+        quantity: sacks(-120),
+        harvests: [harvest("Soja 25/26", sacks(-120))],
+      },
+      { link_id: "l3", grain_merchant: { id: "g3", name: "Armazém Três" }, status: "forbidden", quantity: null, harvests: [] },
+    ];
+    await open(
+      page,
+      company,
+      handlers(company, {
+        extra: {
+          "GET /stock-balances/at-grain-merchants": () => ({ status: 200, body: { data: { lines, quantity: sacks(999_880) } } }),
+        },
+      }),
+    );
+    const block = page.getByRole("region", { name: "Saldo na cerealista" });
+    await expect(block).toContainText(LONG_NAME);
+    await expect(block).toContainText(/1\.000\.000,00\s*sc/);
+    await expect(block).toContainText("Saldo abaixo de zero");
+    await expect(block).toContainText("Total parcial");
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await expectAccessibleAndInside(page);
+    }
+  });
 
   test("can be driven from the keyboard: refresh then the contracts link", async ({ page }) => {
     const company = farmWith(...ALL);

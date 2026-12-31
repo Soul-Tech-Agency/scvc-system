@@ -26,6 +26,7 @@ import { notify } from "@/lib/notify";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
 import { useCloseTimeSheet, useReopenTimeSheet, type Closing, type SheetDay } from "../api/time-clock";
+import { unexplainedText } from "../lib/expected-hours";
 import { closingChecks, pairText, todayIn, type ClosingChecks } from "../lib/time";
 import {
   closeSchema,
@@ -57,7 +58,14 @@ function Frame({ open, onOpenChange, children }: { open: boolean; onOpenChange: 
   );
 }
 
-const RELOAD_CODES = ["month_already_closed", "month_incomplete", "long_nights_unconfirmed", "long_days_unconfirmed", "roles_to_check_unconfirmed"];
+const RELOAD_CODES = [
+  "conflict",
+  "month_already_closed",
+  "month_incomplete",
+  "long_nights_unconfirmed",
+  "long_days_unconfirmed",
+  "roles_to_check_unconfirmed",
+];
 
 function DaysToFix({
   month,
@@ -134,18 +142,21 @@ function CloseForm({
   employeeId,
   employeeName,
   month,
+  unexplained,
   checks: { longDays, longNights, rolesToCheck },
   draft: { problem, alreadyClosed, typed },
   onDraft,
   onOpenChange,
   onReload,
 }: Omit<DialogProps, "open"> & {
+  unexplained: string | null;
   checks: ClosingChecks;
   draft: ClosingDraft;
   onDraft: (change: Partial<ClosingDraft>) => void;
 }) {
   const close = useCloseTimeSheet(employeeId, month);
   const consequenceId = useId();
+  const unexplainedId = useId();
   const form = useForm<CloseInput, unknown, CloseValues>({
     resolver: zodResolver(closeSchema(todayIn, { hasLongDays: longDays.length > 0, hasRolesToCheck: rolesToCheck > 0 })),
     mode: "onTouched",
@@ -185,7 +196,7 @@ function CloseForm({
   return (
     <form
       noValidate
-      aria-describedby={consequenceId}
+      aria-describedby={unexplained ? `${unexplainedId} ${consequenceId}` : consequenceId}
       onSubmit={(event) => void submit(event)}
       onChange={() => onDraft({ typed: form.getValues() })}
       className="flex flex-col gap-6"
@@ -196,6 +207,7 @@ function CloseForm({
       </DialogHeader>
       {problem ? <ProblemAlert problem={problem} /> : null}
       <fieldset disabled={close.isPending} className="flex flex-col gap-4">
+        {unexplained ? <InfoLine id={unexplainedId}>{unexplained}</InfoLine> : null}
         <FormField
           control={form.control}
           name="signed_on"
@@ -343,7 +355,7 @@ function ClosingContent({ days, rolesToCheckRefuse, ...props }: Omit<DialogProps
     return (
       <DaysToFix
         month={props.month}
-        description="O mês só fecha com todas as entradas e saídas marcadas."
+        description="O mês só fecha com todas as entradas e saídas marcadas. Toque em “Voltar” e, nas ações do dia (três pontos), em “Ver as marcações”."
         message="Falta marcação nestes dias. Corrija o ponto e feche o mês de novo:"
         dates={checks.missing}
         onOpenChange={props.onOpenChange}
@@ -354,7 +366,7 @@ function ClosingContent({ days, rolesToCheckRefuse, ...props }: Omit<DialogProps
     return (
       <DaysToFix
         month={props.month}
-        description="O mês só fecha depois de conferir as escolhas do funcionário."
+        description="O mês só fecha depois de conferir as escolhas do funcionário. Toque em “Voltar” e em “Ver o dia”, na lista de dias para conferir."
         message="Falta conferir a Entrada ou Saída escolhida nestes dias. Confira e feche o mês de novo:"
         dates={checks.roleDays}
         onOpenChange={props.onOpenChange}
@@ -365,6 +377,7 @@ function ClosingContent({ days, rolesToCheckRefuse, ...props }: Omit<DialogProps
     <CloseForm
       key={checked}
       {...props}
+      unexplained={unexplainedText(days)}
       checks={checks}
       draft={draft}
       onDraft={(change) => setDraft((current) => ({ ...current, ...change }))}

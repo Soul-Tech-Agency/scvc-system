@@ -6,6 +6,7 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
+use super::shareholder_repository::is_payroll;
 use super::{FakeFinance, paginate};
 use crate::application::repositories::traits::category_repository::{
     CategoryRepository, CategoryTotals,
@@ -172,6 +173,27 @@ impl CategoryRepository for FakeFinance {
         from: NaiveDate,
         to: NaiveDate,
     ) -> Result<Vec<CategoryTotals>, RepositoryError> {
+        self.category_totals(company_id, from, to, false)
+    }
+
+    async fn report_without_payroll(
+        &self,
+        company_id: Uuid,
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> Result<Vec<CategoryTotals>, RepositoryError> {
+        self.category_totals(company_id, from, to, true)
+    }
+}
+
+impl FakeFinance {
+    fn category_totals(
+        &self,
+        company_id: Uuid,
+        from: NaiveDate,
+        to: NaiveDate,
+        without_payroll: bool,
+    ) -> Result<Vec<CategoryTotals>, RepositoryError> {
         let state = self.state();
         let within = |date: NaiveDate| date >= from && date <= to;
         let mut totals: HashMap<Uuid, (i64, i64, i64, i64, i64)> = HashMap::new();
@@ -191,6 +213,13 @@ impl CategoryRepository for FakeFinance {
                     })
             })
         };
+        let of_an_advance = |settlement: &crate::enterprise::entities::settlement::Settlement| {
+            state.offsets.iter().any(|offset| {
+                settlement.offset_id() == Some(offset.id())
+                    && offset.purpose()
+                        == crate::enterprise::value_objects::offset_purpose::OffsetPurpose::ContractAdvance
+            })
+        };
         let is_reversal = |settlement: &crate::enterprise::entities::settlement::Settlement| {
             state
                 .offsets
@@ -201,6 +230,7 @@ impl CategoryRepository for FakeFinance {
             .titles
             .iter()
             .filter(|title| title.company_id() == company_id && !title.is_removed())
+            .filter(|title| !(without_payroll && is_payroll(&state, title)))
         {
             let due: i64 = title
                 .installments()
@@ -224,6 +254,7 @@ impl CategoryRepository for FakeFinance {
             let settled = state.settlements.iter().filter(|settlement| {
                 settlement.title_id() == title.id()
                     && !settlement.is_removed()
+                    && !of_an_advance(settlement)
                     && within(settlement.settled_on())
             });
             let (reversed, settled): (Vec<_>, Vec<_>) =
@@ -266,6 +297,7 @@ impl CategoryRepository for FakeFinance {
             .categories
             .iter()
             .filter(|category| category.company_id() == company_id && !category.is_removed())
+            .filter(|category| !(without_payroll && category.is_payroll()))
             .collect();
         categories.sort_by(|a, b| {
             (a.kind().as_str(), a.name(), a.id()).cmp(&(b.kind().as_str(), b.name(), b.id()))
@@ -286,6 +318,7 @@ impl CategoryRepository for FakeFinance {
                                 title.id() == settlement.title_id()
                                     && title.category_id() == category.id()
                                     && !title.is_removed()
+                                    && !(without_payroll && is_payroll(&state, title))
                             })
                             && state.offsets.iter().any(|offset| {
                                 settlement.offset_id() == Some(offset.id())

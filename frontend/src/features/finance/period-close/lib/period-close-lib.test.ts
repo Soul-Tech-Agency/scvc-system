@@ -162,8 +162,8 @@ describe("alsoReopens", () => {
       }),
     ).toEqual([
       "Sicredi Principal em 12/2026",
-      "O mês 11/2026 (notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias, folha e estoque)",
-      "O mês 12/2026 (notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias, folha e estoque)",
+      "O mês 11/2026 (notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias, folha, pagamentos a funcionários e estoque)",
+      "O mês 12/2026 (notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias, folha, pagamentos a funcionários e estoque)",
     ]);
   });
 
@@ -186,25 +186,25 @@ describe("texts", () => {
   });
 
   it("lists what a reopened month frees (T-73, T-112)", () => {
-    expect(DIALOG_TEXTS.alsoMonth("2026-11", DIALOG_TEXTS.alsoMonthDetail(false))).toBe("O mês 11/2026 (notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias e folha)");
+    expect(DIALOG_TEXTS.alsoMonth("2026-11", DIALOG_TEXTS.alsoMonthDetail(false))).toBe("O mês 11/2026 (notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias, folha e pagamentos a funcionários)");
     expect(DIALOG_TEXTS.reopenMonthBody(false)).toBe(
-      "Só o mês reabre: notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias e folha deste mês voltam a aceitar alterações. As contas continuam fechadas.",
+      "Só o mês reabre: notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias, folha e pagamentos a funcionários deste mês voltam a aceitar alterações. As contas continuam fechadas.",
     );
     expect(DIALOG_TEXTS.reopenMonthBody(true)).toBe(
-      "Só o mês reabre: notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias, folha e estoque deste mês voltam a aceitar alterações. As contas continuam fechadas.",
+      "Só o mês reabre: notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias, folha, pagamentos a funcionários e estoque deste mês voltam a aceitar alterações. As contas continuam fechadas.",
     );
-    expect(MONTH_TEXTS.reopened(false)).toBe("Este mês está reaberto: notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias e folha voltam a aceitar alterações.");
+    expect(MONTH_TEXTS.reopened(false)).toBe("Este mês está reaberto: notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias, folha e pagamentos a funcionários voltam a aceitar alterações.");
   });
 
   it("lists only what the month locks today", () => {
     expect(DIALOG_TEXTS.lastAccount("2026-11", false)).toBe(
-      "Esta é a última conta aberta: o mês 11/2026 também fecha e trava notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias e folha.",
+      "Esta é a última conta aberta: o mês 11/2026 também fecha e trava notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias, folha e pagamentos a funcionários. Lance antes as contas e os salários que faltam.",
     );
     expect(DIALOG_TEXTS.lastAccount("2026-11", true)).toBe(
-      "Esta é a última conta aberta: o mês 11/2026 também fecha e trava notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias, folha e estoque.",
+      "Esta é a última conta aberta: o mês 11/2026 também fecha e trava notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias, folha, pagamentos a funcionários e estoque. Lance antes as contas e os salários que faltam.",
     );
-    expect(DIALOG_TEXTS.closeMonthBody(false)).toBe("O mês volta a travar notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias e folha. As contas continuam fechadas.");
-    expect(DIALOG_TEXTS.closeMonthBody(true)).toBe("O mês volta a travar notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias, folha e estoque. As contas continuam fechadas.");
+    expect(DIALOG_TEXTS.closeMonthBody(false)).toBe("O mês volta a travar notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias, folha e pagamentos a funcionários. As contas continuam fechadas.");
+    expect(DIALOG_TEXTS.closeMonthBody(true)).toBe("O mês volta a travar notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias, folha, pagamentos a funcionários e estoque. As contas continuam fechadas.");
   });
 
   it("says that only the stock may still be out of the lock", () => {

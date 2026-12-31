@@ -10,7 +10,9 @@ mod cash_forecast;
 mod category;
 mod commission;
 mod common;
+mod company_withdrawal;
 mod contract;
+mod contract_advance;
 mod contract_attachment;
 mod contract_link;
 mod contracts_totals;
@@ -31,6 +33,7 @@ mod not_charged;
 mod paid_by_other;
 mod partner_contract;
 mod partner_contract_attachment;
+mod partner_credit;
 mod payable;
 mod period_close;
 mod period_month;
@@ -68,6 +71,7 @@ use utoipa::{Modify, OpenApi};
 use crate::application::ports::fiscal_note_directory::FiscalNoteDirectory;
 use crate::application::ports::harvest_catalog::HarvestCatalog;
 use crate::application::ports::member_directory::MemberDirectory;
+use crate::application::ports::owner_directory::OwnerDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::ports::planting_directory::PlantingDirectory;
 use crate::application::ports::product_catalog::ProductCatalog;
@@ -231,6 +235,18 @@ pub fn router(
             get(encontro::candidates),
         )
         .route(
+            "/partner-credits/{id}/use",
+            post(partner_credit::use_on_bill),
+        )
+        .route(
+            "/partner-credits/{id}/return",
+            post(partner_credit::give_back),
+        )
+        .route(
+            "/partner-credits/{id}/moves/{move_id}",
+            delete(partner_credit::undo),
+        )
+        .route(
             "/settlements",
             post(settlement::register).get(settlement::list),
         )
@@ -252,6 +268,7 @@ pub fn router(
             "/finance/settings",
             get(settings::get).patch(settings::update),
         )
+        .route("/finance/default-due", get(settings::default_due))
         .route("/contracts", post(contract::register).get(contract::list))
         .route("/contracts/next-number", get(contract::next_number))
         .route("/contracts/notices", get(contract::notices))
@@ -263,7 +280,13 @@ pub fn router(
                 .delete(contract::remove),
         )
         .route("/contracts/{id}/close", post(contract::close))
+        .route("/contracts/{id}/advances", post(contract_advance::register))
+        .route(
+            "/contract-advances/{id}/reverse",
+            post(contract_advance::reverse),
+        )
         .route("/contracts/{id}/reopen", post(contract::reopen))
+        .route("/contracts/{id}/restore", post(contract::restore))
         .route("/contracts/{id}/tolerance", post(contract::tolerance))
         .route(
             "/contracts/{id}/tolerance-percent",
@@ -359,6 +382,11 @@ pub fn router(
         .route(
             "/sales/{id}/allocation-suggestion",
             get(sale::allocation_suggestion),
+        )
+        .route("/company-withdrawals", get(company_withdrawal::list))
+        .route(
+            "/company-withdrawals/{id}",
+            patch(company_withdrawal::update),
         )
         .route("/withdrawals", get(withdrawal::list))
         .route(
@@ -625,6 +653,15 @@ pub fn withholdings_router(
             "/purchase-withholdings/recompute-competence",
             post(withholding::recompute_competence),
         )
+        .route("/purchase-withholdings/guides", get(withholding::guides))
+        .route(
+            "/purchase-withholdings/waiting-for-note",
+            get(withholding::guides_waiting),
+        )
+        .route(
+            "/purchase-withholdings/waiting-for-note/purchases",
+            get(withholding::purchases_waiting),
+        )
         .with_state(Arc::new(finance))
 }
 
@@ -642,6 +679,7 @@ pub fn shareholder_router(
     plantings: Arc<dyn PlantingDirectory>,
     purchase_requests: Arc<dyn PurchaseRequestDirectory>,
     file_storage: Arc<dyn FileStorage>,
+    owners: Arc<dyn OwnerDirectory>,
 ) -> Router {
     let finance = Finance {
         repositories: repositories(&pool),
@@ -660,7 +698,7 @@ pub fn shareholder_router(
             pool.clone(),
         )),
     };
-    Router::new()
+    let routes = Router::new()
         .route("/shareholder-positions", get(shareholder::list))
         .route("/shareholder-positions/{partner_id}", get(shareholder::get))
         .route(
@@ -675,7 +713,8 @@ pub fn shareholder_router(
             "/shareholder-bill-marks/{id}/unmark",
             post(shareholder::unmark_bill_mark),
         )
-        .with_state(Arc::new(finance))
+        .with_state(Arc::new(finance));
+    with_owner_directory(routes, owners)
 }
 
 /// The checks before the body of each route that takes a file sent in parts, one per purpose:
@@ -1008,6 +1047,11 @@ pub struct StatementsApiDoc;
         encontro_list::list,
         encontro_list::export,
         encontro_list::authors,
+        contract_advance::register,
+        contract_advance::reverse,
+        partner_credit::use_on_bill,
+        partner_credit::give_back,
+        partner_credit::undo,
         settlement::register,
         settlement::list,
         settlement::get,
@@ -1018,6 +1062,7 @@ pub struct StatementsApiDoc;
         board_price::get,
         board_price::remove,
         settings::get,
+        settings::default_due,
         settings::update,
         contract::register,
         contract::list,
@@ -1031,6 +1076,7 @@ pub struct StatementsApiDoc;
         contract::tolerance,
         contract::tolerance_percent,
         contract::remove,
+        contract::restore,
         partner_contract::register,
         partner_contract::list,
         partner_contract::next_number,
@@ -1104,6 +1150,8 @@ pub struct StatementsApiDoc;
         sale::cancel,
         sale::set_allocations,
         sale::allocation_suggestion,
+        company_withdrawal::list,
+        company_withdrawal::update,
         withdrawal::list,
         withdrawal::get,
         withdrawal::update,
@@ -1146,6 +1194,9 @@ pub struct StatementsApiDoc;
         withholding::producer_update,
         withholding::purchase_list,
         withholding::recompute_competence,
+        withholding::guides,
+        withholding::guides_waiting,
+        withholding::purchases_waiting,
         commission::list,
         commission::get,
         quality_standard::list,
@@ -1169,6 +1220,7 @@ pub struct StatementsApiDoc;
         shareholder::GrainDebtsData,
         shareholder::ShareholderOwesData,
         shareholder::PositionNetData,
+        shareholder::FarmDebtLineData,
         shareholder::PositionData,
         shareholder::ShareholderPositionBody,
         shareholder::ReferencePriceBody,
@@ -1254,6 +1306,7 @@ pub struct StatementsApiDoc;
         common::PaymentCardData,
         transaction::RegisterTransactionBody,
         transaction::UpdateTransactionBody,
+        transaction::RemoveTransactionBody,
         transaction::TransactionData,
         transaction::TransactionIntercompanyData,
         transaction::TransactionBody,
@@ -1300,10 +1353,14 @@ pub struct StatementsApiDoc;
         title::TitlePaymentAccountHolderData,
         title::TitlePaymentAccountData,
         title::TitleWithPaymentAccountData,
+        title::TitleReversalLineData,
+        title::TitleReversedPaymentData,
+        title::TitleWaitingForNoteData,
         title::TitleWithPaymentAccountBody,
         title::TitleTotalsData,
         title::TitleIndicatorsData,
         title::TitleDocumentsData,
+        title::TitleReversalData,
         title::TitleSettlementData,
         title::TitleListMeta,
         title::TitleListBody,
@@ -1332,6 +1389,9 @@ pub struct StatementsApiDoc;
         settings::SettingsData,
         settings::ShareholderData,
         settings::SettingsBody,
+        settings::DefaultTermData,
+        settings::DefaultDueData,
+        settings::DefaultDueBody,
         settings::SettingsUpdateBody,
         settings::SettingsUpdateMeta,
         contract::BrokerageBody,
@@ -1425,6 +1485,10 @@ pub struct StatementsApiDoc;
         purchase::SpotPriceData,
         purchase::PurchaseWithholdingData,
         purchase::PurchaseItemData,
+        purchase::PurchaseOverContractData,
+        purchase::LateNoteCaseData,
+        purchase::LateNoteTaxData,
+        purchase::LateNoteData,
         purchase::PurchaseData,
         purchase::PurchaseBody,
         purchase::PurchaseListBody,
@@ -1440,6 +1504,13 @@ pub struct StatementsApiDoc;
         sale::SaleData,
         sale::SaleBody,
         sale::SaleListBody,
+        sale::CancelSaleBody,
+        company_withdrawal::UpdateCompanyWithdrawalBody,
+        company_withdrawal::CompanyWithdrawalData,
+        company_withdrawal::CompanyWithdrawalBody,
+        company_withdrawal::CompanyWithdrawalTotals,
+        company_withdrawal::CompanyWithdrawalListMeta,
+        company_withdrawal::CompanyWithdrawalListBody,
         withdrawal::UpdateWithdrawalBody,
         withdrawal::WithdrawalChargeData,
         withdrawal::WithdrawalData,
@@ -1492,6 +1563,7 @@ pub struct StatementsApiDoc;
         harvest_closing::ClosingProductData,
         harvest_closing::ClosingTotals,
         harvest_closing::HarvestClosingData,
+        harvest_closing::OutsideStockData,
         harvest_closing::PreviewProductData,
         harvest_closing::HarvestClosingPreviewData,
         harvest_closing::HarvestClosingBody,
@@ -1561,6 +1633,14 @@ pub struct StatementsApiDoc;
         withholding::RecomputeSummaryData,
         withholding::RecomputeCompetenceData,
         withholding::RecomputeCompetenceResultBody,
+        withholding::WithholdingGuideData,
+        withholding::WithholdingGuideListMeta,
+        withholding::WithholdingGuideListBody,
+        withholding::GuideWaitingForNoteData,
+        withholding::GuideWaitingForNoteListMeta,
+        withholding::GuideWaitingForNoteListBody,
+        withholding::PurchaseWaitingForNoteData,
+        withholding::PurchaseWaitingForNoteListBody,
         purchase::CompetenceWarningData,
         commission::CommissionData,
         commission::CommissionBody,
@@ -1674,6 +1754,8 @@ mod money_retry_tests;
 mod not_charged_http_tests;
 #[cfg(test)]
 mod not_charged_retry_tests;
+#[cfg(test)]
+mod partner_credit_tests;
 #[cfg(test)]
 mod qa_intercompany_tests;
 #[cfg(test)]

@@ -15,7 +15,7 @@ import {
 import { applyFilters, isPhone, openFilters } from "./support/phone-filters";
 
 const NOTICE =
-  "Algum parceiro tirou mais do que tinha no estoque. Para cobrir, registre a entrada do produto para ele, a venda da empresa para ele ou uma transferência de outro parceiro.";
+  "Saiu mais do que havia no estoque. Para cobrir o saldo de um parceiro, registre a entrada, a venda da empresa para ele ou uma transferência de outro parceiro. Para cobrir o da companhia, registre a entrada que faltou ou uma transferência de outro saldo.";
 
 const ureia = aStockBalance({
   company_id: owner.id,
@@ -179,7 +179,7 @@ test.describe("Saldos negativos (AC-18 to AC-21)", () => {
     await open(page, () => [diesel], "/estoque/saldos?negativo=sim");
 
     await expect(page.getByRole("heading", { name: "Nenhum saldo negativo" })).toBeVisible();
-    await expect(page.getByText("Nenhum parceiro está com saldo negativo agora.")).toBeVisible();
+    await expect(page.getByText("Nenhum saldo está negativo agora.")).toBeVisible();
     await expectAccessible(page);
     await page.getByRole("button", { name: "Limpar filtros" }).last().click();
     await expect(page).not.toHaveURL(/negativo=/);

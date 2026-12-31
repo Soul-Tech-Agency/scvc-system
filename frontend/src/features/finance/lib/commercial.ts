@@ -1,3 +1,4 @@
+import { spotDueSentence, type TitleWord } from "@/components/shared/due-date";
 import { formatCalendarDate, formatCount, formatMoney } from "@/lib/formatters";
 import { addDays } from "@/lib/period";
 import { formatQuantity } from "@/lib/units";
@@ -8,6 +9,14 @@ import type { Sale, SaleItem } from "../api/sales";
 import type { Withdrawal } from "../api/withdrawals";
 import type { ContractTerms } from "./contracts";
 import { brasiliaParts } from "./moment";
+
+export {
+  defaultDueSentence,
+  keptDueSentence,
+  spotDueSentence,
+  typedDueSentence,
+  type TitleWord,
+} from "@/components/shared/due-date";
 
 export const REMOVED_PRODUCER_LABEL = "Produtor removido";
 export const NO_BUYER_LABEL = "Sem comprador";
@@ -84,8 +93,41 @@ export function purchasePrice(purchase: Pick<Purchase, "items">): number | null 
   return purchase.items[0]?.price_per_sack ?? null;
 }
 
+export type PurchasePart = { quantity: number; price: number; value: number; above: boolean };
+
+export function purchaseParts(
+  purchase: Pick<Purchase, "quantity" | "value" | "over_contract">,
+): PurchasePart[] | null {
+  const over = purchase.over_contract;
+  if (!over || over.quantity === null || over.value === null || purchase.value === null) return null;
+  return [
+    {
+      quantity: purchase.quantity - over.quantity,
+      price: over.contract_price_per_sack,
+      value: purchase.value - over.value,
+      above: false,
+    },
+    { quantity: over.quantity, price: over.price_per_sack, value: over.value, above: true },
+  ].filter((part) => part.quantity > 0);
+}
+
+function partText({ quantity, price }: PurchasePart): string {
+  return `${sacksText(quantity)} a ${formatMoney(price)}`;
+}
+
+export function partOrigin({ above }: PurchasePart): string {
+  return above ? "Acima do contrato" : "Preço do contrato";
+}
+
+export function partsText(parts: readonly PurchasePart[]): string {
+  return parts.map((part) => `${partText(part)} (${partOrigin(part).toLowerCase()})`).join(" e ");
+}
+
+const AVERAGE_PRICE = "Preço médio";
+
 export function purchasePriceSource(purchase: Purchase): string | null {
   if (purchasePrice(purchase) === null) return null;
+  if (purchase.over_contract && !purchaseParts(purchase)) return AVERAGE_PRICE;
   if (purchase.spot_price && purchase.contract_id) {
     return `Preço digitado (lousa ${formatMoney(purchase.spot_price.board_price)})`;
   }
@@ -106,6 +148,7 @@ export function purchasePriceSource(purchase: Purchase): string | null {
 
 export function purchasePriceOrigin(purchase: Purchase): string | null {
   if (purchasePrice(purchase) === null) return null;
+  if (purchase.over_contract) return AVERAGE_PRICE;
   if (purchase.spot_price && purchase.contract_id) {
     const since = momentText(purchase.spot_price.board_price_effective_at);
     return `Preço digitado (lousa de ${formatMoney(purchase.spot_price.board_price)}${since ? `, desde ${since}` : ""})`;
@@ -183,7 +226,7 @@ export function saleItemOrigin(sale: Sale, item: SaleItem): string {
     return `${base} mais ${extra} de ${formatMoney(markup)}`;
   }
   if (item.price_per_sack === null) {
-    if (sale.contract_pricing === "board_price") return "Sem preço: falta a lousa do dia da saída";
+    if (sale.contract_pricing === "board_price") return "Sem preço: falta a lousa do dia da saída ou o mês está fechado";
     return sale.contract_pricing === "to_be_fixed" ? "Sem preço: espera uma fixação" : "Sem preço";
   }
   if (sale.price_per_sack !== null) return "Preço digitado";
@@ -218,8 +261,6 @@ export function fixationReceivables(sale: Pick<Sale, "items">): FixationReceivab
   return [...seen.values()];
 }
 
-export type TitleWord = "pagar" | "receber";
-
 function daysAfter(days: number, operation: string): string {
   return days === 1 ? `1 dia depois da ${operation}` : `${formatCount(days)} dias depois da ${operation}`;
 }
@@ -249,10 +290,6 @@ export function contractDueDate(terms: Pick<ContractTerms, "modality" | "days" |
   if (terms.modality === "on_delivery") return date;
   if (terms.modality === "term" && terms.dueOn) return terms.dueOn < date ? date : terms.dueOn;
   return addDays(date, terms.days ?? 0);
-}
-
-export function spotDueSentence(date: string, word: TitleWord): string {
-  return `A conta a ${word} vence em ${formatCalendarDate(date)}.`;
 }
 
 export function installmentsDueSentence(dates: readonly string[]): string | null {

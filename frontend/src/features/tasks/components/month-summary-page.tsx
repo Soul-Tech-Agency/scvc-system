@@ -27,7 +27,7 @@ import { LINK_CLASS } from "@/components/shared/text-link";
 import { CreateLink } from "@/components/shared/list-parts";
 import { TASK_PAGES, TASK_PAGES_LABEL } from "./tasks-page";
 import { refKey } from "../api/people";
-import { NEW_TASK_PATH, NO_AREA_LABEL, TASKS_PATH } from "../lib/labels";
+import { NEW_TASK_PATH, NO_AREA_FILTER, NO_AREA_LABEL, TASKS_PATH } from "../lib/labels";
 import { personLabel, personSpoken } from "../lib/person-label";
 import { EMPLOYEE_FILTER_PREFIX } from "./responsible-filter";
 
@@ -83,9 +83,8 @@ function FigureValue({ row, column, month }: { row: Row; column: (typeof COLUMNS
   const count = value ?? 0;
   const href = row.filter && count > 0 ? linkFor(column.key, row.filter, month) : null;
   if (!href) return <>{formatCount(count)}</>;
-  const preposition = row.filter?.startsWith("area=") ? "em" : "de";
   return (
-    <Link href={href} className={LINK_CLASS} aria-label={`${formatCount(count)}, ${column.phrase} ${preposition} ${row.spoken}`}>
+    <Link href={href} className={LINK_CLASS} aria-label={`${formatCount(count)}, ${column.phrase} ${row.spoken}`}>
       {formatCount(count)}
     </Link>
   );
@@ -221,7 +220,7 @@ function personRow(person: TaskSummary["responsibles"][number], index: number): 
   return {
     id: person.id ? refKey(person) : `hidden:${index}`,
     name,
-    spoken: personSpoken(person),
+    spoken: `de ${personSpoken(person)}`,
     filter,
     figures: person.figures,
   };
@@ -329,10 +328,10 @@ function Summary() {
         caption={`Tarefas por área em ${spoken}`}
         head="Área"
         rows={data.areas.map((area) => ({
-          id: area.id ?? NO_AREA_LABEL,
+          id: area.id ?? NO_AREA_FILTER,
           name: area.name ?? NO_AREA_LABEL,
-          spoken: area.name ?? NO_AREA_LABEL,
-          filter: area.id ? `area=${area.id}` : null,
+          spoken: area.name === null ? "sem área" : `em ${area.name}`,
+          filter: `area=${area.id ?? NO_AREA_FILTER}`,
           figures: area.figures,
         }))}
         total={data.total}

@@ -192,7 +192,8 @@ for (const dataset of DATASETS) {
       await page.getByRole("button", { name: "Mais ações" }).click();
       await page.getByRole("menuitem", { name: "Remover" }).click();
       const dialog = page.getByRole("alertdialog");
-      await expect(dialog).toContainText("O corretor, as comissões e a conta a pagar dele também saem.");
+      await expect(dialog).toContainText("O corretor, as comissões e a conta a pagar dele também saem e não voltam.");
+      await dialog.getByRole("textbox", { name: "Motivo" }).fill("Digitado duas vezes.");
       await dialog.getByRole("button", { name: "Remover" }).click();
       await expect(
         dialog.getByText("A conta a pagar do corretor já tem pagamento. Estorne a baixa dela antes de remover o contrato."),

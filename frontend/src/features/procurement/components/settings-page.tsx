@@ -34,7 +34,7 @@ export const SETTINGS_TEXTS = {
   offHelp: "O comprador escolhe a loja e marca a compra direto.",
   on: "Exigir aprovação",
   onHelp:
-    "O comprador escolhe a loja e o pedido espera a aprovação de quem tem a permissão “Aprovação de compras”. Só depois de aprovado a compra pode ser marcada. Quem aprova vai receber um aviso no WhatsApp (e por e-mail, para quem tem), e quem escolheu a loja também, quando o pedido for aprovado ou não.",
+    "O comprador escolhe a loja e o pedido espera a aprovação de quem tem a permissão “Aprovação de compras”. Só depois de aprovado a compra pode ser marcada. O pedido que espera aparece no sininho do sistema para quem aprova. Depois da decisão, aparece para quem pode comprar. Nos dois casos, a pessoa precisa poder ver os pedidos de compra.",
   rule: "A mudança vale daqui em diante. Os pedidos que já esperam aprovação, ou já foram aprovados, continuam como estão: quem aprova ainda pode decidir, ou o comprador desfaz a escolha e compra direto. A regra vale também para a compra sem cotação.",
   who: "Quem aprova? O dono e os membros com a permissão “Aprovação de compras”.",
   readOnly: "Você pode ver esta regra, mas só um dono da companhia pode alterá-la.",

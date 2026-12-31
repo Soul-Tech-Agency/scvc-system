@@ -1,14 +1,16 @@
-import { configure, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
+import { invoiceKeys } from "@/lib/records/invoices";
 import { anInvoice, errorBody, pageOf } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
 
+import { ALREADY_IN_SYSTEM, SERVER_CONFLICT_MESSAGE, duplicateNote } from "../test/duplicate-note";
 import { aPurchase } from "../test/factories";
 import { renderPage } from "../test/helpers";
 import { InvoiceAttachPage, InvoiceEditPage } from "./invoice-attach-form";
@@ -63,7 +65,15 @@ async function choosePdf(name = "nf.pdf") {
   await userEvent.upload(await screen.findByLabelText("PDF da nota (opcional)"), new File(["%PDF"], name));
 }
 
-beforeEach(() => resetNavigation());
+async function choosePurchase(name: RegExp) {
+  await userEvent.click(screen.getByRole("combobox", { name: "Compra de grão" }));
+  await userEvent.click(await screen.findByRole("option", { name }));
+}
+
+beforeEach(() => {
+  resetNavigation();
+  server.use(http.get("/invoices", ({ response }) => response(200).json(pageOf([]))));
+});
 
 describe("InvoiceAttachPage", () => {
   it("shows ForbiddenState without invoice:create", () => {
@@ -229,10 +239,8 @@ describe("InvoiceAttachPage", () => {
     expect(await screen.findByText("O XML não é uma NF-e nem um CT-e.")).toBeInTheDocument();
   });
 
-  it("says when the access key read from the XML is already attached", async () => {
-    serveAttach(() =>
-      Response.json(errorBody("conflict", "Já existe uma nota com esta chave de acesso."), { status: 409 }),
-    );
+  it("says how to link a note that is already in the system, not the server's general text", async () => {
+    serveAttach(duplicateNote);
     renderPage(<InvoiceAttachPage />);
 
     await chooseXml();
@@ -240,7 +248,8 @@ describe("InvoiceAttachPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Anexar nota" }));
 
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("Já existe uma nota com esta chave de acesso.");
+    expect(alert).toHaveTextContent(ALREADY_IN_SYSTEM);
+    expect(screen.queryByText(SERVER_CONFLICT_MESSAGE)).not.toBeInTheDocument();
     expect(within(alert).getByRole("link", { name: "Procurar na lista de notas" })).toHaveAttribute(
       "href",
       "/fiscal/notas",
@@ -327,8 +336,43 @@ describe("InvoiceEditPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
 
     await waitFor(() => expect(success).toHaveBeenCalledWith("Alterações salvas."));
-    expect(bodies).toEqual([{ operation: null, operation_id: null }]);
+    expect(bodies).toEqual([{ operation: null, operation_id: null, expected_operation_id: purchase.id }]);
     expect(router.push).toHaveBeenCalledWith("/fiscal/notas/r1");
+  });
+
+  it("opens with the purchase it came from already chosen, links it and goes back there", async () => {
+    const bodies = serveNote({ ...withXml, operation: null, operation_id: null });
+    renderPage(
+      <InvoiceEditPage id="r1" operation="purchase" operationId={purchase.id} returnPath="/comercial/compras/p1" />,
+    );
+
+    expect(await screen.findByText("Compra de Soja · Ana · 12/10/2026")).toBeInTheDocument();
+    expect(screen.getByText("Salve para ligar esta nota à compra.").closest("[role='status']")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/comercial/compras/p1"));
+    expect(bodies).toEqual([{ operation: "purchase", operation_id: purchase.id, expected_operation_id: null }]);
+  });
+
+  it("stops saying that saving links it once something else is chosen", async () => {
+    serveNote({ ...withXml, operation: null, operation_id: null });
+    renderPage(<InvoiceEditPage id="r1" operation="purchase" operationId={purchase.id} />);
+
+    expect(await screen.findByText("Salve para ligar esta nota à compra.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Trocar" }));
+    await userEvent.click(screen.getByRole("combobox", { name: "A que a nota se refere (opcional)" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Sem vínculo" }));
+    expect(screen.queryByText("Salve para ligar esta nota à compra.")).not.toBeInTheDocument();
+  });
+
+  it("never changes the link a note already has because of the address", async () => {
+    serveNote(withXml);
+    renderPage(<InvoiceEditPage id="r1" operation="freight" operationId="f1" />);
+
+    await waitFor(() =>
+      expect(screen.getByRole("combobox", { name: "Compra de grão" })).toHaveTextContent("Compra de Soja · Ana"),
+    );
+    expect(screen.queryByText(/^Salve para ligar/)).not.toBeInTheDocument();
   });
 
   it("edits the typed fields of a note without XML", async () => {
@@ -342,6 +386,43 @@ describe("InvoiceEditPage", () => {
       "Emitente e valor",
       "A que se refere (opcional)",
     ]);
+    await userEvent.clear(number);
+    await userEvent.type(number, "4822");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+
+    await waitFor(() => expect(bodies).toEqual([{ number: "4822" }]));
+  });
+
+  async function openAndLinkElsewhere(files: typeof withXml.files) {
+    const bodies = serveNote({ ...withXml, operation: null, operation_id: null, files });
+    const { queryClient } = renderPage(<InvoiceEditPage id="r1" />);
+    await screen.findByRole("combobox", { name: "A que a nota se refere (opcional)" });
+    server.use(
+      http.get("/invoices/{id}", ({ response }) =>
+        response(200).json({ data: { ...withXml, operation_id: "01960000-0000-7000-8000-000000000299", files } }),
+      ),
+    );
+    await act(() => queryClient.invalidateQueries({ queryKey: invoiceKeys.detail("r1") }));
+    return bodies;
+  }
+
+  it("says which link the form showed, not the one read behind it", async () => {
+    const bodies = await openAndLinkElsewhere(withXml.files);
+
+    await userEvent.click(screen.getByRole("combobox", { name: "A que a nota se refere (opcional)" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Compra de grão" }));
+    await choosePurchase(/Compra de Soja · Ana/);
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+
+    await waitFor(() =>
+      expect(bodies).toEqual([{ operation: "purchase", operation_id: purchase.id, expected_operation_id: null }]),
+    );
+  });
+
+  it("leaves alone the link somebody made meanwhile when only the number changes", async () => {
+    const bodies = await openAndLinkElsewhere([{ kind: "received_pdf", content_type: "application/pdf", size: 9 }]);
+
+    const number = screen.getByRole("textbox", { name: "Número" });
     await userEvent.clear(number);
     await userEvent.type(number, "4822");
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
@@ -378,11 +459,201 @@ describe("InvoiceEditPage", () => {
     expect(screen.queryByText("Corrija os campos marcados para continuar.")).toBeNull();
   });
 
+  describe("the purchase of the note (#154, AC-6, AC-42 and AC-47)", () => {
+    const HAS_PURCHASE = "Esta nota já tem uma compra. Para usar a nota de novo, estorne a compra.";
+    const fromNote = { id: purchase.id, purchased_on: "2026-10-28", status: "pending", opened_from_note: true };
+    const pdfOnly = [{ kind: "received_pdf", content_type: "application/pdf", size: 9 }];
+    const free = { operation: null, operation_id: null, purchase: null };
+    const noteWith = (extra: Record<string, unknown>): typeof withXml => ({ ...withXml, ...extra });
+    const linkField = () => screen.queryByRole("combobox", { name: "A que a nota se refere (opcional)" });
+
+    it("starts on Compra de grão, with no purchase chosen, when the address says only that", async () => {
+      const bodies = serveNote(noteWith(free));
+      renderPage(<InvoiceEditPage id="r1" operation="purchase" />);
+
+      expect(await screen.findByRole("combobox", { name: "Compra de grão" })).toHaveTextContent("Escolha a compra");
+      expect(screen.queryByText(/^Salve para ligar/)).toBeNull();
+      await choosePurchase(/Compra de Soja · Ana/);
+      await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+
+      await waitFor(() =>
+        expect(bodies).toEqual([{ operation: "purchase", operation_id: purchase.id, expected_operation_id: null }]),
+      );
+    });
+
+    it("starts without a link for who can't read the purchases", async () => {
+      serveNote(noteWith(free));
+      renderPage(<InvoiceEditPage id="r1" operation="purchase" />, {
+        membership: restrictedTo("invoice:read", "invoice:update"),
+      });
+
+      await screen.findByRole("button", { name: "Salvar" });
+      expect(linkField()).toHaveTextContent("Sem vínculo");
+    });
+
+    it("keeps the link to the purchase opened from the note, and saves the rest", async () => {
+      const bodies = serveNote(noteWith({ purchase: fromNote, files: pdfOnly }));
+      renderPage(<InvoiceEditPage id="r1" operation="freight" operationId="f1" />);
+
+      expect(await screen.findByText(HAS_PURCHASE)).toBeInTheDocument();
+      expect(screen.getByRole("heading", { level: 2, name: "A que se refere" })).toBeInTheDocument();
+      expect(screen.getByText("Compra de 28/10/2026")).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Ver a compra" })).toHaveAttribute(
+        "href",
+        `/comercial/compras/${purchase.id}`,
+      );
+      expect(linkField()).toBeNull();
+      await userEvent.clear(screen.getByRole("textbox", { name: "Número" }));
+      await userEvent.type(screen.getByRole("textbox", { name: "Número" }), "4822");
+      await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+
+      await waitFor(() => expect(bodies).toEqual([{ number: "4822" }]));
+    });
+
+    it("links a note imported again only to its own purchase, whatever the address says", async () => {
+      const bodies = serveNote(noteWith({ ...free, purchase: fromNote }));
+      renderPage(<InvoiceEditPage id="r1" operation="purchase" operationId="p-other" />);
+
+      expect(await screen.findByText("Salve para ligar esta nota à compra.")).toBeInTheDocument();
+      expect(linkField()).toBeNull();
+      await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+
+      await waitFor(() =>
+        expect(bodies).toEqual([{ operation: "purchase", operation_id: purchase.id, expected_operation_id: null }]),
+      );
+    });
+
+    it("shows why the server refused the link to its own purchase", async () => {
+      serveNote(noteWith({ ...free, purchase: fromNote }));
+      server.use(
+        http.patch("/invoices/{id}", ({ response }) =>
+          response(422).json(errorBody("invalid", "Vínculo inválido.", "operation_id")),
+        ),
+      );
+      renderPage(<InvoiceEditPage id="r1" />);
+
+      await userEvent.click(await screen.findByRole("button", { name: "Salvar" }));
+
+      expect(await screen.findByText("Vínculo inválido.")).toBeInTheDocument();
+    });
+
+    it.each([
+      ["linked by hand", { ...fromNote, opened_from_note: false }],
+      ["canceled", { ...fromNote, status: "canceled" }],
+    ])("lets the link to a purchase %s be changed", async (_case, linked) => {
+      serveNote(noteWith({ purchase: linked }));
+      renderPage(<InvoiceEditPage id="r1" />);
+
+      await screen.findByRole("button", { name: "Salvar" });
+      expect(linkField()).toHaveTextContent("Compra de grão");
+      expect(screen.queryByText(HAS_PURCHASE)).toBeNull();
+    });
+
+    it("says that somebody registered a purchase from the note meanwhile, and Atualizar shows it", async () => {
+      serveNote(noteWith(free));
+      server.use(
+        http.patch("/invoices/{id}", ({ response }) =>
+          response(422).json(errorBody("invoice_has_purchase", HAS_PURCHASE)),
+        ),
+      );
+      renderPage(<InvoiceEditPage id="r1" operation="purchase" operationId={purchase.id} />);
+
+      await userEvent.click(await screen.findByRole("button", { name: "Salvar" }));
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent(HAS_PURCHASE);
+      serveNote(noteWith({ ...free, purchase: { ...fromNote, id: "p-new" } }));
+      await userEvent.click(within(alert).getByRole("button", { name: "Atualizar" }));
+
+      expect(await screen.findByRole("link", { name: "Ver a compra" })).toHaveAttribute(
+        "href",
+        "/comercial/compras/p-new",
+      );
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(linkField()).toBeNull();
+    });
+  });
+
   it("is read-only without invoice:update", async () => {
     serveNote(withXml);
     renderPage(<InvoiceEditPage id="r1" />, { membership: restrictedTo("invoice:read") });
 
     expect(await screen.findByText("Você pode ver estes dados, mas não pode alterá-los.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Salvar" })).toBeNull();
+  });
+});
+
+describe("a purchase that already has a note (#154, AC-47)", () => {
+  const other = aPurchase({ id: "01960000-0000-7000-8000-000000000202", producer_name: "Maria" });
+  const ONE = "Esta compra já tem a nota 4820. Se esta é de outra carga, pode ligar também.";
+
+  function serveNotes(...numbers: string[]) {
+    const asked: (string | null)[] = [];
+    server.use(
+      http.get("/purchases/{id}", ({ response }) => response(200).json({ data: purchase })),
+      http.get("/purchases", ({ response }) => response(200).json(pageOf([purchase, other], 50))),
+      http.get("/invoices", ({ request, response }) => {
+        const query = new URL(request.url).searchParams;
+        asked.push(query.get("operation") === "purchase" ? query.get("operation_id") : null);
+        return response(200).json(
+          pageOf(numbers.map((number) => anInvoice({ id: `n-${number}`, direction: "received", number, issue: null }))),
+        );
+      }),
+    );
+    return asked;
+  }
+
+  it.each([
+    [["4820"], ONE],
+    [["4820", "4819"], "Esta compra já tem as notas 4820 e 4819. Se esta é de outra carga, pode ligar também."],
+    [["4820", "4819", "4818", "4817"], "Esta compra já tem 4 notas. Se esta é de outra carga, pode ligar também."],
+  ])("warns before attaching when it has %j, attaches all the same and never counts the new one", async (numbers, warning) => {
+    const forms = serveAttach();
+    const asked = serveNotes(...numbers);
+    renderPage(<InvoiceAttachPage operation="purchase" operationId={purchase.id} />);
+    await chooseXml();
+    await continueTo(LINK_STEP);
+
+    expect((await screen.findByText(warning)).closest("[role='status']")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Anexar nota" }));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/fiscal/notas/new-note"));
+    expect(forms).toHaveLength(1);
+    expect(asked).toEqual([purchase.id]);
+  });
+
+  it("warns on the edit about another purchase, never about the one the note is linked to", async () => {
+    const asked = serveNotes("4820");
+    const note = anInvoice({
+      id: "r1",
+      direction: "received",
+      issue: null,
+      operation: "purchase",
+      operation_id: purchase.id,
+      files: [{ kind: "received_xml", content_type: "application/xml", size: 12_000 }],
+    });
+    server.use(http.get("/invoices/{id}", ({ response }) => response(200).json({ data: note })));
+    renderPage(<InvoiceEditPage id="r1" />);
+    await waitFor(() =>
+      expect(screen.getByRole("combobox", { name: "Compra de grão" })).toHaveTextContent("Compra de Soja · Ana"),
+    );
+    expect(asked).toEqual([]);
+
+    await choosePurchase(/Compra de Soja · Maria/);
+    expect(await screen.findByText(ONE)).toBeInTheDocument();
+    expect(asked).toEqual([other.id]);
+
+    await choosePurchase(/Compra de Soja · Ana/);
+    await waitFor(() => expect(screen.queryByText(ONE)).not.toBeInTheDocument());
+  });
+
+  it("asks for no notes on behalf of who can't read them", async () => {
+    const asked = serveNotes("4820");
+    renderPage(<InvoiceAttachPage operation="purchase" operationId={purchase.id} />, {
+      membership: restrictedTo("invoice:create", "purchase:read"),
+    });
+    await chooseXml();
+    await continueTo(LINK_STEP);
+
+    expect(await screen.findByText("Compra de Soja · Ana · 12/10/2026")).toBeInTheDocument();
+    expect(asked).toEqual([]);
   });
 });

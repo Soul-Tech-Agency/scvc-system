@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 use super::scope::{HarvestScope, OwnerScope};
 use crate::enterprise::entities::stock_balance::StockBalance;
+use crate::enterprise::value_objects::crop::Crop;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct StockBalanceFilter {
@@ -17,7 +18,7 @@ pub struct StockBalanceFilter {
     pub subcategory: Option<String>,
     pub include_zero: bool,
     pub negative: bool,
-    /// The balances of these harvests are left out.
+    /// The balances of these harvests are left out, except the company's own below zero.
     pub without_harvests: Vec<Uuid>,
     /// The negative balances this user dismissed ("Estou ciente") are left out,
     /// until they are at least twice as negative as then.
@@ -50,9 +51,9 @@ pub trait StockBalanceRepository: Send + Sync {
     ) -> Result<HashMap<Option<Uuid>, i64>, RepositoryError>;
 
     /// Hides from this user's notice the balances of `seen` (each key once) that are
-    /// still negative, outside `without_harvests`, and that he does not hide yet, and
-    /// answers how many. Each keeps the quantity seen, or the current one when it is
-    /// nearer to zero. None left writes nothing.
+    /// still negative, outside `without_harvests` (the company's own in any), and that he
+    /// does not hide yet, and answers how many. Each keeps the quantity seen, or the current
+    /// one when it is nearer to zero. None left writes nothing.
     async fn dismiss_negative(
         &self,
         company_id: Uuid,
@@ -61,4 +62,12 @@ pub trait StockBalanceRepository: Send + Sync {
         seen: &[SeenBalance],
         action: ActionPerformed,
     ) -> Result<i64, RepositoryError>;
+    /// The partner's grain of the crop, summed per harvest; a harvest without a balance is absent.
+    async fn partner_grain_by_harvest(
+        &self,
+        company_id: Uuid,
+        owner_id: Uuid,
+        crop: Crop,
+        harvest_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, i64>, RepositoryError>;
 }

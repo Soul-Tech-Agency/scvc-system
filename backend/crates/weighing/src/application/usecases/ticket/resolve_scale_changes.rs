@@ -2,16 +2,18 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use serde_json::json;
-use shared_kernel::events::{
-    ActionPerformed, EventEnvelope, ScaleReviewKind, TicketStockReversalRequested,
-};
+use shared_kernel::events::{ActionPerformed, EventEnvelope, ScaleReviewKind};
 use shared_kernel::{Actor, Caller, RepositoryError, UseCaseError};
 
-use super::{AliasReaders, TicketAliasMap, review_notice, scale_change_action, stock_json};
+use super::repost_due::root_cause;
+use super::{
+    AliasReaders, LastTried, TicketAliasMap, reversal_requested, review_notice,
+    scale_change_action, stock_json,
+};
 use crate::application::ports::ticket_link_directory::TicketLinkDirectory;
 use crate::application::repositories::traits::scale_repository::ScaleRepository;
 use crate::application::repositories::traits::ticket_repository::{
-    CapNotice, DueRemoval, Recorded, ReversalCap, TicketKey, TicketRepository,
+    CapNotice, Recorded, ReversalCap, TicketKey, TicketRepository,
 };
 use crate::application::usecases::require_system_caller;
 use crate::enterprise::entities::scale::Scale;
@@ -28,7 +30,9 @@ const BATCH: i64 = 100;
 const PAGES_PER_RUN: usize = 10;
 const CAUSE: &str = "scale_change";
 
-pub struct ResolveScaleChangesRequest;
+pub struct ResolveScaleChangesRequest<'a> {
+    pub last_tried: &'a LastTried,
+}
 
 pub struct ResolveScaleChangesResponse {
     pub data: Vec<Ticket>,
@@ -39,6 +43,8 @@ pub struct ResolveScaleChangesUseCase {
     scales: Arc<dyn ScaleRepository>,
     aliases: AliasReaders,
     links: Arc<dyn TicketLinkDirectory>,
+    pub(super) batch: i64,
+    pub(super) pages_per_run: usize,
 }
 
 /// The reasons a change waits for a person before any link is read: the
@@ -82,27 +88,30 @@ impl ResolveScaleChangesUseCase {
             scales,
             aliases,
             links,
+            batch: BATCH,
+            pages_per_run: PAGES_PER_RUN,
         }
     }
 
     pub async fn handle(
         &self,
         caller: &Caller,
-        _request: ResolveScaleChangesRequest,
+        request: ResolveScaleChangesRequest<'_>,
     ) -> Result<ResolveScaleChangesResponse, UseCaseError> {
         require_system_caller(caller)?;
 
         let mut resolved = Vec::new();
-        let mut after: Option<DueRemoval> = None;
-        for _ in 0..PAGES_PER_RUN {
+        for _ in 0..self.pages_per_run {
             let due = self
                 .ticket_repository
-                .scale_changes_due(after, BATCH)
+                .scale_changes_due(request.last_tried.get(), self.batch)
                 .await?;
-            let Some(last) = due.last().copied() else {
+            if due.is_empty() {
+                request.last_tried.set(None);
                 break;
-            };
-            for change in &due {
+            }
+            for change in due {
+                request.last_tried.set(Some(change));
                 let key = change.key;
                 match self.resolve(caller, &key).await {
                     Ok(Some(ticket)) => resolved.push(ticket),
@@ -110,12 +119,11 @@ impl ResolveScaleChangesUseCase {
                     Err(error) => tracing::error!(
                         ticket_id = %key.id,
                         company_id = %key.company_id,
-                        %error,
+                        error = %root_cause(&error),
                         "the scale change could not be resolved; it is tried again next run"
                     ),
                 }
             }
-            after = Some(last);
         }
         Ok(ResolveScaleChangesResponse { data: resolved })
     }
@@ -231,15 +239,7 @@ impl ResolveScaleChangesUseCase {
             }
             records.push(Recorded {
                 action,
-                events: vec![EventEnvelope::new(
-                    &actor,
-                    &TicketStockReversalRequested {
-                        residue_movement_id: None,
-                        ticket_id: ticket.id(),
-                        company_id: ticket.company_id(),
-                        movement_id,
-                    },
-                )],
+                events: vec![reversal_requested(&actor, &ticket, movement_id)],
             });
             ticket
                 .pending_scale_change()
@@ -288,7 +288,7 @@ impl ResolveScaleChangesUseCase {
                 tracing::warn!(
                     ticket_id = %key.id,
                     company_id = %key.company_id,
-                    %error,
+                    error = %root_cause(error),
                     "the ticket's links could not be read; the change waits for the next run"
                 );
             })

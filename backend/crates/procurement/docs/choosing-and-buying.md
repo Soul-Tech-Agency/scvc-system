@@ -64,11 +64,11 @@ A quote can be marked "Escolhida" before the purchase, with an optional `reason`
 
 ## Notices
 
-The approval's notices go by WhatsApp, and also by e-mail to whoever has one (`notification`, templates `PurchaseApprovalRequested` and `PurchaseApprovalDecided`). The events are published in the transaction of the change; their payloads are in the catalog in `crates/shared_kernel/docs/events.md`.
+The approval's notices are only in the bell, with a toast and the sound; none goes by WhatsApp or e-mail (user, 2026-12-29, BAL-52). The screens make them from `GET /purchase-requests` (`frontend/docs/design/system/app-shell.md`, 3.3): this module publishes no event for them and keeps nothing about who was told.
 
-- **Waiting for approval:** `choose` publishes `PurchaseApprovalRequested` to the company's owners and the members holding `purchase_approval:create` (`MemberDirectory.approvers`), except whoever chose; with nobody left, it publishes nothing. The message names who chose, the request's number and item, the store and the value, and how it compares: the cheapest of the quotes, the only quote, not the cheapest (with the reason), or a purchase without a quote.
-- **Approved or not approved:** `approve` and `reject` publish `PurchaseApprovalDecided` to whoever chose (`Choice.chosen_by`), with the decision and the note; nothing when the choice has no user or when he is the one who decided.
-- The recipients are taken when the event is published; `notification` sends only to those still members of the company. The company's name comes from `CompanyDirectory`; when it doesn't find the name, neither event is published (the change is saved, without a notice).
+- **Waiting for approval:** a request in `AwaitingApproval`, to who has `purchase_approval:create`.
+- **Approved or not approved:** a request in `Approved` or `Rejected`, to who has `quote:update`, while it stays so.
+- Both only to who has `purchase_request:read`, and only while the company requires approval. Whoever chose the store sees the first card, and whoever decided sees the second, with no toast and no sound.
 
 ## Buying
 
@@ -102,9 +102,9 @@ The expense is recorded in `finance`, as an input purchase or a manual payable t
 | Usecase | Who can | Rules |
 |---|---|---|
 | mark / unmark | owner or `quote:update` | see The mark |
-| choose | owner or `quote:update` | see Choosing the store; publishes `PurchaseApprovalRequested` (see Notices) |
+| choose | owner or `quote:update` | see Choosing the store |
 | undo choice | owner or `quote:update` | see Choosing the store |
-| approve / reject | owner or `purchase_approval:create`, a logged user | see Approval; publishes `PurchaseApprovalDecided` (see Notices) |
+| approve / reject | owner or `purchase_approval:create`, a logged user | see Approval |
 | buy / undo buy | owner or `quote:update` | see Buying |
 | cancel | owner or `purchase_request:delete` | see Canceling |
 | record expense | `System` | `RecordExpenseUseCase`, by the subscriber of `PurchaseRequestExpenseChanged`; see The expense; a request not found in the event's company is ignored |

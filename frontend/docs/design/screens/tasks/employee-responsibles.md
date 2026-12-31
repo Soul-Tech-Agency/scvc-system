@@ -116,7 +116,7 @@ Q-4 is answered (a): slice 2 is in scope, built after slice 1 (the three screens
 | `areas-and-sectors.md` | the caretakers' column with the marks |
 | `observation-form.md` | the caretakers come marked as today ("Quem cuida do setor vem marcado."), skipping the terminated and removed ones (AC-14); a caretaker without access comes marked too |
 | `routine-form.md` | "Responsáveis" is a `ResponsibleCombobox` (1 to 10); helper: "Quem tem acesso vê as execuções em Hoje. Quem está sem acesso não vê: quem pode alterar rotinas conclui por ele." |
-| `routines.md`, `routine-runs.md`, `routine-run.md` | the responsibles with the marks; the "Responsável" filter as in the list of tasks |
+| `routines.md`, `routine-runs.md`, `routine-run.md` | the responsibles with the marks; the "Responsável" filter as in the list of tasks, without "Quem saiu da companhia" (the routes of routines have no such parameter) |
 | `today.md` | no change: a run of an employee without access is in nobody's Hoje (AC-15) |
 | `daily-report.md` | "Não feitas" names the run's responsibles with the marks (AC-15) |
 

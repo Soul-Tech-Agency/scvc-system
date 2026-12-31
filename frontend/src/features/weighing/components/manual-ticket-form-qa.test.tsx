@@ -11,10 +11,12 @@ import { resetNavigation, router } from "@/test/navigation";
 import { server } from "@/test/msw/server";
 
 import {
+  chooseReason,
   fillStepOne,
-  fillStepThree,
   fillStepTwo,
+  moreData,
   next,
+  openMoreData,
   reachReview,
   renderManual,
   serveManual,
@@ -30,18 +32,17 @@ configure({ asyncUtilTimeout: 8_000 });
 
 const ONE_MATCH = { id: "t-1", code: "48213", origin: "scale" as const, second_weighing_at: "2026-12-15T12:00:00Z" };
 
-async function toStepThree() {
+async function toMoreData() {
   await fillStepOne();
   await next("As pesagens");
   await fillStepTwo();
-  await next("Motivo e documento");
+  await openMoreData();
 }
 
 async function reachReviewWithOther(text: string) {
-  await toStepThree();
-  await fillStepThree("Outro");
+  await toMoreData();
+  await chooseReason("Outro");
   await userEvent.type(await screen.findByRole("textbox", { name: "Explique o motivo" }), text);
-  await next("Transporte e partes (opcional)");
   await next("Conferir");
 }
 
@@ -49,6 +50,7 @@ describe("ManualTicketPage QA", () => {
   beforeEach(() => {
     resetNavigation();
     serveRecords();
+    serveManual();
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-15T15:00:00Z"));
     sessionStorage.clear();
@@ -57,7 +59,7 @@ describe("ManualTicketPage QA", () => {
   afterEach(() => vi.useRealTimers());
 
   describe("accessibility", () => {
-    it("has no serious axe violation on steps 1 to 4 and on the review", async () => {
+    it("has no serious axe violation on the steps, with Mais dados closed and open, and on the review", async () => {
       serveManual({ duplicates: () => ({ count: 1, matches: [ONE_MATCH] }) });
       renderManual(<ManualTicketPage />);
       await stepHeading("O ticket");
@@ -67,12 +69,8 @@ describe("ManualTicketPage QA", () => {
       await next("As pesagens");
       await fillStepTwo({ gross: "62300" });
       expect(await seriousAxeViolations()).toEqual([]);
-      await next("Motivo e documento");
-      await fillStepThree("Outro");
+      await chooseReason("Outro");
       await userEvent.type(await screen.findByRole("textbox", { name: "Explique o motivo" }), "motivo longo");
-      expect(await seriousAxeViolations()).toEqual([]);
-      await next("Transporte e partes (opcional)");
-      await userEvent.type(screen.getByRole("textbox", { name: /Placa do cavalo/ }), "ABC1D23");
       await userEvent.click(screen.getByRole("button", { name: "Adicionar placa da carreta" }));
       expect(await seriousAxeViolations()).toEqual([]);
       await next("Conferir");
@@ -114,6 +112,22 @@ describe("ManualTicketPage QA", () => {
       await userEvent.click(await screen.findByRole("option", { name: /Soja/ }));
       expect(screen.getByRole("combobox", { name: "Produto" })).toHaveTextContent("Soja");
     });
+
+    it("opens and closes Mais dados with the keyboard, right after the time of the 2ª pesagem", async () => {
+      renderManual(<ManualTicketPage />);
+      await fillStepOne();
+      await next("As pesagens");
+      screen.getByRole("textbox", { name: "Hora da 2ª pesagem" }).focus();
+      await userEvent.tab();
+      expect(moreData()).toHaveFocus();
+      await userEvent.keyboard("{Enter}");
+      expect(moreData()).toHaveAttribute("aria-expanded", "true");
+      await userEvent.tab();
+      expect(screen.getByRole("textbox", { name: "Umidade" })).toHaveFocus();
+      moreData().focus();
+      await userEvent.keyboard(" ");
+      expect(moreData()).toHaveAttribute("aria-expanded", "false");
+    });
   });
 
   describe("the text of Outro", () => {
@@ -128,8 +142,8 @@ describe("ManualTicketPage QA", () => {
 
     it("refuses 9 characters even with trailing spaces", async () => {
       renderManual(<ManualTicketPage />);
-      await toStepThree();
-      await fillStepThree("Outro");
+      await toMoreData();
+      await chooseReason("Outro");
       await userEvent.type(await screen.findByRole("textbox", { name: "Explique o motivo" }), "123456789   ");
       await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
       expect(await screen.findByText("Use pelo menos 10 caracteres.")).toBeInTheDocument();
@@ -137,8 +151,8 @@ describe("ManualTicketPage QA", () => {
 
     it("shows no limit until 10.000 characters are passed", async () => {
       renderManual(<ManualTicketPage />);
-      await toStepThree();
-      await fillStepThree("Outro");
+      await toMoreData();
+      await chooseReason("Outro");
       const text = await screen.findByRole("textbox", { name: "Explique o motivo" });
       await userEvent.click(text);
       await userEvent.paste("a".repeat(10_001));
@@ -146,21 +160,19 @@ describe("ManualTicketPage QA", () => {
       await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
       expect(await screen.findByText("Use no máximo 10.000 caracteres.")).toBeInTheDocument();
       await userEvent.keyboard("{Backspace}");
-      await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
-      await stepHeading("Transporte e partes (opcional)");
+      await next("Conferir");
     });
 
     it("keeps the reason on one line", async () => {
       const served = serveManual();
       renderManual(<ManualTicketPage />);
-      await toStepThree();
-      await fillStepThree("Outro");
+      await toMoreData();
+      await chooseReason("Outro");
       const text = await screen.findByRole("textbox", { name: "Explique o motivo" });
       expect(text.tagName).toBe("INPUT");
       await userEvent.click(text);
       await userEvent.paste("balança parou\nde manhã cedo");
       expect((text as HTMLInputElement).value).not.toMatch(/[\r\n]/);
-      await next("Transporte e partes (opcional)");
       await next("Conferir");
       await userEvent.click(screen.getByRole("button", { name: "Registrar ticket" }));
       await waitFor(() => expect(served.created).toHaveLength(1));
@@ -170,12 +182,11 @@ describe("ManualTicketPage QA", () => {
     it("hides the text field and sends no reason_text for another reason", async () => {
       const served = serveManual();
       renderManual(<ManualTicketPage />);
-      await toStepThree();
-      await fillStepThree("Outro");
+      await toMoreData();
+      await chooseReason("Outro");
       await screen.findByRole("textbox", { name: "Explique o motivo" });
       await userEvent.click(screen.getByRole("radio", { name: "Ticket antigo em papel" }));
       expect(screen.queryByRole("textbox", { name: "Explique o motivo" })).not.toBeInTheDocument();
-      await next("Transporte e partes (opcional)");
       await next("Conferir");
       await userEvent.click(screen.getByRole("button", { name: "Registrar ticket" }));
       await waitFor(() => expect(served.created).toHaveLength(1));
@@ -253,12 +264,10 @@ describe("ManualTicketPage QA", () => {
     });
   });
 
-  describe("steps 2 to 4", () => {
+  describe("step 2", () => {
     it("asks for the date and the time of the 1ª pesagem together", async () => {
       renderManual(<ManualTicketPage />);
-      await fillStepOne();
-      await next("As pesagens");
-      await fillStepTwo();
+      await toMoreData();
       await userEvent.type(screen.getByRole("textbox", { name: "Hora da 1ª pesagem" }), "08:00");
       await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
       expect(await screen.findByText("Informe a data e a hora juntas.")).toBeInTheDocument();
@@ -266,9 +275,7 @@ describe("ManualTicketPage QA", () => {
 
     it("refuses a 2ª pesagem before the 1ª", async () => {
       renderManual(<ManualTicketPage />);
-      await fillStepOne();
-      await next("As pesagens");
-      await fillStepTwo();
+      await toMoreData();
       await userEvent.type(screen.getByRole("textbox", { name: "Hora da 1ª pesagem" }), "10:00");
       await userEvent.type(screen.getByRole("textbox", { name: /^1ª pesagem/ }), "15122026");
       await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
@@ -297,8 +304,7 @@ describe("ManualTicketPage QA", () => {
 
     it("limits the document to 60 characters", async () => {
       renderManual(<ManualTicketPage />);
-      await toStepThree();
-      await fillStepThree();
+      await toMoreData();
       const document = screen.getByRole("textbox", { name: /Nº do documento de origem/ });
       await userEvent.click(document);
       await userEvent.paste("9".repeat(61));
@@ -310,10 +316,8 @@ describe("ManualTicketPage QA", () => {
     it("sends the document, the trailer plates and the optional partners", async () => {
       const served = serveManual();
       renderManual(<ManualTicketPage />);
-      await toStepThree();
-      await fillStepThree();
+      await toMoreData();
       await userEvent.type(screen.getByRole("textbox", { name: /Nº do documento de origem/ }), "  8841 ");
-      await next("Transporte e partes (opcional)");
       await userEvent.click(screen.getByRole("button", { name: "Adicionar placa da carreta" }));
       await userEvent.type(await screen.findByRole("textbox", { name: /Placa 1 da carreta/ }), "def-2g34");
       await userEvent.click(screen.getByRole("button", { name: "Adicionar placa da carreta" }));
@@ -330,9 +334,6 @@ describe("ManualTicketPage QA", () => {
       await fillStepOne({ producer: /Estoque da companhia/ });
       await next("As pesagens");
       await fillStepTwo();
-      await next("Motivo e documento");
-      await fillStepThree();
-      await next("Transporte e partes (opcional)");
       await next("Conferir");
       expect(await screen.findAllByText("Estoque da companhia")).not.toHaveLength(0);
       expect(screen.queryByText(/Estoque próprio/)).not.toBeInTheDocument();
@@ -406,12 +407,13 @@ describe("ManualTicketPage QA", () => {
       renderManual(<ManualTicketPage />);
       await reachReview({ plate: "ABC1D23" });
       await waitFor(() => expect(served.checks).toHaveLength(1));
-      await userEvent.click(screen.getByRole("button", { name: "Voltar" }));
-      await stepHeading("Transporte e partes (opcional)");
-      const plate = screen.getByRole("textbox", { name: /Placa do cavalo/ });
+      await userEvent.click(screen.getByRole("button", { name: "Editar etapa O ticket" }));
+      await stepHeading("O ticket");
+      const plate = screen.getByRole("textbox", { name: "Placa do cavalo" });
       await userEvent.clear(plate);
       await userEvent.type(plate, "XYZ9K88");
-      await next("Conferir");
+      await userEvent.click(screen.getByRole("button", { name: "Voltar à conferência" }));
+      await stepHeading("Conferir");
       await waitFor(() => expect(served.checks.map((body) => body.tractor_plate)).toEqual(["ABC1D23", "XYZ9K88"]));
     });
 
@@ -420,9 +422,6 @@ describe("ManualTicketPage QA", () => {
       await fillStepOne();
       await next("As pesagens");
       await fillStepTwo({ gross: "14500", tare: "14500" });
-      await next("Motivo e documento");
-      await fillStepThree();
-      await next("Transporte e partes (opcional)");
       await next("Conferir");
       expect(
         await screen.findByText("O peso líquido é 0 kg: o ticket é registrado, mas não vai para o estoque."),
@@ -437,7 +436,7 @@ describe("ManualTicketPage QA", () => {
   });
 
   describe("API errors", () => {
-    it("sends a 422 invalid on the document back to step 3 with the API's message", async () => {
+    it("sends a 422 invalid on the document back to step 2, with Mais dados open on the field", async () => {
       serveManual({
         answer: () => ({
           status: 422,
@@ -449,8 +448,10 @@ describe("ManualTicketPage QA", () => {
       renderManual(<ManualTicketPage />);
       await reachReview();
       await userEvent.click(screen.getByRole("button", { name: "Registrar ticket" }));
-      await stepHeading("Motivo e documento");
+      await stepHeading("As pesagens");
       expect(await screen.findByText("Informe o número do documento com letras ou números.")).toBeInTheDocument();
+      expect(moreData()).toHaveAttribute("aria-expanded", "true");
+      await waitFor(() => expect(screen.getByRole("textbox", { name: /Nº do documento de origem/ })).toHaveFocus());
     });
 
     it("sends a 422 invalid on the gross weight back to step 2", async () => {
@@ -469,7 +470,7 @@ describe("ManualTicketPage QA", () => {
       expect(await screen.findByText("O peso bruto não pode passar de 100.000 kg.")).toBeInTheDocument();
     });
 
-    it("sends a 422 on a trailer plate back to step 4 without echoing the plate in a toast", async () => {
+    it("sends a 422 on a trailer plate back to step 2 without echoing the plate in a toast", async () => {
       const error = vi.spyOn(notify, "error").mockImplementation(() => 1);
       serveManual({
         answer: () => ({
@@ -480,10 +481,15 @@ describe("ManualTicketPage QA", () => {
         }),
       });
       renderManual(<ManualTicketPage />);
-      await reachReview({ plate: "ABC1D23" });
+      await toMoreData();
+      await userEvent.click(screen.getByRole("button", { name: "Adicionar placa da carreta" }));
+      await userEvent.type(screen.getByRole("textbox", { name: "Placa 1 da carreta" }), "DEF2G34");
+      await next("Conferir");
       await userEvent.click(screen.getByRole("button", { name: "Registrar ticket" }));
-      await stepHeading("Transporte e partes (opcional)");
-      for (const call of error.mock.calls) expect(String(call[0])).not.toContain("ABC1D23");
+      await stepHeading("As pesagens");
+      expect(await screen.findByText("Informe no máximo 5 placas da carreta.")).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByRole("textbox", { name: "Placa 1 da carreta" })).toHaveFocus());
+      for (const call of error.mock.calls) expect(String(call[0])).not.toMatch(/ABC1D23|DEF2G34/);
     });
 
     it("keeps the review and the typed values after a 500, and says the answer was lost", async () => {
@@ -538,10 +544,9 @@ describe("ManualTicketPage QA", () => {
   describe("the draft", () => {
     it("never stores the trailer plates and keeps the text of Outro", async () => {
       renderManual(<ManualTicketPage />);
-      await toStepThree();
-      await fillStepThree("Outro");
+      await toMoreData();
+      await chooseReason("Outro");
       await userEvent.type(await screen.findByRole("textbox", { name: "Explique o motivo" }), "balança quebrada");
-      await next("Transporte e partes (opcional)");
       await userEvent.click(screen.getByRole("button", { name: "Adicionar placa da carreta" }));
       await userEvent.type(await screen.findByRole("textbox", { name: /Placa 1 da carreta/ }), "DEF2G34");
       await waitFor(

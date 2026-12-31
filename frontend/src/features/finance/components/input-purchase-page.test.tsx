@@ -121,6 +121,24 @@ describe("InputPurchasePage", () => {
     expect(await within(dialog).findByText(/A conta a pagar desta compra tem baixa\./)).toBeInTheDocument();
   });
 
+  it("sends who can't reverse a baixa to who can", async () => {
+    let current = anInputPurchase({ title_has_settlements: true, title_status: "partial" });
+    serveInputPurchase(() => current);
+    const membership = restrictedTo("input_purchase:read");
+    const registered = renderPage(<InputPurchasePage id={INPUT_PURCHASE_ID} />, { membership });
+    expect(
+      await screen.findByText(
+        "A conta a pagar desta compra tem baixa. Peça a quem pode estornar a baixa antes: com baixa, a compra não é desfeita.",
+      ),
+    ).toBeInTheDocument();
+    registered.unmount();
+
+    current = anInputPurchase({ status: "reverted" });
+    renderPage(<InputPurchasePage id={INPUT_PURCHASE_ID} />, { membership });
+    expect(await screen.findByText(/Peça a quem pode estornar as baixas da conta para fechá-la\.$/)).toBeInTheDocument();
+    expect(screen.getByText("Peça a quem pode estornar as baixas da conta a pagar.")).toBeInTheDocument();
+  });
+
   it("explains a canceled and an undone purchase", async () => {
     serveNoInvoices();
     serveMovements(() => [{ ...entry, reversed_by_id: "r1" }]);
@@ -148,6 +166,31 @@ describe("InputPurchasePage", () => {
     expect(screen.queryByText(/Aguardando o estoque/)).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Ver os movimentos" })).not.toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: "Ver a conta a pagar" }).length).toBeGreaterThan(0);
+  });
+
+  it("sends who can't register the purchase again to who can", async () => {
+    serveNoInvoices();
+    serveInputPurchase(() => anInputPurchase());
+    renderPage(<InputPurchasePage id={INPUT_PURCHASE_ID} />, {
+      membership: restrictedTo("input_purchase:read", "movement:create"),
+    });
+    expect(
+      await screen.findByText(/^Se digitou errado, peça a quem pode estornar a compra e registrar de novo: /),
+    ).toBeInTheDocument();
+  });
+
+  it("counts Fretes: Criar in registering again a purchase with a carrier's freight", async () => {
+    serveNoInvoices();
+    serveInputPurchase(() => anInputPurchase({ freight_value: 100_000, freight_id: "f1" }));
+    const can = ["input_purchase:read", "input_purchase:create", "movement:create", "partner:read", "product:read", "category:read"];
+    const { unmount } = renderPage(<InputPurchasePage id={INPUT_PURCHASE_ID} />, { membership: restrictedTo(...can) });
+    expect(
+      await screen.findByText(/^Se digitou errado, peça a quem pode estornar a compra e registrar de novo: /),
+    ).toBeInTheDocument();
+    unmount();
+
+    renderPage(<InputPurchasePage id={INPUT_PURCHASE_ID} />, { membership: restrictedTo(...can, "freight:create") });
+    expect(await screen.findByText(/^Se digitou errado, estorne a compra: /)).toBeInTheDocument();
   });
 
   it("shows the not-found state", async () => {

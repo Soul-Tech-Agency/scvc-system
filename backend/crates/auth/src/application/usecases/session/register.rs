@@ -36,11 +36,13 @@ pub struct RegisterSessionRequest {
     pub code: String,
     pub ip: Option<String>,
     pub user_agent: Option<String>,
+    pub device: Option<String>,
 }
 
 pub struct RegisterSessionResponse {
     pub data: Session,
     pub token: Secret,
+    pub device: Secret,
 }
 
 pub struct RegisterSessionUseCase {
@@ -148,12 +150,17 @@ impl RegisterSessionUseCase {
         }
 
         let token = random_secret()?;
+        let device = match request.device.as_deref().and_then(Secret::parse) {
+            Some(device) => device,
+            None => random_secret()?,
+        };
         let session = Session::new(
             user.id,
             token.hash(),
             request.ip.as_deref(),
             request.user_agent.as_deref(),
-        )?;
+        )?
+        .with_device(device.hash());
         let events = match code.purpose() {
             LoginCodePurpose::SignUp => vec![EventEnvelope::new(
                 caller,
@@ -180,6 +187,7 @@ impl RegisterSessionUseCase {
         Ok(Ok(RegisterSessionResponse {
             data: session,
             token,
+            device,
         }))
     }
 }
@@ -261,6 +269,7 @@ mod tests {
             code: code.to_string(),
             ip: Some("203.0.113.7".to_string()),
             user_agent: Some("Mozilla/5.0".to_string()),
+            device: None,
         }
     }
 
@@ -294,6 +303,37 @@ mod tests {
         assert_eq!(setup.sessions.stored(session.id()).as_ref(), Some(session));
         assert!(setup.codes.stored(code.id()).unwrap().used_at().is_some());
         assert!(setup.sessions.events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_login_keeps_the_browser_it_came_from_and_names_a_new_one() {
+        let kept = random_secret().unwrap();
+        for (brought, keeps) in [
+            (Some(kept.as_str()), true),
+            (Some("malformed"), false),
+            (None, false),
+        ] {
+            let user = ana();
+            let setup = setup(
+                vec![user.clone()],
+                vec![code_for(&user, LoginCodePurpose::Login, "123456")],
+            );
+
+            let response = setup
+                .usecase
+                .handle(
+                    &anonymous(),
+                    RegisterSessionRequest {
+                        device: brought.map(str::to_string),
+                        ..request("ana@example.com", "123456")
+                    },
+                )
+                .await
+                .unwrap();
+
+            assert_eq!(response.device == kept, keeps, "{brought:?}");
+            assert_eq!(response.data.device_hash(), Some(&response.device.hash()));
+        }
     }
 
     #[tokio::test]
@@ -385,7 +425,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn audits_the_session_with_its_personal_fields_and_never_the_token() {
+    async fn audits_the_session_with_its_personal_fields_and_never_the_token_or_the_browser() {
         let user = ana();
         let setup = setup(
             vec![user.clone()],
@@ -405,6 +445,8 @@ mod tests {
         assert_eq!(action.subject_ids, [user.id]);
         let after = action.after.as_ref().unwrap().to_string();
         assert!(!after.contains(response.token.as_str()));
+        assert!(!after.contains(response.device.as_str()));
+        assert!(!after.contains(response.device.hash().as_str()));
         assert!(!after.contains("123456"));
     }
 
@@ -1008,6 +1050,7 @@ mod tests {
                     code: "123456".to_string(),
                     ip: None,
                     user_agent: None,
+                    device: None,
                 },
             )
             .await

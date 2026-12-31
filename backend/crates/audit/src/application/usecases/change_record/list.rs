@@ -63,6 +63,7 @@ impl ListChangeRecordsUseCase {
             entity_id: request.entity_id,
             request_id: request.request_id,
             assistant_connection_id: request.assistant_connection_id,
+            without_documents: actor.caller().assistant_connection_id().is_some(),
         };
 
         let records = self
@@ -97,8 +98,8 @@ mod tests {
     use crate::application::ports::fakes::actor_directory::FakeActorDirectory;
     use crate::application::repositories::fakes::change_record_repository::FakeChangeRecordRepository;
     use crate::application::usecases::fixtures::{
-        change_record, change_record_fields, minutes_ago, owner_of, payment_account_record,
-        restricted_in,
+        change_record, change_record_fields, minutes_ago, movement_line, movement_record, owner_of,
+        payment_account_record, restricted_in,
     };
     use crate::enterprise::entities::change_record::RESTRICTED;
 
@@ -512,6 +513,45 @@ mod tests {
         }
 
         assert_eq!(seen, expected);
+    }
+
+    #[tokio::test]
+    async fn lists_old_and_new_movements_without_the_ids_of_the_other_company() {
+        let (matriz, filial) = (Uuid::now_v7(), Uuid::now_v7());
+
+        for (company_id, other) in [(matriz, filial), (filial, matriz)] {
+            let records: Vec<ChangeRecord> = [1, 60 * 24 * 400]
+                .map(|minutes| {
+                    movement_record(
+                        company_id,
+                        serde_json::json!([movement_line(company_id), movement_line(other)]),
+                        minutes_ago(minutes),
+                    )
+                })
+                .into();
+            let repository = Arc::new(FakeChangeRecordRepository::with(records.clone()));
+            let usecase = ListChangeRecordsUseCase::new(
+                repository.clone(),
+                Arc::new(FakeActorDirectory::default()),
+            );
+
+            let response = usecase
+                .handle(&owner_of(company_id), everything())
+                .await
+                .unwrap();
+
+            assert_eq!(response.data.len(), 2);
+            for (named, stored) in response.data.iter().zip(&records) {
+                let lines = &named.record.after().unwrap()["lines"];
+                assert_eq!(lines[0], stored.after().unwrap()["lines"][0]);
+                assert_eq!(lines[1]["company_id"], other.to_string());
+                assert_eq!(lines[1]["quantity"], 400);
+                for field in ["product_id", "owner_id", "harvest_id"] {
+                    assert_eq!(lines[1][field], RESTRICTED);
+                }
+            }
+            assert_eq!(repository.all(), records);
+        }
     }
 
     #[tokio::test]

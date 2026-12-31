@@ -10,8 +10,7 @@ pub async fn enqueue(
     events: &[EventEnvelope],
 ) -> Result<(), RepositoryError> {
     let action = action.envelope();
-    insert(conn, std::iter::once(&action).chain(events)).await?;
-    notify(conn).await
+    insert(conn, std::iter::once(&action).chain(events)).await
 }
 
 pub async fn enqueue_events(
@@ -22,8 +21,7 @@ pub async fn enqueue_events(
         return Ok(());
     }
 
-    insert(conn, events.iter()).await?;
-    notify(conn).await
+    insert(conn, events.iter()).await
 }
 
 pub async fn claim(
@@ -35,8 +33,8 @@ pub async fn claim(
         return Ok(Vec::new());
     }
 
-    let rows: Vec<(Uuid, serde_json::Value)> = sqlx::query_as(
-        "SELECT id, payload FROM outbox.events
+    let rows: Vec<(Uuid, serde_json::Value, i32)> = sqlx::query_as(
+        "SELECT id, payload, attempts FROM outbox.events
          WHERE failed_at IS NULL AND next_attempt_at <= now() AND event_type = ANY($1)
          ORDER BY created_at, id
          LIMIT $2
@@ -48,9 +46,12 @@ pub async fn claim(
     .await?;
 
     let mut envelopes = Vec::with_capacity(rows.len());
-    for (id, payload) in rows {
+    for (id, payload, attempts) in rows {
         match serde_json::from_value::<EventEnvelope>(payload) {
-            Ok(envelope) => envelopes.push(envelope),
+            Ok(envelope) => envelopes.push(EventEnvelope {
+                attempts,
+                ..envelope
+            }),
             Err(_) => retry(conn, id, "the stored envelope could not be decoded").await?,
         }
     }
@@ -107,8 +108,49 @@ pub async fn requeue(
     .execute(&mut *conn)
     .await?;
 
-    notify(conn).await?;
+    notify(conn, &[""]).await?;
     Ok(result.rows_affected())
+}
+
+/// Deletes the events of a purged company that nobody will deliver: the ones that failed for good
+/// and the ones of a type outside `delivered_types`, the types that have a subscriber. The failed
+/// ones of `kept_types` go back to the queue instead. Answers how many it deleted of each type.
+pub async fn purge_company(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    delivered_types: &[String],
+    kept_types: &[&str],
+) -> Result<Vec<(String, i64)>, RepositoryError> {
+    let requeued = sqlx::query(
+        "UPDATE outbox.events SET
+           attempts        = 0,
+           last_error      = NULL,
+           failed_at       = NULL,
+           next_attempt_at = now()
+         WHERE payload -> 'payload' ->> 'company_id' = $1::text
+           AND failed_at IS NOT NULL AND event_type = ANY($2)",
+    )
+    .bind(company_id)
+    .bind(kept_types)
+    .execute(&mut *conn)
+    .await?;
+    let deleted = sqlx::query_as(
+        "WITH deleted AS (
+           DELETE FROM outbox.events
+           WHERE payload -> 'payload' ->> 'company_id' = $1::text
+             AND (failed_at IS NOT NULL OR event_type <> ALL($2))
+           RETURNING event_type
+         )
+         SELECT event_type, count(*) FROM deleted GROUP BY event_type ORDER BY event_type",
+    )
+    .bind(company_id)
+    .bind(delivered_types)
+    .fetch_all(&mut *conn)
+    .await?;
+    if requeued.rows_affected() > 0 {
+        notify(conn, &[""]).await?;
+    }
+    Ok(deleted)
 }
 
 async fn insert<'a>(
@@ -140,11 +182,13 @@ async fn insert<'a>(
     .bind(&sensitive)
     .execute(&mut *conn)
     .await?;
-    Ok(())
+    notify(conn, &event_types).await
 }
 
-async fn notify(conn: &mut PgConnection) -> Result<(), RepositoryError> {
-    sqlx::query("SELECT pg_notify('outbox', '')")
+/// Wakes the dispatchers that deliver these types on commit; an empty text wakes all of them.
+async fn notify(conn: &mut PgConnection, event_types: &[&str]) -> Result<(), RepositoryError> {
+    sqlx::query("SELECT pg_notify('outbox', event_type) FROM UNNEST($1::text[]) AS event_type")
+        .bind(event_types)
         .execute(&mut *conn)
         .await?;
     Ok(())
@@ -335,6 +379,7 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(notification.channel(), "outbox");
+        assert_eq!(notification.payload(), "UserPurged");
     }
 
     fn purge_action() -> ActionPerformed {
@@ -346,10 +391,12 @@ mod tests {
         )
     }
 
-    async fn notified_within(listener: &mut PgListener, seconds: u64) -> bool {
+    async fn notified_within(listener: &mut PgListener, seconds: u64) -> Option<String> {
         tokio::time::timeout(std::time::Duration::from_secs(seconds), listener.recv())
             .await
-            .is_ok_and(|received| received.is_ok())
+            .ok()?
+            .ok()
+            .map(|notification| notification.payload().to_string())
     }
 
     #[sqlx::test(migrations = false)]
@@ -392,7 +439,15 @@ mod tests {
         );
         tx.commit().await.unwrap();
 
-        assert!(notified_within(&mut listener, 5).await);
+        let mut woken = [
+            notified_within(&mut listener, 5).await,
+            notified_within(&mut listener, 5).await,
+        ];
+        woken.sort();
+        assert_eq!(
+            woken,
+            ["ActionPerformed", "PartnerPurged"].map(|event_type| Some(event_type.to_string()))
+        );
     }
 
     #[sqlx::test(migrations = false)]
@@ -425,7 +480,7 @@ mod tests {
         let mut conn = pool.acquire().await.unwrap();
         requeue(&mut conn, Some(event.id), None).await.unwrap();
 
-        assert!(notified_within(&mut listener, 5).await);
+        assert_eq!(notified_within(&mut listener, 5).await, Some(String::new()));
     }
 
     #[sqlx::test(migrations = false)]
@@ -502,7 +557,9 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn claim_takes_an_event_again_once_its_retry_time_has_come(pool: PgPool) {
+    async fn claim_takes_an_event_again_once_its_retry_time_has_come_and_counts_its_tries(
+        pool: PgPool,
+    ) {
         create_outbox(&pool).await;
         let event = user_purged();
         store(&pool, std::slice::from_ref(&event)).await;
@@ -521,7 +578,13 @@ mod tests {
             .unwrap();
         let claimed = claim(&mut conn, &types(&["UserPurged"]), 20).await.unwrap();
 
-        assert_eq!(claimed, vec![event]);
+        assert_eq!(
+            claimed,
+            vec![EventEnvelope {
+                attempts: 1,
+                ..event
+            }]
+        );
     }
 
     #[sqlx::test(migrations = false)]
@@ -855,6 +918,89 @@ mod tests {
 
         assert_eq!(requeued, 0);
         assert!(row(&pool, event.id).await.unwrap().failed);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn purge_company_deletes_only_what_nobody_will_deliver(pool: PgPool) {
+        create_outbox(&pool).await;
+        let company_id = Uuid::now_v7();
+        let heard = |company_id: Uuid| {
+            EventEnvelope::new(
+                &Caller::system(None),
+                &PartnerPurged {
+                    partner_id: Uuid::now_v7(),
+                    company_id,
+                },
+            )
+        };
+        let unheard = |company_id: Uuid| EventEnvelope {
+            event_type: "Retired".to_string(),
+            ..heard(company_id)
+        };
+        let waiting = heard(company_id);
+        let gone = [heard(company_id), unheard(company_id)];
+        let others = [
+            heard(Uuid::now_v7()),
+            unheard(Uuid::now_v7()),
+            user_purged(),
+        ];
+        store(&pool, std::slice::from_ref(&waiting)).await;
+        store(&pool, &gone).await;
+        store(&pool, &others).await;
+        for failed in [&gone[0], &others[0], &others[2]] {
+            fail(&pool, failed.id).await;
+        }
+
+        let mut conn = pool.acquire().await.unwrap();
+        let delivered = types(&["PartnerPurged"]);
+        let first = purge_company(&mut conn, company_id, &delivered, &[])
+            .await
+            .unwrap();
+        let again = purge_company(&mut conn, company_id, &delivered, &[])
+            .await
+            .unwrap();
+
+        let one_of_each = ["PartnerPurged", "Retired"].map(|name| (name.to_string(), 1));
+        assert_eq!(first, one_of_each);
+        assert!(again.is_empty());
+        for event in &gone {
+            assert!(row(&pool, event.id).await.is_none(), "{event:?}");
+        }
+        for event in others.iter().chain([&waiting]) {
+            assert!(row(&pool, event.id).await.is_some(), "{event:?}");
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn purge_company_puts_the_failed_events_of_the_kept_types_back_in_the_queue(
+        pool: PgPool,
+    ) {
+        create_outbox(&pool).await;
+        let company_id = Uuid::now_v7();
+        let [own, other] = [company_id, Uuid::now_v7()].map(|company_id| EventEnvelope {
+            event_type: "Kept".to_string(),
+            ..EventEnvelope::new(
+                &Caller::system(None),
+                &PartnerPurged {
+                    partner_id: Uuid::now_v7(),
+                    company_id,
+                },
+            )
+        });
+        store(&pool, &[own.clone(), other.clone()]).await;
+        fail(&pool, own.id).await;
+        fail(&pool, other.id).await;
+
+        let mut conn = pool.acquire().await.unwrap();
+        let deleted = purge_company(&mut conn, company_id, &types(&["Kept"]), &["Kept"])
+            .await
+            .unwrap();
+
+        assert!(deleted.is_empty());
+        let own = row(&pool, own.id).await.unwrap();
+        assert_eq!((own.failed, own.attempts, own.last_error), (false, 0, None));
+        assert!(own.delay_seconds <= 0.0);
+        assert!(row(&pool, other.id).await.unwrap().failed);
     }
 
     #[sqlx::test(migrations = false)]

@@ -61,7 +61,15 @@ function NoticeCard({
           <span className="sr-only">{`${spoken(notice)}: `}</span>
           <span className="block font-semibold max-sm:text-base">{notice.title}</span>
           <span className="sr-only">{notice.count === undefined ? ". " : `, ${formatCount(notice.count)}. `}</span>
-          <span className={cn("block", notice.isSoon ? "font-semibold" : "text-muted-foreground")}>{notice.detail}</span>
+          <span
+            className={cn(
+              "block wrap-anywhere",
+              notice.isSoon ? "font-semibold" : "text-muted-foreground",
+              notice.isLong && "line-clamp-3",
+            )}
+          >
+            {notice.detail}
+          </span>
         </Link>
         {notice.shortcut ? (
           <Link

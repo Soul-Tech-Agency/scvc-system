@@ -99,8 +99,8 @@ describe("scale review summary refresh", () => {
     expect(calls()).toBeGreaterThanOrEqual(2);
   });
 
-  it("refreshes every 60 seconds", async () => {
-    expect(SUMMARY_REFRESH_MS).toBe(60_000);
+  it("refreshes every 30 seconds", async () => {
+    expect(SUMMARY_REFRESH_MS).toBe(30_000);
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     const calls = serveCounting();
     renderInCompany(<NoticeBell kind="grain_merchant" membership={CLERK} />, {
@@ -120,12 +120,14 @@ describe("scale review summary refresh", () => {
     beforeEach(() => vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] }));
     afterEach(() => showTab());
 
-    async function nextMinute(): Promise<void> {
+    async function next(ms: number): Promise<void> {
       await act(async () => {
-        vi.advanceTimersByTime(SUMMARY_REFRESH_MS + 100);
+        vi.advanceTimersByTime(ms);
         await new Promise((resolve) => setTimeout(resolve, 100));
       });
     }
+
+    const nextMinute = () => next(60_100);
 
     it("goes on every 60 seconds with the sound on", async () => {
       const calls = serveCounting();
@@ -135,7 +137,9 @@ describe("scale review summary refresh", () => {
 
       await nextMinute();
       await vi.waitFor(() => expect(calls()).toBe(2));
-      await nextMinute();
+      await next(SUMMARY_REFRESH_MS + 100);
+      expect(calls()).toBe(2);
+      await next(SUMMARY_REFRESH_MS);
       await vi.waitFor(() => expect(calls()).toBe(3));
     });
 

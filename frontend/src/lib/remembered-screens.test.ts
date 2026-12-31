@@ -18,6 +18,7 @@ const APP = join(SRC, "app", "(app)");
 const ID = "01960000-0000-7000-8000-000000000001";
 
 const NOT_REMEMBERED: Readonly<Record<string, string>> = {
+  "/estoque/saidas-na-cerealista": "is a consultation, and the bell leads to its last 30 days",
   "/lavoura/propriedades": "has only the search",
 };
 

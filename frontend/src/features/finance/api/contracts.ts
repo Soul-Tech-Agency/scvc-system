@@ -8,9 +8,11 @@ import {
 } from "@tanstack/react-query";
 
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
+import { ApiError } from "@/lib/api/api-error";
 import { api, companyHeaders, dataOf } from "@/lib/api/client";
 import { mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKey } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
+import { CONTRACT_NOTICES_KEY } from "@/lib/records/contract-notices";
 
 import {
   commissionKeys,
@@ -34,8 +36,18 @@ export type BrokerageBody = components["schemas"]["BrokerageBody"];
 export type QualityItemBody = components["schemas"]["QualityItemBody"];
 export type Barter = components["schemas"]["BarterData"];
 export type BarterPurchase = components["schemas"]["BarterPurchaseData"];
+export type ContractChargeBody = components["schemas"]["ContractChargeBody"];
 
 export const CANDIDATES_PAGE_SIZE = 100;
+
+export class RemovedContractError extends ApiError {
+  readonly contract: Contract;
+
+  constructor(contract: Contract) {
+    super({ status: 404, code: "not_found", message: "Este contrato foi removido." });
+    this.contract = contract;
+  }
+}
 
 export async function fetchNextContractNumber(kind: string, signal?: AbortSignal): Promise<string> {
   return dataOf(await api.GET("/contracts/next-number", { params: { query: { kind } }, signal })).data.number;
@@ -56,7 +68,9 @@ export async function fetchContracts(params: ContractListParams, signal?: AbortS
 }
 
 export async function fetchContract(id: string, signal?: AbortSignal): Promise<Contract> {
-  return dataOf(await api.GET("/contracts/{id}", { params: { path: { id } }, signal })).data;
+  const contract = dataOf(await api.GET("/contracts/{id}", { params: { path: { id } }, signal })).data;
+  if (contract.deleted_at) throw new RemovedContractError(contract);
+  return contract;
 }
 
 export async function registerContract(body: RegisterContractBody, key: string, companyId?: string) {
@@ -72,8 +86,9 @@ export async function updateContract(id: string, body: UpdateContractBody): Prom
   return dataOf(await api.PATCH("/contracts/{id}", { params: { path: { id } }, body })).data;
 }
 
-export async function closeContract(id: string): Promise<Contract> {
-  return dataOf(await api.POST("/contracts/{id}/close", { params: { path: { id } } })).data;
+export async function closeContract({ id, charge }: { id: string; charge?: ContractChargeBody }): Promise<Contract> {
+  const params = { path: { id } };
+  return dataOf(await api.POST("/contracts/{id}/close", { params, ...(charge ? { body: { charge } } : {}) })).data;
 }
 
 export async function reopenContract({ id, reason }: { id: string; reason: string }): Promise<Contract> {
@@ -91,8 +106,12 @@ export async function setContractTolerancePercent({ id, percent }: { id: string;
   return dataOf(await api.POST("/contracts/{id}/tolerance-percent", { params, body: { percent } })).data;
 }
 
-export async function removeContract(id: string): Promise<Contract> {
-  return dataOf(await api.DELETE("/contracts/{id}", { params: { path: { id } } })).data;
+export async function removeContract({ id, reason }: { id: string; reason: string }): Promise<Contract> {
+  return dataOf(await api.DELETE("/contracts/{id}", { params: { path: { id } }, body: { reason } })).data;
+}
+
+export async function restoreContract({ id, version }: { id: string; version: number }): Promise<Contract> {
+  return dataOf(await api.POST("/contracts/{id}/restore", { params: { path: { id } }, body: { version } })).data;
 }
 
 export function contractListQueryOptions(params: ContractListParams) {
@@ -184,6 +203,7 @@ export function useUpdateContract(id: string) {
         queryClient.invalidateQueries({ queryKey: contractKeys.lists() }),
         queryClient.invalidateQueries({ queryKey: contractsTotalsKeys.all }),
         queryClient.invalidateQueries({ queryKey: contractLinkKeys.all }),
+        queryClient.invalidateQueries({ queryKey: CONTRACT_NOTICES_KEY }),
         refreshBrokerages(queryClient),
       ]);
     },
@@ -196,7 +216,8 @@ export function useReopenContract() {
   return useMutation({
     mutationFn: reopenContract,
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
-    onSettled: () => refreshContracts(queryClient),
+    onSettled: () =>
+      Promise.all([refreshContracts(queryClient), queryClient.invalidateQueries({ queryKey: titleKeys.all })]),
   });
 }
 
@@ -209,6 +230,7 @@ export function useCloseContract() {
       Promise.all([
         refreshContracts(queryClient),
         queryClient.invalidateQueries({ queryKey: contractLinkKeys.all }),
+        queryClient.invalidateQueries({ queryKey: titleKeys.all }),
       ]),
   });
 }
@@ -236,14 +258,31 @@ export function useRemoveContract() {
   return useMutation({
     mutationFn: removeContract,
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
-    onSettled: (_contract, _error, id) =>
+    onSettled: (_contract, error, { id }) =>
       Promise.all([
         queryClient.invalidateQueries({
           queryKey: contractKeys.all,
           predicate: (query) => query.queryKey[3] !== id,
         }),
+        queryClient.invalidateQueries({ queryKey: contractKeys.detail(id), refetchType: error ? "active" : "none" }),
         queryClient.invalidateQueries({ queryKey: contractLinkKeys.all }),
         refreshBrokerages(queryClient),
+      ]),
+  });
+}
+
+export function useRestoreContract() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: restoreContract,
+    onSuccess: (contract) => {
+      queryClient.setQueryData(contractKeys.detail(contract.id), contract);
+    },
+    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+    onSettled: () =>
+      Promise.all([
+        refreshContracts(queryClient),
+        queryClient.invalidateQueries({ queryKey: contractNumberKeys.all }),
       ]),
   });
 }

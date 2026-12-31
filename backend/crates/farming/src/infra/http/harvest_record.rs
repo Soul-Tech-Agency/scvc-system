@@ -105,7 +105,6 @@ pub struct HarvestRecordTicketData {
     grain_merchant_id: Uuid,
     #[schema(required = true, example = "Cerealista Boa Safra")]
     grain_merchant_name: Option<String>,
-    id: Uuid,
     #[schema(example = "4521")]
     code: String,
     #[schema(example = "2026-03-10")]
@@ -145,6 +144,7 @@ pub struct HarvestRecordData {
     destination_name: Option<String>,
     #[schema(required = true, example = "4521")]
     ticket_code: Option<String>,
+    /// `null` for an integration key too
     #[schema(required = true)]
     ticket: Option<HarvestRecordTicketData>,
     #[schema(required = true)]
@@ -171,23 +171,18 @@ impl From<&HarvestRecordDetails> for HarvestRecordData {
             destination_id: record.destination_id(),
             destination_name: details.destination_name.clone(),
             ticket_code: record.ticket_code().map(str::to_string),
-            ticket: record.ticket().map(|ticket| HarvestRecordTicketData {
-                grain_merchant_id: ticket.company_id,
-                grain_merchant_name: details
-                    .ticket
-                    .as_ref()
-                    .and_then(|details| details.grain_merchant_name.clone()),
-                id: ticket.id,
-                code: ticket.code.clone(),
-                weighed_on: ticket.weighed_on,
-                net_grams: ticket.net_grams,
-                final_grams: ticket.final_grams,
-                state: details
-                    .ticket
-                    .as_ref()
-                    .and_then(|details| details.state)
-                    .map(Into::into),
-            }),
+            ticket: record
+                .ticket()
+                .zip(details.ticket.as_ref())
+                .map(|(ticket, details)| HarvestRecordTicketData {
+                    grain_merchant_id: ticket.company_id,
+                    grain_merchant_name: details.grain_merchant_name.clone(),
+                    code: ticket.code.clone(),
+                    weighed_on: ticket.weighed_on,
+                    net_grams: ticket.net_grams,
+                    final_grams: ticket.final_grams,
+                    state: details.state.map(Into::into),
+                }),
             notes: record.notes().map(str::to_string),
             created_at: record.created_at(),
             deleted_at: record.deleted_at(),
@@ -369,7 +364,7 @@ pub async fn get(
     params(("id" = Uuid, Path, description = "The colheita's id")),
     request_body(
         content = UpdateHarvestRecordBody,
-        description = "Only the fields that change (`null` clears the destination, the ticket code, the linked ticket, and the notes); the plantio cannot change, and any other field answers 400"
+        description = "Only the fields that change (`null` clears the destination, the ticket code, the linked ticket, and the notes); the plantio cannot change, and any other field answers 400. An integration key always reads `ticket` `null`, so its `null` changes nothing: only a person unlinks the ticket"
     ),
     responses(
         (status = 200, description = "The colheita with the changes", body = HarvestRecordBody),
@@ -482,6 +477,7 @@ pub enum GrainMerchantAccessData {
     Ok,
     Forbidden,
     PartnerRemoved,
+    DocumentMismatch,
 }
 
 impl From<MerchantAccess> for GrainMerchantAccessData {
@@ -490,6 +486,7 @@ impl From<MerchantAccess> for GrainMerchantAccessData {
             MerchantAccess::Ok => Self::Ok,
             MerchantAccess::Forbidden => Self::Forbidden,
             MerchantAccess::PartnerRemoved => Self::PartnerRemoved,
+            MerchantAccess::DocumentMismatch => Self::DocumentMismatch,
         }
     }
 }
@@ -591,7 +588,7 @@ pub struct GrainMerchantTicketListBody {
     security(("session" = [])),
     params(GrainMerchantTicketListQuery),
     responses(
-        (status = 200, description = "Per grain merchant linked to the farm, the farm's own inbound tickets in its stock weighed in the period, newest first, at most 100; none for who has no `ticket:read` there (`access` `forbidden`)", body = GrainMerchantTicketListBody),
+        (status = 200, description = "Per grain merchant linked to the farm, the farm's own inbound tickets in its stock weighed in the period, newest first, at most 100. `access` is the first that applies: `partner_removed`, `forbidden` (no `ticket:read` there), `document_mismatch` (the farm's record there no longer has its document), or `ok`, the only one with tickets", body = GrainMerchantTicketListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `field_harvest:create` and `field_harvest:update`, or not a person: an integration key or the assistant (`forbidden`)", body = ErrorBody),

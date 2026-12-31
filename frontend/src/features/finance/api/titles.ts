@@ -30,6 +30,7 @@ import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions
 export type Title = components["schemas"]["TitleData"];
 export type TitleDetail = components["schemas"]["TitleDetailData"];
 export type TitlePaymentAccount = components["schemas"]["TitlePaymentAccountData"];
+export type PaymentLoad = components["schemas"]["TitlePaymentLoadData"];
 export type TitleWithPaymentAccount = TitleDetail & {
   partner_payment_account?: TitlePaymentAccount | null;
   shareholder_mark?: components["schemas"]["TitleShareholderMark"] | null;
@@ -38,6 +39,9 @@ export type TitleWithPaymentAccount = TitleDetail & {
   can_encontro?: boolean;
   encontros?: components["schemas"]["TitleEncontroData"][];
   customer_credits?: components["schemas"]["TitleCustomerCreditData"][];
+  payment_loads?: PaymentLoad[];
+  reversed_payments?: components["schemas"]["TitleReversedPaymentData"][];
+  waiting_for_note?: components["schemas"]["TitleWaitingForNoteData"] | null;
 };
 export type TitlePage = components["schemas"]["TitleListBody"];
 export type TitleRow = components["schemas"]["PayableData"];

@@ -15,7 +15,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Field, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -41,12 +41,14 @@ export type ConfirmDialogProps = {
   confirmText?: string;
   confirmTextLabel?: string;
   ignoreAccents?: boolean;
-  reason?: { label: string; required: string; field?: string };
+  reason?: { label: string; required: string; field?: string; help?: string };
   onConfirm: (reason: string) => unknown;
   codes?: readonly string[];
   codeHints?: Partial<Record<string, ReactNode | ((error: unknown) => ReactNode)>>;
-  blockingCodes?: Partial<Record<string, ReactNode>>;
+  blockingCodes?: Partial<Record<string, ReactNode | ((error: unknown) => ReactNode)>>;
   notice?: ReactNode;
+  noticeDescribes?: boolean;
+  refused?: boolean;
   confirmDisabled?: boolean;
   onError?: (error: unknown) => void;
   onCloseAutoFocus?: (event: Event) => void;
@@ -75,6 +77,8 @@ export function ConfirmDialog({
   codeHints,
   blockingCodes,
   notice,
+  noticeDescribes = false,
+  refused = false,
   confirmDisabled = false,
   onError,
   onCloseAutoFocus,
@@ -82,10 +86,12 @@ export function ConfirmDialog({
   const confirmButton = useRef<HTMLButtonElement>(null);
   const [failures, setFailures] = useState(0);
   const inputId = useId();
+  const noticeId = (noticeDescribes || refused) && notice ? `${inputId}-notice` : undefined;
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hint, setHint] = useState<ReactNode>(null);
   const [blocked, setBlocked] = useState<{ hint: ReactNode } | null>(null);
+  const onlyCloses = refused || blocked !== null;
   const [typed, setTyped] = useState("");
   const reasonField = useRef<HTMLTextAreaElement>(null);
   const [reasonText, setReasonText] = useState("");
@@ -109,7 +115,7 @@ export function ConfirmDialog({
   const closeButton = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    if (failures === 0) return;
+    if (failures === 0 && !refused) return;
     const focusAfterError = () => {
       const target = closeButton.current ?? confirmButton.current;
       const content = target?.closest("[role='alertdialog']");
@@ -118,7 +124,7 @@ export function ConfirmDialog({
     focusAfterError();
     const timer = window.setTimeout(focusAfterError, 0);
     return () => window.clearTimeout(timer);
-  }, [failures]);
+  }, [failures, refused]);
 
   const matches =
     confirmText === undefined ||
@@ -159,7 +165,8 @@ export function ConfirmDialog({
       onError?.(failure);
       if (isApiError(failure) && blockingCodes && failure.code in blockingCodes) {
         setError(failure.message);
-        setBlocked({ hint: blockingCodes[failure.code] });
+        const blockingHint = blockingCodes[failure.code];
+        setBlocked({ hint: typeof blockingHint === "function" ? blockingHint(failure) : blockingHint });
       } else if (isApiError(failure) && codes.includes(failure.code)) {
         setError(failure.message);
         const hint = codeHints?.[failure.code];
@@ -173,6 +180,7 @@ export function ConfirmDialog({
   return (
     <AlertDialog open={open} onOpenChange={changeOpen}>
       <AlertDialogContent
+        aria-describedby={noticeId}
         onEscapeKeyDown={(event) => {
           if (pending) event.preventDefault();
         }}
@@ -181,11 +189,13 @@ export function ConfirmDialog({
       >
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
-          <AlertDialogDescription className="max-w-prose">
-            {description}
-          </AlertDialogDescription>
+          {refused ? null : (
+            <AlertDialogDescription className="max-w-prose">
+              {description}
+            </AlertDialogDescription>
+          )}
         </AlertDialogHeader>
-        {confirmText !== undefined && !blocked ? (
+        {confirmText !== undefined && !onlyCloses ? (
           <Field>
             <FieldLabel htmlFor={inputId}>
               {confirmTextLabel ?? `Para confirmar, digite ${confirmText}`}
@@ -206,8 +216,8 @@ export function ConfirmDialog({
             />
           </Field>
         ) : null}
-        {notice}
-        {reason && !blocked ? (
+        {noticeId ? <div id={noticeId}>{notice}</div> : notice}
+        {reason && !onlyCloses ? (
           <Field data-invalid={reasonError !== null || undefined}>
             <FieldLabel htmlFor={`${inputId}-reason`}>{reason.label}</FieldLabel>
             <Textarea
@@ -219,14 +229,20 @@ export function ConfirmDialog({
               readOnly={pending}
               aria-required
               aria-invalid={reasonError !== null || undefined}
-              aria-describedby={reasonError !== null ? `${inputId}-reason-error` : undefined}
+              aria-describedby={
+                reasonError !== null ? `${inputId}-reason-error` : reason.help ? `${inputId}-reason-help` : undefined
+              }
               className="max-h-40"
               onChange={(event) => {
                 setReasonText(event.target.value);
                 setReasonError(null);
               }}
             />
-            {reasonError !== null ? <FieldErrorMessage id={`${inputId}-reason-error`} message={reasonError} /> : null}
+            {reasonError !== null ? (
+              <FieldErrorMessage id={`${inputId}-reason-error`} message={reasonError} />
+            ) : reason.help ? (
+              <FieldDescription id={`${inputId}-reason-help`}>{reason.help}</FieldDescription>
+            ) : null}
           </Field>
         ) : null}
         {error ? (
@@ -240,23 +256,21 @@ export function ConfirmDialog({
           </Alert>
         ) : null}
         <AlertDialogFooter>
-          {blocked ? (
-            <AlertDialogCancel ref={closeButton}>{CLOSE_LABEL}</AlertDialogCancel>
-          ) : (
-            <>
-              <AlertDialogCancel disabled={pending}>{cancelLabel}</AlertDialogCancel>
-              <PendingButton
-                ref={confirmButton}
-                type="button"
-                variant={variant}
-                pending={pending}
-                pendingLabel={pendingLabel ?? confirmLabel}
-                disabled={confirmDisabled || !matches}
-                onClick={() => void confirm()}
-              >
-                {confirmLabel}
-              </PendingButton>
-            </>
+          <AlertDialogCancel ref={onlyCloses ? closeButton : undefined} disabled={pending}>
+            {onlyCloses ? CLOSE_LABEL : cancelLabel}
+          </AlertDialogCancel>
+          {onlyCloses ? null : (
+            <PendingButton
+              ref={confirmButton}
+              type="button"
+              variant={variant}
+              pending={pending}
+              pendingLabel={pendingLabel ?? confirmLabel}
+              disabled={confirmDisabled || !matches}
+              onClick={() => void confirm()}
+            >
+              {confirmLabel}
+            </PendingButton>
           )}
         </AlertDialogFooter>
       </AlertDialogContent>

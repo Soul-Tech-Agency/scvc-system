@@ -85,4 +85,6 @@ pub struct CardValue {
     pub harvests: Vec<Harvest>,
     /// The payroll amounts were left out: the member does not read payroll.
     pub payroll_hidden: bool,
+    /// An open contract by value was left out: it has no sacks to count.
+    pub by_value_left_out: bool,
 }

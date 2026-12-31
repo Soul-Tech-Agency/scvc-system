@@ -25,15 +25,18 @@ import { Button } from "@/components/ui/button";
 import { useCan } from "@/lib/account/active-company-context";
 import { periodChipValue, phoneChips } from "@/lib/filter-chip-sources";
 import { focusPageHeading } from "@/lib/focus-page-heading";
+import { formatCount } from "@/lib/formatters";
 import { searchParser, useListFilters, usePaginationParams } from "@/lib/list-params";
 import { notify } from "@/lib/notify";
 import { usePageError } from "@/lib/page-hold";
 import { todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
 import { PARTNER_TYPES, partnerQueryOptions } from "@/lib/records/partners";
 import { productQueryOptions } from "@/lib/records/products";
+import { scaleReviewSummaryQueryOptions } from "@/lib/records/scale-review-summary";
+import { REFUSED_LOADS_PATH } from "@/lib/routes";
 
 import { participantAliasQueryOptions, productAliasQueryOptions } from "../api/aliases";
-import { isManualTicket, manualOf } from "../lib/manual-ticket";
+import { MANUAL_APPROVAL_OFFERED, isManualTicket, manualOf } from "../lib/manual-ticket";
 import { useScales } from "../api/scales";
 import {
   useTicketCount,
@@ -88,6 +91,7 @@ export const AWAITING_EMPTY_TEXT =
 const SITUATION_EMPTY_TEXT: Partial<Record<Situation, string>> = {
   awaiting_links: AWAITING_EMPTY_TEXT,
   nao_lancado: "Nenhum ticket marcado «Não lançar».",
+  esperando_aprovacao: "Nenhum ticket manual está esperando aprovação.",
 };
 export const FILTERED_EMPTY_TEXT =
   "Nenhum ticket corresponde ao período, à busca e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.";
@@ -130,16 +134,19 @@ const ticketFilters = {
   removidos: parseAsStringLiteral(REMOVED_VALUES),
   desconto: parseAsStringLiteral(CHECK_VALUES),
   peso: parseAsStringLiteral(CHECK_VALUES),
+  negativo: parseAsStringLiteral(BOOLEAN_VALUES),
   balanca_status: parseAsStringLiteral(SCALE_STATUSES),
   produto_balanca: parseAsString,
   participante: parseAsString,
 };
 
-const SHEET_KEYS = ["situacao", "sentido", "balanca_status", "origem", "balanca", "produto", "parceiro", "papel", "avulsa", "corrigido", "desconto", "peso", "removidos"] as const;
+const SHEET_KEYS = ["situacao", "sentido", "balanca_status", "origem", "balanca", "produto", "parceiro", "papel", "avulsa", "corrigido", "desconto", "peso", "negativo", "removidos"] as const;
 
 const periodKeys = { periodo: parseAsString, de: parseAsString, ate: parseAsString };
 
-const SITUATION_OPTIONS = SITUATIONS.map((value) => ({ value, label: SITUATION_LABELS[value] }));
+const SITUATION_OPTIONS = SITUATIONS.filter(
+  (value) => MANUAL_APPROVAL_OFFERED || (value !== "esperando_aprovacao" && value !== "aprovacao_recusada"),
+).map((value) => ({ value, label: SITUATION_LABELS[value] }));
 const DIRECTION_OPTIONS = DIRECTIONS.map((value) => ({ value, label: DIRECTION_LABELS[value] }));
 const ORIGIN_OPTIONS = ORIGINS.map((value) => ({ value, label: ORIGIN_LABELS[value] }));
 const ROLE_OPTIONS = ROLE_FILTER_ORDER.map((value) => ({ value, label: PARTNER_TYPE_LABELS[value] }));
@@ -154,7 +161,11 @@ const CORRECTED_OPTIONS = [
 
 const REMOVED_OPTIONS = [{ value: "true", label: "Só removidos" }];
 const WEIGHT_OPTIONS = [{ value: "conferir", label: "Para conferir" }];
-const DISCOUNT_OPTIONS = [{ value: "conferir", label: "Um só, para conferir" }];
+const DISCOUNT_OPTIONS = [{ value: "conferir", label: "Um só ou nenhum, para conferir" }];
+const NEGATIVE_OPTIONS = [
+  { value: "true", label: "Só com saldo negativo" },
+  { value: "false", label: "Sem saldo negativo" },
+];
 
 type Bool = (typeof BOOLEAN_VALUES)[number];
 
@@ -172,6 +183,7 @@ type FilterValues = {
   removidos: (typeof REMOVED_VALUES)[number] | null;
   desconto: (typeof CHECK_VALUES)[number] | null;
   peso: (typeof CHECK_VALUES)[number] | null;
+  negativo: Bool | null;
   balanca_status: ScaleStatusFilter | null;
 };
 
@@ -333,6 +345,8 @@ function TicketsList() {
   const [today] = useState(() => todayInBrasilia());
   const scales = useScales(1, { enabled: canReadScales });
   const duplicates = useTicketCount("conferir_duplicado");
+  const summary = useQuery(scaleReviewSummaryQueryOptions()).data;
+  const refused = summary ? summary.rejected + summary.months_closed : 0;
   const entriesFor = useTicketListEntries();
   const chips = useChipNames(filters.participante, filters.produto_balanca);
   const names = useFilterNames(filters.produto, filters.parceiro);
@@ -355,6 +369,7 @@ function TicketsList() {
     ...(filters.removidos ? { removed: true } : {}),
     ...(filters.desconto ? { single_discount_waiting: true } : {}),
     ...(filters.peso ? { weight_check_waiting: true } : {}),
+    ...(filters.negativo ? { negative_balance: filters.negativo === "true" } : {}),
     ...(filters.balanca_status && filters.origem !== "manual" ? SCALE_STATUS_PARAMS[filters.balanca_status] : {}),
     ...(filters.produto_balanca ? { product_alias_id: filters.produto_balanca } : {}),
     ...(filters.participante ? { participant_alias_id: filters.participante } : {}),
@@ -594,10 +609,11 @@ function TicketsList() {
     removidos: filters.removidos,
     desconto: filters.desconto,
     peso: filters.peso,
+    negativo: filters.negativo,
     balanca_status: filters.balanca_status,
   };
-  const filterCount = 11 + (showScaleFilter ? 1 : 0) + (filters.parceiro ? 1 : 0);
-  const moreKeys = ["balanca_status", "origem", "balanca", "produto", "parceiro", "papel", "avulsa", "corrigido", "desconto", "peso", "removidos"] as const;
+  const filterCount = 12 + (showScaleFilter ? 1 : 0) + (filters.parceiro ? 1 : 0);
+  const moreKeys = ["balanca_status", "origem", "balanca", "produto", "parceiro", "papel", "avulsa", "corrigido", "desconto", "peso", "negativo", "removidos"] as const;
   const moreActive = moreKeys.filter((key) => key !== "papel" || filters.parceiro).filter((key) => filters[key] !== null).length;
   const chipOf = (key: string, label: string, value: string, patch: Partial<FilterValues>): FilterChip => ({
     key,
@@ -669,10 +685,14 @@ function TicketsList() {
     filterChips.push(chipOf("corrigido", "Correção", text, { corrigido: null }));
   }
   if (filters.desconto) {
-    filterChips.push(chipOf("desconto", "Desconto", "Um só, para conferir", { desconto: null }));
+    filterChips.push(chipOf("desconto", "Desconto", "Um só ou nenhum, para conferir", { desconto: null }));
   }
   if (filters.peso) {
     filterChips.push(chipOf("peso", "Peso", "Para conferir", { peso: null }));
+  }
+  if (filters.negativo) {
+    const text = NEGATIVE_OPTIONS.find((option) => option.value === filters.negativo)?.label ?? "";
+    filterChips.push(chipOf("negativo", "Saldo negativo", text, { negativo: null }));
   }
   if (filters.removidos) {
     filterChips.push(chipOf("removidos", "Removidos", "Só removidos", { removidos: null }));
@@ -701,6 +721,11 @@ function TicketsList() {
               </Link>
             </Button>
           ) : null
+        }
+        links={
+          refused > 0
+            ? [{ label: `Recusados pelo estoque (${formatCount(refused)})`, href: REFUSED_LOADS_PATH }]
+            : undefined
         }
       />
       <FoundAnnouncement text={isFiltered && total !== undefined && !tickets.isFetching ? ticketsFoundText(total) : ""} />
@@ -864,6 +889,15 @@ function TicketsList() {
               </FilterField>
               <FilterField kind="select">
                 <FilterSelect
+                  label="Saldo negativo"
+                  allLabel="Todos"
+                  options={NEGATIVE_OPTIONS}
+                  value={draft.negativo}
+                  onChange={(next) => change({ negativo: pick(BOOLEAN_VALUES, next) })}
+                />
+              </FilterField>
+              <FilterField kind="select">
+                <FilterSelect
                   label="Removidos"
                   allLabel="Não mostrar"
                   options={REMOVED_OPTIONS}
@@ -881,6 +915,15 @@ function TicketsList() {
           onClear={clearAll}
         />
       </div>
+      {filters.situacao === "rejected" ? (
+        <p className="mb-4 text-sm">
+          {"Para ver por que o estoque recusou cada carga, abra as "}
+          <TextLink href={REFUSED_LOADS_PATH} className="max-md:py-2">
+            cargas recusadas
+          </TextLink>
+          .
+        </p>
+      ) : null}
       {countsSettled ? <WithoutHarvestBar selection={selection} /> : null}
       {!countsSettled ? (
         <LoadingState />

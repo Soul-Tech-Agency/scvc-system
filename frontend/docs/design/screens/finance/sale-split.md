@@ -122,7 +122,11 @@ Phone (360 px): each line is a bordered block: "Contrato 1" as its heading with 
 
 ## The lines
 
-A `useFieldArray`, opened with the sale's active `allocations[]` in `position` order (empty for a sale without contract, with one empty line focused). The order typed is the order saved (`position`).
+A `useFieldArray`, opened with the sale's active `allocations[]` in `position` order. The order typed is the order saved (`position`). A sale without any contract opens:
+
+- **with a price already: with no line,** only "A parte sem contrato" (its price filled in) and "Adicionar contrato". Whoever only corrects the price moves no load into a contract, and saving without a change says "Alterações salvas." and sends nothing;
+- without a price: with the server's suggestion (`GET /sales/{id}/allocation-suggestion`) and its notice, "Esta divisão é uma sugestão: …"; with nothing to suggest, one empty line, focused;
+- from a contract (`contrato` in the address): with that contract's line, as in "Dividir ticket" below; a contract that can't take this sale counts as none.
 
 | Column | Type | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
@@ -174,7 +178,7 @@ The comparison is on integer grams; the sacas are display only. 776-c: 33.600,5 
 | Preço por saca da parte sem contrato (opcional) | `MoneyInput`, addon "por saca" | no | the sale's current typed price, else empty | "Informe um valor maior que zero." | `remainder_price_per_sack` (cents) |
 
 - Empty: the line under it, `text-muted-foreground`, "Sem preço, esta parte não gera conta a receber." and an `Alert` `warning` "Parte do ticket está sem contrato e sem preço: a nota só sai com todo o peso precificado." (AC-8).
-- Filled: "Venda avulsa: {valor}. A conta a receber vence em {data da venda}." (D7.c).
+- Filled: "Venda avulsa: {valor}. A conta a receber vence em {data}." (D7.c): the due date of the conta this part already has, which the new one keeps; when it has none, the date of the contract that leaves the sale whole (the only date, if more than one leaves); otherwise the line of `default-term.md` (the company's term, counted from today). If it can't be read, "Não foi possível ver o vencimento: ele é calculado ao salvar.", and saving goes on. The date can't be chosen here. When the conta of this part has nothing left to fall due (received, compensada, não cobrada), only "Venda avulsa: {valor}." shows.
 - Hidden and not sent when A = Q.
 
 ## O que muda ao salvar
@@ -185,6 +189,8 @@ A short list, worked out on the screen by comparing the form with the sale as lo
 - "As linhas a fixar entram nas contas das fixações do contrato." (a `ToBeFixed` line)
 - "A conta da linha do contrato {número} é refeita." (a kept contract whose quantity changed: it ends and starts again, D6)
 - "A conta do contrato {número} é estornada." (a removed line with a receivable and no baixa)
+- "A conta da parte sem contrato, de {valor}, é estornada e feita de novo, de {valor}." (its price or its weight changed; only the first half when no conta takes its place)
+- After any of the three sentences above, when that conta was divided (`title_installments_count` above 1): "Estava em {n} parcelas: a nova vem em uma só e pode ser dividida de novo na página da conta.", or, when no conta takes its place (a removed line, a part left without weight or price), "Estava em {n} parcelas, que deixam de existir." The API makes every conta again as a single parcela. The question "Trocar o comprador?" says the first; "Desfazer a divisão desta venda?", the second, after each conta it reverses.
 - "A comissão do corretor segue cada parte." (any contract with a brokerage; shown to everyone, it names no value; the values are on the sale page for `commission:read`)
 - "A compensação na troca do contrato {número} segue só a parte dele." (a contract with a troca)
 - Nothing changed: the list says "Nada mudou." and **Salvar divisão** sends nothing (toast "Alterações salvas.", as the other forms).
@@ -203,7 +209,7 @@ A sale with a payment but **no** note needs a reason only when a changed line a 
 
 | Action | What it does | Call |
 |---|---|---|
-| Open the page | loads the sale (allocations, titles, items), then the contracts for the picker and the sale's notes (lock state) | `GET /sales/{id}`; `GET /contracts?kind=sale&partner_id=&product_id=&harvest_id=&status=open`; `GET /invoices?operation=sale&operation_id={id}&direction=issued` (only to know Processando/Autorizada; with `invoice:read`, see API needs) |
+| Open the page | loads the sale (allocations, titles, items), then the contracts for the picker and the sale's notes (lock state) | `GET /sales/{id}`; `GET /contracts?kind=sale&partner_id=&product_id=&harvest_id=&status=open`; `GET /invoices?operation=sale&operation_id={id}` (only to know Processando/Autorizada: a note issued outside the system locks nothing; with `invoice:read`, see API needs) |
 | Salvar divisão (`default`; pending "Salvando…") | validates on the screen; opens "Lançar acima do contrato?" when needed; sends the whole list. On 200: toast "Divisão salva." ("Venda precificada." when the answer's status became `priced`), back to where it came from (the sale, or the contract with `voltar`) | `PUT /sales/{id}/allocations` with `{ version, allocations: [{ contract_id, quantity }], remainder_price_per_sack?, confirm_over_contract?, correction?: { note } }` (`[]` when every line was removed) |
 | Cancelar (`outline`) | back to the origin; with changes, the "leave a dirty form" confirmation of 6.3 ("Sair sem salvar?") | none |
 
@@ -233,7 +239,7 @@ A line's error comes by the error's `field` (`allocations[{i}].contract_id`, `al
 | State | What the user sees |
 |---|---|
 | Loading | header and breadcrumb at once; skeleton of 2 lines and of the summary |
-| Loaded, no allocation yet | one empty line focused; summary "Alocado 0 kg (0,00 sc) de {kg} kg · Não alocado {kg} kg ({sc} sc)" |
+| Loaded, no allocation yet | the suggestion, one empty line focused, or, for a sale with a price, no line (see "The lines"); with nothing chosen, the summary is "Alocado 0 kg (0,00 sc) de {kg} kg · Não alocado {kg} kg ({sc} sc)" |
 | No open contract for this buyer, product and harvest | the picker says "Nenhum contrato de venda aberto de {comprador} para a safra {safra}." with "Cadastrar contrato" (`contract:create`) |
 | No permission | `ForbiddenState` (6.7) |
 | Not found | "Registro não encontrado", "Voltar para vendas" |

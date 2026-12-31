@@ -1,6 +1,6 @@
 # ADR 0014: Platform admin, slice 1 (the admin caller and TOTP, the `/admin` API boundary, the backup status)
 
-**Status:** accepted (2026-11-05; proposed 2026-11-04 by the Software Architect, amended 2026-11-05 with the QA [Security] conditions: review of `2d69ecef` approved with conditions, 0 critical, 0 high, 1 medium, 6 low, 5 info, see "Security review conditions"; QA [Security] approved `91ada56e`; user answers of 2026-11-05 applied, see "Questions for the user"), not built · **Spec:** [platform-admin](../product/features/platform-admin.md) (#23, branch `build/po-platform-admin` `bd429e89`, slice 1: AC-1 to AC-14; decisions D1 to D6) · **User decisions:** D1 to D6 of the spec (2026-11-04) · **Design:** `frontend/docs/design/screens/admin/` (`build/design-platform-admin` `3e38cd22`) · **Related:** [ADR 0001](0001-mcp-server.md) and [ADR 0004](0004-mcp-full-access.md) (how a caller that isn't a plain member is modelled), [authorization](../../backend/docs/authorization.md), [middleware](../../backend/app/docs/middleware.md), [caller and actor](../../backend/crates/shared_kernel/docs/caller-and-actor.md), [auth codes and security](../../backend/crates/auth/docs/codes-and-security.md), [auth login and sessions](../../backend/crates/auth/docs/login-and-sessions.md), [audit](../../backend/crates/audit/CLAUDE.md), [production data](../../backend/docs/production-data.md), [deploy](../deploy/easypanel.md) (the `backup`, `backup-role`, and `backup-files` services of `build/deploy-backup-r2`, as of delta 1 `5e471caf`)
+**Status:** accepted (2026-11-05; proposed 2026-11-04 by the Software Architect, amended 2026-11-05 with the QA [Security] conditions: review of `2d69ecef` approved with conditions, 0 critical, 0 high, 1 medium, 6 low, 5 info, see "Security review conditions"; QA [Security] approved `91ada56e`; user answers of 2026-11-05 applied, see "Questions for the user"), not built; Decision 3 amended by Amendment 1 (2026-12-30, proposed), at the end · **Spec:** [platform-admin](../product/features/platform-admin.md) (#23, branch `build/po-platform-admin` `bd429e89`, slice 1: AC-1 to AC-14; decisions D1 to D6) · **User decisions:** D1 to D6 of the spec (2026-11-04) · **Design:** `frontend/docs/design/screens/admin/` (`build/design-platform-admin` `3e38cd22`) · **Related:** [ADR 0001](0001-mcp-server.md) and [ADR 0004](0004-mcp-full-access.md) (how a caller that isn't a plain member is modelled), [authorization](../../backend/docs/authorization.md), [middleware](../../backend/app/docs/middleware.md), [caller and actor](../../backend/crates/shared_kernel/docs/caller-and-actor.md), [auth codes and security](../../backend/crates/auth/docs/codes-and-security.md), [auth login and sessions](../../backend/crates/auth/docs/login-and-sessions.md), [audit](../../backend/crates/audit/CLAUDE.md), [production data](../../backend/docs/production-data.md), [deploy](../deploy/easypanel.md) (the `backup`, `backup-role`, and `backup-files` services of `build/deploy-backup-r2`, as of delta 1 `5e471caf`)
 
 ## Context
 
@@ -74,14 +74,14 @@ This follows ADR 0001's rule that a new kind of caller is a new `Caller`, not a 
 
 **Replay protection:** a code is accepted only for a step greater than `last_used_step`, written with one conditional `UPDATE ... WHERE id = $1 AND replaced_at IS NULL AND (last_used_step IS NULL OR last_used_step < $2)`; zero rows updated is a refusal. So a code (seen over a shoulder, or replayed from a captured request) works once, also across sessions, and parallel submissions of the same code give one elevation.
 
-**Wrong tries and lockout** (AC-3): each try is recorded in `auth.admin_factor_attempts` (`user_id`, `factor_id`, `attempted_at`, `success`) under the same per-user lock the login codes take, in a fixed order with the user's tries.
+**Wrong tries and lockout** (AC-3): each try is recorded in `auth.admin_factor_attempts` (`user_id`, `factor_id`, `attempted_at`, `success`) under a lock of its own per admin, separate from the login's (Amendment 1).
 
 - At most **5 wrong tries in 15 minutes** per admin: then 429 `too_many_attempts` ("Muitas tentativas. Tente de novo mais tarde.") without checking the code, until the oldest of them is 15 minutes old.
-- The wrong tries also **count toward the user's existing login cap of 20 wrong tries in 24 hours** (AC-3): the login cap's count in `auth` sums `auth.login_code_attempts` and the wrong rows of `auth.admin_factor_attempts`, so wrong TOTP codes can block code logins.
-- **The elevation's own refusal counts only TOTP tries** (security L-2, option (a)): the elevation answers 429 `too_many_attempts` after 5 wrong TOTP tries in 15 minutes or **20 wrong TOTP tries in 24 hours**; wrong login codes never count here. So an anonymous outsider who fills the user's login cap (auth's open risk R-01) doesn't lock the admin out of `/admin`: he would need the admin's session to make TOTP tries. A guesser holding a stolen session gets at most 20 tries a day against 3 valid codes in 10⁶ per try: about 6·10⁻⁵ per day. (Not an oracle: the admin is logged in, as for the contact change.)
-- **A correct code erases nothing:** a successful try is recorded as a success row; the earlier wrong rows stay and keep counting in both windows until they age out. Tests: 4 wrong + 1 right + 1 wrong is the 5th wrong in 15 minutes (429 on the next); 20 wrong login codes leave the elevation working; 20 wrong TOTP codes block both.
+- The wrong tries count **only for the second factor** (AC-3, Amendment 1): they add nothing to the login's delays, locks, or warning, and login tries add nothing to them.
+- **The elevation's own refusal counts only TOTP tries** (security L-2, option (a)): the elevation answers 429 `too_many_attempts` after 5 wrong TOTP tries in 15 minutes or **20 wrong TOTP tries in 24 hours**; wrong login codes never count here. So an anonymous outsider can't lock the admin out of `/admin`: he would need the admin's session to make TOTP tries. A guesser holding a stolen session gets at most 20 tries a day against 3 valid codes in 10⁶ per try: about 6·10⁻⁵ per day. (Not an oracle: the admin is logged in, as for the contact change.)
+- **A correct code erases nothing:** a successful try is recorded as a success row; the earlier wrong rows stay and keep counting in both windows until they age out. Tests: 4 wrong + 1 right + 1 wrong is the 5th wrong in 15 minutes (429 on the next); 20 wrong login codes leave the elevation working; 20 wrong TOTP codes block the elevation and leave the login by code working.
 - The cleanup job deletes tries older than 24 hours.
-- Accepted consequence: someone with an admin's stolen session can spend 20 TOTP tries and block his code logins and his elevation for 24 hours (the same lockout class as R-01). The admin's other sessions keep working, and the console can still act.
+- Accepted consequence: someone with an admin's stolen session can spend 20 TOTP tries and block his elevation for 24 hours. His login by code and his other sessions keep working, and the console can still act.
 
 **Errors:** a wrong, reused, or out-of-window code: 422 `invalid_admin_code`, "Código inválido." (AC-3; a code of its own, because `invalid_code`'s message speaks of codes sent by message).
 
@@ -231,7 +231,7 @@ Order follows the root `CLAUDE.md`: `ux-ui-designer` designs `/admin` (code scre
 |---|---|---|---|
 | B0 | `CallerKind::Admin`, `require_admin`, `AdminCaller` extractor, the `Admin` arms; `BackupLateDetected` in the kernel and its catalog | `backend-dev`, Integration (`shared_kernel`) | — |
 | B1 | `party`: `platform_admins`, grant/revoke usecases, revoke on user remove/purge, `find_platform_admin`, `find_platform_admin_contacts`, the directory usecase and route, the `CompanyActivity` port | `backend-dev`, Owns: `party` | B0 |
-| B2 | `auth`: factors, sealing, attempts and the shared cap, elevations, the three routes, `find_admin_elevation`, enroll/reset/remove usecases for the console, cleanup on logout, `UserRemoved`, `UserPurged`, and the cleanup job | `backend-dev`, Owns: `auth` | B0 |
+| B2 | `auth`: factors, sealing, attempts and their own two limits, elevations, the three routes, `find_admin_elevation`, enroll/reset/remove usecases for the console, cleanup on logout, `UserRemoved`, `UserPurged`, and the cleanup job | `backend-dev`, Owns: `auth` | B0 |
 | B3 | `audit`: `platform_admin` column, `ActorKind::Admin` mapping, `find_last_request_at` | `backend-dev`, Owns: `audit` | B0 |
 | B4 | `platform` (new crate): gateway and fake, snapshots, job usecase, alerts, restore tests (`backup` required, due per backup), `GET /support-contact` (public) | `backend-dev`, Owns: `platform` | B0 |
 | B5 | `notification`: template `BackupLate`, `RecipientDirectory.platform_admins()` | `backend-dev`, Owns: `notification` | B0 |
@@ -247,7 +247,7 @@ B1 to B5 run in parallel (at most 3 `backend-dev` at once: B1, B2, B4 first; B3 
 - **The console is the root of trust.** Whoever has the EasyPanel console can grant an admin; this is accepted (it also has the database). EasyPanel's own login should have 2FA (deploy checklist).
 - **Session theft plus code theft** (a phished TOTP code typed into a fake page) gives one 12-hour elevation. Mitigations: the elevation dies with the session ("sair de todos os dispositivos"), revocation is immediate, every request is recorded. WebAuthn would close it; not in slice 1.
 - **Copied session cookie** (security M-1): closed by rotating the session token on a successful elevation (Decision 4); a cookie copied before the elevation is dead afterwards.
-- **Lockout by a session thief** (Decision 3): 20 wrong TOTP codes block the admin's code logins and elevation for 24 hours. Same class as auth's R-01; the console can still act. An outsider without the session can still fill the login cap (R-01) but not block the elevation (L-2, option (a)).
+- **Lockout by a session thief** (Decision 3): 20 wrong TOTP codes block the admin's elevation for 24 hours, not his login by code (Amendment 1); the console can still act. An outsider without the session can't touch the elevation (L-2, option (a)).
 - **`ADMIN_TOTP_KEY` lost or leaked:** lost means re-enrolling every admin; leaked plus a database copy gives the secrets (the backups contain the sealed secrets, so the key must not live next to the backup passphrases in the same vault entry). A sealed secret that doesn't open fails closed (Decision 3); the runbook has the rotation and leak response (L-4).
 - **The read-only token can download** the encrypted backups (Decision 7; accepted by the user, Q-2 (a), 2026-11-05).
 - **Directory scraping by an elevated session:** contacts of every owner. Bounded by the per-admin limit, the 12-hour elevation, and the audit; the panel is the product's purpose (D2), so it can't be removed.
@@ -299,7 +299,7 @@ B1 to B5 run in parallel (at most 3 `backend-dev` at once: B1, B2, B4 first; B3 
 - **AC-12 (Q-3 (b)):** the form requires "Banco de dados" or "Arquivos", and the 90-day reminder is per backup; please reflect it in AC-12.
 - **AC-14 (Q1, Q5):** "Falar com o suporte" sits in the user menu (not the help menu) and also on `/entrar` and `/confirmar`; please reflect it in AC-14.
 - **Privacy notice (security I-4):** the notice should say that the platform's admins see company owners' contacts and documents (the D2 directory). A PO and LGPD item, no code.
-- **AC-3 (security L-2):** wrong TOTP codes still count toward the login cap, as AC-3 says; the elevation's own 429 counts only TOTP tries (Decision 3). Please reflect this in AC-3's wording.
+- **AC-3 (security L-2):** wrong TOTP codes count only toward the elevation's own limits, 5 in 15 minutes and 20 in 24 hours (Decision 3, Amendment 1). AC-3's wording says so.
 - Pending items: slice 1 resolves none of `auth` Pending 1, `audit` Pending 1, `party` Pending 1 (they are slices 3 and 4); the module docs get new topic files when built (`party/docs/platform-admins.md`, `auth/docs/admin-factor.md`, `platform`'s `CLAUDE.md`, plus the middleware, jobs, env, caller, events, and notification docs).
 
 ## Security review conditions (2026-11-05)
@@ -355,3 +355,171 @@ What the B6 review settled (`inbox/reports/cr-arch-admin-b6.md`, "ADR deviations
 7. **L-3, pre-elevation cookie:** after the rotation (M-1) the old cookie gets 401 everywhere, `/admin/*` included, by the stale-cookie rule, not 404 on `/admin`. This is not an oracle: the answer is the same for any dead session, admin or not. Decision 4's test amended.
 8. **L-1, router walk:** the router test iterates the operation list (`openapi.json`). On top of it, a source test that allows `/admin` routes only in the modules' `admin_router()` is **required** (Maestro decision 2026-11-05), so a route mounted outside the admin router can't escape the walk; B6 delta 1 adds it.
 9. **D-2, QR code:** B6 delta 1 adds the `qrcode` crate with default features off and prints a text QR in the terminal, as Decision 2 says. AC-2 stays as is; the dependency is audited under check 10.
+
+## Amendment 1 (2026-12-30): second-factor tries and the login's lock-out protection (#90)
+
+**Status:** proposed (Software Architect). In code: the tables, the browser's cookie, and the counting, which nothing calls yet. **Amends:** Decision 3, "Wrong tries and lockout". **Rules and values:** decided by the user on 2026-11-27, in [auth, Lock-out protection](../../backend/crates/auth/docs/codes-and-security.md#lock-out-protection-r-01); acceptance criteria AC-3 to AC-10 of [login-lockout-protection](../product/features/login-lockout-protection.md). No value changes here. This amendment says how the rules are built, and reads two of them more narrowly (A3).
+
+Decision 3 counted wrong second-factor codes toward the login's cap of 20 wrong tries per user in 24 hours. Backlog #90 removes that cap, because a stranger can fill it and lock a person out. Nothing is left to count them in.
+
+Below, a **try** is a request to confirm a code, right or wrong. Its **source** is who sends it: the browser, when it has already signed in to the account being tried, and otherwise the internet address (A4).
+
+### A1. Second-factor tries count only for the second factor
+
+**Decided.** A TOTP try is recorded in `auth.admin_factor_attempts` and counted only there, under a lock of its own (`auth.admin_factor_attempts:{user_id}`). Decision 3's limits stay: 5 wrong in 15 minutes and 20 wrong in 24 hours per admin, then 429 `too_many_attempts` without checking the code. TOTP tries and login tries never add to each other. Neither feature is built, so #23 and #90 can be built in any order.
+
+**Why.** Only someone who holds the admin's live session can make a TOTP try. A stranger can't fill this cap, which is the problem #90 solves, and it holds a thief to 20 tries a day.
+
+**Refused:**
+- Adding TOTP tries to the login's delays: a stolen session would slow down the admin's login, and the warning (A5) would say "Ninguém entrou" when someone has.
+- A delay instead of the cap: one try every 30 seconds is 2,880 a day, about 0.9% a day of hitting one of the 3 valid codes, against 0.006% with the cap.
+- Counting per session: several stolen sessions would multiply the tries, and the console already gives the admin his access back.
+
+### A2. The counts live in PostgreSQL, one row per try
+
+```sql
+CREATE TABLE auth.login_activity (
+  id          UUID PRIMARY KEY,
+  kind        TEXT NOT NULL CHECK (kind IN ('login_try', 'confirmation_try', 'code_request')),
+  account_key TEXT NULL,
+  source_key  TEXT NULL,
+  user_id     UUID NULL,
+  occurred_at TIMESTAMPTZ NOT NULL,
+  CHECK (kind = 'code_request' OR account_key IS NOT NULL)
+);
+CREATE INDEX login_activity_account_idx ON auth.login_activity (account_key, occurred_at);
+CREATE INDEX login_activity_source_idx ON auth.login_activity (source_key, occurred_at);
+CREATE INDEX login_activity_user_idx ON auth.login_activity (user_id, occurred_at);
+```
+
+| Column | Holds |
+|---|---|
+| `kind` | `login_try` (`POST /auth/sessions`), `confirmation_try` (the two signed-in confirmations), `code_request` (`POST /auth/codes`) |
+| `account_key` | keyed hash of the contact typed; for a browser that already signed in to the account, of the contact and that browser; for a signed-in confirmation, of the user's id. Empty on a code request |
+| `source_key` | keyed hash of the browser or of the address; empty when there is no source (A4) |
+| `user_id` | the user found, when there is one: for the warning (A5) and the purge. Empty on a code request |
+
+The keyed hash is HMAC-SHA256 with `AUTH_CODE_SECRET` over a label, a line break, and the value (labels `account`, `account-browser`, `confirmation`, `address`, `browser`). A code's own hash covers 6 digits only, so the two never meet. Changing the secret restarts the counts.
+
+**Every refusal leaves the same row**, for an unknown contact, no usable code, or a wrong code; otherwise the count would tell who has an account. The transaction that uses a right code deletes that try's row.
+
+**Two people at once.** The row is inserted and committed first, and only then the rows are counted, as two statements and never inside one transaction. Each request then counts itself and every row committed before its own, so at most 30 tries of a source are compared before it locks, however many arrive together, and no database lock is taken. (A burst right at the limit may have a few more refused than one by one.) Inside one transaction they would not see each other.
+
+**The lock is not stored.** A source is locked while any of its tries of the last hour was the 30th or later within the hour before that try. The 30th is still compared; one that finds more than 30, its own included, is refused as locked. Tries refused by the lock are not recorded, so it ends 1 hour after the 30th wrong try even if someone insists, and one source can't fill the table. In the same way, a code request past the 20 in 24 hours is not recorded.
+
+**Cleanup and restarts.** The daily `auth` job deletes rows older than 24 hours; `UserPurged` deletes the user's. A restart loses nothing, and the counts would hold with more than one API process. (Production runs one. Its limit of 20 requests a minute is in memory and restarts with it.) A deploy gives waiting requests 30 seconds to end and cuts the rest; their tries are already counted.
+
+**A wait holds nothing.** It starts after the last database call, each of which has already returned its connection, and it is the async timer of `answer_floor::wait_out`, so no worker is blocked. At most 256 requests wait at the same time (a `Semaphore`). Past that, a refusal comes at the usual 1 second, and nobody is refused because of it. One address can hold about 10, with 20 requests a minute and waits of 30 seconds.
+
+**Refused:**
+- Counting in memory, like the 20 a minute: every deploy would release everyone.
+- One row per key with a counter: it can't tell the last hour from the hour before.
+- `auth.login_code_attempts`: it requires a user and a code, so it can't hold a try for a contact without an account. Making the columns optional would loosen the table.
+- Redis: one more service to run and back up, for a few rows a day.
+
+### A3. The delay
+
+**Decided.**
+- **Only a refusal waits.** From the 6th wrong try on an account in the last hour, and from the 11th of a source, the answer comes after 2, 4, 8, 16, and then always 30 seconds: `min(2^(n - free), 30)` for the n-th try, with `free` 5 or 10. When both delays apply, the longer one is used. It runs from the start of the request, and never goes under the 1 second that every login refusal already takes (SEC-04). A login refused by the lock waits 30 seconds.
+- **The right code is answered at once**, however many wrong tries the account has had. Only a locked source doesn't get it through, because then no code is compared.
+- **The account is the contact typed**, whether it has an account or not. A browser that already signed in to the account counts only its own tries there.
+- **After a login**, the browser starts again from zero on that account: a new one becomes known, with a count of its own, and a known one has its earlier wrong tries there deleted. The other sources' tries stay until they are an hour old.
+- **What the person is told** is the same as today: 422 `invalid_code`, the same text, no new header. The screen explains the wait by its own clock: after 3 seconds, "Conferindo o código. Isso pode levar até 30 segundos."; after a refusal that took 10 seconds or more, "A resposta demora quando há muitas tentativas com código errado. Se o seu código está certo, espere 1 hora ou tente por outra internet, como a do celular."
+- **The two signed-in confirmations** (contact change and company purge) wait the same way for a wrong code. A locked source gets 429 `too_many_attempts` at once: the person is inside their own account, so it tells nothing about anyone else. A contact other than the one the code went to still counts nothing.
+- The three routes get a request limit of 50 seconds instead of 30, the same as one part of an upload and under the proxy's 60.
+
+**Why.** What limits guessing is the code itself: 5 tries for each, and 5 codes an hour for each contact. Those 25 tries take under 9 minutes with every delay applied. Holding back the right code too would stop nobody, and it would let a stranger make the owner wait 30 seconds from another address.
+
+**The two narrower readings.** The rule says that "each further confirmation waits" and that the count restarts "at a login of that account". Here only wrong confirmations wait, and a login restarts the count of the browser that signed in. AC-4 of the spec is worded to match.
+
+**Refused:**
+- 429 with `Retry-After` on the login: it tells a stranger how many tries the contact has had, and it refuses the owner's right code because of someone else's tries.
+- Waiting before comparing: the same harm to the owner, with no gain against guessing.
+- Counting by the user found instead of the contact typed: a person's e-mail and phone would share a count, which tells a stranger that both belong to the same person.
+- Clearing the whole account's count at a login: the stranger's delay would vanish, telling him that the account exists and that its owner has just signed in.
+
+### A4. Address, browser, and the cookie
+
+**The address** is `auth::ClientIp`, which `app` already resolves behind the proxy (`TRUSTED_PROXY_HOPS`). Its key is the IPv4 address or the /64 network of an IPv6 address, the same as in the limit of 20 a minute: `client_key` moves from `rate_limit.rs` to `shared_kernel`, and both use it.
+
+**An address that isn't a client's** (loopback, private, link-local, unique-local, unspecified, or none) is no source: only the rules per account and per contact apply. Outside loopback, the log gets a warning. Behind the proxy, such an address is the proxy's own, so with a wrong setting 30 wrong tries would lock everyone out.
+
+**The browser** is known to an account when it brings the `device` cookie and that user has a session, active or not, opened with it. Then it is the source, instead of the address.
+
+| Case | What happens |
+|---|---|
+| A whole office behind one address | each browser that already signed in has its own count. Only browsers new to the account share the address's 30 wrong tries an hour and 20 code requests in 24 hours |
+| A phone that changes address | recognized by its cookie on any network; a new phone counts on the address it is using |
+| A computer shared by several people | one cookie, known for each person who signed in on it |
+| A cookie made up by the sender | no session has it, so the address counts |
+
+**The cookie.** `device=<43 characters>; HttpOnly; Secure; SameSite=Lax; Path=/auth; Max-Age=5184000` (60 days). Only a successful `POST /auth/sessions` sets it: it keeps a well-formed value that the browser sent, or makes a new one. The value is 32 random bytes and says nothing about the person. The server keeps only its SHA-256, in a new `auth.sessions.device_hash`. It opens nothing: a stolen one gives its holder only a count of his own.
+
+**Personal data (LGPD).**
+- Purpose: protecting the login, nothing else. It is a strictly necessary cookie, so it needs no consent banner, but the privacy notice must name it (an item for the PO).
+- The tries keep keyed hashes, never the contact or the address in clear, for 24 hours (48 at most, because the job runs once a day).
+- The browser's hash lives and dies with its session row, deleted 30 days after the session ends. So a browser is recognized for 30 to 60 days after its last login.
+- `UserPurged` deletes the user's tries, warnings, and sessions.
+- The cookie, its hash, the contact, and the address of a try never go to the log, the audit, an event, or an API answer. (The audit's request record keeps the address, as today.)
+
+**Refused:**
+- Counting on the address and on the browser at the same time: a stranger in the same office would lock the owner's own browser, against AC-7.
+- Trusting any cookie: a new one on each try would never be locked.
+- Recognizing the browser by its characteristics (model, screen, fonts): more personal data, and easy to copy.
+- A cookie for every visitor: it follows people who never signed in, and protects nobody.
+- A plain hash of the address: there are only 4 billion IPv4 addresses, so it can be undone by trying them all.
+
+### A5. The warning to the owner
+
+**Decided.**
+- **Event:** `LoginTriesDetected { user_id }`, from `auth`, not sensitive. After a refused login, `auth` publishes it when the user has 6 or more wrong **login** tries in the last hour, over the e-mail and the phone together, and wasn't warned in the last 24 hours.
+- **Once a day:** `auth.login_notices (user_id UUID PRIMARY KEY, notified_at TIMESTAMPTZ NOT NULL)`, with an upsert that only succeeds when the earlier warning is 24 hours old. The event and its audit record (`auth.login_notice.register`) go in the same transaction, so two parallel tries give one warning. The daily job deletes rows older than 24 hours.
+- **Template:** `login_tries` in `notification`, sent by e-mail to a proven e-mail, otherwise by WhatsApp to a proven phone. With neither, only the inbox entry is recorded.
+- **Text**, as the user decided: subject "Tentativas de entrada na sua conta"; body "Alguém tentou entrar na sua conta do {app_name} com códigos errados. Ninguém entrou: sem o código, não é possível acessar a conta. Se foi você, não precisa fazer nada. Nunca passe seus códigos para ninguém." It never carries a code, an address, or a place.
+
+**Why.** The count is by user, so 3 tries on the e-mail and 3 on the phone are seen as one attack. It only decides the warning, never a delay, so a stranger learns nothing from it.
+
+**Refused:**
+- Counting the signed-in confirmations and the second factor: "Ninguém entrou" would be false, because whoever makes those tries is already in.
+- Only the bell inside the system: the person may be signed out, and the user decided e-mail or WhatsApp for this one.
+- Letting `notification` remember the day: `auth` would publish an event for every wrong try.
+
+### A6. Order of the checks, and the other callers
+
+`POST /auth/sessions`: 20 requests a minute per address (429 `too_many_requests`; not a try, nothing was compared) → session cookie and `Origin`, as today → contact parsed (422 `invalid`, not a try) → user found or not, browser known or not → is the source locked? → the try is recorded and counted → 5 tries per code → comparison → right: 201 at once; wrong: warning if due, wait, 422.
+
+`POST /auth/codes`: the same up to the contact → 20 requests in 24 hours for the source → 1 a minute and 5 an hour for the contact → code sent → 202 at 1 second, always the same. Every request with a valid contact counts, sent or not. If only sent codes counted, asking for one's own code afterwards would tell whether the earlier contacts have accounts.
+
+**Why this order.** The limit in memory costs nothing and protects the database, so it stays first. The lock comes before the code, so a locked source can't spend the 5 tries of someone's code.
+
+**The caps per user.**
+- The 20 wrong tries go away in every flow.
+- The 20 codes go away for sign-up and login codes, and **stay for contact change and company purge codes**, counted over those two purposes only. An event asks for them, with no address in it. Without the cap, a signed-in person could make the system send WhatsApp messages to other people's phones at 20 a minute. No stranger can spend it, so it locks nobody out. With 5 tries per code, it also holds a stolen session to 100 tries a day on these two confirmations.
+
+**The assistant and the integration keys.** These routes are closed to the assistant. Keys and assistant tokens are checked before them and are 256-bit secrets, so nobody guesses one. A wrong one answers 401 and counts nothing here, so an integration left with an old key can't lock the office's login.
+
+**The browser suite.** It runs on the loopback address, so the rules per address don't apply to it. Each test signs up a new person, and the longest run of wrong codes is 3, below the 5 without delay. It needs no change and no exception. The rules per address are tested in the API, with `X-Forwarded-For` and one trusted proxy.
+
+**Refused:**
+- Counting as tries the requests that the 20 a minute already refused: nothing was compared, and a screen that repeats itself would lock its own office.
+- A variable that turns the protection off for tests: sooner or later it is set in production.
+
+### A7. Migrations, going back, and the switch
+
+**Migrations**, all with `SET LOCAL lock_timeout = '5s'`, numbered above the last one of each module (`20261104120000` in `auth`, `20261219120000` in `notification`):
+1. `auth`: creates `auth.login_activity` and `auth.login_notices`.
+2. `auth`: `ALTER TABLE auth.sessions ADD COLUMN device_hash TEXT NULL`.
+3. `notification`: adds `login_tries` to `deliveries_template_check`. No row changes, but it loosens a check, so it waits for the user's yes.
+
+**Going back.** An older `api` refuses to start when it finds a migration it doesn't know. So the migrations ship in a first release with the new rules switched off. From then on, going back to that release needs only the code; before it, the way is forward. `auth.login_code_attempts` keeps being written, so the old cap finds its count. Dropping it is a separate task that needs the user's yes.
+
+**The switch** is one constant, `LOCKOUT_PROTECTION_ACTIVE: bool = false` in `auth`, like `COMPANY_NEGATIVE_ACTIVE`. While it is false, the caps per user apply as today. Turning it on, in a later release, replaces all of them at once.
+
+**Refused:**
+- An environment variable: it could be turned off without a review, and going back one release does the same job.
+- Turning the rules on one by one: there would be days with neither the old cap nor the new lock.
+
+### What this leaves open
+
+- **A stranger can still leave a contact without a working code, for a few hours.** He asks for the 5 codes of the hour and spends each with 5 wrong tries, below the lock of 30. The cap of 20 requests holds one address to 4 hours a day for one contact. Today, about 25 requests stop the whole account for 24 hours. The limits per contact and the 5 tries per code are unchanged by the user's decision.
+- **Guessing from many addresses gets easier**: from 20 tries a day per account to 600 for each contact, about 0.06% a day against 0.002% today. It takes 6 addresses, and the owner gets 120 codes a day and the warning. A single IPv6 line often has 256 networks of the size counted here, so one person can have the 6.

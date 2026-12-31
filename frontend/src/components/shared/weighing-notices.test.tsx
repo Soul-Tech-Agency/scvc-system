@@ -28,6 +28,7 @@ type Summary = {
   awaiting_links?: number;
   rejected?: number;
   possible_duplicates?: number;
+  awaiting_approval?: number;
   can_decide?: boolean;
 };
 
@@ -130,6 +131,29 @@ describe("the scale notices in the bell", () => {
     expect(screen.getByText("1 ticket espera o motivo")).toBeInTheDocument();
   });
 
+  it.each([
+    ["the owner", OWNER],
+    ["who has the permission", { role: "restricted", permissions: ["ticket:read", "manual_ticket:manage"] }],
+  ] satisfies [string, Membership][])("tells %s that manual tickets wait for approval", async (_who, membership) => {
+    serveSummary({ awaiting_approval: 2 });
+    renderBell(membership);
+
+    await openBell("Avisos: 1");
+    expect(screen.getByRole("link", { name: /Esperando aprovação, 2\. ?Tickets manuais/ })).toHaveAttribute(
+      "href",
+      "/balanca/tickets?situacao=esperando_aprovacao&periodo=todos",
+    );
+  });
+
+  it("does not ask for an approval from who cannot give it", async () => {
+    const calls = serveSummary({ awaiting_approval: 2 });
+    renderBell(CLERK);
+
+    await vi.waitFor(() => expect(calls()).toBe(1));
+    await openBell("Avisos");
+    expect(await screen.findByText("Nenhum aviso.")).toBeInTheDocument();
+  });
+
   it("makes no call for a member who cannot read tickets or a farm", async () => {
     const calls = serveSummary({ removals: 1, changes: 1, reasons_pending: 1 });
     const reader = renderBell(NO_TICKETS);
@@ -189,13 +213,13 @@ describe("the ticket notices in the bell", () => {
     expect(document.querySelector("a a")).toBeNull();
     expect(screen.getByRole("link", { name: /Recusados pelo estoque.*3.*Precisam de correção$/ })).toHaveAttribute(
       "href",
-      "/balanca/tickets?situacao=rejected&periodo=todos",
+      "/balanca/tickets/recusados",
     );
   });
 
   it.each([
-    [1, "1 ticket entra sozinho depois"],
-    [3, "3 tickets entram sozinhos depois"],
+    [1, "Veja o que ele espera"],
+    [3, "Veja o que cada um espera"],
   ])("tells the %i waiting for their month apart from the refused ones", async (months_closed, detail) => {
     serveSummary({ months_closed });
     renderBell(READER);

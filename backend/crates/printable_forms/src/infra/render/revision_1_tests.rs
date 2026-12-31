@@ -536,7 +536,7 @@ fn every_variable_is_pinned_with_a_value_and_every_blank_as_a_line() {
     };
     let every: BTreeSet<&str> = VariableKey::ALL
         .iter()
-        .filter(|key| key.is_open())
+        .filter(|key| **key != VariableKey::ContractQuantityOrValue)
         .map(|key| key.as_str())
         .collect();
     assert_eq!(
@@ -579,6 +579,47 @@ fn every_variable_is_pinned_with_a_value_and_every_blank_as_a_line() {
             "contract.premium_per_sack",
         ])
     );
+}
+
+/// The revision was frozen before `contract.quantity_or_value`: its document is the one of the pinned
+/// key it stands for.
+#[test]
+fn the_quantity_or_value_prints_as_the_pinned_key_it_stands_for() {
+    let by_quantity = contract(ContractKind::Sale);
+    let by_value = ContractPrint {
+        quantity_grams: None,
+        ..contract(ContractKind::Sale)
+    };
+    for (contract, pinned_key) in [
+        (by_quantity, "contract.quantity_sacks"),
+        (by_value, "contract.total"),
+    ] {
+        let print = Print {
+            name: pinned_key.to_string(),
+            company: company("full"),
+            record: RecordPrint::Contract {
+                contract: Box::new(contract),
+                partner: Some(person()),
+            },
+            free_values: json!({}),
+        };
+        let pinned = Case::read("variables_sale");
+        let source = pinned.source.to_string().replace(
+            &format!(r#""key":"{pinned_key}""#),
+            r#""key":"contract.quantity_or_value""#,
+        );
+        assert_ne!(source, pinned.source.to_string(), "{pinned_key}");
+        let swapped = Case {
+            definition: parse_document_definition(&serde_json::from_str(&source).unwrap()).unwrap(),
+            ..Case::read("variables_sale")
+        };
+
+        assert_eq!(
+            swapped.printed_tree(&print, None),
+            pinned.printed_tree(&print, None),
+            "{pinned_key}"
+        );
+    }
 }
 
 #[test]

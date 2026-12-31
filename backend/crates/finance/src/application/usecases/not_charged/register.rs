@@ -5,6 +5,7 @@ use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, once};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use super::commission::forgiven_marks;
 use super::token::PreviewKey;
 use super::{
     NotChargedInput, READ_PERMISSION, check, claims, offset_summary, preview_stale,
@@ -13,7 +14,7 @@ use super::{
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::brokerage::{bill_months, books_json, brokers, write_books};
 use crate::application::usecases::period_lock;
-use crate::application::usecases::settlement::settlement_json;
+use crate::application::usecases::settlement::marked_json;
 use crate::application::usecases::title::{TitleView, label_ids};
 use crate::application::usecases::{
     Labels, Ports, Repositories, attempt_of, load_labels, record_removed,
@@ -97,6 +98,12 @@ impl RegisterNotChargedUseCase {
 
         let offset = &checked.planned.offset;
         let books = &checked.commission.books;
+        let marks = forgiven_marks(
+            &self.repositories,
+            &checked.title,
+            &checked.planned.settlements,
+        )
+        .await?;
         let mut after = json!({
             "title": title_summary(&checked.title),
             "offset": offset_summary(offset),
@@ -107,7 +114,7 @@ impl RegisterNotChargedUseCase {
                 .planned
                 .settlements
                 .iter()
-                .map(settlement_json)
+                .map(|settlement| marked_json(settlement, &marks))
                 .collect::<Vec<_>>(),
         });
         if !books.is_empty()
@@ -137,6 +144,7 @@ impl RegisterNotChargedUseCase {
         changes
             .settlements
             .extend(checked.planned.settlements.into_iter().map(Stored::New));
+        changes.commission_marks.extend(marks);
         period_lock::commit(&self.repositories, changes).await?;
         Ok(())
     }

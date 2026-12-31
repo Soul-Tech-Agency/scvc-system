@@ -50,15 +50,17 @@ export const SETTINGS_SECTION_TEXTS = {
   termsSentence:
     "Contam de segunda a sexta, sem os feriados nacionais (inclusive Carnaval, Sexta-feira Santa e Corpus Christi).",
   buyer: "Prazo do comprador",
-  buyerHelp: "Quantos dias úteis o comprador leva para pagar a companhia.",
+  buyerHelp:
+    "Depois da venda sem contrato, em quantos dias úteis vence a conta a receber. Em branco, vence no dia da venda.",
   producer: "Prazo do produtor",
-  producerHelp: "Quantos dias úteis a companhia leva para pagar o produtor.",
+  producerHelp:
+    "Depois da compra sem contrato, em quantos dias úteis vence a conta a pagar. Em branco, vence no dia da compra.",
   shortfall: "Prazo da cobrança de isenção",
   shortfallHelp:
-    "Proposto como vencimento quando o financeiro aprova uma taxa de retirada a cobrar (isenção excedida). Em branco, vence no dia da aprovação.",
+    "Proposto como vencimento quando o financeiro aprova uma taxa de secagem e limpeza a cobrar (isenção excedida). Em branco, vence no dia da aprovação.",
   clearHelp: "Deixe em branco para limpar.",
   termsNote:
-    "Os prazos do comprador e do produtor só são usados quando você pergunta ao assistente quanto grão a companhia ainda pode receber. Eles não mudam o vencimento das contas.",
+    "Os prazos do comprador e do produtor valem para as próximas compras e vendas sem contrato, e dá para mudar a data em cada uma. Se o preço vier dias depois, o prazo conta do dia do preço. Contas que já existem não mudam. Contratos e retiradas não usam estes prazos. O assistente também os usa para dizer quanto grão a companhia ainda pode receber.",
   businessDays: "dias úteis",
   notInformed: "Não informado",
   saved: "Alterações salvas.",
@@ -363,7 +365,7 @@ export function TermsSection({ settings }: { settings: FinanceSettings }) {
           name="buyer"
           label={termLabel(SETTINGS_SECTION_TEXTS.buyer)}
           optional
-          description={`${SETTINGS_SECTION_TEXTS.buyerHelp} ${SETTINGS_SECTION_TEXTS.clearHelp}`}
+          description={SETTINGS_SECTION_TEXTS.buyerHelp}
           render={({ field, controlProps }) => (
             <InputGroup className="max-md:h-11 md:max-w-56">
               <NumberTextInput
@@ -389,7 +391,7 @@ export function TermsSection({ settings }: { settings: FinanceSettings }) {
           name="producer"
           label={termLabel(SETTINGS_SECTION_TEXTS.producer)}
           optional
-          description={`${SETTINGS_SECTION_TEXTS.producerHelp} ${SETTINGS_SECTION_TEXTS.clearHelp}`}
+          description={SETTINGS_SECTION_TEXTS.producerHelp}
           render={({ field, controlProps }) => (
             <InputGroup className="max-md:h-11 md:max-w-56">
               <NumberTextInput

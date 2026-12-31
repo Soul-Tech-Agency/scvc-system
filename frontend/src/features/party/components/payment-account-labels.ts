@@ -3,10 +3,10 @@ import { formatDateTimeText } from "@/lib/formatters";
 import type { PaymentMethod, PixKeyType } from "@/lib/payment-accounts";
 
 export const OWNERS_NOTICE =
-  "Cadastrar ou mudar uma conta para pagamento gera um aviso aos donos da companhia, por e-mail e WhatsApp. O aviso não leva a chave nem os dados da conta.";
+  "Cadastrar ou mudar uma conta para pagamento gera um aviso aos donos da companhia, no sininho do sistema. O aviso não leva a chave nem os dados da conta.";
 
 export const OWNERS_NOTICE_FORM =
-  "Cadastrar ou mudar uma conta para pagamento gera um aviso aos donos da companhia, por e-mail e WhatsApp, sem a chave nem os dados da conta.";
+  "Cadastrar ou mudar uma conta para pagamento gera um aviso aos donos da companhia, no sininho do sistema, sem a chave nem os dados da conta.";
 
 export const NEW_PAYMENT_ACCOUNT_LABEL = "Nova conta para pagamento";
 export const REGISTER_PAYMENT_ACCOUNT_LABEL = "Cadastrar conta para pagamento";

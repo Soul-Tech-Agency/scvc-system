@@ -48,7 +48,7 @@ The first two are used by `app`'s middleware to authenticate every request.
 | `ContactChangeRequested` | `party` | sends a `ContactChange` code to the new contact (see Contact change in `docs/confirmations.md`) |
 | `CompanyPurgeRequested` | `party` | sends a `CompanyPurge` code to the owner (see Company purge confirmation in `docs/confirmations.md`) |
 | `UserRemoved` | `party` | as `auth.assistant.UserRemoved`: revokes the user's assistant connections (`user_removed`) |
-| `UserPurged` | `party` | deletes the user's sessions and tries, and expires their codes (see Security rules in `docs/codes-and-security.md`) |
+| `UserPurged` | `party` | deletes the user's sessions, tries, login activity, and login warning, and expires their codes (see Security rules in `docs/codes-and-security.md`) |
 | `CompanyRemoved` | `party` | as `auth.assistant.CompanyRemoved`: removes the company's rows from assistant connections (`company_removed`); a connection left without an active row is revoked (`no_company`) |
 | `CompanyPurged` | `party` | deletes the company's integration keys, revoked ones included; and, as `auth.assistant.CompanyPurged`, the company's rows in assistant connections (a connection left with no row at all is deleted with its tokens; a mirror on the company is repointed or NULLed), its confirmations, and the requests that named it |
 | `CompanyRemoved` | `party` | as `auth.assistant.CompanyRemoved`: revokes the company's assistant connections |

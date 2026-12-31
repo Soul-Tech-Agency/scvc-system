@@ -36,11 +36,11 @@ They share `created_at`, which tells them from the ticket's other postings (a ti
 
 ## D4. No migration, no stored movement changes
 
-The rule applies to the tickets posted after it is turned on. Reposting earlier ones is a separate step, after a dry run and the user's "pode aplicar" (AC-8).
+The rule applies to the tickets posted after it is turned on. Reposting earlier ones is a separate step, after a dry run and the user's "pode aplicar" (AC-8). The dry run is a list inside the system, `GET /movements/old-exits` ([old-exits-harvest](../product/features/old-exits-harvest.md), #175).
 
 ## D5. Turned on (user, 2026-12-29)
 
-`inventory::subscribers` uses `OutboundHarvest::OldestFirst`. It applies to the exits posted from then on; nothing already posted is recalculated. The user confirmed the oldest first and that a harvest may be picked by hand, so a harvest named in the request always wins. He expects loads sem safra to be rare; the recorded order (sem safra first) stays. `subscribers_with(.., OutboundHarvest::MostRecent)` is the way back to ADR 0013 D2.
+`inventory::subscribers` uses `OutboundHarvest::OldestFirst`. It applies to the exits posted from then on; nothing already posted is recalculated. The user confirmed the oldest first and that a harvest may be picked by hand, so a harvest named in the request always wins. He expects loads sem safra to be rare; the recorded order (sem safra first) stays. `subscribers_with(.., OutboundHarvest::MostRecent)` is the way back to ADR 0013 D2. Once `finance` charges the withdrawal fee on `covered_quantity`, that way back charges less from who has grain in two harvests: the load leaves one of them only, and what it lacks there counts as not covered.
 
 ## D6. A split ticket posted again keeps its harvests (AC-9)
 
@@ -64,7 +64,7 @@ This replaces the optional flag first proposed for the event: a flag would need 
 
 1. The ticket's screen shows one movement, not all (`GET /movements?origin=ticket&origin_id=`).
 2. One fiscal note for the two sales of a truck of own grain split over two harvests (see Consequences).
-3. A correction of the harvest with a mandatory reason (AC-6). The user's answer of 2026-12-29 keeps the harvest changeable by hand, so removing the choice from the screens needs his word.
+3. Built on 2026-12-31: a harvest picked by hand for an exit needs a reason (AC-6). The choice stays on the screens (user, 2026-12-29).
 
 ## Consequences
 

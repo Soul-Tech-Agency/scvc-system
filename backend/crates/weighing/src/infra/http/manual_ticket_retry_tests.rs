@@ -6,6 +6,7 @@ use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{Method, Request, StatusCode};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use shared_kernel::Actor;
 use sqlx::{PgPool, Postgres, Transaction};
 use tower::ServiceExt;
@@ -461,8 +462,10 @@ async fn what_the_stock_answered_since_is_shown_only_to_who_reads(pool: PgPool) 
     let shown = http.repeated(&case, &reader(&clerk, READER), key).await;
 
     assert_eq!(saved["data"]["scale_code"], "M-1");
-    assert_eq!(saved["data"]["stock_status"], "requested");
+    assert_eq!(saved["data"]["stock_rejection"], "awaiting_approval");
     assert_eq!(record(&hidden), record(&saved));
+    assert!(saved["data"]["product"]["product_name"].is_null());
+    assert!(shown["data"]["product"]["product_name"].is_string());
     assert_eq!(shown["data"]["stock_status"], "posted");
     assert!(shown["data"]["stock_movement_id"].is_string());
 }
@@ -488,6 +491,42 @@ async fn a_ticket_corrected_since_is_shown_only_to_who_reads(pool: PgPool) {
     assert_eq!(refused, "idempotency_key_reused");
     assert_eq!(shown["data"]["id"], saved["data"]["id"]);
     assert_eq!(shown["data"]["corrected"], true);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_ticket_saved_without_a_plate_before_it_was_required_is_still_answered(pool: PgPool) {
+    let http = Http::new(&pool).await;
+    let case = http.cases().await.remove(0);
+    let (clerk, key) = (http.clerk(&case), Uuid::now_v7());
+    let saved = http.saved(&case, &clerk, Some(key)).await;
+    let mut without_plate = case.body.clone();
+    without_plate
+        .as_object_mut()
+        .unwrap()
+        .remove("tractor_plate");
+    without_plate.sort_all_objects();
+    let request = format!("POST\n{}\n{without_plate}", case.uri);
+    sqlx::query("UPDATE weighing.write_idempotency SET request_hash = $1")
+        .bind(hex::encode(Sha256::digest(request)))
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE weighing.tickets SET tractor_plate = NULL")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let written = http.written().await;
+
+    let (status, again) = http.post(&case, &clerk, Some(key), &without_plate).await;
+    let refused = http
+        .refused(&case, &clerk, Uuid::now_v7(), &without_plate)
+        .await;
+
+    assert_eq!(status, StatusCode::OK, "{again}");
+    assert_eq!(again["data"]["id"], saved["data"]["id"]);
+    assert_eq!(again["data"]["tractor_plate"], Value::Null);
+    assert_eq!(refused, "invalid");
+    assert_eq!(http.written().await, written);
 }
 
 #[sqlx::test(migrations = false)]

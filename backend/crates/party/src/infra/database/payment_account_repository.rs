@@ -774,7 +774,7 @@ mod tests {
         let (_, mut joao) = seed(&pool).await;
         joao.remove();
         PgPartnerRepository::new(pool.clone())
-            .save(&joao, &action(joao.id()))
+            .save(&joao, joao.document(), &action(joao.id()))
             .await
             .unwrap();
         let repository = PgPaymentAccountRepository::new(pool.clone());
@@ -802,7 +802,10 @@ mod tests {
         register(&repository, &payment_account(&joao, bank("1-0"), false)).await;
         let partners = PgPartnerRepository::new(pool.clone());
         joao.remove();
-        partners.save(&joao, &action(joao.id())).await.unwrap();
+        partners
+            .save(&joao, joao.document(), &action(joao.id()))
+            .await
+            .unwrap();
         let kept = rows(&pool).await;
 
         partners
@@ -891,7 +894,10 @@ mod tests {
         )
         .await;
         maria.remove();
-        partners.save(&maria, &action(maria.id())).await.unwrap();
+        partners
+            .save(&maria, maria.document(), &action(maria.id()))
+            .await
+            .unwrap();
 
         let found = find_primary_payment_accounts(
             &pool,

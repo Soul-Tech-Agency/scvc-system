@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import type { OnUrlUpdateFunction } from "nuqs/adapters/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { notify } from "@/lib/notify";
 import { aPartner, aPartnerDetail, aProduct } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
@@ -17,11 +18,14 @@ import {
   aGrainDebt,
   aHistoryEntry,
   aSummaryRow,
+  anAction,
   apiError,
   serveGrainDebts,
   serveOffset,
   serveHistory,
   serveSummary,
+  serveWaive,
+  serveWaiverReversal,
 } from "../test/grain-debts";
 import { renderPage } from "../test/helpers";
 import { GrainDebtsPage } from "./grain-debts-page";
@@ -45,14 +49,17 @@ const shareholder = aGrainDebt({
   owner_name: "S1",
   owner_is_shareholder: true,
   open_quantity: 180_360_000,
-  actions: { charge: false, offset: true, waive: true },
 });
 const residue = aGrainDebt({
   owner_id: "0a000000-0000-4000-8000-000000000004",
-  owner_name: "P4",
+  owner_name: "João",
   product_id: "0b000000-0000-4000-8000-000000000009",
   product_name: "Quirera",
+  category: "cracked_corn",
   is_residue: true,
+  harvest_id: null,
+  harvest_name: null,
+  open_quantity: 1_200_000,
   actions: { charge: false, offset: true, waive: true },
 });
 
@@ -131,17 +138,31 @@ describe("GrainDebtsPage: open debts", () => {
     expect(within(table).queryByRole("button", { name: /^Cobrar/ })).toBeNull();
   });
 
-  it("explains the sócio and the residue rows instead of Cobrar", async () => {
+  it("charges a sócio like anyone and explains the residue row instead of Cobrar", async () => {
     serveDefaults([shareholder, residue]);
     renderPage(<GrainDebtsPage />);
     const table = await openTable();
     const rows = within(table).getAllByRole("row");
     expect(within(rows[1]).getByText("Sócio")).toBeInTheDocument();
-    const account = within(rows[1]).getByRole("button", { name: "Ver na conta do sócio" });
-    expect(account).toBeDisabled();
-    expect(account).toHaveAccessibleDescription("Disponível com a conta do sócio.");
-    expect(rows[2]).toHaveTextContent("Cobrada em grão A quirera é cobrada em grão, nunca em dinheiro.");
-    expect(within(table).queryByRole("button", { name: /^Cobrar/ })).toBeNull();
+    expect(within(rows[1]).getByRole("button", { name: "Cobrar: S1, Milho, Milho 2025/26" })).toBeEnabled();
+    expect(rows[2]).toHaveTextContent("Cobrada em grão Por enquanto a quirera é cobrada só em grão.");
+    expect(within(rows[2]).queryByRole("button", { name: /^Cobrar/ })).toBeNull();
+  });
+
+  it("shows Cobrar on the quirera row, in place of the note, once the server lets it be charged", async () => {
+    serveDefaults([{ ...residue, actions: { ...residue.actions, charge: true } }]);
+    renderPage(<GrainDebtsPage />);
+    const table = await openTable();
+    expect(within(table).getByRole("button", { name: "Cobrar: João, Quirera, Sem safra" })).toBeEnabled();
+    expect(table).not.toHaveTextContent("Cobrada em grão");
+  });
+
+  it("says nothing of how the quirera is charged to someone who is not the owner", async () => {
+    serveDefaults([{ ...residue, actions: { charge: false, offset: false, waive: false } }]);
+    renderPage(<GrainDebtsPage />, { membership: CLERK });
+    const table = await openTable();
+    expect(table).toHaveTextContent("João");
+    expect(table).not.toHaveTextContent("Cobrada em grão");
   });
 
   it("links the menu to the balance and the movements of the debt", async () => {
@@ -209,7 +230,7 @@ describe("GrainDebtsPage: open debts", () => {
     );
     const user = userEvent.setup();
     renderPage(<GrainDebtsPage />);
-    expect(await screen.findByText("Não foi possível ver os totais.")).toBeInTheDocument();
+    expect(await screen.findByText("Não foi possível carregar os totais.")).toBeInTheDocument();
     expect(await openTable()).toBeInTheDocument();
     fail = false;
     await user.click(screen.getByRole("button", { name: "Tentar de novo" }));
@@ -442,5 +463,240 @@ describe("GrainDebtsPage: Abater com o saldo", () => {
     const table = await openTable();
     expect(table).toHaveTextContent("Tem saldo em outra safra. O dono decide se abate.");
     expect(within(table).queryByRole("button", { name: /^Abater/ })).toBeNull();
+  });
+});
+
+describe("GrainDebtsPage: Não cobrar", () => {
+  beforeEach(() => resetNavigation());
+
+  const waived = aHistoryEntry({
+    action: "waived",
+    price_per_sack: null,
+    value: null,
+    title_id: null,
+    reason: "Acordo na entrega da safra",
+  });
+
+  async function openWaive() {
+    const table = await openTable();
+    await userEvent.click(
+      within(table).getByRole("button", { name: "Ações da dívida de P1, Milho, Milho 2025/26" }),
+    );
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Não cobrar" }));
+    return screen.findByRole("alertdialog", { name: "Não cobrar" });
+  }
+
+  it("asks for the reason, sends the whole debt and says it is closed", async () => {
+    serveDefaults([aGrainDebt({ open_quantity: 300_000 })]);
+    const bodies = serveWaive();
+    renderPage(<GrainDebtsPage />);
+    const dialog = await openWaive();
+    expect(dialog).toHaveTextContent("No máximo 5,00 sc.");
+    expect(await seriousAxeViolations(dialog, { modalOpen: true })).toEqual([]);
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Não cobrar" }));
+    expect(
+      await within(dialog).findByText("Escreva o motivo para não cobrar (pelo menos 10 caracteres)."),
+    ).toBeInTheDocument();
+    expect(bodies).toEqual([]);
+
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo" }), "Sobra pequena acertada");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Não cobrar" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({
+      quantity: 300_000,
+      expected_open_quantity: 300_000,
+      reason: "Sobra pequena acertada",
+    });
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+  });
+
+  async function openDonation() {
+    const table = await openTable();
+    await userEvent.click(within(table).getByRole("button", { name: /^Ações da dívida de João/ }));
+    expect(screen.queryByRole("menuitem", { name: "Não cobrar" })).toBeNull();
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Registrar doação" }));
+    return screen.findByRole("alertdialog", { name: "Registrar doação" });
+  }
+
+  it("is a donation when what is owed is quirera, with the same request", async () => {
+    const success = vi.spyOn(notify, "success");
+    serveDefaults([residue]);
+    const bodies = serveWaive();
+    renderPage(<GrainDebtsPage />);
+    const dialog = await openDonation();
+    expect(dialog).toHaveTextContent(
+      "João · Quirera · Sem safra · deve 1.200 kg. A quirera sai do estoque da companhia como doação: não há venda nem conta a receber. Dá para estornar pelo Histórico.",
+    );
+    expect(dialog).toHaveTextContent("No máximo 1.200 kg (20,00 sc).");
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Registrar doação" }));
+    expect(
+      await within(dialog).findByText("Escreva o motivo da doação (pelo menos 10 caracteres)."),
+    ).toBeInTheDocument();
+    expect(bodies).toEqual([]);
+
+    const quantity = within(dialog).getByRole("textbox", { name: "Quantidade doada" });
+    await userEvent.clear(quantity);
+    await userEvent.type(quantity, "600");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo" }), "Usou na ração, combinado comigo");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Registrar doação" }));
+    await waitFor(() =>
+      expect(bodies).toEqual([
+        {
+          owner_id: residue.owner_id,
+          product_id: residue.product_id,
+          harvest_id: null,
+          quantity: 600_000,
+          reason: "Usou na ração, combinado comigo",
+          expected_open_quantity: 1_200_000,
+        },
+      ]),
+    );
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(success.mock.calls.map(([text]) => text.replaceAll("\u00a0", " "))).toEqual([
+      "Doação de 600 kg de quirera a João registrada. Ficam 600 kg em aberto.",
+    ]);
+  });
+
+  it.each([
+    [422, "insufficient_stock", "O estoque da companhia não tem 1.200 kg."],
+    [403, "forbidden", "Você não tem permissão para esta ação."],
+  ])("keeps the window open and what was typed when the server refuses: %i %s", async (status, code, message) => {
+    serveDefaults([residue]);
+    serveWaive(() => apiError(status, code, message));
+    renderPage(<GrainDebtsPage />);
+    const dialog = await openDonation();
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo" }), "Doação para a escola");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Registrar doação" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(message);
+    expect(within(dialog).getByRole("textbox", { name: "Motivo" })).toHaveValue("Doação para a escola");
+  });
+
+  it("reads the debt again when it changed, so the next try sends the new open quantity", async () => {
+    serveDefaults();
+    let open = 300_000;
+    serveGrainDebts(() => [aGrainDebt({ open_quantity: open })]);
+    const bodies = serveWaive(() => {
+      if (bodies.length > 1) return anAction({ action: "waived" });
+      open = 240_000;
+      return apiError(409, "grain_debt_changed", "Esta dívida mudou desde que você abriu. Atualize e tente de novo.");
+    });
+    renderPage(<GrainDebtsPage />);
+    const dialog = await openWaive();
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo" }), "Sobra pequena acertada");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Não cobrar" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Esta dívida mudou");
+    await waitFor(() => expect(dialog).toHaveTextContent("No máximo 4,00 sc."));
+    expect(within(dialog).getByRole("button", { name: "Não cobrar" })).toBeDisabled();
+    const quantity = within(dialog).getByRole("textbox", { name: "Quantidade a não cobrar" });
+    await userEvent.clear(quantity);
+    await userEvent.type(quantity, "4");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Não cobrar" }));
+
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[1]).toMatchObject({ quantity: 240_000, expected_open_quantity: 240_000 });
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+  });
+
+  it("is not offered to someone who is not the owner", async () => {
+    serveDefaults([aGrainDebt({ actions: { charge: false, offset: false, waive: false } })]);
+    renderPage(<GrainDebtsPage />, { membership: CLERK });
+    const table = await openTable();
+    await userEvent.click(within(table).getByRole("button", { name: /^Ações da dívida de P1/ }));
+    await screen.findByRole("menuitem", { name: "Ver saldo" });
+    expect(screen.queryByRole("menuitem", { name: "Não cobrar" })).toBeNull();
+  });
+
+  it("is undone from the history, only by the owner, with a reason", async () => {
+    serveDefaults();
+    serveHistory(() => [waived]);
+    const reasons = serveWaiverReversal();
+    renderPage(<GrainDebtsPage />, { searchParams: "?aba=historico" });
+    const table = await screen.findByRole("table", { name: "Histórico das dívidas de grão" });
+    await userEvent.click(within(table).getByRole("button", { name: /^Estornar o «Não cobrado»: P1/ }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Estornar o «Não cobrado»" });
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo" }), "Lançado na dívida errada");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
+    await waitFor(() =>
+      expect(reasons).toEqual([{ id: waived.action_id, reason: "Lançado na dívida errada" }]),
+    );
+  });
+
+  const donation = aHistoryEntry({
+    action: "waived",
+    occurred_at: "2027-01-10T13:00:00-03:00",
+    user_name: "Maria",
+    owner_name: "João",
+    product_name: "Quirera",
+    category: "cracked_corn",
+    is_residue: true,
+    harvest_id: null,
+    harvest_name: null,
+    quantity: 1_200_000,
+    price_per_sack: null,
+    value: null,
+    title_id: null,
+    reference_price_per_sack: null,
+    reason: "Usou na ração, combinado comigo",
+  });
+
+  it("reads as a donation in the history when it was quirera, also what was undone, and is undone by that name", async () => {
+    const success = vi.spyOn(notify, "success");
+    serveDefaults();
+    serveHistory(() => [
+      donation,
+      {
+        ...donation,
+        action_id: "0d000000-0000-4000-8000-000000000002",
+        reversed: {
+          at: "2027-01-11T10:00:00-03:00",
+          by_name: "Maria",
+          reason: "Lançado na dívida errada",
+          reversal_movement_id: "0f000000-0000-4000-8000-000000000003",
+        },
+      },
+    ]);
+    const reasons = serveWaiverReversal();
+    renderPage(<GrainDebtsPage />, { searchParams: "?aba=historico" });
+    const table = await screen.findByRole("table", { name: "Histórico das dívidas de grão" });
+    const rows = within(table).getAllByRole("row");
+    expect(within(rows[1]).getByText("Doação")).toBeInTheDocument();
+    expect(rows[1]).toHaveTextContent("Doação: 1.200 kg · Usou na ração, combinado comigo · Maria, 10/01/2027");
+    expect(within(rows[2]).getByText("Doação")).toBeInTheDocument();
+    expect(within(rows[2]).getAllByText("Estornado").length).toBeGreaterThan(0);
+    expect(within(rows[2]).queryByRole("button", { name: /^Estornar/ })).toBeNull();
+
+    await userEvent.click(
+      within(rows[1]).getByRole("button", { name: "Estornar a doação: João, Quirera · Sem safra" }),
+    );
+    const dialog = await screen.findByRole("alertdialog", { name: "Estornar a doação" });
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo" }), "Lançado na dívida errada");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
+    await waitFor(() =>
+      expect(reasons).toEqual([{ id: donation.action_id, reason: "Lançado na dívida errada" }]),
+    );
+    await waitFor(() =>
+      expect(success).toHaveBeenCalledWith("Doação estornada. A quirera voltou ao estoque da companhia."),
+    );
+  });
+
+  it("keeps Não cobrado in the history of a server that does not say it was quirera", async () => {
+    serveDefaults();
+    serveHistory(() => [aHistoryEntry({ ...donation, is_residue: undefined })]);
+    renderPage(<GrainDebtsPage />, { searchParams: "?aba=historico" });
+    const table = await screen.findByRole("table", { name: "Histórico das dívidas de grão" });
+    expect(within(table).getByText("Não cobrado")).toBeInTheDocument();
+    expect(table).toHaveTextContent("Não cobrado: 1.200 kg · Usou na ração, combinado comigo · Maria, 10/01/2027");
+    expect(within(table).getByRole("button", { name: /^Estornar o «Não cobrado»: João/ })).toBeInTheDocument();
+  });
+
+  it("does not offer the undo to a clerk", async () => {
+    serveDefaults();
+    serveHistory(() => [waived]);
+    renderPage(<GrainDebtsPage />, { searchParams: "?aba=historico", membership: CLERK });
+    const table = await screen.findByRole("table", { name: "Histórico das dívidas de grão" });
+    expect(within(table).queryByRole("button", { name: /^Estornar/ })).toBeNull();
   });
 });

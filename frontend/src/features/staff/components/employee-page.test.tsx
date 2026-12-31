@@ -47,7 +47,7 @@ describe("EmployeePage", () => {
     expect(screen.getByText("Operador de secador · admitido em 01/03/2024")).toBeInTheDocument();
     expect(screen.getByText("Turno da noite na safra.")).toBeInTheDocument();
     expect(screen.getByText("529.982.247-25")).toBeInTheDocument();
-    expect(await screen.findByText("Acesso pelo celular")).toBeInTheDocument();
+    expect(await screen.findByText("Pronto para bater ponto, com o celular (14) 99999-9999.")).toBeInTheDocument();
     expect(await screen.findByRole("link", { name: "Ver as permissões" })).toHaveAttribute("href", "/membros/m1");
     expect(screen.getByRole("button", { name: "Trocar a conta" })).toBeInTheDocument();
     expect(await seriousAxeViolations(document.body)).toEqual([]);
@@ -85,6 +85,16 @@ describe("EmployeePage", () => {
     expect(await screen.findByText("Você pode ver estes dados, mas não pode alterá-los.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Dar acesso" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Editar" })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { kind: "registered" as const, choice: null, text: "Conforme o tipo: aparece mesmo sem marcação" },
+    { kind: "contractor" as const, choice: null, text: "Conforme o tipo: aparece só quando bate o ponto" },
+    { kind: "registered" as const, choice: false, text: "Aparece só quando bate o ponto" },
+  ])("says whether the day's list follows the kind or a choice: $kind, $choice", async ({ kind, choice, text }) => {
+    serveEmployee(anEmployee({ kind, expected_to_punch: choice }));
+    renderPage(<EmployeePage id={anEmployee().id} />, { membership: restrictedTo("employee:read") });
+    expect(await screen.findByText(text)).toBeInTheDocument();
   });
 
   it("hides giving, switching, and unlinking the account without time_punch:update", async () => {
@@ -227,9 +237,16 @@ describe("EmployeePage", () => {
       expect(dialog).toHaveAccessibleDescription("Ele volta a aparecer como Ativo.");
     });
 
-    it("keeps the undo open with the API's message when the person has another active record", async () => {
-      const message = "Esta pessoa já é funcionário ativo desta companhia.";
-      server.use(http.patch("/employees/{id}", ({ response }) => response(409).json(errorBody("employee_exists", message))));
+    it.each([
+      ["the person has another active record", 409, "employee_exists", "Esta pessoa já é funcionário ativo desta companhia."],
+      [
+        "it would change a closed month",
+        422,
+        "month_closed",
+        "O ponto de 10/2026 já está fechado, e esta alteração mudaria o que ele mostra. Se ela está certa, peça ao dono para reabrir o mês.",
+      ],
+    ] as const)("keeps the undo open with the API's message when %s", async (_, status, code, message) => {
+      server.use(http.patch("/employees/{id}", ({ response }) => response(status).json(errorBody(code, message))));
       await show({ user_is_member: false, user_member_since: null });
       const { user, dialog } = await openUndo();
       await user.click(within(dialog).getByRole("button", { name: "Desfazer o desligamento" }));
@@ -455,7 +472,7 @@ describe("whatsAppHref", () => {
     const href = whatsAppHref("+5514999999999", "José da Silva", "Cerealista Boa Safra", "https://app.example/cadastro");
     expect(href.startsWith("https://wa.me/5514999999999?text=")).toBe(true);
     expect(decodeURIComponent(href.split("text=")[1] ?? "")).toBe(
-      "Olá, José! Para usar o ponto da Cerealista Boa Safra no celular, abra https://app.example/cadastro, toque em «Criar conta» e use este celular. O código chega por WhatsApp.",
+      "Olá, José! Para usar o ponto da Cerealista Boa Safra no celular, abra https://app.example/cadastro, toque em «Criar conta» e use este celular. O código chega por WhatsApp. Não passe o código a ninguém, nem a mim.",
     );
   });
 });

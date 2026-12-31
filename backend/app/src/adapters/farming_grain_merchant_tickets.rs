@@ -2,11 +2,12 @@ use std::collections::HashMap;
 
 use async_trait::async_trait;
 use chrono::NaiveDate;
+use inventory::CompanyLinkDirectory;
 use shared_kernel::UseCaseError;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::PartyMembershipDirectory;
+use super::{PartyCompanyLinkDirectory, PartyMembershipDirectory};
 
 const GRAMS_PER_KG: i64 = 1_000;
 
@@ -55,16 +56,20 @@ impl FarmingGrainMerchantTickets {
 #[async_trait]
 impl farming::GrainMerchantTickets for FarmingGrainMerchantTickets {
     async fn linked_to(&self, farm_id: Uuid) -> Result<Vec<farming::LinkedMerchant>, UseCaseError> {
-        Ok(party::find_company_links_of_farm(&self.pool, farm_id)
-            .await?
-            .into_iter()
-            .map(|link| farming::LinkedMerchant {
+        let links = PartyCompanyLinkDirectory::new(self.pool.clone());
+        let mut merchants = Vec::new();
+        for link in links.links_of_farm(farm_id).await? {
+            let document_mismatch =
+                !link.partner_removed && !links.partner_is_the_farm(farm_id, &link).await?;
+            merchants.push(farming::LinkedMerchant {
                 company_id: link.grain_merchant_company_id,
                 name: link.grain_merchant_name,
                 partner_id: link.partner_id,
                 partner_removed: link.partner_removed,
-            })
-            .collect())
+                document_mismatch,
+            });
+        }
+        Ok(merchants)
     }
 
     async fn allows(&self, merchant_id: Uuid, user_id: Uuid) -> Result<bool, UseCaseError> {
@@ -162,7 +167,7 @@ mod tests {
         let carla = sign_up(&pool, "carla@example.com", "+5514977777777", "11144477735").await;
         let merchant_id = company_of(&pool, ana, "11.222.333/0001-81").await;
         let farm_id = company_of(&pool, carla, "11.444.777/0001-61").await;
-        let farmer = partner_of(&pool, ana, merchant_id, "Carla", "11144477735").await;
+        let farmer = partner_of(&pool, ana, merchant_id, "Carla", "11.444.777/0001-61").await;
         let stranger = partner_of(&pool, ana, merchant_id, "Bruno", "39053344705").await;
         add_member(
             &pool,
@@ -196,7 +201,7 @@ mod tests {
         .await;
         let own = ticket_of(&pool, merchant_id, farmer, soy).await;
         let foreign = ticket_of(&pool, merchant_id, stranger, soy).await;
-        let directory = FarmingGrainMerchantTickets::new(pool);
+        let directory = FarmingGrainMerchantTickets::new(pool.clone());
         let day = "2026-03-10".parse().unwrap();
 
         let merchants = directory.linked_to(farm_id).await.unwrap();
@@ -206,6 +211,7 @@ mod tests {
             (merchant.company_id, merchant.partner_id),
             (merchant_id, farmer)
         );
+        assert!(!merchant.document_mismatch);
         assert!(directory.linked_to(merchant_id).await.unwrap().is_empty());
 
         let listed = directory.search(merchant, day, day, 10).await.unwrap();
@@ -220,5 +226,19 @@ mod tests {
 
         assert!(directory.allows(merchant_id, bruno).await.unwrap());
         assert!(!directory.allows(merchant_id, carla).await.unwrap());
+
+        let change = async |statement: &'static str| {
+            sqlx::query(statement)
+                .bind(farmer)
+                .execute(&pool)
+                .await
+                .unwrap();
+            directory.linked_to(farm_id).await.unwrap()
+        };
+        let another_document =
+            change("UPDATE party.partners SET document = '11144477735' WHERE id = $1").await;
+        assert!(another_document[0].document_mismatch);
+        let removed = change("UPDATE party.partners SET deleted_at = now() WHERE id = $1").await;
+        assert!(removed[0].partner_removed && !removed[0].document_mismatch);
     }
 }

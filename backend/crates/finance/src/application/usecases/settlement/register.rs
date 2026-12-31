@@ -8,17 +8,17 @@ use shared_kernel::value_objects::{PAYROLL_READ, capped_money};
 use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
-use super::{card_race, label_ids, settlement_json};
+use super::{card_race, label_ids, marked_json};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::card::used::{CardUse, UsedCard, with_card};
 use crate::application::usecases::commercial::payment_month;
-use crate::application::usecases::paid_by_other::is_payroll;
+use crate::application::usecases::paid_by_other::may_be_payroll;
 use crate::application::usecases::period_lock;
 use crate::application::usecases::title::check_version;
 use crate::application::usecases::{
     Labels, Ports, Repositories, attempt_of, load_labels, record_removed,
 };
-use crate::enterprise::entities::commission::{CommissionMark, paid_shares};
+use crate::enterprise::entities::commission::{CommissionMark, paid_shares, settled_of_live};
 use crate::enterprise::entities::settlement::{Settlement, SettlementDraft};
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
@@ -192,17 +192,11 @@ impl RegisterSettlementUseCase {
         })?;
 
         let mut after = json!({
-            "settlement": settlement_json(&settlement),
+            "settlement": marked_json(&settlement, &marks),
             "transaction_id": transaction.id(),
         });
         if let Some(reason) = settlement.adjustment_reason() {
             after["settlement"]["adjustment_reason"] = json!(reason);
-        }
-        if !marks.is_empty() {
-            after["settlement"]["commissions"] = marks
-                .iter()
-                .map(|mark| json!({ "commission_id": mark.commission_id, "amount": mark.amount }))
-                .collect();
         }
         let mut changes = Changes::default();
         if let Some(card) = card {
@@ -218,12 +212,13 @@ impl RegisterSettlementUseCase {
         .personal_fields(["/settlement/adjustment_reason"])
         .subject_ids(title.partner_id());
         if settlement.adjustment_reason().is_some() {
-            action =
-                action.read_permission(if is_payroll(&self.repositories, actor, &title).await? {
+            action = action.read_permission(
+                if may_be_payroll(&self.repositories, actor, &title).await? {
                     PAYROLL_READ
                 } else {
                     "title:read"
-                });
+                },
+            );
         }
         changes.actions.push(action);
         changes.idempotency = attempt.map(|attempt| (attempt.clone(), settlement.id()));
@@ -276,7 +271,7 @@ impl RegisterSettlementUseCase {
             .await?;
         let paid = paid_shares(
             &commissions,
-            &HashMap::from([(brokerage_id, title.settled())]),
+            &HashMap::from([(brokerage_id, settled_of_live(title, &commissions))]),
             &marked,
         );
         let mut marks: Vec<CommissionMark> = Vec::new();

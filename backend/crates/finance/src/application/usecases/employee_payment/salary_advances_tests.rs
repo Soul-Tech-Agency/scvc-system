@@ -377,16 +377,20 @@ async fn a_salary_launched_before_the_rule_is_deducted_only_when_asked() {
     ));
 }
 
+/// The salary's own month, and the one its bill is due in (05/12).
 #[tokio::test]
 async fn an_advance_is_not_deducted_from_the_salary_of_a_closed_month() {
-    let kit = Kit::new();
-    let (id, _) = launched_before_the_rule(&kit, kit.employee("José")).await;
-    kit.store.close_month(kit.company_id, date("2026-11-01"));
+    for closed in ["2026-11-01", "2026-12-01"].map(date) {
+        let kit = Kit::new();
+        let (id, _) = launched_before_the_rule(&kit, kit.employee("José")).await;
+        kit.store.close_month(kit.company_id, closed);
 
-    assert!(matches!(
-        deduct(&kit, &WRITER, id).await,
-        Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-11-01")
-    ));
+        assert!(matches!(
+            deduct(&kit, &WRITER, id).await,
+            Err(UseCaseError::PeriodClosed { month, .. }) if month == closed
+        ));
+        assert_eq!(salary(&kit, id), (300_000, 300_000, 300_000));
+    }
 }
 
 #[tokio::test]

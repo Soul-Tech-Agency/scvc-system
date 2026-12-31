@@ -9,7 +9,7 @@ export function ScrollTable({ label, className, children }: { label: string; cla
       tabIndex={0}
       aria-label={label}
       className={cn(
-        "overflow-x-auto rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "relative overflow-x-auto rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         className,
       )}
     >

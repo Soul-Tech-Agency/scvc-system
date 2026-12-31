@@ -1,3 +1,4 @@
+pub mod add_employee_access;
 pub mod get;
 pub mod list;
 pub mod list_names;
@@ -11,8 +12,10 @@ use std::collections::BTreeSet;
 
 use chrono::{DateTime, Utc};
 use serde_json::json;
-use shared_kernel::events::{ActionPerformed, EventEnvelope, MemberRemoved};
-use shared_kernel::value_objects::{OWNER_GRANTED_PERMISSIONS, Permission};
+use shared_kernel::events::{ActionPerformed, EventEnvelope, MemberAdded, MemberRemoved};
+use shared_kernel::value_objects::{
+    IMPLIED_PERMISSIONS, OWNER_GRANTED_PERMISSIONS, Permission, effective_codes,
+};
 use shared_kernel::{Actor, DomainError, Origin, UseCaseError};
 
 use crate::enterprise::entities::company::Company;
@@ -47,6 +50,26 @@ pub fn member_removed(
             removed_at,
         },
     )
+}
+
+/// The audit record and the `MemberAdded` of a membership created in `company`.
+fn member_added(
+    actor: &Actor,
+    company: &Company,
+    member: &Member,
+) -> (ActionPerformed, EventEnvelope) {
+    let action = ActionPerformed::new(actor, "party.member.register", "member", member.id())
+        .after(member_json(member))
+        .subject_ids([member.user_id()]);
+    let event = EventEnvelope::new(
+        actor,
+        &MemberAdded {
+            company_id: company.id(),
+            company_name: company.name().to_string(),
+            user_id: member.user_id(),
+        },
+    );
+    (action, event)
 }
 
 struct EndedMembership {
@@ -89,8 +112,9 @@ fn parse_permissions(
 
 pub const OWNER_GRANT_ONLY: &str = "Só um dono pode dar esta permissão.";
 
-/// The actor must hold every permission it grants, and only an owner grants the owner-granted ones
-/// (ADR 0025 D1.2). `granted` is what is added: removing a permission is never refused here.
+/// The actor must hold every permission it grants and everything they imply (#158), and only an
+/// owner grants the owner-granted ones (ADR 0025 D1.2). `granted` is what is added: removing a
+/// permission is never refused here.
 fn ensure_can_grant<'a>(
     actor: &Actor,
     granted: impl Iterator<Item = &'a Permission>,
@@ -108,9 +132,13 @@ fn ensure_can_grant<'a>(
             message: OWNER_GRANT_ONLY.to_string(),
         });
     }
-    if granted
+    let codes: Vec<&str> = granted
         .iter()
-        .all(|permission| actor.has(permission.as_str()))
+        .map(|permission| permission.as_str())
+        .collect();
+    if effective_codes(&codes, IMPLIED_PERMISSIONS)
+        .iter()
+        .all(|code| actor.has(code))
     {
         Ok(())
     } else {
@@ -314,5 +342,33 @@ mod tests {
             ensure_can_grant(&reader, watch.iter()),
             Err(UseCaseError::Forbidden("permission"))
         ));
+    }
+
+    #[test]
+    fn who_sees_the_bills_without_the_pay_grants_only_the_same() {
+        let company = company_owned_by(uuid::Uuid::now_v7());
+        let catalog = ["title:read", "title_without_salary:read", "member:update"];
+        let with_pay = BTreeSet::from([Permission::new("title:read", &catalog).unwrap()]);
+        let without =
+            BTreeSet::from([Permission::new("title_without_salary:read", &catalog).unwrap()]);
+        let carla = restricted_in(
+            &company,
+            uuid::Uuid::now_v7(),
+            &["title_without_salary:read", "member:update"],
+        );
+        let rita = restricted_in(
+            &company,
+            uuid::Uuid::now_v7(),
+            &["title:read", "member:update"],
+        );
+
+        assert!(carla.has("title:read"));
+        assert!(matches!(
+            ensure_can_grant(&carla, with_pay.iter()),
+            Err(UseCaseError::Forbidden("permission"))
+        ));
+        assert!(ensure_can_grant(&carla, without.iter()).is_ok());
+        assert!(ensure_can_grant(&rita, with_pay.iter()).is_ok());
+        assert!(ensure_can_grant(&rita, without.iter()).is_ok());
     }
 }

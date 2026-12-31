@@ -12,4 +12,5 @@ pub trait CompanyDirectory: Send + Sync {
     async fn name(&self, company_id: Uuid) -> Result<Option<String>, UseCaseError>;
 
     async fn kind(&self, company_id: Uuid) -> Result<Option<CompanyKind>, UseCaseError>;
+    async fn names(&self, ids: &[Uuid]) -> Result<HashMap<Uuid, String>, UseCaseError>;
 }

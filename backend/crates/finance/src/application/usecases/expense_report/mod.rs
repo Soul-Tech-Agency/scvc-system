@@ -147,6 +147,9 @@ pub struct Suppliers {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExpenseReportResponse {
     pub periods: ExpensePeriods,
+    /// Only in a call of the assistant: the ranges that aren't whole months that ended, whose
+    /// figures hold no payroll, as a shorter one could tell one person's pay.
+    pub payroll_left_out: Vec<DateRange>,
     pub total: ExpenseAmounts,
     pub categories: Vec<ExpenseCategoryLine>,
     pub personnel: Option<ExpenseAmounts>,
@@ -231,13 +234,23 @@ impl ExpenseReportUseCase {
             .map(|category| (category.id(), category))
             .collect();
 
+        let by_assistant = actor.caller().assistant_connection_id().is_some();
+        let payroll_left_out: Vec<DateRange> =
+            [periods.period(), periods.previous(), periods.year_before()]
+                .into_iter()
+                .filter(|range| by_assistant && !range.covers_whole_months(today))
+                .collect();
+
         let mut buckets: BTreeMap<Bucket, ExpenseAmounts> = BTreeMap::new();
-        for (lines, basis) in [
-            (&current, Basis::Current),
-            (&previous, Basis::Previous),
-            (&year_before, Basis::YearBefore),
+        for (lines, basis, dates) in [
+            (&current, Basis::Current, periods.period()),
+            (&previous, Basis::Previous, periods.previous()),
+            (&year_before, Basis::YearBefore, periods.year_before()),
         ] {
             for line in lines {
+                if line.payroll && payroll_left_out.contains(&dates) {
+                    continue;
+                }
                 let Some(bucket) = bucket_of(line, &categories) else {
                     continue;
                 };
@@ -248,7 +261,8 @@ impl ExpenseReportUseCase {
             }
         }
 
-        let sees_personnel = actor.has(PAYROLL_SUMMARY_READ) || actor.has(PAYROLL_READ);
+        let sees_personnel = (actor.has(PAYROLL_SUMMARY_READ) || actor.has(PAYROLL_READ))
+            && !payroll_left_out.contains(&periods.period());
         let personnel =
             sees_personnel.then(|| buckets.get(&Bucket::Personnel).copied().unwrap_or_default());
         let outside = OutsideLines {
@@ -297,6 +311,7 @@ impl ExpenseReportUseCase {
 
         Ok(ExpenseReportResponse {
             periods,
+            payroll_left_out,
             total,
             categories: lines,
             personnel,

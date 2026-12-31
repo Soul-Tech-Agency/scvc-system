@@ -15,6 +15,7 @@ const MANUAL_MAX_TRAILER_PLATE_ENTRIES: usize = 20;
 pub const MANUAL_OWN_STOCK_CODE: &str = "own_stock";
 pub const WEIGHT_CONFIRMATION_REQUIRED: &str = "weight_confirmation_required";
 const SOURCE_DOCUMENT_MAX_CHARS: usize = 60;
+const REASON_NOT_GIVEN: &str = "Não informado";
 const NUMBER_PREFIX: &str = "M-";
 
 fn invalid(field: &'static str, message: &str) -> DomainError {
@@ -36,7 +37,7 @@ impl ManualReason {
     pub fn parse(code: Option<&str>, text: Option<&str>) -> Result<Self, DomainError> {
         let text = text.map(str::trim).filter(|text| !text.is_empty());
         let reason = match code.map(str::trim) {
-            None | Some("") => return Err(invalid("reason", "Escolha o motivo.")),
+            None | Some("") => Self::Other(REASON_NOT_GIVEN.to_string()),
             Some("scale_down") => Self::ScaleDown,
             Some("other_scale") => Self::OtherScale,
             Some("paper_ticket") => Self::PaperTicket,
@@ -161,12 +162,72 @@ impl SourceDocument {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ManualDecision {
+    pub at: DateTime<Utc>,
+    pub user_id: Uuid,
+}
+
+/// What a responsible person decided about a manual ticket.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum ManualApproval {
+    /// Typed before the rule existed, which counts as approved.
+    #[default]
+    NotRequired,
+    Waiting,
+    Approved(ManualDecision),
+    Refused(ManualDecision, String),
+}
+
+impl ManualApproval {
+    pub fn restore(
+        required: bool,
+        decision: Option<ManualDecision>,
+        refusal_reason: Option<String>,
+    ) -> Self {
+        match (required, decision, refusal_reason) {
+            (false, ..) => Self::NotRequired,
+            (true, None, _) => Self::Waiting,
+            (true, Some(decision), None) => Self::Approved(decision),
+            (true, Some(decision), Some(reason)) => Self::Refused(decision, reason),
+        }
+    }
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::NotRequired => "not_required",
+            Self::Waiting => "waiting",
+            Self::Approved(_) => "approved",
+            Self::Refused(..) => "refused",
+        }
+    }
+
+    pub fn is_required(&self) -> bool {
+        *self != Self::NotRequired
+    }
+
+    pub fn decision(&self) -> Option<&ManualDecision> {
+        match self {
+            Self::Approved(decision) | Self::Refused(decision, _) => Some(decision),
+            Self::NotRequired | Self::Waiting => None,
+        }
+    }
+
+    pub fn refusal_reason(&self) -> Option<&str> {
+        match self {
+            Self::Refused(_, reason) => Some(reason),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ManualTicketData {
     pub number: i64,
     pub reason: ManualReason,
     pub source_document: Option<SourceDocument>,
     pub created_by_user_id: Uuid,
     pub via_assistant: bool,
+    pub approval: ManualApproval,
 }
 
 impl ManualTicketData {
@@ -242,6 +303,12 @@ pub fn check_not_future(
         ));
     }
     Ok(())
+}
+
+pub fn manual_tractor_plate(input: Option<&str>) -> Result<Plate, DomainError> {
+    Plate::parse("tractor_plate", input.unwrap_or_default())?
+        .filter(|plate| plate.as_str().contains(char::is_numeric))
+        .ok_or_else(|| invalid("tractor_plate", "Informe a placa do cavalo."))
 }
 
 pub fn manual_trailer_plates(inputs: &[String]) -> Result<Vec<Plate>, DomainError> {
@@ -343,15 +410,37 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_or_unknown_reason_is_invalid_on_reason() {
+    fn a_reason_not_given_is_other_with_a_text_that_says_so() {
+        for code in [None, Some(""), Some("  ")] {
+            let reason = ManualReason::parse(code, None).unwrap();
+            assert_eq!(reason.code(), "other");
+            assert_eq!(reason.text(), Some("Não informado"));
+        }
         assert_eq!(
-            field_of(ManualReason::parse(None, None).unwrap_err()),
-            ("reason", "Escolha o motivo.".to_string())
+            field_of(ManualReason::parse(None, Some("Balança quebrada")).unwrap_err()).0,
+            "reason_text"
         );
+    }
+
+    #[test]
+    fn an_unknown_reason_is_invalid_on_reason() {
         assert_eq!(
             field_of(ManualReason::parse(Some("broken"), None).unwrap_err()).0,
             "reason"
         );
+    }
+
+    #[test]
+    fn the_tractor_plate_is_required_and_has_a_number() {
+        for input in [None, Some(""), Some(" - "), Some("SEM PLACA")] {
+            assert_eq!(
+                field_of(manual_tractor_plate(input).unwrap_err()),
+                ("tractor_plate", "Informe a placa do cavalo.".to_string())
+            );
+        }
+        for (input, plate) in [("abc-1d23", "ABC1D23"), ("AB 123 CD", "AB123CD")] {
+            assert_eq!(manual_tractor_plate(Some(input)).unwrap().as_str(), plate);
+        }
     }
 
     #[test]

@@ -9,7 +9,7 @@ import { restrictedTo } from "@/test/render";
 
 import { TICKET_ID, aTicket } from "../test/factories";
 import { renderPage, serveTicket, serveTickets } from "../test/helpers";
-import { APPROVE_LABEL, SINGLE_DISCOUNT_TEXT } from "./single-discount";
+import { APPROVE_LABEL, NO_DISCOUNT_TEXT, SINGLE_DISCOUNT_TEXT } from "./single-discount";
 import { TicketPage } from "./ticket-page";
 import { TicketsPage } from "./tickets-page";
 
@@ -60,6 +60,16 @@ describe("a ticket with a single discount", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(line.closest("[role='note']")).toHaveFocus();
     expect(screen.queryByText("Um só desconto")).not.toBeInTheDocument();
+  });
+
+  it("asks about an entry with no discount at all", async () => {
+    serveTicket(aTicket({ discounts: [], single_discount: { approval: null } }));
+    renderPage(<TicketPage id={TICKET_ID} />);
+
+    expect(await screen.findByText(NO_DISCOUNT_TEXT)).toBeInTheDocument();
+    expect(screen.getByText("Sem desconto")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: APPROVE_LABEL }));
+    expect(await screen.findByRole("dialog", { name: /não tem desconto mesmo\?$/ })).toBeInTheDocument();
   });
 
   it("shows the warning without the button to who cannot change tickets", async () => {

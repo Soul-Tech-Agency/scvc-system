@@ -1,7 +1,7 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { CircleCheck, Info, TriangleAlert } from "lucide-react";
+import { CircleCheck, Info, Trash2, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type ReactNode, type RefObject } from "react";
@@ -29,14 +29,23 @@ import { usePageError } from "@/lib/page-hold";
 import { todayInBrasilia } from "@/lib/period";
 import { useMediaQuery } from "@/lib/use-media-query";
 
+import type { ContractAdvance } from "../api/contract-advances";
 import { useContractLinks, type ContractLink } from "../api/contract-links";
-import { useContract, useTolerateContract, type Barter, type BarterPurchase, type Contract } from "../api/contracts";
+import {
+  RemovedContractError,
+  useContract,
+  useTolerateContract,
+  type Barter,
+  type BarterPurchase,
+  type Contract,
+} from "../api/contracts";
 import { useContractFixations, type Fixation } from "../api/fixations";
 import { contractKeys } from "../api/keys";
 import { LATEST_DELIVERIES, usePurchases } from "../api/purchases";
 import { useSales } from "../api/sales";
+import { CONTRACT_ADVANCES_OFFERED } from "../lib/contract-advances";
+import { REMOVED_CONTRACT_TEXTS, removedWhen } from "../lib/contract-removal";
 import {
-  CONTRACT_HAS_DELIVERIES,
   CONTRACT_KIND_TEXTS,
   NO_NUMBER_TEXT,
   contractBarterSentence,
@@ -70,10 +79,13 @@ import {
   inputPurchasePath,
   partnerPath,
   productPath,
+  titleHref,
 } from "../lib/paths";
 import { BlocksSkeleton, TitleSkeleton } from "./detail-parts";
 import { PrintContractButton } from "./print-contract-button";
 import { BrokerDueDateDialog } from "./broker-due-date-dialog";
+import { RegisterAdvanceDialog, ReverseAdvanceDialog } from "./contract-advance-dialogs";
+import { ContractAdvancesSection } from "./contract-advances-section";
 import { BrokerageSection } from "./contract-brokerage-section";
 import {
   CloseContractDialog,
@@ -99,6 +111,7 @@ import {
   ToBeFixedBadge,
 } from "./finance-badges";
 import { FixationDialog } from "./fixation-dialog";
+import { RestoreContractDialog } from "./restore-contract-dialog";
 import { RowActions, type RowAction } from "./row-actions";
 import { TextLink } from "@/components/shared/text-link";
 import { isSigned } from "../api/contract-attachments-contract";
@@ -124,10 +137,13 @@ export const CONTRACT_PAGE_TEXTS = {
   defineItems: "Definir os itens",
   changeItems: "Mudar os itens",
   commissions: "Ver as comissões deste contrato",
+  charge: "Cobrança da diferença",
+  seeCharge: "Ver a conta a receber",
   barter: "Troca por insumos",
   barterPurchases: "Compras de insumos da troca",
   barterExplained:
     "Cada entrega deste contrato compensa a conta a receber dela com a conta a pagar destes insumos, sem movimentar conta.",
+  askToRestore: "Para trazer de volta, peça ao dono.",
 };
 
 const TRAIL = [{ label: CONTRACT_PAGE_TEXTS.list, href: COMMERCIAL_PATHS.contracts }] as const;
@@ -244,8 +260,8 @@ function loadPriceLine(contract: Contract): string {
     : BY_VALUE_TEXTS.boardPrice;
 }
 
-function NumberValue({ contract, onChange }: { contract: Contract; onChange: () => void }) {
-  const canUpdate = useCan("contract:update");
+function NumberValue({ contract, onChange }: { contract: Contract; onChange?: () => void }) {
+  const canUpdate = useCan("contract:update") && onChange !== undefined;
   if (contract.number) {
     return (
       <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -275,7 +291,7 @@ function NumberValue({ contract, onChange }: { contract: Contract; onChange: () 
 
 function QualitySection({ contract }: { contract: Contract }) {
   const canUpdate = useCan("contract:update");
-  const editable = canUpdate && contract.status === "open";
+  const editable = canUpdate && contract.status === "open" && !contract.deleted_at;
   const empty = contract.quality_items.length === 0;
   return (
     <section aria-labelledby="padrao-de-classificacao" className="flex flex-col gap-3">
@@ -305,9 +321,9 @@ function AboutSection({
 }: {
   contract: Contract;
   today: string;
-  onNumber: () => void;
-  onBuyers: () => void;
-  buyersButton: RefObject<HTMLButtonElement | null>;
+  onNumber?: () => void;
+  onBuyers?: () => void;
+  buyersButton?: RefObject<HTMLButtonElement | null>;
 }) {
   const kind = kindOfContract(contract.kind);
   const canPartner = useCan("partner:read");
@@ -317,8 +333,9 @@ function AboutSection({
   const buyers = contract.buyers ?? [];
   const principal = buyers.find((buyer) => buyer.principal);
   const others = buyers.filter((buyer) => !buyer.principal);
-  const canChangeBuyers = canUpdate && kind === "sale" && contract.pricing === "fixed" && !contract.barter;
-  const over = contract.status === "open" && contract.delivery_until < today;
+  const canChangeBuyers =
+    onBuyers !== undefined && canUpdate && kind === "sale" && contract.pricing === "fixed" && !contract.barter;
+  const over = contract.status === "open" && !contract.deleted_at && contract.delivery_until < today;
   return (
     <section aria-labelledby="o-contrato" className="flex flex-col gap-3">
       <SectionHeading id="o-contrato">{CONTRACT_PAGE_TEXTS.about}</SectionHeading>
@@ -409,6 +426,21 @@ function AboutSection({
             </span>
           }
         />
+        {contract.shortfall ? (
+          <LabeledValue
+            label={CONTRACT_PAGE_TEXTS.charge}
+            value={
+              <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <Money value={contract.shortfall.amount} />
+                {contract.shortfall.title_id ? (
+                  <TextLink href={titleHref(contract.shortfall.title_id, "receivable")}>
+                    {CONTRACT_PAGE_TEXTS.seeCharge}
+                  </TextLink>
+                ) : null}
+              </span>
+            }
+          />
+        ) : null}
         <LabeledValue
           label="Observações"
           value={contract.notes ? <span className="whitespace-pre-line wrap-anywhere">{contract.notes}</span> : null}
@@ -640,9 +672,11 @@ type Opened =
   | { kind: "tolerance" }
   | { kind: "buyers" }
   | { kind: "broker-date" }
-  | { kind: "split-ticket" };
+  | { kind: "split-ticket" }
+  | { kind: "advance" }
+  | { kind: "reverse-advance"; advance: ContractAdvance };
 
-function ContractView({ contract }: { contract: Contract }) {
+function ContractView({ contract, query }: { contract: Contract; query: ReturnType<typeof useContract> }) {
   const router = useRouter();
   const isFarm = useActiveCompany()?.company.kind === "farm";
   const [today] = useState(() => todayInBrasilia());
@@ -670,6 +704,9 @@ function ContractView({ contract }: { contract: Contract }) {
     remove: useCan("contract:delete"),
     history: useCan("change_record:read"),
     commissions: useCan("commission:read"),
+    pay: useCan("settlement:create"),
+    readAccounts: useCan("account:read"),
+    reverse: useCan("settlement:delete"),
   };
   const queryClient = useQueryClient();
   const tolerance = useTolerateContract();
@@ -696,8 +733,9 @@ function ContractView({ contract }: { contract: Contract }) {
   const fixationsHeading = useRef<HTMLHeadingElement>(null);
   const linksHeading = useRef<HTMLHeadingElement>(null);
   const copiesHeading = useRef<HTMLHeadingElement>(null);
+  const advancesHeading = useRef<HTMLHeadingElement>(null);
   const buyersButton = useRef<HTMLButtonElement>(null);
-  const focusAfter = useRef<"page" | "fixations" | "links" | null>(null);
+  const focusAfter = useRef<"page" | "fixations" | "links" | "advances" | null>(null);
   const title = contractTitle(contract);
   const partner = contract.partner_name ?? REMOVED_PARTNER_LABEL;
 
@@ -771,7 +809,6 @@ function ContractView({ contract }: { contract: Contract }) {
             kind: "destructive" as const,
             label: "Remover",
             onSelect: () => show({ kind: "remove" }),
-            disabledHint: contract.delivered > 0 || contract.fixed > 0 ? CONTRACT_HAS_DELIVERIES : null,
           },
         ]
       : []),
@@ -785,6 +822,7 @@ function ContractView({ contract }: { contract: Contract }) {
     event.preventDefault();
     if (target === "fixations") fixationsHeading.current?.focus();
     else if (target === "links") linksHeading.current?.focus();
+    else if (target === "advances") advancesHeading.current?.focus();
     else focusPageHeading();
   };
   const refreshAll = () => {
@@ -842,6 +880,25 @@ function ContractView({ contract }: { contract: Contract }) {
     />
   );
   const removingLink = opened?.kind === "remove-link" ? opened.link : null;
+  const hasAdvances = (contract.advances?.items.length ?? 0) > 0;
+  const advancesSection =
+    contract.advances && (hasAdvances || CONTRACT_ADVANCES_OFFERED) ? (
+      <ContractAdvancesSection
+        contract={contract}
+        advances={contract.advances}
+        refreshing={query.isFetching}
+        failed={query.isRefetchError && !query.isFetching}
+        headingRef={advancesHeading}
+        onRetry={() => {
+          advancesHeading.current?.focus();
+          void query.refetch();
+        }}
+        onRegister={
+          CONTRACT_ADVANCES_OFFERED && open && can.pay && can.readAccounts ? () => show({ kind: "advance" }) : null
+        }
+        onReverse={can.reverse ? (advance) => show({ kind: "reverse-advance", advance }) : null}
+      />
+    ) : null;
 
   return (
     <div className="mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-8">
@@ -884,11 +941,13 @@ function ContractView({ contract }: { contract: Contract }) {
         }
       />
       <Notices contract={contract} today={today} onUndo={can.update ? () => void setTolerated(false) : null} />
+      {hasAdvances ? advancesSection : null}
       <AboutSection contract={contract} today={today} onNumber={() => show({ kind: "number" })} onBuyers={() => show({ kind: "buyers" })} buyersButton={buyersButton} />
       {contract.barter ? <BarterSection contract={contract} barter={contract.barter} /> : null}
       <SignedCopiesSection contract={contract} headingRef={copiesHeading} />
       {kind === "sale" ? <QualitySection contract={contract} /> : null}
       {progress ? <ValueProgressSection progress={progress} open={open} tolerated={Boolean(contract.tolerated || contract.within_tolerance)} /> : <ProgressSection contract={contract} />}
+      {hasAdvances ? null : advancesSection}
       {contract.brokerage ? (
         <BrokerageSection
           contract={contract}
@@ -960,7 +1019,11 @@ function ContractView({ contract }: { contract: Contract }) {
         open={visible && opened?.kind === "remove"}
         onOpenChange={changeVisible}
         onDone={leave}
-        onGone={leave}
+        onGone={() => setVisible(false)}
+        onGoTo={(section) => {
+          focusAfter.current = section;
+        }}
+        onCloseAutoFocus={closeAutoFocus}
       />
       <RemoveFixationDialog
         target={opened?.kind === "remove-fixation" ? opened.fixation : null}
@@ -1005,6 +1068,25 @@ function ContractView({ contract }: { contract: Contract }) {
         contractId={opened?.kind === "broker-date" ? contract.id : null}
         onGone={refreshContract}
       />
+      <RegisterAdvanceDialog
+        contract={contract}
+        open={visible && opened?.kind === "advance"}
+        onOpenChange={changeVisible}
+        onRegistered={() => {
+          focusAfter.current = "advances";
+        }}
+        onCloseAutoFocus={closeAutoFocus}
+      />
+      <ReverseAdvanceDialog
+        target={opened?.kind === "reverse-advance" ? opened.advance : null}
+        open={visible && opened?.kind === "reverse-advance"}
+        onOpenChange={changeVisible}
+        onReversed={() => {
+          focusAfter.current = "advances";
+        }}
+        onRefresh={() => void query.refetch()}
+        onCloseAutoFocus={closeAutoFocus}
+      />
       <RemoveLinkDialog
         target={removingLink}
         partnerName={removingLink ? linkPartner(removingLink, kind) : null}
@@ -1016,6 +1098,60 @@ function ContractView({ contract }: { contract: Contract }) {
         onGone={refreshAll}
         onCloseAutoFocus={closeAutoFocus}
       />
+    </div>
+  );
+}
+
+function RemovedContractView({ contract }: { contract: Contract }) {
+  const [today] = useState(() => todayInBrasilia());
+  const canRestore = useCan("contract:delete");
+  const canSeeHistory = useCan("change_record:read");
+  const [restoring, setRestoring] = useState(false);
+  const copiesHeading = useRef<HTMLHeadingElement>(null);
+  const title = contractTitle(contract);
+  return (
+    <div className="mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-8">
+      <DocumentTitle title={title} />
+      <PageHeader
+        className="pb-0"
+        title={title}
+        breadcrumb={<PageBreadcrumb trail={TRAIL} current={contract.partner_name ?? REMOVED_PARTNER_LABEL} />}
+        badges={
+          <>
+            <ContractKindBadge kind={contract.kind} />
+            <StatusBadge variant="outline" icon={Trash2} label={REMOVED_CONTRACT_TEXTS.badge} />
+          </>
+        }
+        actions={
+          canSeeHistory ? (
+            <RowActions
+              label={CONTRACT_PAGE_TEXTS.more}
+              actions={[{ kind: "link", label: "Ver histórico", href: historyPath("contract", contract.id) }]}
+              visibleLabel
+            />
+          ) : undefined
+        }
+      />
+      <Alert variant="info" role="status">
+        <Info aria-hidden="true" />
+        <AlertDescription>
+          <p>{`Contrato removido ${removedWhen(contract)}.`}</p>
+          <p className="whitespace-pre-line wrap-anywhere">
+            {contract.removal_reason ? `Motivo: ${contract.removal_reason}` : `${REMOVED_CONTRACT_TEXTS.noReason}.`}
+          </p>
+          {canRestore ? (
+            <Button type="button" variant="outline" className="mt-2 max-sm:w-full" onClick={() => setRestoring(true)}>
+              {REMOVED_CONTRACT_TEXTS.restore}
+            </Button>
+          ) : (
+            <p>{CONTRACT_PAGE_TEXTS.askToRestore}</p>
+          )}
+        </AlertDescription>
+      </Alert>
+      <AboutSection contract={contract} today={today} />
+      <SignedCopiesSection contract={contract} headingRef={copiesHeading} readOnly />
+      {kindOfContract(contract.kind) === "sale" ? <QualitySection contract={contract} /> : null}
+      <RestoreContractDialog target={contract} open={restoring} onOpenChange={setRestoring} />
     </div>
   );
 }
@@ -1038,8 +1174,19 @@ function ContractLoader({ id }: { id: string }) {
   const isFarm = useActiveCompany()?.company.kind === "farm";
   const contract = useContract(id);
   const contractError = usePageError(contract);
-  if (contract.isPending) return <LoadingContract />;
+  const [removed, setRemoved] = useState<Contract | null>(null);
+  const found = contract.error instanceof RemovedContractError ? contract.error.contract : null;
+  if (found && found !== removed && (removed || contractError)) setRemoved(found);
+  if (removed && contract.isSuccess) setRemoved(null);
   if (isForbidden(contractError)) return <ForbiddenState />;
+  if (removed) {
+    return isFarm && kindOfContract(removed.kind) === "purchase" ? (
+      <NotAvailableState />
+    ) : (
+      <RemovedContractView contract={removed} />
+    );
+  }
+  if (contract.isPending) return <LoadingContract />;
   if (isNotFound(contractError)) {
     return <NotFoundState listName={CONTRACT_PAGE_TEXTS.listLower} listHref={COMMERCIAL_PATHS.contracts} />;
   }
@@ -1052,7 +1199,7 @@ function ContractLoader({ id }: { id: string }) {
     );
   }
   if (isFarm && kindOfContract(contract.data.kind) === "purchase") return <NotAvailableState />;
-  return <ContractView contract={contract.data} />;
+  return <ContractView contract={contract.data} query={contract} />;
 }
 
 export function ContractPage({ id }: { id: string }) {

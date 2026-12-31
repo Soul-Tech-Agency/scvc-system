@@ -6,7 +6,7 @@ use crate::enterprise::entities::withholding_tax::WithholdingTax;
 use crate::enterprise::value_objects::calendar::{date_of, today};
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::competence::{Competence, PendingReason};
-use crate::enterprise::value_objects::money::{cents, value_of};
+use crate::enterprise::value_objects::money::{cents, round_div, value_of};
 use crate::enterprise::value_objects::producer_note::ProducerNote;
 use crate::enterprise::value_objects::text::NAME;
 use crate::enterprise::value_objects::withholding_rate::{FULL_RATE, WithholdingRate};
@@ -23,6 +23,7 @@ pub struct PurchaseWithholding {
     rate: WithholdingRate,
     amount: Option<i64>,
     status: WithholdingStatus,
+    guide_title_id: Option<Uuid>,
 }
 
 impl PurchaseWithholding {
@@ -33,6 +34,7 @@ impl PurchaseWithholding {
             rate: tax.rate(),
             amount: None,
             status: WithholdingStatus::Withheld,
+            guide_title_id: None,
         }
     }
 
@@ -55,7 +57,20 @@ impl PurchaseWithholding {
             rate,
             amount,
             status,
+            guide_title_id: None,
         })
+    }
+
+    pub fn on_guide(self, guide_title_id: Option<Uuid>) -> Self {
+        Self {
+            guide_title_id,
+            ..self
+        }
+    }
+
+    /// The month's payable (guia) it is on; `None` on the month's first one.
+    pub fn guide_title_id(&self) -> Option<Uuid> {
+        self.guide_title_id
     }
 
     pub fn tax_id(&self) -> Uuid {
@@ -144,6 +159,16 @@ pub struct LousaReference {
     pub board_price: i64,
 }
 
+/// The sacks above a fixed-price contract, at the price a person typed for them. The item has the
+/// whole purchase: its value is the two parts', and its price, their average.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OverContract {
+    pub contract_price_per_sack: i64,
+    pub quantity: i64,
+    pub price_per_sack: i64,
+    pub value: i64,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PurchaseItem {
     quantity: i64,
@@ -214,6 +239,7 @@ pub struct Purchase {
     spot_price: Option<SpotPrice>,
     lousa_reference: Option<LousaReference>,
     contract_id: Option<Uuid>,
+    over_contract: Option<OverContract>,
     item: PurchaseItem,
     producer_note: Option<ProducerNote>,
     withholdings: Vec<PurchaseWithholding>,
@@ -326,6 +352,7 @@ impl Purchase {
             spot_price: None,
             lousa_reference: None,
             contract_id: None,
+            over_contract: None,
             item: PurchaseItem::unpriced(draft.quantity),
             producer_note: None,
             withholdings: Vec::new(),
@@ -359,6 +386,7 @@ impl Purchase {
             spot_price: record.spot_price,
             lousa_reference: None,
             contract_id: record.contract_id,
+            over_contract: None,
             item: record.item,
             producer_note: record.producer_note,
             withholdings: record.withholdings,
@@ -650,6 +678,7 @@ impl Purchase {
             value: Some(value_of(self.quantity, price_per_sack)?),
         };
         self.lousa_reference = None;
+        self.over_contract = None;
         self.status = CommercialStatus::Priced;
         self.compute_withholdings()
     }
@@ -713,6 +742,41 @@ impl Purchase {
         Ok(())
     }
 
+    /// The `excess` above a fixed-price contract takes the price a person typed; what fits keeps
+    /// the contract's. A contract already passed leaves nothing inside it.
+    pub fn price_over_contract(
+        &mut self,
+        contract_price_per_sack: i64,
+        excess: i64,
+        price_per_sack: i64,
+    ) -> Result<(), DomainError> {
+        check_typed_price(price_per_sack)?;
+        let quantity = excess.min(self.quantity);
+        let inside = self.quantity - quantity;
+        let value = value_of(quantity, price_per_sack)?;
+        let total = i128::from(value_of(inside, contract_price_per_sack)?) + i128::from(value);
+        let weighted = i128::from(inside) * i128::from(contract_price_per_sack)
+            + i128::from(quantity) * i128::from(price_per_sack);
+        self.item.price_per_sack = Some(cents(round_div(weighted, i128::from(self.quantity)))?);
+        self.item.value = Some(cents(total)?);
+        self.over_contract = Some(OverContract {
+            contract_price_per_sack,
+            quantity,
+            price_per_sack,
+            value,
+        });
+        self.compute_withholdings()
+    }
+
+    pub fn over_contract(&self) -> Option<OverContract> {
+        self.over_contract
+    }
+
+    pub fn with_over_contract(mut self, over_contract: Option<OverContract>) -> Self {
+        self.over_contract = over_contract;
+        self
+    }
+
     pub fn lousa_reference(&self) -> Option<LousaReference> {
         self.lousa_reference
     }
@@ -753,6 +817,15 @@ impl Purchase {
 }
 
 #[cfg(test)]
+impl Purchase {
+    pub fn put_on_guide(&mut self, guide_title_id: Uuid) {
+        for withholding in &mut self.withholdings {
+            withholding.guide_title_id = Some(guide_title_id);
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use chrono::Days;
 
@@ -782,6 +855,46 @@ mod tests {
         assert_eq!(without.lousa_reference(), None);
         assert_eq!(without.item().board_price_id(), None);
         assert!(typed(0, None).is_err());
+    }
+
+    #[test]
+    fn only_the_sacks_above_the_contract_take_the_typed_price() {
+        let by_contract = |sacks: i64, excess: i64, price: i64| {
+            let mut purchase = purchase(sacks * 60_000);
+            purchase.withhold(&[tax("Funrural", 163)]).unwrap();
+            purchase
+                .price_by_contract(Uuid::now_v7(), 11_000, None)
+                .unwrap();
+            purchase
+                .price_over_contract(11_000, excess * 60_000, price)
+                .map(|()| purchase)
+        };
+
+        let split = by_contract(400, 100, 12_000).unwrap();
+        let over = split.over_contract().unwrap();
+        assert_eq!((over.quantity, over.value), (6_000_000, 1_200_000));
+        assert_eq!(split.value(), Some(3_300_000 + 1_200_000));
+        assert_eq!(split.item().quantity(), 24_000_000);
+        assert_eq!(split.item().price_per_sack(), Some(11_250));
+        assert_eq!(split.withheld_value(), Some(73_350));
+
+        let all_above = by_contract(100, 250, 12_000).unwrap();
+        assert_eq!(all_above.over_contract().unwrap().quantity, 6_000_000);
+        assert_eq!(all_above.item().price_per_sack(), Some(12_000));
+        assert_eq!(all_above.value(), Some(1_200_000));
+
+        assert!(by_contract(400, 100, 0).is_err());
+    }
+
+    #[test]
+    fn a_grain_of_dust_above_the_contract_still_has_a_price() {
+        let mut dust = purchase(2);
+        dust.price_by_contract(Uuid::now_v7(), 11_000, None)
+            .unwrap();
+        dust.price_over_contract(11_000, 1, 12_000).unwrap();
+
+        assert_eq!(dust.value(), Some(0));
+        assert_eq!(dust.item().price_per_sack(), Some(11_500));
     }
 
     fn purchase(quantity: i64) -> Purchase {

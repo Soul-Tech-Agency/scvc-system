@@ -41,8 +41,9 @@ use crate::enterprise::entities::revenue_code::RevenueCode;
 use crate::enterprise::entities::rubric::Rubric;
 use crate::enterprise::entities::run::{Run, RunVersion, current};
 use crate::enterprise::entities::run_document::RunDocument;
+use crate::enterprise::services::allocation::{default_in_effect, effective};
 use crate::enterprise::value_objects::competence::Competence;
-use crate::enterprise::value_objects::kinds::{RunType, VersionKind};
+use crate::enterprise::value_objects::kinds::{AllocationScope, RunType, VersionKind};
 
 pub fn conflict(constraint: &str) -> RepositoryError {
     RepositoryError::Conflict(constraint.to_string())
@@ -344,11 +345,21 @@ impl RubricRepository for FakeStore {
 impl CostCenterRepository for FakeStore {
     async fn in_use_from(
         &self,
-        _company_id: Uuid,
-        _id: Uuid,
+        company_id: Uuid,
+        id: Uuid,
         _at: chrono::DateTime<chrono::Utc>,
+        employee_ids: &[Uuid],
     ) -> Result<bool, RepositoryError> {
-        Ok(false)
+        Ok(self.allocations.lock().unwrap().iter().any(|allocation| {
+            allocation.is_live()
+                && allocation.company_id() == company_id
+                && employee_ids.contains(&allocation.employee_id())
+                && allocation
+                    .split()
+                    .shares()
+                    .iter()
+                    .any(|share| share.cost_center_id == id)
+        }))
     }
 
     async fn remove(
@@ -381,6 +392,20 @@ impl CostCenterRepository for FakeStore {
             .collect();
         centers.sort_by(|a, b| a.name().key_str().cmp(b.name().key_str()));
         Ok(centers)
+    }
+
+    async fn list_with_removed(
+        &self,
+        company_id: Uuid,
+    ) -> Result<Vec<CostCenter>, RepositoryError> {
+        Ok(self
+            .cost_centers
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|center| center.company_id() == company_id)
+            .cloned()
+            .collect())
     }
 
     async fn find(
@@ -1371,6 +1396,7 @@ impl AllocationRepository for FakeStore {
     async fn set(
         &self,
         allocations: &[Allocation],
+        expected: Option<Option<Uuid>>,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         for allocation in allocations {
@@ -1379,6 +1405,20 @@ impl AllocationRepository for FakeStore {
         }
         let mut stored = self.allocations.lock().unwrap();
         for allocation in allocations {
+            let recorded = || {
+                let (employee_id, month) = (allocation.employee_id(), allocation.valid_from());
+                match allocation.scope() {
+                    AllocationScope::Default => {
+                        default_in_effect(&stored, employee_id, month).map(Allocation::id)
+                    }
+                    AllocationScope::Month => {
+                        effective(&stored, employee_id, month, None, Uuid::nil(), &[]).allocation_id
+                    }
+                }
+            };
+            if expected.is_some_and(|expected| recorded() != expected) {
+                return Err(conflict("allocations_key"));
+            }
             for old in stored.iter_mut().filter(|old| {
                 old.is_live()
                     && old.company_id() == allocation.company_id()
@@ -1420,7 +1460,7 @@ impl AllocationRepository for FakeStore {
             old.is_live()
                 && old.company_id() == company_id
                 && old.employee_id() == employee_id
-                && old.scope() == crate::enterprise::value_objects::kinds::AllocationScope::Month
+                && old.scope() == AllocationScope::Month
                 && old.valid_from() == competence
         }) {
             *old = Allocation::restore(

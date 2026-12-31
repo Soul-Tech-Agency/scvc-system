@@ -26,6 +26,7 @@ export function PlantingExpensesWarning({ plantingId }: { plantingId: string | n
           Se uma delas pagou os produtos desta aplicação, o gasto conta duas vezes no custo do talhão. Você pode
           registrar mesmo assim.
         </p>
+        <p>Os valores abaixo já estão sem os descontos das contas.</p>
         <ul aria-label="Despesas deste talhão" className="max-h-48 list-disc overflow-y-auto pl-5" tabIndex={0}>
           {expenses.map((expense) => (
             <li key={`${expense.kind}-${expense.id}`} className="wrap-anywhere">

@@ -46,6 +46,7 @@ import { REQUESTS_PATH, editRequestHref, historyHref, productHref, taskHref, tas
 import { lockedLine, statusBlock, type BlockVariant } from "../lib/status-block";
 import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
 import { ApprovalDialog } from "./approval-dialog";
+import type { RenderCategory } from "./bill-fields";
 import { CancelRequestDialog, UndoDialog } from "./cancel-and-undo-dialogs";
 import { ChooseBuyDialog, type BuyFace } from "./choose-buy-dialog";
 import { MarkDialog } from "./mark-dialog";
@@ -512,12 +513,16 @@ function RequestView({
   request,
   launched,
   timedOut,
+  renderCategory,
+  onLaunched,
   onArrived,
   onRefresh,
 }: {
   request: PurchaseRequest;
   launched: boolean;
   timedOut: boolean;
+  renderCategory: RenderCategory | undefined;
+  onLaunched: () => void;
   onArrived: () => void;
   onRefresh: () => void;
 }) {
@@ -532,7 +537,8 @@ function RequestView({
   const blockHeading = useRef<HTMLHeadingElement>(null);
 
   const arrived = launched && !request.pending_expense;
-  const [cameFromLaunch] = useState(launched);
+  const [cameFromLaunch, setCameFromLaunch] = useState(launched);
+  if (launched && !cameFromLaunch) setCameFromLaunch(true);
   const recorded = request.status === "bought" && !request.pending_expense;
   const arrival = cameFromLaunch && recorded ? `${expenseState(request) ?? "Despesa lançada"}.` : "";
   useEffect(() => {
@@ -591,7 +597,7 @@ function RequestView({
         badges={
           <>
             <RequestStatusBadge status={request.status} />
-            <ExpenseBadge request={request} />
+            {launched && request.pending_expense ? null : <ExpenseBadge request={request} />}
           </>
         }
         description={`${request.requested_by} pediu em ${formatCalendarDate(request.requested_on)}`}
@@ -683,8 +689,12 @@ function RequestView({
         face={opened?.kind === "buy" ? opened.face : "buy"}
         approvalFrom={opened?.kind === "buy" ? opened.approvalFrom : null}
         open={dialogOpen && opened?.kind === "buy"}
+        renderCategory={renderCategory}
         onOpenChange={changeOpen}
-        onDone={() => afterAction()}
+        onDone={(saved, bill) => {
+          if ((bill === "created" || bill === "launched") && saved.pending_expense) onLaunched();
+          afterAction();
+        }}
         onRefresh={refreshAll}
         onCloseAutoFocus={onCloseAutoFocus}
       />
@@ -731,7 +741,7 @@ function RequestSkeleton() {
   );
 }
 
-export function PurchaseRequestPage({ id }: { id: string }) {
+export function PurchaseRequestPage({ id, renderCategory }: { id: string; renderCategory?: RenderCategory }) {
   const canRead = useCan("purchase_request:read");
   const queryClient = useQueryClient();
   const [expense, setExpense] = useQueryState("despesa", parseAsString);
@@ -766,6 +776,8 @@ export function PurchaseRequestPage({ id }: { id: string }) {
       request={request.data}
       launched={launched}
       timedOut={timedOut}
+      renderCategory={renderCategory}
+      onLaunched={() => void setExpense("lancada")}
       onArrived={onArrived}
       onRefresh={() => {
         restart();

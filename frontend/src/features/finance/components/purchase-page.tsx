@@ -17,7 +17,15 @@ import { PageHeader } from "@/components/shared/page-header";
 import { StillWaitingNotice } from "@/components/shared/still-waiting-notice";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableFooter,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
 import { focusPageHeading } from "@/lib/focus-page-heading";
@@ -27,13 +35,15 @@ import { formatPercent } from "@/lib/percent";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { ANOTHER_MODULE_WINDOW, useWaitWindow } from "@/lib/wait-window";
 
-import { purchaseKeys } from "../api/keys";
+import { contractKeys, purchaseKeys } from "../api/keys";
 import { purchaseQueryOptions, type Purchase } from "../api/purchases";
 import { takeArrivalFocus } from "../lib/arrival-focus";
 import {
   operationTitle,
+  partOrigin,
   producerName,
   purchaseMomentText,
+  purchaseParts,
   purchasePrice,
   purchasePriceOrigin,
   purchaseUsedBoardPrice,
@@ -56,9 +66,19 @@ import {
   titleHref,
 } from "../lib/paths";
 import { producerNoteLabel } from "../lib/producer-note";
-import { WITHHOLDING_REASON_TEXTS, WITHHOLDING_TEXTS, monthText, monthWithholdingsPath, withholdingLabel } from "../lib/withholdings";
+import { useSettlementAdvice } from "../lib/settlement-advice";
+import { useCanAll } from "../lib/use-can-all";
+import { usePurchaseNote, type PurchaseNote } from "../lib/use-purchase-note";
+import {
+  WITHHOLDING_REASON_TEXTS,
+  WITHHOLDING_TEXTS,
+  monthText,
+  monthWithholdingsPath,
+  withholdingLabel,
+} from "../lib/withholdings";
 import { TitleSkeleton } from "./detail-parts";
 import { CommercialStatusBadge, WithholdingStatusBadge, commercialStatusLabel } from "./finance-badges";
+import { LateNoteAlert } from "./late-note-alert";
 import {
   DetailSection,
   HarvestValue,
@@ -71,6 +91,7 @@ import {
 } from "./operation-parts";
 import { OperationReverse, reverseTargetOf, type ReverseTarget } from "./operation-reverse";
 import { PurchasePriceDialog } from "./purchase-price-dialog";
+import { PurchaseTaxMonth } from "./purchase-tax-month";
 import { RowActions, type RowAction } from "./row-actions";
 import { StatusBlock } from "./status-block";
 import { TextLink } from "@/components/shared/text-link";
@@ -89,7 +110,7 @@ export const PURCHASE_TEXTS = {
   refused: "O estoque recusou esta compra.",
   canceledText: "Esta compra foi cancelada e não gera conta a pagar.",
   undoneText:
-    "O estoque desfez o movimento desta compra. A conta a pagar foi desfeita e o grão voltou ao saldo do produtor.",
+    "O estoque desfez o movimento desta compra. A conta a pagar foi estornada e o grão voltou ao saldo do produtor.",
   revertedText:
     "O estoque desfez o movimento desta compra, mas a conta a pagar já tinha baixa e foi mantida. Estorne as baixas da conta para fechá-la.",
   register: "Registrar compra",
@@ -102,12 +123,17 @@ export const PURCHASE_TEXTS = {
     "A lousa muda ao longo do dia. Esta compra guarda a que usou: se uma lousa nova for lançada depois, o preço dela não muda.",
   money: "No financeiro e no estoque",
   noTitleYet: "Ainda não há: ela nasce quando o preço for definido.",
-  removed: "Removida.",
+  canceledNoTitle: "Nada a pagar: a compra foi cancelada.",
   awaitingShort: "Aguardando o estoque",
   fix: "Como corrigir",
-  fixPending: "Defina o preço para gerar a conta a pagar. Se a compra foi registrada por engano, estorne.",
-  fixPriced:
-    "Se esta compra foi registrada por engano, você pode estornar. O estoque volta ao que era e a conta a pagar fica como Estornada. Para mudar o preço ou a quantidade, estorne e registre a compra de novo. Para mudar só os impostos retidos, use «Mudar os impostos retidos» enquanto a conta a pagar não tem baixa.",
+  fixPending: (canPrice: boolean, canUndo: boolean) =>
+    `${canPrice ? "Defina o preço" : "Peça a quem pode definir o preço"} para gerar a conta a pagar. Se a compra foi registrada por engano, ${
+      canUndo ? "estorne" : "peça a quem pode estornar"
+    }.`,
+  fixPriced: (canRedo: boolean) =>
+    `Se esta compra foi registrada por engano, você pode estornar. O estoque volta ao que era e a conta a pagar fica como Estornada. Para mudar o preço ou a quantidade, ${
+      canRedo ? "estorne e registre a compra de novo" : "peça a quem pode estornar e registrar a compra de novo"
+    }. Para mudar só os impostos retidos, use «Mudar os impostos retidos» enquanto a conta a pagar não tem baixa.`,
   fixSettled:
     "A conta a pagar desta compra tem baixa. Estorne a baixa antes: com baixa, a compra não é desfeita.",
   fixCanceled: "Nada a corrigir: esta compra não vale. Registre outra, se for o caso.",
@@ -122,10 +148,12 @@ export const PURCHASE_TEXTS = {
   changeNote: "Mudar a resposta",
   changeTaxesLocked: "A conta a pagar desta compra já tem baixa. Estorne as baixas para mudar os impostos.",
   monthTaxes: "Ver os impostos retidos do mês",
-  taxesGoToMonth: "O imposto vai para a conta do governo do mês. A companhia retém e paga.",
+  taxesGoToMonth: "O imposto vai para a guia do mês. A companhia retém e paga.",
+  noteOnBill: "A nota está na conta a pagar desta compra.",
   grossLabel: "Valor da compra",
   withheldLabel: "Impostos retidos",
   netLabel: "A pagar ao produtor",
+  taxMonth: "Mês do imposto",
 };
 
 export function pricedSentence(
@@ -138,8 +166,8 @@ export function pricedSentence(
   return `A compra está registrada: ${formatMoney(purchase.value)} a pagar a ${producerName(purchase)}.`;
 }
 
-export function monthTaxesLinkText(purchasedOn: string): string {
-  return `Ver os impostos retidos de ${monthText(purchasedOn)}`;
+export function monthTaxesLinkText(competence: string): string {
+  return `Ver os impostos retidos de ${monthText(competence)}`;
 }
 
 function canChangeTaxes(purchase: Purchase): boolean {
@@ -199,6 +227,7 @@ function PurchaseStatus({
   const canUpdate = useCan("purchase:update");
   const canCreate = useCan("purchase:create");
   const canSeeTitles = useCan("title:read");
+  const advice = useSettlementAdvice();
   const titleLinks =
     canSeeTitles && purchase.title_id
       ? [{ href: titleHref(purchase.title_id, "payable"), label: PURCHASE_TEXTS.seeTitle }]
@@ -234,7 +263,7 @@ function PurchaseStatus({
   if (purchase.status === "reverted") {
     return (
       <StatusBlock variant="warning" icon={Undo2} title={commercialStatusLabel("reverted", "purchase")} headingRef={headingRef}>
-        <p>{PURCHASE_TEXTS.revertedText}</p>
+        <p>{advice(PURCHASE_TEXTS.revertedText)}</p>
         <StatusLinks links={titleLinks} />
       </StatusBlock>
     );
@@ -286,14 +315,19 @@ function ContractValue({ purchase }: { purchase: Purchase }) {
   );
 }
 
+type ValueRow = { quantity: number; price: number | null; origin: string | null; value: number | null };
+
 function ValuesSection({ purchase }: { purchase: Purchase }) {
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const item = purchase.items[0];
-  const price = purchasePrice(purchase);
-  const origin = purchasePriceOrigin(purchase);
-  const quantity = item?.quantity ?? purchase.quantity;
-  const value = item?.value ?? purchase.value;
-  const originCell = origin ?? <EmptyValue />;
+  const rows: ValueRow[] = purchaseParts(purchase)?.map((part) => ({ ...part, origin: partOrigin(part) })) ?? [
+    {
+      quantity: item?.quantity ?? purchase.quantity,
+      price: purchasePrice(purchase),
+      origin: purchasePriceOrigin(purchase),
+      value: item?.value ?? purchase.value,
+    },
+  ];
   return (
     <DetailSection id="valores" title={PURCHASE_TEXTS.values}>
       {isDesktop ? (
@@ -317,32 +351,58 @@ function ValuesSection({ purchase }: { purchase: Purchase }) {
               </TableRow>
             </TableHeader>
             <TableBody>
-              <TableRow className="hover:bg-transparent">
-                <TableCell className="px-3 text-right align-top">
-                  <Quantity value={quantity} unit="sc" abbr />
-                </TableCell>
-                <TableCell className="px-3 text-right align-top">
-                  <Money value={price} per="sc" />
-                </TableCell>
-                <TableCell className="px-3 align-top whitespace-normal wrap-anywhere">{originCell}</TableCell>
-                <TableCell className="px-3 text-right align-top">
-                  <Money value={value} />
-                </TableCell>
-              </TableRow>
+              {rows.map((row, index) => (
+                <TableRow key={row.origin} className="hover:bg-transparent">
+                  <TableCell className="px-3 text-right align-top">
+                    <Quantity value={row.quantity} unit="sc" abbr={index === 0} />
+                  </TableCell>
+                  <TableCell className="px-3 text-right align-top">
+                    <Money value={row.price} per="sc" />
+                  </TableCell>
+                  <TableCell className="px-3 align-top whitespace-normal wrap-anywhere">
+                    {row.origin ?? <EmptyValue />}
+                  </TableCell>
+                  <TableCell className="px-3 text-right align-top">
+                    <Money value={row.value} />
+                  </TableCell>
+                </TableRow>
+              ))}
             </TableBody>
+            {rows.length > 1 ? (
+              <TableFooter>
+                <TableRow className="hover:bg-transparent">
+                  <TableHead scope="row" colSpan={3} className="px-3 font-semibold">
+                    {PURCHASE_TEXTS.grossLabel}
+                  </TableHead>
+                  <TableCell className="px-3 text-right font-semibold">
+                    <Money value={purchase.value} />
+                  </TableCell>
+                </TableRow>
+              </TableFooter>
+            ) : null}
           </Table>
         </div>
       ) : (
-        <div aria-label={PURCHASE_TEXTS.valuesCaption} role="group" className="flex flex-col gap-2 surface p-3 text-base">
-          <p className="flex flex-wrap justify-between gap-2 tabular-nums">
-            <Quantity value={quantity} unit="sc" abbr />
-            <Money value={price} per="sc" />
-          </p>
-          <p className="text-sm text-muted-foreground wrap-anywhere">{originCell}</p>
-          <p className="flex justify-between gap-2 font-semibold">
-            <span>Valor</span>
-            <Money value={value} />
-          </p>
+        <div aria-label={PURCHASE_TEXTS.valuesCaption} role="group" className="flex flex-col gap-3 text-base">
+          {rows.map((row, index) => (
+            <div key={row.origin} className="flex flex-col gap-2 surface p-3">
+              <p className="flex flex-wrap justify-between gap-2 tabular-nums">
+                <Quantity value={row.quantity} unit="sc" abbr={index === 0} />
+                <Money value={row.price} per="sc" />
+              </p>
+              <p className="text-sm text-muted-foreground wrap-anywhere">{row.origin ?? <EmptyValue />}</p>
+              <p className="flex justify-between gap-2 font-semibold">
+                <span>Valor</span>
+                <Money value={row.value} />
+              </p>
+            </div>
+          ))}
+          {rows.length > 1 ? (
+            <p className="flex justify-between gap-2 rounded-lg bg-muted/50 p-3 font-semibold">
+              <span>{PURCHASE_TEXTS.grossLabel}</span>
+              <Money value={purchase.value} />
+            </p>
+          ) : null}
         </div>
       )}
       {purchaseUsedBoardPrice(purchase) ? (
@@ -352,13 +412,13 @@ function ValuesSection({ purchase }: { purchase: Purchase }) {
   );
 }
 
-function ProducerNoteRow({ purchase }: { purchase: Purchase }) {
+function ProducerNoteRow({ purchase, note }: { purchase: Purchase; note: PurchaseNote }) {
   const canUpdate = useCan("purchase:update");
   const canReadTaxes = useCan("withholding_tax:read");
   return (
     <LabeledValue
       label={PURCHASE_TEXTS.producerNote}
-      value={producerNoteLabel(purchase.producer_note)}
+      value={producerNoteLabel(purchase.producer_note, note === "linked" || note === "on_bill")}
       action={
         canUpdate && canReadTaxes && canChangeTaxes(purchase) ? (
           <TextLink href={purchaseWithholdingsEditPath(purchase.id)}>
@@ -370,10 +430,26 @@ function ProducerNoteRow({ purchase }: { purchase: Purchase }) {
   );
 }
 
+function NoteOnBill({ titleId }: { titleId: string | null }) {
+  const canSeeTitles = useCan("title:read");
+  return (
+    <>
+      {PURCHASE_TEXTS.noteOnBill}
+      {canSeeTitles && titleId ? (
+        <>
+          {" "}
+          <TextLink href={titleHref(titleId, "payable")}>{PURCHASE_TEXTS.seeTitle}</TextLink>
+        </>
+      ) : null}
+    </>
+  );
+}
+
 function ChangeTaxesButton({ purchase }: { purchase: Purchase }) {
   const canUpdate = useCan("purchase:update");
   const canReadTaxes = useCan("withholding_tax:read");
   const reasonId = useId();
+  const advice = useSettlementAdvice();
   if (!canUpdate || !canReadTaxes || (purchase.status !== "pending" && purchase.status !== "priced")) return null;
   const locked = purchase.status === "priced" && purchase.title_has_settlements === true;
   if (locked) {
@@ -383,7 +459,7 @@ function ChangeTaxesButton({ purchase }: { purchase: Purchase }) {
           {PURCHASE_TEXTS.changeTaxes}
         </Button>
         <p id={reasonId} className="max-w-xs text-sm text-muted-foreground md:text-right">
-          {PURCHASE_TEXTS.changeTaxesLocked}
+          {advice(PURCHASE_TEXTS.changeTaxesLocked)}
         </p>
       </div>
     );
@@ -398,6 +474,7 @@ function ChangeTaxesButton({ purchase }: { purchase: Purchase }) {
 function WithholdingsSection({ purchase }: { purchase: Purchase }) {
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const headingId = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
   if (purchase.withholdings.length === 0) return null;
   const pending = purchase.status === "pending";
   const reverted = purchase.withholdings.some((withholding) => withholding.status === "reverted");
@@ -410,7 +487,7 @@ function WithholdingsSection({ purchase }: { purchase: Purchase }) {
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-3">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <h2 id={headingId} className="text-lg font-semibold">
+        <h2 id={headingId} ref={heading} tabIndex={-1} className="text-lg font-semibold outline-none">
           {PURCHASE_TEXTS.taxes}
         </h2>
         <ChangeTaxesButton purchase={purchase} />
@@ -419,6 +496,7 @@ function WithholdingsSection({ purchase }: { purchase: Purchase }) {
         <LabeledValue label={PURCHASE_TEXTS.grossLabel} value={<Money value={purchase.gross_value} />} />
         <LabeledValue label={PURCHASE_TEXTS.withheldLabel} value={<Money value={purchase.withheld_value} />} />
         <LabeledValue label={PURCHASE_TEXTS.netLabel} value={<Money value={purchase.net_value} />} />
+        <LabeledValue label={PURCHASE_TEXTS.taxMonth} value={monthText(purchase.competence)} />
       </LabeledValueList>
       {isDesktop ? (
         <div className="surface">
@@ -469,11 +547,12 @@ function WithholdingsSection({ purchase }: { purchase: Purchase }) {
           ))}
         </ul>
       )}
+      <PurchaseTaxMonth purchase={purchase} heading={heading} />
       <div className="flex max-w-prose flex-col items-start gap-1 text-sm text-muted-foreground">
         {pending ? <p>{WITHHOLDING_TEXTS.laterAmounts}</p> : null}
         {reverted ? <p>{WITHHOLDING_TEXTS.revertedExplained}</p> : null}
         <p>{PURCHASE_TEXTS.taxesGoToMonth}</p>
-        <TextLink href={monthWithholdingsPath(purchase.purchased_on)}>{monthTaxesLinkText(purchase.purchased_on)}</TextLink>
+        <TextLink href={monthWithholdingsPath(purchase.competence)}>{monthTaxesLinkText(purchase.competence)}</TextLink>
       </div>
     </section>
   );
@@ -482,7 +561,7 @@ function WithholdingsSection({ purchase }: { purchase: Purchase }) {
 function MoneyAndStock({ purchase }: { purchase: Purchase }) {
   const canSeeMovements = useCan("movement:read");
   let title: ReactNode;
-  if (purchase.status === "canceled") title = PURCHASE_TEXTS.removed;
+  if (purchase.status === "canceled" && purchase.title_id === null) title = PURCHASE_TEXTS.canceledNoTitle;
   else if (purchase.title_id) title = <TitleSummary record={purchase} kind="payable" reverted={purchase.status === "reverted"} />;
   else if (purchase.status === "pending") title = PURCHASE_TEXTS.noTitleYet;
   else title = null;
@@ -515,8 +594,10 @@ function FixSection({
 }) {
   const canUpdate = useCan("purchase:update");
   const canCreate = useCan("purchase:create");
+  const canRedo = useCanAll("movement:create", "purchase:create", "partner:read", "product:read", "harvest:read");
   const canReverseMovements = useCan("movement:create");
   const canSeeTitles = useCan("title:read");
+  const advice = useSettlementAdvice();
   const reverseButton =
     canReverseMovements && canReverse(purchase) ? (
       <Button
@@ -532,7 +613,7 @@ function FixSection({
   if (purchase.status === "pending") {
     body = (
       <>
-        <p className="max-w-prose text-sm">{PURCHASE_TEXTS.fixPending}</p>
+        <p className="max-w-prose text-sm">{PURCHASE_TEXTS.fixPending(canUpdate, canReverseMovements)}</p>
         <div className="flex flex-wrap gap-3">
           {canUpdate ? (
             <Button type="button" variant="outline" onClick={onDefinePrice} className="max-sm:w-full">
@@ -546,12 +627,12 @@ function FixSection({
   } else if (purchase.status === "priced") {
     body = (
       <>
-        <p className="max-w-prose text-sm">{PURCHASE_TEXTS.fixPriced}</p>
+        <p className="max-w-prose text-sm">{PURCHASE_TEXTS.fixPriced(canRedo)}</p>
         {purchase.title_has_settlements ? (
           <Alert variant="warning" role="status">
             <TriangleAlert aria-hidden="true" />
             <AlertDescription className="flex flex-col items-start gap-1">
-              <p>{PURCHASE_TEXTS.fixSettled}</p>
+              <p>{advice(PURCHASE_TEXTS.fixSettled)}</p>
               {canSeeTitles && purchase.title_id ? (
                 <TextLink href={titleHref(purchase.title_id, "payable")} className="text-current underline">
                   {PURCHASE_TEXTS.seeTitle}
@@ -566,7 +647,7 @@ function FixSection({
   } else if (purchase.status === "reverted") {
     body = (
       <div className="flex flex-col items-start gap-1 text-sm">
-        <p>{PURCHASE_TEXTS.fixReverted}</p>
+        <p>{advice(PURCHASE_TEXTS.fixReverted)}</p>
         {canSeeTitles && purchase.title_id ? (
           <TextLink href={titleHref(purchase.title_id, "payable")}>{PURCHASE_TEXTS.seeTitle}</TextLink>
         ) : null}
@@ -618,6 +699,7 @@ function PurchaseView({
   const canReverseMovements = useCan("movement:create");
   const canSeeHistory = useCan("change_record:read");
   const canReadTaxes = useCan("withholding_tax:read");
+  const note = usePurchaseNote(purchase);
   const statusHeading = useRef<HTMLHeadingElement>(null);
   const finished = useRef(false);
   const [pricing, setPricing] = useState(false);
@@ -644,7 +726,7 @@ function PurchaseView({
       ? [{ kind: "link" as const, label: PURCHASE_TEXTS.changeTaxes, href: purchaseWithholdingsEditPath(purchase.id) }]
       : []),
     ...(purchase.withholdings.length > 0
-      ? [{ kind: "link" as const, label: PURCHASE_TEXTS.monthTaxes, href: monthWithholdingsPath(purchase.purchased_on) }]
+      ? [{ kind: "link" as const, label: PURCHASE_TEXTS.monthTaxes, href: monthWithholdingsPath(purchase.competence) }]
       : []),
     ...(canSeeHistory
       ? [{ kind: "link" as const, label: "Ver histórico", href: historyPath("purchase", purchase.id) }]
@@ -689,6 +771,7 @@ function PurchaseView({
         onDefinePrice={() => setPricing(true)}
         headingRef={statusHeading}
       />
+      <LateNoteAlert purchase={purchase} />
       <DetailSection id="a-compra" title={PURCHASE_TEXTS.about}>
         <LabeledValueList>
           <LabeledValue
@@ -703,7 +786,7 @@ function PurchaseView({
                 {purchaseMomentText(purchase)}
               </time>
             } />
-          <ProducerNoteRow purchase={purchase} />
+          <ProducerNoteRow purchase={purchase} note={note} />
           {purchase.withholding_reason ? (
             <LabeledValue label={WITHHOLDING_REASON_TEXTS.shown} value={purchase.withholding_reason} />
           ) : null}
@@ -719,7 +802,11 @@ function PurchaseView({
       <ValuesSection purchase={purchase} />
       <WithholdingsSection purchase={purchase} />
       <MoneyAndStock purchase={purchase} />
-      <OperationInvoices operation="purchase" operationId={purchase.id} />
+      <OperationInvoices
+        operation="purchase"
+        operationId={purchase.id}
+        empty={note === "reading" ? null : note === "on_bill" ? <NoteOnBill titleId={purchase.title_id} /> : undefined}
+      />
       <FixSection purchase={purchase} onDefinePrice={() => setPricing(true)} onReverse={openReverse} />
       {canSeeHistory ? (
         <TextLink href={historyPath("purchase", purchase.id)} className="self-start">
@@ -767,6 +854,7 @@ function PurchaseLoader({ id }: { id: string }) {
   const [track, setTrack] = useState<Track>({ waited: false, status: null, movement: null, text: "" });
   const purchase = useQuery({
     ...purchaseQueryOptions(id),
+    staleTime: 0,
     refetchInterval: wait.refetchWhile(
       (data: Purchase) =>
         isWaiting(data) || (reversalAsked && (data.status === "pending" || data.status === "priced")),
@@ -774,6 +862,11 @@ function PurchaseLoader({ id }: { id: string }) {
   });
   const purchaseError = usePageError(purchase);
   const data = purchase.data;
+  const undone = reversalAsked && data !== undefined && data.status !== "pending" && data.status !== "priced";
+
+  useEffect(() => {
+    if (undone) void queryClient.invalidateQueries({ queryKey: contractKeys.all });
+  }, [undone, queryClient]);
 
   if (data && (data.status !== track.status || data.stock_movement_id !== track.movement)) {
     setTrack({

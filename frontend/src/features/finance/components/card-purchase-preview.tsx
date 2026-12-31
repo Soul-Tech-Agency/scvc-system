@@ -7,6 +7,7 @@ import { ErrorAlert } from "@/components/shared/error-state";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Skeleton } from "@/components/ui/skeleton";
 import { errorMessage } from "@/lib/api/api-error";
+import { closedMonthText } from "@/lib/month";
 import { useDebouncedCallback } from "@/lib/use-debounced-callback";
 
 import { useCardPurchaseBills } from "../api/card-bills";
@@ -84,7 +85,7 @@ export function CardPurchasePreview({
             <Warning text={paidText(bills[0].open_amount)} />
           ) : null}
           {preview.data.refused ? (
-            <Warning text={isCharge ? CARD_TEXTS.chargeRefused : CARD_TEXTS.purchaseRefused} />
+            <Warning text={closedMonthText(asked.settled_on.slice(0, 7))} />
           ) : (
             preview.data.reopened.map((bill) => <Warning key={bill.due_on} text={laterBillReopensText(bill)} />)
           )}

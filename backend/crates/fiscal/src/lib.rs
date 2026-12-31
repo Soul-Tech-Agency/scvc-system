@@ -24,10 +24,13 @@ pub use application::ports::tax_rule_history::{
     ACTION_PREFIX as TAX_RULE_HISTORY_ACTION_PREFIX, ENTITY as TAX_RULE_HISTORY_ENTITY,
     TaxRuleChange, TaxRuleHistory,
 };
-pub use application::ports::ticket_directory::{TicketDirectory, TicketInfo, TicketVehicles};
+pub use application::ports::ticket_directory::{
+    TicketDirectory, TicketInfo, TicketVehicles, WeighedTicket,
+};
 pub use application::usecases::import::{
     IMPORT_PERMISSION, PERMISSION as INVOICE_CREATE_PERMISSION,
 };
+pub use enterprise::value_objects::import::is_verified;
 pub use enterprise::value_objects::invoice::{IssueStatus, OperationKind};
 pub use enterprise::value_objects::nfe_environment::NfeEnvironment;
 pub use enterprise::value_objects::technical_supplier::{SupplierField, TechnicalSupplier};
@@ -36,14 +39,16 @@ pub use infra::database::export::export_company_page;
 pub use infra::database::public_queries::{
     ActiveIssuedInvoice, DuplicataRef, FiscalNoteRef, NoteForTitle, ProfilePrint,
     active_issued_invoices_for_sales, find_fiscal_notes_by_access_key, find_note_for_title,
-    find_profile_for_print,
+    find_note_of_ticket, find_note_reading, find_profile_for_print,
 };
 pub use infra::database::write_idempotency::sweep_write_idempotency;
 pub use infra::events::subscribers;
 pub use infra::gateways::icp_brasil_signature::{
     ALLOW_LEGACY_SHA1_CHAIN, RAIZ_V1_SHA256, signature_anchors,
 };
-pub use infra::http::{ApiDoc, router, router_with_history};
+pub use infra::http::{
+    ApiDoc, invoice_tickets_router, purchase_draft_router, router, router_with_history,
+};
 pub use infra::jobs::{
     ChecksCursor, RETENTION_PURGE_DEFAULT, alert_expiring_certificates, check_processing_invoices,
     expand_invoice_import_zips, expire_invoice_imports, move_invoice_files,
@@ -73,6 +78,10 @@ pub const PERMISSIONS: &[&str] = &[
 ];
 
 pub const COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::Farm, CompanyKind::GrainMerchant];
+
+pub const INVOICE_TICKET_COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::GrainMerchant];
+
+pub const PURCHASE_DRAFT_COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::GrainMerchant];
 
 pub async fn migrate(db: impl Acquire<'_, Database = Postgres>) -> sqlx::Result<()> {
     sqlx::migrate!().run(db).await?;
@@ -150,6 +159,12 @@ mod tests {
             COMPANY_KINDS,
             [CompanyKind::Farm, CompanyKind::GrainMerchant]
         );
+    }
+
+    #[test]
+    fn a_notes_ticket_and_the_purchase_it_fills_serve_only_grain_merchants() {
+        assert_eq!(INVOICE_TICKET_COMPANY_KINDS, [CompanyKind::GrainMerchant]);
+        assert_eq!(PURCHASE_DRAFT_COMPANY_KINDS, [CompanyKind::GrainMerchant]);
     }
 
     #[sqlx::test(migrations = false)]

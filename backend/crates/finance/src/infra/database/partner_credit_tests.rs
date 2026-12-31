@@ -3,35 +3,41 @@ use shared_kernel::{DomainError, PageRequest, RepositoryError, UseCaseError};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::bank_statement_repository::PgBankStatementRepository;
 use super::company_data_repository::PgCompanyDataRepository;
 use super::dashboard_queries::find_receiving_capacity_totals;
-use super::document_tests::Docs;
+use super::document_tests::{Docs, form, pdf};
 use super::export::export_company;
-use crate::application::repositories::traits::bank_statement_repository::{
-    BankStatementRepository, SystemOrigin,
-};
 use crate::application::repositories::traits::transaction_repository::TransactionFilter;
 use crate::application::usecases::company::purge::{
     PurgeCompanyFinanceRequest, PurgeCompanyFinanceUseCase,
 };
-use crate::application::usecases::fixtures::{date, inbox};
+use crate::application::usecases::document::create::CreateForm;
+use crate::application::usecases::document::link::UnlinkDocumentUseCase;
+use crate::application::usecases::document::replace::ReplaceDocumentUseCase;
+use crate::application::usecases::fixtures::{date, inbox, owner};
 use crate::application::usecases::forget_encontro_reasons::ForgetEncontroReasonsUseCase;
+use crate::application::usecases::partner_credit::give_back::{
+    ReturnCreditRequest, ReturnCreditUseCase,
+};
+use crate::application::usecases::partner_credit::undo::{
+    UndoCreditMoveRequest, UndoCreditMoveUseCase,
+};
+use crate::application::usecases::partner_credit::use_on_bill::{
+    UseCreditRequest, UseCreditUseCase,
+};
 use crate::application::usecases::receiving_capacity::{
     ReceivingCapacityRequest, ReceivingCapacityUseCase,
 };
 use crate::application::usecases::settlement::remove::{
     RemoveSettlementRequest, RemoveSettlementUseCase,
 };
-use crate::application::usecases::settlement::update::{
-    UpdateSettlementRequest, UpdateSettlementUseCase,
-};
 use crate::application::usecases::title::get::{GetTitleRequest, GetTitleUseCase};
-use crate::application::usecases::transaction::remove::{
-    RemoveTransactionRequest, RemoveTransactionUseCase,
-};
+use crate::enterprise::entities::document::LinkTarget;
+use crate::enterprise::entities::partner_credit::PartnerCreditMove;
 use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::entities::title::Title;
+use crate::enterprise::value_objects::calendar::today;
+use crate::enterprise::value_objects::doc_type::DocType;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
@@ -51,23 +57,9 @@ async fn sold(docs: &Docs) -> (Title, Settlement) {
     (title, settlement)
 }
 
-async fn reverse_by_id(docs: &Docs, id: Uuid) -> Result<(), UseCaseError> {
-    RemoveSettlementUseCase::new(docs.repositories.clone(), docs.kit.ports.clone())
-        .handle(
-            &docs.owner(),
-            RemoveSettlementRequest {
-                id,
-                reason: REASON.to_string(),
-            },
-        )
-        .await
-        .map(|_| ())
-}
-
 async fn reverse(docs: &Docs, settlement: &Settlement, keep: bool) -> Result<(), UseCaseError> {
     RemoveSettlementUseCase::new(docs.repositories.clone(), docs.kit.ports.clone())
         .keeping_as_credit(keep)
-        .allowing_credit()
         .handle(
             &docs.owner(),
             RemoveSettlementRequest {
@@ -266,65 +258,166 @@ async fn the_kept_entry_leaves_the_category_of_the_sale_in_the_statement(pool: P
     assert_eq!(kept[0].transaction.amount(), 41_000);
 }
 
-/// The rows the next version writes when 300,00 of the credit pays a bill of the same customer and
-/// 50,00 goes back to him: the bill's payment and the entry out.
-async fn moved_by_the_next_version(docs: &Docs, kept: &Settlement, bill: &Title) -> (Uuid, Uuid) {
-    let (payment_id, entry_id) = (Uuid::now_v7(), Uuid::now_v7());
-    sqlx::query(
-        "WITH credit AS (
-           SELECT c.id, c.company_id, c.created_by, s.account_id
-           FROM finance.partner_credits c
-           JOIN finance.settlements s ON s.id = c.settlement_id
-           WHERE s.id = $1
-         ), used AS (
-           INSERT INTO finance.offsets
-             (id, company_id, amount, settled_on, created_at, purpose, reason, created_by)
-           SELECT $2, company_id, 30000, DATE '2026-10-20', now(), 'credit_use',
-                  'Crédito do cliente usado nesta conta.', created_by
-           FROM credit
-         ), payment AS (
-           INSERT INTO finance.settlements
-             (id, company_id, title_id, installment_number, amount, interest, discount,
-              settled_on, created_at, kind, offset_id)
-           SELECT $3, company_id, $4, 1, 30000, 0, 0, DATE '2026-10-20', now(), 'offset', $2
-           FROM credit
-         ), installment AS (
-           UPDATE finance.installments SET settled = 30000 WHERE title_id = $4
-         ), entry AS (
-           INSERT INTO finance.transactions
-             (id, company_id, account_id, direction, amount, occurred_on, description, origin,
-              origin_id, created_at)
-           SELECT $5, company_id, account_id, 'out', 5000, DATE '2026-10-20', 'Conta',
-                  'credit_return', $6, now()
-           FROM credit
-         )
-         INSERT INTO finance.partner_credit_moves
-           (id, company_id, partner_credit_id, offset_id, transaction_id, document_ids, amount,
-            moved_on, created_by, created_at)
-         SELECT $7, company_id, id, $2, NULL::uuid, ARRAY[]::uuid[], 30000, DATE '2026-10-20',
-                created_by, now()
-         FROM credit
-         UNION ALL
-         SELECT $6, company_id, id, NULL::uuid, $5, ARRAY[$6], 5000, DATE '2026-10-20',
-                created_by, now()
-         FROM credit",
-    )
-    .bind(kept.id())
-    .bind(Uuid::now_v7())
-    .bind(payment_id)
-    .bind(bill.id())
-    .bind(entry_id)
-    .bind(Uuid::now_v7())
-    .bind(Uuid::now_v7())
-    .execute(&docs.pool)
-    .await
-    .unwrap();
-    (payment_id, entry_id)
+const WIDEN_DOWN: &str = include_str!(
+    "../../../migrations/20270219100000_widen_offsets_purpose_and_transactions_origin.down.sql"
+);
+const MOVES_DOWN: &str =
+    include_str!("../../../migrations/20270219110000_create_partner_credit_moves.down.sql");
+const LIVE_MOVES: &str =
+    "SELECT count(*) FROM finance.partner_credit_moves WHERE reversed_at IS NULL";
+
+fn code<T>(result: Result<T, UseCaseError>) -> String {
+    match result {
+        Ok(_) => "ok".to_string(),
+        Err(UseCaseError::Domain(DomainError::Rule { code, .. })) => code.to_string(),
+        Err(UseCaseError::Conflict { code, .. }) => code.to_string(),
+        Err(UseCaseError::NotFound(_)) => "not_found".to_string(),
+        Err(UseCaseError::Repository(RepositoryError::Conflict(name))) => name,
+        Err(error) => panic!("unexpected error: {error:?}"),
+    }
+}
+
+/// A credit of 410,00 of the customer, from this payment.
+async fn credited(docs: &Docs) -> (Uuid, Title, Settlement) {
+    let (title, settlement) = sold(docs).await;
+    reverse(docs, &settlement, true).await.unwrap();
+    let credit_id = docs
+        .repositories
+        .settlements
+        .partner_credits(docs.company_id(), title.partner_id().unwrap())
+        .await
+        .unwrap()[0]
+        .credit
+        .id;
+    (credit_id, title, settlement)
 }
 
 async fn next_bill(docs: &Docs) -> Title {
     docs.title_with(TitleKind::Receivable, &docs.expense, TitleOrigin::Manual)
         .await
+}
+
+async fn use_credit(
+    docs: &Docs,
+    credit_id: Uuid,
+    title: &Title,
+    amount: i64,
+) -> Result<PartnerCreditMove, UseCaseError> {
+    let stored = docs
+        .repositories
+        .titles
+        .find(docs.company_id(), title.id())
+        .await?
+        .unwrap();
+    UseCreditUseCase::new(docs.repositories.clone())
+        .handle(
+            &docs.owner(),
+            UseCreditRequest {
+                credit_id,
+                title_id: title.id(),
+                version: stored.version(),
+                amount,
+            },
+        )
+        .await
+}
+
+async fn give_back(
+    docs: &Docs,
+    credit_id: Uuid,
+    amount: i64,
+    refund_document_id: Uuid,
+) -> Result<PartnerCreditMove, UseCaseError> {
+    ReturnCreditUseCase::new(docs.repositories.clone())
+        .handle(
+            &docs.owner(),
+            ReturnCreditRequest {
+                credit_id,
+                account_id: docs.account.id(),
+                amount,
+                returned_on: date("2026-10-20"),
+                refund_document_id,
+                amount_confirmed: false,
+            },
+        )
+        .await
+}
+
+async fn undo(docs: &Docs, entry: &PartnerCreditMove) -> Result<PartnerCreditMove, UseCaseError> {
+    UndoCreditMoveUseCase::new(docs.repositories.clone())
+        .handle(
+            &docs.owner(),
+            UndoCreditMoveRequest {
+                credit_id: entry.credit_id,
+                move_id: entry.id,
+                reason: REASON.to_string(),
+            },
+        )
+        .await
+}
+
+fn refund(settlement: &Settlement) -> CreateForm {
+    CreateForm {
+        refund: true,
+        ..form(
+            DocType::Comprovante,
+            &[LinkTarget::Settlement(settlement.id())],
+        )
+    }
+}
+
+/// The id of a proof of a refund attached to this payment.
+async fn proof(docs: &Docs, settlement: &Settlement, marker: &str) -> Uuid {
+    let saved = docs.attach(refund(settlement), pdf(marker)).await;
+    saved.view.document.id()
+}
+
+async fn unlink(docs: &Docs, document_id: Uuid) -> Result<(), UseCaseError> {
+    let views = docs
+        .repositories
+        .documents
+        .views(docs.company_id(), &[document_id], &[])
+        .await?;
+    let link = views[0].visible_links().next().unwrap().link.id;
+    UnlinkDocumentUseCase::new(docs.documents())
+        .handle(&docs.owner(), document_id, link)
+        .await
+        .map(|_| ())
+}
+
+async fn may_replace(docs: &Docs, document_id: Uuid) -> String {
+    let permit = ReplaceDocumentUseCase::new(docs.documents())
+        .authorize(&docs.owner(), document_id)
+        .await;
+    code(permit.map(|_| ()))
+}
+
+fn refused_field<T>(result: Result<T, UseCaseError>) -> &'static str {
+    match result {
+        Err(UseCaseError::Domain(DomainError::Invalid { field, .. })) => field,
+        Err(error) => panic!("unexpected error: {error:?}"),
+        Ok(_) => "ok",
+    }
+}
+
+async fn balance(docs: &Docs, credit_id: Uuid) -> i64 {
+    docs.repositories
+        .settlements
+        .partner_credit(docs.company_id(), credit_id)
+        .await
+        .unwrap()
+        .unwrap()
+        .balance()
+}
+
+async fn cash(docs: &Docs) -> i64 {
+    docs.repositories
+        .accounts
+        .view(docs.company_id(), docs.account.id())
+        .await
+        .unwrap()
+        .unwrap()
+        .balance
 }
 
 /// How much grain the company may still receive, the same in the report and on the panel.
@@ -348,20 +441,98 @@ async fn capacity(docs: &Docs) -> i64 {
     report.capacity.unwrap()
 }
 
+/// What the category of the sale received, whatever the day.
+async fn received(docs: &Docs) -> i64 {
+    docs.repositories
+        .categories
+        .report(docs.company_id(), date("2026-01-01"), today())
+        .await
+        .unwrap()
+        .iter()
+        .find(|totals| totals.category_id == docs.expense.id())
+        .map_or(0, |totals| totals.done)
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_credit_used_counts_the_income_once_and_never_as_cash(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let (credit_id, ..) = credited(&docs).await;
+    let next = next_bill(&docs).await;
+    let kept = cash(&docs).await;
+    assert_eq!(received(&docs).await, 0);
+
+    let entry = use_credit(&docs, credit_id, &next, 30_000).await.unwrap();
+
+    assert_eq!(cash(&docs).await, kept);
+    assert_eq!(received(&docs).await, 30_000);
+    assert_eq!(balance(&docs, credit_id).await, 11_000);
+
+    undo(&docs, &entry).await.unwrap();
+
+    assert_eq!(cash(&docs).await, kept);
+    assert_eq!(received(&docs).await, 0);
+    assert_eq!(balance(&docs, credit_id).await, 41_000);
+    assert_eq!(count(&docs, LIVE_MOVES).await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_credit_is_returned_only_with_a_proof_no_other_return_used(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let (credit_id, _, settlement) = credited(&docs).await;
+    let kept = cash(&docs).await;
+    assert_eq!(
+        code(give_back(&docs, credit_id, 10_000, Uuid::now_v7()).await),
+        "refund_proof_required"
+    );
+
+    let one = proof(&docs, &settlement, "devolucao um").await;
+    let first = give_back(&docs, credit_id, 10_000, one).await.unwrap();
+
+    assert_eq!(cash(&docs).await, kept - 10_000);
+    assert_eq!(received(&docs).await, 0);
+    assert_eq!(balance(&docs, credit_id).await, 31_000);
+    assert_eq!(
+        refused_field(give_back(&docs, credit_id, 5_000, one).await),
+        "refund_document_id"
+    );
+
+    let other = proof(&docs, &settlement, "devolucao dois").await;
+    assert_eq!(
+        code(give_back(&docs, credit_id, 31_001, other).await),
+        "customer_credit_exceeded"
+    );
+    give_back(&docs, credit_id, 31_000, other).await.unwrap();
+    assert_eq!(cash(&docs).await, kept - 41_000);
+
+    undo(&docs, &first).await.unwrap();
+
+    assert_eq!(cash(&docs).await, kept - 31_000);
+    assert_eq!(balance(&docs, credit_id).await, 10_000);
+    assert_eq!(code(give_back(&docs, credit_id, 10_000, one).await), "ok");
+}
+
 #[sqlx::test(migrations = false)]
 async fn the_report_and_the_panel_take_what_is_left_of_a_credit_off_the_capacity(pool: PgPool) {
     let docs = Docs::new(&pool).await;
-    let own_money = capacity(&docs).await;
-    let (sale, kept) = sold(&docs).await;
+    let own_money = cash(&docs).await;
+    let (credit_id, sale, settlement) = credited(&docs).await;
+    let next = next_bill(&docs).await;
     let expected = own_money + sale.amount();
-    reverse(&docs, &kept, true).await.unwrap();
+    assert_eq!(cash(&docs).await, own_money + 41_000);
     assert_eq!(capacity(&docs).await, expected);
 
-    let bill = next_bill(&docs).await;
-    moved_by_the_next_version(&docs, &kept, &bill).await;
-
+    let used = use_credit(&docs, credit_id, &next, 30_000).await.unwrap();
     assert_eq!(capacity(&docs).await, expected + 30_000);
-    for (company_id, left) in [(docs.company_id(), 6_000), (Uuid::now_v7(), 0)] {
+
+    let document_id = proof(&docs, &settlement, "devolucao").await;
+    give_back(&docs, credit_id, 10_000, document_id)
+        .await
+        .unwrap();
+    assert_eq!(capacity(&docs).await, expected + 30_000);
+
+    undo(&docs, &used).await.unwrap();
+    assert_eq!(capacity(&docs).await, expected);
+    for (company_id, left) in [(docs.company_id(), 31_000), (Uuid::now_v7(), 0)] {
         let credits = &docs.repositories.settlements;
         assert_eq!(
             credits.open_partner_credits(company_id).await.unwrap(),
@@ -371,67 +542,191 @@ async fn the_report_and_the_panel_take_what_is_left_of_a_credit_off_the_capacity
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_credit_the_next_version_moved_is_read_with_what_is_left_and_not_undone(pool: PgPool) {
+async fn each_return_takes_only_the_proof_chosen_for_it(pool: PgPool) {
     let docs = Docs::new(&pool).await;
-    let (_, kept) = sold(&docs).await;
-    reverse(&docs, &kept, true).await.unwrap();
-    let bill = next_bill(&docs).await;
-    let (payment_id, entry_id) = moved_by_the_next_version(&docs, &kept, &bill).await;
-    let shown = async || {
-        GetTitleUseCase::new(docs.repositories.clone(), docs.kit.ports.clone())
-            .handle(&docs.owner(), GetTitleRequest { id: bill.id() })
-            .await
-            .unwrap()
-    };
+    let (credit_id, _, settlement) = credited(&docs).await;
+    let one = proof(&docs, &settlement, "devolucao um").await;
+    let other = proof(&docs, &settlement, "devolucao dois").await;
 
-    let paid = shown().await;
-    assert_eq!(paid.data.title.open_amount(), 70_000);
-    assert_eq!(paid.customer_credits[0].line.credit.amount, 6_000);
-    let received = docs
-        .repositories
-        .categories
-        .report(docs.company_id(), date("2026-01-01"), date("2026-12-31"))
-        .await
-        .unwrap()
-        .into_iter()
-        .find(|totals| totals.category_id == docs.expense.id())
-        .map(|totals| totals.done);
-    assert_eq!(received, Some(30_000));
+    let first = give_back(&docs, credit_id, 10_000, one).await.unwrap();
+    let second = give_back(&docs, credit_id, 10_000, other).await.unwrap();
 
-    let entries = PgBankStatementRepository::new(pool.clone())
-        .system_side(docs.company_id(), docs.account.id(), date("2026-10-01"), 10)
-        .await
-        .unwrap();
-    let returned = entries.iter().find(|entry| entry.id == entry_id).unwrap();
-    assert_eq!(returned.origin, SystemOrigin::CreditReturn);
-    assert_eq!(returned.amount, -5_000);
+    assert_eq!(first.document_ids(), [one]);
+    assert_eq!(second.document_ids(), [other]);
 
-    let refused = [
-        reverse_by_id(&docs, payment_id).await.unwrap_err(),
-        UpdateSettlementUseCase::new(docs.repositories.clone())
-            .handle(&docs.owner(), UpdateSettlementRequest { id: payment_id })
-            .await
-            .unwrap_err(),
-        RemoveTransactionUseCase::new(docs.repositories.clone())
-            .handle(&docs.owner(), RemoveTransactionRequest { id: entry_id })
-            .await
-            .map(|_| ())
-            .unwrap_err(),
-    ]
-    .map(|error| match error {
-        UseCaseError::Domain(DomainError::Rule { code, .. }) => code,
-        other => panic!("not refused by a rule: {other:?}"),
-    });
+    undo(&docs, &first).await.unwrap();
+    let third = proof(&docs, &settlement, "devolucao tres").await;
+    let again = give_back(&docs, credit_id, 10_000, third).await.unwrap();
+
+    assert_eq!(again.document_ids(), [third]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_proof_of_another_payment_proves_no_return(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let (credit_id, _, settlement) = credited(&docs).await;
+    proof(&docs, &settlement, "devolucao").await;
+    let (_, _, other) = credited(&docs).await;
+    let foreign = proof(&docs, &other, "devolucao de outro").await;
+
+    let refused = give_back(&docs, credit_id, 10_000, foreign).await;
+
+    assert_eq!(refused_field(refused), "refund_document_id");
+    assert_eq!(count(&docs, LIVE_MOVES).await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_wrong_file_is_taken_off_while_no_live_return_uses_it(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let (credit_id, _, settlement) = credited(&docs).await;
+    let wrong = proof(&docs, &settlement, "arquivo errado").await;
+    assert_eq!(may_replace(&docs, wrong).await, "ok");
+    unlink(&docs, wrong).await.unwrap();
     assert_eq!(
-        refused,
-        [
-            "settlement_of_customer_credit",
-            "settlement_of_customer_credit",
-            "transaction_of_customer_credit",
-        ]
+        code(give_back(&docs, credit_id, 10_000, wrong).await),
+        "refund_proof_required"
     );
 
+    let right = proof(&docs, &settlement, "devolucao").await;
+    let entry = give_back(&docs, credit_id, 10_000, right).await.unwrap();
+    assert_eq!(code(unlink(&docs, right).await), "refund_proof_kept");
+    assert_eq!(may_replace(&docs, right).await, "refund_proof_kept");
+
+    undo(&docs, &entry).await.unwrap();
+    assert_eq!(may_replace(&docs, right).await, "ok");
+    assert_eq!(code(unlink(&docs, right).await), "ok");
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_proof_is_never_taken_off_and_used_at_the_same_moment(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let (credit_id, _, settlement) = credited(&docs).await;
+    let document_id = proof(&docs, &settlement, "devolucao").await;
+
+    let (removed, returned) = tokio::join!(
+        unlink(&docs, document_id),
+        give_back(&docs, credit_id, 10_000, document_id)
+    );
+
+    assert_ne!(
+        removed.is_ok(),
+        returned.is_ok(),
+        "{removed:?} {returned:?}"
+    );
+    assert_eq!(count(&docs, LIVE_MOVES).await, i64::from(returned.is_ok()));
+}
+
+#[sqlx::test(migrations = false)]
+async fn only_the_payment_kept_as_a_credit_takes_a_proof_after_it_was_reversed(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let (_, _, kept) = credited(&docs).await;
+    let (_, returned) = sold(&docs).await;
+    reverse(&docs, &returned, false).await.unwrap();
+
+    let refused = docs
+        .create(&docs.owner(), refund(&returned), pdf("tarde"))
+        .await;
+    let payment = CreateForm {
+        refund: false,
+        ..refund(&kept)
+    };
+    let of_the_payment = docs.create(&docs.owner(), payment, pdf("outro")).await;
+
+    assert_eq!(code(refused.map(|_| ())), "settlement_reversed");
+    assert_eq!(code(of_the_payment.map(|_| ())), "settlement_reversed");
+    docs.attach(refund(&kept), pdf("devolucao")).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn two_people_never_take_more_than_the_credit_has(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let (credit_id, ..) = credited(&docs).await;
+    let (one, other) = (next_bill(&docs).await, next_bill(&docs).await);
+
+    let (first, second) = tokio::join!(
+        use_credit(&docs, credit_id, &one, 30_000),
+        use_credit(&docs, credit_id, &other, 30_000)
+    );
+
+    assert_ne!(first.is_ok(), second.is_ok(), "{first:?} {second:?}");
+    let refused = code(first.and(second));
+    assert!(
+        ["finance.partner_credits", "customer_credit_exceeded"].contains(&refused.as_str()),
+        "{refused}"
+    );
+    assert_eq!(balance(&docs, credit_id).await, 11_000);
+    assert_eq!(count(&docs, LIVE_MOVES).await, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn two_returns_at_once_never_share_a_proof(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let (credit_id, _, settlement) = credited(&docs).await;
+    let kept = cash(&docs).await;
+    let document_id = proof(&docs, &settlement, "devolucao").await;
+
+    let (first, second) = tokio::join!(
+        give_back(&docs, credit_id, 10_000, document_id),
+        give_back(&docs, credit_id, 10_000, document_id)
+    );
+
+    assert_ne!(first.is_ok(), second.is_ok(), "{first:?} {second:?}");
+    assert_eq!(cash(&docs).await, kept - 10_000);
+    assert_eq!(count(&docs, LIVE_MOVES).await, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn of_two_people_undoing_the_same_use_one_undoes_it(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let (credit_id, ..) = credited(&docs).await;
+    let next = next_bill(&docs).await;
+    let entry = use_credit(&docs, credit_id, &next, 10_000).await.unwrap();
+
+    let (first, second) = tokio::join!(undo(&docs, &entry), undo(&docs, &entry));
+
+    assert_ne!(first.is_ok(), second.is_ok(), "{first:?} {second:?}");
+    assert_eq!(balance(&docs, credit_id).await, 41_000);
+}
+
+#[sqlx::test(migrations = false)]
+async fn another_company_finds_no_credit(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let (credit_id, _, settlement) = credited(&docs).await;
+    let refund_document_id = proof(&docs, &settlement, "devolucao").await;
+    let stranger = owner(Uuid::now_v7());
+
+    let result = ReturnCreditUseCase::new(docs.repositories.clone())
+        .handle(
+            &stranger,
+            ReturnCreditRequest {
+                credit_id,
+                account_id: docs.account.id(),
+                amount: 1_000,
+                returned_on: date("2026-10-20"),
+                refund_document_id,
+                amount_confirmed: false,
+            },
+        )
+        .await;
+
+    assert_eq!(code(result), "not_found");
+    assert_eq!(count(&docs, LIVE_MOVES).await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_export_names_the_use_and_the_return(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let (credit_id, _, settlement) = credited(&docs).await;
+    let next = next_bill(&docs).await;
+    let used = use_credit(&docs, credit_id, &next, 10_000).await.unwrap();
+    let document_id = proof(&docs, &settlement, "devolucao").await;
+    let returned = give_back(&docs, credit_id, 5_000, document_id)
+        .await
+        .unwrap();
+    undo(&docs, &used).await.unwrap();
+
     let files = export_company(&pool, docs.company_id()).await.unwrap();
+
     for (path, label) in [
         ("financeiro/baixas.csv", ";Crédito do cliente usado;"),
         ("financeiro/compensacoes.csv", ";Crédito do cliente usado;"),
@@ -441,43 +736,47 @@ async fn a_credit_the_next_version_moved_is_read_with_what_is_left_and_not_undon
         let text = String::from_utf8(file.bytes().to_vec()).unwrap();
         assert_eq!(text.matches(label).count(), 1, "{path}: {text}");
     }
-
-    sqlx::query(
-        "UPDATE finance.partner_credit_moves SET amount = 36000 WHERE offset_id IS NOT NULL",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
-    assert!(shown().await.customer_credits.is_empty());
+    let sheet = "financeiro/movimentos_dos_creditos_de_clientes.csv";
+    let file = files.iter().find(|entry| entry.path() == sheet).unwrap();
+    let text = String::from_utf8(file.bytes().to_vec()).unwrap();
+    let row = |id: Uuid| {
+        text.lines()
+            .find(|line| line.starts_with(&id.to_string()))
+            .unwrap()
+    };
+    let paid = settlement.id();
+    assert!(
+        row(used.id).starts_with(&format!("{};{credit_id};{paid};Uso em uma conta;", used.id)),
+        "{text}"
+    );
+    assert!(row(used.id).ends_with(&format!(";{REASON}")), "{text}");
+    assert!(
+        row(returned.id).starts_with(&format!(
+            "{};{credit_id};{paid};Devolução a cliente;;",
+            returned.id
+        )),
+        "{text}"
+    );
+    assert!(
+        row(returned.id).contains(&format!(";{document_id};50,00;20/10/2026;")),
+        "{text}"
+    );
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_forgotten_partner_loses_the_reasons_of_what_the_next_version_undid(pool: PgPool) {
+async fn a_forgotten_partner_loses_the_reasons_of_what_was_undone(pool: PgPool) {
     let docs = Docs::new(&pool).await;
-    let (title, kept) = sold(&docs).await;
-    reverse(&docs, &kept, true).await.unwrap();
-    let bill = next_bill(&docs).await;
-    moved_by_the_next_version(&docs, &kept, &bill).await;
-    sqlx::raw_sql(
-        "UPDATE finance.offsets
-           SET deleted_at = now(), reversed_by = created_by, reversal_reason = 'Digitado para João'
-           WHERE purpose = 'credit_use';
-         UPDATE finance.settlements SET deleted_at = now(), reversal_reason = 'Digitado para João'
-           WHERE offset_id IS NOT NULL;
-         UPDATE finance.partner_credit_moves
-           SET reversed_by = created_by, reversed_at = now(),
-               reversal_reason = 'Digitado para João';",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
-    let typed = "SELECT (SELECT count(*) FROM finance.partner_credit_moves
-                         WHERE reversal_reason = 'Digitado para João')
-                      + (SELECT count(*) FROM finance.offsets
-                         WHERE reversal_reason = 'Digitado para João')
-                      + (SELECT count(*) FROM finance.settlements
-                         WHERE reversal_reason = 'Digitado para João')";
-    assert_eq!(count(&docs, typed).await, 4);
+    let (credit_id, title, _) = credited(&docs).await;
+    let next = next_bill(&docs).await;
+    let entry = use_credit(&docs, credit_id, &next, 10_000).await.unwrap();
+    undo(&docs, &entry).await.unwrap();
+    let kept = "SELECT (SELECT count(*) FROM finance.partner_credit_moves
+                        WHERE reversal_reason LIKE 'Venda desfeita%')
+                     + (SELECT count(*) FROM finance.offsets
+                        WHERE reversal_reason LIKE 'Venda desfeita%')
+                     + (SELECT count(*) FROM finance.settlements
+                        WHERE offset_id IS NOT NULL AND reversal_reason LIKE 'Venda desfeita%')";
+    assert_eq!(count(&docs, kept).await, 3);
 
     ForgetEncontroReasonsUseCase::new(docs.repositories.clone())
         .handle(
@@ -488,12 +787,65 @@ async fn a_forgotten_partner_loses_the_reasons_of_what_the_next_version_undid(po
         .await
         .unwrap();
 
-    assert_eq!(count(&docs, typed).await, 0);
-    let whole = docs
-        .repositories
-        .settlements
-        .partner_credits(docs.company_id(), title.partner_id().unwrap())
+    assert_eq!(count(&docs, kept).await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_migrations_are_taken_back_only_while_no_row_holds_a_new_value(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let (credit_id, _, settlement) = credited(&docs).await;
+    let next = next_bill(&docs).await;
+    use_credit(&docs, credit_id, &next, 10_000).await.unwrap();
+
+    for down in [MOVES_DOWN, WIDEN_DOWN] {
+        let refused = sqlx::raw_sql(down).execute(&pool).await.unwrap_err();
+        assert!(
+            refused.to_string().contains("undoing would lose it"),
+            "{refused}"
+        );
+    }
+    let document_id = proof(&docs, &settlement, "devolucao").await;
+    give_back(&docs, credit_id, 5_000, document_id)
         .await
         .unwrap();
-    assert_eq!(whole[0].credit.amount, 41_000);
+    assert_eq!(count(&docs, LIVE_MOVES).await, 2);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_checks_come_back_as_they_were_and_are_validated(pool: PgPool) {
+    super::testing::migrate(&pool).await;
+    let checks = async || -> Vec<(String, bool)> {
+        sqlx::query_as(
+            "SELECT pg_get_constraintdef(oid), convalidated FROM pg_constraint
+             WHERE conname IN ('offsets_purpose_check', 'transactions_origin_check')
+             ORDER BY conname",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+    };
+    let guard = async || -> String {
+        sqlx::query_scalar(
+            "SELECT pg_get_functiondef('finance.assert_offsets_checks_known()'::regprocedure)",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    let (wide, wide_guard) = (checks().await, guard().await);
+    assert!(wide.iter().all(|(_, valid)| *valid));
+    assert!(wide[0].0.contains("'credit_use'") && wide[0].0.contains("'contract_advance'"));
+    assert!(wide[1].0.contains("'credit_return'"));
+
+    super::testing::revert_after(&pool, "20270218110000").await;
+
+    let before = checks().await;
+    assert!(before.iter().all(|(_, valid)| *valid));
+    assert!(
+        before
+            .iter()
+            .all(|(text, _)| !text.contains("credit_") && !text.contains("advance"))
+    );
+    super::testing::reapply_after(&pool, "20270218110000").await;
+    assert_eq!((checks().await, guard().await), (wide, wide_guard));
 }

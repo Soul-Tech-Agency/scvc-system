@@ -95,7 +95,12 @@ const PENDING: &str = concat!(
             (SELECT count(*) FROM finance.sales s
              WHERE s.company_id = $1 AND s.status = 'pending'),
             (SELECT count(*) FROM waiting WHERE kind = 'sale'),
-            (SELECT count(*) FROM waiting WHERE kind = 'purchase')"
+            (SELECT count(*) FROM waiting WHERE kind = 'purchase'),
+            (SELECT count(*) FROM finance.partner_credits c
+             WHERE c.company_id = $1 AND c.amount > (
+               SELECT COALESCE(SUM(m.amount), 0) FROM finance.partner_credit_moves m
+               WHERE m.company_id = c.company_id AND m.partner_credit_id = c.id
+                 AND m.reversed_at IS NULL))"
 );
 
 pub struct PgCashForecastReader {
@@ -149,8 +154,8 @@ impl CashForecastReader for PgCashForecastReader {
                 TitleKind::Payable => amounts.payable = amount,
             }
         }
-        let (purchases, sales, contracts_to_deliver, contracts_to_receive) =
-            sqlx::query_as::<_, (i64, i64, i64, i64)>(PENDING)
+        let (purchases, sales, contracts_to_deliver, contracts_to_receive, customer_credits) =
+            sqlx::query_as::<_, (i64, i64, i64, i64, i64)>(PENDING)
                 .bind(company_id)
                 .fetch_one(&mut *tx)
                 .await?;
@@ -159,6 +164,7 @@ impl CashForecastReader for PgCashForecastReader {
             sales,
             contracts_to_deliver,
             contracts_to_receive,
+            customer_credits,
         };
         tx.commit().await?;
         Ok(figures)

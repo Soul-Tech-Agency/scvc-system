@@ -1,6 +1,6 @@
 # Fields (talhões): what each field cost, when each application was made, and what it yielded
 
-**Status:** ready · **Modules:** new `farming` (`Farm` only); `inventory` (the safra's type; an application's exits and their undo); `finance` (slice 3: a plantio on a manual payable or lançamento); `shared_kernel` (the application's events); `data_export` (the `lavoura/` folder); `app` (wiring, ports) · **Company kinds:** `Farm`
+**Status:** built (slices 1 to 4) · **Modules:** new `farming` (`Farm` only); `inventory` (the safra's type; an application's exits and their undo); `finance` (slice 3: a plantio on a manual payable or lançamento); `shared_kernel` (the application's events); `data_export` (the `lavoura/` folder); `app` (wiring, ports) · **Company kinds:** `Farm`
 
 Rules: [farming](../../../backend/crates/farming/CLAUDE.md) ([fields and plantings](../../../backend/crates/farming/docs/fields-and-plantings.md), [applications](../../../backend/crates/farming/docs/applications.md), [harvest records](../../../backend/crates/farming/docs/harvest-records.md), [costs and yield](../../../backend/crates/farming/docs/costs-and-yield.md), [integration](../../../backend/crates/farming/docs/integration.md)); [inventory, Harvest](../../../backend/crates/inventory/docs/products-and-harvests.md#harvest) (the type) and [Field applications](../../../backend/crates/inventory/docs/tickets-and-purchases.md#field-applications); [finance, the expenses of a talhão](../../../backend/crates/finance/docs/planting-expenses.md); [shared_kernel, Catalog](../../../backend/crates/shared_kernel/docs/events.md#catalog); [production data](../../../backend/docs/production-data.md).
 
@@ -33,7 +33,7 @@ Evidence:
 | Plantios and corn types (F5) | one crop per talhão per safra; planted area at most the talhão's; planting date and cultivar optional. "Corn has several types": a safra gets a type (1ª safra/verão, 2ª safra/safrinha, 3ª safra), and safras of the same crop and different types may overlap | [Planting](../../../backend/crates/farming/docs/fields-and-plantings.md#planting), [inventory, Harvest](../../../backend/crates/inventory/docs/products-and-harvests.md#harvest) |
 | What is typed (F6) | the dose per area and the area applied; the total suggested and editable; an optional operation and notes | [ApplicationItem](../../../backend/crates/farming/docs/applications.md#applicationitem) |
 | Fixing (F7) | cancel (the products return at the cost they left with) and register again | [The stock](../../../backend/crates/farming/docs/applications.md#the-stock) |
-| Expenses (F8) | manual payables and outgoing lançamentos, one plantio each, at their total, whatever the due date | [finance, Linking](../../../backend/crates/finance/docs/planting-expenses.md#linking) |
+| Expenses (F8) | manual payables and outgoing lançamentos, one plantio each, at their total less the discounts and what wasn't charged (user, 2026-12-30), whatever the due date | [finance, Linking](../../../backend/crates/finance/docs/planting-expenses.md#linking) |
 | Colheita (F9) | typed in the farm, one record per load (or a total) | [HarvestRecord](../../../backend/crates/farming/docs/harvest-records.md#harvestrecord) |
 | Productivity weight (F10) | peso final, after the discounts; peso líquido shown beside | [costs and yield](../../../backend/crates/farming/docs/costs-and-yield.md#the-figures) |
 | Cost per saca (F11) | the talhão's own costs, plus **salaries shared among talhões through the payroll allocation** (user, 2026-11-05): a talhão's share goes to the planting of the season covering the month ([payroll](payroll.md) AC-47); no other shared cost is added | [costs and yield](../../../backend/crates/farming/docs/costs-and-yield.md) |
@@ -94,7 +94,7 @@ Texts in quotes are pt-BR; the designer may adjust the screens' wording, not the
 
 ### Slice 3: despesas do talhão
 
-- **AC-20** Given a farm's manual payable "Pulverização aérea" of R$ 12.000,00 with the plantio Talhão A · Soja 2025/26, then Talhão A's costs in that safra show it under "Despesas" at R$ 12.000,00, paid or not, dated by its first due date ([finance, Linking](../../../backend/crates/finance/docs/planting-expenses.md#linking), [costs and yield](../../../backend/crates/farming/docs/costs-and-yield.md)).
+- **AC-20** Given a farm's manual payable "Pulverização aérea" of R$ 12.000,00 with the plantio Talhão A · Soja 2025/26, then Talhão A's costs in that safra show it under "Despesas" at R$ 12.000,00, less its discounts and what the supplier didn't charge (user, 2026-12-30), paid or not, dated by its first due date ([finance, Linking](../../../backend/crates/finance/docs/planting-expenses.md#linking), [costs and yield](../../../backend/crates/farming/docs/costs-and-yield.md)).
 - **AC-21** Given a manual outgoing lançamento with a plantio, then it counts the same way, dated by its date.
 - **AC-22** Given a receivable, an incoming lançamento, or a generated title, when it names a plantio, then 422 `invalid` on `planting_id` ("Só contas a pagar e saídas lançadas à mão podem ser de um talhão."); a plantio that doesn't exist in the company answers 404.
 - **AC-23** Given the payable's plantio changed or cleared, or the payable removed, then the talhão's costs follow at once; a title and a lançamento carry `planting_name` ("Talhão A · Soja 2025/26"), and their lists filter by `planting_id`.
@@ -123,7 +123,7 @@ Texts in quotes are pt-BR; the designer may adjust the screens' wording, not the
 - The agronomist's prescription (receituário) and the pre-harvest interval (carência).
 - Land rent (arrendamento) per talhão.
 - One expense split among several talhões; a share of the farm's general expenses in the cost per saca (backlog ideas).
-- The colheita read from the cerealista's tickets (backlog idea).
+- The colheita read from the cerealista's tickets: built later (backlog #50; [harvest records](../../../backend/crates/farming/docs/harvest-records.md)).
 - The farm's grain at the cerealista, and the farm's sales (backlog #41).
 - A budget per talhão.
 

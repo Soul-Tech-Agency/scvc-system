@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use crate::application::usecases::{LabelIds, Labels, Ports, Repositories, load_labels};
 use crate::enterprise::entities::brokerage::Brokerage;
-use crate::enterprise::entities::commission::{Commission, paid_shares};
+use crate::enterprise::entities::commission::{Commission, paid_shares, settled_of_live};
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
@@ -68,7 +68,12 @@ pub async fn views(
     };
     let settled: HashMap<Uuid, i64> = ids
         .iter()
-        .filter_map(|id| Some((*id, labels.title_of(*id)?.settled())))
+        .filter_map(|id| {
+            let of_bill = all
+                .iter()
+                .filter(|commission| commission.brokerage_id() == *id);
+            Some((*id, settled_of_live(labels.title_of(*id)?, of_bill)))
+        })
         .collect();
     let paid = paid_shares(&all, &settled, &marks);
     let views = commissions

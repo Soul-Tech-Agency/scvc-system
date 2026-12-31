@@ -53,7 +53,7 @@ No default filter. A change goes back to page 1.
 | Nome | a link to `/estoque/safras/{id}` | left | `name` |
 | Cultura | the crop in words | left | `crop` |
 | Tipo | "1ª safra (verão)", "2ª safra (safrinha)", or "3ª safra (inverno)" as plain text; "—" with the hidden text "não informado" when the safra has none. Hidden below 768 px (it joins the second line of the list item) | left | `season` (`first`, `second`, `third`, or `null`) |
-| Situação | the `success` badge "Em andamento" (icon `CircleDot`) when today, in Brasília time, is inside the period; empty otherwise | left | derived from `starts_on`, `ends_on` |
+| Situação | the `success` badge "Em andamento" (icon `CircleDot`) when today, in Brasília time, is inside the period; the `warning` badge "Desatualizado" (icon `TriangleAlert`, title "O estoque da safra mudou depois do fechamento.") when its closing in force is `outdated`, for who reads the closings; empty otherwise | left | derived from `starts_on`, `ends_on`; the closings' `outdated` |
 | Início | date | right, `tabular-nums` | `starts_on` |
 | Fim | date | right, `tabular-nums` | `ends_on` |
 | (Ações) | `MoreHorizontal` menu | right | — |
@@ -82,6 +82,7 @@ No default filter. A change goes back to page 1.
 | Action | What it does | Call |
 |---|---|---|
 | Nova safra (`harvest:create`) | goes to `/estoque/safras/nova` | none |
+| Saídas antigas e a safra (the owner of a grain merchant; `outline`, before "Nova safra"; in "Mais ações" on a phone) | goes to `/estoque/safras/saidas-antigas` (`old-exits.md`) | none |
 | Filter, page | change the URL, then the query | `GET /harvests?page=&per_page=&crop=&date=` (`inventory_harvest_list`) → `{ data: [{ id, name, crop, season, starts_on, ends_on, created_at, deleted_at }], meta }`, latest `starts_on` first. A 422 `invalid` for a crop the API does not know is a toast |
 | Limpar filtros | clears `cultura` and `vigente_em`, goes to page 1 | same list call |
 
@@ -123,4 +124,4 @@ Purging a harvest (owner only, only for one no movement ever used) has no screen
 
 ## Who reads the reports and not the harvests (grain merchant)
 
-A member with `finance_report:read` and without `harvest:read` opens the same address and menu entry and sees only the closings (`GET /harvest-closings`, newest first, paginated): Safra (link to the closing), "Fechada em" and Situação ("Em vigor" or "Reaberto", with "Parcial"). Empty: "Nenhuma safra fechada", "Os fechamentos de safra da companhia aparecem aqui.". No filter and no action.
+A member with `finance_report:read` and without `harvest:read` opens the same address and menu entry and sees only the closings (`GET /harvest-closings`, newest first, paginated): Safra (link to the closing), "Fechada em" and Situação ("Em vigor" or "Reaberto", with "Parcial" and "Desatualizado"). Empty: "Nenhuma safra fechada", "Os fechamentos de safra da companhia aparecem aqui.". No filter and no action.

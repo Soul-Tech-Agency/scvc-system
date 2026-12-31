@@ -1,12 +1,14 @@
 import { HttpResponse, http as rawHttp } from "msw";
 
 import type { components } from "@/lib/api/schema";
+import { aStockBalance, pageOf } from "@/test/factories";
 import { API_URL, http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 
 import type {
   ChargeGrainDebtBody,
   OffsetGrainDebtBody,
+  WaiveGrainDebtBody,
   GrainDebt,
   GrainDebtAction,
   GrainDebtHistoryEntry,
@@ -64,6 +66,7 @@ export function aHistoryEntry(overrides: Partial<GrainDebtHistoryEntry> = {}): G
     product_name: "Milho",
     category: "grain",
     unit: "kilogram",
+    is_residue: false,
     harvest_id: HARVEST_ID,
     harvest_name: "Milho 2025/26",
     from_harvest_id: null,
@@ -152,7 +155,10 @@ export function serveHistory(
   return served;
 }
 
-export function serveCharge(answer: (body: ChargeGrainDebtBody) => Response | GrainDebtAction) {
+export function serveCharge(
+  answer: (body: ChargeGrainDebtBody) => Response | GrainDebtAction,
+  ownStockLeft: number | null = null,
+) {
   const bodies: ChargeGrainDebtBody[] = [];
   server.use(
     http.post("/grain-debts/charge", async ({ request, response }) => {
@@ -160,10 +166,36 @@ export function serveCharge(answer: (body: ChargeGrainDebtBody) => Response | Gr
       bodies.push(body);
       const result = answer(body);
       if (result instanceof Response) return response.untyped(result);
-      return response(201).json({ data: asContract(result) });
+      return response(201).json({
+        data: asContract(result),
+        ...(ownStockLeft === null
+          ? {}
+          : {
+              negative_balances: [
+                {
+                  product_id: body.product_id,
+                  owner_id: null,
+                  harvest_id: body.harvest_id,
+                  quantity: ownStockLeft,
+                },
+              ],
+            }),
+      });
     }),
   );
   return bodies;
+}
+
+export function serveOwnStock(quantity: number | null) {
+  const queries: URLSearchParams[] = [];
+  server.use(
+    http.get("/stock-balances", ({ request, response }) => {
+      queries.push(new URL(request.url).searchParams);
+      const own = aStockBalance({ product_id: MILHO_ID, owner_id: null, harvest_id: HARVEST_ID, quantity: quantity ?? 0 });
+      return response(200).json(pageOf(quantity === null ? [] : [own]));
+    }),
+  );
+  return queries;
 }
 
 export function serveOffset() {
@@ -179,10 +211,37 @@ export function serveOffset() {
   return bodies;
 }
 
+export function serveWaive(answer: () => Response | GrainDebtAction = () => anAction({ action: "waived" })) {
+  const bodies: WaiveGrainDebtBody[] = [];
+  server.use(
+    http.post("/grain-debts/waive", async ({ request, response }) => {
+      bodies.push(await request.json());
+      const result = answer();
+      if (result instanceof Response) return response.untyped(result);
+      return response(201).json({ data: asContract(result) });
+    }),
+  );
+  return bodies;
+}
+
+export function serveWaiverReversal() {
+  const reasons: { id: string; reason: string }[] = [];
+  server.use(
+    http.post("/grain-debts/waivers/{action_id}/reverse", async ({ request, params, response }) => {
+      const { reason } = await request.json();
+      reasons.push({ id: String(params.action_id), reason });
+      return response(200).json({ data: asContract(anAction({ action: "waived" })) });
+    }),
+  );
+  return reasons;
+}
+
 export function serveBoardPrice(pricePerSack: number | null, productId = MILHO_ID) {
+  const queries: URLSearchParams[] = [];
   server.use(
     rawHttp.get(`${API_URL}/board-prices`, ({ request }) => {
       const query = new URL(request.url).searchParams;
+      queries.push(query);
       const data =
         pricePerSack === null
           ? []
@@ -199,6 +258,7 @@ export function serveBoardPrice(pricePerSack: number | null, productId = MILHO_I
       return HttpResponse.json({ data, meta: { page: 1, per_page: 1, total: data.length } });
     }),
   );
+  return queries;
 }
 
 export function apiError(status: number, code: string, message: string, extra: Record<string, unknown> = {}) {

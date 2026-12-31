@@ -11,6 +11,7 @@ use shared_kernel::{Actor, DomainError, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
+use super::invoice_ticket::InvoiceTicketData;
 use super::{FiscalState, bad_request, double_option};
 use crate::application::usecases::import::may_import;
 use crate::application::usecases::invoice::InvoiceLabels;
@@ -67,8 +68,15 @@ pub struct AttachInvoiceForm {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(untagged)]
+pub enum AttachedInvoiceData {
+    Note(Box<InvoiceData>),
+    Id { id: Uuid },
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct AttachInvoiceBody {
-    data: InvoiceData,
+    data: AttachedInvoiceData,
     restored: bool,
     #[schema(example = json!(["fields"]))]
     ignored: Vec<String>,
@@ -166,6 +174,7 @@ pub struct InvoicePreviewData {
     series: i32,
     #[schema(example = 12)]
     expected_number: i64,
+    buyer_id: Uuid,
     #[schema(example = "João da Silva")]
     buyer_name: String,
     tax_rule: InvoicePreviewTaxRule,
@@ -192,6 +201,7 @@ impl InvoicePreviewBody {
                 environment: preview.environment.as_str().to_string(),
                 series: preview.series,
                 expected_number: preview.expected_number,
+                buyer_id: preview.buyer_id,
                 buyer_name: preview.buyer_name,
                 tax_rule: InvoicePreviewTaxRule {
                     id: preview.tax_rule_id,
@@ -231,6 +241,10 @@ pub struct UpdateInvoiceBody {
     #[serde(default, deserialize_with = "double_option")]
     #[schema(nullable = true)]
     operation_id: Option<Option<Uuid>>,
+    /// The operation the screen showed (`null`: none): another one now answers 409
+    #[serde(default, deserialize_with = "double_option")]
+    #[schema(nullable = true)]
+    expected_operation_id: Option<Option<Uuid>>,
     kind: Option<String>,
     access_key: Option<String>,
     number: Option<String>,
@@ -305,6 +319,8 @@ pub struct InvoiceData {
     issuer_name: String,
     #[schema(required = true)]
     recipient_document: Option<String>,
+    /// The partner `recipient_name` names.
+    recipient_id: Option<Uuid>,
     #[schema(required = true, example = "João da Silva")]
     recipient_name: Option<String>,
     issued_on: NaiveDate,
@@ -349,6 +365,7 @@ impl InvoiceData {
             recipient_document: invoice
                 .recipient_document()
                 .map(|document| document.as_str().to_string()),
+            recipient_id: labels.recipient_id(invoice),
             recipient_name: labels.recipient(invoice).map(str::to_string),
             issued_on: invoice.issued_on(),
             total: invoice.total(),
@@ -583,6 +600,8 @@ pub struct InvoiceDetailData {
     title: Option<InvoiceTitleData>,
     #[schema(required = true)]
     link_suggestion: Option<LinkSuggestionData>,
+    #[schema(required = true)]
+    ticket: Option<InvoiceTicketData>,
     purge_on_removal: bool,
 }
 
@@ -627,6 +646,7 @@ impl InvoiceDetailData {
                 label: operation.label,
                 date: operation.date,
             }),
+            ticket: detail.ticket.map(InvoiceTicketData::from),
             purge_on_removal: detail.purge_on_removal,
         }
     }
@@ -671,6 +691,7 @@ pub struct InvoiceListQuery {
     document: Option<String>,
     from: Option<NaiveDate>,
     to: Option<NaiveDate>,
+    ticket_id: Option<Uuid>,
 }
 
 fn invalid(field: &'static str, message: &str) -> Response {
@@ -774,7 +795,7 @@ fn refused(refusal: AttachRefusal) -> Response {
     ),
     responses(
         (status = 201, description = "The received note, with `restored: false`", body = AttachInvoiceBody),
-        (status = 200, description = "A removed note with this access key came back (`restored: true`); `ignored` lists what was sent and not used (`fields`, `xml`, `pdf`). Or the same `Idempotency-Key`, fields and files again: the note the first request saved or restored, as it is now, always with `restored: false` and `ignored` empty; nothing is saved", body = AttachInvoiceBody),
+        (status = 200, description = "A removed note with this access key came back (`restored: true`); `ignored` lists what was sent and not used (`fields`, `xml`, `pdf`), and `data` has only the `id` for a caller without `invoice:read`, unless the note is as he sent it. Or the same `Idempotency-Key`, fields and files again: the note the first request saved or restored, as it is now, always with `restored: false` and `ignored` empty; nothing is saved", body = AttachInvoiceBody),
         (status = 400, description = "Not a multipart form, an unknown part, a malformed `operation_id` or `Idempotency-Key` (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `invoice:create` or `invoice_import:create` (`forbidden`), or `operation_id` sent by a caller who may only import (`invoice_link_not_allowed` on `operation_id`; nothing is stored)", body = ErrorBody),
@@ -809,7 +830,16 @@ pub async fn attach(
                 StatusCode::CREATED
             };
             let body = AttachInvoiceBody {
-                data: InvoiceData::new(&response.data, &InvoiceLabels::default()),
+                data: if response.hidden {
+                    AttachedInvoiceData::Id {
+                        id: response.data.id(),
+                    }
+                } else {
+                    AttachedInvoiceData::Note(Box::new(InvoiceData::new(
+                        &response.data,
+                        &InvoiceLabels::default(),
+                    )))
+                },
                 restored: response.restored,
                 ignored: response
                     .ignored
@@ -965,7 +995,7 @@ pub async fn retry_preview(
     security(("session" = []), ("integration_key" = [])),
     params(InvoiceListQuery),
     responses(
-        (status = 200, description = "The company's notes not removed, newest first (`created_at`, then `id`), with SEFAZ's answers, the rule's name, the buyer's name of an issued note, and the files kept; filters: `direction`, `kind`, `status`, `operation` with `operation_id`, `document` (issuer or recipient), and `from`/`to` on `issued_on`, both included", body = InvoiceListBody),
+        (status = 200, description = "The company's notes not removed, newest first (`created_at`, then `id`), with SEFAZ's answers, the rule's name, the buyer's name of an issued note, and the files kept; filters: `direction`, `kind`, `status`, `operation` with `operation_id`, `document` (issuer or recipient), `ticket_id`, and `from`/`to` on `issued_on`, both included", body = InvoiceListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `invoice:read` (`forbidden`)", body = ErrorBody),
@@ -994,6 +1024,7 @@ pub async fn list(
                 document: query.document,
                 from: query.from,
                 to: query.to,
+                ticket_id: query.ticket_id,
             },
         )
         .await?;
@@ -1015,7 +1046,7 @@ pub async fn list(
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The note's id")),
     responses(
-        (status = 200, description = "The note, an issued one with its answers, cancellation, and correction letters (`corrections`, newest first: `status` sending, registered or rejected; `in_force` on the latest registered one); a received one with its signature, protocol, duplicatas, title and link suggestion", body = InvoiceDetailBody),
+        (status = 200, description = "The note, an issued one with its answers, cancellation, and correction letters (`corrections`, newest first: `status` sending, registered or rejected; `in_force` on the latest registered one); a received one with its signature, protocol, duplicatas, title, link suggestion and scale ticket (null without `ticket:read`)", body = InvoiceDetailBody),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `invoice:read` (`forbidden`)", body = ErrorBody),
@@ -1055,8 +1086,8 @@ pub async fn get(
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `invoice:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such note in the company, or the linked operation does not exist (`not_found`)", body = ErrorBody),
-        (status = 409, description = "Another kept note has this access key, or it was changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "An issued note (`invoice_issued`), typed fields of a note read from its XML (`invoice_read_from_xml`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 409, description = "Another kept note has this access key, or the note or its link was changed by somebody else (`conflict`)", body = ErrorBody),
+        (status = 422, description = "An issued note (`invoice_issued`), typed fields of a note read from its XML (`invoice_read_from_xml`), a link of a note that already made a bill (`invoice_has_title`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
         (status = 502, description = "finance could not be read (`gateway_error`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -1075,6 +1106,7 @@ pub async fn update(
                 id,
                 operation: body.operation,
                 operation_id: body.operation_id,
+                expected_operation_id: body.expected_operation_id,
                 fields: TypedFields {
                     kind: body.kind,
                     access_key: body.access_key,
@@ -1483,18 +1515,23 @@ mod tests {
             )
             .is_err()
         );
-        let unlink: UpdateInvoiceBody =
-            serde_json::from_value(serde_json::json!({ "operation": null, "operation_id": null }))
-                .unwrap();
+        let unlink: UpdateInvoiceBody = serde_json::from_value(serde_json::json!({
+            "operation": null,
+            "operation_id": null,
+            "expected_operation_id": null
+        }))
+        .unwrap();
         let untouched: UpdateInvoiceBody = serde_json::from_value(serde_json::json!({})).unwrap();
 
         assert_eq!(unlink.operation, Some(None));
+        assert_eq!(unlink.expected_operation_id, Some(None));
         assert_eq!(untouched.operation, None);
+        assert_eq!(untouched.expected_operation_id, None);
     }
 }
 
 #[derive(Debug, Serialize, ToSchema)]
-pub struct DraftPartnerData {
+pub struct PartnerDraftPartnerData {
     id: Uuid,
     name: String,
     removed: bool,
@@ -1539,7 +1576,7 @@ pub struct PartnerDraftFieldsData {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct PartnerDraftData {
     #[schema(required = true)]
-    partner: Option<DraftPartnerData>,
+    partner: Option<PartnerDraftPartnerData>,
     #[schema(required = true)]
     partner_draft: Option<PartnerDraftFieldsData>,
 }
@@ -1578,7 +1615,7 @@ pub async fn partner_draft(
         .await?;
     Ok(Json(PartnerDraftBody {
         data: PartnerDraftData {
-            partner: response.partner.map(|partner| DraftPartnerData {
+            partner: response.partner.map(|partner| PartnerDraftPartnerData {
                 id: partner.id,
                 name: partner.name,
                 removed: partner.removed,

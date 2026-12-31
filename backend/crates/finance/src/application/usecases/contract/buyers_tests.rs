@@ -1,14 +1,24 @@
 use shared_kernel::{DomainError, PageRequest, UseCaseError};
 use uuid::Uuid;
 
+use super::close::{CloseContractRequest, CloseContractUseCase};
 use super::get::{GetContractRequest, GetContractUseCase};
 use super::list::{ListContractsRequest, ListContractsUseCase};
+use super::notices::ContractNoticesUseCase;
 use super::register::{RegisterContractRequest, RegisterContractUseCase};
+use super::remove::{RemoveContractRequest, RemoveContractUseCase};
+use super::reopen::{ReopenContractRequest, ReopenContractUseCase};
+use super::restore::{RestoreContractRequest, RestoreContractUseCase};
+use super::tolerate::{
+    SetTolerancePercentRequest, SetTolerancePercentUseCase, TolerateContractRequest,
+    TolerateContractUseCase,
+};
 use super::update::{UpdateContractRequest, UpdateContractUseCase};
 use crate::application::repositories::traits::contract_repository::ContractFilter;
 use crate::application::usecases::fixtures::{Kit, date, sacks};
 use crate::application::usecases::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
 use crate::enterprise::entities::contract::Contract;
+use crate::enterprise::value_objects::commission_rate::CommissionRate;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::pricing::Pricing;
@@ -146,6 +156,113 @@ async fn registers_a_sale_contract_with_additional_buyers_and_audits_them() {
             .iter()
             .any(|path| path.contains("buyer"))
     );
+}
+
+/// The broker leaves with the contract removed.
+#[tokio::test]
+async fn closing_reopening_removing_and_bringing_back_name_every_buyer_and_the_broker() {
+    let kit = Kit::new();
+    let owner = kit.owner();
+    let contract = with_buyers(&kit, &[kit.supplier]);
+    kit.brokerage(&contract, CommissionRate::PerSack(10), None);
+    let id = contract.id();
+    let (repositories, ports) = (&kit.repositories, &kit.ports);
+    let reason = "Digitado duas vezes".to_string();
+
+    CloseContractUseCase::new(repositories.clone(), ports.clone())
+        .handle(&owner, CloseContractRequest { id, charge: None })
+        .await
+        .unwrap();
+    ReopenContractUseCase::new(repositories.clone(), ports.clone())
+        .handle(
+            &owner,
+            ReopenContractRequest {
+                id,
+                reason: reason.clone(),
+            },
+        )
+        .await
+        .unwrap();
+    let removed = RemoveContractUseCase::new(repositories.clone(), ports.clone())
+        .handle(
+            &owner,
+            RemoveContractRequest {
+                id,
+                reason: Some(reason),
+            },
+        )
+        .await
+        .unwrap();
+    RestoreContractUseCase::new(repositories.clone(), ports.clone())
+        .handle(
+            &owner,
+            RestoreContractRequest {
+                id,
+                version: removed.data.contract.version(),
+            },
+        )
+        .await
+        .unwrap();
+
+    let actions = kit.store.actions();
+    assert_eq!(actions.len(), 4);
+    let named = [kit.buyer, kit.supplier, kit.broker];
+    for (action, names) in actions.iter().zip([3, 3, 3, 2]) {
+        assert_eq!(action.subject_ids, named[..names], "{}", action.action);
+    }
+}
+
+#[tokio::test]
+async fn changing_tolerating_and_dismissing_a_notice_name_every_buyer_in_the_history() {
+    let kit = Kit::new();
+    let owner = kit.owner();
+    let id = with_buyers(&kit, &[kit.supplier]).id();
+    let (repositories, ports) = (&kit.repositories, &kit.ports);
+
+    UpdateContractUseCase::new(repositories.clone(), ports.clone())
+        .handle(
+            &owner,
+            UpdateContractRequest {
+                notes: Some(Some("Retirada pela balsa".to_string())),
+                ..patch(id)
+            },
+        )
+        .await
+        .unwrap();
+    TolerateContractUseCase::new(repositories.clone(), ports.clone())
+        .handle(
+            &owner,
+            TolerateContractRequest {
+                id,
+                tolerated: true,
+            },
+        )
+        .await
+        .unwrap();
+    SetTolerancePercentUseCase::new(repositories.clone(), ports.clone())
+        .handle(
+            &owner,
+            SetTolerancePercentRequest {
+                id,
+                percent: Some("1".to_string()),
+            },
+        )
+        .await
+        .unwrap();
+    let mut late = kit.sale(kit.buyer, 100, "2030-01-10T15:00:00Z");
+    late.allocate_to_be_fixed(id, None).unwrap();
+    kit.store_sale(&late);
+    ContractNoticesUseCase::new(repositories.clone(), ports.clone())
+        .seen(&owner, id, "outside_period", Some(sacks(100)))
+        .await
+        .unwrap();
+
+    let actions = kit.store.actions();
+    assert_eq!(actions.len(), 4);
+    for action in actions {
+        let named = sorted(vec![kit.buyer, kit.supplier]);
+        assert_eq!(sorted(action.subject_ids), named, "{}", action.action);
+    }
 }
 
 #[tokio::test]

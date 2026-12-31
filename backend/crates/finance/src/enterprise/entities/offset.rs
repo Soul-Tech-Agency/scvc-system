@@ -27,6 +27,7 @@ pub struct Offset {
     reversal_reason: Option<String>,
     intercompany_settlement_id: Option<Uuid>,
     reason_code: Option<ReversalReason>,
+    purchase_id: Option<Uuid>,
 }
 
 pub struct OffsetRecord {
@@ -45,6 +46,8 @@ pub struct OffsetRecord {
     pub reversal_reason: Option<String>,
     pub intercompany_settlement_id: Option<Uuid>,
     pub reason_code: Option<ReversalReason>,
+    /// The purchase whose tax left a month's withheld-tax payable.
+    pub purchase_id: Option<Uuid>,
 }
 
 pub struct OffsetDraft {
@@ -80,6 +83,7 @@ const PAID_BY_OTHER: &str = "Pago com cartão de outra pessoa.";
 const PAID_BY_OTHER_UNDONE: &str = "Pagamento com cartão de outra pessoa desfeito.";
 const REFUNDED: &str = "Reembolso entre companhias.";
 const REFUND_UNDONE: &str = "Reembolso entre companhias estornado.";
+const CREDIT_USED: &str = "Crédito do cliente usado nesta conta.";
 
 pub struct ReversalDraft {
     pub settled_on: NaiveDate,
@@ -241,6 +245,7 @@ impl Offset {
             reversal_reason: None,
             intercompany_settlement_id: None,
             reason_code: None,
+            purchase_id: None,
         };
         let side = |title: &Title, number: i16, part: i64| {
             Settlement::offset(
@@ -283,6 +288,7 @@ impl Offset {
             reversal_reason: None,
             intercompany_settlement_id: None,
             reason_code: None,
+            purchase_id: None,
         };
         let mut settlements = Vec::with_capacity(2);
         for (title, number) in [payable, receivable] {
@@ -342,6 +348,7 @@ impl Offset {
             reversal_reason: record.reversal_reason,
             intercompany_settlement_id: record.intercompany_settlement_id,
             reason_code: record.reason_code,
+            purchase_id: record.purchase_id,
         })
     }
 
@@ -370,6 +377,7 @@ impl Offset {
             reversal_reason: None,
             intercompany_settlement_id: None,
             reason_code: Some(draft.reason),
+            purchase_id: None,
         };
         let side = |title: &Title, number: i16, part: i64| {
             Settlement::offset(
@@ -397,6 +405,10 @@ impl Offset {
 
     pub fn is_reversal(&self) -> bool {
         self.purpose == OffsetPurpose::Reversal
+    }
+
+    pub fn purchase_id(&self) -> Option<Uuid> {
+        self.purchase_id
     }
 
     pub fn not_charge(
@@ -456,6 +468,7 @@ impl Offset {
             reversed_by: None,
             reversal_reason: None,
             reason_code: None,
+            purchase_id: None,
         };
         let settlements = settle_in_order(&mut [title], offset.amount, |title, number, part| {
             Settlement::offset(
@@ -497,6 +510,7 @@ impl Offset {
             reversal_reason: None,
             intercompany_settlement_id: None,
             reason_code: None,
+            purchase_id: None,
         };
         let settlement = Settlement::offset(
             offset.company_id,
@@ -539,6 +553,7 @@ impl Offset {
             reversal_reason: None,
             intercompany_settlement_id: None,
             reason_code: None,
+            purchase_id: None,
         };
         let settlements = settle_in_order(&mut [title], amount, |title, number, part| {
             Settlement::offset(
@@ -554,6 +569,28 @@ impl Offset {
             offset,
             settlements,
         })
+    }
+
+    /// FIN-S3: takes a customer's credit off what his bill still owes, earliest due first, with no
+    /// account and no transaction: the money came in with the payment the credit was kept from.
+    pub fn use_credit(
+        title: &mut Title,
+        amount: i64,
+        used_on: NaiveDate,
+        created_by: Uuid,
+    ) -> Result<PlannedOffset, DomainError> {
+        let mut planned = Self::refund(title, amount, used_on, created_by)?;
+        planned.offset.purpose = OffsetPurpose::CreditUse;
+        planned.offset.reason = Some(CREDIT_USED.to_string());
+        Ok(planned)
+    }
+
+    pub fn undo_credit_use(&mut self, by: Uuid, reason: &str) {
+        if self.deleted_at.is_none() {
+            self.deleted_at = Some(Utc::now());
+            self.reversed_by = Some(by);
+            self.reversal_reason = Some(reason.to_string());
+        }
     }
 
     pub fn undo_refund(&mut self, by: Uuid) {
@@ -784,6 +821,7 @@ mod tests {
             intercompany_settlement_id: None,
             reason_code: (purpose == OffsetPurpose::Reversal)
                 .then_some(ReversalReason::SaleCanceled),
+            purchase_id: None,
         }
     }
 
@@ -826,6 +864,7 @@ mod tests {
             OffsetPurpose::NotCharged,
             OffsetPurpose::CreditorForgave,
             OffsetPurpose::IntercompanyNotCharged,
+            OffsetPurpose::ContractAdvance,
             OffsetPurpose::Reversal,
         ] {
             let offset = Offset::restore(record(purpose, None, None)).unwrap();

@@ -56,7 +56,7 @@ describe("NoticeBell", () => {
       "Balança: Excluídos sem motivo, 2. 2 tickets esperam o motivo2",
       "Tickets: Aguardando vínculo, 12. Ainda não entraram no estoqueVincular códigos12",
       "Tickets: Recusado pelo estoque, 1. Precisa de correção1",
-      "Tickets: Esperando o mês reabrir, 3. 3 tickets entram sozinhos depois3",
+      "Tickets: Esperando o mês reabrir, 3. Veja o que cada um espera3",
     ]);
     expect(list.contains(document.activeElement)).toBe(true);
     expect(list.querySelector("[aria-live], [role=status], [role=alert]")).toBeNull();

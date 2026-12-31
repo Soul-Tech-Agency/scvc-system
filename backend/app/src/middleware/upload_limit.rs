@@ -171,14 +171,14 @@ impl UploadLimit {
     }
 }
 
-fn caller_id(request: &Request) -> Option<Uuid> {
+pub(super) fn caller_id(request: &Request) -> Option<Uuid> {
     match request.extensions().get::<Caller>().map(Caller::kind) {
         Some(CallerKind::User(id) | CallerKind::Integration(id)) => Some(*id),
         _ => None,
     }
 }
 
-fn company_id(request: &Request) -> Option<Uuid> {
+pub(super) fn company_id(request: &Request) -> Option<Uuid> {
     request.extensions().get::<Actor>().map(Actor::company_id)
 }
 

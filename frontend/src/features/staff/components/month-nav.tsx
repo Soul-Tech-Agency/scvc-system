@@ -14,7 +14,7 @@ export function MonthNav({
 }: {
   month: string;
   min: string | null;
-  max: string;
+  max: string | null;
   onChange: (month: string) => void;
 }) {
   return (
@@ -37,7 +37,7 @@ export function MonthNav({
         size="icon"
         className="size-12"
         aria-label="Próximo mês"
-        disabled={month >= max}
+        disabled={max !== null && month >= max}
         onClick={() => onChange(addMonths(month, 1))}
       >
         <ChevronRight aria-hidden="true" />

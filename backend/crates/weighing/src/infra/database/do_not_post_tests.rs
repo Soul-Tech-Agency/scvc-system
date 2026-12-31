@@ -7,7 +7,7 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::application::repositories::traits::ticket_repository::TicketRepository;
-use crate::application::usecases::fixtures::owner;
+use crate::application::usecases::fixtures::{nothing_linked, owner};
 use crate::application::usecases::ticket::register_manual::{
     RegisterManualTicketRequest, RegisterManualTicketUseCase,
 };
@@ -71,6 +71,7 @@ pub(super) fn job(pg: &PgWorld) -> RequestTicketStockUseCase {
 
 pub(super) async fn posted_manual_exit(pg: &PgWorld) -> Ticket {
     let ticket = RegisterManualTicketUseCase::new(pg.tickets(), pg.sources())
+        .before_the_approval()
         .handle(
             &owner(pg.company_id()),
             RegisterManualTicketRequest {
@@ -81,6 +82,7 @@ pub(super) async fn posted_manual_exit(pg: &PgWorld) -> Ticket {
                 own_stock: true,
                 gross_weight_kg: 45_000,
                 tare_weight_kg: 15_000,
+                discounts: Vec::new(),
                 first_weighing_at: None,
                 second_weighing_at: "2026-10-13T09:20:00-03:00".parse().unwrap(),
                 tractor_plate: Some("ABC1D23".to_string()),
@@ -105,7 +107,7 @@ pub(super) async fn posted_manual_exit(pg: &PgWorld) -> Ticket {
 }
 
 async fn revert(pg: &PgWorld, exit: Uuid) -> Result<RevertTicketResponse, UseCaseError> {
-    RevertTicketUseCase::new(pg.tickets(), pg.sources())
+    RevertTicketUseCase::new(pg.tickets(), pg.sources(), nothing_linked())
         .handle(
             &owner(pg.company_id()),
             RevertTicketRequest {
@@ -353,7 +355,7 @@ async fn marking_and_reverting_the_manual_exit_at_once_saves_only_the_mark(pool:
         .unwrap();
     assert!(mark(&mut marking, &ticket, "manual_ticket", exit.id()).await);
 
-    let usecase = RevertTicketUseCase::new(pg.tickets(), pg.sources());
+    let usecase = RevertTicketUseCase::new(pg.tickets(), pg.sources(), nothing_linked());
     let (actor, id) = (owner(pg.company_id()), exit.id());
     let mut reverting = tokio::spawn(async move {
         usecase

@@ -6,6 +6,8 @@ pub mod export;
 mod long_text_migration_tests;
 pub mod observation_repository;
 pub mod queries;
+pub mod routine_repository;
+pub mod routine_run_repository;
 pub mod sector_repository;
 pub mod task_comment_repository;
 pub mod task_file_repository;
@@ -18,6 +20,9 @@ pub mod unit_of_work;
 pub mod write_idempotency;
 
 use shared_kernel::{DomainError, RepositoryError};
+use uuid::Uuid;
+
+use crate::enterprise::value_objects::person_ref::PersonRef;
 
 const INBOX: &str = "tasks.inbox";
 
@@ -27,6 +32,18 @@ fn corrupt(error: DomainError) -> RepositoryError {
 
 fn conflict(what: &str) -> RepositoryError {
     RepositoryError::Conflict(what.to_string())
+}
+
+/// The people of two columns read in the same order.
+fn people(
+    user_ids: Vec<Option<Uuid>>,
+    partner_ids: Vec<Option<Uuid>>,
+) -> Result<Vec<PersonRef>, RepositoryError> {
+    user_ids
+        .into_iter()
+        .zip(partner_ids)
+        .map(|(user_id, partner_id)| PersonRef::restore(user_id, partner_id).map_err(corrupt))
+        .collect()
 }
 
 fn like_pattern(text: &str) -> String {

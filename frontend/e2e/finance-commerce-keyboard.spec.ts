@@ -119,8 +119,8 @@ test.describe("Comercial with the keyboard only", () => {
     await page.keyboard.press("Enter");
     await page.getByRole("menuitem", { name: "Cancelar venda" }).focus();
     await page.keyboard.press("Enter");
-    const confirm = page.getByRole("alertdialog", { name: "Cancelar esta venda?" });
-    await expect(confirm).toBeVisible();
+    const confirm = page.getByRole("dialog", { name: "Cancelar esta venda?" });
+    await expect(confirm.getByRole("radio", { name: "Uso próprio" })).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(confirm).toHaveCount(0);
     await expect(more).toBeFocused();
@@ -136,7 +136,10 @@ test.describe("Comercial with the keyboard only", () => {
       },
     }));
     await page.getByRole("button", { name: "Cancelar venda" }).first().click();
-    const confirm = page.getByRole("alertdialog", { name: "Cancelar esta venda?" });
+    const confirm = page.getByRole("dialog", { name: "Cancelar esta venda?" });
+    await expect(confirm.getByRole("radio", { name: "Uso próprio" })).toBeFocused();
+    await page.keyboard.press("Space");
+    await confirm.getByRole("textbox", { name: "Motivo" }).fill("Consumo na sede");
     await confirm.getByRole("button", { name: "Cancelar venda" }).focus();
     await page.keyboard.press("Enter");
     await expect(page.getByText("Venda cancelada.")).toBeVisible();

@@ -190,7 +190,11 @@ async fn the_bills_reads_hold_on_a_large_company(pool: PgPool) {
     let figures = repository.figures(company_id, card).await.unwrap();
     println!("one card {:?}", start.elapsed());
     let start = Instant::now();
-    let detail = repository.bill(company_id, bill).await.unwrap().unwrap();
+    let detail = repository
+        .bill(company_id, bill, &[])
+        .await
+        .unwrap()
+        .unwrap();
     println!("one bill {:?}", start.elapsed());
 
     assert_eq!(titles.total, 20_000);
@@ -452,6 +456,7 @@ async fn the_reads_that_subtract_refunds_hold_on_a_large_company(pool: PgPool) {
                 settlements: true,
                 payroll: false,
             },
+            &[],
             &PageRequest::new(None, None).unwrap(),
         )
         .await
@@ -465,7 +470,9 @@ async fn the_reads_that_subtract_refunds_hold_on_a_large_company(pool: PgPool) {
             .await
             .unwrap();
     let mut conn = logged.acquire().await.unwrap();
-    let restricted = restricted_in(&mut conn, company_id, &bills).await.unwrap();
+    let restricted = restricted_in(&mut conn, company_id, &bills, &[])
+        .await
+        .unwrap();
     println!("restricted {:?}", start.elapsed());
     let start = Instant::now();
     let in_view: Vec<Uuid> = sqlx::query_scalar(

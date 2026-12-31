@@ -25,6 +25,35 @@ impl fmt::Debug for Message {
     }
 }
 
+/// Why a send failed, when what is tried next depends on it: the source of the
+/// `UseCaseError::Gateway` that `send` answers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SendFailure {
+    /// The service says that this address or number receives nothing, which isn't always final.
+    Refused,
+    TimedOut,
+}
+
+impl SendFailure {
+    pub fn of(error: &UseCaseError) -> Option<Self> {
+        match error {
+            UseCaseError::Gateway { source, .. } => source.downcast_ref::<Self>().copied(),
+            _ => None,
+        }
+    }
+}
+
+impl fmt::Display for SendFailure {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::Refused => "the address or number was refused",
+            Self::TimedOut => "timed out",
+        })
+    }
+}
+
+impl std::error::Error for SendFailure {}
+
 #[async_trait]
 pub trait MessageGateway: Send + Sync {
     async fn send(&self, message: &Message) -> Result<Option<String>, UseCaseError>;

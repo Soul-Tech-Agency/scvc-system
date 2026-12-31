@@ -95,6 +95,7 @@ mod tests {
         company_id: Uuid,
         open: SeenBalance,
         closed: SeenBalance,
+        own_in_closed: SeenBalance,
         balances: Arc<FakeMovementRepository>,
         usecase: DismissNegativeBalancesUseCase,
     }
@@ -109,7 +110,11 @@ mod tests {
         };
         let harvest = Uuid::now_v7();
         let (open, closed) = (seen(None, -10), seen(Some(harvest), -20));
-        let balances = Arc::new([open, closed].iter().fold(
+        let own_in_closed = SeenBalance {
+            owner_id: None,
+            ..seen(Some(harvest), -30)
+        };
+        let balances = Arc::new([open, closed, own_in_closed].iter().fold(
             FakeMovementRepository::default(),
             |balances, seen| {
                 balances.with_balance(
@@ -123,6 +128,7 @@ mod tests {
             company_id,
             open,
             closed,
+            own_in_closed,
             balances: balances.clone(),
             usecase: DismissNegativeBalancesUseCase::new(
                 balances,
@@ -151,15 +157,21 @@ mod tests {
             owner_id: None,
             ..world.open
         };
-        let seen = vec![world.open, world.open, world.closed, unknown];
+        let seen = vec![
+            world.open,
+            world.open,
+            world.closed,
+            world.own_in_closed,
+            unknown,
+        ];
 
-        assert_eq!(dismiss(&world, &ana, seen.clone()).await.unwrap(), 1);
+        assert_eq!(dismiss(&world, &ana, seen.clone()).await.unwrap(), 2);
         assert_eq!(dismiss(&world, &ana, seen).await.unwrap(), 0);
 
         let actions = world.balances.actions();
         assert_eq!(actions.len(), 1);
         assert_eq!(actions[0].action, "inventory.negative_balance.dismiss");
-        assert_eq!(actions[0].after.as_ref().unwrap()["balances"], 1);
+        assert_eq!(actions[0].after.as_ref().unwrap()["balances"], 2);
     }
 
     #[tokio::test]

@@ -19,6 +19,7 @@ pub mod outbox {
     pub async fn delete(conn: &mut PgConnection, id: Uuid) -> Result<(), RepositoryError>;
     pub async fn retry(conn: &mut PgConnection, id: Uuid, error: &str) -> Result<(), RepositoryError>;
     pub async fn requeue(conn: &mut PgConnection, id: Option<Uuid>, event_type: Option<&str>) -> Result<u64, RepositoryError>;
+    pub async fn purge_company(conn: &mut PgConnection, company_id: Uuid, delivered_types: &[String]) -> Result<u64, RepositoryError>;
 }
 
 pub mod inbox {
@@ -27,11 +28,11 @@ pub mod inbox {
 }
 ```
 
-- `enqueue` writes the `ActionPerformed` and the events. `enqueue_events` is only for writes that change no data (e.g., `inventory` refusing a ticket). Both end with `SELECT pg_notify('outbox', '')`, which Postgres delivers on commit. `enqueue_events(&[])` writes nothing and sends no notification.
+- `enqueue` writes the `ActionPerformed` and the events. `enqueue_events` is only for writes that change no data (e.g., `inventory` refusing a ticket). Both end with one `pg_notify('outbox', <event type>)` for each type written, which Postgres delivers on commit, so that only the dispatcher of that type wakes. `enqueue_events(&[])` writes nothing and sends no notification.
 - `claim`, `delete`, and `retry` are used only by `app`'s dispatcher, inside its transaction:
 
 ```sql
-SELECT payload FROM outbox.events
+SELECT id, payload, attempts FROM outbox.events
 WHERE failed_at IS NULL AND next_attempt_at <= now() AND event_type = ANY($1)
 ORDER BY created_at, id
 LIMIT $2
@@ -47,7 +48,7 @@ WHERE id = $1;
 ```
 
 - `claim` with no event types returns nothing. A stored envelope that `claim` can't decode isn't returned: it goes to `retry`, so it follows the backoff and ends failed instead of blocking every batch.
-- `requeue` is used only by `app`'s `requeue-failed` command. It takes an id, an event type, or both, puts the matching failed events that aren't sensitive back in the queue, returns how many, and ends with `SELECT pg_notify('outbox', '')`. With neither an id nor a type, it returns 0 and changes nothing:
+- `requeue` is used only by `app`'s `requeue-failed` command. It takes an id, an event type, or both, puts the matching failed events that aren't sensitive back in the queue, returns how many, and ends with a `pg_notify` of an empty text, which wakes every dispatcher. With neither an id nor a type, it returns 0 and changes nothing:
 
 ```sql
 UPDATE outbox.events SET
@@ -58,6 +59,15 @@ UPDATE outbox.events SET
 WHERE failed_at IS NOT NULL AND NOT sensitive
   AND ($1::uuid IS NULL OR id = $1)
   AND ($2::text IS NULL OR event_type = $2);
+```
+
+- `purge_company` is used only by `app`'s `CompanyPurged` subscriber. It puts the company's failed events of `kept_types` back in the queue, as `requeue` does, then deletes the ones that failed for good and the ones of a type outside `delivered_types` (the types with a subscriber), and returns how many of each type:
+
+```sql
+DELETE FROM outbox.events
+WHERE payload -> 'payload' ->> 'company_id' = $1::text
+  AND (failed_at IS NOT NULL OR event_type <> ALL($2))
+RETURNING event_type;
 ```
 
 - `inbox::record` runs `INSERT ... ON CONFLICT DO NOTHING` and returns `true` when it inserted. `table` is a constant such as `"weighing.inbox"`, so the SQL is built with `AssertSqlSafe(format!(...))`; a `table` that isn't a lowercase `schema.table` is refused with `RepositoryError::Unexpected`.

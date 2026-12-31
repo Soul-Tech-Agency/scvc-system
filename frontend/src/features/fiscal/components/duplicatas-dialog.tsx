@@ -4,13 +4,16 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { TriangleAlert } from "lucide-react";
 import Link from "next/link";
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode, type Ref } from "react";
 import { useForm } from "react-hook-form";
 
 import { Form } from "@/components/shared/form";
 import { FormField } from "@/components/shared/form-field";
 import { Money } from "@/components/shared/formatted-values";
-import { useNegativeBalanceConfirm } from "@/components/shared/negative-balance-confirm";
+import {
+  useNegativeBalanceConfirm,
+  type NegativeBalanceContent,
+} from "@/components/shared/negative-balance-confirm";
 import { isRepeatedBill, repeatedBillContent } from "@/components/shared/repeated-bill";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -29,7 +32,7 @@ import { Table, TableBody, TableCaption, TableCell, TableFooter, TableHead, Tabl
 import { useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError, isHandledByTheShell } from "@/lib/api/api-error";
 import { sayReadError } from "@/lib/api/say-read-error";
-import { formatCalendarDate } from "@/lib/formatters";
+import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { invoiceKeys } from "@/lib/records/invoices";
 import { useFocusAfterSubmit } from "@/lib/use-focus-after-submit";
@@ -38,6 +41,7 @@ import { useReturnFocus } from "@/lib/use-return-focus";
 import {
   createTitleFromNote,
   fetchTitleDraft,
+  type RegisteredBill,
   type TitleDraft,
   type TitleKind,
 } from "../import/title-draft-api";
@@ -57,11 +61,24 @@ export const DUPLICATAS_TEXTS = {
   noteTotal: "Total da nota",
   total: "Total",
   note: "Cria só a conta, com estas parcelas. O estoque não muda.",
+  stockItem:
+    "Se o item entra no estoque, registre antes em Compras de insumos e ligue a nota; não crie a conta aqui.",
+  stockItemAsk:
+    "Se o item entra no estoque, não crie a conta aqui: peça a quem pode registrar em Compras de insumos e ligar a nota.",
   cancel: "Cancelar",
   creating: "Criando…",
   created: "Conta criada.",
   alreadyHad: "Esta nota já tinha uma conta.",
   seeTitle: "Ver a conta",
+  registered: "Este parceiro já tem registro com este valor:",
+  hiddenRecord: "Um registro que você não pode ver",
+  registeredHint:
+    "Se for o mesmo negócio, não crie outra conta. Para ligar a nota a uma compra, venda ou frete, use Editar.",
+  fromProducer:
+    "Nota de produtor: esta conta sai sem o desconto do Funrural. Compra de grão se registra em Compras.",
+  fileUnread:
+    "Não foi possível ler o arquivo guardado desta nota. Confira no DANFE se ela não é uma nota de entrada antes de criar a conta.",
+  confirmTitle: "Confira antes de criar a conta",
   partnerMissing: "Cadastre o parceiro da nota antes de criar a conta.",
   registerPartner: "Cadastrar parceiro",
   changed: "A nota mudou. Confira as parcelas e confirme de novo.",
@@ -85,10 +102,31 @@ export type CategoryPickerProps = {
   onChange: (value: string | null) => void;
   kind: "expense" | "income";
   onBlur: () => void;
+  ref: Ref<HTMLButtonElement>;
   invalid: boolean;
 };
 
 type Refusal = { message: string; action?: ReactNode };
+
+function needsConfirmation(error: unknown): boolean {
+  return isRepeatedBill(error) || (isApiError(error) && error.code === "fiscal_note_unread");
+}
+
+function confirmationContent(refusal: unknown): NegativeBalanceContent {
+  if (isApiError(refusal) && refusal.details.duplicates) return repeatedBillContent(refusal);
+  return {
+    title: DUPLICATAS_TEXTS.confirmTitle,
+    description: errorMessage(refusal),
+    confirmLabel: "Salvar assim mesmo",
+    pendingLabel: "Salvando…",
+  };
+}
+
+function registeredText({ kind, label, date, amount }: RegisteredBill): string {
+  if (!label) return `${DUPLICATAS_TEXTS.hiddenRecord}: ${formatMoney(amount)}, de ${formatCalendarDate(date)}`;
+  const typedOn = kind === "title" ? `, lançada em ${formatCalendarDate(date)}` : "";
+  return `${label}: ${formatMoney(amount)}${typedOn}`;
+}
 
 function Warning({ children }: { children: ReactNode }) {
   return (
@@ -160,6 +198,7 @@ export function DuplicatasDialog({
 }) {
   const isOwner = useIsOwner();
   const canCreatePartner = useCan("partner:create");
+  const stockItem = useCan("input_purchase:create") ? DUPLICATAS_TEXTS.stockItem : DUPLICATAS_TEXTS.stockItemAsk;
   const queryClient = useQueryClient();
   const created = useRef(false);
   const returnFocus = useReturnFocus((event) => {
@@ -214,11 +253,11 @@ export function DuplicatasDialog({
     };
     try {
       const result = await create.mutateAsync(body).catch((refused: unknown) => {
-        if (!isRepeatedBill(refused)) throw refused;
+        if (!needsConfirmation(refused)) throw refused;
         return repeatedBill.ask(
           refused,
           () => create.mutateAsync({ ...body, confirm_duplicate: true }),
-          repeatedBillContent(refused),
+          confirmationContent(refused),
         );
       });
       void queryClient.invalidateQueries({ queryKey: invoiceKeys.detail(invoice.id) });
@@ -229,7 +268,7 @@ export function DuplicatasDialog({
       onOpenChange(false);
     } catch (error) {
       if (isHandledByTheShell(error)) throw error;
-      if (isRepeatedBill(error)) return;
+      if (needsConfirmation(error)) return;
       if (isApiError(error)) {
         switch (error.code) {
           case "fiscal_note_draft_changed":
@@ -310,6 +349,21 @@ export function DuplicatasDialog({
     body = (
       <Form form={form} onSubmit={onSubmit} warnOnLeave={false} className="gap-4">
         {refusal ? <ErrorNotice message={refusal.message}>{refusal.action}</ErrorNotice> : null}
+        {draft.warnings.registered.length > 0 ? (
+          <Warning>
+            {DUPLICATAS_TEXTS.registered}
+            <ul className="my-1 list-disc pl-4">
+              {draft.warnings.registered.map((bill, index) => (
+                <li key={bill.id ?? index} className="break-words">
+                  {registeredText(bill)}
+                </li>
+              ))}
+            </ul>
+            {DUPLICATAS_TEXTS.registeredHint}
+          </Warning>
+        ) : null}
+        {draft.warnings.from_producer ? <Warning>{DUPLICATAS_TEXTS.fromProducer}</Warning> : null}
+        {draft.warnings.file_unread ? <Warning>{DUPLICATAS_TEXTS.fileUnread}</Warning> : null}
         {draft.warnings.total_differs ? (
           <Warning>
             {"A soma das parcelas ("}
@@ -351,6 +405,7 @@ export function DuplicatasDialog({
               value: field.value || null,
               onChange: (next) => field.onChange(next ?? ""),
               onBlur: field.onBlur,
+              ref: field.ref,
               kind: draft.kind === "payable" ? "expense" : "income",
               invalid: controlProps["aria-invalid"] === true,
             })
@@ -365,7 +420,10 @@ export function DuplicatasDialog({
             <Input {...controlProps} {...field} placeholder={draft.description} />
           )}
         />
-        <p className="text-muted-foreground">{DUPLICATAS_TEXTS.note}</p>
+        <p className="text-muted-foreground">
+          {DUPLICATAS_TEXTS.note}
+          {draft.kind === "payable" ? ` ${stockItem}` : null}
+        </p>
         <DialogFooter>
           <Button
             type="button"

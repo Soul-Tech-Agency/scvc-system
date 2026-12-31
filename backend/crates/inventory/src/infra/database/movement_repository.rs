@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -23,10 +23,14 @@ use crate::application::ports::undo_check::UndoAccounts;
 use crate::application::repositories::traits::movement_repository::{
     AcceptedByFinance, BatchLimits, Checked, ClosedMonth, Confirmation, ExitReversal, LineBalance,
     MovementFilter, MovementRepository, NegativeBalance, PARTNER_DEBT, RecordMovements,
-    Registration, Shortfall, UsedItem,
+    Registration, Shortfall, Taken, UsedItem,
 };
-use crate::enterprise::entities::movement::{Movement, MovementLine, MovementRecord};
+use crate::enterprise::entities::movement::{
+    BalanceKey as Key, Movement, MovementLine, MovementRecord,
+};
 use crate::enterprise::stock_policy::{self, NegativePolicy};
+use crate::enterprise::value_objects::grain_debt_reason::FORGOTTEN_REASON;
+use crate::enterprise::value_objects::movement::entry_reversal_acceptance::EntryReversalAcceptance;
 use crate::enterprise::value_objects::movement::line_cost::LineCost;
 use crate::enterprise::value_objects::movement::origin::{MovementOrigin, OriginKind};
 
@@ -34,7 +38,7 @@ macro_rules! select_movements {
     () => {
         "SELECT m.id, m.company_id, m.kind, m.origin, m.origin_id, m.transfer_purpose, m.reason,
                 m.counterparty_id, m.used_in_harvest_id, m.occurred_at, m.created_at,
-                r.id AS reversed_by_id
+                m.input_receipt_id, r.id AS reversed_by_id
          FROM inventory.movements m
          LEFT JOIN inventory.movements r ON r.origin = 'reversal' AND r.origin_id = m.id"
     };
@@ -59,6 +63,20 @@ macro_rules! filter_movements {
     };
 }
 
+macro_rules! taken_since {
+    () => {
+        " JOIN inventory.movement_lines l
+            ON l.movement_id = m.id AND l.company_id = $1 AND l.product_id = $2
+           AND l.owner_id IS NOT DISTINCT FROM $3 AND l.harvest_id IS NOT DISTINCT FROM $4
+           AND l.quantity < 0
+         WHERE m.origin <> 'reversal' AND r.id IS NULL
+           AND m.moved_entry_id IS DISTINCT FROM $5
+           AND (m.created_at >= $6
+                OR (m.occurred_at AT TIME ZONE 'America/Sao_Paulo')::date
+                   >= ($7::timestamptz AT TIME ZONE 'America/Sao_Paulo')::date)"
+    };
+}
+
 #[derive(sqlx::FromRow)]
 struct MovementRow {
     id: Uuid,
@@ -72,6 +90,7 @@ struct MovementRow {
     used_in_harvest_id: Option<Uuid>,
     occurred_at: DateTime<Utc>,
     created_at: DateTime<Utc>,
+    input_receipt_id: Option<Uuid>,
     reversed_by_id: Option<Uuid>,
 }
 
@@ -110,12 +129,11 @@ impl MovementRow {
             created_at: self.created_at,
             lines,
             reversed_by_id: self.reversed_by_id,
+            input_receipt_id: self.input_receipt_id,
         })
         .map_err(corrupt)
     }
 }
-
-type Key = (Uuid, Uuid, Option<Uuid>, Option<Uuid>);
 
 pub struct PgMovementRepository {
     pool: PgPool,
@@ -241,13 +259,14 @@ async fn decrease(
 
 /// Lowers a balance that may end below zero. Returns the quantity left and the
 /// cost taken out, or `None` on overflow. While the balance covers the exit the
-/// cost is the average cost; when the exit crosses zero it is all the value
-/// that remained, and `value` ends at 0 (a negative row must carry no value,
-/// see `stock_balances_quantity_check`).
+/// cost is `fixed_cost` or the average cost; when the exit crosses zero it is all
+/// the value that remained, and `value` ends at 0 (a negative row must carry no
+/// value, see `stock_balances_quantity_check`).
 async fn decrease_below_zero(
     conn: &mut PgConnection,
     key: Key,
     moved: i64,
+    fixed_cost: Option<i64>,
 ) -> Result<Option<(i64, i64)>, RepositoryError> {
     // The row must exist so the next statement can lock it and read the value
     // it takes the cost from, even when another transaction creates it now.
@@ -274,7 +293,9 @@ async fn decrease_below_zero(
          UPDATE inventory.stock_balances b
          SET quantity = b.quantity - $5,
              value = CASE WHEN b.quantity > $5
-                          THEN b.value - round(b.value::numeric * $5 / b.quantity)::bigint
+                          THEN b.value - LEAST(b.value,
+                                 COALESCE($6::bigint,
+                                          round(b.value::numeric * $5 / b.quantity)::bigint))
                           ELSE 0 END
          FROM current c
          WHERE b.company_id = c.company_id AND b.product_id = c.product_id
@@ -288,6 +309,7 @@ async fn decrease_below_zero(
     .bind(key.2)
     .bind(key.3)
     .bind(moved)
+    .bind(fixed_cost)
     .fetch_optional(&mut *conn)
     .await?)
 }
@@ -407,14 +429,15 @@ async fn insert_headers(
         .iter()
         .map(|movement| movement.is_without_charge().then_some(true))
         .collect();
+    let receipts: Vec<Option<Uuid>> = movements.iter().map(Movement::input_receipt_id).collect();
 
     sqlx::query(
         "INSERT INTO inventory.movements
            (id, company_id, kind, origin, origin_id, transfer_purpose, reason, counterparty_id,
-            used_in_harvest_id, occurred_at, created_at, without_charge)
+            used_in_harvest_id, occurred_at, created_at, without_charge, input_receipt_id)
          SELECT * FROM UNNEST($1::uuid[], $2::uuid[], $3::text[], $4::text[], $5::uuid[],
                               $6::text[], $7::text[], $8::uuid[], $9::uuid[], $10::timestamptz[],
-                              $11::timestamptz[], $12::bool[])",
+                              $11::timestamptz[], $12::bool[], $13::uuid[])",
     )
     .bind(&ids)
     .bind(&companies)
@@ -428,6 +451,7 @@ async fn insert_headers(
     .bind(&occurred)
     .bind(&created)
     .bind(&without_charge)
+    .bind(&receipts)
     .execute(&mut *conn)
     .await?;
     Ok(())
@@ -515,8 +539,8 @@ async fn lock_products(
         return Ok(HashMap::new());
     }
     let (companies, ids): (Vec<Uuid>, Vec<Uuid>) = keys.into_iter().unzip();
-    let rows: Vec<(Uuid, Uuid, bool)> = sqlx::query_as(
-        "SELECT p.company_id, p.id, p.deleted_at IS NULL
+    let rows: Vec<(Uuid, Uuid, bool, bool)> = sqlx::query_as(
+        "SELECT p.company_id, p.id, p.deleted_at IS NULL, p.category = 'grain'
          FROM inventory.products p
          WHERE (p.company_id, p.id) IN (SELECT * FROM unnest($1::uuid[], $2::uuid[]))
          ORDER BY p.id FOR SHARE",
@@ -527,16 +551,23 @@ async fn lock_products(
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(company_id, id, active)| ((company_id, id), active))
+        .map(|(company_id, id, active, grain)| ((company_id, id), LockedProduct { active, grain }))
         .collect())
 }
 
-type ProductLocks = HashMap<(Uuid, Uuid), bool>;
+struct LockedProduct {
+    active: bool,
+    grain: bool,
+}
+
+type ProductLocks = HashMap<(Uuid, Uuid), LockedProduct>;
+/// The `grain` products of the movements, by company and id.
+pub(super) type Grains = HashSet<(Uuid, Uuid)>;
 
 pub(super) async fn lock_references(
     conn: &mut PgConnection,
     movements: &[Movement],
-) -> Result<Result<(), &'static str>, RepositoryError> {
+) -> Result<Result<Grains, &'static str>, RepositoryError> {
     let lines = || movements.iter().flat_map(|movement| movement.lines());
     let products = lock_products(
         conn,
@@ -561,7 +592,7 @@ pub(super) async fn lock_references(
         if movement.lines().iter().any(|line| {
             !products
                 .get(&(line.company_id(), line.product_id()))
-                .is_some_and(|active| *active || !needs_active)
+                .is_some_and(|product| product.active || !needs_active)
         }) {
             return Ok(Err("product"));
         }
@@ -575,7 +606,10 @@ pub(super) async fn lock_references(
             return Ok(Err("harvest"));
         }
     }
-    Ok(Ok(()))
+    Ok(Ok(products
+        .into_iter()
+        .filter_map(|(key, product)| product.grain.then_some(key))
+        .collect()))
 }
 
 async fn shortfall(
@@ -639,6 +673,7 @@ async fn was_below_zero(
 async fn apply_lines(
     conn: &mut PgConnection,
     movements: &[Movement],
+    grains: &Grains,
     confirmation: Confirmation,
 ) -> Result<Result<Applied, Registration>, RepositoryError> {
     let mut order: Vec<(Key, usize, usize)> = movements
@@ -664,16 +699,38 @@ async fn apply_lines(
     for (key, index, number) in order {
         let movement = &movements[index];
         let line = &movement.lines()[number];
-        let policy = stock_policy::negative_policy(movement, number);
+        let grain = grains.contains(&(key.0, key.1));
+        let policy = stock_policy::negative_policy(movement, number, grain);
         let confirmed =
             movement.negative_balance_confirmed() || confirmation == Confirmation::Assume;
-        let below_zero = policy == NegativePolicy::Always
+        let below_zero = matches!(policy, NegativePolicy::Always | NegativePolicy::Accepted(_))
             || (policy == NegativePolicy::OnConfirmation && confirmed);
         if below_zero {
-            let Some((left, taken)) = decrease_below_zero(conn, key, -line.quantity()).await?
+            // What a ticket put in leaves at the cost it came in with: the value of the rest stays.
+            let fixed = (movement.undone_from().is_some()
+                || movement.reversed_origin() == Some(OriginKind::TicketResidue))
+            .then(|| line.cost().known().map(|cost| -cost))
+            .flatten();
+            let Some((left, taken)) =
+                decrease_below_zero(conn, key, -line.quantity(), fixed).await?
             else {
                 return Ok(Err(Registration::Overflow(index, number)));
             };
+            if let NegativePolicy::Accepted(accepted) = policy
+                && left < 0
+                && left != accepted
+            {
+                return Ok(Err(Registration::InsufficientStock(Shortfall {
+                    index,
+                    line: number,
+                    company_id: key.0,
+                    product_id: key.1,
+                    owner_id: key.2,
+                    harvest_id: key.3,
+                    current: left.saturating_sub(line.quantity()),
+                    resulting: left,
+                })));
+            }
             balances.push(LineBalance {
                 index,
                 line: number,
@@ -833,11 +890,13 @@ pub(super) async fn stage(
     if let Some(closed) = closed_month(conn, movements, closed_months, accepted).await? {
         return Ok(Err(Registration::PeriodClosed(closed)));
     }
-    if let Err(entity) = lock_references(conn, movements).await? {
-        return Ok(Err(Registration::Unavailable(entity)));
-    }
+    let grains = match lock_references(conn, movements).await? {
+        Ok(grains) => grains,
+        Err(entity) => return Ok(Err(Registration::Unavailable(entity))),
+    };
     insert_headers(conn, movements).await?;
-    let (costs, negatives, balances) = match apply_lines(conn, movements, confirmation).await? {
+    let applied = apply_lines(conn, movements, &grains, confirmation).await?;
+    let (costs, negatives, balances) = match applied {
         Ok(applied) => applied,
         Err(refused) => return Ok(Err(refused)),
     };
@@ -880,7 +939,9 @@ async fn record_grain_debt_reversals(
         };
         let updated = sqlx::query(
             "UPDATE inventory.grain_debt_actions
-             SET reversal_movement_id = $3, reversed_by = $4, reversed_at = $5
+             SET reversal_movement_id = $3, reversed_by = $4, reversed_at = $5,
+                 reversal_reason = CASE
+                   WHEN $6::text IS NOT NULL AND reason = $7 THEN $7 ELSE $6 END
              WHERE company_id = $1 AND movement_id = $2 AND reversed_at IS NULL",
         )
         .bind(line.company_id())
@@ -888,6 +949,8 @@ async fn record_grain_debt_reversals(
         .bind(reversal.id())
         .bind(user_id)
         .bind(reversal.created_at())
+        .bind(reversal.waiver_reversal_reason())
+        .bind(FORGOTTEN_REASON)
         .execute(&mut *conn)
         .await?;
         if updated.rows_affected() != 1 {
@@ -987,6 +1050,126 @@ impl MovementRepository for PgMovementRepository {
         .fetch_all(&self.pool)
         .await?;
         self.with_lines(rows).await
+    }
+
+    async fn find_moves_of(
+        &self,
+        company_id: Uuid,
+        entry_id: Uuid,
+    ) -> Result<Vec<Movement>, RepositoryError> {
+        let rows: Vec<MovementRow> = sqlx::query_as(concat!(
+            select_movements!(),
+            " WHERE m.company_id = $1 AND m.moved_entry_id = $2 AND r.id IS NULL
+                AND m.created_at >= (SELECT e.created_at FROM inventory.movements e
+                                     WHERE e.company_id = $1 AND e.id = $2)
+              ORDER BY m.created_at DESC, m.id DESC"
+        ))
+        .bind(company_id)
+        .bind(entry_id)
+        .fetch_all(&self.pool)
+        .await?;
+        self.with_lines(rows).await
+    }
+
+    async fn taken_since(
+        &self,
+        entry: &Movement,
+        balance: Key,
+        page: &PageRequest,
+    ) -> Result<Taken, RepositoryError> {
+        let rows: Vec<MovementRow> = sqlx::query_as(concat!(
+            select_movements!(),
+            taken_since!(),
+            " ORDER BY m.occurred_at DESC, m.id DESC LIMIT $8 OFFSET $9"
+        ))
+        .bind(balance.0)
+        .bind(balance.1)
+        .bind(balance.2)
+        .bind(balance.3)
+        .bind(entry.id())
+        .bind(entry.created_at())
+        .bind(entry.occurred_at())
+        .bind(page.limit())
+        .bind(page.offset())
+        .fetch_all(&self.pool)
+        .await?;
+        let items = self.with_lines(rows).await?;
+        let (total, purchased): (i64, i64) = sqlx::query_as(concat!(
+            "SELECT count(*),
+                    LEAST(COALESCE(sum(-l.quantity) FILTER (WHERE m.transfer_purpose = 'purchase'), 0),
+                          9223372036854775807)::bigint
+             FROM inventory.movements m
+             LEFT JOIN inventory.movements r ON r.origin = 'reversal' AND r.origin_id = m.id",
+            taken_since!()
+        ))
+        .bind(balance.0)
+        .bind(balance.1)
+        .bind(balance.2)
+        .bind(balance.3)
+        .bind(entry.id())
+        .bind(entry.created_at())
+        .bind(entry.occurred_at())
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(Taken {
+            page: Page { items, total },
+            purchased,
+        })
+    }
+
+    async fn accept_entry_reversal(
+        &self,
+        acceptance: &EntryReversalAcceptance,
+        action: ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query(
+            "INSERT INTO inventory.entry_reversal_acceptances
+               (movement_id, accepted_by, company_id, harvest_id, balance_after, accepted_at)
+             VALUES ($1, $2, $3, $4, $5, $6)
+             ON CONFLICT (movement_id, accepted_by) DO UPDATE
+             SET harvest_id = EXCLUDED.harvest_id, balance_after = EXCLUDED.balance_after,
+                 accepted_at = EXCLUDED.accepted_at",
+        )
+        .bind(acceptance.movement_id)
+        .bind(acceptance.accepted_by)
+        .bind(acceptance.company_id)
+        .bind(acceptance.harvest_id)
+        .bind(acceptance.balance_after)
+        .bind(acceptance.accepted_at)
+        .execute(&mut *tx)
+        .await?;
+        outbox::enqueue(&mut tx, &action, &[]).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn find_entry_reversal_acceptance(
+        &self,
+        company_id: Uuid,
+        movement_id: Uuid,
+        accepted_by: Uuid,
+    ) -> Result<Option<EntryReversalAcceptance>, RepositoryError> {
+        let row: Option<(Option<Uuid>, i64, DateTime<Utc>)> = sqlx::query_as(
+            "SELECT harvest_id, balance_after, accepted_at
+             FROM inventory.entry_reversal_acceptances
+             WHERE company_id = $1 AND movement_id = $2 AND accepted_by = $3",
+        )
+        .bind(company_id)
+        .bind(movement_id)
+        .bind(accepted_by)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.map(
+            |(harvest_id, balance_after, accepted_at)| EntryReversalAcceptance {
+                company_id,
+                movement_id,
+                accepted_by,
+                harvest_id,
+                balance_after,
+                accepted_at,
+            },
+        ))
     }
 
     async fn list(
@@ -1274,6 +1457,7 @@ mod tests {
 
     use super::*;
     use crate::application::ports::fakes::undo_check::FakeUndoCheck;
+    use crate::application::repositories::fakes::movement_repository::FakeMovementRepository;
     use crate::application::repositories::traits::harvest_repository::HarvestRepository;
     use crate::application::repositories::traits::movement_repository::MovementRecords;
     use crate::application::repositories::traits::product_repository::ProductRepository;
@@ -2391,6 +2575,167 @@ mod tests {
             .register(harvest, &action(harvest.id()))
             .await
             .unwrap();
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn what_took_from_a_balance_since_a_tickets_entry_is_what_is_in_force_and_only_there(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let soybean = soybean(Uuid::now_v7());
+        stored(&pool, &[&soybean]).await;
+        let harvest = soybean_harvest(soybean.company_id());
+        stored_harvest(&pool, &harvest).await;
+        let (ana, joao, inside) = (Uuid::now_v7(), Uuid::now_v7(), Some(harvest.id()));
+        let dated = |kind: MovementKind,
+                     origin: MovementOrigin,
+                     lines: Vec<MovementLine>,
+                     occurred_at: &str,
+                     created_at: &str| {
+            Movement::restore(MovementRecord {
+                id: Uuid::now_v7(),
+                company_id: soybean.company_id(),
+                kind,
+                origin,
+                transfer_purpose: match origin {
+                    MovementOrigin::Purchase(_) => Some(TransferPurpose::Purchase),
+                    _ if kind == MovementKind::Transfer => Some(TransferPurpose::Correction),
+                    _ => None,
+                },
+                reason: None,
+                counterparty_id: None,
+                used_in_harvest_id: None,
+                occurred_at: occurred_at.parse().unwrap(),
+                created_at: created_at.parse().unwrap(),
+                lines,
+                reversed_by_id: None,
+                input_receipt_id: None,
+            })
+            .unwrap()
+        };
+        let anas = |quantity| grain_line(&soybean, Some(ana), None, quantity);
+        let exit = |line, occurred_at, created_at| {
+            let (kind, origin) = (MovementKind::Exit, MovementOrigin::Manual);
+            dated(kind, origin, vec![line], occurred_at, created_at)
+        };
+        let moved = |from, to| {
+            let (kind, origin) = (MovementKind::Transfer, MovementOrigin::Manual);
+            let when = "2026-11-12T12:00:00Z";
+            dated(kind, origin, vec![from, to], when, when)
+        };
+        let entry = dated(
+            MovementKind::Entry,
+            MovementOrigin::Ticket(Uuid::now_v7()),
+            vec![anas(9_000)],
+            "2026-11-10T15:00:00Z",
+            "2026-11-10T18:00:00Z",
+        );
+        let before = exit(anas(-1), "2026-11-10T02:30:00Z", "2026-11-10T02:40:00Z");
+        let same_day = exit(anas(-2), "2026-11-10T03:30:00Z", "2026-11-10T03:40:00Z");
+        let typed_late = exit(anas(-4), "2026-11-05T12:00:00Z", "2026-11-11T12:00:00Z");
+        let purchase = dated(
+            MovementKind::Transfer,
+            MovementOrigin::Purchase(Uuid::now_v7()),
+            vec![anas(-8), grain_line(&soybean, None, None, 8)],
+            "2026-11-11T12:00:00Z",
+            "2026-11-11T12:00:00Z",
+        );
+        let undone = exit(anas(-16), "2026-11-11T12:00:00Z", "2026-11-11T12:00:00Z");
+        let reversal = Movement::reversal(&undone, undone.occurred_at()).unwrap();
+        let other_owner = exit(
+            grain_line(&soybean, Some(joao), None, -32),
+            "2026-11-11T12:00:00Z",
+            "2026-11-11T12:00:00Z",
+        );
+        let other_harvest = exit(
+            grain_line(&soybean, Some(ana), inside, -64),
+            "2026-11-11T12:00:00Z",
+            "2026-11-11T12:00:00Z",
+        );
+        let its_move = moved(anas(-128), grain_line(&soybean, Some(ana), inside, 128));
+        let another_move = moved(anas(-256), grain_line(&soybean, Some(ana), inside, 256));
+        let repository = PgMovementRepository::with_open_months(pool.clone());
+        let mut fake = FakeMovementRepository::default();
+        for held in [
+            grain_line(&soybean, Some(joao), None, 9_000),
+            grain_line(&soybean, Some(ana), inside, 9_000),
+        ] {
+            let start = "2026-11-01T12:00:00Z";
+            let origin = MovementOrigin::Manual;
+            let first = dated(MovementKind::Entry, origin, vec![held], start, start);
+            settled(&repository, &first).await;
+        }
+        for movement in [
+            &entry,
+            &before,
+            &same_day,
+            &typed_late,
+            &purchase,
+            &undone,
+            &reversal,
+            &other_owner,
+            &other_harvest,
+            &another_move,
+        ] {
+            settled(&repository, movement).await;
+            fake = fake.with_movement(movement.clone());
+        }
+        settled(&repository, &its_move).await;
+        fake = fake.with_move_of(entry.id(), its_move.clone());
+        sqlx::query("UPDATE inventory.movements SET moved_entry_id = $1 WHERE id = $2")
+            .bind(entry.id())
+            .bind(its_move.id())
+            .execute(&pool)
+            .await
+            .unwrap();
+        let balance = entry.first_line().balance_key();
+        let page = |page, per_page| PageRequest::new(Some(page), Some(per_page)).unwrap();
+
+        for repository in [&repository as &dyn MovementRepository, &fake] {
+            let taken = repository
+                .taken_since(&entry, balance, &page(1, 20))
+                .await
+                .unwrap();
+            let found: Vec<Uuid> = taken.page.items.iter().map(Movement::id).collect();
+            assert_eq!(
+                found,
+                [
+                    another_move.id(),
+                    purchase.id(),
+                    same_day.id(),
+                    typed_late.id()
+                ]
+            );
+            assert_eq!((taken.page.total, taken.purchased), (4, 8));
+
+            let second = repository
+                .taken_since(&entry, balance, &page(2, 3))
+                .await
+                .unwrap();
+            assert_eq!(second.page.items[0].id(), typed_late.id());
+            assert_eq!(
+                (second.page.items.len(), second.page.total, second.purchased),
+                (1, 4, 8)
+            );
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_cost_above_what_is_left_takes_the_whole_value_and_never_more(pool: PgPool) {
+        migrate(&pool).await;
+        let soybean = soybean(Uuid::now_v7());
+        stored(&pool, &[&soybean]).await;
+        let repository = PgMovementRepository::with_open_months(pool.clone());
+        settled(&repository, &entry_of(&soybean, None, 100, 10)).await;
+        let key = entry_of(&soybean, None, 1, 0).first_line().balance_key();
+        let mut conn = pool.acquire().await.unwrap();
+
+        let taken = decrease_below_zero(&mut conn, key, 50, Some(40))
+            .await
+            .unwrap();
+
+        assert_eq!(taken, Some((50, 10)));
+        assert_eq!(balance(&pool, &soybean, None).await, (50, 0));
     }
 
     #[sqlx::test(migrations = false)]
@@ -4306,11 +4651,12 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn the_company_stock_and_a_partners_loss_still_refuse(pool: PgPool) {
+    async fn the_companys_other_products_and_a_partners_loss_still_refuse(pool: PgPool) {
         migrate(&pool).await;
         let company_id = Uuid::now_v7();
         let soybean = soybean(company_id);
-        stored(&pool, &[&soybean]).await;
+        let urea = crate::application::usecases::fixtures::urea(company_id);
+        stored(&pool, &[&soybean, &urea]).await;
         let repository = PgMovementRepository::with_open_months(pool.clone());
         let joao = Some(Uuid::now_v7());
         let joao_loss = movement(
@@ -4319,7 +4665,7 @@ mod tests {
             vec![line(&soybean, joao, -1, LineCost::Known(0))],
         );
 
-        for refused in [partner_exit(&soybean, None, 1), joao_loss] {
+        for refused in [partner_exit(&urea, None, 1), joao_loss] {
             assert!(matches!(
                 register(&repository, &refused).await,
                 Registration::InsufficientStock(_)
@@ -4548,7 +4894,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn the_database_keeps_the_company_stock_and_valued_balances_from_going_negative(
+    async fn the_database_keeps_an_unknown_product_and_valued_balances_from_going_negative(
         pool: PgPool,
     ) {
         migrate(&pool).await;

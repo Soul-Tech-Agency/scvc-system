@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useQueryState } from "nuqs";
 import { useState, type ReactNode } from "react";
 
+import { AttentionButton, AttentionStrip, type AttentionLine } from "@/components/shared/attention-strip";
 import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
@@ -19,11 +20,12 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { useCan } from "@/lib/account/active-company-context";
+import { useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { isApiError } from "@/lib/api/api-error";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { parseAsPage } from "@/lib/list-params";
 
+import { useMemberNames } from "../api/assistant";
 import {
   INTEGRATION_KEYS_PAGE_SIZE,
   useIntegrationKeys,
@@ -32,7 +34,11 @@ import {
 import {
   INTEGRATION_KEYS_TITLE,
   NEW_INTEGRATION_KEY_PATH,
+  PAY_KEYS_TEXTS,
   integrationKeyPath,
+  payKeyText,
+  payKeysTitle,
+  payPermissions,
   permissionCountText,
 } from "./integration-key-labels";
 import { KeyEnding } from "./integration-key-parts";
@@ -116,8 +122,11 @@ function KeysList() {
   const canCreate = useCan("integration_key:create");
   const canUpdate = useCan("integration_key:update");
   const canDelete = useCan("integration_key:delete");
+  const isOwner = useIsOwner();
   const [page, setPage] = useQueryState("pagina", parseAsPage.withDefault(1));
   const keys = useIntegrationKeys(page);
+  const payKeys = isOwner ? (keys.data?.data ?? []).filter((key) => payPermissions(key.permissions).length > 0) : [];
+  const names = useMemberNames(payKeys.length > 0);
   const [target, setTarget] = useState<IntegrationKey | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [gone, setGone] = useState(false);
@@ -138,6 +147,31 @@ function KeysList() {
       onRevoke={askRevoke}
     />
   );
+
+  const payLines: AttentionLine[] = payKeys.map((integrationKey) => ({
+    id: integrationKey.id,
+    text: payKeyText(integrationKey, names.data),
+    actions: (
+      <AttentionButton asChild>
+        <Link
+          href={integrationKeyPath(integrationKey.id)}
+          aria-label={`${PAY_KEYS_TEXTS.open} ${integrationKey.name}`}
+        >
+          {PAY_KEYS_TEXTS.open}
+        </Link>
+      </AttentionButton>
+    ),
+  }));
+  if (payLines.length > 0) {
+    if (names.isError) {
+      payLines.push({
+        id: "creators-failed",
+        text: PAY_KEYS_TEXTS.creatorsFailed,
+        actions: <AttentionButton onClick={() => void names.refetch()}>{PAY_KEYS_TEXTS.retry}</AttentionButton>,
+      });
+    }
+    payLines.push({ id: "why", text: PAY_KEYS_TEXTS.why, actions: null });
+  }
 
   const helper = createDataTableColumnHelper<IntegrationKey>();
   const columns = helper.columns([
@@ -178,6 +212,7 @@ function KeysList() {
         description={DESCRIPTION}
         primaryAction={canCreate ? <CreateLink>Nova chave</CreateLink> : undefined}
       />
+      <AttentionStrip title={payKeysTitle(payKeys.length)} lines={payLines} className="mb-4 wrap-anywhere" />
       {keys.isPending ? (
         <LoadingState rows={4} mobileRows={4} />
       ) : (

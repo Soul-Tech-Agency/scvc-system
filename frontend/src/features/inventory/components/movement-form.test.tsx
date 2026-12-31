@@ -217,6 +217,26 @@ describe("MovementFormPage", () => {
     expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Sem safra");
   });
 
+  it("keeps the suggested harvest once the person chooses it again", async () => {
+    serveBalances(() => [
+      aStockBalance({ harvest_id: "h1", harvest_name: "Soja 2025/26", quantity: 2_000_000 }),
+      aStockBalance({ harvest_id: "h2", harvest_name: "Soja 2026/27", quantity: 8_000_000 }),
+    ]);
+    renderPage(<MovementFormPage />, { searchParams: "?tipo=exit&produto=p1" });
+
+    await stepHeading(PRODUCT_STEP);
+    const harvest = await screen.findByRole("combobox", { name: "Safra" });
+    await waitFor(() => expect(harvest).toHaveTextContent("Soja 2025/26"));
+    await userEvent.click(harvest);
+    await userEvent.click(await screen.findByRole("option", { name: /Soja 2025\/26/ }));
+    expect(screen.queryByText("Sugerida")).toBeNull();
+    await userEvent.type(quantity(), "3000");
+
+    expect(quantity()).toHaveValue("3000");
+    expect(harvest).toHaveTextContent("Soja 2025/26");
+    expect(screen.getByText("Disponível: 2.000 kg")).toBeInTheDocument();
+  });
+
   it("suggests no harvest when none covers the quantity alone, says so, and lets the person choose", async () => {
     serveBalances(() => [
       aStockBalance({ harvest_id: "h1", harvest_name: "Soja 2025/26", quantity: 3_600_000 }),

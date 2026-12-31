@@ -13,17 +13,18 @@ const ID = "withholding";
 
 type Withholding = components["schemas"]["WithholdingNoticeData"];
 
-function toNotice(notice: Withholding, canReadPurchases: boolean): AppNotice {
+function toNotice(notice: Withholding, can: (permission: string) => boolean): AppNotice {
   const { id, kind, purchase_id, tax_name, reason, changed_by_name, occurred_at } = notice;
   const who = `${changed_by_name ? `, por ${changed_by_name}` : ""} em ${formatDate(occurred_at)}`;
   const base = { id: `${ID}-${id}`, category: "purchases" } as const;
-  const href = canReadPurchases && purchase_id ? purchaseHref(purchase_id) : PAYABLES_PATH;
+  const href = can("purchase:read") && purchase_id ? purchaseHref(purchase_id) : PAYABLES_PATH;
+  const taxesHref = can("withholding_tax:read") ? WITHHOLDING_TAXES_PATH : PAYABLES_PATH;
   if (kind === "rate_changed") {
     return {
       ...base,
       title: "Percentual de imposto mudou",
       detail: `${tax_name}: de ${formatPercent(notice.previous_rate)} para ${formatPercent(notice.rate)}${who}. Motivo: ${reason}`,
-      href: WITHHOLDING_TAXES_PATH,
+      href: taxesHref,
     };
   }
   if (kind === "tax_removed") {
@@ -39,7 +40,7 @@ function toNotice(notice: Withholding, canReadPurchases: boolean): AppNotice {
       ...base,
       title: "Imposto deixou de ser retido",
       detail: `${tax_name}${who}. Motivo: ${reason}`,
-      href: WITHHOLDING_TAXES_PATH,
+      href: taxesHref,
     };
   }
   if (kind === "producer_stopped") {
@@ -47,7 +48,12 @@ function toNotice(notice: Withholding, canReadPurchases: boolean): AppNotice {
       ...base,
       title: "Produtor ficou sem o imposto",
       detail: `${tax_name}, de ${notice.producer_name ?? "um produtor"}${who}. Motivo: ${reason}`,
-      href: notice.producer_id ? producerWithholdingsHref(notice.producer_id) : WITHHOLDING_TAXES_PATH,
+      href:
+        notice.producer_id === null
+          ? taxesHref
+          : can("withholding_tax:read") && can("partner:read")
+            ? producerWithholdingsHref(notice.producer_id)
+            : PAYABLES_PATH,
     };
   }
   return {
@@ -60,13 +66,12 @@ function toNotice(notice: Withholding, canReadPurchases: boolean): AppNotice {
 
 export function useWithholdingNotices(kind: CompanyKind, membership: Membership): NoticeSource {
   const allowed = kind === "grain_merchant" && hasPermission(membership, "title:read");
-  const canReadPurchases = hasPermission(membership, "purchase:read");
   const isSoundOn = useNoticeSoundOn();
   const notices = useWithholdingNoticesQuery(allowed, isSoundOn);
   return noticeSource(
     notices,
     allowed,
-    ({ data }) => data.map((notice) => toNotice(notice, canReadPurchases)),
+    ({ data }) => data.map((notice) => toNotice(notice, (permission) => hasPermission(membership, permission))),
     ({ data }, readAt) => [
       {
         id: ID,

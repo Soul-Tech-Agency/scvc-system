@@ -10,13 +10,17 @@ pub struct FakeProductCatalog {
 }
 
 impl FakeProductCatalog {
-    pub fn with(mut self, company_id: Uuid, id: Uuid, name: &str) -> Self {
+    pub fn with(self, company_id: Uuid, id: Uuid, name: &str) -> Self {
+        self.with_category(company_id, id, name, "grain")
+    }
+
+    pub fn with_category(mut self, company_id: Uuid, id: Uuid, name: &str, category: &str) -> Self {
         self.products.push((
             company_id,
             ProductInfo {
                 id,
                 name: name.to_string(),
-                category: "grain".to_string(),
+                category: category.to_string(),
                 subcategory: Some("corn".to_string()),
                 unit: "kilogram".to_string(),
             },

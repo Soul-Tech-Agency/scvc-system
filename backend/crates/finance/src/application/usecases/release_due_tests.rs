@@ -220,7 +220,7 @@ fn a_changed_term_or_a_moved_installment_never_makes_what_is_left_due_sooner() {
             FIRST,
         )
         .unwrap();
-        title.grow_due(date("2026-04-19"), SECOND).unwrap();
+        title.grow_due(date("2026-04-19"), SECOND, 0).unwrap();
 
         title
             .reverse(ReversalDraft {

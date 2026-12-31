@@ -11,7 +11,7 @@ What the company sets once and the finance module uses everywhere:
 - **Taxa de secagem e limpeza:** what a producer pays per saca when he takes his own grain out. While it is not set, retiradas wait without a fee.
 - **Acréscimo na compra para retirada:** what a producer pays over the lousa, per saca, for the grain he buys from the company when he wants to withdraw more than he has. It starts at R$ 10,00.
 - **Sócios:** the partners whose grain is the house's, like the company's own. Their grain never counts as third parties' in the receiving capacity (`receiving-capacity.md`) or in the harvest position (`harvest-position.md`). Empty for every company until the owner fills it.
-- **Prazos de pagamento (cerealista):** the business days the buyer takes to pay the company and the company takes to pay the producer. The first two only feed the "folga" of the receiving capacity; the third, "Prazo da cobrança de isenção" (#84), proposes the due date of a taxa de retirada a cobrar when finance approves it.
+- **Prazos de pagamento (cerealista):** the business days the buyer takes to pay the company and the company takes to pay the producer. The first two give the due date of the next purchases and sales without a contract (`default-term.md`, FIN-02) and feed the "folga" of the receiving capacity; the third, "Prazo da cobrança de isenção" (#84), proposes the due date of a taxa de secagem e limpeza a cobrar when finance approves it.
 
 The page says what each setting does and what saving it will cause, because setting the fee turns every retirada that was waiting into a conta a receber, and changing the sócios changes what the company owes producers on the panel.
 
@@ -52,18 +52,24 @@ The page says what each setting does and what saving it will cause, because sett
 |                                                                  |
 | Prazo do comprador                                               |
 | [ 2 ] dias úteis                                                 |
-| Quantos dias úteis o comprador leva para pagar a companhia.      |
+| Depois da venda sem contrato, em quantos dias úteis vence a      |
+| conta a receber. Em branco, vence no dia da venda.               |
 |                                                                  |
 | Prazo do produtor                                                |
 | [ 3 ] dias úteis                                                 |
-| Quantos dias úteis a companhia leva para pagar o produtor.       |
+| Depois da compra sem contrato, em quantos dias úteis vence a     |
+| conta a pagar. Em branco, vence no dia da compra.                |
 | Prazo da cobrança de isenção                                     |
 | [ 5 ] dias úteis                                                 |
-| Vencimento proposto ao aprovar uma taxa de retirada a cobrar.    |
+| Vencimento proposto ao aprovar uma taxa de secagem e limpeza     |
+| a cobrar.                                                        |
 |                                                                  |
-| Os prazos do comprador e do produtor só são usados quando você   |
-| pergunta ao assistente quanto grão a companhia ainda pode        |
-| receber. Eles não mudam o vencimento das contas.                 |
+| Os prazos do comprador e do produtor valem para as próximas      |
+| compras e vendas sem contrato, e dá para mudar a data em cada    |
+| uma. Se o preço vier dias depois, o prazo conta do dia do        |
+| preço. Contas que já existem não mudam. Contratos e retiradas    |
+| não usam estes prazos. O assistente também os usa para dizer     |
+| quanto grão a companhia ainda pode receber.                      |
 |                                                [ Salvar ]        |
 +------------------------------------------------------------------+
 ```
@@ -111,12 +117,12 @@ When the address has `#socios` or `#prazos` the page scrolls to that section and
 |---|---|---|---|---|---|
 | Prazo do comprador | `Input` with `inputMode="numeric"`, digits only, up to 3, inside an `InputGroup` with the suffix "dias úteis"; placeholder "Não informado" | no | the stored value; empty when not set | "Informe um número inteiro de 0 a 365." | `buyer_payment_business_days` (integer 0 to 365; `null` clears it) |
 | Prazo do produtor | the same | no | the stored value; empty when not set | "Informe um número inteiro de 0 a 365." | `producer_payment_business_days` (the same) |
-| Prazo da cobrança de isenção (#84 Q-W12, decided 2026-12-01 17:40) | the same; helper "Proposto como vencimento quando o financeiro aprova uma taxa de retirada a cobrar (isenção excedida). Em branco, vence no dia da aprovação." | no | the stored value; empty when not set | "Informe um número inteiro de 0 a 365." | `shortfall_charge_term_business_days` (`service-contract-waiver.md`, section 5) |
+| Prazo da cobrança de isenção (#84 Q-W12, decided 2026-12-01 17:40) | the same; helper "Proposto como vencimento quando o financeiro aprova uma taxa de secagem e limpeza a cobrar (isenção excedida). Em branco, vence no dia da aprovação." | no | the stored value; empty when not set | "Informe um número inteiro de 0 a 365." | `shortfall_charge_term_business_days` (`service-contract-waiver.md`, section 5) |
 
-- **Emptying a field and saving clears the term** (the API takes `null`). The helper under the fields says "Deixe em branco para limpar." The terms are saved by themselves, with no confirmation: they only feed the receiving capacity that the assistant answers and the proposed due date of a waiver charge; nothing existing changes.
+- **Emptying a field and saving clears the term** (the API takes `null`). Under each of the first two, what an empty field means ("Em branco, vence no dia da venda."; "…da compra."); under the third, "Deixe em branco para limpar." The terms are saved by themselves, with no confirmation: they only count for what comes next; no conta that exists changes.
 - **Both are needed for the folga:** while either is empty the receiving capacity has no folga (`receiving-capacity.md`).
 - **Business days skip the national holidays:** the section says "Contam de segunda a sexta, sem os feriados nacionais (inclusive Carnaval, Sexta-feira Santa e Corpus Christi)." under its title, in `text-muted-foreground` (the layout shows its first half; the helper may wrap).
-- **They change nothing else:** "Os prazos do comprador e do produtor só são usados quando você pergunta ao assistente quanto grão a companhia ainda pode receber. Eles não mudam o vencimento das contas." is always in the section (the terms are not used to change real due dates).
+- **Where they count** (FIN-02, user, 2026-12-29; `default-term.md`) is always in the section: "Os prazos do comprador e do produtor valem para as próximas compras e vendas sem contrato, e dá para mudar a data em cada uma. Se o preço vier dias depois, o prazo conta do dia do preço. Contas que já existem não mudam. Contratos e retiradas não usam estes prazos. O assistente também os usa para dizer quanto grão a companhia ainda pode receber."
 - A value outside 0 to 365 is also refused by the API with 422 `invalid` on the field; the screen's message is the same.
 
 ## Actions

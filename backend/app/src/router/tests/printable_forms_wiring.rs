@@ -195,6 +195,7 @@ async fn ac_71_is_issued_end_to_end_with_the_real_adapters_postgres_and_the_file
     assert_eq!(status, StatusCode::OK, "{picked}");
     assert_eq!(picked["meta"]["total"], 1, "{picked}");
     assert_eq!(picked["data"][0]["id"], contract.as_str());
+    assert_eq!(picked["data"][0]["partner_id"], joao.as_str());
     assert_eq!(picked["data"][0]["partner_name"], "João da Silva");
     assert_eq!(picked["data"][0]["product_name"], "Soja");
     assert_eq!(picked["data"][0]["harvest_name"], "2026/27");

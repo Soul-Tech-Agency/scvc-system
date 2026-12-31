@@ -11,8 +11,9 @@ mod csrf;
 mod dashboard_limit;
 mod media_auth_rate;
 pub mod printable_forms;
-mod rate_limit;
+pub(crate) mod rate_limit;
 mod request_id;
+mod request_slots;
 mod response_headers;
 mod service_auth;
 mod timeout;
@@ -33,7 +34,7 @@ use crate::gateways::MediaAlert;
 
 #[cfg(test)]
 pub use assistant_confirmation::Replayed;
-pub use assistant_confirmation::employee_partner_ids;
+pub use assistant_confirmation::{employee_partner_ids, former_employee_partner_ids};
 pub use assistant_rate_limit::EMPLOYEES_PATH as ASSISTANT_EMPLOYEES_PATH;
 pub use assistant_rate_limit::TOO_MANY as ASSISTANT_TOO_MANY;
 #[cfg(test)]
@@ -93,6 +94,10 @@ fn apply_with(
         .layer(from_fn_with_state(
             dashboard_limit::DashboardLimit::new(config.database_max_connections),
             dashboard_limit::limit,
+        ))
+        .layer(from_fn_with_state(
+            request_slots::RequestSlots::new(config.database_max_connections),
+            request_slots::limit,
         ))
         .layer(from_fn_with_state(
             caller::Identify::new(pool.clone(), operations),
@@ -1420,6 +1425,7 @@ pub(crate) mod tests {
     async fn cors_allows_only_the_documented_headers_and_methods(pool: PgPool) {
         let response = send(&router(&pool), preflight("https://app.example.com")).await;
 
+        assert_eq!(response.headers()["access-control-max-age"], "7200");
         let methods = response.headers()["access-control-allow-methods"]
             .to_str()
             .unwrap()
@@ -2117,6 +2123,41 @@ pub(crate) mod tests {
         let records = request_records(&pool).await;
         assert_eq!(records[0]["status"], 401);
         assert_eq!(records[0]["company_id"], json!(company_id));
+    }
+
+    #[sqlx::test]
+    async fn the_ninth_request_of_a_key_waits_for_one_to_end(pool: PgPool) {
+        let key = integration_key(&pool).await;
+        let entered = Arc::new(tokio::sync::Semaphore::new(0));
+        let release = Arc::new(tokio::sync::Semaphore::new(0));
+        let (inside, held) = (Arc::clone(&entered), Arc::clone(&release));
+        let router = apply(
+            Router::new().route(
+                "/things",
+                get(move || async move {
+                    inside.add_permits(1);
+                    held.acquire().await.unwrap().forget();
+                    "ok"
+                }),
+            ),
+            &config(),
+            &pool,
+        );
+        let requests: Vec<_> = (0..9)
+            .map(|_| {
+                let request = get_with("/things", &[("authorization", key.as_str())]);
+                tokio::spawn(router.clone().oneshot(request))
+            })
+            .collect();
+
+        entered.acquire_many(8).await.unwrap().forget();
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        assert_eq!(entered.available_permits(), 0);
+        release.add_permits(9);
+
+        for request in requests {
+            assert_eq!(request.await.unwrap().unwrap().status(), StatusCode::OK);
+        }
     }
 
     struct HeldUploads {

@@ -46,7 +46,7 @@ A month that was reopened and closed again is "Fechado no financeiro". A mark ne
 | Line | Shown when | Status |
 |---|---|---|
 | "Depois de fechada, ninguém lança, altera nem remove movimentos desta conta em {mês por extenso}. Só o dono pode reabrir, com um motivo." | closing an account | approved |
-| "Esta é a última conta aberta: o mês {mm/aaaa} também fecha e trava notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias e folha." | closing the last required account | proposed 2026-12-29 |
+| "Esta é a última conta aberta: o mês {mm/aaaa} também fecha e trava notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias, folha e pagamentos a funcionários. Lance antes as contas e os salários que faltam." | closing the last required account | proposed 2026-12-29 |
 | "O mês fechado ainda não trava o estoque." | the month is closed or about to close, and `locks.stock` is false | proposed 2026-12-29 |
 | "Os outros donos serão avisados aqui no sistema, com o seu nome e o motivo." | reopening an account; the other owners see it in the bell, with sound (user, 2026-12-29). The month dialog keeps its own line, and its reopening shows in the bell too | approved |
 

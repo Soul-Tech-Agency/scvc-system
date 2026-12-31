@@ -339,7 +339,7 @@ mod tests {
         "weighing_ticket_do_not_post",
         "weighing_ticket_do_not_post_undo",
     ];
-    const WAITING_FOR_AN_ENRICHER: [&str; 27] = [
+    const WAITING_FOR_AN_ENRICHER: [&str; 28] = [
         "auth_integration_key_register",
         "auth_integration_key_remove",
         "auth_integration_key_update",
@@ -357,6 +357,7 @@ mod tests {
         "finance_shareholder_bill_mark_register",
         "finance_shareholder_bill_mark_unmark",
         "finance_shareholder_reference_price_set",
+        "finance_title_from_fiscal_note",
         "finance_title_paid_by_other_register",
         "finance_title_paid_by_other_undo",
         "fiscal_invoice_correct",
@@ -488,14 +489,12 @@ mod tests {
     }
 
     #[test]
-    fn the_cancels_of_a_purge_request_are_not_purges() {
+    fn the_cancels_of_a_purge_request_are_closed_and_are_not_purges() {
         let lines = lines();
 
-        assert_eq!(lines["party_company_cancel_purge"].class, Class::Write);
-        assert_eq!(
-            lines["party_company_cancel_purge_removed"].class,
-            Class::Closed
-        );
+        for id in PURGE_CANCELS {
+            assert_eq!(lines[id].class, Class::Closed, "{id}");
+        }
         assert_eq!(lines["party_company_request_purge"].class, Class::Purge);
         assert_eq!(lines[COMPANY_PURGE_CONFIRMATION].class, Class::Purge);
     }
@@ -545,6 +544,25 @@ mod tests {
         }
     }
 
+    /// A connection may cover the farm and not the cerealista.
+    #[test]
+    fn what_the_farm_reads_at_a_linked_cerealista_stays_closed_to_the_assistant() {
+        let lines = lines();
+
+        for id in [
+            "inventory_movement_at_grain_merchants",
+            "inventory_stock_balance_at_grain_merchants",
+        ] {
+            assert_eq!(lines[id].class, Class::Closed, "{id}");
+        }
+    }
+
+    /// #175: only the owner, in person.
+    #[test]
+    fn the_old_exits_stay_closed_to_the_assistant() {
+        assert_eq!(lines()["inventory_movement_old_exits"].class, Class::Closed);
+    }
+
     #[test]
     fn the_scale_auto_reversal_switch_stays_closed_to_the_assistant() {
         let lines = lines();
@@ -553,6 +571,19 @@ mod tests {
             lines["weighing_scale_auto_reversal_set"].class,
             Class::Closed
         );
+    }
+
+    /// A ticket typed here would enter as if the scale had weighed it, with no approval.
+    #[test]
+    fn a_new_ticket_stays_closed_to_the_assistant() {
+        let lines = lines();
+
+        for id in [
+            "weighing_ticket_register",
+            "weighing_manual_ticket_register",
+        ] {
+            assert_eq!(lines[id].class, Class::Closed, "{id}");
+        }
     }
 
     fn screen_of(folder: &std::path::Path, code: &mut String) {
@@ -852,7 +883,7 @@ mod tests {
         assert!(index.of_path("POST", "/partners/").is_none());
         let (operation, _) = index.of_path("POST", "/company/purge/cancel").unwrap();
         assert_eq!(operation.id, "party_company_cancel_purge");
-        assert_eq!(operation.class, Class::Write);
+        assert_eq!(operation.class, Class::Closed);
     }
 
     fn concrete_uuid(path: &str) -> String {
@@ -905,9 +936,11 @@ mod tests {
                     "procurement_quote_update",
                     "tasks_attachment_remove",
                     "tasks_observation_register",
+                    "tasks_routine_run_conclude",
                     "tasks_task_change_status",
                     "tasks_task_comment_register",
                     "tasks_task_comment_update",
+                    "tasks_task_seen",
                     "tasks_task_step_register",
                     "tasks_task_step_remove",
                     "tasks_task_step_update",

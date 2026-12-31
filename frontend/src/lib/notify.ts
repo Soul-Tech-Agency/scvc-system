@@ -15,10 +15,11 @@ export const notify = {
   info(message: string, options: { duration?: number } = {}) {
     return toast.info(message, { duration: options.duration ?? SUCCESS_TOAST_DURATION });
   },
-  error(message: string) {
+  error(message: string, options: { action?: NotifyAction } = {}) {
     return toast.error(message, {
       duration: Number.POSITIVE_INFINITY,
       closeButton: true,
+      ...(options.action ? { action: options.action } : {}),
     });
   },
 };

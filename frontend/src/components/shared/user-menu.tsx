@@ -2,6 +2,7 @@
 
 import { ChevronDown, Download, LogOut, MonitorSmartphone, Scale, UserRound } from "lucide-react";
 import Link from "next/link";
+import { useState } from "react";
 
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -51,9 +52,11 @@ export function UserMenu({
   onSignOut: () => void;
   showExports?: boolean;
 }) {
+  const [open, setOpen] = useState(false);
   const contact = accountContactOf(email, phone);
+  const close = () => setOpen(false);
   return (
-    <DropdownMenu>
+    <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
         <Button type="button" variant="ghost" className="gap-2 px-1.5 max-md:size-11 max-md:p-0">
           <Avatar aria-hidden="true">
@@ -73,20 +76,20 @@ export function UserMenu({
         <DropdownMenuSeparator />
         <DropdownMenuGroup>
           <DropdownMenuItem asChild className={ITEM_CLASSES}>
-            <Link href={PROFILE_PATH}>
+            <Link href={PROFILE_PATH} onClick={close}>
               <UserRound aria-hidden="true" />
               Meu perfil
             </Link>
           </DropdownMenuItem>
           <DropdownMenuItem asChild className={ITEM_CLASSES}>
-            <Link href={SESSIONS_PATH}>
+            <Link href={SESSIONS_PATH} onClick={close}>
               <MonitorSmartphone aria-hidden="true" />
               Minhas sessões
             </Link>
           </DropdownMenuItem>
           {showExports ? (
             <DropdownMenuItem asChild className={ITEM_CLASSES}>
-              <Link href={COMPANY_EXPORTS_PATH}>
+              <Link href={COMPANY_EXPORTS_PATH} onClick={close}>
                 <Download aria-hidden="true" />
                 {EXPORTS_LABEL}
               </Link>
@@ -95,7 +98,7 @@ export function UserMenu({
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild className={ITEM_CLASSES}>
-          <Link href={LICENSES_PATH}>
+          <Link href={LICENSES_PATH} onClick={close}>
             <Scale aria-hidden="true" />
             {LICENSES_LABEL}
           </Link>

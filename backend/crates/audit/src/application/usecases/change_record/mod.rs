@@ -9,6 +9,26 @@ use crate::enterprise::entities::change_record::ChangeRecord;
 const ASSISTANT_HIDDEN_PREFIXES: &[&str] = &["partner_contract:"];
 /// The actions about an employee's absence, which may hint at his health.
 const ABSENCE_ACTIONS: &str = "staff.employee.absence_";
+/// The actions whose `before` and `after` are a movement.
+pub const MOVEMENT_ACTIONS: &str = "inventory.movement.";
+/// The values that only a person reads, as in the answer of the record itself, and how their
+/// actions start: the grain merchant's ticket copied on a harvest record, and why the company took
+/// its grain, who received it and who said so.
+const FOR_PEOPLE_ONLY: &[(&str, &[&str])] = &[
+    ("farming.harvest_record.", &["/ticket"]),
+    (
+        "finance.company_withdrawal.",
+        &["/reason", "/recipient_id", "/answered_by"],
+    ),
+    (
+        "finance.sale.cancel",
+        &[
+            "/company_withdrawal/reason",
+            "/company_withdrawal/recipient_id",
+            "/company_withdrawal/answered_by",
+        ],
+    ),
+];
 
 fn hidden_from_assistant(actor: &Actor, permission: &str) -> bool {
     actor.caller().assistant_connection_id().is_some()
@@ -21,6 +41,10 @@ fn hidden_from_a_key(actor: &Actor, action: &str) -> bool {
     actor.user_id().is_none() && action.starts_with(ABSENCE_ACTIONS)
 }
 
+fn is_a_person(actor: &Actor) -> bool {
+    actor.user_id().is_some() && actor.caller().assistant_connection_id().is_none()
+}
+
 fn readable_by(actor: &Actor, mut record: ChangeRecord) -> ChangeRecord {
     if record.read_permission().is_some_and(|permission| {
         !actor.has(permission)
@@ -28,6 +52,15 @@ fn readable_by(actor: &Actor, mut record: ChangeRecord) -> ChangeRecord {
             || hidden_from_a_key(actor, record.action())
     }) {
         record.restrict();
+    }
+    let for_people = FOR_PEOPLE_ONLY
+        .iter()
+        .find(|(action, _)| record.action().starts_with(action));
+    if let Some((_, paths)) = for_people.filter(|_| !is_a_person(actor)) {
+        record.restrict_values(paths);
+    }
+    if record.action().starts_with(MOVEMENT_ACTIONS) {
+        record.restrict_other_companies_lines();
     }
     record
 }

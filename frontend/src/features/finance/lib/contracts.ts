@@ -1,4 +1,5 @@
 import { formatCalendarDate, formatCount, formatMoney } from "@/lib/formatters";
+import { valueOf } from "@/lib/grain-value";
 import { addDays } from "@/lib/period";
 import { GRAMS_PER_SACA, formatQuantity } from "@/lib/units";
 
@@ -104,7 +105,6 @@ export const PRICING_TEXTS: Readonly<Record<Pricing, { label: string; line: stri
 
 export const TO_BE_FIXED_LABEL = "A fixar";
 export const NOT_BY_VALUE_TEXT = "não se aplica a contrato por valor";
-export const CONTRACT_HAS_DELIVERIES = "Tem entregas ou fixações.";
 export const FIXED_DATE_NOTE =
   "Se a data já tiver passado quando a entrega acontecer, a conta vence no dia da entrega.";
 
@@ -258,8 +258,22 @@ export function fixationDueText(due: FixationDue): string {
   return `que vence ${days} depois da fixação (${date})`;
 }
 
+export function deliveryEndOf(harvest: { ends_on: string }, from: string): string {
+  return harvest.ends_on < from ? "" : harvest.ends_on;
+}
+
 export function toDeliverOf(contract: { quantity: number | null; delivered: number }): number | null {
   return contract.quantity === null ? null : Math.max(0, contract.quantity - contract.delivered);
+}
+
+export function shortfallSuggestion(
+  missing: number,
+  contractPrice: number | null | undefined,
+  boardPrice: number | null | undefined,
+): number | null {
+  if (contractPrice == null || boardPrice == null) return null;
+  const amount = valueOf(missing, boardPrice - contractPrice);
+  return amount > 0 ? amount : null;
 }
 
 export function contractCountText(count: number): string {

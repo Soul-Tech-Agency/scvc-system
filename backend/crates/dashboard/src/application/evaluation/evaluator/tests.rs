@@ -814,7 +814,7 @@ async fn contracts_and_positions_of_every_harvest_come_in_one_call_each() {
                 (harvest, product),
                 OpenContracts {
                     to_deliver: sacks * SACK,
-                    to_receive: 0,
+                    ..OpenContracts::default()
                 },
             );
             figures.positions.insert(
@@ -860,6 +860,49 @@ async fn contracts_and_positions_of_every_harvest_come_in_one_call_each() {
     let calls = world.sources.calls();
     assert_eq!(count(&calls, "open_contracts"), 1);
     assert_eq!(count(&calls, "positions"), 1);
+}
+
+#[tokio::test]
+async fn a_figure_that_leaves_a_contract_by_value_out_says_so() {
+    let world = World::new();
+    world.sources.change(|figures| {
+        for (harvest, delivers) in [(world.old_soy_harvest, true), (world.soy_harvest, false)] {
+            let open = figures.contracts.entry((harvest, world.soy)).or_default();
+            open.to_deliver_by_value = delivers;
+            open.to_receive_by_value = !delivers;
+        }
+    });
+    let of = |id: &str, harvest: Value| {
+        metric(id, json!({ "product_id": world.soy, "harvest": harvest }))
+    };
+    let delivers = |harvest: Value| of("finance.contracts_to_deliver", harvest);
+    let (old, current) = (json!(world.old_soy_harvest), json!(world.soy_harvest));
+    let cards = [
+        (delivers(old.clone()), true),
+        (delivers(current.clone()), false),
+        (of("finance.contracts_to_receive", old.clone()), false),
+        (of("finance.contracts_to_receive", current.clone()), true),
+        (of("finance.contracts_to_receive", json!("current")), true),
+        (of("finance.position_uncovered", old.clone()), true),
+        (of("finance.position_uncovered", current.clone()), true),
+        (of("finance.position_sold", current.clone()), false),
+        (op("add", &[cash(), delivers(old)]), true),
+        (
+            op("div", &[delivers(current.clone()), delivers(current)]),
+            false,
+        ),
+    ];
+    let expected: Vec<bool> = cards.iter().map(|(_, left_out)| *left_out).collect();
+    let cards = cards.map(|(formula, _)| card(formula));
+
+    let answers = values_as(&world, &world.owner(), MERCHANT, &cards).await;
+
+    let left_out: Vec<bool> = answers
+        .iter()
+        .map(|answer| answer.by_value_left_out)
+        .collect();
+    assert_eq!(left_out, expected);
+    assert_eq!(count(&world.sources.calls(), "open_contracts"), 1);
 }
 
 #[tokio::test]

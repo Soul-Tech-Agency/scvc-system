@@ -2,6 +2,7 @@ mod company_export_ready;
 mod company_purge_confirmed;
 mod contact_change_confirmed;
 mod employee_terminated;
+mod time_clock_released;
 mod user_confirmed;
 
 use std::sync::Arc;
@@ -9,8 +10,10 @@ use std::sync::Arc;
 use shared_kernel::events::EventSubscriber;
 use sqlx::PgPool;
 
+use crate::application::ports::employee_directory::EmployeeDirectory;
 use crate::application::usecases::company::confirm_purge::ConfirmCompanyPurgeUseCase;
 use crate::application::usecases::company::purge::PurgeCompanyUseCase;
+use crate::application::usecases::member::add_employee_access::AddEmployeeAccessUseCase;
 use crate::application::usecases::member::remove_employee_access::RemoveEmployeeAccessUseCase;
 use crate::application::usecases::user::apply_contact_change::ApplyContactChangeUseCase;
 use crate::application::usecases::user::confirm::ConfirmUserUseCase;
@@ -21,9 +24,13 @@ use company_export_ready::CompanyExportReadySubscriber;
 use company_purge_confirmed::CompanyPurgeConfirmedSubscriber;
 use contact_change_confirmed::ContactChangeConfirmedSubscriber;
 use employee_terminated::EmployeeTerminatedSubscriber;
+use time_clock_released::TimeClockReleasedSubscriber;
 use user_confirmed::UserConfirmedSubscriber;
 
-pub fn subscribers(pool: PgPool) -> Vec<Arc<dyn EventSubscriber>> {
+pub fn subscribers(
+    pool: PgPool,
+    employees: Arc<dyn EmployeeDirectory>,
+) -> Vec<Arc<dyn EventSubscriber>> {
     let users = Arc::new(PgUserRepository::new(pool.clone()));
     let contact_changes = Arc::new(PgContactChangeRepository::new(pool.clone()));
     let companies = Arc::new(PgCompanyRepository::new(pool));
@@ -32,7 +39,7 @@ pub fn subscribers(pool: PgPool) -> Vec<Arc<dyn EventSubscriber>> {
             users.clone(),
         ))),
         Arc::new(ContactChangeConfirmedSubscriber::new(
-            ApplyContactChangeUseCase::new(users, contact_changes),
+            ApplyContactChangeUseCase::new(users.clone(), contact_changes),
         )),
         Arc::new(CompanyPurgeConfirmedSubscriber::new(
             ConfirmCompanyPurgeUseCase::new(companies.clone()),
@@ -41,7 +48,10 @@ pub fn subscribers(pool: PgPool) -> Vec<Arc<dyn EventSubscriber>> {
             companies.clone(),
         ))),
         Arc::new(EmployeeTerminatedSubscriber::new(
-            RemoveEmployeeAccessUseCase::new(companies),
+            RemoveEmployeeAccessUseCase::new(companies.clone()),
+        )),
+        Arc::new(TimeClockReleasedSubscriber::new(
+            AddEmployeeAccessUseCase::new(users, companies, employees),
         )),
     ]
 }
@@ -51,15 +61,17 @@ mod tests {
     use sqlx::PgPool;
 
     use super::*;
+    use crate::application::ports::fakes::employee_directory::FakeEmployeeDirectory;
 
     #[tokio::test]
     async fn registers_one_subscriber_per_event_party_consumes_in_this_release() {
         let pool = PgPool::connect_lazy("postgres://nobody@localhost:1/none").unwrap();
 
-        let registered: Vec<(&str, &str)> = subscribers(pool)
-            .iter()
-            .map(|subscriber| (subscriber.name(), subscriber.event_type()))
-            .collect();
+        let registered: Vec<(&str, &str)> =
+            subscribers(pool, Arc::new(FakeEmployeeDirectory(true)))
+                .iter()
+                .map(|subscriber| (subscriber.name(), subscriber.event_type()))
+                .collect();
 
         assert_eq!(
             registered,
@@ -69,6 +81,7 @@ mod tests {
                 ("party.CompanyPurgeConfirmed", "CompanyPurgeConfirmed"),
                 ("party.CompanyExportReady", "CompanyExportReady"),
                 ("party.EmployeeTerminated", "EmployeeTerminated"),
+                ("party.TimeClockReleased", "TimeClockReleased"),
             ]
         );
     }
@@ -77,7 +90,7 @@ mod tests {
     async fn every_subscriber_is_named_after_the_module_and_its_event() {
         let pool = PgPool::connect_lazy("postgres://nobody@localhost:1/none").unwrap();
 
-        for subscriber in subscribers(pool) {
+        for subscriber in subscribers(pool, Arc::new(FakeEmployeeDirectory(true))) {
             assert_eq!(
                 subscriber.name(),
                 format!("party.{}", subscriber.event_type())

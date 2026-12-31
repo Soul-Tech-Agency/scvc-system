@@ -10,6 +10,7 @@ pub use application::ports::employee_directory::{
 };
 pub use application::ports::member_directory::{MemberDirectory, Person};
 pub use application::queries::task::{TaskResponsible, TaskSummary};
+pub use infra::create_routine_runs;
 pub use infra::database::export::export_company_page;
 pub use infra::database::queries::{find_task_responsibles, find_task_summaries};
 pub use infra::database::write_idempotency::sweep_write_idempotency;
@@ -139,6 +140,25 @@ mod tests {
             )
         };
         let observation = Uuid::now_v7();
+        let routine = |id: Uuid, recurrence: &str| {
+            format!(
+                "INSERT INTO tasks.routines
+                   (id, company_id, title, area_id, recurrence, every_days, weekdays, start_date,
+                    applies_from, created_at)
+                 VALUES ('{id}', '{company}', 'Varrer', '{area}', {recurrence}, '2026-10-17',
+                         '2026-10-17', now())"
+            )
+        };
+        let varrer = Uuid::now_v7();
+        let run = |status: &str| {
+            format!(
+                "INSERT INTO tasks.routine_runs
+                   (id, company_id, routine_id, day, title, area_id, status, created_at)
+                 VALUES ('{}', '{company}', '{varrer}', '2026-10-17', 'Varrer', '{area}',
+                         '{status}', now())",
+                Uuid::now_v7()
+            )
+        };
 
         let cases = [
             (
@@ -216,6 +236,34 @@ mod tests {
                 ),
                 "observations_situation_check",
             ),
+            (
+                routine(Uuid::now_v7(), "'monthly', NULL, NULL"),
+                "routines_recurrence_check",
+            ),
+            (
+                routine(Uuid::now_v7(), "'every_n_days', 1, NULL"),
+                "routines_every_days_check",
+            ),
+            (
+                routine(Uuid::now_v7(), "'daily', 3, NULL"),
+                "routines_every_days_check",
+            ),
+            (
+                routine(Uuid::now_v7(), "'weekly', NULL, '{}'"),
+                "routines_weekdays_check",
+            ),
+            (
+                routine(Uuid::now_v7(), "'weekly', NULL, '{1,8}'"),
+                "routines_weekdays_check",
+            ),
+            (
+                routine(varrer, "'weekly', NULL, '{1,4}'"),
+                "accepted",
+            ),
+            (run("feita"), "routine_runs_status_check"),
+            (run("done"), "routine_runs_concluded_check"),
+            (run("pending"), "accepted"),
+            (run("pending"), "routine_runs_routine_day_key"),
         ];
         let mut found = Vec::new();
         for (statement, _) in &cases {

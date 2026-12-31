@@ -1,12 +1,13 @@
 use std::sync::Mutex;
 
 use async_trait::async_trait;
+use chrono::NaiveDate;
 use shared_kernel::RepositoryError;
 use shared_kernel::events::ActionPerformed;
 use uuid::Uuid;
 
 use crate::application::repositories::traits::residue_setting_repository::{
-    ResidueSettingChange, ResidueSettingRepository,
+    ResidueReport, ResidueSettingChange, ResidueSettingRepository,
 };
 use crate::enterprise::entities::residue_setting::ResidueSetting;
 
@@ -15,6 +16,7 @@ pub struct FakeResidueSettingRepository {
     settings: Mutex<Vec<(Uuid, ResidueSetting)>>,
     changed_meanwhile: Mutex<bool>,
     actions: Mutex<Vec<ActionPerformed>>,
+    reports: Vec<(Uuid, NaiveDate, NaiveDate, ResidueReport)>,
 }
 
 impl FakeResidueSettingRepository {
@@ -23,6 +25,16 @@ impl FakeResidueSettingRepository {
             .lock()
             .unwrap()
             .push((company_id, ResidueSetting::restore(grain_id, residue_id)));
+        self
+    }
+
+    pub fn with_report(
+        mut self,
+        company_id: Uuid,
+        (from, to): (NaiveDate, NaiveDate),
+        report: ResidueReport,
+    ) -> Self {
+        self.reports.push((company_id, from, to, report));
         self
     }
 
@@ -58,6 +70,20 @@ impl ResidueSettingRepository for FakeResidueSettingRepository {
             .filter(|(company, _)| *company == company_id)
             .map(|(_, setting)| *setting)
             .collect())
+    }
+
+    async fn report(
+        &self,
+        company_id: Uuid,
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> Result<ResidueReport, RepositoryError> {
+        Ok(self
+            .reports
+            .iter()
+            .find(|report| (report.0, report.1, report.2) == (company_id, from, to))
+            .map(|report| report.3.clone())
+            .unwrap_or_default())
     }
 
     async fn save(

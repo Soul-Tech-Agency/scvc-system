@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
 use chrono::{DateTime, TimeDelta, Utc};
+use chrono_tz::America::Sao_Paulo;
 use shared_kernel::DomainError;
 use shared_kernel::value_objects::{Channel, CompanyKind, Document, Permission};
 use uuid::Uuid;
@@ -11,7 +12,14 @@ use super::required_name;
 use crate::enterprise::value_objects::company_purge_request::status::CompanyPurgeStatus;
 use crate::enterprise::value_objects::member::role::Role;
 
+/// How many companies a person creates in 24 hours, the removed ones included.
+pub const COMPANIES_A_DAY: i64 = 5;
+/// How many companies a person has created in all, the removed ones left out.
+pub const COMPANIES_IN_ALL: i64 = 30;
+
 const PURGE_DELAY_HOURS: i64 = 24;
+/// How long who created a company stays among its members before being purged from it.
+const CREATOR_STAYS_HOURS: i64 = 24;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Company {
@@ -156,6 +164,13 @@ impl Company {
         self.members
             .iter()
             .find(|member| member.is_active() && member.user_id() == user_id)
+    }
+
+    pub fn membership_ended_after(&self, user_id: Uuid, at: DateTime<Utc>) -> bool {
+        self.members
+            .iter()
+            .filter(|member| member.user_id() == user_id)
+            .any(|member| member.deleted_at().is_some_and(|ended_at| ended_at > at))
     }
 
     pub fn purge_request(&self) -> Option<&CompanyPurgeRequest> {
@@ -310,7 +325,11 @@ impl Company {
         Ok(&self.members[index])
     }
 
-    pub fn purge_member(&mut self, member_id: Uuid) -> Result<Member, DomainError> {
+    pub fn purge_member(
+        &mut self,
+        member_id: Uuid,
+        now: DateTime<Utc>,
+    ) -> Result<Member, DomainError> {
         let index = self
             .members
             .iter()
@@ -320,6 +339,7 @@ impl Company {
         if member.is_active() && member.is_owner() {
             self.ensure_an_owner_remains(Some(member_id))?;
         }
+        self.ensure_the_creator_stays(member_id, now)?;
 
         Ok(self.members.remove(index))
     }
@@ -357,6 +377,33 @@ impl Company {
             .iter()
             .position(|member| member.id() == member_id && member.is_active())
             .ok_or_else(member_not_found)
+    }
+
+    /// Who created the company: the first of its memberships, born with it.
+    fn creator(&self) -> Option<&Member> {
+        self.members
+            .iter()
+            .min_by_key(|member| (member.created_at(), member.id()))
+            .filter(|first| first.created_at() <= self.created_at)
+    }
+
+    fn ensure_the_creator_stays(
+        &self,
+        member_id: Uuid,
+        now: DateTime<Utc>,
+    ) -> Result<(), DomainError> {
+        let until = self.created_at + TimeDelta::hours(CREATOR_STAYS_HOURS);
+        if now >= until || self.creator().map(Member::id) != Some(member_id) {
+            return Ok(());
+        }
+        let next_whole_minute = (until + TimeDelta::seconds(59)).with_timezone(&Sao_Paulo);
+        Err(DomainError::Rule {
+            code: "company_too_recent",
+            message: format!(
+                "Quem criou a companhia só pode ser apagado dela de vez a partir de {}, {CREATOR_STAYS_HOURS} horas depois da criação.",
+                next_whole_minute.format("%d/%m/%Y às %H:%M")
+            ),
+        })
     }
 
     fn ensure_an_owner_remains(&self, without: Option<Uuid>) -> Result<(), DomainError> {
@@ -515,7 +562,7 @@ mod tests {
         let mut company = company(user_id);
         let owner_id = company.active_member_of(user_id).unwrap().id();
 
-        assert!(company.purge_member(owner_id).is_err());
+        assert!(company.purge_member(owner_id, Utc::now()).is_err());
         assert_eq!(company.members().len(), 1);
     }
 
@@ -528,7 +575,7 @@ mod tests {
             .id();
         company.remove_member(member_id).unwrap();
 
-        let purged = company.purge_member(member_id).unwrap();
+        let purged = company.purge_member(member_id, Utc::now()).unwrap();
 
         assert_eq!(purged.id(), member_id);
         assert!(!purged.is_active());
@@ -543,7 +590,53 @@ mod tests {
             .unwrap()
             .id();
 
-        assert!(company.purge_member(member_id).unwrap().is_active());
+        assert!(
+            company
+                .purge_member(member_id, Utc::now())
+                .unwrap()
+                .is_active()
+        );
+    }
+
+    #[test]
+    fn who_created_the_company_is_purged_from_it_only_24_hours_later() {
+        let creator = Uuid::now_v7();
+        let mut company = company(creator);
+        let member_id = company.active_member_of(creator).unwrap().id();
+        company
+            .add_member(Uuid::now_v7(), Role::Owner, BTreeSet::new())
+            .unwrap();
+        company.created_at = "2099-12-31T13:15:30Z".parse().unwrap();
+        let opens_at = company.created_at + TimeDelta::hours(24);
+        let before = opens_at - TimeDelta::seconds(1);
+
+        let as_a_member = company.purge_member(member_id, before);
+        company.remove_member(member_id).unwrap();
+        let already_removed = company.purge_member(member_id, before);
+
+        for refused in [as_a_member, already_removed] {
+            let Err(DomainError::Rule { code, message }) = refused else {
+                panic!("expected a refusal");
+            };
+            assert_eq!(code, "company_too_recent");
+            assert_eq!(
+                message,
+                "Quem criou a companhia só pode ser apagado dela de vez a partir de 01/01/2100 às 10:16, 24 horas depois da criação."
+            );
+        }
+        let purged = company.purge_member(member_id, opens_at).unwrap();
+        assert_eq!(purged.user_id(), creator);
+    }
+
+    #[test]
+    fn erasing_the_account_takes_who_created_the_company_out_of_it_at_any_time() {
+        let creator = Uuid::now_v7();
+        let mut company = company(creator);
+        company
+            .add_member(Uuid::now_v7(), Role::Owner, BTreeSet::new())
+            .unwrap();
+
+        assert_eq!(company.purge_members_of(creator).unwrap().len(), 1);
     }
 
     #[test]
@@ -844,7 +937,7 @@ mod tests {
 
         for result in [
             company.remove_member(unknown).map(|_| ()),
-            company.purge_member(unknown).map(|_| ()),
+            company.purge_member(unknown, Utc::now()).map(|_| ()),
             company
                 .change_member_access(unknown, Role::Restricted, BTreeSet::new())
                 .map(|_| ()),

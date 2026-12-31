@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { notify } from "@/lib/notify";
 import { plantingCostKeys } from "@/lib/records/farming-keys";
 import { harvestClosingKeys } from "@/lib/records/finance-keys";
-import { aMovement, aMovementLine, errorBody } from "@/test/factories";
+import { aCompany, aMovement, aMovementLine, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
@@ -238,6 +238,15 @@ describe("MovementPage, estorno of a manual movement", () => {
     expect(dialog).toHaveAccessibleDescription(
       expect.stringContaining("O financeiro cancela a retirada e a conta a receber da taxa dela."),
     );
+  });
+
+  it("says nothing of a fee on a farm, which charges none", async () => {
+    serveMovement(withdrawal);
+    renderPage(<MovementPage id="m4" />, { company: aCompany({ kind: "farm" }) });
+
+    const dialog = await openDialog("Estornar a saída de Soja?");
+    expect(dialog).toHaveAccessibleDescription(expect.stringMatching(/O financeiro cancela a retirada\.$/));
+    expect(dialog).not.toHaveTextContent("taxa");
   });
 
   it("confirms a partner's negative balance, resends with the flag and the same reason, and toasts the balance", async () => {
@@ -615,7 +624,7 @@ describe("MovementPage, estorno of a manual movement", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
-  it("invalidates the harvest costs, the planting costs and the closing preview after an estorno", async () => {
+  it("invalidates the harvest costs, the planting costs and the harvest closings after an estorno", async () => {
     serveMovement();
     serveReverse(() => ok());
     vi.spyOn(notify, "success").mockImplementation(() => 1);
@@ -630,7 +639,7 @@ describe("MovementPage, estorno of a manual movement", () => {
     const keys = invalidate.mock.calls.map(([filters]) => filters?.queryKey);
     expect(keys).toContainEqual(harvestCostKeys.all);
     expect(keys).toContainEqual(plantingCostKeys.all);
-    expect(keys).toContainEqual(harvestClosingKeys.previews());
+    expect(keys).toContainEqual(harvestClosingKeys.all);
   });
 
   it("shows no Estornar without movement:create and says who can", async () => {

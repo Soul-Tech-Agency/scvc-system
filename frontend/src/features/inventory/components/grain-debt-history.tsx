@@ -31,9 +31,13 @@ import {
   type GrainDebtHistoryAction,
   type GrainDebtHistoryEntry,
   type GrainDebtHistoryParams,
+  useReverseGrainDebtCharge,
   useReverseGrainDebtOffset,
+  useReverseGrainDebtWaiver,
 } from "../api/grain-debts";
+import { GRAIN_DEBT_CHARGE_REVERSAL_ACTIVE } from "../lib/grain-debt-charge-reversal";
 import {
+  CHARGE_UNDO_TEXTS,
   GRAIN_DEBT_TEXTS,
   HISTORY_ACTION_OPTIONS,
   harvestName,
@@ -43,6 +47,7 @@ import {
   debtUnit,
   productHarvestText,
   OFFSET_TEXTS,
+  waiveTexts,
 } from "../lib/grain-debts";
 import { formatQuantity } from "@/lib/units";
 import { isForbidden } from "../lib/page-errors";
@@ -76,7 +81,7 @@ function byLine(entry: GrainDebtHistoryEntry): string | null {
 }
 
 export function waivedSentence(entry: GrainDebtHistoryEntry): string {
-  const parts = [`Não cobrado: ${formatQuantity(entry.quantity, debtUnit(entry) ?? "un")}`];
+  const parts = [`${historyBadge(entry).label}: ${formatQuantity(entry.quantity, debtUnit(entry) ?? "un")}`];
   if (entry.reason) parts.push(entry.reason);
   const who = entry.user_name ?? GRAIN_DEBT_TEXTS.formerMember;
   parts.push(`${who}, ${formatDate(entry.occurred_at)}`);
@@ -169,12 +174,90 @@ function UndoOffset({ entry }: { entry: GrainDebtHistoryEntry }) {
         open={open}
         onOpenChange={setOpen}
         title={OFFSET_TEXTS.undoTitle}
-        description={`${quantity} voltam ao saldo de ${harvestName({ harvest_id: entry.from_harvest_id, harvest_name: entry.from_harvest_name })} e a dívida de ${partnerName(entry.owner_name)} em ${harvestName(entry)} reabre.`}
+        description={`${quantity} voltam ao saldo de ${harvestName({ harvest_id: entry.from_harvest_id, harvest_name: entry.from_harvest_name })} e saem do saldo de ${partnerName(entry.owner_name)} em ${harvestName(entry)}. Se faltar saldo, a dívida reabre.`}
         confirmLabel={OFFSET_TEXTS.undo}
         codes={["movement_not_reversible", "forbidden"]}
         onConfirm={async () => {
           await reverse.mutateAsync(movementId);
           notify.success(OFFSET_TEXTS.undoDone);
+        }}
+      />
+    </>
+  );
+}
+
+function UndoWaiver({ entry }: { entry: GrainDebtHistoryEntry }) {
+  const canUndo = useIsOwner();
+  const reverse = useReverseGrainDebtWaiver();
+  const [open, setOpen] = useState(false);
+  const actionId = entry.action_id;
+  if (!canUndo || entry.action !== "waived" || entry.reversed || !actionId) return null;
+  const texts = waiveTexts(entry);
+  const quantity = formatQuantity(entry.quantity, debtUnit(entry) ?? "un");
+  return (
+    <>
+      <Button
+        type="button"
+        variant="outline"
+        aria-label={`${texts.undoTitle}: ${partnerName(entry.owner_name)}, ${productHarvestText(entry)}`}
+        onClick={() => setOpen(true)}
+      >
+        {texts.undo}
+      </Button>
+      <ConfirmDialog
+        open={open}
+        onOpenChange={setOpen}
+        title={texts.undoTitle}
+        description={`${quantity} voltam ao estoque da companhia e saem do saldo de ${partnerName(entry.owner_name)} em ${harvestName(entry)}. Se faltar saldo, a dívida reabre.`}
+        confirmLabel={texts.undo}
+        reason={{ label: texts.reason, required: texts.undoReasonRequired }}
+        codes={["movement_not_reversible", "conflict", "period_closed", "forbidden"]}
+        onConfirm={async (reason) => {
+          await reverse.mutateAsync({ actionId, reason });
+          notify.success(texts.undoDone);
+        }}
+      />
+    </>
+  );
+}
+
+function UndoCharge({ entry }: { entry: GrainDebtHistoryEntry }) {
+  const isOwner = useIsOwner();
+  const reverse = useReverseGrainDebtCharge();
+  const [open, setOpen] = useState(false);
+  const movementId = entry.movement_id;
+  const canUndo = GRAIN_DEBT_CHARGE_REVERSAL_ACTIVE && isOwner && entry.action === "charged" && !entry.reversed;
+  if (!canUndo || !movementId) return null;
+  const quantity = formatQuantity(entry.quantity, debtUnit(entry) ?? "un");
+  return (
+    <>
+      <Button
+        type="button"
+        variant="outline"
+        aria-label={`${CHARGE_UNDO_TEXTS.title}: ${partnerName(entry.owner_name)}, ${productHarvestText(entry)}`}
+        onClick={() => setOpen(true)}
+      >
+        {CHARGE_UNDO_TEXTS.undo}
+      </Button>
+      <ConfirmDialog
+        open={open}
+        onOpenChange={setOpen}
+        title={CHARGE_UNDO_TEXTS.title}
+        description={`${quantity} voltam ao estoque da companhia e saem do saldo de ${partnerName(entry.owner_name)} em ${harvestName(entry)}. Se faltar saldo, a dívida reabre. A conta a receber fica como «Estornada» e nada é apagado.`}
+        confirmLabel={CHARGE_UNDO_TEXTS.undo}
+        reason={{ label: CHARGE_UNDO_TEXTS.reason, required: CHARGE_UNDO_TEXTS.reasonRequired }}
+        codes={[
+          "title_has_settlements",
+          "grain_debt_charge_pending",
+          "movement_not_reversible",
+          "conflict",
+          "period_closed",
+          "forbidden",
+        ]}
+        codeHints={{ title_has_settlements: CHARGE_UNDO_TEXTS.settledHint }}
+        onConfirm={async (reason) => {
+          await reverse.mutateAsync({ movementId, reason });
+          notify.success(entry.is_residue ? CHARGE_UNDO_TEXTS.residueDone : CHARGE_UNDO_TEXTS.done);
         }}
       />
     </>
@@ -314,6 +397,8 @@ export function GrainDebtHistory() {
         <span className="flex justify-end">
           <ReversedBadge entry={info.row.original} />
           <UndoOffset entry={info.row.original} />
+          <UndoWaiver entry={info.row.original} />
+          <UndoCharge entry={info.row.original} />
         </span>
       ),
     }),
@@ -404,6 +489,8 @@ export function GrainDebtHistory() {
             </span>
             {byLine(entry) ? <span className="text-sm text-muted-foreground">{byLine(entry)}</span> : null}
             <ReversedBadge entry={entry} />
+            <UndoWaiver entry={entry} />
+            <UndoCharge entry={entry} />
           </div>
         )}
       />

@@ -1,6 +1,6 @@
 # Impostos retidos de um parceiro
 
-**Route:** `/parceiros/{id}/impostos-retidos` · **Layout:** App · **Users:** the purchasing clerk and the owner (a producer says he contributes on payroll, "na folha"); read-only for anyone with only `withholding_tax:read` · **Permission to open:** owner or `withholding_tax:read` **and** `partner:read` (the page shows the partner's name); the change needs `withholding_tax:update` · **Company kinds:** farm and grain merchant
+**Route:** `/parceiros/{id}/impostos-retidos` · **Layout:** App · **Users:** the purchasing clerk and the owner (a producer says he contributes on payroll, "na folha"); read-only for anyone with only `withholding_tax:read` · **Permission to open:** owner or `withholding_tax:read` **and** `partner:read` (the page shows the partner's name); the change needs `withholding_tax:update` · **Company kinds:** grain merchant (a farm has no withheld taxes: no link leads here, and the address shows `NotAvailableState`, without calling the API)
 
 Rules: `backend/crates/finance/docs/withholdings.md` (ProducerWithholding, Usecases: producer withholdings get and update, Routes), `docs/product/features/purchase-tax-withholding.md` (AC-2, AC-3, AC-17). Patterns: `design-system.md` 3.5 (Settings, `SectionNav`), 6.3, 6.9, 7.3, 8, 9. The operation names (`finance_producer_withholding_get`, `finance_producer_withholding_update`) follow the module's pattern and are confirmed when the backend is built. The page lives under `/parceiros/{id}` because it belongs to the partner, but its data is `finance`'s: the screen's code is in `features/finance` and is mounted by the partner's route.
 
@@ -110,4 +110,4 @@ The page sends only the taxes whose choice changed.
 
 ## Open points
 
-- **No type is required:** the module lets any partner have these settings, and a partner who is a cerealista can sell grain too (Q31), so the `SectionNav` shows "Impostos retidos" for every partner whose viewer has `withholding_tax:read`, not only for producers.
+- **No type is required:** the module lets any partner have these settings, and a partner who is a cerealista can sell grain too (Q31), so the `SectionNav` shows "Impostos retidos" for every partner of a grain merchant whose viewer has `withholding_tax:read`, not only for producers.

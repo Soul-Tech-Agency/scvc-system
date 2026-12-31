@@ -52,6 +52,7 @@ export const REMEMBERED_SCREENS: Readonly<Record<string, RememberedParams>> = {
     papel: "option",
     avulsa: "option",
     corrigido: "option",
+    negativo: "option",
     balanca_status: "option",
   },
   "/comercial/compras": { ...TRADE, produtor: "id" },
@@ -82,6 +83,7 @@ export const REMEMBERED_SCREENS: Readonly<Record<string, RememberedParams>> = {
   },
   "/comercial/lousa": { ...PERIOD, produto: "id" },
   "/comercial/retiradas": { ...TRADE, produtor: "id" },
+  "/comercial/vendas/retiradas": { ...PERIOD, produto: "id", safra: "id", situacao: "option" },
   "/comercial/vendas": { ...TRADE, comprador: "id" },
   "/estoque/dividas-de-grao": { ...PERIOD, produto: "id", dono: "id", safra: "id", acao: "option" },
   "/estoque/movimentos": {
@@ -176,6 +178,7 @@ export const REMEMBERED_SCREENS: Readonly<Record<string, RememberedParams>> = {
     autor: "id",
     tipo: "option",
   },
+  "/tarefas/rotinas": { area: "id", setor: "id", responsavel: "id" },
 };
 
 const NEUTRAL_PARAMS: ReadonlySet<string> = new Set(["aba", "publicado"]);

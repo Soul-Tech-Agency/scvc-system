@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use super::competence;
 use super::corrupt;
+use super::payroll_records::{payroll_record_titles, restricted_documents};
 use crate::application::repositories::traits::document_repository::{
     DocumentFilter, DocumentRepository, DocumentView, DuplicateMatch, DuplicateQuery,
     DuplicateReason, FiscalNote, Idempotency, IdempotencyCaller, KeyHolder, LinkView, LinkedNet,
@@ -199,15 +200,37 @@ struct LinkViewRow {
     link: LinkRow,
     owner_title_id: Option<Uuid>,
     settlement_reversed: bool,
+    proves_refund: bool,
     visible: bool,
     title_kind: String,
     title_description: String,
 }
 
-const LINK_VIEW_SELECT: &str = "SELECT l.id, l.company_id, l.document_id, l.doc_type, l.target,
+/// `l` is a link of a proof of a refund and `s` its settlement: it was reversed on this proof, or,
+/// kept as a credit, a live return used the proof.
+macro_rules! proves_refund {
+    () => {
+        "(s.deleted_at IS NOT NULL AND (
+           NOT EXISTS (
+             SELECT 1 FROM finance.partner_credits c
+             WHERE c.settlement_id = s.id AND c.company_id = s.company_id)
+           OR EXISTS (
+             SELECT 1 FROM finance.partner_credits c
+             JOIN finance.partner_credit_moves m
+               ON m.partner_credit_id = c.id AND m.company_id = c.company_id
+             WHERE c.settlement_id = s.id AND c.company_id = s.company_id
+               AND m.reversed_at IS NULL AND l.document_id = ANY(m.document_ids))))"
+    };
+}
+
+const LINK_VIEW_SELECT: &str = concat!(
+    "SELECT l.id, l.company_id, l.document_id, l.doc_type, l.target,
         l.title_id, l.settlement_id, l.card_bill_payment_id, l.linked_by, l.linked_at,
         l.unlinked_by, l.unlinked_at, t.id AS owner_title_id,
         COALESCE(s.deleted_at, y.reversed_at) IS NOT NULL AS settlement_reversed,
+        d.refund AND ",
+    proves_refund!(),
+    " AS proves_refund,
         (l.unlinked_at IS NULL AND d.purged_at IS NULL AND t.deleted_at IS NULL) AS visible,
         COALESCE(t.kind, 'payable') AS title_kind,
         COALESCE(t.description, x.description) AS title_description
@@ -218,7 +241,8 @@ const LINK_VIEW_SELECT: &str = "SELECT l.id, l.company_id, l.document_id, l.doc_
        ON t.id = COALESCE(l.title_id, s.title_id) AND t.company_id = l.company_id
      LEFT JOIN finance.card_bill_payments y
        ON y.id = l.card_bill_payment_id AND y.company_id = l.company_id
-     LEFT JOIN finance.transactions x ON x.id = y.bank_transaction_id";
+     LEFT JOIN finance.transactions x ON x.id = y.bank_transaction_id"
+);
 
 fn person(text: Option<String>) -> Result<Option<PersonDocument>, RepositoryError> {
     text.map(|text| PersonDocument::new(&text).map_err(corrupt))
@@ -820,13 +844,18 @@ struct TargetRow {
     visible_links: i64,
     #[sqlx(default)]
     has_refund: bool,
+    #[sqlx(default)]
+    credited: bool,
 }
 
 /// Whether the inter-company payment `pay` follows the payroll rule (ADR 0053 D10): by its mark,
-/// when it has none, or when the title it paid is a payroll one now.
+/// when it has none, when the title it paid is a payroll one now, or when that title or its company
+/// was purged.
 macro_rules! is_payroll_payment {
     () => {
         "(pay.payroll IS NOT FALSE
+          OR NOT EXISTS (SELECT 1 FROM finance.settlements ps
+                         WHERE ps.id = pay.settlement_id AND ps.company_id = pay.expense_company_id)
           OR EXISTS (SELECT 1 FROM finance.settlements ps
                      JOIN finance.payroll_titles pp
                        ON pp.title_id = ps.title_id AND pp.company_id = ps.company_id
@@ -834,9 +863,10 @@ macro_rules! is_payroll_payment {
     };
 }
 
-/// Whether the bill `$bill` of the company $1 ever had a purchase of a payroll title, a charge of a
-/// payroll category, a refund of either, or what another company paid or was refunded of a payroll
-/// title (ADR 0053 D5, as `finance.restricted_documents`).
+/// Whether the bill `$bill` of the company $1 ever had a purchase of a payroll title or of the title
+/// of a payroll payment or refund between companies, a charge of a payroll category, a refund of one
+/// of them, or what another company paid or was refunded of a payroll title (ADR 0053 D5). Needs the
+/// CTEs of `payroll_record_titles!`.
 macro_rules! bill_has_payroll {
     ($bill:literal) => {
         concat!(
@@ -844,7 +874,7 @@ macro_rules! bill_has_payroll {
                      JOIN finance.card_entries e ON e.id = i.entry_id
                      JOIN finance.transactions x ON x.id = e.transaction_id AND x.origin = 'settlement'
                      JOIN finance.settlements s ON s.id = x.origin_id AND s.company_id = $1
-                     JOIN finance.payroll_titles p ON p.title_id = s.title_id AND p.company_id = $1
+                     JOIN payroll_record_titles p ON p.title_id = s.title_id
                      WHERE i.company_id = $1 AND i.bill_id = ",
             $bill,
             ")
@@ -854,7 +884,7 @@ macro_rules! bill_has_payroll {
                      JOIN finance.expense_refunds r
                        ON r.id = x.origin_id AND r.company_id = $1 AND r.origin = 'settlement'
                      JOIN finance.settlements s ON s.id = r.origin_id AND s.company_id = $1
-                     JOIN finance.payroll_titles p ON p.title_id = s.title_id AND p.company_id = $1
+                     JOIN payroll_record_titles p ON p.title_id = s.title_id
                      WHERE i.company_id = $1 AND i.bill_id = ",
             $bill,
             ")
@@ -899,15 +929,15 @@ async fn target_rows(
     let mut found = Vec::new();
     if !title_ids.is_empty() {
         for row in sqlx::query_as::<_, TargetRow>(
-            "SELECT t.id, t.id AS title_id, t.partner_id,
-                    EXISTS (SELECT 1 FROM finance.payroll_titles p
-                            WHERE p.company_id = t.company_id AND p.title_id = t.id) AS payroll,
+            concat!("WITH ", payroll_record_titles!(), "
+             SELECT t.id, t.id AS title_id, t.partner_id,
+                    EXISTS (SELECT 1 FROM payroll_record_titles p WHERE p.title_id = t.id) AS payroll,
                     false AS reversed, false AS offset,
                     (SELECT count(*) FROM finance.document_links l
                      JOIN finance.documents d ON d.id = l.document_id AND d.purged_at IS NULL
                      WHERE l.title_id = t.id AND l.unlinked_at IS NULL) AS visible_links
              FROM finance.titles t
-             WHERE t.company_id = $1 AND t.id = ANY($2) AND t.deleted_at IS NULL",
+             WHERE t.company_id = $1 AND t.id = ANY($2) AND t.deleted_at IS NULL"),
         )
         .bind(company_id)
         .bind(&title_ids)
@@ -923,14 +953,15 @@ async fn target_rows(
                 settlement_offset: row.offset,
                 visible_links: row.visible_links,
                 has_refund: row.has_refund,
+                credited: row.credited,
             });
         }
     }
     if !settlement_ids.is_empty() {
         for row in sqlx::query_as::<_, TargetRow>(
-            "SELECT s.id, s.title_id, t.partner_id,
-                    EXISTS (SELECT 1 FROM finance.payroll_titles p
-                            WHERE p.company_id = t.company_id AND p.title_id = t.id) AS payroll,
+            concat!("WITH ", payroll_record_titles!(), "
+             SELECT s.id, s.title_id, t.partner_id,
+                    EXISTS (SELECT 1 FROM payroll_record_titles p WHERE p.title_id = t.id) AS payroll,
                     s.deleted_at IS NOT NULL AS reversed, s.kind = 'offset' AS offset,
                     (SELECT count(*) FROM finance.document_links l
                      JOIN finance.documents d ON d.id = l.document_id AND d.purged_at IS NULL
@@ -938,10 +969,12 @@ async fn target_rows(
                     EXISTS (SELECT 1 FROM finance.document_links l
                      JOIN finance.documents d
                        ON d.id = l.document_id AND d.purged_at IS NULL AND d.refund
-                     WHERE l.settlement_id = s.id AND l.unlinked_at IS NULL) AS has_refund
+                     WHERE l.settlement_id = s.id AND l.unlinked_at IS NULL) AS has_refund,
+                    EXISTS (SELECT 1 FROM finance.partner_credits c
+                     WHERE c.settlement_id = s.id AND c.company_id = s.company_id) AS credited
              FROM finance.settlements s
              JOIN finance.titles t ON t.id = s.title_id AND t.company_id = s.company_id
-             WHERE s.company_id = $1 AND s.id = ANY($2) AND t.deleted_at IS NULL",
+             WHERE s.company_id = $1 AND s.id = ANY($2) AND t.deleted_at IS NULL"),
         )
         .bind(company_id)
         .bind(&settlement_ids)
@@ -957,6 +990,7 @@ async fn target_rows(
                 settlement_offset: row.offset,
                 visible_links: row.visible_links,
                 has_refund: row.has_refund,
+                credited: row.credited,
             });
         }
     }
@@ -966,7 +1000,9 @@ async fn target_rows(
         .collect();
     if !payment_ids.is_empty() {
         for row in sqlx::query_as::<_, TargetRow>(concat!(
-            "SELECT y.id, NULL::uuid AS title_id, NULL::uuid AS partner_id, ",
+            "WITH ",
+            payroll_record_titles!(),
+            " SELECT y.id, NULL::uuid AS title_id, NULL::uuid AS partner_id, ",
             bill_has_payroll!("y.bill_id"),
             " AS payroll,
                     y.reversed_at IS NOT NULL AS reversed, false AS offset,
@@ -991,6 +1027,7 @@ async fn target_rows(
                 settlement_offset: row.offset,
                 visible_links: row.visible_links,
                 has_refund: row.has_refund,
+                credited: row.credited,
             });
         }
     }
@@ -1034,7 +1071,7 @@ async fn recheck_targets(
         let Some(info) = infos.iter().find(|info| info.target == *target) else {
             return Ok(Some(Saved::TargetGone(*target)));
         };
-        if info.settlement_reversed {
+        if info.settlement_reversed && !(refund && info.credited) {
             return Ok(Some(Saved::SettlementReversed(*target)));
         }
         if info.is_full(refund) {
@@ -1068,20 +1105,24 @@ async fn same_bytes_in(
     sha256: &str,
     targets: &[LinkTarget],
     see_restricted: bool,
+    hidden_partners: &[Uuid],
 ) -> Result<Option<Uuid>, RepositoryError> {
     let title_ids: Vec<Option<Uuid>> = targets.iter().map(|t| t.title_id()).collect();
     let settlement_ids: Vec<Option<Uuid>> = targets.iter().map(|t| t.settlement_id()).collect();
     let payment_ids: Vec<Option<Uuid>> = targets.iter().map(|t| t.card_bill_payment_id()).collect();
-    Ok(sqlx::query_scalar(
-        "SELECT v.document_id FROM finance.document_versions v
+    Ok(sqlx::query_scalar(concat!(
+        "WITH ",
+        restricted_documents!("$6"),
+        "
+         SELECT v.document_id FROM finance.document_versions v
          JOIN finance.documents d ON d.id = v.document_id AND d.purged_at IS NULL
          WHERE v.company_id = $1 AND v.sha256 = $2
            AND v.superseded_at IS NULL AND v.purged_at IS NULL
            AND ($5 OR NOT EXISTS (
-             SELECT 1 FROM finance.restricted_documents r
-             WHERE r.company_id = $1 AND r.document_id = v.document_id))
+             SELECT 1 FROM restricted_documents r
+             WHERE r.document_id = v.document_id))
            AND NOT EXISTS (
-             SELECT 1 FROM unnest($3::uuid[], $4::uuid[], $6::uuid[])
+             SELECT 1 FROM unnest($3::uuid[], $4::uuid[], $7::uuid[])
                AS wanted(title_id, settlement_id, card_bill_payment_id)
              WHERE NOT EXISTS (
                SELECT 1 FROM finance.document_visible_links l
@@ -1090,13 +1131,14 @@ async fn same_bytes_in(
                  AND l.title_id IS NOT DISTINCT FROM wanted.title_id
                  AND l.settlement_id IS NOT DISTINCT FROM wanted.settlement_id
                  AND k.card_bill_payment_id IS NOT DISTINCT FROM wanted.card_bill_payment_id))
-         ORDER BY v.uploaded_at, v.document_id LIMIT 1",
-    )
+         ORDER BY v.uploaded_at, v.document_id LIMIT 1"
+    ))
     .bind(company_id)
     .bind(sha256)
     .bind(&title_ids)
     .bind(&settlement_ids)
     .bind(see_restricted)
+    .bind(hidden_partners)
     .bind(&payment_ids)
     .fetch_optional(&mut *conn)
     .await?)
@@ -1192,14 +1234,9 @@ async fn is_restricted(
     company_id: Uuid,
     document_id: Uuid,
 ) -> Result<bool, RepositoryError> {
-    Ok(sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM finance.restricted_documents
-         WHERE company_id = $1 AND document_id = $2)",
-    )
-    .bind(company_id)
-    .bind(document_id)
-    .fetch_one(&mut *conn)
-    .await?)
+    Ok(restricted_in(conn, company_id, &[document_id], &[])
+        .await?
+        .contains(&document_id))
 }
 
 /// Marks a locked document and its versions purged, clears the personal texts and deletes the
@@ -1237,6 +1274,7 @@ pub(super) async fn views_in(
     conn: &mut PgConnection,
     company_id: Uuid,
     ids: &[Uuid],
+    hidden_partners: &[Uuid],
 ) -> Result<Vec<DocumentView>, RepositoryError> {
     if ids.is_empty() {
         return Ok(Vec::new());
@@ -1291,6 +1329,7 @@ pub(super) async fn views_in(
         let view = LinkView {
             title_id: row.owner_title_id,
             settlement_reversed: row.settlement_reversed,
+            proves_refund: row.proves_refund,
             visible: row.visible,
             title_kind: row.title_kind,
             title_description: row.title_description,
@@ -1298,7 +1337,7 @@ pub(super) async fn views_in(
         };
         links.entry(view.link.document_id).or_default().push(view);
     }
-    let restricted = restricted_in(conn, company_id, ids).await?;
+    let restricted = restricted_in(conn, company_id, ids, hidden_partners).await?;
     let mut linked: HashMap<Uuid, LinkedNet> = HashMap::new();
     for (document_id, settlement_id, net) in sqlx::query_as::<_, (Uuid, Uuid, i64)>(
         "SELECT l.document_id, s.id, (s.amount + s.interest - s.discount)::bigint
@@ -1449,19 +1488,21 @@ pub(super) async fn hold_refund_proof(
     Ok(())
 }
 
-/// Under the document's lock: a settlement was reversed on this proof.
-async fn proves_a_reversal(
+/// Under the document's lock: a settlement was reversed, or a credit returned, on this proof.
+async fn proves_a_refund(
     conn: &mut PgConnection,
     company_id: Uuid,
     document_id: Uuid,
 ) -> Result<bool, RepositoryError> {
-    Ok(sqlx::query_scalar(
+    Ok(sqlx::query_scalar(concat!(
         "SELECT EXISTS (
            SELECT 1 FROM finance.document_links l
            JOIN finance.settlements s ON s.id = l.settlement_id AND s.company_id = l.company_id
            WHERE l.company_id = $1 AND l.document_id = $2 AND l.unlinked_at IS NULL
-             AND s.deleted_at IS NOT NULL)",
-    )
+             AND ",
+        proves_refund!(),
+        ")"
+    ))
     .bind(company_id)
     .bind(document_id)
     .fetch_one(&mut *conn)
@@ -1560,9 +1601,10 @@ impl DocumentRepository for PgDocumentRepository {
         &self,
         company_id: Uuid,
         ids: &[Uuid],
+        hidden_partners: &[Uuid],
     ) -> Result<Vec<DocumentView>, RepositoryError> {
         let mut conn = self.pool.acquire().await?;
-        views_in(&mut conn, company_id, ids).await
+        views_in(&mut conn, company_id, ids, hidden_partners).await
     }
 
     async fn list(
@@ -1570,10 +1612,14 @@ impl DocumentRepository for PgDocumentRepository {
         company_id: Uuid,
         filter: &DocumentFilter,
         visibility: Visibility,
+        hidden_partners: &[Uuid],
         page: &PageRequest,
     ) -> Result<(Vec<Uuid>, i64), RepositoryError> {
-        let rows: Vec<(Uuid, i64)> = sqlx::query_as(
-            "SELECT d.id, count(*) OVER ()
+        let rows: Vec<(Uuid, i64)> = sqlx::query_as(concat!(
+            "WITH ",
+            restricted_documents!("$14"),
+            "
+             SELECT d.id, count(*) OVER ()
              FROM finance.documents d
              JOIN finance.document_versions v
                ON v.document_id = d.id AND v.company_id = d.company_id AND v.superseded_at IS NULL
@@ -1586,12 +1632,10 @@ impl DocumentRepository for PgDocumentRepository {
                         OR (l.target IN ('settlement', 'card_bill_payment') AND $3))
                    AND ($6::uuid IS NULL OR l.owner_title_id = $6)
                    AND ($7::uuid IS NULL OR l.settlement_id = $7)
-                   AND ($14::uuid IS NULL OR EXISTS (
+                   AND ($15::uuid IS NULL OR EXISTS (
                      SELECT 1 FROM finance.document_links k
-                     WHERE k.id = l.id AND k.card_bill_payment_id = $14)))
-               AND ($4 OR NOT EXISTS (
-                 SELECT 1 FROM finance.restricted_documents x
-                 WHERE x.company_id = $1 AND x.document_id = d.id))
+                     WHERE k.id = l.id AND k.card_bill_payment_id = $15)))
+               AND ($4 OR d.id NOT IN (SELECT document_id FROM restricted_documents))
                AND ($5::text IS NULL OR d.doc_type = $5)
                AND ($8::date IS NULL OR r.document_date >= $8)
                AND ($9::date IS NULL OR r.document_date <= $9)
@@ -1603,21 +1647,17 @@ impl DocumentRepository for PgDocumentRepository {
                    JOIN finance.documents od ON od.id = o.document_id AND od.purged_at IS NULL
                    WHERE o.company_id = $1 AND o.sha256 = v.sha256 AND o.document_id <> d.id
                      AND o.superseded_at IS NULL AND o.purged_at IS NULL
-                     AND ($4 OR NOT EXISTS (
-                       SELECT 1 FROM finance.restricted_documents x
-                       WHERE x.company_id = $1 AND x.document_id = o.document_id)))
+                     AND ($4 OR o.document_id NOT IN (SELECT document_id FROM restricted_documents)))
                  OR EXISTS (
                    SELECT 1 FROM finance.document_payment_proofs p
                    JOIN finance.document_payment_proofs o
                      ON o.company_id = p.company_id AND o.transaction_id = p.transaction_id
                     AND o.document_id <> p.document_id
                    WHERE p.document_id = d.id AND p.transaction_id IS NOT NULL
-                     AND ($4 OR NOT EXISTS (
-                       SELECT 1 FROM finance.restricted_documents x
-                       WHERE x.company_id = $1 AND x.document_id = o.document_id)))) = $11)
+                     AND ($4 OR o.document_id NOT IN (SELECT document_id FROM restricted_documents)))) = $11)
              ORDER BY d.created_at DESC, d.id DESC
-             LIMIT $12 OFFSET $13",
-        )
+             LIMIT $12 OFFSET $13"
+        ))
         .bind(company_id)
         .bind(visibility.titles)
         .bind(visibility.settlements)
@@ -1631,6 +1671,7 @@ impl DocumentRepository for PgDocumentRepository {
         .bind(filter.duplicate)
         .bind(page.limit())
         .bind(page.offset())
+        .bind(hidden_partners)
         .bind(filter.card_bill_payment_id)
         .fetch_all(&self.pool)
         .await?;
@@ -1768,15 +1809,25 @@ impl DocumentRepository for PgDocumentRepository {
         sha256: &str,
         targets: &[LinkTarget],
         see_restricted: bool,
+        hidden_partners: &[Uuid],
     ) -> Result<Option<Uuid>, RepositoryError> {
         let mut conn = self.pool.acquire().await?;
-        same_bytes_in(&mut conn, company_id, sha256, targets, see_restricted).await
+        same_bytes_in(
+            &mut conn,
+            company_id,
+            sha256,
+            targets,
+            see_restricted,
+            hidden_partners,
+        )
+        .await
     }
 
     async fn by_access_key(
         &self,
         company_id: Uuid,
         access_key: &str,
+        hidden_partners: &[Uuid],
     ) -> Result<Option<KeyHolder>, RepositoryError> {
         #[allow(clippy::type_complexity)]
         let row: Option<(
@@ -1786,19 +1837,23 @@ impl DocumentRepository for PgDocumentRepository {
             String,
             Option<String>,
             bool,
-        )> = sqlx::query_as(
-            "SELECT i.document_id, i.signature, i.content_digest, v.sha256,
+        )> = sqlx::query_as(concat!(
+            "WITH ",
+            restricted_documents!("$3"),
+            "
+                 SELECT i.document_id, i.signature, i.content_digest, v.sha256,
                         CASE WHEN v.media = 'xml' THEN v.sha256 END,
-                        EXISTS (SELECT 1 FROM finance.restricted_documents r
-                                WHERE r.company_id = i.company_id AND r.document_id = i.document_id)
+                        EXISTS (SELECT 1 FROM restricted_documents r
+                                WHERE r.document_id = i.document_id)
                  FROM finance.document_invoices i
                  JOIN finance.documents d ON d.id = i.document_id AND d.purged_at IS NULL
                  JOIN finance.document_versions v
                    ON v.document_id = i.document_id AND v.superseded_at IS NULL
-                 WHERE i.company_id = $1 AND i.access_key = $2",
-        )
+                 WHERE i.company_id = $1 AND i.access_key = $2"
+        ))
         .bind(company_id)
         .bind(access_key)
+        .bind(hidden_partners)
         .fetch_optional(&self.pool)
         .await?;
         row.map(
@@ -1918,6 +1973,7 @@ impl DocumentRepository for PgDocumentRepository {
             &new.version.sha256,
             &targets,
             new.see_restricted,
+            &new.hidden_partners,
         )
         .await?
         {
@@ -2050,14 +2106,16 @@ impl DocumentRepository for PgDocumentRepository {
             &[],
         )
         .await?;
-        let updated = sqlx::query(
+        let updated = sqlx::query(concat!(
             "UPDATE finance.document_links l SET unlinked_by = $4, unlinked_at = $5
              WHERE l.company_id = $1 AND l.document_id = $2 AND l.id = $3 AND l.unlinked_at IS NULL
                AND NOT EXISTS (
                  SELECT 1 FROM finance.documents d
                  JOIN finance.settlements s ON s.id = l.settlement_id AND s.company_id = $1
-                 WHERE d.id = l.document_id AND d.refund AND s.deleted_at IS NOT NULL)",
-        )
+                 WHERE d.id = l.document_id AND d.refund AND ",
+            proves_refund!(),
+            ")"
+        ))
         .bind(company_id)
         .bind(document_id)
         .bind(link_id)
@@ -2132,7 +2190,7 @@ impl DocumentRepository for PgDocumentRepository {
             return Ok(Saved::DocumentGone);
         }
         if current.version() != expected_version
-            || (current.is_refund() && proves_a_reversal(&mut tx, company_id, current.id()).await?)
+            || (current.is_refund() && proves_a_refund(&mut tx, company_id, current.id()).await?)
         {
             return Ok(Saved::VersionChanged);
         }
@@ -2242,7 +2300,7 @@ impl DocumentRepository for PgDocumentRepository {
             return Ok(Saved::Replayed(stored));
         }
         if current.version() != expected_version
-            || (current.is_refund() && proves_a_reversal(&mut tx, company_id, current.id()).await?)
+            || (current.is_refund() && proves_a_refund(&mut tx, company_id, current.id()).await?)
         {
             return Ok(Saved::VersionChanged);
         }
@@ -2304,12 +2362,14 @@ impl DocumentRepository for PgDocumentRepository {
         &self,
         company_id: Uuid,
         title_ids: &[Uuid],
+        hidden_partners: &[Uuid],
+        sees_restricted: bool,
     ) -> Result<HashMap<Uuid, TitleDocuments>, RepositoryError> {
         if title_ids.is_empty() {
             return Ok(HashMap::new());
         }
         let rows: Vec<(Uuid, bool, bool, bool, bool, i64, i64, bool)> = sqlx::query_as(
-            "WITH ids AS (
+            concat!("WITH ", restricted_documents!("$3"), ", ids AS (
                SELECT t.id AS title_id FROM finance.titles t
                WHERE t.company_id = $1 AND t.id = ANY($2)
              ), docs AS (
@@ -2336,14 +2396,17 @@ impl DocumentRepository for PgDocumentRepository {
                     (SELECT count(DISTINCT x.document_id) FROM docs x WHERE x.title_id = i.title_id),
                     (SELECT count(DISTINCT x.document_id) FROM docs x
                      WHERE x.title_id = i.title_id AND x.own),
-                    EXISTS (SELECT 1 FROM docs x
-                            JOIN finance.restricted_documents r
-                              ON r.document_id = x.document_id AND r.company_id = $1
-                            WHERE x.title_id = i.title_id)
-             FROM ids i",
+                    NOT $4 AND (
+                      EXISTS (SELECT 1 FROM docs x
+                              JOIN restricted_documents r ON r.document_id = x.document_id
+                              WHERE x.title_id = i.title_id)
+                      OR EXISTS (SELECT 1 FROM restricted_titles r WHERE r.title_id = i.title_id))
+             FROM ids i"),
         )
         .bind(company_id)
         .bind(title_ids)
+        .bind(hidden_partners)
+        .bind(sees_restricted)
         .fetch_all(&self.pool)
         .await?;
         Ok(rows
@@ -2384,7 +2447,7 @@ impl DocumentRepository for PgDocumentRepository {
         if settlement_ids.is_empty() {
             return Ok(HashMap::new());
         }
-        let rows: Vec<(Uuid, i64, bool, bool)> = sqlx::query_as(
+        let rows: Vec<(Uuid, i64, bool)> = sqlx::query_as(
             "SELECT s.id,
                     (SELECT count(DISTINCT l.document_id) FROM finance.document_links l
                      JOIN finance.documents d ON d.id = l.document_id AND d.purged_at IS NULL
@@ -2393,11 +2456,7 @@ impl DocumentRepository for PgDocumentRepository {
                        SELECT 1 FROM finance.document_links l
                        JOIN finance.documents d ON d.id = l.document_id AND d.purged_at IS NULL
                        WHERE l.settlement_id = s.id AND l.unlinked_at IS NULL
-                         AND l.doc_type IN ('comprovante', 'recibo') AND NOT d.refund)),
-                    EXISTS (SELECT 1 FROM finance.document_links l
-                            JOIN finance.restricted_documents r
-                              ON r.document_id = l.document_id AND r.company_id = $1
-                            WHERE l.settlement_id = s.id AND l.unlinked_at IS NULL)
+                         AND l.doc_type IN ('comprovante', 'recibo') AND NOT d.refund))
              FROM finance.settlements s WHERE s.company_id = $1 AND s.id = ANY($2)",
         )
         .bind(company_id)
@@ -2406,13 +2465,12 @@ impl DocumentRepository for PgDocumentRepository {
         .await?;
         Ok(rows
             .into_iter()
-            .map(|(id, documents, receipt_missing, restricted)| {
+            .map(|(id, documents, receipt_missing)| {
                 (
                     id,
                     SettlementDocuments {
                         documents,
                         receipt_missing,
-                        restricted,
                     },
                 )
             })
@@ -2817,20 +2875,123 @@ pub(super) async fn restricted_in(
     conn: &mut PgConnection,
     company_id: Uuid,
     document_ids: &[Uuid],
+    hidden_partners: &[Uuid],
 ) -> Result<HashSet<Uuid>, RepositoryError> {
     if document_ids.is_empty() {
         return Ok(HashSet::new());
     }
-    Ok(sqlx::query_scalar::<_, Uuid>(
-        "SELECT document_id FROM finance.restricted_documents
-         WHERE company_id = $1 AND document_id = ANY($2)",
-    )
+    Ok(sqlx::query_scalar::<_, Uuid>(concat!(
+        "WITH ",
+        restricted_documents!("$3"),
+        "
+         SELECT document_id FROM restricted_documents WHERE document_id = ANY($2)"
+    ))
     .bind(company_id)
     .bind(document_ids)
+    .bind(hidden_partners)
     .fetch_all(&mut *conn)
     .await?
     .into_iter()
     .collect())
+}
+
+/// The documents linked to the titles `$1`, to their settlements, or to the payments of a credit
+/// card's bill that has a purchase of one of them or its refund, also when another company's card
+/// paid it.
+macro_rules! documents_of_titles {
+    () => {
+        "SELECT l.document_id FROM finance.document_links l WHERE l.title_id = ANY($1)
+         UNION
+         SELECT l.document_id FROM finance.settlements s
+         JOIN finance.document_links l ON l.settlement_id = s.id
+         WHERE s.title_id = ANY($1)
+         UNION
+         SELECT l.document_id FROM (
+           SELECT 'settlement' AS origin, s.id FROM finance.settlements s
+           WHERE s.title_id = ANY($1)
+           UNION ALL
+           SELECT 'card_refund', r.id FROM finance.settlements s
+           JOIN finance.expense_refunds r
+             ON r.origin = 'settlement' AND r.origin_id = s.id AND r.company_id = s.company_id
+           WHERE s.title_id = ANY($1)
+           UNION ALL
+           SELECT 'intercompany', pay.id FROM finance.settlements s
+           JOIN finance.intercompany_payments pay
+             ON pay.settlement_id = s.id AND pay.expense_company_id = s.company_id
+           WHERE s.title_id = ANY($1)
+         ) bought
+         JOIN finance.transactions x ON x.origin = bought.origin AND x.origin_id = bought.id
+         JOIN finance.card_entries e ON e.transaction_id = x.id
+         JOIN finance.card_installments i ON i.entry_id = e.id
+         JOIN finance.card_bill_payments y ON y.bill_id = i.bill_id
+         JOIN finance.document_links l ON l.card_bill_payment_id = y.id"
+    };
+}
+
+/// Marks the documents of a payroll title, those of the titles of its payments with another
+/// company's account and of their refunds, and those of the payments of the bills it was bought on,
+/// before the title takes a category that is not payroll.
+pub async fn keep_documents_restricted(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    title_id: Uuid,
+    category_id: Uuid,
+) -> Result<(), RepositoryError> {
+    let titles: Vec<Uuid> = sqlx::query_scalar(
+        "WITH leaving AS (
+           SELECT t.id FROM finance.titles t
+           JOIN finance.categories c ON c.id = t.category_id
+           WHERE t.id = $2 AND t.company_id = $1 AND c.is_payroll
+             AND NOT EXISTS (
+               SELECT 1 FROM finance.categories n
+               WHERE n.id = $3 AND n.company_id = $1 AND n.is_payroll)
+         ), payments AS (
+           SELECT i.id, i.payable_title_id, i.receivable_title_id
+           FROM leaving
+           JOIN finance.settlements s ON s.title_id = leaving.id AND s.company_id = $1
+           JOIN finance.intercompany_payments i
+             ON i.settlement_id = s.id AND i.expense_company_id = $1
+         ), refunds AS (
+           SELECT r.expense_receivable_id, r.account_payable_id
+           FROM payments
+           JOIN finance.intercompany_refunds r ON r.payment_id = payments.id
+         )
+         SELECT id FROM leaving
+         UNION
+         SELECT payable_title_id FROM payments WHERE payable_title_id IS NOT NULL
+         UNION
+         SELECT receivable_title_id FROM payments WHERE receivable_title_id IS NOT NULL
+         UNION
+         SELECT expense_receivable_id FROM refunds WHERE expense_receivable_id IS NOT NULL
+         UNION
+         SELECT account_payable_id FROM refunds WHERE account_payable_id IS NOT NULL",
+    )
+    .bind(company_id)
+    .bind(title_id)
+    .bind(category_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    if titles.is_empty() {
+        return Ok(());
+    }
+    // The lock order of `link`: the documents (ascending id), then the titles.
+    for sql in [
+        concat!(
+            "SELECT d.id FROM finance.documents d WHERE d.id IN (",
+            documents_of_titles!(),
+            ") ORDER BY d.id FOR UPDATE"
+        ),
+        "SELECT id FROM finance.titles WHERE id = ANY($1) ORDER BY id FOR UPDATE",
+        concat!(
+            "UPDATE finance.documents d SET restricted_sticky = true
+             WHERE NOT d.restricted_sticky AND d.id IN (",
+            documents_of_titles!(),
+            ")"
+        ),
+    ] {
+        sqlx::query(sql).bind(&titles).execute(&mut *conn).await?;
+    }
+    Ok(())
 }
 
 /// Deletes the links of a title and of its settlements (reversed ones included) before the

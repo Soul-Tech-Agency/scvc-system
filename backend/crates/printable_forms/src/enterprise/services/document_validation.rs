@@ -910,16 +910,13 @@ mod tests {
     }
 
     #[test]
-    fn a_variable_not_open_yet_is_refused_by_level_one() {
+    fn the_quantity_or_value_of_a_contract_is_accepted_by_level_one() {
         let mut definition = document(vec![paragraph(vec![variable(
             VariableKey::ContractQuantityOrValue,
         )])]);
         definition.data_source = DataSource::SaleContract;
         definition.partner_role = Some(PartnerRole::Buyer);
-        assert_eq!(
-            messages(&level_one(&definition)),
-            [("body.0.content.0", VARIABLE_NOT_OFFERED)]
-        );
+        assert!(level_one(&definition).is_empty());
     }
 
     #[test]

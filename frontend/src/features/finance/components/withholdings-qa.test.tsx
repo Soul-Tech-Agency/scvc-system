@@ -80,7 +80,7 @@ describe("WithholdingsPage: the list of the period", () => {
     await screen.findByRole("table", { name: "Impostos retidos no período" });
     expect(screen.queryByText(/^Revertido: a compra foi desfeita/)).not.toBeInTheDocument();
     expect(
-      screen.getByText("Compras desfeitas antes de o mês ser pago saem desta lista, e o valor sai da conta do mês."),
+      screen.getByText("Compras desfeitas antes de o mês ser pago saem desta lista, e o valor sai da guia do mês."),
     ).toBeInTheDocument();
   });
 
@@ -116,7 +116,7 @@ describe("WithholdingsPage: the list of the period", () => {
       "href",
       expect.stringMatching(/^\/comercial\/compras\//),
     );
-    expect(within(menu).getByRole("menuitem", { name: "Ver a conta do mês" })).toHaveAttribute(
+    expect(within(menu).getByRole("menuitem", { name: "Ver a guia do mês" })).toHaveAttribute(
       "href",
       `/financeiro/contas-a-pagar/${MONTH_TITLE_ID}`,
     );

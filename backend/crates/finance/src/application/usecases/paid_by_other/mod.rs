@@ -57,6 +57,23 @@ pub(crate) async fn is_payroll(
             .any(|category| category.is_payroll()))
 }
 
+/// A bill between companies, or its refund, is as payroll as the payment it came from.
+pub(crate) async fn may_be_payroll(
+    repositories: &Repositories,
+    actor: &Actor,
+    title: &Title,
+) -> Result<bool, UseCaseError> {
+    if is_payroll(repositories, actor, title).await? {
+        return Ok(true);
+    }
+    Ok(title.origin().is_intercompany()
+        && !repositories
+            .sharing
+            .intercompany_payroll(actor.company_id(), &[title.id()])
+            .await?
+            .is_empty())
+}
+
 /// " a {name}" of who is owed, only for who may read partners and that title; else nothing.
 async fn owed_to(
     repositories: &Repositories,

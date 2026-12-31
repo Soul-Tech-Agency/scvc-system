@@ -25,7 +25,7 @@ use crate::enterprise::entities::employee_payment::{
     EmployeePayment, EmployeePaymentDraft, EmployeePaymentOrigin,
 };
 use crate::enterprise::entities::title::{InstallmentDraft, Title};
-use crate::enterprise::value_objects::calendar::parse_month;
+use crate::enterprise::value_objects::calendar::{format_month, parse_month};
 use crate::enterprise::value_objects::employee_payment_kind::EmployeePaymentKind;
 use crate::enterprise::value_objects::employee_payment_status::EmployeePaymentStatus;
 use crate::enterprise::value_objects::paid_days::PaidDays;
@@ -100,6 +100,24 @@ fn smaller_salary(actor: &Actor, automatic: i64, manual: i64) -> UseCaseError {
     rule("salary_smaller_than_automatic", &message)
 }
 
+/// The amounts only for a caller who may read employee payments, as in `smaller_salary`.
+fn month_already_paid(actor: &Actor, month: NaiveDate, paid: i64, open: i64) -> UseCaseError {
+    let state = if !actor.has("employee_payment:read") {
+        "já tem pagamento".to_string()
+    } else if open == 0 {
+        format!("já foi pago: {}", brl(paid))
+    } else {
+        format!("já tem {} pagos e {} em aberto", brl(paid), brl(open))
+    };
+    rule(
+        "salary_month_already_paid",
+        &format!(
+            "O salário de {} {state}. Este pagamento seria mais um salário do mesmo mês.",
+            format_month(month)
+        ),
+    )
+}
+
 pub struct RegisterEmployeePaymentUseCase {
     repositories: Repositories,
     ports: Ports,
@@ -116,7 +134,8 @@ impl RegisterEmployeePaymentUseCase {
     }
 
     /// FOL-P13: a Salário smaller than the automatic one it cancels is saved only when the person
-    /// was told how much leaves the payables and confirmed it.
+    /// was told how much leaves the payables and confirmed it. So is one more Salário of a month
+    /// whose automatic one has any payment (#183, AC-18).
     pub fn confirming_smaller_salary(mut self, confirmed: bool) -> Self {
         self.confirm_smaller_salary = confirmed;
         self
@@ -262,6 +281,11 @@ impl RegisterEmployeePaymentUseCase {
             paid_card =
                 settle_paid(&self.repositories, &mut title, paid_from, &mut changes).await?;
         }
+        changes.periods.push(PeriodTouch::month(
+            payment.company_id(),
+            payment.reference_month(),
+        ));
+        changes.periods.extend(period_lock::due_months(&title));
         let mut after = employee_payment_json(&payment);
         after["title_id"] = json!(title.id());
         after["paid"] = json!(request.paid_from.is_some());
@@ -283,10 +307,6 @@ impl RegisterEmployeePaymentUseCase {
         let mut salary_duplicate = None;
         match payment.kind() {
             EmployeePaymentKind::Salary => {
-                changes.periods.push(PeriodTouch::month(
-                    payment.company_id(),
-                    payment.reference_month(),
-                ));
                 changes.employee_payments.push(Stored::New(payment.clone()));
                 salary_duplicate = self
                     .commit_replacing(actor, &payment, changes)
@@ -399,9 +419,7 @@ impl RegisterEmployeePaymentUseCase {
             let Some(title) = open_title(&self.repositories, salary).await? else {
                 continue;
             };
-            changes
-                .periods
-                .push(PeriodTouch::month(company_id, salary.reference_month()));
+            changes.periods.extend(period_lock::due_months(&title));
             let cause = json!({ "advance_ids": [advance.id()] });
             let recorded = recompute(
                 actor,
@@ -423,7 +441,7 @@ impl RegisterEmployeePaymentUseCase {
 
     /// AC-35: every registered automatic launch of the month with no settlement at all is
     /// canceled in the manual payment's own commit, with the clerk as actor; one with any
-    /// settlement is only reported.
+    /// settlement stays, and the manual one is saved beside it only when confirmed.
     async fn replace(
         &self,
         actor: &Actor,
@@ -445,6 +463,7 @@ impl RegisterEmployeePaymentUseCase {
         let mut found = false;
         let mut canceled = Vec::new();
         let mut canceled_amount = 0;
+        let (mut paid, mut open) = (0, 0);
         for stored in registered {
             let EmployeePaymentOrigin::ScheduledSalary(launch_id) = stored.origin() else {
                 continue;
@@ -456,6 +475,8 @@ impl RegisterEmployeePaymentUseCase {
                 .by_origins(company_id, &[TitleOrigin::EmployeePayment(stored.id())])
                 .await?;
             if titles.iter().any(Title::has_settlements) {
+                paid += titles.iter().map(Title::settled).sum::<i64>();
+                open += titles.iter().map(Title::open_amount).sum::<i64>();
                 continue;
             }
             let mut payment = stored.clone();
@@ -477,6 +498,7 @@ impl RegisterEmployeePaymentUseCase {
                 .subject_ids([payment.employee_id()]),
             );
             for mut title in titles {
+                changes.periods.extend(period_lock::due_months(&title));
                 title.remove();
                 changes.titles.push(Stored::Changed(title));
             }
@@ -493,10 +515,15 @@ impl RegisterEmployeePaymentUseCase {
             canceled_amount += payment.amount();
             changes.employee_payments.push(Stored::Changed(payment));
         }
-        let asks = canceled_amount > manual.amount()
+        let smaller = canceled_amount > manual.amount()
             || (!canceled.is_empty() && !actor.has("employee_payment:read"));
-        if asks && !self.confirm_smaller_salary {
-            return Err(smaller_salary(actor, canceled_amount, manual.amount()));
+        if (paid > 0 || smaller) && !self.confirm_smaller_salary {
+            period_lock::check(&self.repositories, changes).await?;
+            return Err(if paid > 0 {
+                month_already_paid(actor, manual.reference_month(), paid, open)
+            } else {
+                smaller_salary(actor, canceled_amount, manual.amount())
+            });
         }
         Ok(found.then(|| SalaryDuplicate {
             reference_month: manual.reference_month(),

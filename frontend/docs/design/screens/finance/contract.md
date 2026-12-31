@@ -12,17 +12,21 @@ The contract's own page: what was agreed, how far it went, and the three things 
 - **Fixações:** the moments a price was closed. In a purchase contract a fixação is a purchase at the lousa of that moment plus the adicional, so the page sends the person to the purchase form. In a sale contract a fixação is typed here, with the buyer's price (`fixation-dialog.md`).
 - **Ligações:** which purchase contracts cover this sale contract (or the other way around), for how much, and the margin that gives (`contract-link-dialog.md`).
 
-The page also closes the contract, and removes it while nothing happened to it. Nothing here moves stock or money by itself: the movements are the deliveries', and a link never touches stock, purchases, sales, or contas (AC-16).
+The page also closes the contract, and removes it while nothing in force is tied to it; a removed one has a page of its own, read only (`contract-by-mistake.md`). Nothing here moves stock or money by itself: the movements are the deliveries', and a link never touches stock, purchases, sales, or contas (AC-16).
 
 ```mermaid
 stateDiagram-v2
     direction LR
     state "Aberto" as Open
     state "Encerrado" as Closed
+    state "Removido" as Removed
     [*] --> Open: Cadastrar contrato
     Open --> Open: entregas, fixações, ligações
     Open --> Closed: Encerrar contrato
-    Open --> [*]: Remover (sem entregas nem fixações)
+    Open --> Removed: Remover (nada em vigor)
+    Closed --> Removed: Remover (nada em vigor)
+    Removed --> Open: Trazer de volta
+    Removed --> Closed: Trazer de volta
     Closed --> Closed: só leitura
 ```
 
@@ -140,7 +144,7 @@ Phone (360 px): the pairs stack; the title area is two lines (the kind and the p
 | Primary button (one at most) | a sale contract a fixar, open: "Registrar fixação" (owner or `fixation:create`) · a purchase contract, open: "Registrar compra" (a contract a fixar: "Registrar fixação"; owner or `purchase:create`), which goes to `/comercial/compras/nova?contrato={id}` · any other open contract: "Ligar a contrato de {venda\|compra}" (owner or `contract_link:create`) |
 | Button "Editar" | `outline`; owner or `contract:update`; goes to `/comercial/contratos/{id}/editar` |
 | Button "Imprimir contrato" | `outline`, `Printer`, **after "Editar"**; owner or (`contract:read` and `printable_form:issue`), and only when the company has a published, not archived document template for this contract's kind; one template goes to its issue with this contract chosen, several ask "Qual modelo?"; **also on a closed contract**. Specified in `contract-print.md` (#87 v6, AC-65) |
-| Menu "Mais ações" | "Ligar a contrato de …" (when it is not already the primary); "Encerrar contrato" (owner or `contract:update`; open); "Ver as compras (vendas) deste contrato" (goes to `/comercial/compras?contrato={id}&periodo=todos`, or vendas; with `purchase:read` or `sale:read`); "Ver histórico" (owner or `change_record:read`); a `Separator`; "Remover" (owner or `contract:delete`, `text-destructive`; disabled with the second line "Tem entregas ou fixações." when `delivered` or `fixed` is above zero) |
+| Menu "Mais ações" | "Ligar a contrato de …" (when it is not already the primary); "Encerrar contrato" (owner or `contract:update`; open); "Ver as compras (vendas) deste contrato" (goes to `/comercial/compras?contrato={id}&periodo=todos`, or vendas; with `purchase:read` or `sale:read`); "Ver histórico" (owner or `change_record:read`); a `Separator`; "Remover" (owner or `contract:delete`, `text-destructive`; never disabled) |
 
 On a closed contract there is no primary button, no "Editar", no "Registrar", no "Ligar", and no "Encerrar". It keeps "Imprimir contrato" (a closed contract can be printed, M-13 of #87 v6) and the broker's payment date ("Definir a data de pagamento" in the section "Corretor e comissão", Q120, decided), because a broker may be paid after the contract is closed. It keeps a second one, the contract's number (`contract-number-dialog.md`), which is changed at any time, also on a closed contract.
 
@@ -158,6 +162,10 @@ Above "O contrato", only the ones that apply (each an `Alert`, `role="status"`):
 
 ## Content
 
+### Adiantamentos
+
+`contract-advances.md`, sections 1 to 3. With any advance, live or reversed, it is the first section, right after the notices; with none, it comes after "Andamento".
+
 ### O contrato
 
 | Label | Content | API field |
@@ -170,6 +178,7 @@ Above "O contrato", only the ones that apply (each an `Alert`, `role="status"`):
 | Preço | "R$ 65,00 / sc"; or the badge "A fixar" and, for a purchase contract, "Última lousa lançada mais R$ 1,00 / sc" | `pricing`, `price_per_sack`, `premium` |
 | Pagamento | the sentence of `contract-form.md`, "How the payment is told" | `payment_modality`, `payment_term_days`, `payment_due_on` |
 | Entrega | "{de} a {até}" and, when the period is over and the contract is open, "O prazo de entrega passou." | `delivery_from`, `delivery_until` |
+| Cobrança da diferença | only on a contract closed with a charge (#148): the amount and the link "Ver a conta a receber" | `shortfall.amount`, `shortfall.title_id` |
 | Observações | the text; "—" when none | `notes` |
 
 ### Padrão de classificação (a sale contract)
@@ -216,7 +225,7 @@ Shown only when the contract has a broker (`brokerage` is not `null`), after "An
 
 **The broker's terms and the broker's debts are read with different permissions** (Q121, decided). The broker, his rate, his date, `commission_per_sack`, and the margin after the commission are the contract's terms and come with `contract:read`. The commissions' total and the conta's fields (`commissions_total`, `title_id`, `title_status`, `title_amount`, `title_has_settlements`) are what the company owes him, and they are `null` for a caller without `commission:read` (the owner has it). So **a `null` here never means "none"**: a member who may read commissions sees "R$ 0,00" and "Ainda não há…" as above, and a member who may not has the two rows "Comissões ganhas" and "Conta a pagar" **replaced by one row**, "Comissões e conta a pagar", with the line "Você não tem permissão para ver as comissões do corretor." in `text-muted-foreground`. The member's own permission tells the two cases apart, and no figure, no "R$ 0,00", and no "Ainda não há conta" is drawn for the second. The rows "Corretor", "Comissão", and "Pagamento ao corretor" show as always, and so does the margin after the commission in "Ligações".
 
-Under the `dl`: the link "Ver as comissões deste contrato" (owner or `commission:read`; absent without it) and, when a payment was made (`brokerage.title_has_settlements`), the line "A conta do corretor já tem pagamento. Se o corretor, o valor ou a data mudarem, a mudança vale só para as entregas daqui em diante." A member without `commission:read` cannot know it, so, **if the member may change the broker** (`contract:update`), the line is replaced by the neutral one "Você não vê os pagamentos do corretor. Se a conta dele já tem pagamento, mudar o corretor, o valor ou a data vale só para as entregas daqui em diante." Brokers and terms that ended stay in the list of commissions (`commissions.md`), not here: this section shows the **current** brokerage.
+Under the `dl`: the link "Ver as comissões deste contrato" (owner or `commission:read`; absent without it) and, when a payment was made (`brokerage.title_has_settlements`), the line "A conta do corretor já tem pagamento. Se o valor ou a data mudarem, a mudança vale só para as cargas com data a partir de hoje." A member without `commission:read` cannot know it, so, **if the member may change the broker** (`contract:update`), the line is replaced by the neutral one "Você não vê os pagamentos do corretor. Se a conta dele já tem pagamento, mudar o corretor, o valor ou a data vale só para as cargas com data a partir de hoje." With a **fixed** amount, which is one bill, the two lines are "A comissão deste corretor já tem pagamento. Mudar o valor muda o total a pagar a ele, nunca para menos do que já foi pago. A data não muda." and "Você não vê os pagamentos do corretor. Se a comissão dele já tem pagamento, mudar o valor muda o total a pagar a ele, nunca para menos do que já foi pago, e a data não muda." Brokers and terms that ended stay in the list of commissions (`commissions.md`), not here: this section shows the **current** brokerage.
 
 The button "Definir a data de pagamento" opens `broker-due-date-dialog.md`. When the brokerage already has a date and no payment, the section shows a `link` button "Mudar a data" that opens the same dialog; after a payment the date changes only in the form (`contract-form.md`). A member without `commission:read` does not get `title_has_settlements`, so the button "Mudar a data" is shown to them whenever there is a date, and, if a payment was made, the API refuses with `title_has_settlements` and the dialog says so and leads to the form.
 
@@ -255,7 +264,7 @@ Purchase contract a fixar, "Fixações":
 
 **Dividir ticket** (`outline`, `Split`; owner or `sale:update` and `sale:read`; open sale contracts only) sits where purchases have "Registrar compra": it opens the dialog of `sale-split.md` ("Dividir ticket from a contract"), which picks an existing sale of this contract's product and harvest, of one of its buyers, and opens the editor with this contract's line. It never creates a sale (AC-28).
 
-A purchase or sale with a fixed price: "Entregas", the same without "Lousa usada" and "Adicional"; a sale shows "Preço" and "Valor" as "—" while Pendente (`value` and the item's `price_per_sack` are `null`). A sale's columns come from `sold_on`, `quantity`, `price_per_sack` (or its items' prices when a fixation priced it), `value`, `status`, and `unpriced_quantity`. When fixations at **different** prices priced one sale, "Preço" shows "—" (a single figure would be wrong; the sale's own page lists each price and the list of sales says "Vários preços"), and "Valor" still shows the total of the priced part. When every priced item has the same price, that price shows. A canceled one stays in the list with its badge (it does not count in "Entregue").
+A purchase or sale with a fixed price: "Entregas", the same without "Lousa usada" and "Adicional"; a purchase with two prices (`over_contract`) shows a line for each part in "Preço" ("300,00 sc a R$ 110,00 (preço do contrato)", "100,00 sc a R$ 120,00 (acima do contrato)"), never their average; a sale shows "Preço" and "Valor" as "—" while Pendente (`value` and the item's `price_per_sack` are `null`). A sale's columns come from `sold_on`, `quantity`, `price_per_sack` (or its items' prices when a fixation priced it), `value`, `status`, and `unpriced_quantity`. When fixations at **different** prices priced one sale, "Preço" shows "—" (a single figure would be wrong; the sale's own page lists each price and the list of sales says "Vários preços"), and "Valor" still shows the total of the priced part. When every priced item has the same price, that price shows. A canceled one stays in the list with its badge (it does not count in "Entregue").
 
 The button "Registrar compra" (or "Registrar fixação") above the table goes to `/comercial/compras/nova?contrato={id}`. Sales are never created here: they follow the stock; the only sale button is "Dividir ticket" (above).
 
@@ -297,8 +306,9 @@ Under the table: "A ligação é só de planejamento: não muda estoque, compras
 | Ligar a contrato, Alterar a quantidade | opens the dialog | see `contract-link-dialog.md` |
 | Remover a ligação | the confirmation above | `DELETE /contract-links/{id}` (finance, contract link remove) |
 | Remover a fixação | the confirmation above | `DELETE /fixations/{id}` (finance, fixation remove) |
-| Encerrar contrato | `simple` `ConfirmDialog` as in `contracts.md` (pending "Encerrando…"); success: toast "Contrato encerrado." and the page reloads as closed | `POST /contracts/{id}/close` |
-| Remover | `simple` `ConfirmDialog` as in `contracts.md`; success: toast "Contrato removido." and back to the list. When the contract has a broker, the text adds "O corretor, as comissões e a conta a pagar dele também saem." If the API refuses with `title_has_settlements` (the broker's conta already has a baixa, AC-13), its message shows in an `Alert` inside the dialog, with the line "A conta a pagar do corretor já tem pagamento. Estorne a baixa dela antes de remover o contrato." and the link "Ver a conta a pagar" | `DELETE /contracts/{id}` |
+| Registrar adiantamento, Estornar (an advance) | opens the dialog | see `contract-advances.md` |
+| Encerrar contrato | `simple` `ConfirmDialog` as in `contracts.md`, with "Cobrar a diferença" on a purchase contract closed short (pending "Encerrando…"); success: toast "Contrato encerrado." or "Contrato encerrado. Cobrança de {valor} criada." ("Contrato encerrado. Já há uma cobrança de {valor}." when another person charged it first) and the page reloads as closed | `POST /contracts/{id}/close` |
+| Remover | the windows of `contract-by-mistake.md`; success: toast "Contrato removido." and back to the list. When the contract has a broker, the text adds "O corretor, as comissões e a conta a pagar dele também saem e não voltam." If the API refuses with `title_has_settlements` (the broker's conta already has a baixa, AC-13), its message shows in an `Alert` inside the dialog, with the line "A conta a pagar do corretor já tem pagamento. Estorne a baixa dela antes de remover o contrato." and the link "Ver a conta a pagar" | `DELETE /contracts/{id}` |
 | Definir ou mudar a data de pagamento ao corretor | opens the dialog | see `broker-due-date-dialog.md` |
 | Ver as comissões deste contrato | navigates | none |
 | Imprimir contrato | one template: goes to `/formularios/modelos/{template_id}/emitir?contrato={id}`; several: opens "Qual modelo?" (`contract-print.md`) | `GET /printable-forms/templates?...` to know whether and which |
@@ -333,6 +343,7 @@ As built (flat names; Q34 and Q42 answered):
 | The broker's conta without `title:read` | the conta is plain text (a member who holds `commission:read` still has the figures); the rest of "Corretor e comissão" shows |
 | Without `commission:read` (the commissions' total and the conta's fields are `null`, Q121) | "Comissões e conta a pagar": "Você não tem permissão para ver as comissões do corretor."; no link "Ver as comissões deste contrato"; the broker, the rate, the date, and the margin after the commission show as always |
 | A contract with no broker, or a purchase contract | "Corretor e comissão" is not drawn (and "Padrão de classificação" is not drawn for a purchase contract) |
+| Removed | who removed it, when and why, the terms and the signed copies, and "Trazer de volta" (`contract-by-mistake.md`) |
 | Not found | `Not found` state (6.7): "Registro não encontrado", button "Voltar para contratos" |
 | Error loading | `Alert` destructive with the API's message and "Tentar de novo" |
 | No permission | `ForbiddenState` |
@@ -394,8 +405,8 @@ Stories: "As an owner, I want to link purchase contracts to sale contracts, so t
 
 ## Open points
 
-- Answered by the API as built: the figures `effective_price` and `unpriced_delivered` (Q42) and the filter `contract_id` on the delivery lists (Q36) exist. Still open in `design-system.md`, 14.2: reopening a contract (Q44) and a quantity above the contract (Q45). The API refuses a fixation above the contract (`fixation_exceeds_contract`); the module names no refusal for a purchase or a sale above the contract's quantity, so the warning "As entregas passam do que o contrato prevê" stays.
-- A sale fixation removal that the API refuses (money received) is shown as above; `contract_in_use` on removing the contract is in `contracts.md`.
+- Answered by the API as built: the figures `effective_price` and `unpriced_delivered` (Q42) and the filter `contract_id` on the delivery lists (Q36) exist. Still open in `design-system.md`, 14.2: reopening a contract (Q44). The API refuses a fixation above the contract (`fixation_exceeds_contract`); a purchase above it is saved after a confirmation (Q45; `purchase-form.md`), so the warning "As entregas passam do que o contrato prevê" stays.
+- A sale fixation removal that the API refuses (money received) is shown as above; `contract_in_use` on removing the contract is in `contract-by-mistake.md`.
 ## On a farm
 
 Decided by the user, 2026-10-26 (AC-4). For a farm the page works for a **sale contract** only.

@@ -37,13 +37,17 @@ export const BUYER = member([
 
 export function renderPage(
   ui: ReactElement,
-  { membership, searchParams }: { membership?: ActiveCompany["membership"]; searchParams?: string } = {},
+  {
+    membership,
+    company,
+    searchParams,
+  }: { membership?: ActiveCompany["membership"]; company?: ActiveCompany["company"]; searchParams?: string } = {},
 ) {
   return renderInCompany(
     <NuqsTestingAdapter hasMemory searchParams={searchParams}>
       {ui}
     </NuqsTestingAdapter>,
-    membership ? { membership } : {},
+    { membership, company },
   );
 }
 

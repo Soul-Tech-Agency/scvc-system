@@ -16,7 +16,6 @@ import {
   PRODUCER_ID,
   SALE_CONTRACT_ID,
   SOY_ID,
-  WITHOUT_QUANTITY,
   aBrokerage,
   aContract,
   aQualityItem,
@@ -52,16 +51,6 @@ function editSetup(contract: Contract) {
 beforeEach(() => resetNavigation());
 
 describe("ContractEditPage", () => {
-  it("shows a contract without a quantity as read-only, so it never becomes one of sacas (#149)", async () => {
-    const patches = editSetup(aContract({ number: "012/2026", ...WITHOUT_QUANTITY }));
-    renderPage(<ContractEditPage id={CONTRACT_ID} />);
-
-    expect(await screen.findByText("Contrato por valor ainda não pode ser registrado nem alterado.")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Salvar" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
-    expect(patches).toEqual([]);
-  });
-
   it("is one page with the sections of the steps, locks what a delivery fixed, and sends only what changed", async () => {
     const success = vi.spyOn(notify, "success");
     const patches = editSetup(aContract({ number: "012/2026", delivered: sacks(200) }));
@@ -101,6 +90,25 @@ describe("ContractEditPage", () => {
         { number: "CT-9", payment_term_days: null, payment_due_on: "2026-05-10", notes: "Nº 15" },
       ]),
     );
+  });
+
+  it("leads who opens the address of a removed contract to its page", async () => {
+    editSetup(aContract({ deleted_at: "2027-01-10T15:00:00Z", removed_by_name: "Maria" }));
+    renderPage(<ContractEditPage id={CONTRACT_ID} />);
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith(`/comercial/contratos/${CONTRACT_ID}`));
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+  });
+
+  it("doesn't keep the form of a contract that was already on the screen when it was removed", async () => {
+    let contract = aContract();
+    editSetup(contract);
+    serveContract(() => contract);
+    const { queryClient } = renderPage(<ContractEditPage id={CONTRACT_ID} />);
+    expect(await screen.findByRole("textbox", { name: /Número do contrato/ })).toBeInTheDocument();
+    contract = aContract({ deleted_at: "2027-01-10T15:00:00Z", removed_by_name: "Maria" });
+    void queryClient.invalidateQueries();
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith(`/comercial/contratos/${CONTRACT_ID}`));
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   });
 
   it("asks the paper's number of a contract that has none, and sends nothing when left empty", async () => {
@@ -249,12 +257,28 @@ describe("ContractEditPage, the broker", () => {
     renderPage(<ContractEditPage id="c" />);
     expect(
       await screen.findByText(
-        "A comissão deste corretor já tem pagamento. Mudar o corretor, o valor ou a data não altera o que já foi ganho nem pago: vale para as entregas daqui em diante.",
+        "A comissão deste corretor já tem pagamento. Mudar o valor muda o total a pagar a ele, nunca para menos do que já foi pago. A data não muda. Ao trocar ou tirar o corretor, você escolhe o que fazer com o que falta.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByText("Não muda depois do pagamento.")).toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: /Data de pagamento ao corretor/ })).not.toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: /Valor da comissão/ })).toHaveValue("500,00");
+  });
+
+  it("promises no choice about what is left of a fixed commission to who can't see the bill", async () => {
+    editSetup(
+      aSaleContract({
+        brokerage: aBrokerage({ rate: { kind: "fixed", value: 50_000 }, title_has_settlements: true }),
+      }),
+    );
+    renderPage(<ContractEditPage id="c" />, {
+      membership: restrictedTo("contract:read", "contract:update", "commission:read", "partner:read", "product:read", "harvest:read"),
+    });
+    expect(
+      await screen.findByText(
+        "A comissão deste corretor já tem pagamento. Mudar o valor muda o total a pagar a ele, nunca para menos do que já foi pago. A data não muda.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("tells a member without commission:read that he does not see the payments, and always asks before removing", async () => {
@@ -264,7 +288,7 @@ describe("ContractEditPage, the broker", () => {
     });
     expect(
       await screen.findByText(
-        "Você não vê as comissões nem os pagamentos do corretor. Se a conta dele já tem pagamento, mudar o corretor, o valor ou a data não altera o que já foi ganho nem pago: vale para as entregas daqui em diante.",
+        "Você não vê as comissões nem os pagamentos do corretor. Se a conta dele já tem pagamento, mudar o corretor, o valor ou a data não altera o que já foi ganho nem pago: vale para as cargas com data a partir de hoje.",
       ),
     ).toBeInTheDocument();
     await userEvent.click(await screen.findByRole("button", { name: "Limpar corretor" }));

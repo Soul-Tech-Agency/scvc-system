@@ -193,7 +193,7 @@ describe("ScaleEditPage", () => {
 
     const responsible = await screen.findByRole("combobox", { name: "Responsável" });
     await waitFor(() => expect(responsible).toHaveTextContent("Pedro Lima (não vê mais os tickets)"));
-    expect(screen.getByText("Escolha outro responsável: esta pessoa não recebe mais o aviso.")).toBeInTheDocument();
+    expect(screen.getByText("Escolha outro responsável: esta pessoa não vê mais os avisos.")).toBeInTheDocument();
   });
 
   it("names an ex-member as such", async () => {

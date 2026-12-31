@@ -21,6 +21,7 @@ import { useActiveCompany, useCan, useIsOwner } from "@/lib/account/active-compa
 import { errorMessage, isNetworkError } from "@/lib/api/api-error";
 import { EMPTY_VALUE, formatDate, formatMoney } from "@/lib/formatters";
 import { usePageError } from "@/lib/page-hold";
+import { OUTDATED_CLOSING } from "@/lib/records/harvest-closings";
 import { formatQuantity } from "@/lib/units";
 import { useWaitWindow } from "@/lib/wait-window";
 
@@ -60,6 +61,9 @@ export const HARVEST_CLOSING_TEXTS = {
   closeAgain: "Fechar safra de novo",
   otherInForce: "Esta safra já tem outro fechamento em vigor.",
   viewInForce: "Ver o fechamento em vigor",
+  outdatedTitle: "Este fechamento está desatualizado",
+  outdatedOwner: "Para guardar os números de agora, reabra a safra e feche de novo.",
+  outdatedMember: "Para guardar os números de agora, peça a um dono para reabrir a safra e feche de novo.",
   reopenedTitle: "Este fechamento foi reaberto",
   exMember: "Ex-membro",
   requested: "Aguardando o estoque",
@@ -70,7 +74,7 @@ export const HARVEST_CLOSING_TEXTS = {
     "As cargas voltam para o estoque logo depois do ajuste e viram vendas aos compradores. Veja a situação de cada uma no ticket.",
   rejectedTitle: "A sobra não foi lançada no estoque",
   rejectedWhat:
-    "O fechamento continua guardado, mas as cargas continuam recusadas pelo estoque. Registre a sobra à mão com um ajuste de estoque e relance os tickets.",
+    "O fechamento continua guardado, mas as cargas continuam recusadas pelo estoque. Registre a sobra à mão com um ajuste de estoque e relance os tickets. Se a carga for um ticket manual, um dono precisa reabrir a safra antes.",
   registerAdjustment: "Registrar ajuste",
   viewAdjustment: "Ver o ajuste no estoque",
   noSurplus: "Sem sobra técnica nesta safra.",
@@ -79,14 +83,15 @@ export const HARVEST_CLOSING_TEXTS = {
   coveredLoads: "O estoque da companhia já cobria as cargas.",
   missingThen:
     "Quando a safra foi fechada, estas cargas estavam recusadas por falta de entrada e sem venda. Veja a situação de cada uma no ticket.",
-  missingHelp:
-    "Para virarem venda, registre a entrada que falta e relance cada ticket. Se a entrada ou a carga for um ticket manual, um dono precisa reabrir a safra antes: registre a entrada e feche de novo, e as cargas são lançadas no fechamento.",
-  leftOut: "Deixadas de fora: continuam recusadas e sem venda.",
+  missingNegative: "Quando a safra foi fechada, o estoque da companhia estava negativo.",
+  missingNegativeHelp: "O saldo volta ao certo quando a entrada que falta for registrada.",
+  leftOut: "Quando a safra foi fechada, estas cargas foram deixadas de fora.",
   repostedLoads: "As outras cargas cabiam no estoque da companhia e foram lançadas de novo.",
   carriedHelp: "Vem de um fechamento reaberto.",
-  lastLine: "Cargas recusadas depois do fechamento não entram aqui. Registre-as à mão: um ajuste de estoque e, depois, o relançamento do ticket.",
+  lastLine:
+    "Cargas pesadas depois do fechamento não entram aqui: elas saem do estoque mesmo sem saldo. Se o estoque da companhia ficar negativo nesta safra, registre a entrada que falta ou um ajuste de estoque, ou peça a um dono para reabrir a safra e fechar de novo. Compra e ticket manual só entram com a safra reaberta.",
   lastLineOwner:
-    "Cargas recusadas depois do fechamento não entram aqui. Registre-as à mão (um ajuste de estoque e, depois, o relançamento do ticket) ou, se for o dono, reabra a safra e feche de novo.",
+    "Cargas pesadas depois do fechamento não entram aqui: elas saem do estoque mesmo sem saldo. Se o estoque da companhia ficar negativo nesta safra, registre a entrada que falta ou um ajuste de estoque, ou reabra a safra e feche de novo. Compra e ticket manual só entram com a safra reaberta.",
   history: "Fechamentos desta safra",
   notFoundTitle: "Fechamento não encontrado",
   notFoundText: "Confira o endereço ou volte para as safras.",
@@ -193,7 +198,12 @@ function LoadsTable({ tickets, caption }: { tickets: ClosingProduct["tickets"]; 
   );
 }
 
-function MissingEntry({ product }: { product: ClosingProduct }) {
+function missingHelp(isOwner: boolean): string {
+  return `Para virarem venda, registre a entrada que falta e relance cada ticket. O fechamento vai aparecer como desatualizado; para atualizar os números, ${isOwner ? "reabra" : "peça a um dono para reabrir a safra"} e feche de novo. Se a entrada for uma compra ou um ticket manual, ou se a carga for um ticket manual, um dono precisa reabrir a safra antes: registre a entrada e feche de novo, e as cargas são lançadas no fechamento.`;
+}
+
+function MissingEntry({ product, reopened }: { product: ClosingProduct; reopened: boolean }) {
+  const isOwner = useIsOwner();
   const missing = product.missing_quantity ?? 0;
   if (missing === 0) {
     if (product.tickets.some((ticket) => ticket.refused !== null)) return null;
@@ -202,8 +212,17 @@ function MissingEntry({ product }: { product: ClosingProduct }) {
   return (
     <div className="flex flex-col gap-1">
       <p className="font-medium tabular-nums">{`Falta entrada: ${sacks(missing)} (${formatQuantity(missing, "kg")})`}</p>
-      <p>{HARVEST_CLOSING_TEXTS.missingThen}</p>
-      <p>{HARVEST_CLOSING_TEXTS.missingHelp}</p>
+      {product.tickets.some((ticket) => ticket.refused === "lacks_entry") ? (
+        <>
+          <p>{HARVEST_CLOSING_TEXTS.missingThen}</p>
+          {reopened ? null : <p>{missingHelp(isOwner)}</p>}
+        </>
+      ) : (
+        <p>
+          {HARVEST_CLOSING_TEXTS.missingNegative}
+          {reopened ? null : ` ${HARVEST_CLOSING_TEXTS.missingNegativeHelp}`}
+        </p>
+      )}
     </div>
   );
 }
@@ -226,21 +245,24 @@ function SurplusBlock({
   const name = product.product_name ?? "Produto";
   const id = product.product_id;
   const status = product.surplus_status;
+  const reopened = closing.status === "reopened";
   const hasSurplus = product.surplus_quantity > 0;
   const withSurplus = hasTechnicalSurplus(product);
   const lacking = product.tickets.filter((ticket) => ticket.refused === "lacks_entry");
   const leftOut = product.tickets.filter((ticket) => ticket.refused === "left_out");
+  const onlyNegative = (product.missing_quantity ?? 0) > 0 && lacking.length === 0;
+  const title = withSurplus ? "Sobra técnica" : onlyNegative ? "Estoque negativo" : "Cargas recusadas";
   const reposted = product.tickets.filter((ticket) => ticket.refused === null);
 
   return (
     <section aria-labelledby={`sobra-${id}`} className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <h3 id={`sobra-${id}`} className="font-semibold">{withSurplus ? `Sobra técnica de ${name}` : `Cargas recusadas de ${name}`}</h3>
+        <h3 id={`sobra-${id}`} className="font-semibold">{`${title} de ${name}`}</h3>
         <SurplusBadge status={status} />
       </div>
       <CarriedSurplus product={product} help={HARVEST_CLOSING_TEXTS.carriedHelp} />
       {!withSurplus ? (
-        <MissingEntry product={product} />
+        <MissingEntry product={product} reopened={reopened} />
       ) : hasSurplus ? (
         <p className="tabular-nums">
           {`${sacks(product.surplus_quantity)} (${formatQuantity(product.surplus_quantity, "kg")}) × ${
@@ -276,8 +298,8 @@ function SurplusBlock({
             !["invalid", "product_not_found", "harvest_not_found"].includes(product.surplus_rejection_code) ? (
               <p className="text-muted-foreground">{`Código: ${product.surplus_rejection_code}`}</p>
             ) : null}
-            <p>{HARVEST_CLOSING_TEXTS.rejectedWhat}</p>
-            {canCreateMovements ? (
+            {reopened ? null : <p>{HARVEST_CLOSING_TEXTS.rejectedWhat}</p>}
+            {canCreateMovements && !reopened ? (
               <Button asChild variant="outline" className="text-foreground">
                 <Link href={adjustmentPath(id, closing.harvest_id)}>{HARVEST_CLOSING_TEXTS.registerAdjustment}</Link>
               </Button>
@@ -292,14 +314,14 @@ function SurplusBlock({
           <LoadsTable tickets={leftOut} caption={`Cargas deixadas de fora, de ${name}`} />
         </>
       ) : null}
-      {lacking.length + leftOut.length > 0 && reposted.length > 0 ? <p>{HARVEST_CLOSING_TEXTS.repostedLoads}</p> : null}
+      {!withSurplus && lacking.length + leftOut.length > 0 && reposted.length > 0 ? <p>{HARVEST_CLOSING_TEXTS.repostedLoads}</p> : null}
       {reposted.length > 0 ? (
         <LoadsTable
           tickets={reposted}
           caption={withSurplus ? `Cargas que formaram a sobra de ${name}` : `Cargas lançadas de novo, de ${name}`}
         />
       ) : null}
-      {status === RECORDED && product.tickets.length > 0 ? (
+      {status === RECORDED && reposted.length > 0 ? (
         <p className="text-sm text-muted-foreground">{HARVEST_CLOSING_TEXTS.loadsSentence}</p>
       ) : null}
     </section>
@@ -515,7 +537,7 @@ function ClosingView({ id }: { id: string }) {
           ) : undefined
         }
         badges={
-          data.partial || reopened ? (
+          data.partial || data.outdated || reopened ? (
             <>
               {reopened ? <StatusBadge variant="secondary" icon={Undo2} label={HARVEST_CLOSING_TEXTS.reopened} /> : null}
               {data.partial ? (
@@ -524,6 +546,14 @@ function ClosingView({ id }: { id: string }) {
                   icon={TriangleAlert}
                   label={HARVEST_CLOSING_TEXTS.partial}
                   title={HARVEST_CLOSING_TEXTS.partialTitle}
+                />
+              ) : null}
+              {data.outdated ? (
+                <StatusBadge
+                  variant="warning"
+                  icon={TriangleAlert}
+                  label={OUTDATED_CLOSING.label}
+                  title={OUTDATED_CLOSING.title}
                 />
               ) : null}
             </>
@@ -564,11 +594,21 @@ function ClosingView({ id }: { id: string }) {
                 )}; a sobra e as vendas das cargas continuam como estão.`}
               </AlertDescription>
             </Alert>
+          ) : data.outdated ? (
+            <Alert variant="warning" role="status">
+              <TriangleAlert aria-hidden="true" />
+              <AlertTitle>{HARVEST_CLOSING_TEXTS.outdatedTitle}</AlertTitle>
+              <AlertDescription>
+                {`O estoque da safra mudou depois do fechamento. Os números abaixo são os que ficaram guardados em ${formatDate(
+                  data.closed_at,
+                )}. ${isOwner ? HARVEST_CLOSING_TEXTS.outdatedOwner : HARVEST_CLOSING_TEXTS.outdatedMember}`}
+              </AlertDescription>
+            </Alert>
           ) : (
             <Alert variant="info">
               <Info aria-hidden="true" />
               <AlertDescription>
-                {`Estes números ficaram guardados em ${formatDate(data.closed_at)} e não mudam, mesmo que a safra continue recebendo compras, vendas e tickets.`}
+                {`Estes números ficaram guardados em ${formatDate(data.closed_at)} e não mudam, mesmo que a safra continue recebendo vendas e tickets da balança.`}
               </AlertDescription>
             </Alert>
           )}
@@ -596,7 +636,7 @@ function ClosingView({ id }: { id: string }) {
               mode="kept"
               isClosed={!reopened || inForce !== undefined}
             />
-            {isMerchant ? (
+            {isMerchant || product.surplus_quantity > 0 || (product.missing_quantity ?? 0) > 0 ? (
               <SurplusBlock
                 product={product}
                 closing={data}
@@ -607,7 +647,7 @@ function ClosingView({ id }: { id: string }) {
             ) : null}
           </div>
         ))}
-        {isMerchant ? (
+        {isMerchant && !reopened ? (
           <p className="max-w-prose text-sm text-muted-foreground">
             {isOwner ? HARVEST_CLOSING_TEXTS.lastLineOwner : HARVEST_CLOSING_TEXTS.lastLine}
           </p>

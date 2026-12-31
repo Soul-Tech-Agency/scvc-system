@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
 import { FreshPage } from "@/components/shared/fresh-page";
+import { GrainMerchantOnly } from "@/components/shared/grain-merchant-only";
 import { ProducerWithholdingsPage } from "@/features/finance/components/producer-withholdings-page";
 import { PartnerSectionNav } from "@/features/party/components/partner-section-nav";
 
@@ -10,7 +11,9 @@ export default async function ProducerWithholdingsRoute({ params }: { params: Pr
   const { id } = await params;
   return (
     <FreshPage>
-      <ProducerWithholdingsPage partnerId={id} nav={<PartnerSectionNav partnerId={id} />} />
+      <GrainMerchantOnly>
+        <ProducerWithholdingsPage partnerId={id} nav={<PartnerSectionNav partnerId={id} />} />
+      </GrainMerchantOnly>
     </FreshPage>
   );
 }

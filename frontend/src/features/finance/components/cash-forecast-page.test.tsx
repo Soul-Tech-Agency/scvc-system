@@ -35,7 +35,7 @@ function aForecast(overrides: Partial<CashForecastData> = {}): CashForecastData 
     overdue: NOTHING,
     undone: NOTHING,
     payroll_hidden: false,
-    pending: { purchases: 0, sales: 0, contracts_to_deliver: 0, contracts_to_receive: 0 },
+    pending: { purchases: 0, sales: 0, contracts_to_deliver: 0, contracts_to_receive: 0, customer_credits: 0 },
     ...overrides,
   };
 }
@@ -120,7 +120,7 @@ describe("CashForecastPage", () => {
         payroll_hidden: true,
         overdue: { receivable: 90_000, payable: 40_000 },
         undone: { receivable: 0, payable: 5_000 },
-        pending: { purchases: 2, sales: null, contracts_to_deliver: 0, contracts_to_receive: 1 },
+        pending: { purchases: 2, sales: null, contracts_to_deliver: 0, contracts_to_receive: 1, customer_credits: 1 },
       }),
     );
     renderPage(<CashForecastPage />);
@@ -132,6 +132,7 @@ describe("CashForecastPage", () => {
       "o atrasado a receber",
       "2 compras sem preço",
       "1 contrato de compra a receber",
+      "1 crédito de cliente a usar ou devolver",
       "compras, vendas ou contratos sem valor que você não pode ver, se houver",
       "contas de operações desfeitas",
     ]);
@@ -157,7 +158,7 @@ describe("CashForecastPage", () => {
     serveForecast(
       aForecast({
         undone: { receivable: 110_000, payable: 0 },
-        pending: { purchases: null, sales: 1, contracts_to_deliver: 2, contracts_to_receive: 0 },
+        pending: { purchases: null, sales: 1, contracts_to_deliver: 2, contracts_to_receive: 0, customer_credits: 3 },
       }),
     );
     renderPage(<CashForecastPage />);
@@ -167,6 +168,7 @@ describe("CashForecastPage", () => {
       "1 venda sem preço",
       "2 contratos de venda a entregar",
     ]);
+    expect(within(pending).getByText("3 créditos de clientes a usar ou devolver")).toBeInTheDocument();
     expect(text(screen.getByRole("region", { name: "Conta de operação desfeita" }))).toContain("R$ 1.100,00");
   });
 

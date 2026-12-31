@@ -7,7 +7,7 @@ use crate::enterprise::value_objects::payment_account::bank_account::BankAccount
 use crate::enterprise::value_objects::payment_account::method::PaymentMethod;
 use crate::enterprise::value_objects::payment_account::pix_key::PixKeyType;
 
-const RESOURCES: [(&str, &str); 40] = [
+const RESOURCES: [(&str, &str); 42] = [
     ("company", "Dados da companhia"),
     ("member", "Membros"),
     ("partner", "Parceiros"),
@@ -31,6 +31,11 @@ const RESOURCES: [(&str, &str); 40] = [
     ("account", "Contas e caixa"),
     ("transaction", "Lançamentos"),
     ("title", "Contas a pagar e a receber"),
+    (
+        "title_without_salary",
+        "Contas a pagar e a receber, sem os salários",
+    ),
+    ("salary", "Salário de cada pessoa"),
     ("settlement", "Baixas"),
     ("shared_account", "Conta de outra companhia"),
     ("shareholder_account", "Conta corrente de sócios"),
@@ -382,6 +387,21 @@ mod tests {
                 &codes(&["shared_account:use", "settlement:create"])
             ),
             "Baixas: Criar; Conta de outra companhia: Usar"
+        );
+    }
+
+    #[test]
+    fn the_pay_permissions_read_in_words_after_the_bills() {
+        assert_eq!(
+            permissions(
+                Role::Restricted,
+                &codes(&[
+                    "salary:read",
+                    "settlement:read",
+                    "title_without_salary:read"
+                ])
+            ),
+            "Contas a pagar e a receber, sem os salários: Ver; Salário de cada pessoa: Ver; Baixas: Ver"
         );
     }
 

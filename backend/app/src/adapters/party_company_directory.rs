@@ -31,7 +31,11 @@ impl inventory::CompanyDirectory for PartyCompanyDirectory {
     }
 
     async fn name(&self, company_id: Uuid) -> Result<Option<String>, UseCaseError> {
-        procurement::CompanyDirectory::name(self, company_id).await
+        Ok(party::find_companies(&self.pool, &[company_id])
+            .await?
+            .into_iter()
+            .find(|company| company.id == company_id)
+            .map(|company| company.name))
     }
 
     async fn kind(
@@ -39,6 +43,14 @@ impl inventory::CompanyDirectory for PartyCompanyDirectory {
         company_id: Uuid,
     ) -> Result<Option<shared_kernel::value_objects::CompanyKind>, UseCaseError> {
         payroll::CompanyDirectory::kind(self, company_id).await
+    }
+
+    async fn names(&self, ids: &[Uuid]) -> Result<HashMap<Uuid, String>, UseCaseError> {
+        Ok(party::find_companies(&self.pool, ids)
+            .await?
+            .into_iter()
+            .map(|company| (company.id, company.name))
+            .collect())
     }
 }
 
@@ -63,17 +75,6 @@ impl staff::CompanyDirectory for PartyCompanyDirectory {
                 name: company.name,
                 document: company.document.as_str().to_string(),
             }))
-    }
-}
-
-#[async_trait]
-impl procurement::CompanyDirectory for PartyCompanyDirectory {
-    async fn name(&self, company_id: Uuid) -> Result<Option<String>, UseCaseError> {
-        Ok(party::find_companies(&self.pool, &[company_id])
-            .await?
-            .into_iter()
-            .find(|company| company.id == company_id)
-            .map(|company| company.name))
     }
 }
 
@@ -123,6 +124,24 @@ mod tests {
 
         assert_eq!(documents.len(), 2);
         assert_eq!(documents[&matriz].root(), documents[&filial].root());
+    }
+
+    #[sqlx::test]
+    async fn inventory_gets_the_names_of_the_companies_not_removed(pool: PgPool) {
+        party::migrate(&pool).await.unwrap();
+        let ana = sign_up(&pool, "ana@example.com", "+5514999999999", "52998224725").await;
+        let matriz = company_of(&pool, ana, "11.222.333/0001-81").await;
+        let removed = company_of(&pool, ana, "11.222.333/0002-62").await;
+        sqlx::query("UPDATE party.companies SET deleted_at = now() WHERE id = $1")
+            .bind(removed)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let directory = PartyCompanyDirectory::new(pool);
+
+        let names = directory.names(&[matriz, removed]).await.unwrap();
+
+        assert_eq!(names, HashMap::from([(matriz, "Cerealista".to_string())]));
     }
 
     #[sqlx::test]
@@ -193,7 +212,7 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn procurement_gets_the_name_of_the_company_it_asks_for_while_not_removed(pool: PgPool) {
+    async fn inventory_gets_the_name_of_the_company_it_asks_for_while_not_removed(pool: PgPool) {
         party::migrate(&pool).await.unwrap();
         let ana = sign_up(&pool, "ana@example.com", "+5514999999999", "52998224725").await;
         let company_id = company_of(&pool, ana, "11.222.333/0001-81").await;
@@ -206,18 +225,10 @@ mod tests {
         let directory = PartyCompanyDirectory::new(pool);
 
         assert_eq!(
-            procurement::CompanyDirectory::name(&directory, company_id)
-                .await
-                .unwrap()
-                .as_deref(),
+            directory.name(company_id).await.unwrap().as_deref(),
             Some("Cerealista")
         );
-        assert_eq!(
-            procurement::CompanyDirectory::name(&directory, removed)
-                .await
-                .unwrap(),
-            None
-        );
+        assert_eq!(directory.name(removed).await.unwrap(), None);
     }
 
     #[sqlx::test]

@@ -4,7 +4,7 @@ import type { OnUrlUpdateFunction } from "nuqs/adapters/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
-import { aHarvest, errorBody } from "@/test/factories";
+import { aCompany, aHarvest, errorBody } from "@/test/factories";
 import { setViewportWidth } from "@/test/match-media";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
@@ -128,6 +128,18 @@ describe("HarvestsPage", () => {
 
     await waitFor(() => expect(success).toHaveBeenCalledWith("Safra removida."));
     expect(await screen.findByRole("heading", { name: "Nenhuma safra cadastrada" })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["leads the owner of a cerealista to the old exits", {}, "/estoque/safras/saidas-antigas"],
+    ["says nothing of them to a member", { membership: restrictedTo("harvest:read", "movement:read") }, undefined],
+    ["says nothing of them to the owner of a farm", { company: aCompany({ kind: "farm" }) }, undefined],
+  ])("%s", async (_what, options, href) => {
+    serveHarvests(() => [soja]);
+    renderPage(<HarvestsPage />, options);
+
+    await screen.findByRole("table", { name: "Lista de safras" });
+    expect(screen.queryByRole("link", { name: "Saídas antigas e a safra" })?.getAttribute("href")).toBe(href);
   });
 
   it("explains a refusal while the harvest has stock", async () => {

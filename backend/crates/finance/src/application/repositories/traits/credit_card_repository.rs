@@ -299,9 +299,14 @@ pub trait CreditCardRepository: Send + Sync {
         ids: &[Uuid],
     ) -> Result<HashMap<Uuid, Vec<SettlementBill>>, RepositoryError>;
 
-    /// The bill, its lines and its payments, in one snapshot.
-    async fn bill(&self, company_id: Uuid, id: Uuid)
-    -> Result<Option<BillDetail>, RepositoryError>;
+    /// The bill, its lines and its payments, in one snapshot. A document also linked to a title of
+    /// one of `hidden_partners` counts as restricted.
+    async fn bill(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+        hidden_partners: &[Uuid],
+    ) -> Result<Option<BillDetail>, RepositoryError>;
 
     /// The live entries dated in the period, each by its first installment, that aren't on the
     /// bill of `month`, with the due date of the bill they are on.

@@ -6,7 +6,7 @@ pub mod document_repository;
 pub mod export;
 pub mod guide_repository;
 pub mod import_repository;
-mod open_month;
+pub(crate) mod open_month;
 pub mod provision_opening_repository;
 pub mod purge_repository;
 pub mod revenue_code_repository;
@@ -23,6 +23,8 @@ mod p4_tests;
 pub(crate) mod qa_p2_tests;
 #[cfg(test)]
 pub(crate) mod qa_tests;
+#[cfg(test)]
+mod stored_values_tests;
 
 use shared_kernel::{DomainError, RepositoryError};
 

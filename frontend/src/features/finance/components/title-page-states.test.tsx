@@ -147,6 +147,49 @@ describe("TitlePage: names and permissions", () => {
     expect(within(baixas).queryByRole("link")).not.toBeInTheDocument();
   });
 
+  it("lists the baixas that were estornadas, with when, why and what the person stated", async () => {
+    serveTitle(() =>
+      aTitle({
+        reversed_payments: [
+          {
+            id: "r1",
+            installment_number: 1,
+            account_name: "Sicredi Principal",
+            net: 1_098_000,
+            settled_on: "2026-11-13",
+            reversed_at: "2026-11-14T12:00:00Z",
+            reason: "Digitada duas vezes.",
+            no_money_moved: true,
+          },
+          {
+            id: "r2",
+            installment_number: 2,
+            account_name: null,
+            net: 50_000,
+            settled_on: "2026-11-15",
+            reversed_at: "2026-11-16T12:00:00Z",
+            reason: null,
+            no_money_moved: false,
+          },
+        ],
+      }),
+    );
+    renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
+
+    const list = await screen.findByRole("list", { name: "Baixas estornadas" });
+    const [mistaken, givenBack] = within(list).getAllByRole("listitem");
+    expect(within(mistaken).getByText("13/11/2026 · Parcela 1 · R$ 10.980,00 · Sicredi Principal")).toHaveClass("line-through");
+    expect(within(mistaken).getByText("Estornada")).toBeInTheDocument();
+    expect(
+      within(mistaken).getByText(
+        "em 14/11/2026. Digitada por engano: nenhum dinheiro saiu nem entrou. Motivo: Digitada duas vezes.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(givenBack).getByText("15/11/2026 · Parcela 2 · R$ 500,00 · conta de outra companhia")).toBeInTheDocument();
+    expect(within(givenBack).getByText("em 16/11/2026")).toBeInTheDocument();
+    expect(screen.getByText("Nenhuma baixa nesta conta.")).toBeInTheDocument();
+  });
+
   it("shows the partner and the account as plain text without their read permissions", async () => {
     serveTitle(() => aTitle({ settlements: [aSettlement()], has_settlements: true }));
     renderPage(<TitlePage id={TITLE_ID} kind="payable" />, { membership: restrictedTo("title:read") });
@@ -269,6 +312,70 @@ describe("TitlePage: failures", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
 
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/financeiro/contas-a-pagar"));
+  });
+});
+
+describe("TitlePage: the line that undid the conta", () => {
+  const undone = (reason: string, by_name: string | null) =>
+    aTitle({
+      kind: "receivable",
+      status: "reversed",
+      amount: 100_000,
+      settled_amount: 100_000,
+      open_amount: 0,
+      reversed_amount: 100_000,
+      has_settlements: true,
+      installments: [anInstallment({ amount: 100_000, settled: 100_000, open: 0, status: "settled" })],
+      settlements: [
+        {
+          ...aSettlement({
+            amount: 100_000,
+            net: 100_000,
+            kind: "offset",
+            account_id: null,
+            account_name: null,
+            offset_purpose: "reversal",
+          }),
+          reversal: { reason, by_name },
+        },
+      ],
+    });
+
+  it.each([
+    [1280, "table"],
+    [360, "list"],
+  ] as const)("says what it is and who did it, with no account, comprovante or Estornar, at %i px", async (width, role) => {
+    setViewportWidth(width);
+    serveTitle(() => undone("Venda cancelada", "Maria"));
+    renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);
+
+    const baixas = await screen.findByRole(role, { name: "Baixas da conta" });
+    expect(within(baixas).getByText("Estorno da conta")).toBeInTheDocument();
+    expect(within(baixas).getByText("Venda cancelada, por Maria")).toBeInTheDocument();
+    expect(within(baixas).getByText("não movimenta conta")).toBeInTheDocument();
+    expect(within(baixas).queryByText("Conta removida")).not.toBeInTheDocument();
+    expect(within(baixas).queryByText(/Comprovante/)).not.toBeInTheDocument();
+    expect(within(baixas).queryByRole("button", { name: /Estornar/ })).not.toBeInTheDocument();
+  });
+
+  it("says that it undid only a part while the rest of the conta still counts", async () => {
+    serveTitle(() => ({
+      ...undone("Fixação liberada", "Maria"),
+      status: "partial",
+      amount: 250_000,
+      open_amount: 150_000,
+      installments: [anInstallment({ amount: 250_000, settled: 100_000, open: 150_000, status: "partial" })],
+    }));
+    renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);
+    expect(await screen.findByText("Estorno de parte da conta")).toBeInTheDocument();
+    expect(screen.getByText("Fixação liberada, por Maria")).toBeInTheDocument();
+    expect(screen.queryByText("Estorno da conta")).not.toBeInTheDocument();
+  });
+
+  it("says only why when no person undid it", async () => {
+    serveTitle(() => undone("Compra recusada pelo estoque", null));
+    renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);
+    expect(await screen.findByText("Compra recusada pelo estoque")).toBeInTheDocument();
   });
 });
 

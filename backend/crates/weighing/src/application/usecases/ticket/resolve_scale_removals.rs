@@ -2,16 +2,18 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use serde_json::json;
-use shared_kernel::events::{
-    ActionPerformed, EventEnvelope, ScaleReviewKind, TicketStockReversalRequested,
-};
+use shared_kernel::events::{ActionPerformed, EventEnvelope, ScaleReviewKind};
 use shared_kernel::{Actor, Caller, RepositoryError, UseCaseError};
 
-use super::{AliasReaders, TicketAliasMap, review_notice, scale_removal_action, stock_json};
+use super::repost_due::root_cause;
+use super::{
+    AliasReaders, LastTried, TicketAliasMap, reversal_requested, review_notice,
+    scale_removal_action, stock_json,
+};
 use crate::application::ports::ticket_link_directory::TicketLinkDirectory;
 use crate::application::repositories::traits::scale_repository::ScaleRepository;
 use crate::application::repositories::traits::ticket_repository::{
-    CapNotice, DueRemoval, Recorded, ReversalCap, TicketKey, TicketRepository,
+    CapNotice, Recorded, ReversalCap, TicketKey, TicketRepository,
 };
 use crate::application::usecases::require_system_caller;
 use crate::enterprise::entities::scale::Scale;
@@ -24,7 +26,9 @@ const BATCH: i64 = 100;
 const PAGES_PER_RUN: usize = 10;
 const CAUSE: &str = "scale_removal";
 
-pub struct ResolveScaleRemovalsRequest;
+pub struct ResolveScaleRemovalsRequest<'a> {
+    pub last_tried: &'a LastTried,
+}
 
 pub struct ResolveScaleRemovalsResponse {
     pub data: Vec<Ticket>,
@@ -80,21 +84,22 @@ impl ResolveScaleRemovalsUseCase {
     pub async fn handle(
         &self,
         caller: &Caller,
-        _request: ResolveScaleRemovalsRequest,
+        request: ResolveScaleRemovalsRequest<'_>,
     ) -> Result<ResolveScaleRemovalsResponse, UseCaseError> {
         require_system_caller(caller)?;
 
         let mut resolved = Vec::new();
-        let mut after: Option<DueRemoval> = None;
         for _ in 0..PAGES_PER_RUN {
             let due = self
                 .ticket_repository
-                .scale_removals_due(after, BATCH)
+                .scale_removals_due(request.last_tried.get(), BATCH)
                 .await?;
-            let Some(last) = due.last().copied() else {
+            if due.is_empty() {
+                request.last_tried.set(None);
                 break;
-            };
-            for removal in &due {
+            }
+            for removal in due {
+                request.last_tried.set(Some(removal));
                 let key = removal.key;
                 match self.resolve(caller, &key).await {
                     Ok(Some(ticket)) => resolved.push(ticket),
@@ -102,12 +107,11 @@ impl ResolveScaleRemovalsUseCase {
                     Err(error) => tracing::error!(
                         ticket_id = %key.id,
                         company_id = %key.company_id,
-                        %error,
+                        error = %root_cause(&error),
                         "the scale removal could not be resolved; it is tried again next run"
                     ),
                 }
             }
-            after = Some(last);
         }
         Ok(ResolveScaleRemovalsResponse { data: resolved })
     }
@@ -147,7 +151,7 @@ impl ResolveScaleRemovalsUseCase {
                 tracing::warn!(
                     ticket_id = %key.id,
                     company_id = %key.company_id,
-                    %error,
+                    error = %root_cause(&error),
                     "the ticket's links could not be read; the episode waits for the next run"
                 );
                 return Ok(None);
@@ -204,15 +208,7 @@ impl ResolveScaleRemovalsUseCase {
                 }
                 records.push(Recorded {
                     action,
-                    events: vec![EventEnvelope::new(
-                        &actor,
-                        &TicketStockReversalRequested {
-                            residue_movement_id: None,
-                            ticket_id: ticket.id(),
-                            company_id: ticket.company_id(),
-                            movement_id,
-                        },
-                    )],
+                    events: vec![reversal_requested(&actor, &ticket, movement_id)],
                 });
             }
             let cap_notice = (cap_reached && scale.cap_notice_due(now)).then_some(CapNotice {
@@ -358,7 +354,12 @@ mod tests {
 
         async fn run(&self) -> Vec<Ticket> {
             self.usecase()
-                .handle(&system_caller(), ResolveScaleRemovalsRequest)
+                .handle(
+                    &system_caller(),
+                    ResolveScaleRemovalsRequest {
+                        last_tried: &LastTried::default(),
+                    },
+                )
                 .await
                 .unwrap()
                 .data
@@ -383,6 +384,7 @@ mod tests {
                     reference: Some("123".to_string()),
                     record_id: Some(Uuid::now_v7()),
                     detail,
+                    allocated: false,
                 },
             );
         }
@@ -684,6 +686,7 @@ mod tests {
                 reference: None,
                 record_id: None,
                 detail: None,
+                allocated: false,
             },
         );
 
@@ -828,6 +831,45 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_run_goes_on_after_the_episode_the_one_before_it_was_cut_at() {
+        let bench = Bench::new();
+        let unanswered = bench.deleted_in(StockStatus::Posted).await;
+        bench.links.hang_for(unanswered.id());
+        let mut request = bench.world.request();
+        request.external_id = "9002".to_string();
+        let next = bench.world.import_request(request).await;
+        bench.world.store.update_ticket(next.id(), |ticket| {
+            ticket.record_posted(Uuid::now_v7(), None);
+        });
+        bench.world.detect_open_removal(next.id());
+        let last_tried = LastTried::default();
+        let run = async || {
+            let usecase = bench.usecase();
+            let request = ResolveScaleRemovalsRequest {
+                last_tried: &last_tried,
+            };
+            tokio::time::timeout(
+                std::time::Duration::ZERO,
+                usecase.handle(&system_caller(), request),
+            )
+            .await
+            .is_ok()
+        };
+        let status = |ticket: &Ticket| {
+            let stored = bench.stored(ticket);
+            stored.pending_scale_removal().unwrap().status()
+        };
+
+        let first_ended = run().await;
+        let second_ended = run().await;
+
+        assert_eq!((first_ended, second_ended), (false, true));
+        assert_eq!(status(&unanswered), ScaleRemovalStatus::Open);
+        assert_eq!(status(&next), ScaleRemovalStatus::InReview);
+        assert_eq!(last_tried.get(), None);
+    }
+
+    #[tokio::test]
     async fn a_reversal_over_the_cap_at_save_time_is_refused_and_the_episode_stays_open() {
         let bench = Bench::new();
         let ticket = bench.deleted_in(StockStatus::Posted).await;
@@ -965,7 +1007,9 @@ mod tests {
                 .usecase()
                 .handle(
                     owner(bench.world.company_id).caller(),
-                    ResolveScaleRemovalsRequest
+                    ResolveScaleRemovalsRequest {
+                        last_tried: &LastTried::default(),
+                    },
                 )
                 .await,
             Err(UseCaseError::Forbidden(_))

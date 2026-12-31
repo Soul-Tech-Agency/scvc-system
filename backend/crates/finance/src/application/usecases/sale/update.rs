@@ -29,7 +29,8 @@ pub struct UpdateSaleRequest {
     pub buyer_id: Option<Uuid>,
     pub price_per_sack: Option<i64>,
     pub contract_id: Option<Uuid>,
-    /// Only with a typed price; without it the receivable is due on the sale's date.
+    /// Only with a typed price; without it the receivable takes the date of the one it replaces or,
+    /// with none, the company's term for buyers.
     pub due_on: Option<NaiveDate>,
     pub version: Option<i64>,
     pub confirm_end_allocations: Option<bool>,
@@ -336,9 +337,11 @@ mod tests {
 
     use super::*;
     use crate::application::usecases::fixtures::{Kit, date, sacks};
+    use crate::enterprise::value_objects::calendar::today;
     use crate::enterprise::value_objects::commercial_status::CommercialStatus;
     use crate::enterprise::value_objects::contract_kind::ContractKind;
     use crate::enterprise::value_objects::payment_modality::PaymentModality;
+    use crate::enterprise::value_objects::payment_terms::add_business_days;
     use crate::enterprise::value_objects::pricing::Pricing;
     use crate::enterprise::value_objects::reversal_reason::ReversalReason;
     use crate::enterprise::value_objects::title_origin::TitleOrigin;
@@ -409,6 +412,72 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn without_a_typed_date_the_term_for_buyers_counts_from_the_day_of_the_price() {
+        let kit = Kit::new();
+        kit.payment_terms(Some(2), Some(30));
+        let usecase = UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let with_buyer = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+        let waiting = kit.sale_without_buyer(100, "2026-03-12T15:00:00Z");
+        let typed = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+        let price = |sale: Uuid| UpdateSaleRequest {
+            price_per_sack: Some(6_500),
+            ..request(sale)
+        };
+
+        for change in [
+            price(with_buyer.id()),
+            price(waiting.id()),
+            UpdateSaleRequest {
+                buyer_id: Some(kit.buyer),
+                ..request(waiting.id())
+            },
+            UpdateSaleRequest {
+                due_on: Some(date("2026-03-10")),
+                ..price(typed.id())
+            },
+        ] {
+            usecase.handle(&kit.owner(), change).await.unwrap();
+        }
+
+        let due = |sale: Uuid| {
+            kit.store
+                .titles()
+                .iter()
+                .find(|title| title.origin() == TitleOrigin::Sale(sale))
+                .map(|title| title.installments()[0].due_on())
+        };
+        let by_term = Some(add_business_days(today(), 2));
+        assert_eq!(due(with_buyer.id()), by_term);
+        assert_eq!(due(waiting.id()), by_term);
+        assert_eq!(due(typed.id()), Some(date("2026-03-10")));
+    }
+
+    #[tokio::test]
+    async fn a_price_is_refused_when_its_bill_would_be_due_in_a_closed_month() {
+        let kit = Kit::new();
+        let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+        kit.store.close_month(kit.company_id, date("2026-04-01"));
+
+        let refused = UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                UpdateSaleRequest {
+                    price_per_sack: Some(6_500),
+                    due_on: Some(date("2026-04-20")),
+                    ..request(sale.id())
+                },
+            )
+            .await;
+
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-04-01")
+        ));
+        assert_eq!(kit.store.state().sales, [sale]);
+        assert!(kit.store.titles().is_empty());
+    }
+
+    #[tokio::test]
     async fn a_typed_price_takes_a_typed_due_date_never_before_the_sale() {
         let kit = Kit::new();
         let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
@@ -441,6 +510,7 @@ mod tests {
     #[tokio::test]
     async fn a_fixed_contract_a_prazo_of_thirty_days_is_due_thirty_days_later() {
         let kit = Kit::new();
+        kit.payment_terms(Some(2), None);
         let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
         let contract = kit.contract(
             ContractKind::Sale,

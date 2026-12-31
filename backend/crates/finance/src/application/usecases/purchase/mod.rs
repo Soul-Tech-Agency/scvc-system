@@ -1,16 +1,19 @@
 pub mod get;
+pub mod late_note;
 pub mod list;
 pub mod register;
 pub mod reject;
 pub mod update;
 
+use chrono::NaiveDate;
 use serde_json::json;
-use shared_kernel::Actor;
+use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use crate::application::usecases::LabelIds;
 use crate::application::usecases::commercial::{ContractRequest, SpotRequest};
+use crate::application::usecases::{LabelIds, invalid};
 use crate::enterprise::entities::purchase::Purchase;
+use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
@@ -44,6 +47,37 @@ impl ContractInput {
     }
 }
 
+/// A person chooses the due date of the single bill of a purchase priced without a contract, whose
+/// own date holds.
+pub fn check_due_on(
+    due_on: Option<NaiveDate>,
+    purchased_on: NaiveDate,
+    without_contract: bool,
+    in_installments: bool,
+) -> Result<(), UseCaseError> {
+    let Some(due_on) = due_on else {
+        return Ok(());
+    };
+    let message = if !without_contract {
+        "O vencimento só pode ser escolhido junto com o preço de uma compra sem contrato."
+    } else if in_installments {
+        "Informe o vencimento ou as parcelas, não os dois."
+    } else if due_on < purchased_on {
+        "O vencimento não pode ser antes da data da compra."
+    } else {
+        return Ok(());
+    };
+    Err(invalid("due_on", message))
+}
+
+/// The due date of a purchase's new bill, for its history; `None` when it has installments.
+pub fn single_due_on(title: &Title) -> Option<NaiveDate> {
+    match title.installments() {
+        [single] => Some(single.due_on()),
+        _ => None,
+    }
+}
+
 pub fn purchase_json(purchase: &Purchase) -> serde_json::Value {
     let item = purchase.item();
     json!({
@@ -64,6 +98,12 @@ pub fn purchase_json(purchase: &Purchase) -> serde_json::Value {
         "lousa_reference": purchase.lousa_reference().map(|lousa| json!({
             "board_price_id": lousa.board_price_id,
             "board_price": lousa.board_price,
+        })),
+        "over_contract": purchase.over_contract().map(|over| json!({
+            "contract_price_per_sack": over.contract_price_per_sack,
+            "quantity": over.quantity,
+            "price_per_sack": over.price_per_sack,
+            "value": over.value,
         })),
         "items": [{
             "quantity": item.quantity(),

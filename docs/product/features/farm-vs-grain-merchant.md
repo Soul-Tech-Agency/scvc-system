@@ -8,7 +8,8 @@ The menu shows Lousa, Retiradas, grain Compras, Impostos retidos, the finance Co
 
 ## Decisions (user, 2026-10-26, `docs/delivery/decisions.md`)
 
-- Grain merchant only: lousa, grain purchases, withdrawals, purchase contracts (and contract links), taxes withheld (Funrural), the finance settings, the harvest closing, the receiving capacity (already).
+- Grain merchant only: lousa, grain purchases, the withdrawals' fee, purchase contracts (and contract links), taxes withheld (Funrural), the finance settings, the harvest closing, the receiving capacity (already).
+- Withdrawals (user, 2026-12-29: "O certo era ser criado uma retirada"): grain of another owner that leaves a farm's stock is a withdrawal, so a farm sees them read-only, without the fee.
 - Both: sale contracts (with fixations, brokers, quality standards), sales, purchase requests, and the rest of Financeiro, Fiscal, and the other groups.
 - The farm keeps a read-only harvest position: produced × sold by contract. The balance at the cerealista is pending (see Open questions).
 - A farm buying third parties' grain is out of scope.
@@ -30,16 +31,17 @@ The menu shows Lousa, Retiradas, grain Compras, Impostos retidos, the finance Co
 ## Acceptance criteria
 
 - **AC-1** Given production, before slice 1 is released, then a query counts, per farm company, its lousa entries, grain purchases, withdrawals, purchase contracts, taxes withheld, harvest closings, and stored finance settings, and whether those purchases and withdrawals have titles or settlements (they change accounts and balances); when any count is above 0, the user is told and decides before anything is hidden ([production data](../../backend/docs/production-data.md)).
-- **AC-2** Given a farm company, then the sidebar has no Lousa, Retiradas, Impostos retidos, Configurações (Financeiro), or Capacidade de recebimento; and opening `/comercial/lousa`, `/comercial/retiradas`, `/financeiro/impostos-retidos`, `/financeiro/configuracoes`, `/comercial/fechamentos-de-safra/...`, or the grain purchases' pages (`/comercial/compras`, `/comercial/compras/nova`, `/comercial/compras/{id}`) by address shows the "not available" state without calling the API.
+- **AC-2** Given a farm company, then the sidebar has no Lousa, Impostos retidos, Configurações (Financeiro), or Capacidade de recebimento; and opening `/comercial/lousa`, `/financeiro/impostos-retidos`, `/financeiro/configuracoes`, `/comercial/fechamentos-de-safra/...`, or the grain purchases' pages (`/comercial/compras`, `/comercial/compras/nova`, `/comercial/compras/{id}`) by address shows the "not available" state without calling the API.
 - **AC-3** Given a farm member with `purchase_request:read`, then "Compras" opens the purchase requests (`/comercial/compras/pedidos`) with no tab bar, and every request page works as today; one without it doesn't see "Compras".
 - **AC-4** Given a farm company, then Contratos lists and registers only sale contracts: no kind choice ("Compra" absent), no purchase-contract filter, no contract links; a purchase contract opened by address shows the "not available" state.
 - **AC-5** Given a farm company, then Vendas, Padrões de classificação, Comissões, and the rest of Financeiro and Fiscal stay as today.
-- **AC-6** Given a farm company, then the permissions matrix (members, integration keys) doesn't offer `board_price`, `purchase`, `withdrawal`, `withholding_tax`, `receiving_capacity`, or `harvest_closing` resources; a permission already granted stays stored and unchanged.
+- **AC-6** Given a farm company, then the permissions matrix (members, integration keys) doesn't offer `board_price`, `purchase`, `withholding_tax`, `receiving_capacity`, or `harvest_closing` resources, and of `withdrawal` offers only "Ver"; a permission already granted stays stored and unchanged.
 - **AC-7** Given a grain merchant company, then everything above stays as today.
 - **AC-8** Given a farm company, then no data is changed or deleted: the routes still answer both kinds; only the screens hide.
 - **AC-9** Given a farm with colheitas of "Soja 2025/26" totaling 12.000 sacas (peso final) and two sale contracts of that safra of 5.000 and 3.000 sacas, one `Fixed` and one a fixar with 1.000 fixed, when it opens "Posição da safra" for that safra, then it sees Produzido 12.000 sacas, Vendido em contrato 8.000, Fixado 6.000, A vender 4.000, with no purchases, average prices, balances per owner, sobra, or "Fechar safra" ([The farm's harvest position](../../backend/crates/finance/docs/harvest-position.md#the-farms-harvest-position)).
 - **AC-10** Given contracts above the production, then A vender shows the excess as "Vendido acima do produzido: {n} sacas".
 - **AC-11** Given a farm member without `field_cost:read` (not owner), then the produced figure is unavailable and the contracts still show; without `contract:read`, the opposite; without both, the entry is hidden.
+- **AC-12** Given a farm, when grain of another owner leaves its stock, then "Retiradas" lists it and its page says whose grain left, how much passed his balance, and that reversing the movement undoes it, with no fee, value, "Definir taxa", "Não cobrar", or notice about the missing fee; one with a bill shows the way to it.
 
 ## Out of scope
 

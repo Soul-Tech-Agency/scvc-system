@@ -63,7 +63,9 @@ impl FiscalNoteTitleRepository for PgFiscalNoteTitles {
         invoice_id: Uuid,
     ) -> Result<Option<Title>, RepositoryError> {
         let mut conn = self.pool.acquire().await?;
-        match live_title_id(&mut conn, company_id, invoice_id).await? {
+        let id = live_title_id(&mut conn, company_id, invoice_id).await?;
+        drop(conn);
+        match id {
             Some(id) => {
                 PgTitleRepository::new(self.pool.clone())
                     .find(company_id, id)
@@ -71,6 +73,15 @@ impl FiscalNoteTitleRepository for PgFiscalNoteTitles {
             }
             None => Ok(None),
         }
+    }
+
+    async fn matching(
+        &self,
+        company_id: Uuid,
+        queries: &[MatchQuery],
+        visibility: MatchVisibility,
+    ) -> Result<Vec<OperationMatch>, RepositoryError> {
+        find_matching_operations(&self.pool, company_id, queries, visibility).await
     }
 
     async fn lock(

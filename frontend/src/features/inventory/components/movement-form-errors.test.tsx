@@ -279,6 +279,18 @@ describe("MovementFormPage API errors", () => {
     await waitFor(() => expect(quantityBox()).toHaveFocus());
   });
 
+  it("says which closed harvest refuses the movement in the alert and keeps what was typed", async () => {
+    const message = "A safra Soja 2025/26 está fechada. Reabra o fechamento da safra antes de registrar este movimento.";
+    fail("harvest_closing_in_force", message);
+    renderPage(<MovementFormPage />, { searchParams: "?tipo=exit&produto=d1" });
+
+    await sendExit();
+
+    await waitFor(() => expect(document.querySelector("[data-form-alert]")).toHaveTextContent(message));
+    expect(quantityBox()).toHaveValue("1");
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
   it("shows a conflict as a toast and keeps what was typed", async () => {
     const error = vi.spyOn(notify, "error").mockImplementation(() => 1);
     fail("conflict", "Dois registros ao mesmo tempo. Tente de novo.", undefined, 409);

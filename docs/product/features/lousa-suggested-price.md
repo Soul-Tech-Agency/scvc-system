@@ -29,7 +29,7 @@ Difference = price used − suggested price, in cents per saca. **0: no permissi
 | Fixação of a purchase contract a fixar | lousa + the contract's `premium` | the same |
 | Sobra of a harvest closing | the lousa | the moment of the closing |
 
-Outside: contracts with a fixed price, sales, sale contracts' fixações (PRICE-B), sales to a producer at lousa + markup, grain-debt charges, the sócio's reference price.
+Outside: the sacks inside a contract with a fixed price (above it, see AC-6), sales, sale contracts' fixações (PRICE-B), sales to a producer at lousa + markup, grain-debt charges, the sócio's reference price.
 
 **Changes a habit:** an adicional above 0 on a spot purchase, free today, now needs the permission.
 
@@ -48,7 +48,7 @@ Example: lousa R$ 120,00; contract a fixar with adicional R$ 1,00; Ana has `purc
 - **AC-3** Given Bruno with the same prices, then it registers; stored: lousa 12000, price used, difference 200 / −150 / 100, and the reason when given.
 - **AC-4** Given any price of 0 or less after the difference, then 422 `invalid`, for everyone.
 - **AC-5** "Definir preço" (`purchase:update`) follows AC-1 to AC-4.
-- **AC-6** Given a contract with a fixed price, then sending another price is 422 `invalid` on `contract.price_per_sack`, also for the owner.
+- **AC-6** (built in code, server and screens, 2026-12-30; replaces "another price is always refused", CVR-08 and CVR-P1, user, 2026-12-29) Given a contract with a fixed price, then another price is accepted only for the sacks above its quantity, with the contract's price as the reference, and it needs `price:negotiate` once that is turned on. With no sack above it, another price is 422 `invalid` on `price_per_sack`, also for the owner. Rules: [Above a fixed-price contract](../../../backend/crates/finance/docs/purchases-sales-withdrawals.md#above-a-fixed-price-contract-cvr-08-cvr-p1-user-2026-12-29-and-2026-12-30).
 - **AC-7** Given a closing's sobra at the lousa in effect at the close, then no permission beyond `harvest_closing:create`; at another price, AC-2 and AC-3 per product. If one product is refused, the closing isn't saved.
 - **AC-8** Given no lousa of the product, then the typed price of [#113](harvest-closing-surplus-price.md) AC-6 is accepted without `price:negotiate`: there is nothing to be above or below. Lousa and difference stay empty. (Purchases without a lousa stay refused: `board_price_missing`.)
 - **AC-9** Given the lousa changed between the closing's preview and the close, then the close compares with the new one; on the refusal the screen reads the preview again and shows it.
@@ -70,7 +70,7 @@ Assistant and keys:
 | Where | Text |
 |---|---|
 | Permission | "Negociar preço" · "Usar um preço acima ou abaixo da lousa nas compras, nas fixações de compra e no fechamento de safra." |
-| Permission, until the refusal is turned on (slice 1; slices 3 and 4 replace it with the line above) | "Negociar preço" · "Dê a quem vai poder usar um preço acima ou abaixo da lousa nas compras, nas fixações de compra e no fechamento de safra. Por enquanto, o sistema ainda não bloqueia quem não tem esta permissão." |
+| Permission, until the refusal is turned on (slice 1; slices 3 and 4 replace it with the line above) | "Negociar preço" · "Dê a quem vai poder usar um preço diferente do sugerido nas compras, nas fixações de compra, nas sacas acima de um contrato de compra e na venda de grão a produtor. Por enquanto, o sistema ainda não bloqueia quem não tem esta permissão." |
 | Refusal | "Você não pode usar um preço diferente do sugerido pela lousa. Peça ao dono a permissão Negociar preço." (no value in it: the caller may lack `board_price:read`) |
 | Read-only price | "Preço da lousa. Para mudar, é preciso a permissão Negociar preço." |
 

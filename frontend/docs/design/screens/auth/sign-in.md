@@ -71,7 +71,7 @@ The same at 360 px: no card border, content at the top, 16 px padding, `lg` butt
 | Action | What it does | Call |
 |---|---|---|
 | Receber código (submit; Enter) | validates, sends the contact; on 202 goes to `/confirmar` with the contact, `purpose: login`, and `retorno` kept in the URL; the contact travels in memory (the `(public)` layout's flow state), never in the URL | `POST /auth/codes` `{ contact }` (`auth_login_code_register`) → 202 `{ data: { status: "accepted" } }`, the same body whether the contact exists or not |
-| Criar conta | goes to `/cadastro`, keeping `retorno` | none |
+| Criar conta | goes to `/cadastro`, keeping `retorno`; the form opens empty, also when somebody left a sign-up halfway on this tab | none |
 
 If the person already has a valid session (`GET /me` answers 200), the page redirects to `/companhias` (or to `retorno`).
 

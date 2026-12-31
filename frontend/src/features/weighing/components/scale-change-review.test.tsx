@@ -11,7 +11,7 @@ import { restrictedTo } from "@/test/render";
 
 import { CHANGE_PROCESSING } from "../lib/scale-removal";
 import { TICKET_ID, aScale, aScaleRemoval, aTicket } from "../test/factories";
-import { renderPage, serveScales, serveTickets } from "../test/helpers";
+import { renderPage, serveLinks, serveScales, serveTickets } from "../test/helpers";
 import { NEW_ID, REDO_ID, aB3Ticket, aScaleChange, aScaleRedo, b3Http } from "../test/scale-b3";
 import { ScaleReviewPage } from "./scale-review-page";
 
@@ -122,6 +122,25 @@ describe("ScaleReviewPage, Alterações", () => {
     expect(await screen.findByText("Nenhuma alteração da balança para revisar.")).toBeInTheDocument();
   });
 
+  it("says before accepting a change that the received note stays tied, and reads nothing to keep the ticket", async () => {
+    serveSummary();
+    serveScales([aScale()]);
+    serveTickets(() => [aB3Ticket({ scale_change: aScaleChange() })]);
+    const links = serveLinks([{ kind: "nfe", reference: "4821", record_id: "n1", detail: null }]);
+    const { queryClient } = renderPage(<ScaleReviewPage />, { searchParams: "?aba=alteracoes" });
+
+    await userEvent.click(await screen.findByRole("button", { name: "Manter como está: ticket 48213" }));
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Cancelar" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(links.reads).toBe(0);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Aceitar: ticket 48213" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Aceitar a alteração da balança no ticket 48213?" });
+    expect(await within(dialog).findByText("A nota 4821 continua ligada ao ticket.")).toBeInTheDocument();
+    expect(within(dialog).queryByText(/continua emitida/)).not.toBeInTheDocument();
+  });
+
   it("keeps the dialog open with the API's message and Atualizar on scale_change_not_in_review", async () => {
     serveSummary();
     serveScales([aScale()]);
@@ -216,10 +235,42 @@ describe("ScaleReviewPage, the redo of a deletion", () => {
     await userEvent.click(within(item).getByRole("button", { name: "Confirmar: ticket 48214" }));
     const dialog = await screen.findByRole("dialog", { name: "Motivo da exclusão" });
     expect(within(dialog).getByLabelText("Novo ticket (opcional)")).toHaveTextContent("48214");
-    expect(within(dialog).getByText("Sugerido pelo sistema. Os dois tickets ficam ligados.")).toBeInTheDocument();
+    expect(within(dialog).getByText("Os dois tickets ficam ligados.")).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Salvar motivo" }));
 
     await waitFor(() => expect(bodies).toEqual([{ reason: "wrong_weight_redone", redo_ticket_id: NEW_ID }]));
+  });
+
+  it("fills in no new ticket by itself: a person looks it up by the code", async () => {
+    const byHand = "01960000-0000-7000-8000-000000000e03";
+    serveSummary();
+    serveScales([aScale()]);
+    serveTickets((query) =>
+      query.get("scale_redo_target") === "true" ? [aTicket({ id: byHand, scale_code: "48215" })] : [deleted()],
+    );
+    const bodies: unknown[] = [];
+    server.use(
+      b3Http.put("/tickets/{id}/scale-removal/reason", async ({ request, response }) => {
+        bodies.push(await request.json());
+        return response(200).json({ data: aTicket() });
+      }),
+    );
+    renderPage(<ScaleReviewPage />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Informar motivo: ticket 48213" }));
+    const dialog = await screen.findByRole("dialog", { name: "Motivo da exclusão" });
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Motivo" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Peso errado (refeito em outro ticket)" }));
+    const picker = within(dialog).getByLabelText("Novo ticket (opcional)");
+    expect(picker).toHaveTextContent("Escolha o novo ticket");
+    await userEvent.click(picker);
+    expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["Sem novo ticket"]);
+    expect(screen.getByText("Digite o código do ticket para buscar.")).toBeInTheDocument();
+    await userEvent.type(screen.getByRole("combobox", { name: "Buscar ticket pelo código" }), "48215");
+    await userEvent.click(await screen.findByRole("option", { name: /^48215/ }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Salvar motivo" }));
+
+    await waitFor(() => expect(bodies).toEqual([{ reason: "wrong_weight_redone", redo_ticket_id: byHand }]));
   });
 
   it("shows scale_redo_in_use under Novo ticket", async () => {

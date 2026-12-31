@@ -1,15 +1,17 @@
 use std::sync::Mutex;
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
-use shared_kernel::value_objects::Document;
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use super::paginate;
-use crate::application::repositories::traits::company_repository::CompanyRepository;
+use crate::application::repositories::traits::company_repository::{
+    COMPANY_DOCUMENT_CONFLICT, CompanyRepository, check_created,
+};
 use crate::enterprise::entities::company::{Company, CompanyRecord};
+use crate::enterprise::entities::member::Member;
 use crate::enterprise::value_objects::company_purge_request::status::CompanyPurgeStatus;
 
 #[derive(Default)]
@@ -108,6 +110,10 @@ impl FakeCompanyRepository {
     }
 }
 
+fn creator(company: &Company) -> Option<Uuid> {
+    company.members().first().map(Member::user_id)
+}
+
 fn has_a_user_twice(company: &Company) -> bool {
     let mut seen = std::collections::HashSet::new();
     company
@@ -174,26 +180,33 @@ impl CompanyRepository for FakeCompanyRepository {
             .collect())
     }
 
-    async fn document_taken(&self, document: &Document) -> Result<bool, RepositoryError> {
-        Ok(self
-            .all()
-            .iter()
-            .any(|company| company.deleted_at().is_none() && company.document() == document))
-    }
-
     async fn register(
         &self,
         company: &Company,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut companies = self.companies.lock().unwrap();
-        let taken = companies.iter().any(|stored| {
-            stored.id() == company.id()
-                || (stored.deleted_at().is_none()
-                    && company.deleted_at().is_none()
-                    && stored.document() == company.document())
-        });
-        if taken || has_a_user_twice(company) {
+        let created: Vec<&Company> = companies
+            .iter()
+            .filter(|stored| creator(stored) == creator(company))
+            .collect();
+        let since = company.created_at() - TimeDelta::hours(24);
+        let last_day = created.iter().filter(|stored| stored.created_at() > since);
+        let kept = created
+            .iter()
+            .filter(|stored| stored.deleted_at().is_none());
+        check_created(last_day.count() as i64, kept.count() as i64)?;
+        if companies.iter().any(|stored| {
+            stored.deleted_at().is_none()
+                && company.deleted_at().is_none()
+                && stored.document() == company.document()
+        }) {
+            return Err(RepositoryError::Conflict(
+                COMPANY_DOCUMENT_CONFLICT.to_string(),
+            ));
+        }
+        let repeated = companies.iter().any(|stored| stored.id() == company.id());
+        if repeated || has_a_user_twice(company) {
             return Err(RepositoryError::Conflict("party.companies".to_string()));
         }
         companies.push(company.clone());

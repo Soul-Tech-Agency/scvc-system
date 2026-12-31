@@ -52,28 +52,36 @@ mod tests {
 
     async fn sign_up_by(pool: &PgPool, email: &str, phone: &str, document: &str, channel: &str) {
         let guard = crate::adapters::partner_purge_guard(pool);
-        let response = party::router(pool.clone(), party::PERMISSIONS.into(), guard)
-            .oneshot(
-                axum::http::Request::post("/users")
-                    .header("content-type", "application/json")
-                    .extension(shared_kernel::Caller::new(
-                        None,
-                        shared_kernel::CallerKind::Anonymous,
-                    ))
-                    .body(axum::body::Body::from(
-                        json!({
-                            "name": "Ana",
-                            "email": email,
-                            "phone": phone,
-                            "document": document,
-                            "confirmation_channel": channel
-                        })
-                        .to_string(),
-                    ))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
+        let response = party::router(
+            pool.clone(),
+            party::PERMISSIONS.into(),
+            guard,
+            std::sync::Arc::new(crate::adapters::AuditPaymentAccountChanges::new(
+                pool.clone(),
+            )),
+            std::sync::Arc::new(crate::adapters::PartyEmployeeHistory::new(pool.clone())),
+        )
+        .oneshot(
+            axum::http::Request::post("/users")
+                .header("content-type", "application/json")
+                .extension(shared_kernel::Caller::new(
+                    None,
+                    shared_kernel::CallerKind::Anonymous,
+                ))
+                .body(axum::body::Body::from(
+                    json!({
+                        "name": "Ana",
+                        "email": email,
+                        "phone": phone,
+                        "document": document,
+                        "confirmation_channel": channel
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
         assert_eq!(response.status(), axum::http::StatusCode::CREATED);
     }
 

@@ -102,7 +102,7 @@ Helper under "Enviar os tickets desde" (always visible): "Os tickets finalizados
 
 **First-run start confirmation** (`AlertDialog`, not dismissed by Esc or a click outside, initial focus on `Voltar`): title "Começar a enviar os tickets desde {dd/mm/aaaa}?"; text "O aplicativo vai enviar ao sistema todos os tickets finalizados desde essa data, do mais antigo para o mais novo. Eles entram no estoque e isso não se desfaz por aqui. Antes de continuar, confirme que o fluxo antigo (n8n) está desligado."; buttons `Voltar` (`outline`) and `Salvar e começar` (`default`).
 
-**Change of scale or database** (AC-7): if `Identificador da balança` or the database (server or name) changed, `Salvar` first asks `AlertDialog` "Mudar a balança ou o banco muda quais tickets são enviados. Continuar?" (`Voltar` / `Continuar`).
+**Change of scale or database** (AC-7): if `Identificador da balança` or the database (server or name) changed, `Salvar` first asks `AlertDialog` "Mudar a balança ou o banco muda quais tickets são enviados. Continuar?" (`Voltar` / `Continuar`). When tickets left the queue without being sent and are still in "Com erro", its text says how many: "1 ticket saiu da fila sem ser enviado e ainda está em Com erro. Se você continuar, ele some dessa lista. Para enviar antes, clique em Voltar e use Reenviar." or "{n} tickets saíram da fila sem ser enviados e ainda estão em Com erro. Se você continuar, eles somem dessa lista. Para enviar antes, clique em Voltar e use Reenviar em cada um."
 
 ## Test results — texts and what to do
 

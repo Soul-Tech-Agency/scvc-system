@@ -122,6 +122,14 @@ describe("the toast of the notices", () => {
     expect(await screen.findByText("Esperando o mês reabrir.")).toBeInTheDocument();
   });
 
+  it("tells of one more ticket where others already wait", async () => {
+    const bell = await openBellWith({ awaiting_links: 3 });
+
+    bell.scale({ awaiting_links: 4 });
+
+    expect(await screen.findByText("Aguardando vínculo.")).toBeInTheDocument();
+  });
+
   it("shows with the sound off", async () => {
     window.localStorage.setItem(NOTICE_SOUND_KEY, "desligado");
     const bell = await openBellWith({});

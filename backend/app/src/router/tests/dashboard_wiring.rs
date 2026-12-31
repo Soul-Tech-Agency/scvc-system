@@ -203,6 +203,43 @@ async fn a_saved_dashboard_shows_the_figures_of_every_source(pool: PgPool) {
 }
 
 #[sqlx::test]
+async fn an_open_contract_by_value_warns_that_the_sacks_leave_it_out(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let desk = desk(&api).await;
+    let soy = desk.grain("Soja", "soybean").await;
+    let harvest = desk.harvest_in_progress("soybean").await;
+    let joao = register_joao(&api, &desk.token, &desk.company).await;
+    desk.created(
+        "/contracts",
+        json!({
+            "kind": "sale", "partner_id": joao, "product_id": soy, "harvest_id": harvest,
+            "agreed_value": 10_000_000, "pricing": "board_price",
+            "payment_modality": "on_delivery",
+            "delivery_from": "2027-02-01", "delivery_until": "2027-03-31",
+        }),
+    )
+    .await;
+    let of_soy = json!({ "product_id": soy });
+    desk.save(
+        0,
+        &[
+            card("A entregar", "finance.contracts_to_deliver", of_soy.clone()),
+            card("A receber", "finance.contracts_to_receive", of_soy),
+        ],
+    )
+    .await;
+
+    let cards = desk.values().await;
+
+    let left_out = json!([{ "code": "contracts_by_value_left_out", "units": [] }]);
+    for (card, warnings) in cards.iter().zip([left_out, json!([])]) {
+        assert_eq!(card["state"], "ok", "{card}");
+        assert_eq!(card["lines"][0]["value"], "0.00", "{card}");
+        assert_eq!(card["warnings"], warnings, "{card}");
+    }
+}
+
+#[sqlx::test]
 async fn the_stock_of_third_parties_is_the_harvest_positions_with_a_shareholder_who_has_grain(
     pool: PgPool,
 ) {

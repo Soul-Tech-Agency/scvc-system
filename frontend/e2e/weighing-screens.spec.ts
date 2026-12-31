@@ -9,10 +9,11 @@ import {
   aTicketParticipant,
   aTicketProduct,
 } from "@/features/weighing/test/factories";
-import { aHarvest, aMember, aPartner, aProduct, aUser, errorBody, pageOf } from "@/test/factories";
+import { aHarvest, aMember, aPartner, aPartnerDetail, aProduct, aUser, anInvoice, errorBody, pageOf } from "@/test/factories";
 
 import { wcagViolations } from "./support/axe";
 import {
+  dialogOverflow,
   farm,
   horizontalOverflow,
   mockApi,
@@ -52,6 +53,7 @@ const rejected = aTicket({
 const tickets = [posted, awaiting, rejected];
 const magno = aParticipantAlias({ id: "a15" });
 const milho = aProductAlias({ id: "a3" });
+const note = anInvoice({ id: "n1", direction: "received", number: "4821", issuer_name: "João da Silva", total: 3_000_000 });
 
 function weighing(extra: Handlers = {}): Handlers {
   return {
@@ -79,6 +81,11 @@ function weighing(extra: Handlers = {}): Handlers {
         : { status: 404, body: errorBody("not_found", "Registro não encontrado.") };
     },
     "GET /tickets/*/links": () => ({ status: 200, body: { data: [] } }),
+    "GET /invoices": (request) => ({
+      status: 200,
+      body: pageOf(new URL(request.url()).searchParams.get("ticket_id") === posted.id ? [note] : [], 1),
+    }),
+    "GET /sales": () => ({ status: 200, body: pageOf([]) }),
     "GET /participant-aliases": () => ({ status: 200, body: pageOf([magno], 20) }),
     "GET /participant-aliases/*": () => ({ status: 200, body: { data: magno } }),
     "GET /product-aliases": () => ({ status: 200, body: pageOf([milho], 20) }),
@@ -163,13 +170,78 @@ test.describe("Tickets", () => {
     await expect(page).toHaveTitle("Ticket 48213 · SCVC Sistemas");
     await expect(page.getByRole("heading", { level: 2, name: "Situação no estoque: No estoque" })).toBeVisible();
     await expect(page.getByRole("heading", { level: 2, name: "Histórico (1)" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Nota 4821 · João da Silva · R$ 30.000,00" })).toHaveAttribute(
+      "href",
+      "/fiscal/notas/n1",
+    );
     await expectAccessible(page);
 
     await page.getByRole("button", { name: "Desfazer lançamento" }).click();
     const dialog = page.getByRole("alertdialog", { name: "Desfazer o lançamento do ticket 48213?" });
-    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("textbox", { name: "Motivo" })).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Cancelar" })).toBeFocused();
     expect(await wcagViolations(page)).toEqual([]);
+  });
+
+  test("only says whom to ask when this person can't undo a linked ticket", { tag: "@visual" }, async ({ page }) => {
+    const refused =
+      "Este ticket está ligado a nota, contrato ou conta. Só o dono, ou quem tem a permissão «Desfazer ticket ligado a nota, contrato ou conta», pode desfazer.";
+    const links = [{ kind: "service_contract", reference: "45", record_id: "c1", detail: null }];
+    await openAs(
+      page,
+      "/balanca/tickets/t1",
+      weighing({
+        "GET /tickets/*/links": () => ({ status: 200, body: { data: links, undo_refused: refused } }),
+      }),
+    );
+
+    await page.getByRole("button", { name: "Desfazer lançamento" }).click();
+    const dialog = page.getByRole("alertdialog", { name: "Desfazer o lançamento do ticket 48213?" });
+    await expect(dialog.getByText(refused)).toBeVisible();
+    await expect(dialog.getByText("Contrato de serviço 45")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Fechar" })).toBeFocused();
+    await expect(dialog.getByRole("textbox")).toHaveCount(0);
+    expect(await dialogOverflow(dialog)).toBeLessThanOrEqual(0);
+    expect(await wcagViolations(page)).toEqual([]);
+  });
+
+  test("ties a received note to an entry ticket and leaves the focus on it", { tag: "@visual" }, async ({ page }) => {
+    let tied = false;
+    await openAs(
+      page,
+      "/balanca/tickets/t1",
+      weighing({
+        "GET /invoices": (request) => {
+          const ofTicket = new URL(request.url()).searchParams.has("ticket_id");
+          return { status: 200, body: pageOf(ofTicket && !tied ? [] : [note], ofTicket ? 1 : 20) };
+        },
+        "GET /invoices/*": () => ({ status: 200, body: { data: note } }),
+        "GET /partners/*": () => ({
+          status: 200,
+          body: { data: aPartnerDetail({ document: note.issuer_document }) },
+        }),
+        "PUT /invoices/*/ticket": () => {
+          tied = true;
+          const data = { id: posted.id, code: posted.scale_code, day: "2026-10-14", weight_kg: "17460", removed: false };
+          return { status: 200, body: { data } };
+        },
+      }),
+    );
+
+    const button = page.getByRole("button", { name: "Ligar a uma nota" });
+    await expect(button).toBeVisible();
+    await expectAccessible(page);
+    await button.click();
+    const dialog = page.getByRole("dialog", { name: "Ligar a uma nota" });
+    await dialog.getByRole("radio", { name: /^Nota 4821 · / }).click();
+    await expect(dialog.getByRole("button", { name: "Ligar a nota" })).toBeInViewport();
+    expect(await dialogOverflow(dialog)).toBeLessThanOrEqual(0);
+    expect(await wcagViolations(page)).toEqual([]);
+
+    await dialog.getByRole("button", { name: "Ligar a nota" }).click();
+    await expect(page.getByText("Nota 4821 ligada ao ticket 48213.")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Nota 4821 · João da Silva · R$ 30.000,00" })).toBeFocused();
+    await expect(button).toHaveCount(0);
   });
 
   test("links the producer of a ticket awaiting links", { tag: "@visual" }, async ({ page }) => {

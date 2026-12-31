@@ -29,6 +29,14 @@ describe("TicketPage of a manual ticket", () => {
     expect(within(section).getByText("8841")).toBeInTheDocument();
   });
 
+  it("says Não informado for a ticket saved without a reason", async () => {
+    serveTicket(aManualTicket({}, { reason: "other", reason_text: "Não informado" }));
+    renderPage(<TicketPage id={MANUAL_TICKET_ID} />);
+    const section = await screen.findByRole("region", { name: "Lançamento manual" });
+    expect(within(section).getByText("Não informado")).toBeInTheDocument();
+    expect(within(section).queryByText(/Outro/)).not.toBeInTheDocument();
+  });
+
   it("names Ex-membro when the author left, and leaves out every scale block", async () => {
     serveTicket(aManualTicket({}, { created_by_name: null, source_document: null }));
     renderPage(<TicketPage id={MANUAL_TICKET_ID} />);
@@ -64,16 +72,6 @@ describe("TicketPage of a manual ticket", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Corrigir ticket" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Relançar no estoque" })).toBeInTheDocument();
-  });
-
-  it.each([
-    ["awaiting_approval", /^Este ticket manual espera a aprovação de um responsável\./],
-    ["approval_refused", /^Um responsável recusou este ticket manual\./],
-  ])("explains a ticket the next version left %s, with no way to relaunch it", async (stock_rejection, text) => {
-    serveTicket(aManualTicket({ stock_status: "rejected", stock_rejection }));
-    renderPage(<TicketPage id={MANUAL_TICKET_ID} />);
-    expect(await screen.findByText(text)).toHaveTextContent("Por enquanto, ele não pode ser aprovado nem relançado.");
-    expect(screen.queryByRole("button", { name: "Relançar no estoque" })).not.toBeInTheDocument();
   });
 
   it("says a skipped manual ticket has a final weight of 0", async () => {

@@ -81,7 +81,7 @@ impl UpdateQuoteUseCase {
             );
             self.repositories
                 .requests
-                .save(&purchase_request, &action, &[])
+                .save(&purchase_request, &action)
                 .await?;
             purchase_request.saved();
         }

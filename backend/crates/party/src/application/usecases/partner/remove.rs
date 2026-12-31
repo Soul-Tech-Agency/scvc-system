@@ -45,7 +45,9 @@ impl RemovePartnerUseCase {
             .after(partner_json(&partner))
             .personal_fields(PERSONAL_FIELDS)
             .subject_ids([partner.id()]);
-        self.partner_repository.save(&partner, &action).await?;
+        self.partner_repository
+            .save(&partner, partner.document(), &action)
+            .await?;
 
         Ok(RemovePartnerResponse { data: partner })
     }

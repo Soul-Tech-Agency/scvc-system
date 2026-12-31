@@ -51,6 +51,23 @@ const priced = aPurchase({
   title_has_settlements: false,
 });
 
+const lateNote = aPurchase({
+  ...priced,
+  producer_note: "without_note",
+  withholdings: [],
+  withheld_value: 0,
+  net_value: 3_000_000,
+  title_amount: 3_000_000,
+  late_note: {
+    case: "offer",
+    taxes: [{ name: "Funrural", rate: "1.63" }],
+    withheld_total: 48_900,
+    current_net_value: 3_000_000,
+    new_net_value: 2_951_100,
+    closed_month: null,
+  },
+});
+
 const taxes = producerWithholdings([
   aProducerTax(),
   aProducerTax({ tax_id: PIS_ID, name: "PIS", rate: "0.2", withheld_by_default: false, withheld: false }),
@@ -214,6 +231,16 @@ describe("PurchaseWithholdingPage", () => {
     expect(await screen.findByRole("checkbox", { name: "Funrural · 1,63%" })).toBeChecked();
   });
 
+  it("sends who can't reverse a baixa to who can", async () => {
+    setup({ ...priced, title_has_settlements: true });
+    renderPage(<PurchaseWithholdingPage id={PURCHASE_ID} />, {
+      membership: restrictedTo("purchase:read", "purchase:update", "withholding_tax:read"),
+    });
+    expect(
+      await screen.findByText(/não podem mudar\. Peça a quem pode estornar as baixas da conta para mudá-los\.$/),
+    ).toBeInTheDocument();
+  });
+
   it("locks the page when the conta already has a baixa", async () => {
     setup({ ...priced, title_has_settlements: true });
     renderPage(<PurchaseWithholdingPage id={PURCHASE_ID} />);
@@ -253,7 +280,7 @@ describe("PurchaseWithholdingPage", () => {
     await answerNote("Não tem nota");
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
     expect(plain(screen.getByText(/^O produtor recebe/))).toBe(
-      "O produtor recebe o valor cheio da compra: R$ 30.000,00. Nada vai para a guia do governo.",
+      "O produtor recebe o valor cheio da compra: R$ 30.000,00. Nada vai para a guia do mês.",
     );
     expect(plain(screen.getByText(/^A parcela de/))).toContain("passa a ser de R$ 30.000,00");
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
@@ -280,6 +307,31 @@ describe("PurchaseWithholdingPage", () => {
     expect(screen.getByRole("checkbox", { name: "PIS · 0,20%" })).not.toBeChecked();
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
     await waitFor(() => expect(bodies).toEqual([{ producer_note: "with_note", withholding_tax_ids: [FUNRURAL_ID] }]));
+  });
+
+  it("opens from the late note with the answer and the taxes chosen, and saves only on Salvar (AC-7)", async () => {
+    const { bodies } = setup(lateNote);
+    renderPage(<PurchaseWithholdingPage id={PURCHASE_ID} />, { searchParams: "?nota=sim" });
+    expect(await screen.findByRole("radio", { name: "Sim, tem nota" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Funrural · 1,63%" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "PIS · 0,20%" })).not.toBeChecked();
+    expect(plain(screen.getByText(/^A parcela de/))).toBe(
+      "A parcela de R$ 30.000,00, que vence em 10/03/2026, passa a ser de R$ 29.511,00 e mantém o vencimento.",
+    );
+    expect(bodies).toEqual([]);
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(bodies).toEqual([{ producer_note: "with_note", withholding_tax_ids: [FUNRURAL_ID] }]));
+  });
+
+  it.each([
+    ["the address doesn't ask for it", "", lateNote],
+    ["the purchase has no offer", "?nota=sim", { ...lateNote, late_note: undefined }],
+  ])("keeps the saved answer when %s", async (_name, searchParams, purchase) => {
+    setup(purchase);
+    renderPage(<PurchaseWithholdingPage id={PURCHASE_ID} />, { searchParams });
+    expect(await screen.findByRole("radio", { name: "Não tem nota" })).toBeChecked();
+    expect(screen.getByRole("button", { name: CONFIRM })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
   });
 
   it("takes a note yet to come like one already here", async () => {

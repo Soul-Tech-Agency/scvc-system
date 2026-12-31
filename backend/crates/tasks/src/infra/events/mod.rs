@@ -38,6 +38,8 @@ mod tests {
     use crate::application::usecases::task::task_state;
     use crate::enterprise::entities::area::Area;
     use crate::enterprise::entities::observation::{NewObservation, Observation};
+    use crate::enterprise::entities::routine::{NewRoutine, Routine};
+    use crate::enterprise::entities::routine_run::RoutineRun;
     use crate::enterprise::entities::sector::{NewSector, Sector};
     use crate::enterprise::entities::task::{NewTask, UnnumberedTask};
     use crate::enterprise::entities::task_comment::TaskComment;
@@ -49,6 +51,7 @@ mod tests {
     use crate::enterprise::value_objects::person_ref::PersonRef;
     use crate::enterprise::value_objects::priority::Priority;
     use crate::enterprise::value_objects::record_of::RecordOf;
+    use crate::enterprise::value_objects::recurrence::{Recurrence, RecurrenceKind};
     use crate::enterprise::value_objects::task_origin::TaskOrigin;
     use crate::enterprise::value_objects::text::TASK_TITLE;
     use crate::infra::database::task_comment_repository::PgTaskCommentRepository;
@@ -102,6 +105,20 @@ mod tests {
             origin: TaskOrigin::Observation(observation.id()),
         })
         .unwrap();
+        let routine = Routine::new(
+            NewRoutine {
+                company_id,
+                title: "Limpar a moega",
+                area_id: area.id(),
+                sector_id: Some(sector.id()),
+                responsibles: &[PersonRef::Member(Uuid::now_v7())],
+                recurrence: Recurrence::new(RecurrenceKind::Daily, None, &[]).unwrap(),
+                start_date: None,
+                items: &[],
+            },
+            today(),
+        )
+        .unwrap();
         let actor = integration(company_id, &[]);
         let task_id = task.id();
         PgUnitOfWork::new(pool.clone())
@@ -114,6 +131,8 @@ mod tests {
                     task,
                     state: task_state,
                 }],
+                new_runs: vec![RoutineRun::of(&routine, today())],
+                routines: vec![Stored::New(routine)],
                 ..Changes::default()
             })
             .await
@@ -175,7 +194,9 @@ mod tests {
                   + (SELECT count(*) FROM tasks.task_files WHERE company_id = $1)
                   + (SELECT count(*) FROM tasks.write_idempotency WHERE company_id = $1)
                   + (SELECT count(*) FROM tasks.observations WHERE company_id = $1)
-                  + (SELECT count(*) FROM tasks.task_sequences WHERE company_id = $1)",
+                  + (SELECT count(*) FROM tasks.task_sequences WHERE company_id = $1)
+                  + (SELECT count(*) FROM tasks.routines WHERE company_id = $1)
+                  + (SELECT count(*) FROM tasks.routine_runs WHERE company_id = $1)",
         )
         .bind(company_id)
         .fetch_one(pool)
@@ -204,7 +225,7 @@ mod tests {
         assert_eq!(subscriber.name(), "tasks.CompanyPurged");
         assert_eq!(storage.keys(), [kept_key]);
         assert_eq!(rows(&pool, purged).await, 0);
-        assert_eq!(rows(&pool, kept).await, 10);
+        assert_eq!(rows(&pool, kept).await, 12);
         let caretakers: i64 = sqlx::query_scalar(
             "SELECT (SELECT count(*) FROM tasks.sector_caretakers)
                   + (SELECT count(*) FROM tasks.task_responsibles)",
@@ -224,6 +245,8 @@ mod tests {
         assert_eq!(purges[0].after.as_ref().unwrap()["comments"], 1);
         assert_eq!(purges[0].after.as_ref().unwrap()["task_events"], 1);
         assert_eq!(purges[0].after.as_ref().unwrap()["files"], 1);
+        assert_eq!(purges[0].after.as_ref().unwrap()["routines"], 1);
+        assert_eq!(purges[0].after.as_ref().unwrap()["routine_runs"], 1);
         assert!(purges[0].personal_fields.is_empty());
     }
 }

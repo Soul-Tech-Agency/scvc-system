@@ -316,3 +316,111 @@ async fn what_is_open_in_another_company_or_for_another_partner_does_not_count(p
         NOTHING
     );
 }
+
+const CLOSE_CONTRACT: &str = "UPDATE finance.contracts SET closed_at = now() WHERE id = $1";
+
+/// An ended brokerage and its broker, with one commission when given.
+async fn brokerage(
+    pool: &PgPool,
+    company_id: Uuid,
+    contract_id: Uuid,
+    rate_kind: &str,
+    due_on: Option<&str>,
+    commission: Option<(&str, Option<i64>)>,
+) -> (Uuid, Uuid) {
+    let (id, broker) = (Uuid::now_v7(), Uuid::now_v7());
+    sqlx::query(
+        "INSERT INTO finance.brokerages
+           (id, company_id, contract_id, broker_id, rate_kind, rate_value, due_on, ended_at,
+            created_at)
+         VALUES ($1, $2, $3, $4, $5, 100, $6::date, now(), now())",
+    )
+    .bind(id)
+    .bind(company_id)
+    .bind(contract_id)
+    .bind(broker)
+    .bind(rate_kind)
+    .bind(due_on)
+    .execute(pool)
+    .await
+    .unwrap();
+    if let Some((status, value)) = commission {
+        sqlx::query(
+            "INSERT INTO finance.commissions
+               (id, company_id, brokerage_id, origin, earned_on, rate_kind, rate_value, value,
+                status, created_at)
+             VALUES ($1, $2, $3, 'fixed', '2026-03-10', $4, 100, $5, $6, now())",
+        )
+        .bind(Uuid::now_v7())
+        .bind(company_id)
+        .bind(id)
+        .bind(rate_kind)
+        .bind(value)
+        .bind(status)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+    (id, broker)
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_commission_waiting_for_its_date_is_still_owed_to_the_broker(pool: PgPool) {
+    migrate(&pool).await;
+    let (company_id, other_company) = (Uuid::now_v7(), Uuid::now_v7());
+    let closed = contract(&pool, company_id, Uuid::now_v7(), "sale").await;
+    stamp(&pool, CLOSE_CONTRACT, closed).await;
+    let due = Some("2026-06-30");
+
+    for (due_on, status, value, expected) in [
+        (None, "earned", Some(100), TITLE),
+        (None, "reverted", Some(100), TITLE),
+        (None, "pending", None, TITLE),
+        (due, "pending", None, TITLE),
+        (None, "earned", Some(0), NOTHING),
+        (None, "canceled", Some(100), NOTHING),
+        (due, "earned", Some(100), NOTHING),
+    ] {
+        let earned = Some((status, value));
+        let (_, broker) = brokerage(&pool, company_id, closed, "percentage", due_on, earned).await;
+        for (company, expected) in [(company_id, expected), (other_company, NOTHING)] {
+            assert_eq!(
+                find_partner_open_items(&pool, company, broker)
+                    .await
+                    .unwrap(),
+                expected,
+                "{status} {value:?} {due_on:?}"
+            );
+        }
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_open_contract_can_still_pay_a_replaced_broker_unless_his_rest_was_decided(
+    pool: PgPool,
+) {
+    migrate(&pool).await;
+    let company_id = Uuid::now_v7();
+    let open = contract(&pool, company_id, Uuid::now_v7(), "sale").await;
+    let due = Some("2026-06-30");
+    let (_, per_sack) = brokerage(&pool, company_id, open, "per_sack", due, None).await;
+    let (_, fixed) = brokerage(&pool, company_id, open, "fixed", due, None).await;
+    let (passed, passed_on) = brokerage(&pool, company_id, open, "per_sack", due, None).await;
+    stamp(
+        &pool,
+        "UPDATE finance.brokerages SET leftover = 'passed' WHERE id = $1",
+        passed,
+    )
+    .await;
+    let found = async |broker: Uuid| {
+        find_partner_open_items(&pool, company_id, broker)
+            .await
+            .unwrap()
+    };
+
+    assert_eq!(found(per_sack).await, CONTRACT);
+    assert_eq!(found(fixed).await, NOTHING);
+    assert_eq!(found(passed_on).await, NOTHING);
+    stamp(&pool, CLOSE_CONTRACT, open).await;
+    assert_eq!(found(per_sack).await, NOTHING);
+}

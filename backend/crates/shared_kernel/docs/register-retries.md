@@ -6,7 +6,7 @@ The same request sent again with the same `Idempotency-Key` answers the record t
 
 ```rust
 pub struct IdempotentJson<T>(pub T, pub Option<RequestKey>); // http
-pub struct IdempotentRequest(pub Option<RequestKey>); // http, for a route that reads no body
+pub struct IdempotentRequest(pub Option<RequestKey>); // http, for a route whose body may differ between retries
 
 pub mod idempotency {
     pub const CLAIMED: &str;
@@ -34,7 +34,7 @@ pub mod idempotency {
 ```
 
 - `IdempotentJson` reads the body as `ApiJson` does. Without the header the key is `None` and nothing else changes; a header that isn't a UUID, or more than one header, is 400 `bad_request`. `request_hash` is the lowercase hex SHA-256 of the method, the path and the JSON with its keys sorted at every level, so the order of the keys and the spaces don't matter.
-- `IdempotentRequest` reads only the header, with the same 400s; its hash is of the method and the path, and any body sent is ignored.
+- `IdempotentRequest` reads only the header, with the same 400s; its hash is of the method and the path, never of the body. Only a route whose body may differ between the retries of one request uses it: the time clock's `register_own` reads `last_punch_id` in the body, and leaves it out of the hash.
 - An `Attempt` is a key within its company and caller (`user` or `integration`, and its id): the same key of another company, user or integration key is independent. `System` and an anonymous caller have no attempts.
 
 ## The table of each module

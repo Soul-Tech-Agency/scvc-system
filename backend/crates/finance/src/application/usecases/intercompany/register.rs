@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use super::{
     Counterparties, OnTheirCard, account_not_offered, audit_readers, before_opening, payable_only,
-    title_own_account, with_refunds,
+    shown, title_own_account,
 };
 use crate::application::repositories::traits::sharing_repository::{OfferState, PaymentView};
 use crate::application::repositories::traits::unit_of_work::{Changes, OfferUse, Stored};
@@ -95,7 +95,7 @@ impl RegisterIntercompanyPaymentUseCase {
                     .filter(|view| !view.reversed)
                     .into_iter()
                     .collect();
-                let mut view = with_refunds(&self.sharing, actor.company_id(), view)
+                let mut view = shown(&self.sharing, actor, view)
                     .await?
                     .pop()
                     .ok_or_else(record_removed)?;
@@ -400,10 +400,13 @@ impl RegisterIntercompanyPaymentUseCase {
         counterparties.check(repositories, &changes).await?;
         counterparties.commit(repositories, changes).await?;
 
-        repositories
+        let view = repositories
             .sharing
             .intercompany_view(expense_company, payment_id)
+            .await?;
+        shown(&self.sharing, actor, view.into_iter().collect())
             .await?
+            .pop()
             .ok_or(UseCaseError::NotFound("intercompany_payment"))
     }
 }

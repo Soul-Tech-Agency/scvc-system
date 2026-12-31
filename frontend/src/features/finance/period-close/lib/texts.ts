@@ -63,8 +63,10 @@ const KEPT_REASON_TEXTS: Record<Exclude<KeptReason, "paid">, string> = {
 
 export const FUNRURAL_TEXTS = {
   title: "Funrural deste mês",
-  intro:
+  introReopened:
     "Reabrir o mês não recalcula o Funrural. Simule para ver o que mudaria nas guias. Nada é alterado antes de você confirmar.",
+  introOpen:
+    "Use quando o imposto de uma compra ficou no mês errado. Simule para ver o que mudaria nas guias. Nada é alterado antes de você confirmar.",
   simulate: "Simular recálculo",
   simulating: "Simulando…",
   nothing: "Nenhuma guia muda. O Funrural deste mês já está certo.",
@@ -101,6 +103,21 @@ export const FUNRURAL_TEXTS = {
   applied: "Funrural recalculado.",
 } as const;
 
+export const TAX_MONTH_TEXTS = {
+  ...FUNRURAL_TEXTS,
+  simulate: "Simular a mudança",
+  nothing: "Nenhuma guia muda. Não há o que corrigir nesta compra.",
+  onlyPurchases: "Nenhuma guia muda de valor. Só o mês registrado na compra é acertado.",
+  keptReason: (reason: KeptReason, settled: number) =>
+    reason === "month_closed"
+      ? "Há um mês fechado nesta mudança. Reabra-o e simule de novo."
+      : FUNRURAL_TEXTS.keptReason(reason, settled),
+  apply: "Aplicar a mudança",
+  confirmTitle: "Aplicar a mudança do mês?",
+  applied: "Mês do imposto corrigido.",
+  ownerOnly: "Só o dono pode corrigir o mês do imposto.",
+} as const;
+
 export const MONTH_TEXTS = {
   crumb: "Fechamento",
   closedCount: (closed: number, total: number) => `${closed} de ${total} contas fechadas.`,
@@ -126,6 +143,7 @@ export const MONTH_TEXTS = {
   notRequiredFrom: (month: string) => `Entra no fechamento a partir de ${formatYearMonth(month)}.`,
   reconcile: "Conciliar",
   sendStatement: "Enviar extrato",
+  replaceStatement: "Substituir extrato",
   checkBalance: "Conferir saldo",
   close: "Fechar",
   view: "Ver",
@@ -197,6 +215,12 @@ export function lockLines(stockLocked: boolean): readonly LockLine[] {
       key: "payroll",
       name: "Folha de pagamento",
       closed: "Travado: folhas, guias e rateios desta competência",
+      open: "Trava quando o mês fecha",
+    },
+    {
+      key: "employee_payments",
+      name: "Pagamentos a funcionários",
+      closed: "Travado: lançar e cancelar os deste mês; pagar continua livre",
       open: "Trava quando o mês fecha",
     },
     {
@@ -290,6 +314,7 @@ export const RECONCILIATION_TEXTS = {
   nothingMissingInSystem: "Nada falta no sistema.",
   nothingMissingInStatement: "Nada falta no extrato.",
   allMatched: "Tudo conciliado. Saldos iguais.",
+  checkBalances: "Confira o saldo do extrato, o saldo inicial da conta e os lançamentos de meses anteriores.",
   barRegion: "Conciliação da seleção",
   barSums: (statement: number, system: number) => `Extrato ${formatMoney(statement)} · Sistema ${formatMoney(system)}`,
   pickSystem: "Escolha também um lançamento do sistema.",
@@ -408,7 +433,7 @@ export const DIALOG_TEXTS = {
   closeSummaryStatement: (cents: number) => `Saldo do sistema e do extrato: ${formatMoney(cents)}.`,
   closeSummaryCounted: (cents: number) => `Saldo contado e do sistema: ${formatMoney(cents)}.`,
   lastAccount: (month: string, withStock: boolean) =>
-    `Esta é a última conta aberta: o mês ${formatYearMonth(month)} também fecha e trava ${lockedList(withStock)}.`,
+    `Esta é a última conta aberta: o mês ${formatYearMonth(month)} também fecha e trava ${lockedList(withStock)}. Lance antes as contas e os salários que faltam.`,
   stockNotLocked: STOCK_NOT_LOCKED,
   closeAccount: "Fechar conta",
   closing: "Fechando…",
@@ -470,6 +495,7 @@ function lockedList(withStock: boolean): string {
     "contas pagas por outra pessoa",
     "pagamentos entre companhias",
     "folha",
+    "pagamentos a funcionários",
     ...(withStock ? ["estoque"] : []),
   ];
   const last = items.pop() ?? "";

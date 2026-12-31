@@ -1,6 +1,6 @@
 # Registrar compra
 
-**Route:** `/comercial/compras/nova` (optional `contrato`, `produtor`, `produto`, `safra` in the URL) · **Layout:** App · **Users:** the grain buyer and the office clerk, at the counter and by phone (a producer calls to fix part of a contract), the owner · **Permission to open:** owner or `purchase:create`; the pickers need `partner:read`, `product:read`, `harvest:read`, and, for the price, `board_price:read` and `contract:read`; the installments' conta needs nothing more · **Company kinds:** grain merchant only (on a farm the page shows the "not available" state, 6.7, without calling the API; company-kinds.md)
+**Route:** `/comercial/compras/nova` (optional `contrato`, `produtor`, `produto`, `safra`, `ticket` in the URL) · **Layout:** App · **Users:** the grain buyer and the office clerk, at the counter and by phone (a producer calls to fix part of a contract), the owner · **Permission to open:** owner or `purchase:create`; the pickers need `partner:read`, `product:read`, `harvest:read`, and, for the price, `board_price:read` and `contract:read`; the installments' conta needs nothing more · **Company kinds:** grain merchant only (on a farm the page shows the "not available" state, 6.7, without calling the API; company-kinds.md)
 
 Rules: `backend/crates/finance/docs/purchases-sales-withdrawals.md` (Purchase, Purchase and Sale usecases), `backend/crates/finance/docs/board-price-and-settings.md` (BoardPrice), `backend/crates/finance/docs/contracts.md` (Contract), `backend/crates/finance/docs/stock-and-pricing.md` (A producer's grain is one balance, Registering a purchase, Pricing, Titles, Examples), `docs/product/features/contract-payment-modalities.md` (AC-2, AC-4 to AC-6, AC-8, AC-11). Contract: `src/infra/http/purchase.rs` (`finance_purchase_register`) and `board_price.rs` (`finance_board_price_list`). Patterns: `design-system.md` 6.3, 6.12 (finance pickers), 6.13, 6.14, 7.1, 7.2, 7.5, 8, 9.
 
@@ -34,7 +34,7 @@ flowchart TD
     G --> I["POST /purchases"]
     H --> I
     I -->|"201"| J["/comercial/compras/{id}: o estoque move o grão (6.13)"]
-    I -->|"422 insufficient_stock"| K["erro na quantidade, com o saldo do produtor"]
+    I -->|"422 purchase_above_balance"| K["recusa na quantidade, com o que fazer"]
     I -->|"422 board_price_missing"| L["erro na lousa, com o atalho Lançar lousa"]
 ```
 
@@ -76,14 +76,18 @@ A spot purchase, desktop:
 |                                                                  |
 | O pagamento                                                      |
 | (•) Uma conta no vencimento    ( ) Parcelar                      |
-| A conta a pagar vence em 09/03/2026.                             |
+| Vencimento                                                       |
+| [ 16/03/2026 ]                                                   |
+| A conta a pagar vence em 16/03/2026: 5 dias úteis depois da      |
+| compra, o prazo padrão da companhia.                             |
 |                                                                  |
 | Resumo                                                           |
 |   Preço                 R$ 61,00 / sc  (lousa R$ 59,00 + adicional R$ 2,00) |
 |   Valor da compra       R$ 21.960,00                             |
 |   Funrural (1,63%)      − R$ 357,95                              |
 |   A pagar ao produtor   R$ 21.602,05                             |
-| Vai para a guia do governo: R$ 357,95.                           |
+|   Vencimento            16/03/2026                               |
+| Vai para a guia do mês: R$ 357,95.                               |
 |                                                                  |
 |     [ Cancelar ] [ Registrar e adicionar outra ] [ Registrar compra ] |
 +------------------------------------------------------------------+
@@ -95,7 +99,7 @@ With "Não tem nota", the block "Impostos retidos" gives way to this, inside "No
 | (•) Não tem nota                                                 |
 | +--------------------------------------------------------------+ |
 | | O produtor recebe o valor cheio da compra: R$ 21.960,00.     | |
-| | Nada vai para a guia do governo.                             | |
+| | Nada vai para a guia do mês.                                 | |
 | | [ Confirmar que não haverá retenção de Funrural ]            | |
 | +--------------------------------------------------------------+ |
 ```
@@ -114,7 +118,7 @@ Chosen "Por um contrato" (a contract a fixar), the price block becomes:
 | Lousa usada: R$ 120,00 · em vigor às 11:00 de 10/03/2026         |
 ```
 
-With a fixed-price contract the block shows the contract's price read-only: "Preço do contrato: R$ 60,00 / sc."
+With a fixed-price contract the block shows the contract's price read-only: "Preço do contrato: R$ 60,00 / sc." When the purchase passes what is left of it, the sacks above may have another price ("The sacks above a fixed-price contract", at the end).
 
 Phone (360 px): one column; the three price options stack as 44 px rows; the quantity's unit `Select` sits beside the number; "Resumo" sits right above the sticky bar.
 
@@ -130,8 +134,8 @@ Phone (360 px): one column; the three price options stack as 44 px rows; the qua
 |---|---|---|---|---|---|
 | Produtor | `PartnerCombobox` (every partner, Q31) | yes | the URL's `produtor`, or the contract's partner; an id the registry does not find clears the field | "Escolha o produtor." | `producer_id` |
 | Produto | `ProductCombobox` limited to grain | yes | the URL's `produto`, or the contract's; an id the registry does not find clears the field (and the harvest with it) | "Escolha o produto." · from the API: `product_not_grain` | `product_id` |
-| Safra | `HarvestSelect` of the product's crop, with "Sem safra" last; each option shows the producer's balance in it ("Milho 2025 · Disponível: 600,00 sc", needs `stock_balance:read`). Disabled until the product is chosen | yes (a harvest or "Sem safra") | the URL's `safra` or the contract's (it counts only together with `produto`; `safra=sem` opens the form on "Sem safra", which is how "Registrar compra" leads here from a refused purchase that had no harvest; any other id the registry does not find clears the field); else the harvest with the producer's largest balance above zero, marked "Sugerida" until the person chooses. The suggestion is only ever a harvest: "Sem safra" is never suggested, not even when it holds the producer's largest balance, so the field is never silently "Sem safra" (Q104) | "Escolha a safra ou marque Sem safra." · from the API: `harvest_crop_mismatch` | `harvest_id` (null for sem safra) |
-| Quantidade | `QuantityInput`, `sc` by default (7.2); the kilos are shown beside it | yes | empty | "Informe a quantidade." · "A quantidade deve ser maior que zero." · "Use até 2 casas decimais." · from the API: `insufficient_stock` | `quantity` (grams) |
+| Safra | `HarvestSelect` of the product's crop, with "Sem safra" last; each option shows the producer's balance in it ("Milho 2025 · Disponível: 600,00 sc", needs `stock_balance:read`). Disabled until the product is chosen | yes (a harvest or "Sem safra") | the URL's `safra` or the contract's (it counts only together with `produto`; `safra=sem` opens the form on "Sem safra", which is how "Registrar compra" leads here from a refused purchase that had no harvest; any other id the registry does not find clears the field); else the harvest with the producer's largest balance above zero, marked "Sugerida" until the person chooses, the suggested one again too. The suggestion is only ever a harvest: "Sem safra" is never suggested, not even when it holds the producer's largest balance, so the field is never silently "Sem safra" (Q104) | "Escolha a safra ou marque Sem safra." · from the API: `harvest_crop_mismatch` | `harvest_id` (null for sem safra) |
+| Quantidade | `QuantityInput`, `sc` by default (7.2); the kilos are shown beside it | yes | empty | "Informe a quantidade." · "A quantidade deve ser maior que zero." · "Use até 2 casas decimais." · from the API: `purchase_above_balance` | `quantity` (grams) |
 | Data da compra | `DateInput` | yes | today | "Informe a data da compra." · "Data inválida. Use dd/mm/aaaa." · "A data não pode ser no futuro." | `purchased_on` |
 | Hora da compra | `TimeInput`, hh:mm, 44 px below 768 px; help "Vale a lousa deste horário." | yes | now, in Brasília | "Informe a hora da compra." · "Hora inválida. Use hh:mm." · "A data e a hora da compra não podem estar no futuro." (a moment typed after now) · from the API: `invalid` on `purchased_at` | `purchased_at`, sent for the three ways of pricing, "Definir depois" included |
 | Preço | `RadioGroup`: "Pela lousa do dia", "Por um contrato", "Definir depois" | yes | "Por um contrato" when the URL has `contrato`; else "Pela lousa do dia" | "Escolha como a compra será precificada." | the shape of the price (below) |
@@ -143,16 +147,17 @@ Phone (360 px): one column; the three price options stack as 44 px rows; the qua
 | Impostos retidos | `WithholdingTaxesField` (`purchase-withholding-form.md`): one `Checkbox` per active tax, each with the percentage and where its starting choice came from. Shown only after the producer is chosen, only when the company has an active tax, and (to be read) only with `withholding_tax:read` | no (none is valid) | the producer's own setting for each tax (`GET /producer-withholdings/{producer_id}`: "retido na nota" or "na folha"), else the tax's default | "Os impostos retidos somam 100% ou mais do valor da compra." (the sum of the checked rates reaching 100%) · from the API: `withholding_tax_inactive` | `withholding_tax_ids` (the whole list shown, empty when none) |
 | Por que esta compra fica sem o imposto? | `WithholdingReasonField`: one line, no limit shown, right under the taxes, with "Pelo menos 10 caracteres. Os donos da companhia recebem um aviso com este motivo." Shown only while a tax the producer would have withheld is unchecked; never with "Não tem nota", which is its own reason (user, 2026-12-29) | while shown | empty | "Diga por que esta compra fica sem o imposto." · "Escreva o motivo com pelo menos 10 caracteres." | `withholding_reason` (sent only while shown) |
 | Como pagar | `RadioGroup`: "Uma conta, no vencimento" and "Parcelar" | yes (when priced) | "Uma conta, no vencimento" | — | `installments` present or absent |
+| Vencimento | `DateInput` (`default-term.md`), only with "Pela lousa do dia" and a single conta | yes | the company's term for producers, from the day of the purchase; that day without a term | "Informe uma data." · "Data inválida. Use dd/mm/aaaa." · "O vencimento não pode ser antes da data da compra." | `due_on`: the date shown, typed or not |
 | Parcelas | `InstallmentsField` (6.14), expected total = the purchase's **net value** (the value of the purchase minus the taxes checked; the value itself when none is) | when "Parcelar" | one parcela | the messages of 6.14 · from the API: `installments_total_mismatch` ("O total das parcelas deve ser igual ao valor a pagar ao produtor (o valor da compra menos os impostos retidos).") | `installments[]` |
 
 **Rules the screen follows (the API enforces them):**
 
 - **A purchase belongs to a harvest or to none,** and a contract belongs to one harvest: with "Sem safra", "Por um contrato" is disabled with the line "Contratos são de uma safra. Escolha a safra da compra." (AC-2). Only contracts of the chosen harvest are offered; the API refuses another (`contract_harvest_mismatch`, "A safra da compra ou da venda não é a safra do contrato.").
-- **The balance:** the producer needs the quantity in that harvest. With `stock_balance:read` the line "Disponível: 600,00 sc" shows under the quantity and "Usar tudo" fills it; a quantity above it shows "O produtor tem 600,00 sc nesta safra." as a hint (the API decides, AC-8: `insufficient_stock`). Without the permission the line is absent.
-- **A contract's quantity:** a purchase above what the contract still has ("Falta entregar") shows a non-blocking line "Esta compra passa do que falta no contrato: {x} sc." until Q45 is decided.
+- **The balance:** a purchase never passes what the producer has in that harvest. With `stock_balance:read` the line "Disponível: 600,00 sc" shows under the quantity and, above zero, "Usar tudo" fills it; a quantity above it shows "O produtor tem 600,00 sc nesta safra." as a hint ("Ele deve 20,00 sc nesta safra." below zero; "sem safra" when none was chosen). The API decides ("More than the producer has", at the end). Without the permission the line is absent.
+- **A contract's quantity:** a purchase above what the contract still has ("Falta entregar") shows a non-blocking line "Esta compra passa do que falta no contrato: {x} sc."; the API then asks for a confirmation ("The sacks above a fixed-price contract", at the end).
 - **The installments** exist only when the purchase is priced at once; "Definir depois" hides the whole block. They replace the contract's own term: with a contract and "Parcelar", the line says "As parcelas que você definir valem no lugar do prazo do contrato."
 - **The adicional of a contract a fixar** is the contract's, not typed: it is shown as text ("Adicional do contrato: R$ 1,00 / sc").
-- **The producer's note:** with "Não tem nota" the block "Impostos retidos" is hidden, the request goes with `withholding_tax_ids: []` (also from a member who cannot read the taxes), and the parcelas must add up to the gross value. The taxes the clerk had checked come back if the answer changes to one of the "Sim". Before there is a price or a quantity the text is "O produtor recebe o valor cheio da compra, calculado quando houver preço e quantidade. Nada vai para a guia do governo."
+- **The producer's note:** with "Não tem nota" the block "Impostos retidos" is hidden, the request goes with `withholding_tax_ids: []` (also from a member who cannot read the taxes), and the parcelas must add up to the gross value. The taxes the clerk had checked come back if the answer changes to one of the "Sim". Before there is a price or a quantity the text is "O produtor recebe o valor cheio da compra, calculado quando houver preço e quantidade. Nada vai para a guia do mês."
 - **The taxes** (the block "Impostos retidos"):
   - The form **always sends what it shows**: the list of checked taxes, empty when none, so the producer's setting changing meanwhile never changes what the clerk saw. A member who cannot read the taxes (`withholding_tax:read`) sends nothing, and the API applies the producer's own setting (AC-2, AC-3); the block then says "Os impostos do produtor serão retidos como o cadastro dele manda. Você não tem permissão para ver quais são." and the "Resumo" has no tax lines.
   - **Each amount** is `gross × rate ÷ 10.000`, rounded half up to the cent, for each tax on its own and never on another tax's amount; the net is the gross minus the amounts. The screen works it out as the backend does (`lib/units.ts`, next to `valueOf`) and shows it in the "Resumo"; the API's number is the one saved (AC-5, AC-6).
@@ -193,7 +198,7 @@ A purchase without a time (registered before the field existed), only in the "De
 
 ### The summary and the due date
 
-"Resumo" is computed on the screen as the backend does (7.1, `valueOf`): the price per saca is the entry's price plus the adicional; the value is `quantity × price ÷ 60.000` rounded half up. It is a `dl` with two rows, **Preço** and **Valor**, and a third, **Vencimento**, only for "Definir depois". **With taxes checked** (and a price), "Valor" is called **Valor da compra** and is followed by one row per checked tax ("{nome} ({percentual}%)", the amount with the minus sign, `text-destructive` not used: the sign and the word carry it) and a last row, **A pagar ao produtor**, the net value. A company or a purchase with no tax checked keeps the two-row summary of before. The price row carries its detail in `text-muted-foreground` beside the figure:
+"Resumo" is computed on the screen as the backend does (7.1, `valueOf`): the price per saca is the entry's price plus the adicional; the value is `quantity × price ÷ 60.000` rounded half up. It is a `dl` with two rows, **Preço** and **Valor**, and a last one, **Vencimento**: the date of the field above, or the sentence of the due line for "Definir depois" (absent with a contract or parcelas, whose line is right above). **With taxes checked** (and a price), "Valor" is called **Valor da compra** and is followed by one row per checked tax ("{nome} ({percentual}%)", the amount with the minus sign, `text-destructive` not used: the sign and the word carry it) and a last row, **A pagar ao produtor**, the net value. A company or a purchase with no tax checked keeps the two-row summary of before. The price row carries its detail in `text-muted-foreground` beside the figure:
 
 | Priced by | Detail beside "Preço" |
 |---|---|
@@ -201,15 +206,15 @@ A purchase without a time (registered before the field existed), only in the "De
 | A fixed contract | "(preço do contrato)" |
 | A contract a fixar | "(lousa R$ 120,00 + adicional do contrato R$ 1,00)" |
 
-**What goes to the guide** is a line under the `dl`: "Vai para a guia do governo: R$ 357,95." (the sum of the checked taxes), or "Nada vai para a guia do governo." when the note was answered and no tax is checked, or there is no note. Without a note the `dl` keeps "Valor da compra" and "A pagar ao produtor", equal. The line is absent when the company has no active tax and the purchase has a note, and when the member cannot read the taxes.
+**What goes to the guide** is a line under the `dl`: "Vai para a guia do mês: R$ 357,95." (the sum of the checked taxes), or "Nada vai para a guia do mês." when the note was answered and no tax is checked, or there is no note. Without a note the `dl` keeps "Valor da compra" and "A pagar ao produtor", equal. The line is absent when the company has no active tax and the purchase has a note, and when the member cannot read the taxes.
 
-With no price yet the row is "—", and so is "Valor" until the quantity is typed. A hidden polite status repeats the summary in one sentence, at most once per second ("Preço R$ 61,00 / sc (lousa R$ 59,00 + adicional R$ 2,00). Valor da compra R$ 21.960,00. Funrural R$ 357,95. A pagar ao produtor R$ 21.602,05. Vai para a guia do governo: R$ 357,95. A conta a pagar vence em 09/03/2026.").
+With no price yet the row is "—", and so is "Valor" until the quantity is typed. A hidden polite status repeats the summary in one sentence, at most once per second ("Preço R$ 61,00 / sc (lousa R$ 59,00 + adicional R$ 2,00). Valor da compra R$ 21.960,00. Funrural R$ 357,95. A pagar ao produtor R$ 21.602,05. Vai para a guia do mês: R$ 357,95. A conta a pagar vence em 09/03/2026.").
 
-The **due line** says when the conta falls due, from the table of "Titles". It sits in "O pagamento", under the options of "Como pagar" and tied to them by `aria-describedby`; the block is absent for "Definir depois", where "Vencimento" in the Resumo says it instead. A sale's dialog (`sale.md`) writes the same lines with "A conta a receber" and "venda".
+The **due line** says when the conta falls due, from the table of "Titles". It sits in "O pagamento", under the options of "Como pagar" and tied to them by `aria-describedby` (with the lousa and a single conta, under the field "Vencimento" and tied to it); the block is absent for "Definir depois", where "Vencimento" in the Resumo says it instead. A sale's dialog (`sale.md`) writes the same lines with "A conta a receber" and "venda".
 
 | Priced by | Due line |
 |---|---|
-| The lousa of the day | "A conta a pagar vence em {data da compra}." |
+| The lousa of the day | the lines of `default-term.md`; without a term, "A conta a pagar vence em {data da compra}." |
 | A fixed contract, a prazo with days | "…vence em {data + dias}, {N} dias depois da compra." (1 day: "1 dia depois da compra"; 0 days: "…vence em {data da compra}." with no tail) |
 | A contract with a fixed date | "…vence em {data do contrato}." (when it has passed: "…vence em {data da compra}: a data do contrato já passou.", Q40) |
 | A contract sobre rodas | "…vence em {data da compra}." |
@@ -222,12 +227,12 @@ The **due line** says when the conta falls due, from the table of "Titles". It s
 | Action | What it does | Call |
 |---|---|---|
 | Registrar compra (a contract a fixar: "Registrar fixação"; submit; Enter) | on 201: toast "Compra registrada." ("Fixação registrada."), goes to `/comercial/compras/{id}`, where the page waits for the stock (6.13) | `POST /purchases` (`finance_purchase_register`) |
-| Registrar e adicionar outra | registers, shows the toast, keeps the product, the harvest, the date, and the way of pricing; the time is not carried; clears the producer, the quantity, the contract, the adicional, the answer about the note and the parcelas; focus on "Produtor" | `POST /purchases` |
-| Usar tudo | fills the quantity with the producer's balance in the chosen harvest | none |
+| Registrar e adicionar outra | registers, shows the toast, keeps the product, the harvest, the date, and the way of pricing; the time is not carried; clears the producer, the quantity, the contract, the adicional, the answer about the note, the due date typed and the parcelas; focus on "Produtor" | `POST /purchases` |
+| Usar tudo | fills the quantity with the producer's exact balance in the chosen harvest | none |
 | Lançar lousa | opens the dialog of `board-prices.md` | `POST /board-prices` |
 | Cancelar | back to `/comercial/compras` (or to the contract, when it came from one); with unsaved changes, asks "Descartar as alterações?"; a new one without `purchase:read` goes to `/`, and the list in the breadcrumb is not a link | none |
 
-**The request** is `producer_id`, `product_id`, `harvest_id` (`null` for sem safra), `quantity` (grams), `purchased_on` (`yyyy-MM-dd`, not in the future), `purchased_at` (the moment, with the Brasília offset), and **one** of `spot_price: { board_price_id, premium }`, `contract: { contract_id, board_price_id }` (`board_price_id` only for a contract a fixar), or neither; `withholding_tax_ids` (the checked taxes, possibly empty; absent when the member cannot read the taxes); and `installments` (`[{ due_on, amount }]`) when the person chose to split, only with a price and adding up to the purchase's **net value** (the purchase's value minus the taxes withheld). The answer (201) is the purchase, with `stock_movement_id` still `null`. When it came from a contract, the producer, product, and harvest are the contract's and are shown as `LabeledValue`s with the link "Esta compra não é deste contrato? Registrar uma compra comum" (which drops `contrato` and unlocks the three).
+**The request** is `producer_id`, `product_id`, `harvest_id` (`null` for sem safra), `quantity` (grams), `purchased_on` (`yyyy-MM-dd`, not in the future), `purchased_at` (the moment, with the Brasília offset), and **one** of `spot_price: { board_price_id, premium }`, `contract: { contract_id, board_price_id }` (`board_price_id` only for a contract a fixar), or neither; `due_on` with `spot_price` and no `installments` (the date shown; absent while the default isn't known); `withholding_tax_ids` (the checked taxes, possibly empty; absent when the member cannot read the taxes); and `installments` (`[{ due_on, amount }]`) when the person chose to split, only with a price and adding up to the purchase's **net value** (the purchase's value minus the taxes withheld). The answer (201) is the purchase, with `stock_movement_id` still `null`. When it came from a contract, the producer, product, and harvest are the contract's and are shown as `LabeledValue`s with the link "Esta compra não é deste contrato? Registrar uma compra comum" (which drops `contrato` and unlocks the three).
 
 ## States and texts
 
@@ -235,12 +240,13 @@ The **due line** says when the conta falls due, from the table of "Titles". It s
 |---|---|
 | Loading a prefilled contract or partner | the field shows a `Skeleton` for the name |
 | Loading the balance | "Disponível:" with a short `Skeleton`; the form is usable meanwhile |
+| A closed harvest chosen (also one filled in by the address) | at the top, as soon as it is chosen, a `warning` `Alert` (`role="status"`): "A safra {nome} está fechada. Esta compra só será aceita depois que a safra for reaberta.", with the link "Ver a safra" (`harvest:read` and `finance_report:read`) and, for who isn't the owner, "Só o dono da companhia pode reabrir o fechamento.". From `GET /harvest-closings?harvest_id=&per_page=1`, only with `finance_report:read`; nothing while it loads or fails. It does not stop the form: the API is the one that refuses |
 | Submitting | "Registrando…" with `Spinner` on the button; the form disabled |
-| 422 `negative_balance_unconfirmed` (#72; replaces `insufficient_stock`) | the confirmation dialog of `inventory/negative-balance.md`, section 4, then the same request with `confirm_negative_balance: true`. "Voltar" or Esc sends nothing and puts the focus on "Quantidade". Built (H4) |
-| (old) 422 `insufficient_stock` | no longer comes for a purchase. Before #72: `FieldError` under the quantity: the API's message ("O produtor não tem essa quantidade desse grão e dessa safra no armazém.") and "O produtor tem {x} sc nesta safra." when the balance is known (AC-8) |
+| 422 `purchase_above_balance` | under "Quantidade", which takes the focus: the API's message and what to do ("More than the producer has", at the end); what was typed stays, and nothing is asked |
 | 422 `board_price_missing` | under "Lousa usada": the API's message and the button "Lançar lousa" |
 | 422 `board_price_not_in_effect` | under "Lousa usada": the API's message and "Confira o preço e envie de novo."; the list is fetched again and the line and the price updated; nothing is sent by itself |
 | 422 `contract_harvest_mismatch`, `contract_mismatch`, `contract_closed` | under "Contrato": the API's message; the contracts are fetched again |
+| 422 `harvest_closing_in_force` | the form's `Alert`: the API's message, which names the closed harvest and says to reopen it, followed by "Só o dono da companhia pode reabrir o fechamento." for who cannot read the closings; the closings are read again, so the warning above shows; what was typed stays |
 | 422 `installments_total_mismatch` ("O total das parcelas deve ser igual ao valor a pagar ao produtor (o valor da compra menos os impostos retidos).") | under the sum line: the API's message |
 | 422 `withholding_tax_inactive` ("O imposto {nome} está inativo e não é retido em novas compras.") | under "Impostos retidos": the API's message; the taxes are fetched again (an owner turned one off while the form was open) |
 | 422 `invalid` on `withholding_tax_ids` ("Os impostos retidos somam 100% ou mais do valor da compra.") | under "Impostos retidos": the API's message |
@@ -262,10 +268,11 @@ The **due line** says when the conta falls due, from the table of "Titles". It s
 The same rules as in `title-form.md`, "Sending again". What is particular here:
 
 - The pending key is of the path `/purchases`, one for the form with and without a contract.
-- **Negative balance:** `confirm_negative_balance` is part of the request, so after the confirmed purchase loses its answer, the same values go again already confirmed, and the dialog doesn't come twice. Any other answer, or a change in the form, makes the next request ask again. A form opened again doesn't know that it was confirmed: if the purchase was saved, the answer is `idempotency_key_reused`; if not, the dialog asks again. The repeated answer brings no negative balances, so nothing is said about the producer's balance.
+- **Above the contract:** `confirm_over_contract` is part of the request, so after the confirmed purchase loses its answer, the same values go again already confirmed, and the dialog doesn't come twice. Any other answer, or a change in the form, makes the next request ask again. A form opened again doesn't know that it was confirmed: if the purchase was saved, the answer is `idempotency_key_reused`; if not, the dialog asks again.
+- **The quantity** goes again in the same grams, also when it was typed as the balance shown and that balance is now zero.
 - After a lost answer or an earlier record the purchases, the contas a pagar, the contracts, the commissions and the stock balances are read again. "Disponível:" shows the new balance, but the harvest already in the form stays, also when it was the suggested one, so what goes again is the same purchase.
 - The stock and what is left in the contract are the API's to check: a purchase already saved is answered as such, also when its grain no longer fits.
-- **Lost answer:** the clock stops. Date and time keep the instant that was sent, and the resend carries the same `purchased_on`, `purchased_at` and lousa, so the same key finds the same request. Released when the person edits the date or the time, or on any other answer. A confirmation for a negative balance resends the same instant.
+- **Lost answer:** the clock stops. Date and time keep the instant that was sent, and the resend carries the same `purchased_on`, `purchased_at`, `due_on` and lousa, so the same key finds the same request. Released when the person edits the date or the time, or on any other answer. A confirmation above the contract resends the same instant.
 - A date the person never typed follows the day after midnight. A form opened again after a lost answer has a new instant (unless the same date and time are typed), so the API answers `idempotency_key_reused` when the purchase was saved.
 
 ## Responsive
@@ -292,7 +299,7 @@ From `docs/product/features/contract-payment-modalities.md`:
 | AC-4 (a fixation of 200 sacas at 11:00, with the lousa of R$ 120,00 from 08:00 and R$ 121,50 from 14:00 and an adicional of R$ 1,00, is a purchase at R$ 121,00, R$ 24.200,00, keeping the 08:00 entry) | "Por um contrato" a fixar with the lousa used preselected (the 08:00 entry at 11:00, or chosen from the day's list at 15:00); the summary shows R$ 121,00 / sc and R$ 24.200,00 |
 | AC-5 (a later lousa does not change the purchase) | the entry is chosen here and copied; `purchase.md` shows it |
 | AC-6 (no lousa in effect is `board_price_missing`) | the warning with "Lançar lousa", and the API's refusal |
-| AC-8 (a fixation above the producer's balance is `insufficient_stock`) | "Disponível", and the error under the quantity |
+| AC-8 (a fixation above the producer's balance is refused; since 2026-12-30, `purchase_above_balance`) | "Disponível", and the refusal under the quantity |
 | AC-11 (the due date by the modality) | the due-date line of the summary |
 
 Stories: "As a grain buyer, I want a producer's fixation to take the lousa in effect at that moment, so that I don't type the price, and a later change of the lousa doesn't change it." and "As a financial clerk, I want each purchase, sale, or fixation to generate its payable or receivable on the right due date, so that the cash flow is right."
@@ -323,11 +330,11 @@ The form is already above the threshold of 6.20 (13 questions before the taxes).
 | 3 | O pagamento | "Como pagar", "Parcelas" | when priced (dropped for "Definir depois", 6.20) | `installments` |
 | 4 | Conferir | the groups of the steps, the "Resumo" (price, value, each tax, net), the due line, and the move of the stock | always | none |
 
-The review keeps the consequence sentence (what the stock and the conta do). **Draft:** `formId` is `compra-de-graos`; nothing is `sensitive`. **Errors to steps:** `producer_id`, `product_id`, `harvest_id`, `quantity`, `purchased_on`, `purchased_at`, `insufficient_stock` to 1; `board_price_*`, `contract_*`, `withholding_tax_*` to 2; `installments_total_mismatch` to 3. **Link parameters** (`contrato`, `produtor`, `produto`, `safra`) answer step 1, so a form opened from a contract opens on step 2. "Registrar e adicionar outra" keeps the product, the harvest, the date, and the way of pricing, and so reopens on step 1 (the producer is cleared).
+The review keeps the consequence sentence (what the stock and the conta do). **Draft:** `formId` is `compra-de-graos`; nothing is `sensitive`. **Errors to steps:** `producer_id`, `product_id`, `harvest_id`, `quantity`, `purchased_on`, `purchased_at`, `purchase_above_balance` to 1; `board_price_*`, `contract_*`, `withholding_tax_*` to 2; `installments_total_mismatch` to 3. **Link parameters** (`contrato`, `produtor`, `produto`, `safra`, `ticket`) answer step 1, so a form opened from a contract opens on step 2. "Registrar e adicionar outra" keeps the product, the harvest, the date, and the way of pricing, and so reopens on step 1 (the producer is cleared).
 
 ## Open points
 
-- The list of the day's lousa entries (Q36) is answered by `in_effect_on`. The due date after a contract's fixed date (Q40) and a quantity above the contract (Q45) stay open in `design-system.md`, 14.2.
+- The list of the day's lousa entries (Q36) is answered by `in_effect_on`. The due date after a contract's fixed date (Q40) stays open in `design-system.md`, 14.2. A quantity above the contract (Q45) is answered at the end.
 - The harvest suggestion (the largest balance of the producer) is the screen's convenience, not a rule; the field always lets the person choose.
 - The installments' count limit (60) is the screen's.
 
@@ -338,3 +345,96 @@ Wins over the text above, on the form and on "Definir preço":
 - "Preço por saca" replaces "Adicional por saca": filled with that lousa (plus the contract's adicional for one a fixar), editable above or below; a different price shows "R$ 1,50 por saca abaixo da lousa." (or "acima"). Empty without any lousa, and it may be typed. Errors: "Informe o preço por saca.", "Lance a lousa ou digite o preço.".
 - "Registrar e adicionar outra" also drops a typed price: the next purchase starts from the last lousa.
 - Read-only without "Negociar preço" is written and off until CVR-04 is answered.
+
+## The sacks above a fixed-price contract (user, 2026-12-29 and 2026-12-30)
+
+Wins over the text above, on the form and on "Definir preço". Rule: `backend/crates/finance/docs/purchases-sales-withdrawals.md`, "Above a fixed-price contract". Example: 400 sc bought, 300 sc left in contract 015.
+
+```
+| Contrato                                                         |
+| [ Contrato de compra 015 · João da Silva                     v ] |
+| Preço do contrato: R$ 110,00 / sc.                               |
+| Esta compra passa do que falta no contrato: 300,00 sc.           |
+| Preço das sacas acima do contrato                                |
+| [ R$ 120,00 ] por saca                                           |
+| São 100,00 sc.                                                   |
+```
+
+- **The field** "Preço das sacas acima do contrato" exists only with a fixed-price contract and a quantity above what is left of it. It starts filled in with the contract's price; empty or zero is "Informe o preço por saca.". Another contract starts from that contract's price. "Negociar preço", while off, does not lock it; once on, it does, as for "Preço por saca".
+- **Resumo:** with two prices, "Preço" has a line for each part ("300,00 sc a R$ 110,00 (preço do contrato)", "100,00 sc a R$ 120,00 (acima do contrato)") and "Valor" is the sum, each part rounded on its own. The taxes and the parcelas use that sum. A part with no sack (a contract already full) is not shown. "Definir preço" says the same in its one line: "Preço: 300,00 sc a R$ 110,00 (preço do contrato) e 100,00 sc a R$ 120,00 (acima do contrato) · Valor: R$ 45.000,00".
+- **The request** gains `price_per_sack` and `over_contract_quantity` (the grams above the contract that the screen shows), only when the price typed is not the contract's.
+- A person without `contract:read` never sees the field: the contract cannot be chosen.
+
+| State | What the user sees |
+|---|---|
+| 422 `allocation_over_contract` | the dialog "Lançar acima do contrato?" with the API's message and, for a fixed-price contract, "Ficam 300,00 sc a R$ 110,00 (preço do contrato) e 100,00 sc a R$ 120,00 (acima do contrato): total R$ 45.000,00." ("Ficam 400,00 sc a R$ 110,00 (preço do contrato): total R$ 44.000,00." with one price). "Lançar assim mesmo" sends the same request with `confirm_over_contract: true`; "Cancelar" saves nothing |
+| 409 `over_contract_changed` (another purchase entered, or was undone, meanwhile) | the contract is read again and the same dialog comes back with the API's message and the new parts and total; confirming sends the new grams. "Cancelar" saves nothing and leaves the new figures on the screen. When the contract can't be read, only the message, in a toast |
+| The refusal came and the field was not on the screen (another purchase entered first) | no question: the API's message in a toast, and the field, now on the screen, takes the focus |
+| The total changed and the purchase has parcelas | no question: the API's message in a toast, and "A soma das parcelas deve ser igual a R$ 48.000,00." in the parcelas |
+| 422, and the contract was never read (it can't be read now either) | the question with the API's message alone |
+| 422 `invalid` on `price_per_sack` with a fixed-price contract (nothing passes it any more) | the API's message in the `Alert` at the top; the contract is read again and the field goes away |
+| Lost answer | the figures that were sent stay on the screen, although the contract read again may already count the purchase, so the same request goes again |
+
+## More than the producer has (user, 2026-12-29 and 2026-12-30)
+
+`docs/product/features/purchase-above-balance.md`, AC-5 and AC-7. Example: João has 100,00 sc in Milho 2026 and 50,00 sc without harvest, and 150 sc were typed.
+
+```
+| Quantidade                                                       |
+| [ 150 ] [ sc v ]                                                 |
+| (!) O produtor tem 100,00 sc (6.000 kg) nesta safra. A compra    |
+|     não pode passar disso.                                       |
+| [ Comprar 100,00 sc ]                                            |
+| Ele também tem 50,00 sc sem safra. Faça uma compra para cada     |
+| saldo.                                                           |
+| Falta entrar algum ticket dele? Ver tickets                      |
+| O grão ainda vai chegar? Registre um contrato de compra.         |
+| (9.000 kg)                                                       |
+```
+
+| Line | When | What it does |
+|---|---|---|
+| "Comprar 100,00 sc" (`outline`) | he has more than zero in this harvest, and less than was typed | fills in the exact balance, takes the refusal away and puts the focus on "Quantidade"; nothing is sent |
+| "Ele deve 20,00 sc nesta safra." and "Ver dívidas de grão" | he has less than zero | opens "Dívidas de grão" on that debt |
+| "Ele também tem 50,00 sc sem safra e 30,00 sc em Milho 2025. Faça uma compra para cada saldo." | he has the same grain elsewhere; a balance that reads 0,00 sc is left out | text only |
+| "Falta entrar algum ticket dele?" and "Ver tickets" | always; the link needs `ticket:read` | opens the tickets with the producer in the filter, of every period |
+| "O grão ainda vai chegar? Registre um contrato de compra." | always, except in a purchase under a contract; the link needs `contract:create`, without it the sentence is text | opens a new purchase contract with the producer, the product and the harvest filled in |
+
+- The figures need `stock_balance:read`. Without it the API's message has no figure and only the last two lines show.
+- The links open in another tab, and say so to a screen reader, so nothing typed is lost.
+- After the refusal the balances are read again and the harvest stays the one that was refused, also when it was suggested. Another producer, product or harvest, or another quantity, takes the refusal away.
+- **A figure that reads as the balance is the balance.** 33.442,5 kg reads "557,38 sc", which is 33.442,8 kg: "Usar tudo", "Comprar 557,38 sc" and 557,38 typed all buy the 33.442,5 kg, and the form shows "(33.442,5 kg)"; 557,39 is refused. Only in sacas (kilos go as typed), and never when it would pass what is left of the contract by some grams.
+- A grain already bought may take some seconds to leave the balance shown; the API counts it, so its figure is then the smaller one. "Comprar" is not offered with a figure that covers what was refused.
+
+## Opened from a scale ticket (user, 2026-12-29)
+
+`docs/product/features/note-on-ticket.md`, AC-1 to AC-5. "Registrar compra" on the ticket's page (`screens/weighing/ticket.md`) opens `/comercial/compras/nova?ticket={id}`. Reads `GET /tickets/{id}` (`ticket:read`) and `GET /purchases` (`purchase:read`). The request says nothing about the ticket, and the ticket doesn't change.
+
+```
+| (i) Preenchido pelo ticket 48213, de 28/10/2026. Confira antes   |
+|     de registrar: nada foi salvo ainda.                          |
+| Produtor [ João da Silva v ]   Produto [ Milho v ]               |
+| Safra    [ Milho 2026    v ]   Data e hora: as in any purchase   |
+| (i) João da Silva já vendeu Milho desde 28/10/2026:              |
+|     495,00 sc em 30/10/2026. Ver a compra                        |
+| Quantidade [ 495,00 ] [ sc v ]                                   |
+```
+
+| Field | Comes from |
+|---|---|
+| Produtor, Produto | the partner and the grain linked to the ticket |
+| Safra | the harvest where the stock posted the grain (`posted_harvest_id`, or "Sem safra" with `posted_without_harvest`), chosen by a person or picked by the date; when the ticket doesn't say it, the harvest chosen on it, or "Sem safra" when a person left it so; otherwise today's suggestion, with "Sugerida" |
+| Quantidade | the final weight that went to the stock (`stock_weight_kg`; the net weight on a ticket posted before it was kept). In sacas, or in quilos when 2 decimals would round it (29.710,5 kg) |
+
+- The price, the date, the time and the answer about the note are never filled in from the ticket. Every field can be changed.
+- The day is the second weighing's, in Brasília.
+- The first notice goes away when the form is cleared for another purchase, and when a save may have happened (a lost answer, an earlier record): "nada foi salvo ainda" would no longer be true.
+- **Already sold:** the three latest purchases of the producer and the product from the ticket's day on, without the canceled and the undone ones, while the two fields are still the ticket's. It never blocks, and the links open in another tab. Without `purchase:read`, or when the list can't be read, it is absent.
+- With `contrato` in the same address the ticket is not read.
+
+| State | What the user sees |
+|---|---|
+| Reading the ticket | the page's skeleton, as for `contrato` |
+| Removed, of another company, or one that no purchase comes from (an exit, a pesagem avulsa, the company's grain, a product that isn't grain, out of the stock: only by an address typed by hand) | the empty form and the warning "Ticket não encontrado." |
+| The ticket can't be read | the empty form, "Não foi possível ler o ticket." and "Tentar de novo". What was typed stays while it fails; once the ticket is read, the form opens again filled by it |
+| Without `ticket:read` | the empty form, with no request and no message |

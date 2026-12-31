@@ -35,7 +35,7 @@ pub async fn documents(
     .bind(company_id)
     .fetch_all(&mut *conn)
     .await?;
-    let views = views_in(conn, company_id, &ids).await?;
+    let views = views_in(conn, company_id, &ids, &[]).await?;
     let versions = versions_in(conn, company_id, &ids).await?;
     let duplicates: HashSet<Uuid> = sqlx::query_scalar::<_, Uuid>(
         "SELECT v.document_id FROM finance.document_versions v

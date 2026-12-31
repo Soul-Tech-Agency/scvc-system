@@ -5,6 +5,7 @@ use std::sync::Arc;
 use shared_kernel::{Actor, PageMeta, PageRequest, UseCaseError};
 use uuid::Uuid;
 
+use super::charge::RESIDUE_DEBT_CHARGE_ACTIVE;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::ports::shareholder_directory::ShareholderDirectory;
 use crate::application::repositories::traits::grain_debt_repository::{
@@ -51,6 +52,7 @@ pub struct ListGrainDebtsUseCase {
     harvest_repository: Arc<dyn HarvestRepository>,
     partner_directory: Arc<dyn PartnerDirectory>,
     shareholder_directory: Arc<dyn ShareholderDirectory>,
+    residue_charge: bool,
 }
 
 fn acts_in_person(actor: &Actor) -> bool {
@@ -71,6 +73,7 @@ impl ListGrainDebtsUseCase {
             harvest_repository,
             partner_directory,
             shareholder_directory,
+            residue_charge: RESIDUE_DEBT_CHARGE_ACTIVE,
         }
     }
 
@@ -184,6 +187,11 @@ impl ListGrainDebtsUseCase {
                 let is_grain = labels
                     .product(debt.product_id)
                     .is_some_and(|product| product.is_grain());
+                let charged_in_money = if is_residue {
+                    self.residue_charge
+                } else {
+                    is_grain
+                };
                 let offset_sources = if is_grain {
                     sources_of(&debt)
                 } else {
@@ -195,11 +203,7 @@ impl ListGrainDebtsUseCase {
                     owner_is_shareholder,
                     is_residue,
                     actions: GrainDebtActions {
-                        charge: in_person
-                            && actor.is_owner()
-                            && is_grain
-                            && !is_residue
-                            && !owner_is_shareholder,
+                        charge: in_person && actor.is_owner() && charged_in_money,
                         offset: in_person && actor.is_owner() && is_grain,
                         waive: in_person && actor.is_owner(),
                     },
@@ -233,6 +237,7 @@ mod tests {
     use crate::enterprise::value_objects::crop::Crop;
     use crate::enterprise::value_objects::product::category::ProductCategory;
     use crate::enterprise::value_objects::product::measurement_unit::MeasurementUnit;
+    use crate::enterprise::value_objects::product::sub_items::FeedType;
 
     struct Debts {
         company_id: Uuid,
@@ -398,7 +403,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_shareholder_debt_and_a_residue_debt_are_not_charged_but_may_be_offset() {
+    async fn a_shareholder_debt_is_charged_and_a_residue_debt_is_not() {
         let debts = debts();
 
         let response = debts
@@ -410,7 +415,7 @@ mod tests {
         assert_eq!(
             response.data[0].actions,
             GrainDebtActions {
-                charge: false,
+                charge: true,
                 offset: true,
                 waive: true
             }
@@ -423,6 +428,44 @@ mod tests {
                 waive: true
             }
         );
+    }
+
+    #[tokio::test]
+    async fn the_owner_may_charge_a_residue_debt_once_its_switch_is_on_but_no_other_feed() {
+        let debts = debts();
+        let company_id = debts.company_id;
+        let feed = |name| {
+            let category = ProductCategory::AnimalFeed(FeedType::CrackedCorn);
+            Product::new(company_id, name, category, MeasurementUnit::Kilogram).unwrap()
+        };
+        let (quirera, bran) = (feed("Quirera"), feed("Farelo"));
+        let owed = |product: &Product| (company_id, product.id(), Some(debts.ana), None);
+        let usecase = ListGrainDebtsUseCase {
+            grain_debt_repository: Arc::new(
+                FakeGrainDebtRepository::default()
+                    .with_balance(owed(&quirera), -1_200_000)
+                    .with_balance(owed(&bran), -600_000)
+                    .with_residue(company_id, quirera.id()),
+            ),
+            product_repository: Arc::new(FakeProductRepository::with(vec![quirera, bran])),
+            residue_charge: true,
+            ..debts.usecase
+        };
+        let member = member(company_id, &["stock_balance:read", "movement:create"]);
+        let assistant = owner(company_id).with_assistant_connection(Uuid::now_v7());
+
+        for (actor, charges) in [
+            (owner(company_id), true),
+            (member, false),
+            (integration(company_id, &["stock_balance:read"]), false),
+            (assistant, false),
+        ] {
+            let rows = usecase.handle(&actor, request()).await.unwrap().data;
+
+            assert_eq!(rows[0].debt.open_quantity, 1_200_000);
+            assert_eq!(rows[0].actions.charge, charges);
+            assert!(!rows[1].actions.charge);
+        }
     }
 
     #[tokio::test]

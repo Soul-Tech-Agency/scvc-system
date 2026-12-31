@@ -10,6 +10,8 @@ pub mod labels;
 pub mod observation;
 pub mod people;
 pub mod responsibles;
+pub mod routine;
+pub mod routine_run;
 pub mod sector;
 #[cfg(test)]
 mod sector_caretakers_tests;
@@ -18,12 +20,20 @@ pub mod task_comment;
 pub mod task_file;
 pub mod task_step;
 
-use shared_kernel::{Actor, CallerKind, DomainError, PageRequest, UseCaseError};
+use shared_kernel::{Caller, CallerKind, DomainError, PageRequest, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::ports::member_directory::MemberDirectory;
 use crate::application::repositories::traits::area_repository::AreaRepository;
 use crate::enterprise::value_objects::people::not_a_member;
+
+fn not_an_active_area() -> UseCaseError {
+    DomainError::Invalid {
+        field: "area_id",
+        message: "Escolha uma área ativa.".to_string(),
+    }
+    .into()
+}
 
 async fn require_active_area(
     areas: &dyn AreaRepository,
@@ -37,16 +47,12 @@ async fn require_active_area(
     if active {
         Ok(())
     } else {
-        Err(DomainError::Invalid {
-            field: "area_id",
-            message: "Escolha uma área ativa.".to_string(),
-        }
-        .into())
+        Err(not_an_active_area())
     }
 }
 
-fn require_system(actor: &Actor) -> Result<(), UseCaseError> {
-    match actor.caller().kind() {
+fn require_system(caller: &Caller) -> Result<(), UseCaseError> {
+    match caller.kind() {
         CallerKind::System => Ok(()),
         _ => Err(UseCaseError::Forbidden("system")),
     }

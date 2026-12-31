@@ -10,9 +10,11 @@ use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use super::check_weight::weight_check_json;
+use super::register_manual::MANUAL_APPROVAL_ACTIVE;
 use super::{
     TicketAliasMap, TicketLabels, TicketSources, ensure_covers_no_ticket, ensure_harvest_open,
-    ensure_old_one_reviewed, personal_fields, stock_requested, ticket_json,
+    ensure_old_one_reviewed, manual_ticket_discounts, personal_fields, stock_requested,
+    ticket_json,
 };
 use crate::application::repositories::traits::ticket_repository::{
     ManualChoices, TicketAliases, TicketRepository,
@@ -24,10 +26,13 @@ use crate::enterprise::entities::ticket::{
 };
 use crate::enterprise::value_objects::direction::Direction;
 use crate::enterprise::value_objects::discount_values::{DiscountWeight, weight_field};
+use crate::enterprise::value_objects::manual_discount::{
+    ManualDiscount, ManualDiscountKind, manual_discounts,
+};
 use crate::enterprise::value_objects::manual_ticket::{
     MANUAL_OWN_STOCK_CODE, SourceDocument, WEIGHT_CONFIRMATION_MESSAGE,
-    WEIGHT_CONFIRMATION_REQUIRED, check_manual_gross, check_not_future, manual_trailer_plates,
-    needs_weight_confirmation,
+    WEIGHT_CONFIRMATION_REQUIRED, check_manual_gross, check_not_future, manual_tractor_plate,
+    manual_trailer_plates, needs_weight_confirmation,
 };
 use crate::enterprise::value_objects::participant_link::ParticipantLink;
 use crate::enterprise::value_objects::plate::Plate;
@@ -64,6 +69,8 @@ pub struct UpdateTicketRequest {
     pub product_id: Option<Uuid>,
     pub partners: Option<Vec<(PartnerType, Option<Uuid>)>>,
     pub own_stock: Option<bool>,
+    /// The whole new list of a manual ticket, by percentage.
+    pub manual_discounts: Option<Vec<(ManualDiscountKind, Decimal)>>,
     pub source_document: Option<Option<String>>,
     pub weight_confirmed: Option<bool>,
 }
@@ -76,6 +83,7 @@ pub struct UpdateTicketResponse {
 pub struct UpdateTicketUseCase {
     ticket_repository: Arc<dyn TicketRepository>,
     sources: TicketSources,
+    approval_active: bool,
 }
 
 impl UpdateTicketUseCase {
@@ -83,6 +91,7 @@ impl UpdateTicketUseCase {
         Self {
             ticket_repository,
             sources,
+            approval_active: MANUAL_APPROVAL_ACTIVE,
         }
     }
 
@@ -109,7 +118,13 @@ impl UpdateTicketUseCase {
             let (changes, source_document) = self
                 .manual_changes(actor, user_id, &ticket, request)
                 .await?;
-            ticket.correct_manual(user_id, reason, changes, source_document)?
+            ticket.correct_manual(
+                user_id,
+                reason,
+                changes,
+                source_document,
+                self.approval_active,
+            )?
         } else {
             refuse_manual_fields(&request)?;
             let gross = request
@@ -174,11 +189,17 @@ impl UpdateTicketUseCase {
     ) -> Result<(TicketChanges, Option<Option<SourceDocument>>), UseCaseError> {
         refuse_scale_fields(&request)?;
         ticket.ensure_not_held_by_scale_removal()?;
-        refuse_weights_under_discounts(ticket, &request)?;
         let tractor_plate = match &request.tractor_plate {
             None => None,
-            Some(None) => Some(None),
-            Some(Some(plate)) => Some(Plate::parse("tractor_plate", plate)?),
+            Some(plate) => {
+                let plate = plate.as_deref();
+                let sent = Plate::parse("tractor_plate", plate.unwrap_or_default())?;
+                if sent.as_ref() == ticket.tractor_plate() {
+                    Some(sent)
+                } else {
+                    Some(Some(manual_tractor_plate(plate)?))
+                }
+            }
         };
         let trailer_plates = request
             .trailer_plates
@@ -207,6 +228,7 @@ impl UpdateTicketUseCase {
 
         let company_id = actor.company_id();
         let current = TicketAliasMap::load(&self.sources.aliases, company_id, &[ticket]).await?;
+        let discounts = corrected_discounts(ticket, &current, &request)?;
         let producer = manual_producer(
             current.links(ticket).producer,
             &request.partners,
@@ -251,12 +273,18 @@ impl UpdateTicketUseCase {
                 .filter_map(|(partner_type, id)| id.map(|id| (*partner_type, id)))
                 .collect(),
             own_stock: producer.is_some_and(|link| link.own_stock()),
+            discounts: discounts
+                .iter()
+                .flatten()
+                .map(|discount| discount.kind)
+                .collect(),
         };
-        let aliases = if choices.product_id.is_some() || !roles.is_empty() {
-            self.ticket_repository.manual_aliases(&choices).await?
-        } else {
-            TicketAliases::default()
-        };
+        let aliases =
+            if choices.product_id.is_some() || !roles.is_empty() || !choices.discounts.is_empty() {
+                self.ticket_repository.manual_aliases(&choices).await?
+            } else {
+                TicketAliases::default()
+            };
         let product = match request.product_id {
             None => None,
             Some(product_id) => Some(Some(TicketProduct::new(
@@ -310,7 +338,9 @@ impl UpdateTicketUseCase {
                 trailer_plates,
                 product,
                 participants,
-                discounts: None,
+                discounts: discounts
+                    .map(|discounts| manual_ticket_discounts(&discounts, &aliases))
+                    .transpose()?,
                 third_party: None,
             },
             source_document,
@@ -506,8 +536,6 @@ impl UpdateTicketUseCase {
 
 const REGISTRY_CHOICES: &str = "Escolha o produto e os participantes do cadastro.";
 const MANUAL_ONLY: &str = "Este campo é só do ticket manual.";
-const DISCOUNTS_HOLD_THE_WEIGHTS: &str =
-    "Este ticket tem descontos. Por enquanto, o peso e o sentido dele não podem ser corrigidos.";
 
 fn invalid(field: &'static str, message: &str) -> UseCaseError {
     UseCaseError::Domain(DomainError::Invalid {
@@ -538,42 +566,6 @@ fn refuse_scale_fields(request: &UpdateTicketRequest) -> Result<(), UseCaseError
     Ok(())
 }
 
-/// The next version types discounts on a manual ticket and works their kilograms out again when a
-/// weight changes. This one can't, so the correction waits for it.
-fn refuse_weights_under_discounts(
-    ticket: &Ticket,
-    request: &UpdateTicketRequest,
-) -> Result<(), UseCaseError> {
-    if ticket.discounts().is_empty() {
-        return Ok(());
-    }
-    let fields = [
-        (
-            "gross_weight_kg",
-            request
-                .gross_weight_kg
-                .is_some_and(|gross| gross != ticket.gross_weight_kg()),
-        ),
-        (
-            "tare_weight_kg",
-            request
-                .tare_weight_kg
-                .is_some_and(|tare| tare != ticket.tare_weight_kg()),
-        ),
-        (
-            "direction",
-            request
-                .direction
-                .as_deref()
-                .is_some_and(|direction| direction != ticket.direction().as_str()),
-        ),
-    ];
-    match fields.into_iter().find(|(_, changed)| *changed) {
-        Some((field, _)) => Err(invalid(field, DISCOUNTS_HOLD_THE_WEIGHTS)),
-        None => Ok(()),
-    }
-}
-
 fn audited(ticket: &Ticket) -> Value {
     let mut value = ticket_json(ticket);
     value["weight_check"] = weight_check_json(ticket);
@@ -596,12 +588,51 @@ fn refuse_manual_fields(request: &UpdateTicketRequest) -> Result<(), UseCaseErro
         ("product_id", request.product_id.is_some()),
         ("partners", request.partners.is_some()),
         ("own_stock", request.own_stock.is_some()),
+        ("manual_discounts", request.manual_discounts.is_some()),
         ("source_document", request.source_document.is_some()),
     ];
     match fields.into_iter().find(|(_, sent)| *sent) {
         Some((field, _)) => Err(invalid(field, MANUAL_ONLY)),
         None => Ok(()),
     }
+}
+
+/// The discounts a manual correction leaves: the ones typed, or the ticket's own percentages on
+/// the new weights, and none on an exit. `None` when nothing they depend on is sent.
+fn corrected_discounts(
+    ticket: &Ticket,
+    current: &TicketAliasMap,
+    request: &UpdateTicketRequest,
+) -> Result<Option<Vec<ManualDiscount>>, DomainError> {
+    if request.manual_discounts.is_none()
+        && request.direction.is_none()
+        && request.gross_weight_kg.is_none()
+        && request.tare_weight_kg.is_none()
+    {
+        return Ok(None);
+    }
+    let direction = request
+        .direction
+        .as_deref()
+        .map_or(Ok(ticket.direction()), str::parse::<Direction>)?;
+    let typed = match &request.manual_discounts {
+        Some(typed) => typed.clone(),
+        None if direction == Direction::Outbound => Vec::new(),
+        None => ticket
+            .discounts()
+            .iter()
+            .filter_map(|discount| {
+                let alias = current.discount(discount.alias_id())?;
+                Some((
+                    ManualDiscountKind::from_code(alias.external_id())?,
+                    discount.discount_percentage()?,
+                ))
+            })
+            .collect(),
+    };
+    let gross = request.gross_weight_kg.unwrap_or(ticket.gross_weight_kg());
+    let tare = request.tare_weight_kg.unwrap_or(ticket.tare_weight_kg());
+    manual_discounts(direction, gross.saturating_sub(tare).max(0), &typed).map(Some)
 }
 
 /// The producer a manual correction leaves, when it touches it: a partner
@@ -661,6 +692,7 @@ impl UpdateTicketRequest {
             product_id: None,
             partners: None,
             own_stock: None,
+            manual_discounts: None,
             source_document: None,
             weight_confirmed: None,
         }
@@ -1888,6 +1920,7 @@ mod manual_tests {
     use crate::application::usecases::ticket::repost_surplus::{
         RepostSurplusTicketsRequest, RepostSurplusTicketsUseCase,
     };
+    use crate::enterprise::value_objects::manual_ticket::{ManualApproval, ManualTicketData};
     use crate::enterprise::value_objects::stock_status::StockStatus;
 
     struct Setup {
@@ -1920,8 +1953,18 @@ mod manual_tests {
             }
         }
 
+        /// Typed before the approval existed: it went to the stock at once.
         async fn manual(&self, gross: i32) -> Ticket {
+            self.manual_with(gross, Vec::new()).await
+        }
+
+        async fn manual_with(
+            &self,
+            gross: i32,
+            discounts: Vec<(ManualDiscountKind, Decimal)>,
+        ) -> Ticket {
             RegisterManualTicketUseCase::new(self.world.store.clone(), self.sources())
+                .before_the_approval()
                 .handle(
                     &owner(self.world.company_id),
                     RegisterManualTicketRequest {
@@ -1932,6 +1975,7 @@ mod manual_tests {
                         own_stock: false,
                         gross_weight_kg: gross,
                         tare_weight_kg: 15_000,
+                        discounts,
                         first_weighing_at: None,
                         second_weighing_at: "2026-10-13T09:20:00-03:00".parse().unwrap(),
                         tractor_plate: Some("ABC1D23".to_string()),
@@ -2049,6 +2093,104 @@ mod manual_tests {
         );
     }
 
+    fn percentages(ticket: &Ticket) -> Vec<(Option<&str>, i64)> {
+        ticket
+            .discounts()
+            .iter()
+            .map(|discount| (discount.name(), discount.weight_grams()))
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_manual_correction_replaces_the_discounts_and_a_new_weight_works_them_out_again() {
+        let s = setup();
+        let ticket = s
+            .manual_with(
+                45_000,
+                vec![
+                    (ManualDiscountKind::Moisture, Decimal::from(4)),
+                    (ManualDiscountKind::Impurity, Decimal::ONE),
+                ],
+            )
+            .await;
+        s.rejected(&ticket);
+
+        let lighter = s
+            .correct(UpdateTicketRequest {
+                gross_weight_kg: Some(35_000),
+                ..UpdateTicketRequest::new(ticket.id(), "Peso errado")
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            percentages(&lighter),
+            [(Some("Umidade"), 800_000), (Some("Impureza"), 200_000)]
+        );
+        assert_eq!(
+            lighter.corrections()[0].fields(),
+            ["gross_weight_kg", "discounts"]
+        );
+
+        let replaced = s
+            .correct(UpdateTicketRequest {
+                manual_discounts: Some(vec![(ManualDiscountKind::Damaged, Decimal::from(2))]),
+                ..UpdateTicketRequest::new(ticket.id(), "Desconto errado")
+            })
+            .await
+            .unwrap();
+        assert_eq!(percentages(&replaced), [(Some("Avariado"), 400_000)]);
+        assert_eq!(replaced.corrections()[1].fields(), ["discounts"]);
+
+        let plate_only = s
+            .correct(UpdateTicketRequest {
+                tractor_plate: Some(Some("XYZ9A87".to_string())),
+                ..UpdateTicketRequest::new(ticket.id(), "Placa errada")
+            })
+            .await
+            .unwrap();
+        assert_eq!(percentages(&plate_only), percentages(&replaced));
+
+        let exit = s
+            .correct(UpdateTicketRequest {
+                direction: Some("outbound".to_string()),
+                ..UpdateTicketRequest::new(ticket.id(), "Era uma saída")
+            })
+            .await
+            .unwrap();
+        assert!(exit.discounts().is_empty());
+        assert_eq!(
+            invalid_field(
+                s.correct(UpdateTicketRequest {
+                    manual_discounts: Some(vec![(ManualDiscountKind::Broken, Decimal::ONE)]),
+                    ..UpdateTicketRequest::new(ticket.id(), "Desconto na saída")
+                })
+                .await
+            ),
+            "manual_discounts"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_discounts_of_a_manual_ticket_in_the_stock_do_not_change() {
+        let s = setup();
+        let ticket = s.manual(45_000).await;
+
+        let refused = s
+            .correct(UpdateTicketRequest {
+                manual_discounts: Some(vec![(ManualDiscountKind::Moisture, Decimal::ONE)]),
+                ..UpdateTicketRequest::new(ticket.id(), "Faltou a umidade")
+            })
+            .await;
+
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "ticket_in_stock",
+                ..
+            }))
+        ));
+    }
+
     #[tokio::test]
     async fn a_field_that_moves_the_stock_is_refused_while_the_ticket_is_in_the_stock() {
         let s = setup();
@@ -2069,73 +2211,6 @@ mod manual_tests {
                 ..
             }))
         ));
-    }
-
-    #[tokio::test]
-    async fn a_manual_ticket_with_the_next_versions_discounts_keeps_its_weights_and_direction() {
-        let s = setup();
-        let ticket = s.manual(45_000).await;
-        s.rejected(&ticket);
-        s.world.store.update_ticket(ticket.id(), |ticket| {
-            let moisture = Discount::new(
-                Some("Umidade"),
-                Uuid::now_v7(),
-                None,
-                Some(Decimal::from(4)),
-                DiscountWeight::from_grams(1_200_000).unwrap(),
-            )
-            .unwrap();
-            ticket
-                .correct(
-                    Uuid::now_v7(),
-                    Reason::new("Umidade digitada").unwrap(),
-                    TicketChanges {
-                        discounts: Some(vec![moisture]),
-                        ..TicketChanges::default()
-                    },
-                )
-                .unwrap();
-        });
-        s.world.store.forget_writes();
-        let request = || UpdateTicketRequest::new(ticket.id(), "Digitado errado");
-
-        for (refused, field) in [
-            (
-                UpdateTicketRequest {
-                    gross_weight_kg: Some(44_000),
-                    ..request()
-                },
-                "gross_weight_kg",
-            ),
-            (
-                UpdateTicketRequest {
-                    tare_weight_kg: Some(14_000),
-                    ..request()
-                },
-                "tare_weight_kg",
-            ),
-            (
-                UpdateTicketRequest {
-                    direction: Some("outbound".to_string()),
-                    ..request()
-                },
-                "direction",
-            ),
-        ] {
-            assert_eq!(invalid_field(s.correct(refused).await), field);
-        }
-        assert!(s.world.store.actions().is_empty());
-
-        let corrected = s
-            .correct(UpdateTicketRequest {
-                gross_weight_kg: Some(45_000),
-                tractor_plate: Some(None),
-                ..request()
-            })
-            .await
-            .unwrap();
-        assert!(corrected.tractor_plate().is_none());
-        assert_eq!(corrected.final_weight_grams(), 28_800_000);
     }
 
     #[tokio::test]
@@ -2383,6 +2458,54 @@ mod manual_tests {
     }
 
     #[tokio::test]
+    async fn a_correction_never_leaves_a_worse_plate_and_old_tickets_are_still_corrected() {
+        for typed_before in [None, Some("SEM PLACA")] {
+            let s = setup();
+            let ticket = s.manual(45_000).await;
+            let correction = |plate: Option<&str>| UpdateTicketRequest {
+                tractor_plate: Some(plate.map(str::to_string)),
+                source_document: Some(Some("000124".to_string())),
+                ..UpdateTicketRequest::new(ticket.id(), "Documento errado")
+            };
+            for refused in [None, Some(" - "), Some("NAO TEM")] {
+                assert_eq!(
+                    invalid_field(s.correct(correction(refused)).await),
+                    "tractor_plate"
+                );
+            }
+
+            let old = Plate::parse("tractor_plate", typed_before.unwrap_or_default()).unwrap();
+            s.world.store.update_ticket(ticket.id(), |ticket| {
+                let changes = TicketChanges {
+                    tractor_plate: Some(old.clone()),
+                    ..TicketChanges::default()
+                };
+                let reason = Reason::new("Digitado antes da regra").unwrap();
+                ticket
+                    .correct_manual(Uuid::now_v7(), reason, changes, None, false)
+                    .unwrap();
+            });
+            assert_eq!(
+                invalid_field(s.correct(correction(Some("NAO TEM"))).await),
+                "tractor_plate"
+            );
+            let corrected = s.correct(correction(typed_before)).await.unwrap();
+
+            assert_eq!(corrected.tractor_plate(), old.as_ref());
+            assert_eq!(
+                corrected
+                    .manual()
+                    .unwrap()
+                    .source_document
+                    .as_ref()
+                    .unwrap()
+                    .text(),
+                "000124"
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn a_correction_refuses_a_source_document_above_60_characters_and_keeps_the_ticket() {
         let s = setup();
         let ticket = s.manual(45_000).await;
@@ -2541,6 +2664,7 @@ mod manual_tests {
                     id: ticket.id(),
                     harvest_id: None,
                     post_anyway: false,
+                    reason: None,
                 },
             )
             .await
@@ -2722,7 +2846,13 @@ mod manual_tests {
             .await
             .unwrap();
 
-        assert_eq!(corrected.manual(), ticket.manual());
+        assert_eq!(
+            corrected.manual(),
+            Some(&ManualTicketData {
+                approval: ManualApproval::Waiting,
+                ..ticket.manual().unwrap().clone()
+            })
+        );
         assert_eq!(corrected.scale_code(), "M-1");
         assert_eq!(corrected.scale_id(), ticket.scale_id());
         assert!(!corrected.third_party());
@@ -2788,10 +2918,55 @@ mod manual_tests {
                     id: ticket.id(),
                     harvest_id: None,
                     post_anyway: false,
+                    reason: None,
                 },
             )
             .await;
         assert!(reposted.is_ok(), "{:?}", reposted.err());
+    }
+
+    #[tokio::test]
+    async fn an_old_ticket_undone_corrected_and_relaunched_waits_for_approval() {
+        for (corrected, waits) in [(true, true), (false, false)] {
+            let s = setup();
+            let ticket = s.manual(45_000).await;
+            s.world.store.update_ticket(ticket.id(), |ticket| {
+                ticket.record_posted(Uuid::now_v7(), None);
+                ticket.revert().unwrap();
+                ticket.record_reversed();
+            });
+            s.world.store.forget_writes();
+            let actor = member(s.world.company_id, &["ticket:update"]);
+            if corrected {
+                UpdateTicketUseCase::new(s.world.store.clone(), s.sources())
+                    .handle(
+                        &actor,
+                        UpdateTicketRequest {
+                            gross_weight_kg: Some(44_000),
+                            ..UpdateTicketRequest::new(ticket.id(), "Peso digitado errado")
+                        },
+                    )
+                    .await
+                    .unwrap();
+            }
+
+            let sent = RepostTicketUseCase::new(s.world.store.clone(), s.sources())
+                .handle(
+                    &actor,
+                    RepostTicketRequest {
+                        id: ticket.id(),
+                        harvest_id: None,
+                        post_anyway: false,
+                        reason: None,
+                    },
+                )
+                .await
+                .unwrap()
+                .data;
+
+            assert_eq!(sent.waits_for_approval(), waits);
+            assert_eq!(s.world.store.events().is_empty(), waits);
+        }
     }
 
     #[tokio::test]
@@ -2811,6 +2986,7 @@ mod manual_tests {
                     id: ticket.id(),
                     harvest_id: None,
                     post_anyway: false,
+                    reason: None,
                 },
             )
             .await
@@ -2837,6 +3013,7 @@ mod manual_tests {
                             id,
                             harvest_id,
                             post_anyway: false,
+                            reason: None,
                         },
                     )
                     .await

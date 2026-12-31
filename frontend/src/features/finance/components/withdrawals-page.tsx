@@ -15,7 +15,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { useCan, useIsOwner } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { formatCount } from "@/lib/formatters";
 import { usePageError } from "@/lib/page-hold";
 
@@ -23,14 +23,23 @@ import { withdrawalKeys, type WithdrawalListParams } from "../api/keys";
 import { useFinanceSettings, usePendingWithdrawalCount } from "../api/settings";
 import { useWithdrawals, type Withdrawal } from "../api/withdrawals";
 import { producerName, productAndHarvest, sacksText } from "../lib/commercial";
-import { WITHDRAWAL_WAIVER_TEXTS, isFullyWaived, isWaived } from "../lib/withdrawal-waiver";
+import { useCompanyWithdrawalTexts } from "../lib/company-withdrawals";
+import { WITHDRAWAL_WAIVER_TEXTS, canCharge, grainToBuy, isFullyWaived, isWaived } from "../lib/withdrawal-waiver";
 import { withdrawalCountText } from "../lib/labels";
 import { SHAREHOLDER_TEXTS } from "../lib/shareholder-exemption";
 import { isForbidden } from "../lib/page-errors";
-import { FINANCE_PATHS, historyPath, movementPath, ticketPath, titleHref, withdrawalPath } from "../lib/paths";
+import {
+  COMMERCIAL_PATHS,
+  FINANCE_PATHS,
+  historyPath,
+  movementPath,
+  ticketPath,
+  titleHref,
+  withdrawalPath,
+} from "../lib/paths";
 import { NotChargeDialog } from "./commercial-dialogs";
 import { useChipLabels, useCommercialFilters, useTicketLinks } from "./commercial-filters";
-import { CommercialStatusBadge, ShareholderBadge, TitleBadges } from "./finance-badges";
+import { GrainToBuyBadge, ShareholderBadge, TitleBadges, WithdrawalStatusBadge } from "./finance-badges";
 import { FilteredEmpty, ListCount } from "@/components/shared/list-parts";
 import {
   PartnerContractLine,
@@ -56,6 +65,13 @@ function WithdrawalWaiverBadge({ withdrawal }: { withdrawal: Withdrawal }) {
 function WaivedLine({ withdrawal }: { withdrawal: Withdrawal }) {
   if (!isWaived(withdrawal) || isFullyWaived(withdrawal)) return null;
   return <span className="block text-sm text-muted-foreground">{`${sacksText(withdrawal.waived_quantity)} isentas`}</span>;
+}
+
+function GrainToBuyLine({ withdrawal }: { withdrawal: Withdrawal }) {
+  const isFarm = useActiveCompany()?.company.kind === "farm";
+  if (grainToBuy(withdrawal) === 0) return null;
+  const text = `${sacksText(withdrawal.uncovered_quantity)} ${isFarm ? "além do saldo" : "a comprar"}`;
+  return <span className="block text-sm text-muted-foreground">{text}</span>;
 }
 
 function TitleCell({ withdrawal }: { withdrawal: Withdrawal }) {
@@ -87,6 +103,7 @@ export const WITHDRAWALS_TEXTS = {
   title: "Retiradas",
   description:
     "O produtor que tira do armazém o grão que é dele paga a taxa de secagem e limpeza por saca. A taxa vira uma conta a receber dele.",
+  farmDescription: "Quando o grão de outro dono sai do estoque da fazenda, a saída aparece aqui.",
   caption: "Lista de retiradas",
   stripTitle: "Retiradas que precisam de você",
   seePending: "Ver retiradas",
@@ -96,10 +113,12 @@ export const WITHDRAWALS_TEXTS = {
   emptyTitle: "Nenhuma retirada neste período",
   emptyText:
     "Quando um produtor tira do armazém o grão que é dele, a saída aparece aqui com a taxa de secagem e limpeza a cobrar. Escolha um período maior para ver mais.",
+  farmEmptyText:
+    "Quando o grão de outro dono sai do estoque da fazenda, a saída aparece aqui. Escolha um período maior para ver mais.",
   changePeriod: "Mudar o período",
   filteredText:
     "Nenhuma retirada corresponde ao período e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.",
-  noPending: "Nenhuma retirada está sem taxa.",
+  noPending: "Nenhuma retirada está sem taxa no período e nos filtros escolhidos.",
   settledHint: "A cobrança já tem baixa.",
 };
 
@@ -110,7 +129,8 @@ export function pendingWithdrawalsLine(count: number): string {
 }
 
 function useWithdrawalActions() {
-  const canUpdate = useCan("withdrawal:update");
+  const isFarm = useActiveCompany()?.company.kind === "farm";
+  const canUpdate = useCan("withdrawal:update") && !isFarm;
   const canSeeTitles = useCan("title:read");
   const canOpenTickets = useTicketLinks();
   const canSeeMovements = useCan("movement:read");
@@ -120,7 +140,7 @@ function useWithdrawalActions() {
     withdrawal: Withdrawal,
     handlers: { fee: () => void; notCharge: () => void; link: Parameters<typeof linkItems>[1] },
   ): RowAction[] => {
-    const open = (withdrawal.status === "pending" || withdrawal.status === "priced") && !isFullyWaived(withdrawal);
+    const open = canCharge(withdrawal);
     const hint = withdrawal.title_has_settlements ? WITHDRAWALS_TEXTS.settledHint : null;
     return [
       { kind: "link", label: "Ver retirada", href: withdrawalPath(withdrawal.id) },
@@ -151,14 +171,17 @@ type WithdrawalDialog = { kind: "fee" | "not-charge"; withdrawal: Withdrawal };
 
 function WithdrawalsList() {
   const isOwner = useIsOwner();
+  const isFarm = useActiveCompany()?.company.kind === "farm";
+  const { link: companyLink } = useCompanyWithdrawalTexts();
+  const canSeeSales = useCan("sale:read");
   const queryClient = useQueryClient();
-  const list = useCommercialFilters("withdrawal");
+  const list = useCommercialFilters(isFarm ? "farm_withdrawal" : "withdrawal");
   const { partner, ...rest } = list.params;
   const params: WithdrawalListParams = { ...rest, ...(partner ? { producer_id: partner } : {}) };
   const withdrawals = useWithdrawals(params);
   const withdrawalsError = usePageError(withdrawals);
-  const pending = usePendingWithdrawalCount();
-  const settings = useFinanceSettings();
+  const pending = usePendingWithdrawalCount({ enabled: !isFarm });
+  const settings = useFinanceSettings({ enabled: !isFarm });
   const actionsFor = useWithdrawalActions();
   const [dialog, setDialog] = useState<WithdrawalDialog | null>(null);
   const [open, setOpen] = useState(false);
@@ -195,7 +218,8 @@ function WithdrawalsList() {
         ]
       : []),
   ];
-  const stripReady = (!pending.isPending || pending.isError) && (!settings.isPending || settings.isError);
+  const stripReady =
+    isFarm || ((!pending.isPending || pending.isError) && (!settings.isPending || settings.isError));
   const firstId = rows?.[0]?.id;
   const worklist = list.shareholder === "com-taxa";
 
@@ -246,32 +270,40 @@ function WithdrawalsList() {
         <span className="flex flex-col items-end">
           <Quantity value={info.row.original.quantity} unit="sc" also="kg" abbr={info.row.original.id === firstId} />
           <WaivedLine withdrawal={info.row.original} />
-          <span className="lg:hidden">
-            <Money value={info.row.original.charge?.value ?? null} />
-          </span>
+          <GrainToBuyLine withdrawal={info.row.original} />
+          {isFarm ? null : (
+            <span className="lg:hidden">
+              <Money value={info.row.original.charge?.value ?? null} />
+            </span>
+          )}
         </span>
       ),
     }),
-    helper.display({
-      id: "fee",
-      header: "Taxa",
-      meta: { align: "right" },
-      cell: (info) => <Money value={info.row.original.charge?.fee_per_sack ?? null} per="sc" />,
-    }),
-    helper.display({
-      id: "value",
-      header: "Valor",
-      meta: { align: "right", className: "max-lg:hidden" },
-      cell: (info) => <Money value={info.row.original.charge?.value ?? null} />,
-    }),
+    ...(isFarm
+      ? []
+      : [
+          helper.display({
+            id: "fee",
+            header: "Taxa",
+            meta: { align: "right" },
+            cell: (info) => <Money value={info.row.original.charge?.fee_per_sack ?? null} per="sc" />,
+          }),
+          helper.display({
+            id: "value",
+            header: "Valor",
+            meta: { align: "right", className: "max-lg:hidden" },
+            cell: (info) => <Money value={info.row.original.charge?.value ?? null} />,
+          }),
+        ]),
     helper.display({
       id: "status",
       header: "Situação",
       cell: (info) => (
         <span className="flex flex-wrap gap-1">
-          <CommercialStatusBadge status={info.row.original.status} record="withdrawal" />
+          <WithdrawalStatusBadge status={info.row.original.status} />
           <ShareholderBadge withdrawal={info.row.original} />
           <WithdrawalWaiverBadge withdrawal={info.row.original} />
+          <GrainToBuyBadge withdrawal={info.row.original} />
         </span>
       ),
     }),
@@ -306,14 +338,14 @@ function WithdrawalsList() {
     />
   ) : list.isFiltered ? (
     <FilteredEmpty
-      description={list.status === "pending" ? WITHDRAWALS_TEXTS.noPending : WITHDRAWALS_TEXTS.filteredText}
+      description={list.status === "pending" && !isFarm ? WITHDRAWALS_TEXTS.noPending : WITHDRAWALS_TEXTS.filteredText}
       onClear={list.clearAll}
     />
   ) : (
     <EmptyState
       icon={PackageOpen}
       title={WITHDRAWALS_TEXTS.emptyTitle}
-      description={WITHDRAWALS_TEXTS.emptyText}
+      description={isFarm ? WITHDRAWALS_TEXTS.farmEmptyText : WITHDRAWALS_TEXTS.emptyText}
       action={
         <Button type="button" variant="outline" onClick={list.openPeriod}>
           {WITHDRAWALS_TEXTS.changePeriod}
@@ -329,7 +361,8 @@ function WithdrawalsList() {
       <PageHeader
         title={WITHDRAWALS_TEXTS.title}
         count={<ListCount text={total === undefined ? null : withdrawalCountText(total)} />}
-        description={WITHDRAWALS_TEXTS.description}
+        description={isFarm ? WITHDRAWALS_TEXTS.farmDescription : WITHDRAWALS_TEXTS.description}
+        links={canSeeSales ? [{ label: companyLink, href: COMMERCIAL_PATHS.companyWithdrawals }] : []}
       />
       {worklist ? (
         <WorklistAlert />
@@ -364,9 +397,10 @@ function WithdrawalsList() {
               </TextLink>
               <div className="flex shrink-0 items-start gap-1">
                 <span className="flex flex-wrap justify-end gap-1 pt-2">
-                  <CommercialStatusBadge status={withdrawal.status} record="withdrawal" />
+                  <WithdrawalStatusBadge status={withdrawal.status} />
                   <ShareholderBadge withdrawal={withdrawal} />
                   <WithdrawalWaiverBadge withdrawal={withdrawal} />
+                  <GrainToBuyBadge withdrawal={withdrawal} />
                 </span>
                 <RowActions label={menuLabel(withdrawal)} actions={actions(withdrawal)} />
               </div>
@@ -379,12 +413,15 @@ function WithdrawalsList() {
             <span className="text-sm">
               <Quantity value={withdrawal.quantity} unit="sc" also="kg" layout="inline" abbr={withdrawal.id === firstId} />
               <WaivedLine withdrawal={withdrawal} />
+              <GrainToBuyLine withdrawal={withdrawal} />
             </span>
-            <span className="flex flex-wrap gap-x-1 text-sm tabular-nums">
-              <Money value={withdrawal.charge?.fee_per_sack ?? null} per="sc" />
-              <span aria-hidden="true">·</span>
-              <Money value={withdrawal.charge?.value ?? null} />
-            </span>
+            {isFarm ? null : (
+              <span className="flex flex-wrap gap-x-1 text-sm tabular-nums">
+                <Money value={withdrawal.charge?.fee_per_sack ?? null} per="sc" />
+                <span aria-hidden="true">·</span>
+                <Money value={withdrawal.charge?.value ?? null} />
+              </span>
+            )}
             {worklist ? (
               <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
                 <span>{`${SHAREHOLDER_TEXTS.titleColumn}:`}</span>

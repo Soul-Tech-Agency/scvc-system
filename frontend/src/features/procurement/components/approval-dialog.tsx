@@ -11,13 +11,12 @@ import { SubmitButton } from "@/components/shared/submit-button";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
-import { useMe } from "@/lib/account/queries";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatMoney } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
-import { useDecide, type PurchaseRequest } from "../api/purchase-requests";
+import { useDecide, useProcurementSettings, type PurchaseRequest } from "../api/purchase-requests";
 import { cheapestQuotes, joinNames, requestSummary } from "../lib/labels";
 import { optionalText } from "../schemas/procurement-schemas";
 import { BACK_LABEL, StaleAlert, useStaleError } from "./stale-alert";
@@ -27,12 +26,7 @@ type NoteInput = z.input<typeof noteSchema>;
 type NoteValues = z.output<typeof noteSchema>;
 
 const API_ERRORS: ApiErrorOptions<NoteInput> = { fallback: "toast" };
-
-export function noticeTarget(request: PurchaseRequest, meId: string | undefined): string | null {
-  const choice = request.choice;
-  if (!choice?.chosen_by_name || !choice.chosen_by || choice.chosen_by === meId) return null;
-  return choice.chosen_by_name;
-}
+const NOTICE_SENTENCE = "O aviso aparece no sininho do sistema, para quem pode ver os pedidos e comprar.";
 
 export function comparisonLine(request: PurchaseRequest): string | null {
   const choice = request.choice;
@@ -64,7 +58,7 @@ function ApprovalForm({
 }) {
   const decide = useDecide(request.id);
   const stale = useStaleError({ notFoundToast: true, onNotFound: onRefresh });
-  const target = noticeTarget(request, useMe().data?.id);
+  const isInBell = useProcurementSettings().data?.approval_required === true;
   const choice = request.choice;
   const form = useForm<NoteInput, unknown, NoteValues>({
     resolver: zodResolver(noteSchema),
@@ -82,11 +76,7 @@ function ApprovalForm({
         approve,
         body: { ...(note ? { note } : {}), version: request.version },
       });
-      notify.success(
-        [approve ? "Compra aprovada." : "Compra não aprovada.", target ? `${target} vai receber um aviso.` : null]
-          .filter(Boolean)
-          .join(" "),
-      );
+      notify.success(approve ? "Compra aprovada." : "Compra não aprovada.");
       onDone(saved);
     });
   };
@@ -127,9 +117,7 @@ function ApprovalForm({
           <Textarea {...controlProps} {...field} rows={2} />
         )}
       />
-      <p className="text-sm text-muted-foreground">
-        {[consequence, target ? `${target} vai receber um aviso.` : null].filter(Boolean).join(" ")}
-      </p>
+      <p className="text-sm text-muted-foreground">{isInBell ? `${consequence} ${NOTICE_SENTENCE}` : consequence}</p>
       <StaleAlert message={stale.message} onRefresh={onRefresh} />
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose} disabled={form.formState.isSubmitting}>

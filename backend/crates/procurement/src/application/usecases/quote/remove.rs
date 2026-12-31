@@ -313,6 +313,5 @@ mod tests {
                 .contains(&"/quotes/0/store_name".to_string())
         );
         assert!(action.subject_ids.is_empty());
-        assert!(kit.store.events().is_empty());
     }
 }

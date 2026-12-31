@@ -26,13 +26,14 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { useCan } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import { usePageError } from "@/lib/page-hold";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { useWaitWindow, type WaitWindow } from "@/lib/wait-window";
 
+import { useHasCompanyWithdrawal } from "../api/company-withdrawals";
 import { saleKeys } from "../api/keys";
 import { saleQueryOptions, type Sale, type SaleItem } from "../api/sales";
 import {
@@ -49,16 +50,18 @@ import {
   ticketText,
   type FixationReceivable,
 } from "../lib/commercial";
+import { useCompanyWithdrawalTexts } from "../lib/company-withdrawals";
 import { TO_BE_FIXED_LABEL, contractTitle } from "../lib/contracts";
 import { BY_VALUE_TEXTS, contractTermsText } from "../lib/contracts-by-value";
 import { DELIVERY_COMMISSION_LABEL, DeliveryCommissionValue } from "./contract-brokerage-section";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import {
   COMMERCIAL_PATHS,
+  GRAIN_DEBT_HISTORY_PATH,
   contractPath,
   historyPath,
+  movementCompanyWithdrawalPath,
   movementPath,
-  newMovementPath,
   saleSplitPath,
   ticketPath,
   titleHref,
@@ -77,6 +80,7 @@ import {
   saleParts,
   splitItemOrigin,
 } from "../lib/sale-split";
+import { useSettlementAdvice } from "../lib/settlement-advice";
 import { useSaleHasNote } from "../lib/use-sale-has-note";
 import { BoardPriceDialog } from "./board-price-dialog";
 import { CancelSaleDialog } from "./commercial-dialogs";
@@ -113,7 +117,7 @@ export const SALE_TEXTS = {
   missingBuyer: "O comprador.",
   missingPrice: "O preço: digite o preço do comprador, ou escolha um contrato de venda.",
   missingLousa:
-    "Sem preço: falta a lousa do dia da saída. O preço entra sozinho quando ela for cadastrada.",
+    "Sem preço: falta a lousa do dia da saída, ou o mês da saída ou do vencimento está fechado. O preço entra sozinho quando a lousa for cadastrada ou o mês for reaberto.",
   registerFixation: "Registrar fixação no contrato",
   postBoardPrice: "Lançar lousa",
   canceledText: "Esta venda foi cancelada e não gera cobrança.",
@@ -134,12 +138,19 @@ export const SALE_TEXTS = {
   fix: "Como corrigir",
   fixPending:
     "Defina o comprador e o preço para gerar a conta a receber. Se esta saída não foi uma venda (uma doação, um consumo), cancele a venda: ela não gera cobrança e o estoque não muda.",
+  fixPendingAsk:
+    "Peça a quem pode definir o comprador e o preço, para gerar a conta a receber. Se esta saída não foi uma venda (uma doação, um consumo), peça para cancelar a venda: ela não gera cobrança e o estoque não muda.",
+  fixPendingExit:
+    "Defina o comprador e o preço para gerar a conta a receber. Se esta saída não foi uma venda (uso próprio, doação, amostra), cancele a venda e diga o motivo.",
+  fixPendingExitAsk:
+    "Peça a quem pode definir o comprador e o preço, para gerar a conta a receber. Se esta saída não foi uma venda (uso próprio, doação, amostra), peça para cancelar a venda, com o motivo.",
   fixTicket:
-    "Esta venda veio de um ticket da balança. Para desfazer, desfaça o lançamento no ticket: o financeiro cancela a venda e estorna o valor dela na conta a receber, que continua no histórico.",
+    "Esta venda veio de um ticket. Para desfazer, desfaça o lançamento no ticket: o financeiro cancela a venda e estorna o valor dela na conta a receber, que continua no histórico.",
   fixTransfer:
     "Se esta venda foi registrada por engano, você pode estornar. O estoque volta ao que era, e o valor da venda é estornado na conta a receber, que continua no histórico.",
+  fixCharge: "Esta venda veio da cobrança de uma dívida de grão. Por enquanto a cobrança não pode ser estornada.",
   fixManual:
-    "Esta saída foi registrada à mão e não pode ser estornada. O preço de uma venda já precificada também não muda. Para corrigir o estoque, registre um ajuste ou uma transferência de correção.",
+    "Esta saída foi registrada à mão. Para desfazer, abra o movimento e use Estornar. O preço de uma venda já precificada não muda.",
   fixSettled:
     "A conta a receber desta venda tem baixa. Estorne a baixa antes: com baixa, a venda não é desfeita.",
   fixSplit: "A divisão entre contratos ainda pode mudar: as contas e as comissões são refeitas.",
@@ -147,13 +158,12 @@ export const SALE_TEXTS = {
     "Esta venda já tem nota fiscal: a divisão só muda como correção, com o motivo, sem mudar o valor total nem as parcelas.",
   fixSplitUnknown:
     "A divisão entre contratos ainda pode mudar. Se a venda já tiver nota fiscal, só como correção, com o motivo.",
-  fixSplitPartly: "Uma parte desta venda já tem recebimento e só muda depois de você estornar as baixas.",
+  fixSplitPartly: "Uma parte desta venda já tem recebimento. Estorne as baixas para mudar essa parte.",
   fixSplitSettled: "Esta venda já tem recebimento. Estorne as baixas para mudar a divisão.",
   fixCanceled: "Nada a corrigir: esta venda não vale.",
   fixReverted: "Estorne as baixas da conta a receber.",
   seeTicket: "Ver o ticket",
-  registerAdjustment: "Registrar ajuste",
-  registerTransfer: "Registrar transferência",
+  seeDebtHistory: "Ver o histórico das dívidas",
   cancel: "Cancelar venda",
   reverse: "Estornar venda",
   history: "Ver o histórico desta venda",
@@ -271,11 +281,13 @@ function SaleStatus({
   onPostBoardPrice: () => void;
   headingRef: RefObject<HTMLHeadingElement | null>;
 }) {
+  const isFarm = useActiveCompany()?.company.kind === "farm";
   const canUpdate = useCan("sale:update");
   const canSeeTitles = useCan("title:read");
   const canReadContracts = useCan("contract:read");
-  const canPost = useCan("board_price:create");
+  const canPost = useCan("board_price:create") && !isFarm;
   const canSplit = useCanSplit()(sale);
+  const advice = useSettlementAdvice();
   const links = receivableLinks(sale, canSeeTitles);
 
   if (sale.status === "pending") {
@@ -283,7 +295,7 @@ function SaleStatus({
     const partly = missingPrice && pricedItems(sale).length > 0 && sale.unpriced_quantity > 0;
     const waitsFixation = missingPrice && sale.contract_id !== null && sale.contract_pricing === "to_be_fixed";
     const waitsLousa = missingPrice && sale.contract_id !== null && sale.contract_pricing === "board_price";
-    const noBoardPrice = missingPrice && !waitsFixation && !waitsLousa && sale.movement_kind === "transfer";
+    const noBoardPrice = !isFarm && missingPrice && !waitsFixation && !waitsLousa && sale.movement_kind === "transfer";
     const product = sale.product_name ?? "Produto removido";
     const items: ReactNode[] = [];
     if (sale.buyer_id === null) items.push(<li key="buyer">{SALE_TEXTS.missingBuyer}</li>);
@@ -385,14 +397,23 @@ function SaleStatus({
   if (sale.status === "reverted") {
     return (
       <StatusBlock variant="warning" icon={Undo2} title={commercialStatusLabel("reverted", "sale")} headingRef={headingRef}>
-        <p>{SALE_TEXTS.revertedText}</p>
+        <p>{advice(SALE_TEXTS.revertedText)}</p>
         <StatusLinks links={links} />
       </StatusBlock>
     );
   }
+  return <CanceledStatus sale={sale} headingRef={headingRef} />;
+}
+
+function CanceledStatus({ sale, headingRef }: { sale: Sale; headingRef: RefObject<HTMLHeadingElement | null> }) {
+  const withdrawn = useHasCompanyWithdrawal(sale.movement_id, { enabled: sale.movement_kind === "exit" });
+  const { seeOne } = useCompanyWithdrawalTexts();
   return (
     <StatusBlock variant="default" icon={Ban} title={commercialStatusLabel("canceled", "sale")} headingRef={headingRef}>
       <p>{SALE_TEXTS.canceledText}</p>
+      {withdrawn ? (
+        <StatusLinks links={[{ href: movementCompanyWithdrawalPath(sale.movement_id), label: seeOne }]} />
+      ) : null}
     </StatusBlock>
   );
 }
@@ -609,16 +630,23 @@ function FixSection({
 }) {
   const canUpdate = useCan("sale:update");
   const canMove = useCan("movement:create");
+  const canSeeMovements = useCan("movement:read");
+  const canSeeDebts = useCan("stock_balance:read");
   const canSeeTitles = useCan("title:read");
   const canOpenTickets = useTicketLinks();
   const canSplit = useCanSplit()(sale);
   const hasNote = useSaleHasNote(sale.id);
+  const advice = useSettlementAdvice();
   const origin = saleOrigin(sale);
   let body: ReactNode;
   if (sale.status === "pending") {
+    const [text, askText] =
+      sale.movement_kind === "exit"
+        ? [SALE_TEXTS.fixPendingExit, SALE_TEXTS.fixPendingExitAsk]
+        : [SALE_TEXTS.fixPending, SALE_TEXTS.fixPendingAsk];
     body = (
       <>
-        <p className="max-w-prose text-sm">{SALE_TEXTS.fixPending}</p>
+        <p className="max-w-prose text-sm">{canUpdate ? text : askText}</p>
         {canUpdate ? (
           <div className="flex flex-wrap gap-3">
             <Button type="button" variant="outline" onClick={onDefine} className="max-sm:w-full">
@@ -643,6 +671,9 @@ function FixSection({
       text = SALE_TEXTS.fixTicket;
       action =
         canOpenTickets && sale.ticket_id ? <TextLink href={ticketPath(sale.ticket_id)}>{SALE_TEXTS.seeTicket}</TextLink> : null;
+    } else if (sale.grain_debt_charge) {
+      text = SALE_TEXTS.fixCharge;
+      action = canSeeDebts ? <TextLink href={GRAIN_DEBT_HISTORY_PATH}>{SALE_TEXTS.seeDebtHistory}</TextLink> : null;
     } else if (origin === "transfer") {
       text = SALE_TEXTS.fixTransfer;
       action = canMove ? (
@@ -655,13 +686,8 @@ function FixSection({
           {SALE_TEXTS.reverse}
         </Button>
       ) : null;
-    } else if (canMove) {
-      action = (
-        <span className="flex flex-wrap gap-x-4 gap-y-2">
-          <TextLink href={newMovementPath("adjustment")}>{SALE_TEXTS.registerAdjustment}</TextLink>
-          <TextLink href={newMovementPath("transfer")}>{SALE_TEXTS.registerTransfer}</TextLink>
-        </span>
-      );
+    } else if (canSeeMovements) {
+      action = <TextLink href={movementPath(sale.movement_id)}>{SALE_TEXTS.seeMovement}</TextLink>;
     }
     body = (
       <>
@@ -670,7 +696,7 @@ function FixSection({
             {hasSettledPart(sale) ? (
               <>
                 <p className="max-w-prose">
-                  {isSplitLocked(sale) ? SALE_TEXTS.fixSplitSettled : SALE_TEXTS.fixSplitPartly}
+                  {advice(isSplitLocked(sale) ? SALE_TEXTS.fixSplitSettled : SALE_TEXTS.fixSplitPartly)}
                 </p>
                 <StatusLinks links={receivableLinks(sale, canSeeTitles)} />
               </>
@@ -690,10 +716,10 @@ function FixSection({
           </div>
         ) : null}
         <p className="max-w-prose text-sm">{text}</p>
-        {hasSettledPart(sale) ? (
+        {hasSettledPart(sale) && !sale.grain_debt_charge ? (
           <Alert variant="warning" role="status">
             <TriangleAlert aria-hidden="true" />
-            <AlertDescription>{SALE_TEXTS.fixSettled}</AlertDescription>
+            <AlertDescription>{advice(SALE_TEXTS.fixSettled)}</AlertDescription>
           </Alert>
         ) : null}
         {action ? <div className="flex flex-wrap items-center gap-3 text-sm">{action}</div> : null}
@@ -702,7 +728,7 @@ function FixSection({
   } else if (sale.status === "reverted") {
     body = (
       <div className="flex flex-col items-start gap-1 text-sm">
-        <p>{SALE_TEXTS.fixReverted}</p>
+        <p>{advice(SALE_TEXTS.fixReverted)}</p>
         {isSplitSale(sale) ? (
           <StatusLinks links={receivableLinks(sale, canSeeTitles)} />
         ) : canSeeTitles && sale.title_id ? (
@@ -749,7 +775,8 @@ function SaleView({
   const title = operationTitle("Venda", sale.product_name);
   const description = `${buyerName(sale)} · ${formatCalendarDate(sale.sold_on)}`;
   const pending = sale.status === "pending";
-  const reversible = canMove && sale.status === "priced" && sale.movement_kind === "transfer";
+  const reversible =
+    canMove && sale.status === "priced" && sale.movement_kind === "transfer" && !sale.grain_debt_charge;
 
   const openReverse = () => setReversing(reverseTargetOf("sale", sale, sale.movement_id));
 

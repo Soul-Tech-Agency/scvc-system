@@ -85,21 +85,22 @@ A month closed after the employee signed its printed sheet.
 - **Header:** the company's name and document (`CompanyDirectory`), the employee's name and CPF (`PartnerDirectory`), his kind (Registrado or Diarista), his function and admission date, and the month.
 - **One line per day of the month:** the date and weekday, its pairs as Entrada and Saída (each marked when adjusted, and when over 12 hours), its disregarded punches, its hours, and "Marcação incompleta" when it applies.
 - **Totals:** the days with punches and the hours.
+- **The expected hours and the absences** of a registered employee: what each day expected, the difference, what explains the day, and their totals (`docs/expected-hours.md`).
 - **The closing,** when the month is closed: `signed_on` and who closed it.
 - **Partial:** a sheet of a month not ended yet shows "Folha parcial", judged by `meta.server_time` (see Routes).
 
-The screen prints it on A4, never cutting a line between pages, with a legend for the marks, the declaration "Declaro que as marcações acima correspondem à minha jornada de trabalho neste mês.", and two signature lines: `Funcionário` and `Empregador`.
+The screen prints it on A4, never cutting a line between pages, with a legend for the marks, the declaration "Declaro que as marcações acima correspondem à minha jornada de trabalho neste mês.", and two signature lines: `Funcionário` and `Empregador`. In an open month with a missing punch or a picked role to check, the page and the paper name the days before the declaration, because the hours may still change; printing is never held. Once the month has ended, a shift still in progress is a missing punch too, as for the closing; before that it isn't.
 
-**Closing:** after the employee signs the printed sheet, a manager closes the month with the date he signed. A closed month's punches can't be added, changed, or disregarded. That includes an adjustment that would change a pair counted in that month, such as a Saída early on the next month's first day (`DomainError::Rule` with code `month_closed`). A manager's change of a punch recorded after the closing that would make it close the closed month's Entrada (06:00 to 06:10) also gets `month_closed`. Moving it beyond 24 hours of the Entrada, or disregarding it, is allowed. The employee's own punches never touch it (see A closed month never changes in Pairs and hours). Reopening needs a reason and is audited.
+**Closing:** after the employee signs the printed sheet, a manager closes the month with the date he signed. A closed month's punches can't be added, changed, or disregarded. That includes an adjustment that would change a pair counted in that month, such as a Saída early on the next month's first day (`DomainError::Rule` with code `month_closed`). A manager's change of a punch recorded after the closing that would make it close the closed month's Entrada (06:00 to 06:10) also gets `month_closed`. Moving it beyond 24 hours of the Entrada, or disregarding it, is allowed. The employee's own punches never touch it (see A closed month never changes in Pairs and hours), and neither do his dates, schedules and absences (see A closed month keeps its numbers in `docs/expected-hours.md`). Reopening needs a reason and is audited.
 
 **Closing only a right month (user, 2026-12-29):** the server checks the month's pairs when it closes, not the number of punches on each calendar day, so a normal night shift (22:00 to 06:00) closes:
 
 - **An Entrada without Saída**, in progress or incomplete, refuses the closing (`month_incomplete`). The message names the employee and lists the days.
 - **A pair over 12 hours that crosses midnight** (13:00 to 07:00: how a day with 3 punches looks once the next day's punch closes its last Entrada) must be corrected, or confirmed on its own with a reason, in `long_nights` (`long_nights_unconfirmed`). The reasons are kept in the closing's audit record, in `long_nights`.
 - **Any other pair over 12 hours** only asks for one confirmation, `confirm_long_days` (`long_days_unconfirmed`).
-- **A role the employee picked and nobody checked** asks for a confirmation with the count, `confirm_roles_to_check` (`roles_to_check_unconfirmed`); the count is kept in the audit record. Whether it must refuse the closing instead is with the user: `ROLES_TO_CHECK_REFUSE` in `close.rs`.
+- **A role the employee picked and nobody checked** refuses the closing, confirmed or not (`roles_to_check_unconfirmed`, with the count; user, 2026-12-30), until someone with `time_punch:update` accepts it or goes back to the order. `confirm_roles_to_check` is still accepted, from pages opened before, and lifts nothing. Months already closed stay closed. The switch is `ROLES_TO_CHECK_REFUSE` in `close.rs`, and the sheet tells the screen with `roles_to_check_refuse`.
 
-Months closed before this rule stay closed and unchanged. A punch recorded or adjusted while the month is being closed answers 409 `conflict` to whichever of the two comes second. So do a punch and a dismissal (or "Mudar tipo") that would leave the punch after the last day of the record; punching again goes to the new record. The closing compares the punches it read with the ones stored, under the employee's lock.
+Months closed before this rule stay closed and unchanged. A punch recorded or adjusted while the month is being closed answers 409 `conflict` to whichever of the two comes second. So do a punch and a dismissal (or "Mudar tipo") that would leave the punch after the last day of the record; punching again goes to the new record. The closing compares the employee's record, punches, schedules and absences it read with the ones stored, under his lock.
 
 **Reopening:** only an owner reopens (user, 2026-12-29); `time_punch:update` is not enough. A punch recorded after a closing is held only while that closing stands. After a reopening and a new closing, it counts as usual: it was recorded before the new closing, so it closes the Entrada again, and the sheet changes at the new closing.
 
@@ -122,7 +123,7 @@ Months closed before this rule stay closed and unchanged. A punch recorded or ad
 | close | owner or `time_punch:update` | `CloseTimeSheetUseCase`: see TimeSheetClosing and Closing only a right month |
 | reopen | owner | `ReopenTimeSheetUseCase`: with a reason |
 
-Adding, changing, disregarding, closing, and reopening are never the employee's own: an employee without `time_punch:update` gets 403 on them, even for his own punches. Reopening answers 403 to anyone but an owner.
+Adding, changing, disregarding, closing, and reopening are never the employee's own: an employee without `time_punch:update` gets 403 on them and on checking a picked role, even for his own punches. Reopening answers 403 to anyone but an owner.
 
 ## Routes
 
@@ -134,7 +135,7 @@ Adding, changing, disregarding, closing, and reopening are never the employee's 
 | change, disregard | `PATCH /time-punches/{id}` with `punched_at`, `reason`, and an optional `version`; `POST /time-punches/{id}/disregard` with `reason` |
 | check_role | `POST /time-punches/{id}/check-role` with `accept`, `reason` and an optional `version` |
 | list | `GET /time-punches` |
-| time_sheet get, close, reopen | `GET /employees/{id}/time-sheets/{yyyy-mm}`; `POST /employees/{id}/time-sheets/{yyyy-mm}/close` with `signed_on`, and optional `confirm_long_days` and `long_nights` (`punch_id` of the pair's Entrada, `reason`); `POST /employees/{id}/time-sheets/{yyyy-mm}/reopen` with `reason` |
+| time_sheet get, close, reopen | `GET /employees/{id}/time-sheets/{yyyy-mm}`; `POST /employees/{id}/time-sheets/{yyyy-mm}/close` with `signed_on`, and optional `confirm_long_days`, `long_nights` (`punch_id` of the pair's Entrada, `reason`) and `confirm_roles_to_check` (from pages opened before; it lifts nothing); `POST /employees/{id}/time-sheets/{yyyy-mm}/reopen` with `reason` |
 | day | `GET /time-sheets/day?date=` (`yyyy-mm-dd`; Brasília's today when absent) |
 | notices | `GET /time-sheets/notices` |
 
@@ -158,7 +159,7 @@ Adding, changing, disregarding, closing, and reopening are never the employee's 
 
 `GET /time-sheets/day?date=` answers, for the manager's screen:
 
-- **The day:** each employee current on that date (admitted on or before it, not terminated before it, not removed), with his name, kind, the day's pairs, its disregarded punches, and its minutes. Who punched that day always appears. Who didn't appears according to the choice made for the person (`expected_to_punch`, see `docs/employees.md`), so a missing one shows; without a choice, registered employees appear, and a PJ or a diarista doesn't, because a diarista who didn't come isn't missing. Ordered by name in pt-BR collation (case and accents ignored: "Álvaro" before "Bruno"), then by id.
+- **The day:** each employee current on that date (admitted on or before it, not terminated before it, not removed), with his name, kind, the day's pairs, its disregarded punches, its minutes, and what explains the day (`situation`: an absence, a holiday, or a missing punch, as in his sheet; `null` to an integration key; see `docs/expected-hours.md`). Who punched that day always appears. Who didn't appears according to the choice made for the person (`expected_to_punch`, see `docs/employees.md`), so a missing one shows; without a choice, registered employees appear, and a PJ or a diarista doesn't, because a diarista who didn't come isn't missing. The choice decides only this list: the days to check, the notices, and the closing never read it. Ordered by name in pt-BR collation (case and accents ignored: "Álvaro" before "Bruno"), then by id.
 - **The days to check:** across the employees, every day of the last 30 days up to the server's today (Brasília) with a pair marked `long` or `incomplete`, or a picked role not checked, as `{ employee_id, employee_name, date, reasons: ["long_pair" | "incomplete" | "chosen_role"] }`, newest first. Days in a closed month are left out: they can't be adjusted anymore. A picked role not checked is the exception: it stays listed, closed month or older than 30 days, until someone checks it or the employee is removed.
 - Not paginated: a company's employees fit one answer. `meta.server_time` as above.
 
@@ -168,6 +169,7 @@ Adding, changing, disregarding, closing, and reopening are never the employee's 
 
 - **`incomplete`:** the days to check above that are `incomplete`, one per employee and day. A day leaves by itself when it is corrected or its month closes.
 - **`own_adjustments` and `own_closings`:** what the user linked to an employee did to that employee's own punches or month in the last 7 days: who, before, after, and the reason. A disregarded punch has its time in `before`. The caller's own are left out, so with a single owner who adjusts his own punches nobody is told; the audit keeps it.
+- **`own_expected_changes`:** the same for his own schedule or absences (AC-15 of #170): who, which of the two, set or removed, and the days, never the kind of the absence. Only the last change of each one counts: one that somebody else corrected or removed after him is no longer told. Empty to an integration key.
 - No amount is there, and the assistant can't read it (`closed`).
 
 ## Errors
@@ -181,7 +183,7 @@ Adding, changing, disregarding, closing, and reopening are never the employee's 
 | `month_incomplete` | 422 | Falta marcação de {nome} em: {dias}. Corrija antes de fechar o mês. | `close` of a month with an Entrada without Saída |
 | `long_nights_unconfirmed` | 422 | Jornada de {nome} com mais de 12 horas que passa da meia-noite em: {dias}. Corrija ou confirme cada uma com o motivo. | `close` with such a pair and no reason for it |
 | `long_days_unconfirmed` | 422 | Jornada de {nome} com mais de 12 horas em: {dias}. Confira e confirme para fechar o mês. | `close` with such a pair and without `confirm_long_days` |
-| `roles_to_check_unconfirmed` | 422 | {nome} tem {n} marcações com Entrada ou Saída escolhida no ponto e ainda sem conferir. Confira ou confirme para fechar o mês. | `close` with a picked role not checked and without `confirm_roles_to_check`. When the server refuses it even confirmed (`ROLES_TO_CHECK_REFUSE`, `roles_to_check_refuse` in the sheet) the message ends in "Confira antes de fechar o mês." |
+| `roles_to_check_unconfirmed` | 422 | {nome} tem {n} marcações com Entrada ou Saída escolhida no ponto e ainda sem conferir. Confira antes de fechar o mês. | `close` with a picked role not checked, with or without `confirm_roles_to_check` |
 | `invalid` (`reason`) | 422 | Informe o motivo da jornada. | `close` with a reason in `long_nights` empty or under 3 characters |
 | `month_already_closed` | 409 | Este mês já foi fechado. | `close` of a month already closed and not reopened |
 | `role_not_to_check` | 422 | Esta marcação não tem escolha para conferir. | `check_role` of a punch without a picked role, or already checked |
@@ -197,7 +199,7 @@ Adding, changing, disregarding, closing, and reopening are never the employee's 
 
 | Table | Description |
 |---|---|
-| `staff.time_punches` | punches; with `version`; `chosen_role` and its check (`role_accepted`, `role_checked_by`, `role_checked_at`, `role_reason`), all `NULL` without a choice; index on `(company_id, employee_id, punched_at)` |
+| `staff.time_punches` | punches; with `version`; `chosen_role` and its check (`role_accepted`, `role_checked_by`, `role_checked_at`, `role_reason`), all `NULL` without a choice; index on `(company_id, employee_id, punched_at)`, and a partial one on `(company_id, punched_at)` of the picked roles nobody checked, which the bell reads |
 | `staff.time_punch_adjustments` | each punch's adjustments; index on `punch_id` |
 | `staff.write_idempotency` | the `Idempotency-Key`s of the punches' registers (see Retries of a register) |
 | `staff.time_sheet_closings` | closed months; a partial unique index on `(employee_id, month)` among those not reopened; `CHECK` that `reopened_at`, `reopened_by`, and `reopen_reason` are set together |

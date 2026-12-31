@@ -3,6 +3,7 @@ mod attach;
 mod catalog;
 mod config;
 mod corrections;
+mod discount_mark;
 mod do_not_post;
 mod enrichers;
 mod generic;
@@ -11,6 +12,7 @@ mod http;
 mod import_confirm;
 mod limits;
 mod operations;
+mod payroll_note;
 mod privacy;
 mod repeated_title;
 mod shutdown;
@@ -65,6 +67,7 @@ pub fn state(config: &Config) -> Result<State, Box<dyn std::error::Error + Send 
         rejected: Rejected::default(),
         directory: Directory::default(),
         work: Work::default(),
+        search_time: api::TIMEOUT,
     })
 }
 

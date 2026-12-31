@@ -31,6 +31,8 @@ const ANOTHER_LOAD: &str =
     "Só confirme se for outra carga: o ticket vai para o estoque mesmo assim.";
 const ASK_LOAD: &str =
     "Pergunte ao membro se é outra carga. Só envie post_anyway depois que ele disser que é.";
+const COMPANY_EXIT: &str =
+    "Se o estoque da companhia não tiver essa quantidade, ele fica negativo.";
 
 fn blocked(code: &str, message: &str, hint: Option<&str>, lines: Vec<String>) -> Enriched {
     Enriched {
@@ -209,10 +211,24 @@ fn undone(ticket: &Value) -> Enriched {
         lines.push(format!("Já lançado à mão: {}", exit_text(&mark["exit"])));
     }
     lines.push(UNDOES.to_owned());
+    lines.extend(company_exit(ticket).map(str::to_owned));
     Enriched {
         lines,
         ..Enriched::default()
     }
+}
+
+/// What to say of an exit of the company's own grain: a load enters whatever the balance.
+fn company_exit(ticket: &Value) -> Option<&'static str> {
+    let own = ticket["participants"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|participant| {
+            participant["partner_type"] == "producer" && participant["own_stock"] == true
+        });
+    (own && ticket["direction"] == "outbound" && ticket["product"]["product_category"] == "grain")
+        .then_some(COMPANY_EXIT)
 }
 
 /// The repost of a ticket held beside a marked one, or beside a typed or weighed twin already in
@@ -241,12 +257,17 @@ pub fn reposted(ticket: Option<&Value>, body: &Value) -> Enriched {
         })
         .collect();
     let anyway = body["post_anyway"] == true;
+    let below_zero = ticket
+        .and_then(|ticket| Some([ticket_line(ticket), company_exit(ticket)?.to_owned()]))
+        .into_iter()
+        .flatten();
     if warnings.is_empty() {
         let mut sent = body.clone();
         if let Some(fields) = sent.as_object_mut() {
             fields.remove("post_anyway");
         }
         return Enriched {
+            lines: below_zero.collect(),
             body: anyway.then_some(sent),
             ..Enriched::default()
         };
@@ -263,6 +284,7 @@ pub fn reposted(ticket: Option<&Value>, body: &Value) -> Enriched {
         lines: warnings
             .into_iter()
             .chain([ANOTHER_LOAD.to_owned()])
+            .chain(below_zero)
             .collect(),
         ..Enriched::default()
     }

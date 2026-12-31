@@ -1,10 +1,11 @@
+use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
 use async_trait::async_trait;
 use chrono::NaiveDate;
 use shared_kernel::events::{ActionPerformed, InboxEntry};
-use shared_kernel::{Page, PageRequest, RepositoryError};
+use shared_kernel::{CallerKind, Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use crate::application::repositories::traits::area_repository::AreaRepository;
@@ -15,13 +16,23 @@ use crate::application::repositories::traits::company_data_repository::{
 use crate::application::repositories::traits::observation_repository::{
     ObservationFilter, ObservationRepository, RecordKind,
 };
+use crate::application::repositories::traits::routine_repository::{
+    RoutineFilter, RoutineRepository,
+};
+use crate::application::repositories::traits::routine_run_repository::{
+    RoutineRunFilter, RoutineRunRepository,
+};
 use crate::application::repositories::traits::sector_repository::{SectorFilter, SectorRepository};
-use crate::application::repositories::traits::task_repository::{TaskFilter, TaskRepository};
+use crate::application::repositories::traits::task_repository::{
+    TaskFilter, TaskNotice, TaskRepository,
+};
 use crate::application::repositories::traits::task_step_repository::TaskStepRepository;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
 use crate::enterprise::entities::area::Area;
 use crate::enterprise::entities::attachment::Attachment;
 use crate::enterprise::entities::observation::Observation;
+use crate::enterprise::entities::routine::Routine;
+use crate::enterprise::entities::routine_run::RoutineRun;
 use crate::enterprise::entities::sector::Sector;
 use crate::enterprise::entities::task::Task;
 use crate::enterprise::entities::task_step::{MAX_STEPS, StepMove, TaskStep, moved};
@@ -33,14 +44,25 @@ use crate::enterprise::value_objects::record_of::RecordOf;
 use crate::enterprise::value_objects::task_origin::TaskOrigin;
 use crate::enterprise::value_objects::task_status::TaskStatus;
 
+/// A responsible given to a task through `commit`; one added by a fixture has none.
+struct Assignment {
+    task_id: Uuid,
+    person: PersonRef,
+    by: Option<Uuid>,
+    seen: bool,
+}
+
 #[derive(Default)]
 pub struct FakeStore {
+    assignments: Mutex<Vec<Assignment>>,
     areas: Mutex<Vec<Area>>,
     sectors: Mutex<Vec<Sector>>,
     tasks: Mutex<Vec<Task>>,
     observations: Mutex<Vec<Observation>>,
     attachments: Mutex<Vec<Attachment>>,
     steps: Mutex<Vec<TaskStep>>,
+    routines: Mutex<Vec<Routine>>,
+    runs: Mutex<Vec<RoutineRun>>,
     sequences: Mutex<HashMap<Uuid, i64>>,
     actions: Mutex<Vec<ActionPerformed>>,
     inbox: Mutex<HashSet<(Uuid, &'static str)>>,
@@ -96,6 +118,32 @@ impl FakeStore {
         self.steps.lock().unwrap().clone()
     }
 
+    pub fn add_routine(&self, routine: Routine) {
+        self.routines.lock().unwrap().push(routine);
+    }
+
+    pub fn routines(&self) -> Vec<Routine> {
+        self.routines.lock().unwrap().clone()
+    }
+
+    pub fn routine(&self, id: Uuid) -> Option<Routine> {
+        self.routines()
+            .into_iter()
+            .find(|routine| routine.id() == id)
+    }
+
+    pub fn add_run(&self, run: RoutineRun) {
+        self.runs.lock().unwrap().push(run);
+    }
+
+    pub fn runs(&self) -> Vec<RoutineRun> {
+        self.runs.lock().unwrap().clone()
+    }
+
+    pub fn run(&self, id: Uuid) -> Option<RoutineRun> {
+        self.runs().into_iter().find(|run| run.id == id)
+    }
+
     pub fn area(&self, id: Uuid) -> Option<Area> {
         self.areas
             .lock()
@@ -142,6 +190,82 @@ impl FakeStore {
 
     pub fn actions(&self) -> Vec<ActionPerformed> {
         self.actions.lock().unwrap().clone()
+    }
+
+    fn assign(&self, task: &Task, people: &[PersonRef], by: Option<Uuid>, without_login: &[Uuid]) {
+        self.assignments.lock().unwrap().extend(
+            people
+                .iter()
+                .filter(|person| {
+                    person
+                        .partner_id()
+                        .is_none_or(|id| !without_login.contains(&id))
+                })
+                .map(|person| Assignment {
+                    task_id: task.id(),
+                    person: *person,
+                    by,
+                    seen: false,
+                }),
+        );
+    }
+
+    fn reassign(
+        &self,
+        task: &Task,
+        by: Option<Uuid>,
+        linked: &[(Uuid, Uuid)],
+        without_login: &[Uuid],
+    ) {
+        let now = |person: PersonRef| match person {
+            PersonRef::Member(id) if !task.responsibles().contains(&person) => linked
+                .iter()
+                .find(|(user_id, _)| *user_id == id)
+                .map_or(person, |(_, partner_id)| PersonRef::Employee(*partner_id)),
+            _ => person,
+        };
+        let stored: Vec<PersonRef> = self
+            .task(task.id())
+            .iter()
+            .flat_map(|task| task.responsibles().iter().copied().map(now))
+            .collect();
+        self.assignments.lock().unwrap().retain_mut(|assignment| {
+            if assignment.task_id != task.id() {
+                return true;
+            }
+            assignment.person = now(assignment.person);
+            task.responsibles().contains(&assignment.person)
+        });
+        let added: Vec<PersonRef> = task
+            .responsibles()
+            .iter()
+            .filter(|person| !stored.contains(person))
+            .copied()
+            .collect();
+        self.assign(task, &added, by, without_login);
+    }
+
+    fn unseen_by(&self, me: &Me) -> HashSet<Uuid> {
+        self.assignments
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|assignment| {
+                !assignment.seen && assignment.by != Some(me.user_id) && me.is(assignment.person)
+            })
+            .map(|assignment| assignment.task_id)
+            .collect()
+    }
+
+    fn open_tasks_of(&self, company_id: Uuid, me: &Me) -> Vec<Task> {
+        self.tasks()
+            .into_iter()
+            .filter(|task| {
+                task.company_id() == company_id
+                    && task.status().is_open()
+                    && task.is_responsible(me)
+            })
+            .collect()
     }
 
     fn area_name(&self, id: Uuid) -> String {
@@ -272,7 +396,43 @@ impl FakeStore {
                 }
             }
         }
+        for change in &changes.routines {
+            let routine = change.entity();
+            let stored = self.routine(routine.id());
+            if matches!(change, Stored::Changed(_))
+                && stored.as_ref().map(Routine::version) != Some(routine.version())
+            {
+                return Err(conflict("routines"));
+            }
+            let place = |routine: &Routine| (routine.area_id(), routine.sector_id());
+            if stored.as_ref().map(place) != Some(place(routine)) {
+                self.check_place(routine)?;
+            }
+        }
+        for run in &changes.runs {
+            if self.run(run.id).map(|stored| stored.version) != Some(run.version) {
+                return Err(conflict("routine_runs"));
+            }
+        }
         Ok(())
+    }
+
+    fn check_place(&self, routine: &Routine) -> Result<(), RepositoryError> {
+        let area = self
+            .area(routine.area_id())
+            .filter(|area| area.company_id() == routine.company_id() && !area.is_removed());
+        if area.is_none() {
+            return Err(conflict("areas_active"));
+        }
+        let fits = routine.sector_id().is_none_or(|id| {
+            self.sector(id)
+                .is_some_and(|sector| sector.area_id() == routine.area_id() && !sector.is_removed())
+        });
+        if fits {
+            Ok(())
+        } else {
+            Err(conflict("sectors_active"))
+        }
     }
 }
 
@@ -339,15 +499,56 @@ impl UnitOfWork for FakeStore {
                 *last
             };
             let (task, action) = new.numbered(number);
+            let by = match action.actor {
+                CallerKind::User(user_id) => Some(user_id),
+                _ => None,
+            };
+            self.assign(&task, task.responsibles(), by, &changes.without_login);
             self.tasks.lock().unwrap().push(task);
             actions.push(action);
         }
         for mut task in changes.tasks {
+            self.reassign(
+                &task,
+                changes.assigned_by,
+                &changes.linked,
+                &changes.without_login,
+            );
             task.bump_version();
             upsert(
                 &mut self.tasks.lock().unwrap(),
                 &Stored::Changed(task),
                 Task::id,
+            );
+        }
+        for change in changes.routines {
+            let change = match change {
+                Stored::Changed(mut routine) => {
+                    routine.bump_version();
+                    Stored::Changed(routine)
+                }
+                new => new,
+            };
+            upsert(&mut self.routines.lock().unwrap(), &change, Routine::id);
+        }
+        for run in changes.new_runs {
+            let made = self
+                .runs()
+                .iter()
+                .any(|stored| (stored.routine_id, stored.day) == (run.routine_id, run.day));
+            let active = self
+                .routine(run.routine_id)
+                .is_some_and(|routine| !routine.is_removed());
+            if active && !made {
+                self.add_run(run);
+            }
+        }
+        for mut run in changes.runs {
+            run.version += 1;
+            upsert(
+                &mut self.runs.lock().unwrap(),
+                &Stored::Changed(run),
+                |run| run.id,
             );
         }
         self.actions.lock().unwrap().extend(actions);
@@ -511,6 +712,7 @@ fn matches_task(task: &Task, filter: &TaskFilter) -> bool {
             task.reading(filter.today).map(|reading| reading.situation) == Some(situation)
         })
         && filter.area_id.is_none_or(|id| task.area_id() == Some(id))
+        && (!filter.without_area || task.area_id().is_none())
         && filter
             .sector_id
             .is_none_or(|id| task.sector_id() == Some(id))
@@ -577,15 +779,7 @@ impl TaskRepository for FakeStore {
         me: &Me,
         page: &PageRequest,
     ) -> Result<Page<Task>, RepositoryError> {
-        let mut tasks: Vec<Task> = self
-            .tasks()
-            .into_iter()
-            .filter(|task| {
-                task.company_id() == company_id
-                    && task.status().is_open()
-                    && task.is_responsible(me)
-            })
-            .collect();
+        let mut tasks = self.open_tasks_of(company_id, me);
         tasks.sort_by_key(|task| {
             (
                 task.deadline().is_none(),
@@ -642,6 +836,61 @@ impl TaskRepository for FakeStore {
                     && matches!(task.origin(), TaskOrigin::Observation(id) if observation_ids.contains(&id))
             })
             .collect())
+    }
+
+    async fn notice(
+        &self,
+        company_id: Uuid,
+        me: &Me,
+        today: NaiveDate,
+    ) -> Result<TaskNotice, RepositoryError> {
+        let unseen = self.unseen_by(me);
+        let mut notice = TaskNotice::default();
+        for task in self.open_tasks_of(company_id, me) {
+            let new = unseen.contains(&task.id());
+            let due_today = task.deadline() == Some(today);
+            let overdue = task.deadline().is_some_and(|deadline| deadline < today);
+            notice.new += i64::from(new);
+            notice.due_today += i64::from(due_today);
+            notice.overdue += i64::from(overdue);
+            notice.total += i64::from(new || due_today || overdue);
+        }
+        Ok(notice)
+    }
+
+    async fn new_among(
+        &self,
+        company_id: Uuid,
+        me: &Me,
+        ids: &[Uuid],
+    ) -> Result<HashSet<Uuid>, RepositoryError> {
+        let unseen = self.unseen_by(me);
+        Ok(self
+            .open_tasks_of(company_id, me)
+            .iter()
+            .map(Task::id)
+            .filter(|id| ids.contains(id) && unseen.contains(id))
+            .collect())
+    }
+
+    async fn mark_seen(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+        me: &Me,
+        action: ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let his = TaskRepository::find(self, company_id, id).await?.is_some()
+            && self.unseen_by(me).contains(&id);
+        if his {
+            for assignment in self.assignments.lock().unwrap().iter_mut() {
+                if assignment.task_id == id && me.is(assignment.person) {
+                    assignment.seen = true;
+                }
+            }
+            self.actions.lock().unwrap().push(action);
+        }
+        Ok(())
     }
 }
 
@@ -853,6 +1102,7 @@ impl ObservationRepository for FakeStore {
                     && filter.record_of.is_none_or(|kind| match kind {
                         RecordKind::Inspection => observation.record_of() == RecordOf::Inspection,
                         RecordKind::Task => observation.record_of().task_id().is_some(),
+                        RecordKind::RoutineRun => false,
                     })
             })
             .collect();
@@ -898,6 +1148,108 @@ impl ObservationRepository for FakeStore {
             }
         }
         Ok(last)
+    }
+}
+
+fn is_among(responsibles: &[PersonRef], filter: Option<&[PersonRef]>) -> bool {
+    filter.is_none_or(|people| responsibles.iter().any(|person| people.contains(person)))
+}
+
+#[async_trait]
+impl RoutineRepository for FakeStore {
+    async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<Routine>, RepositoryError> {
+        Ok(self
+            .routine(id)
+            .filter(|routine| routine.company_id() == company_id))
+    }
+
+    async fn list(
+        &self,
+        company_id: Uuid,
+        filter: &RoutineFilter,
+        page: &PageRequest,
+    ) -> Result<Page<Routine>, RepositoryError> {
+        let mut found: Vec<Routine> = self
+            .routines()
+            .into_iter()
+            .filter(|routine| {
+                routine.company_id() == company_id
+                    && filter.area_id.is_none_or(|id| routine.area_id() == id)
+                    && filter
+                        .sector_id
+                        .is_none_or(|id| routine.sector_id() == Some(id))
+                    && is_among(routine.responsibles(), filter.responsible_of.as_deref())
+                    && (filter.include_removed || !routine.is_removed())
+            })
+            .collect();
+        found.sort_by_key(|routine| (routine.title().to_lowercase(), routine.id()));
+        Ok(page_of(found, page))
+    }
+
+    async fn companies(&self) -> Result<Vec<Uuid>, RepositoryError> {
+        let companies: HashSet<Uuid> = self
+            .routines()
+            .iter()
+            .filter(|routine| !routine.is_removed())
+            .map(Routine::company_id)
+            .collect();
+        Ok(companies.into_iter().collect())
+    }
+
+    async fn active(&self, company_id: Uuid) -> Result<Vec<Routine>, RepositoryError> {
+        Ok(self
+            .routines()
+            .into_iter()
+            .filter(|routine| routine.company_id() == company_id && !routine.is_removed())
+            .collect())
+    }
+}
+
+#[async_trait]
+impl RoutineRunRepository for FakeStore {
+    async fn find(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<RoutineRun>, RepositoryError> {
+        Ok(self.run(id).filter(|run| run.company_id == company_id))
+    }
+
+    async fn list(
+        &self,
+        company_id: Uuid,
+        filter: &RoutineRunFilter,
+        page: &PageRequest,
+    ) -> Result<Page<RoutineRun>, RepositoryError> {
+        let mut found: Vec<RoutineRun> = self
+            .runs()
+            .into_iter()
+            .filter(|run| {
+                run.company_id == company_id
+                    && filter.routine_id.is_none_or(|id| run.routine_id == id)
+                    && filter.from.is_none_or(|from| run.day >= from)
+                    && filter.to.is_none_or(|to| run.day <= to)
+                    && filter
+                        .situation
+                        .is_none_or(|situation| run.situation(filter.today) == situation)
+                    && is_among(&run.responsibles, filter.responsible_of.as_deref())
+            })
+            .collect();
+        found.sort_by_key(|run| (Reverse(run.day), run.title.to_lowercase(), run.id));
+        Ok(page_of(found, page))
+    }
+
+    async fn made(
+        &self,
+        company_id: Uuid,
+        from: NaiveDate,
+    ) -> Result<HashSet<(Uuid, NaiveDate)>, RepositoryError> {
+        Ok(self
+            .runs()
+            .iter()
+            .filter(|run| run.company_id == company_id && run.day >= from)
+            .map(|run| (run.routine_id, run.day))
+            .collect())
     }
 }
 
@@ -949,6 +1301,18 @@ impl CompanyDataRepository for FakeStore {
             comments: 0,
             task_events: 0,
             files: 0,
+            routines: count(
+                self.routines()
+                    .iter()
+                    .filter(|routine| routine.company_id() == company_id)
+                    .count(),
+            ),
+            routine_runs: count(
+                self.runs()
+                    .iter()
+                    .filter(|run| run.company_id == company_id)
+                    .count(),
+            ),
             write_idempotency: 0,
         })
     }
@@ -991,6 +1355,14 @@ impl CompanyDataRepository for FakeStore {
             .lock()
             .unwrap()
             .retain(|step| step.company_id() != company_id);
+        self.runs
+            .lock()
+            .unwrap()
+            .retain(|run| run.company_id != company_id);
+        self.routines
+            .lock()
+            .unwrap()
+            .retain(|routine| routine.company_id() != company_id);
         self.sequences.lock().unwrap().remove(&company_id);
         self.actions.lock().unwrap().push(action.clone());
         Ok(true)

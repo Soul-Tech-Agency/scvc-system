@@ -8,7 +8,7 @@ The feature has four design documents:
 
 | Document | What it covers |
 |---|---|
-| `partner-contracts.md` (this one) | the list, how a partner contract is named, the menu entry |
+| `partner-contracts.md` (this one) | the list, how a partner contract is named, the way in |
 | `partner-contract-form.md` | register and edit, with the seller's balance as advice (AC-6) |
 | `partner-contract.md` | the contract's page: progress, loads, the sócio's notes (AC-15, AC-16) |
 | `partner-contract-link.md` | linking a load on the withdrawal and on the ticket (AC-10 to AC-13, AC-25, AC-32) |
@@ -19,7 +19,7 @@ The harvest position's section "Contratos de sócios" (AC-26 to AC-29) is in `ha
 
 A sócio sells **his own grain**, kept in the company's warehouse, to a buyer. The contract is in his name: "Magno vende 5.000 sc de Soja 2025/26 a Trading Y, a R$ 121,00". The company only stores the grain and charges the drying and cleaning fee on each load. The list follows these contracts: how much was agreed, how much has left, and how much is still to go.
 
-**Kept apart from the company's contracts, on purpose.** These contracts have their own menu entry, their own list and their own number sequence, and never appear in "Contratos" (AC-20, AC-31). Every screen names them with the words **"Contrato de sócio"** next to the number (AC-3), because `004/2026` of a sócio and `004/2026` of the company are different contracts.
+**Kept apart from the company's contracts, on purpose.** These contracts have their own list and their own number sequence, and never appear in "Contratos" (AC-20, AC-31). Every screen names them with the words **"Contrato de sócio"** next to the number (AC-3), because `004/2026` of a sócio and `004/2026` of the company are different contracts.
 
 ## How a partner contract is named
 
@@ -36,9 +36,9 @@ The same idea as `contract.md` ("How a contract is named"), with its own words. 
 
 **The badge "Contrato de sócio"** (a new contract badge, 6.9): `outline` neutral with the icon `UserRound`. It plays the role of the kind badge (Compra or Venda), which a partner contract does not have, so it is never mistaken for one. It is not a color signal: the word is the signal.
 
-## Menu entry
+## Way in
 
-Group **Comercial**, label **"Contratos de sócios"**, route `/comercial/contratos-de-socios`, icon `FileUser`, visible with `partner_contract:read` (the owner always), kinds `grain_merchant` only. Its place is right after "Contratos" (`system/navigation.md`).
+No menu entry (2026-12-30): the button **"Contratos de sócios"** in the header of "Contratos", on both tabs, visible with `partner_contract:read` (the owner always), grain merchant only (`system/navigation.md`, "The entry Contratos").
 
 ## Layout
 

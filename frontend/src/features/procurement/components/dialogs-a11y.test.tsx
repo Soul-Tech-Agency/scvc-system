@@ -98,7 +98,9 @@ describe("procurement dialogs, accessibility", () => {
     await openOnPage(aRequest(), true, "Escolher loja sem cotação");
     const dialog = await expectDialogClean("Escolher loja sem cotação");
     expect(within(dialog).queryByRole("textbox", { name: "Data da compra" })).not.toBeInTheDocument();
-    expect(within(dialog).getByText(/Os outros que aprovam vão receber um aviso\./)).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(/ O aviso aparece no sininho do sistema, para quem aprova e pode ver os pedidos\.$/),
+    ).toBeInTheDocument();
   });
 
   it("returns focus to the opening button when the dialog closes", async () => {
@@ -210,7 +212,7 @@ describe("procurement dialogs, accessibility", () => {
     await user.type(within(dialog).getByRole("textbox", { name: "Por que não escolheu o menor preço?" }), "Entrega no mesmo dia");
     await user.click(within(dialog).getByRole("button", { name: "Escolher loja" }));
     await waitFor(() => expect(recorded.bodies[0]).toEqual({ quote_id: "quote-c", reason: "Entrega no mesmo dia", version: 3 }));
-    await waitFor(() => expect(success).toHaveBeenCalledWith("Loja escolhida. Os outros que aprovam vão receber um aviso."));
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Loja escolhida."));
   });
 
   it("edit page has no serious axe violation", async () => {

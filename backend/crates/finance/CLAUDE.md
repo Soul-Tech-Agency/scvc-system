@@ -24,7 +24,7 @@ This file holds the rules every task in `finance` needs. Each file in `docs/` ho
 | `docs/brokerage.md` | `Brokerage`, `Commission` | brokers, commissions, the margin |
 | `docs/quality-standards.md` | `QualityStandard`, `QualityItem` | quality standards |
 | `docs/withholdings.md` | withheld taxes (Funrural), the net payable, the month's payable | withheld taxes, a purchase's value or payable |
-| `docs/purchases-sales-withdrawals.md` | `Purchase`, `Sale`, `Withdrawal`; most list orders and bodies | purchases, sales, withdrawals, a list order or body |
+| `docs/purchases-sales-withdrawals.md` | `Purchase`, `Sale`, `Withdrawal`, `CompanyWithdrawal`; most list orders and bodies | purchases, sales, withdrawals, a list order or body |
 | `docs/stock-and-pricing.md` | registering a purchase, pricing, due dates | purchases, sales, contracts, fixations |
 | `docs/input-purchases.md` | `InputPurchase` | purchases of supplies |
 | `docs/employee-payments.md` | `EmployeePayment` | payments to employees |
@@ -65,6 +65,7 @@ Exported in `pub const PERMISSIONS`:
 account:create  account:read  account:update  account:delete
 transaction:create  transaction:read  transaction:update  transaction:delete
 title:create  title:read  title:update  title:delete
+title_without_salary:read  salary:read
 settlement:create  settlement:read  settlement:update  settlement:delete
 contract:create  contract:read  contract:update  contract:delete
 fixation:create  fixation:read  fixation:delete
@@ -105,4 +106,4 @@ Routes: `docs/routes-and-permissions.md`; each topic file adds the fields, filte
 1. **Funrural not withheld (accountant A1, open):** whether a producer "na folha" still has the SENAR withheld, whether a CNPJ producer never has withholding, other cases. PO recommendation if SENAR stays due: a second tax in the registry. Nothing changes until the answer (`docs/withholdings.md`).
 2. **PIS/COFINS on service revenue (accountant A4, open):** on the service contracts' revenue (#84) and the drying fee; asked with the NFS-e (fiscal Pending 5). Revenue only, no tax (S18), until then.
 3. **"Negociar preço" (#97):** who starts with `price:negotiate` at the release (Q1 of `docs/product/features/lousa-suggested-price.md`); blocks only turning on the refusal.
-4. **A payment typed by mistake (user, open):** whether one where no money moved is reversed without the proof of the refund, and by whom. Until the answer the proof is always asked; the answer comes before `REFUND_PROOF_ACTIVE` is turned on (`docs/titles-and-settlements.md`, `remove`).
+4. **The withdrawal fee when the grain the producer did not have is covered later (EST-18, user, open):** by a delivery, by "Abater com o saldo" or by a corrected ticket. Not charged until the answer; the quantity is shown (`docs/purchases-sales-withdrawals.md`, Withdrawal).

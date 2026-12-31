@@ -136,10 +136,13 @@ impl RegisterHarvestRecordUseCase {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use shared_kernel::DomainError;
     use shared_kernel::events::ActionPerformed;
 
     use super::super::TicketState;
+    use super::super::get::{GetHarvestRecordRequest, GetHarvestRecordUseCase};
     use super::*;
     use crate::application::ports::grain_merchant_tickets::LinkedMerchant;
     use crate::application::repositories::traits::field_repository::FieldRepository;
@@ -546,6 +549,35 @@ mod tests {
         assert_eq!(details.state, Some(TicketState::Same));
         assert_eq!(unconfirmed(asked).0, "ticket_code_confirmation_required");
         assert!(split.is_ok());
+        let kept = world.store.actions()[0].after.as_ref().unwrap()["ticket"].clone();
+        assert_eq!(kept["code"], "4521");
+        assert_eq!(
+            kept.get("id"),
+            None,
+            "the history doesn't keep the merchant's id"
+        );
+
+        let record_id = saved.record.id();
+        let read = async |actor: Actor| {
+            GetHarvestRecordUseCase::new(world.harvest_record_deps())
+                .handle(&actor, GetHarvestRecordRequest { id: record_id })
+                .await
+                .unwrap()
+                .data
+                .ticket
+        };
+        let key = Actor::integration(
+            None,
+            Uuid::now_v7(),
+            world.company_id,
+            BTreeSet::from(["field_harvest:read".to_string()]),
+        );
+        assert!(read(world.member(&["field_harvest:read"])).await.is_some());
+        assert_eq!(
+            read(key).await,
+            None,
+            "a key gets nothing of another company"
+        );
     }
 
     #[tokio::test]
