@@ -104,7 +104,7 @@ async fn checks(pool: &PgPool) -> Vec<(String, String, bool)> {
 async fn rows(pool: &PgPool) -> Vec<String> {
     sqlx::query_scalar(
         "SELECT jsonb_strip_nulls(to_jsonb(c))::text || c.xmin::text FROM finance.contracts c
-         UNION ALL SELECT (to_jsonb(t) - 'origin_seq' - 'reversed_by_offset_id')::text || t.xmin::text
+         UNION ALL SELECT jsonb_strip_nulls(to_jsonb(t) - 'origin_seq')::text || t.xmin::text
          FROM finance.titles t
          UNION ALL SELECT to_jsonb(k)::text || k.xmin::text FROM finance.categories k
          ORDER BY 1",
