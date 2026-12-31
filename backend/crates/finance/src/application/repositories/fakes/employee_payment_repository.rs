@@ -55,11 +55,21 @@ impl EmployeePaymentRepository for FakeFinance {
             .filter(|payment| !payment.is_canceled())
             .map(EmployeePayment::amount)
             .sum();
+        let waiting_employees = payments
+            .iter()
+            .filter(|payment| {
+                payment.goes_on()
+                    && !payment.is_canceled()
+                    && payment.amount() > payment.takes().map(|take| take.amount).sum::<i64>()
+            })
+            .map(EmployeePayment::employee_id)
+            .collect();
         let listed = paginate(payments, page);
         Ok(EmployeePaymentPage {
             items: listed.items,
             total: listed.total,
             amount,
+            waiting_employees,
         })
     }
 
@@ -147,6 +157,38 @@ impl EmployeePaymentRepository for FakeFinance {
             company_id,
             employee_id,
         ))
+    }
+
+    async fn carry_payments(
+        &self,
+        company_id: Uuid,
+        employee_ids: &[Uuid],
+    ) -> Result<Vec<EmployeePayment>, RepositoryError> {
+        let state = self.state();
+        let own: Vec<&EmployeePayment> = state
+            .employee_payments
+            .iter()
+            .filter(|payment| {
+                payment.company_id() == company_id && employee_ids.contains(&payment.employee_id())
+            })
+            .collect();
+        let mut found: Vec<EmployeePayment> = own
+            .iter()
+            .filter(|payment| payment.goes_on() || payment.kind() == EmployeePaymentKind::Salary)
+            .filter(|payment| {
+                own.iter()
+                    .any(|other| other.goes_on() && other.employee_id() == payment.employee_id())
+            })
+            .map(|payment| (*payment).clone())
+            .collect();
+        found.sort_by_key(|payment| {
+            (
+                payment.reference_month(),
+                payment.created_at(),
+                payment.id(),
+            )
+        });
+        Ok(found)
     }
 
     async fn repeating_salary_lines(

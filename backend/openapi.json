@@ -19861,7 +19861,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The company's payments to employees, latest month first (`reference_month`, `created_at`, then `id`); `from_month` and `to_month` (`yyyy-mm`) bound the month of reference; `origin` (`manual` or `scheduled_salary`) filters who created the payment, and every item carries its `origin`; each one carries its payable (`title_id`, `title_status`, `open_amount`, `title_next_due_on`, `title_overdue`, all `null` once canceled); `meta.totals.amount` sums the filtered payments not canceled",
+            "description": "The company's payments to employees, latest month first (`reference_month`, `created_at`, then `id`); `from_month` and `to_month` (`yyyy-mm`) bound the month of reference; `origin` (`manual` or `scheduled_salary`) filters who created the payment, and every item carries its `origin`; each one carries its payable (`title_id`, `title_status`, `open_amount`, `title_next_due_on`, `title_overdue`, all `null` once canceled); `meta.totals.amount` sums the filtered payments not canceled, and `meta.totals.waiting_advances` what the filtered advances still have for the next salaries, on every page",
             "content": {
               "application/json": {
                 "schema": {
@@ -88577,6 +88577,65 @@
           "disregard"
         ]
       },
+      "AdvanceCarryData": {
+        "type": "object",
+        "required": [
+          "deductions",
+          "waiting_amount",
+          "stopped_by_month"
+        ],
+        "properties": {
+          "deductions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdvanceDeductionData"
+            },
+            "description": "What each salary took of it, by month, its own month too; on a canceled advance, what the\nsalaries already paid keep"
+          },
+          "stopped_by_month": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The month of the `salary` typed by hand that stopped it: `waiting_amount` comes off no\nother salary. `null` while it goes on, or with nothing waiting",
+            "example": "2027-01"
+          },
+          "waiting_amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What no salary took yet",
+            "example": 80001
+          }
+        }
+      },
+      "AdvanceDeductionData": {
+        "type": "object",
+        "required": [
+          "salary_id",
+          "month",
+          "amount",
+          "paid"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "example": 299999
+          },
+          "month": {
+            "type": "string",
+            "example": "2026-12"
+          },
+          "paid": {
+            "type": "boolean",
+            "description": "The salary has a payment, so it doesn't change"
+          },
+          "salary_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "AdvanceReversalData": {
         "type": "object",
         "required": [
@@ -102411,6 +102470,30 @@
               "version"
             ],
             "properties": {
+              "advance_carry": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/AdvanceCarryData",
+                    "description": "Only on an advance that goes on to the next automatic salaries"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "advances_from_other_months": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/OtherMonthAdvanceData"
+                },
+                "description": "What this automatic salary took of the advances of earlier months; the part of its own\nmonth's advances isn't here"
+              },
+              "advances_left": {
+                "type": "integer",
+                "format": "int64",
+                "description": "What the advances taken off this automatic salary, and the others of its month, still had\nafter it, for the next salaries",
+                "example": 80001
+              },
               "amount": {
                 "type": "integer",
                 "format": "int64"
@@ -102514,7 +102597,7 @@
               "undeducted_advances": {
                 "type": "integer",
                 "format": "int64",
-                "description": "The sum of the month's advances not taken off this automatic salary; 0 when there is none",
+                "description": "The sum of the month's advances not taken off this automatic salary, with what it could\nstill take of the ones that go on to other months; 0 when there is none",
                 "example": 0
               },
               "version": {
@@ -102596,6 +102679,11 @@
           "amount": {
             "type": "integer",
             "format": "int64"
+          },
+          "waiting_advances": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What the filtered advances that go on to other months still have for the next salaries"
           }
         }
       },
@@ -114137,6 +114225,31 @@
           "name": {
             "type": "string",
             "example": "Fazenda São Carlos"
+          }
+        }
+      },
+      "OtherMonthAdvanceData": {
+        "type": "object",
+        "required": [
+          "advance_id",
+          "month",
+          "amount"
+        ],
+        "properties": {
+          "advance_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What this salary took of it",
+            "example": 80001
+          },
+          "month": {
+            "type": "string",
+            "description": "The advance's month",
+            "example": "2026-12"
           }
         }
       },

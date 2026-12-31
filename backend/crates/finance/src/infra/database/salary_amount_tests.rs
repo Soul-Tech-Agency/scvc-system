@@ -17,6 +17,9 @@ use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::employee_payment::cancel::{
     CancelEmployeePaymentRequest, CancelEmployeePaymentUseCase,
 };
+use crate::application::usecases::employee_payment::list::{
+    ListEmployeePaymentsRequest, ListEmployeePaymentsResponse, ListEmployeePaymentsUseCase,
+};
 use crate::application::usecases::employee_payment::register::{
     RegisterEmployeePaymentRequest, RegisterEmployeePaymentUseCase,
 };
@@ -711,6 +714,25 @@ impl Pg {
             .id()
     }
 
+    async fn listed(&self) -> ListEmployeePaymentsResponse {
+        ListEmployeePaymentsUseCase::new(self.repositories.clone(), self.ports.clone())
+            .handle(
+                &self.clerk,
+                ListEmployeePaymentsRequest {
+                    page: None,
+                    per_page: None,
+                    employee_id: None,
+                    kind: None,
+                    status: None,
+                    from_month: None,
+                    to_month: None,
+                    origin: None,
+                },
+            )
+            .await
+            .unwrap()
+    }
+
     async fn taken(&self, advance: Uuid) -> i64 {
         self.repositories
             .employee_payments
@@ -755,6 +777,20 @@ async fn an_advance_goes_on_to_the_next_salary_and_gives_back_what_it_took(pool:
     let other = Pg::in_company(&pool, Some(pg.employee)).await;
     let theirs = other.launched("2026-12-01").await;
     assert_eq!(other.paid(&theirs).await, 250_000);
+
+    let longer = pg.going_on("2026-12", 280_000).await;
+    let listed = pg.listed().await;
+    assert_eq!(listed.waiting_advances, 50_002);
+    let carry = |id: Uuid| {
+        let advance = listed.data.iter().find(|payment| payment.id() == id);
+        listed.carries.of_advance(advance.unwrap()).unwrap()
+    };
+    assert_eq!(carry(advance).waiting_amount, 0);
+    assert_eq!(carry(advance).deductions.len(), 2);
+    assert_eq!(carry(longer).waiting_amount, 50_002);
+    let theirs = other.listed().await;
+    assert_eq!((theirs.data.len(), theirs.waiting_advances), (1, 0));
+    pg.cancel(longer).await.unwrap();
 
     let down = include_str!("../../../migrations/20270315100000_add_salary_advance_parts.down.sql");
     let refused = sqlx::raw_sql(down).execute(&pool).await.unwrap_err();

@@ -4,6 +4,7 @@ use serde_json::json;
 use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
+use super::advance_carries::AdvanceCarries;
 use super::advance_carry::{carried_into, count_again};
 use super::label_ids;
 use super::salary_advances::{Recompute, amount_due, deducted_from, recompute};
@@ -38,6 +39,7 @@ pub struct SetSalaryLinesResponse {
     pub data: EmployeePayment,
     pub labels: Labels,
     pub undeducted_advances: HashMap<Uuid, i64>,
+    pub carries: AdvanceCarries,
 }
 
 /// What adds to and what is taken off one month's automatic salary (FOL F3, FOL-23).
@@ -178,10 +180,18 @@ impl SetSalaryLinesUseCase {
         id: Uuid,
     ) -> Result<SetSalaryLinesResponse, UseCaseError> {
         let data = self.find(actor, id).await?;
-        let undeducted_advances = self
-            .repositories
-            .employee_payments
-            .undeducted_advances(actor.company_id(), &[id])
+        let carries = AdvanceCarries::load(
+            &self.repositories,
+            actor.company_id(),
+            &[data.employee_id()],
+        )
+        .await?;
+        let undeducted_advances = carries
+            .undeducted(
+                &self.repositories,
+                actor.company_id(),
+                std::slice::from_ref(&data),
+            )
             .await?;
         let labels = load_labels(
             &self.repositories,
@@ -194,6 +204,7 @@ impl SetSalaryLinesUseCase {
             data,
             labels,
             undeducted_advances,
+            carries,
         })
     }
 }

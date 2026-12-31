@@ -20,9 +20,9 @@ use crate::application::usecases::fixtures::{Kit, date, inbox};
 const WRITER: [&str; 2] = ["employee_payment:create", "employee_payment:read"];
 
 #[derive(Clone, Copy)]
-struct Launch {
+pub(super) struct Launch {
     id: Uuid,
-    salary: Uuid,
+    pub(super) salary: Uuid,
 }
 
 async fn launch(kit: &Kit, employee: Uuid, month: &str, due_on: &str) -> Launch {
@@ -59,11 +59,11 @@ async fn november(kit: &Kit, employee: Uuid) -> Launch {
     launch(kit, employee, "2026-11-01", "2026-12-05").await
 }
 
-async fn december(kit: &Kit, employee: Uuid) -> Launch {
+pub(super) async fn december(kit: &Kit, employee: Uuid) -> Launch {
     launch(kit, employee, "2026-12-01", "2027-01-05").await
 }
 
-async fn january(kit: &Kit, employee: Uuid) -> Launch {
+pub(super) async fn january(kit: &Kit, employee: Uuid) -> Launch {
     launch(kit, employee, "2027-01-01", "2027-02-05").await
 }
 
@@ -71,7 +71,7 @@ async fn february(kit: &Kit, employee: Uuid) -> Launch {
     launch(kit, employee, "2027-02-01", "2027-03-05").await
 }
 
-async fn vale(kit: &Kit, employee: Uuid, month: &str, amount: i64) -> Uuid {
+pub(super) async fn vale(kit: &Kit, employee: Uuid, month: &str, amount: i64) -> Uuid {
     RegisterEmployeePaymentUseCase::new(kit.repositories.clone(), kit.ports.clone())
         .carrying_advances()
         .handle(
@@ -146,17 +146,17 @@ async fn withdraw(kit: &Kit, launch: Launch) {
         .unwrap();
 }
 
-struct Case {
-    kit: Kit,
-    jose: Uuid,
-    december: Launch,
-    january: Launch,
-    vale: Uuid,
+pub(super) struct Case {
+    pub(super) kit: Kit,
+    pub(super) jose: Uuid,
+    pub(super) december: Launch,
+    pub(super) january: Launch,
+    pub(super) vale: Uuid,
 }
 
 impl Case {
     /// Case a of the spec's table: two salaries of R$ 3.000,00 and an advance of R$ 3.800,00.
-    async fn new() -> Self {
+    pub(super) async fn new() -> Self {
         let kit = Kit::new();
         let jose = kit.employee("José");
         let december = december(&kit, jose).await;
@@ -450,6 +450,11 @@ async fn a_salary_due_in_a_closed_month_is_never_written_without_what_it_took() 
         ChangeScheduledSalaryAmountOutcome::Refused {
             code: "period_closed".to_string()
         }
+    );
+    let action = kit.store.actions().pop().unwrap();
+    assert_eq!(
+        action.after.unwrap()["closed_months"],
+        serde_json::json!(["2027-01"])
     );
     for refused in [
         repeat(&kit, jose, 25_000).await,

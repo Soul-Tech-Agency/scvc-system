@@ -16,6 +16,9 @@ use uuid::Uuid;
 use super::common::{FinanceState, TitleSummaryData};
 use super::input_purchase::PaidFromBody;
 use crate::application::usecases::Labels;
+use crate::application::usecases::employee_payment::advance_carries::{
+    AdvanceCarries, AdvanceCarry, AdvancePart, OtherMonthAdvance,
+};
 use crate::application::usecases::employee_payment::cancel::{
     CancelEmployeePaymentRequest, CancelEmployeePaymentUseCase,
 };
@@ -101,7 +104,8 @@ pub struct EmployeePaymentData {
     /// salary; `null` when it took nothing off
     #[schema(required = true, example = 50_000)]
     deducted_amount: Option<i64>,
-    /// The sum of the month's advances not taken off this automatic salary; 0 when there is none
+    /// The sum of the month's advances not taken off this automatic salary, with what it could
+    /// still take of the ones that go on to other months; 0 when there is none
     #[schema(example = 0)]
     undeducted_advances: i64,
     /// What was added to and taken off this automatic salary, as typed. The advances taken off
@@ -110,6 +114,86 @@ pub struct EmployeePaymentData {
     /// Changes with every change of the payment; `PUT .../salary-lines` takes it back
     #[schema(example = 0)]
     version: i64,
+    /// Only on an advance that goes on to the next automatic salaries
+    #[serde(skip_serializing_if = "Option::is_none")]
+    advance_carry: Option<AdvanceCarryData>,
+    /// What this automatic salary took of the advances of earlier months; the part of its own
+    /// month's advances isn't here
+    #[schema(required = false)]
+    advances_from_other_months: Vec<OtherMonthAdvanceData>,
+    /// What the advances taken off this automatic salary, and the others of its month, still had
+    /// after it, for the next salaries
+    #[schema(required = false, example = 80_001)]
+    advances_left: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AdvanceCarryData {
+    /// What each salary took of it, by month, its own month too; on a canceled advance, what the
+    /// salaries already paid keep
+    deductions: Vec<AdvanceDeductionData>,
+    /// What no salary took yet
+    #[schema(example = 80_001)]
+    waiting_amount: i64,
+    /// The month of the `salary` typed by hand that stopped it: `waiting_amount` comes off no
+    /// other salary. `null` while it goes on, or with nothing waiting
+    #[schema(required = true, example = "2027-01")]
+    stopped_by_month: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AdvanceDeductionData {
+    salary_id: Uuid,
+    #[schema(example = "2026-12")]
+    month: String,
+    #[schema(example = 299_999)]
+    amount: i64,
+    /// The salary has a payment, so it doesn't change
+    paid: bool,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct OtherMonthAdvanceData {
+    advance_id: Uuid,
+    /// The advance's month
+    #[schema(example = "2026-12")]
+    month: String,
+    /// What this salary took of it
+    #[schema(example = 80_001)]
+    amount: i64,
+}
+
+impl From<AdvanceCarry> for AdvanceCarryData {
+    fn from(carry: AdvanceCarry) -> Self {
+        Self {
+            deductions: carry.deductions.into_iter().map(Into::into).collect(),
+            waiting_amount: carry.waiting_amount,
+            stopped_by_month: carry
+                .stopped_by_month
+                .map(|month| month.format("%Y-%m").to_string()),
+        }
+    }
+}
+
+impl From<AdvancePart> for AdvanceDeductionData {
+    fn from(part: AdvancePart) -> Self {
+        Self {
+            salary_id: part.salary_id,
+            month: part.month.format("%Y-%m").to_string(),
+            amount: part.amount,
+            paid: part.paid,
+        }
+    }
+}
+
+impl From<OtherMonthAdvance> for OtherMonthAdvanceData {
+    fn from(other: OtherMonthAdvance) -> Self {
+        Self {
+            advance_id: other.advance_id,
+            month: other.month.format("%Y-%m").to_string(),
+            amount: other.amount,
+        }
+    }
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -199,7 +283,22 @@ impl EmployeePaymentData {
             undeducted_advances,
             salary_lines: payment.lines().iter().map(Into::into).collect(),
             version: payment.version(),
+            advance_carry: None,
+            advances_from_other_months: Vec::new(),
+            advances_left: 0,
         }
+    }
+
+    fn with_carries(mut self, payment: &EmployeePayment, carries: &AdvanceCarries) -> Self {
+        let salary = carries.of_salary(payment);
+        self.advance_carry = carries.of_advance(payment).map(Into::into);
+        self.advances_from_other_months = salary
+            .from_other_months
+            .into_iter()
+            .map(Into::into)
+            .collect();
+        self.advances_left = salary.left;
+        self
     }
 }
 
@@ -253,6 +352,9 @@ pub struct RegisteredEmployeePaymentBody {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct EmployeePaymentTotals {
     amount: i64,
+    /// What the filtered advances that go on to other months still have for the next salaries
+    #[schema(required = false)]
+    waiting_advances: i64,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -457,7 +559,7 @@ pub async fn register(
     security(("session" = []), ("integration_key" = [])),
     params(EmployeePaymentListQuery),
     responses(
-        (status = 200, description = "The company's payments to employees, latest month first (`reference_month`, `created_at`, then `id`); `from_month` and `to_month` (`yyyy-mm`) bound the month of reference; `origin` (`manual` or `scheduled_salary`) filters who created the payment, and every item carries its `origin`; each one carries its payable (`title_id`, `title_status`, `open_amount`, `title_next_due_on`, `title_overdue`, all `null` once canceled); `meta.totals.amount` sums the filtered payments not canceled", body = EmployeePaymentListBody),
+        (status = 200, description = "The company's payments to employees, latest month first (`reference_month`, `created_at`, then `id`); `from_month` and `to_month` (`yyyy-mm`) bound the month of reference; `origin` (`manual` or `scheduled_salary`) filters who created the payment, and every item carries its `origin`; each one carries its payable (`title_id`, `title_status`, `open_amount`, `title_next_due_on`, `title_overdue`, all `null` once canceled); `meta.totals.amount` sums the filtered payments not canceled, and `meta.totals.waiting_advances` what the filtered advances still have for the next salaries, on every page", body = EmployeePaymentListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `employee_payment:read` (`forbidden`)", body = ErrorBody),
@@ -498,6 +600,7 @@ pub async fn list(
                     &response.labels,
                     undeducted.copied().unwrap_or_default(),
                 )
+                .with_carries(payment, &response.carries)
             })
             .collect(),
         meta: EmployeePaymentListMeta {
@@ -506,6 +609,7 @@ pub async fn list(
             total: meta.total,
             totals: EmployeePaymentTotals {
                 amount: response.amount,
+                waiting_advances: response.waiting_advances,
             },
         },
     }))
@@ -581,7 +685,8 @@ pub async fn get(
                 .get(&id)
                 .copied()
                 .unwrap_or_default(),
-        ),
+        )
+        .with_carries(&response.data, &response.carries),
     }))
 }
 
@@ -643,7 +748,8 @@ pub async fn deduct_advances(
         .handle(&actor, DeductAdvancesRequest { id })
         .await?;
     Ok(Json(EmployeePaymentBody {
-        data: EmployeePaymentData::new(&response.data, &response.labels, 0),
+        data: EmployeePaymentData::new(&response.data, &response.labels, 0)
+            .with_carries(&response.data, &response.carries),
     }))
 }
 
@@ -697,6 +803,7 @@ pub async fn set_salary_lines(
         .copied()
         .unwrap_or_default();
     Ok(Json(EmployeePaymentBody {
-        data: EmployeePaymentData::new(&response.data, &response.labels, undeducted),
+        data: EmployeePaymentData::new(&response.data, &response.labels, undeducted)
+            .with_carries(&response.data, &response.carries),
     }))
 }

@@ -168,8 +168,15 @@ impl EmployeePaymentRepository for PgEmployeePaymentRepository {
         .bind(page.offset())
         .fetch_all(&self.pool)
         .await?;
-        let (total, amount): (i64, i64) = sqlx::query_as(concat!(
-            "SELECT count(*), COALESCE(sum(p.amount) FILTER (WHERE p.status = 'registered'), 0)::bigint
+        let (total, amount, waiting_employees): (i64, i64, Vec<Uuid>) = sqlx::query_as(concat!(
+            "SELECT count(*), COALESCE(sum(p.amount) FILTER (WHERE p.status = 'registered'), 0)::bigint,
+                    COALESCE(array_agg(DISTINCT p.employee_id) FILTER (
+                      WHERE p.kind = 'advance' AND p.status = 'registered'
+                        AND p.amount - COALESCE(p.deducted_amount, 0) > (
+                              SELECT COALESCE(sum(s.amount) FILTER (WHERE s.salary_id <> s.advance_id), 0)
+                              FROM finance.salary_advance_parts s
+                              WHERE s.company_id = p.company_id AND s.advance_id = p.id
+                              HAVING count(*) > 0)), '{}')
              FROM finance.employee_payments p",
             filter_employee_payments!()
         ))
@@ -186,6 +193,7 @@ impl EmployeePaymentRepository for PgEmployeePaymentRepository {
             items: rows.into_iter().map(restore).collect::<Result<_, _>>()?,
             total,
             amount,
+            waiting_employees,
         })
     }
 
@@ -282,6 +290,33 @@ impl EmployeePaymentRepository for PgEmployeePaymentRepository {
             registered,
             first_launched,
         })
+    }
+
+    async fn carry_payments(
+        &self,
+        company_id: Uuid,
+        employee_ids: &[Uuid],
+    ) -> Result<Vec<EmployeePayment>, RepositoryError> {
+        sqlx::query_as::<_, EmployeePaymentRow>(concat!(
+            select_employee_payments!(),
+            " WHERE p.company_id = $1
+                AND p.employee_id IN (
+                      SELECT a.employee_id FROM finance.employee_payments a
+                      JOIN finance.salary_advance_parts g
+                        ON g.company_id = a.company_id AND g.advance_id = a.id
+                      WHERE a.company_id = $1 AND a.employee_id = ANY($2) AND a.kind = 'advance')
+                AND (p.kind = 'salary' OR (p.kind = 'advance' AND EXISTS (
+                      SELECT 1 FROM finance.salary_advance_parts g
+                      WHERE g.company_id = p.company_id AND g.advance_id = p.id)))
+              ORDER BY p.reference_month, p.created_at, p.id"
+        ))
+        .bind(company_id)
+        .bind(employee_ids)
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(restore)
+        .collect()
     }
 
     async fn repeating_salary_lines(
