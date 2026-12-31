@@ -35,7 +35,6 @@ const NOTE_GONE = "Esta nota não existe mais.";
 export type UpdateInvoiceBody = components["schemas"]["UpdateInvoiceBody"];
 export type CorrectInvoiceBody = components["schemas"]["CorrectInvoiceBody"];
 export type AttachInvoiceForm = components["schemas"]["AttachInvoiceForm"];
-export type AttachedInvoice = components["schemas"]["AttachInvoiceBody"]["data"];
 export type DetailedInvoice = components["schemas"]["InvoiceDetailData"];
 
 export type AttachInvoiceParts = {
@@ -104,7 +103,7 @@ export async function attachInvoice(
   parts: AttachInvoiceParts,
   key: string,
   companyId?: string,
-): Promise<{ invoice: AttachedInvoice; alreadySaved: boolean }> {
+): Promise<{ invoice: Invoice; alreadySaved: boolean }> {
   const form = attachFormData(parts);
   const body: AttachInvoiceForm = {};
   const result = await api.POST(ATTACH_INVOICE_PATH, {
@@ -230,7 +229,7 @@ export function useAttachInvoice() {
     mutationFn: ({ answerLost, ...parts }: AttachInvoiceParts & { answerLost?: boolean }) =>
       send(async (key) => refuseUnexpectedRepeat(await attachInvoice(parts, key, companyId), answerLost)),
     onSuccess: ({ invoice, alreadySaved }) => {
-      if (!alreadySaved && "number" in invoice) queryClient.setQueryData(invoiceKeys.detail(invoice.id), invoice);
+      if (!alreadySaved) queryClient.setQueryData(invoiceKeys.detail(invoice.id), invoice);
     },
     onSettled: () => refreshNotes(queryClient),
   });

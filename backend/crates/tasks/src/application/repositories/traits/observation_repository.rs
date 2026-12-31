@@ -34,7 +34,6 @@ pub struct ObservationFilter {
     pub situations: Vec<ObservationSituation>,
     pub author_id: Option<Uuid>,
     pub task_id: Option<Uuid>,
-    pub routine_run_id: Option<Uuid>,
     pub record_of: Option<RecordKind>,
 }
 

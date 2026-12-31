@@ -66,8 +66,6 @@ export type LiveClose = Schemas["LiveCloseData"];
 
 export type Reconciliation = Schemas["StatementReconciliationData"];
 
-export type PostStatementLineBody = Schemas["PostStatementLineBody"];
-
 export type DroppedMatch = Schemas["DroppedMatchData"];
 
 export type StatementUploadResult = Schemas["StatementUploadBody"];

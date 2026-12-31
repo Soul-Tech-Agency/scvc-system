@@ -697,7 +697,6 @@ fn only_the_catalog_s_writers_create_or_change_a_transaction() {
         hits,
         [
             "account/transfer.rs",
-            "bank_statement/post_line.rs",
             "card/charge.rs",
             "card/pay_bill.rs",
             "card/refund.rs",
@@ -728,7 +727,6 @@ fn only_the_catalog_s_writers_create_or_change_a_transaction() {
 fn every_catalog_writer_commits_through_the_period_lock() {
     for (file, guard) in [
         ("account/transfer.rs", "period_lock::commit("),
-        ("bank_statement/post_line.rs", "period_lock::commit("),
         ("contract_advance/register.rs", "period_lock::commit("),
         ("contract_advance/reverse.rs", "period_lock::commit("),
         ("encontro.rs", "period_lock::commit("),

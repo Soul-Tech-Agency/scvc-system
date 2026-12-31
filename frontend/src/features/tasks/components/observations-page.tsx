@@ -21,7 +21,7 @@ import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { periodDateParams, todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
 
 import type { ObservationListParams } from "../api/keys";
-import { useObservations, type Observation, type ObservationSituation } from "../api/observations";
+import { useObservations, type Observation, type ObservationSituation, type RecordKind } from "../api/observations";
 import { NEW_OBSERVATION_PATH, OBSERVATION_SITUATION_LABELS, observationHref, personName, taskHref } from "../lib/labels";
 import { useAreaChips } from "./area-chips";
 import { AreaSelect, SectorSelect } from "./area-select";
@@ -39,7 +39,6 @@ const RECORD_KINDS = ["inspection", "task"] as const;
 const SHEET_KEYS = ["area", "setor", "situacao", "autor", "tipo"] as const;
 
 type SituationFilter = (typeof SITUATION_FILTERS)[number];
-type RecordFilter = (typeof RECORD_KINDS)[number];
 
 const observationFilters = {
   area: parseAsString,
@@ -57,7 +56,7 @@ const SITUATION_OPTIONS = [
   ...(["ok", "done", "minor", "moderate", "severe"] as const).map((value) => ({ value, label: OBSERVATION_SITUATION_LABELS[value] })),
 ];
 
-const RECORD_OPTIONS: { value: RecordFilter; label: string }[] = [
+const RECORD_OPTIONS: { value: RecordKind; label: string }[] = [
   { value: "inspection", label: "Vistoria" },
   { value: "task", label: "Tarefa" },
 ];
@@ -68,7 +67,7 @@ type FilterValues = {
   setor: string | null;
   situacao: SituationFilter | null;
   autor: string | null;
-  tipo: RecordFilter | null;
+  tipo: RecordKind | null;
 };
 
 function pick<T extends string>(values: readonly T[], value: string | null): T | null {

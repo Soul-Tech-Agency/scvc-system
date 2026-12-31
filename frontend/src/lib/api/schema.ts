@@ -180,22 +180,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/accounts/{id}/reconciliations/{month}/lines/{line_id}/transaction": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["finance_statement_line_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/accounts/{id}/reconciliations/{month}/matches": {
         parameters: {
             query?: never;
@@ -9352,7 +9336,7 @@ export interface components {
             upload_id?: string | null;
         };
         AttachInvoiceBody: {
-            data: components["schemas"]["AttachedInvoiceData"];
+            data: components["schemas"]["InvoiceData"];
             /**
              * @example [
              *       "fields"
@@ -9449,10 +9433,6 @@ export interface components {
              * @description The file sent in parts with the purpose `tasks_task_file`.
              */
             upload_id: string;
-        };
-        AttachedInvoiceData: components["schemas"]["InvoiceData"] | {
-            /** Format: uuid */
-            id: string;
         };
         AttachmentBody: {
             data: components["schemas"]["AttachmentData"];
@@ -18971,14 +18951,6 @@ export interface components {
             duplicates: components["schemas"]["DuplicateData"][];
             error: components["schemas"]["ErrorDetail"];
             restricted_count: number;
-        };
-        PostStatementLineBody: {
-            /** Format: uuid */
-            category_id: string;
-            /** @example TARIFA PACOTE */
-            description: string;
-            /** Format: uuid */
-            planting_id?: string | null;
         };
         PresenceBody: {
             backlog?: boolean | null;
@@ -29797,126 +29769,6 @@ export interface operations {
                 };
             };
             /** @description `reconciliation_too_large` (over 10.000 system rows or 50.000 candidate pairs), `period_not_ended` */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Unexpected error (`internal`) */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Two reconciliation reads of this company already running for 5 s (`timeout`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`) */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    finance_statement_line_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
-                "X-Company-Id"?: components["parameters"]["XCompanyId"];
-                /** @description Optional: a UUID per line, sent again with every retry of the same request. For 7 days, the same key and body answer what the first request saved, and save nothing */
-                "Idempotency-Key"?: string | null;
-            };
-            path: {
-                /** @description The account's id */
-                id: string;
-                /**
-                 * @description The month, `yyyy-MM`
-                 * @example 2026-07
-                 */
-                month: string;
-                /** @description The statement line's id */
-                line_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PostStatementLineBody"];
-            };
-        };
-        responses: {
-            /** @description The same `Idempotency-Key` and body again: the reconciliation as it is now; nothing is saved. `data` is null when it could not be read (busy, too large) */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["StatementMatchResultBody"];
-                };
-            };
-            /** @description The reconciliation after the entry and its match, saved together; `data` is null when it could not be read after the write (busy, too large) */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["StatementMatchResultBody"];
-                };
-            };
-            /** @description A malformed month, body or `Idempotency-Key` (`bad_request`), or no active company (`company_required`) */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Not logged in (`unauthenticated`) */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Missing `bank_statement:reconcile`, `transaction:create`, `transaction:read` or `account:read`; an integration key; the assistant (`forbidden`) */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description No such live account, category or plantio in the company, or no statement for the month (`not_found`); the line is not in the month's statement (`statement_line_gone`) */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description The line already in a match, by hand or automatic (`already_matched`); an entry of the same date and value separated from this line before (`line_already_posted`); the account or the category removed at the same time (`conflict`) */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description `period_closed`; an income category on an out line, or an expense one on an in line (`category_kind_mismatch`); a date before the account's opening or invalid data (`invalid`, with `field`), such as a plantio on an in line (`planting_id`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the entry was removed since (`idempotency_record_removed`); `reconciliation_too_large` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -54411,7 +54263,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description A removed note with this access key came back (`restored: true`); `ignored` lists what was sent and not used (`fields`, `xml`, `pdf`), and `data` has only the `id` for a caller without `invoice:read`, unless the note is as he sent it. Or the same `Idempotency-Key`, fields and files again: the note the first request saved or restored, as it is now, always with `restored: false` and `ignored` empty; nothing is saved */
+            /** @description A removed note with this access key came back (`restored: true`); `ignored` lists what was sent and not used (`fields`, `xml`, `pdf`). Or the same `Idempotency-Key`, fields and files again: the note the first request saved or restored, as it is now, always with `restored: false` and `ignored` empty; nothing is saved */
             200: {
                 headers: {
                     [name: string]: unknown;

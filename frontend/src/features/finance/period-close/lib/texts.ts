@@ -387,36 +387,6 @@ export const RECONCILIATION_TEXTS = {
   removedAccount: "uma conta removida",
 } as const;
 
-export const POST_TEXTS = {
-  open: "Lançar",
-  openLine: (date: string, cents: number) => `Lançar ${date}, ${formatMoney(cents)}`,
-  title: "Lançar do extrato",
-  line: (account: string, date: string, cents: number) =>
-    `${account} · ${date} · ${cents < 0 ? "Saída" : "Entrada"} de ${formatMoney(Math.abs(cents))}`,
-  similar: (count: number, truncated: boolean, cents: number) => {
-    const many = truncated || count > 1;
-    const found = truncated ? "mais de 10 lançamentos" : `${count} ${plural(count, "lançamento", "lançamentos")}`;
-    return `O sistema já tem ${found} de ${formatMoney(Math.abs(cents))} perto desta data. ${
-      many ? "Se um deles for este dinheiro" : "Se for este dinheiro"
-    }, feche e use Conciliar.`;
-  },
-  category: "Categoria",
-  categoryRequired: "Escolha a categoria.",
-  description: "Descrição",
-  descriptionRequired: "Escreva a descrição.",
-  descriptionHelp: "Sem CPF e CNPJ. Quem vê os lançamentos lê este texto.",
-  notAnEntry:
-    "É o pagamento ou o recebimento de uma conta? Registre a baixa na conta, que já cria o lançamento. É dinheiro entre contas da empresa? Use a transferência.",
-  payables: "Contas a pagar",
-  receivables: "Contas a receber",
-  transfer: "Fazer uma transferência",
-  submitOut: "Lançar saída",
-  submitIn: "Lançar entrada",
-  submitting: "Lançando…",
-  done: (difference: number | null) =>
-    difference === null ? "Lançado e conciliado." : `Lançado e conciliado. Diferença ${formatMoney(difference)}.`,
-} as const;
-
 export const BILL_TEXTS = {
   section: "A fatura impressa",
   total: (month: string) => `Total da fatura que fechou em ${formatYearMonth(month)}`,

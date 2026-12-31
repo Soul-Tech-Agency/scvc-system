@@ -19,7 +19,7 @@ import {
   type PickerPerson,
   type Responsible,
 } from "../api/people";
-import { NAME_NOT_FOUND, NO_ACCESS_MARK, personLabel, REMOVED_EMPLOYEE } from "../lib/person-label";
+import { NO_ACCESS_MARK, personLabel, REMOVED_EMPLOYEE } from "../lib/person-label";
 
 export const RESPONSIBLES_PLACEHOLDER = "Escolha os responsáveis";
 export const RESPONSIBLE_SEARCH_LABEL = "Buscar pessoa";
@@ -96,14 +96,9 @@ export function ResponsibleCombobox({
   const nameless = value.some((ref) => ![...selected, ...picked].some((person) => sameRef(person, ref)));
   const everyone = useTaskPeople("", nameless, { companyId });
   const unknown = (ref: PersonRef): Responsible =>
-    everyone.isSuccess
-      ? unknownResponsible(ref)
-      : {
-          ...unknownResponsible(ref),
-          name: everyone.isError ? NAME_NOT_FOUND : CHIP_NAME_LOADING,
-          access: true,
-          status: "active",
-        };
+    nameless && everyone.isPending
+      ? { ...unknownResponsible(ref), name: CHIP_NAME_LOADING, access: true, status: "active" }
+      : unknownResponsible(ref);
   const known = new Map<string, Responsible>();
   for (const person of everyone.data?.data ?? []) known.set(refKey(person), responsibleOf(person));
   for (const person of selected) known.set(refKey(person), person);
@@ -126,11 +121,7 @@ export function ResponsibleCombobox({
     target?.focus();
   }, [focusAfterRemoval]);
 
-  const commit = (next: Responsible[]) =>
-    onChange(
-      next.map(refOf),
-      next.filter((person) => everyone.isSuccess || known.has(refKey(person))),
-    );
+  const commit = (next: Responsible[]) => onChange(next.map(refOf), next);
 
   const remove = (person: Responsible) => {
     const index = chosen.findIndex((each) => refKey(each) === refKey(person));

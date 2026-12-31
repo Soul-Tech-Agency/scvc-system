@@ -594,7 +594,6 @@ fn api_routes(
                 partners.clone(),
                 Arc::new(PartyMemberDirectory::new(pool.clone())),
                 Arc::new(PartyOwnerCount::new(pool.clone())),
-                Arc::new(FarmingPlantingDirectory::new(pool.clone())),
             ),
             finance::COMPANY_KINDS,
         ))

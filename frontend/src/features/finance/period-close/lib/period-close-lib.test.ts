@@ -5,7 +5,6 @@ import { alsoReopens } from "./months";
 import { reconciliationPath, systemRowPath } from "./paths";
 import {
   closeReason,
-  entryDescription,
   memoOf,
   reconciliationFallback,
   originLine,
@@ -45,26 +44,6 @@ describe("systemRowPath", () => {
 describe("memoOf", () => {
   it("shows the API's memo_display", () => {
     expect(memoOf(aSampleLine())).toBe("CESTA DE RELACIONAMENTO");
-  });
-});
-
-describe("entryDescription", () => {
-  it.each([
-    ["TARIFA PACOTE", "TARIFA PACOTE"],
-    ["PIX ENVIADO 123.456.789-09 JOSE", "PIX ENVIADO JOSE"],
-    ["PIX ENVIADO 12345678909", "PIX ENVIADO"],
-    ["TED 12.345.678/0001-95 CEREAIS EXEMPLO", "TED CEREAIS EXEMPLO"],
-    ["12345678000195 CEREAIS EXEMPLO", "CEREAIS EXEMPLO"],
-    ["PIX 12/11-123.456.789-09 JOSE", "PIX 12/11- JOSE"],
-    ["123.456.789-09 987.654.321-00", ""],
-    ["TARIFA 11/2026 DOC 123456789", "TARIFA 11/2026 DOC 123456789"],
-    ["BOLETO 1234567890123", "BOLETO 1234567890123"],
-  ])("takes the CPF and the CNPJ out of the bank's text: %s", (memo, description) => {
-    expect(entryDescription(aSampleLine({ memo_display: memo }))).toBe(description);
-  });
-
-  it("stops at the 200 letters an entry takes", () => {
-    expect(entryDescription(aSampleLine({ memo_display: "A".repeat(250) }))).toHaveLength(200);
   });
 });
 

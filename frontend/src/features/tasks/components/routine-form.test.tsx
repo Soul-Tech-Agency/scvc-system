@@ -155,29 +155,6 @@ describe("RoutineCreatePage", () => {
     expect(notify.success).toHaveBeenCalledWith("Rotina cadastrada.");
   });
 
-  it("types the list with Enter between the items, and registers only by the button", async () => {
-    const bodies = captureRegister();
-    open(<RoutineCreatePage />, restrictedTo("routine:create", "routine:read"));
-    await fillFirstStep();
-    await choosePerson(/^João/);
-    await press("Continuar");
-    await screen.findByRole("button", { name: "Adicionar item" });
-    await press("Adicionar item");
-    for (const typed of ["Ração{Enter}", "Água{Enter}", "Ovos"]) {
-      await waitFor(() => expect(screen.getAllByRole("textbox").at(-1)).toHaveFocus());
-      await userEvent.keyboard(typed);
-    }
-
-    const list = screen.getAllByRole<HTMLInputElement>("textbox");
-    expect(list.map((input) => input.value)).toEqual(["Ração", "Água", "Ovos"]);
-    expect(list[0]).toHaveAttribute("enterkeyhint", "next");
-    expect(bodies).toEqual([]);
-
-    await press("Cadastrar rotina");
-    await waitFor(() => expect(bodies).toHaveLength(1));
-    expect(bodies[0].items).toEqual([{ text: "Ração" }, { text: "Água" }, { text: "Ovos" }]);
-  });
-
   it("shows the next days of a weekly routine once a weekday is chosen (AC-26)", async () => {
     const bodies = captureRegister();
     const { container } = open(<RoutineCreatePage />, restrictedTo("routine:create", "routine:read"));
@@ -323,7 +300,7 @@ describe("RoutineCreatePage", () => {
     expect(screen.getByText("Peça a um dono para cadastrar as áreas.")).toBeInTheDocument();
   });
 
-  it("goes to Hoje when the person can register but not read routines", async () => {
+  it("goes to Minhas tarefas when the person can register but not read routines", async () => {
     captureRegister();
     open(<RoutineCreatePage />, restrictedTo("routine:create"));
     await fillFirstStep();
@@ -331,7 +308,7 @@ describe("RoutineCreatePage", () => {
     await press("Continuar");
     await screen.findByRole("button", { name: "Adicionar item" });
     await press("Cadastrar rotina");
-    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/tarefas/hoje"));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/tarefas/minhas"));
   });
 
   it("is forbidden without routine:create", () => {

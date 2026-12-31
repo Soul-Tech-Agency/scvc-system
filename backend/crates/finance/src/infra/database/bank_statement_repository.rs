@@ -13,9 +13,6 @@ use crate::application::repositories::traits::bank_statement_repository::{
     BankStatementRepository, CloseRecord, DroppedMatch, LiveMonthClose, MatchWrite, NewExclusion,
     NewMatch, PeriodRecord, Pick, StatementAccount, StatementWrite, SystemEntry, SystemOrigin,
 };
-use crate::application::repositories::traits::unit_of_work::{
-    STATEMENT_LINE_GONE, STATEMENT_LINE_MATCHED,
-};
 use crate::enterprise::entities::account::{Account, AccountRecord, BankDetails};
 use crate::enterprise::entities::bank_statement::{
     BankStatement, BankStatementRecord, StatementLine, TypedBalance, last_day,
@@ -616,78 +613,6 @@ fn already_matched(error: &RepositoryError) -> bool {
     )
 }
 
-async fn insert_match(
-    conn: &mut PgConnection,
-    statement: &BankStatement,
-    new: &NewMatch,
-) -> Result<(), RepositoryError> {
-    sqlx::query(
-        "INSERT INTO finance.statement_matches
-           (id, company_id, statement_id, account_id, month, created_by, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)",
-    )
-    .bind(new.id)
-    .bind(statement.company_id())
-    .bind(statement.id())
-    .bind(statement.account_id())
-    .bind(statement.month())
-    .bind(new.created_by)
-    .bind(new.created_at)
-    .execute(&mut *conn)
-    .await?;
-    sqlx::query(
-        "INSERT INTO finance.statement_match_lines (match_id, line_id, company_id)
-         SELECT $1, line_id, $2 FROM UNNEST($3::uuid[]) AS line_id ORDER BY line_id",
-    )
-    .bind(new.id)
-    .bind(statement.company_id())
-    .bind(
-        sorted_picks(&new.lines)
-            .iter()
-            .map(|pick| pick.id)
-            .collect::<Vec<_>>(),
-    )
-    .execute(&mut *conn)
-    .await?;
-    sqlx::query(
-        "INSERT INTO finance.statement_match_transactions
-           (match_id, transaction_id, company_id)
-         SELECT $1, transaction_id, $2
-         FROM UNNEST($3::uuid[]) AS transaction_id ORDER BY transaction_id",
-    )
-    .bind(new.id)
-    .bind(statement.company_id())
-    .bind(
-        sorted_picks(&new.transactions)
-            .iter()
-            .map(|pick| pick.id)
-            .collect::<Vec<_>>(),
-    )
-    .execute(&mut *conn)
-    .await?;
-    Ok(())
-}
-
-/// The match of a line with the lançamento the same commit has just inserted. The commit already
-/// holds the month's key and the account.
-pub(super) async fn write_posted_match(
-    conn: &mut PgConnection,
-    statement: &BankStatement,
-    new: &NewMatch,
-) -> Result<(), RepositoryError> {
-    if !share_statement(conn, statement).await?
-        || !lines_unchanged(conn, statement, &new.lines).await?
-    {
-        return Err(RepositoryError::Conflict(STATEMENT_LINE_GONE.to_string()));
-    }
-    match insert_match(conn, statement, new).await {
-        Err(error) if already_matched(&error) => Err(RepositoryError::Conflict(
-            STATEMENT_LINE_MATCHED.to_string(),
-        )),
-        other => other,
-    }
-}
-
 async fn closed(tx: Transaction<'_, Postgres>) -> Result<(), RepositoryError> {
     tx.rollback().await?;
     Ok(())
@@ -1151,7 +1076,55 @@ impl BankStatementRepository for PgBankStatementRepository {
         {
             return Err(conflict("statement_matches"));
         }
-        match insert_match(&mut tx, statement, new).await {
+        sqlx::query(
+            "INSERT INTO finance.statement_matches
+               (id, company_id, statement_id, account_id, month, created_by, created_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        )
+        .bind(new.id)
+        .bind(statement.company_id())
+        .bind(statement.id())
+        .bind(statement.account_id())
+        .bind(statement.month())
+        .bind(new.created_by)
+        .bind(new.created_at)
+        .execute(&mut *tx)
+        .await?;
+        let inserted = async {
+            sqlx::query(
+                "INSERT INTO finance.statement_match_lines (match_id, line_id, company_id)
+                 SELECT $1, line_id, $2 FROM UNNEST($3::uuid[]) AS line_id ORDER BY line_id",
+            )
+            .bind(new.id)
+            .bind(statement.company_id())
+            .bind(
+                sorted_picks(&new.lines)
+                    .iter()
+                    .map(|pick| pick.id)
+                    .collect::<Vec<_>>(),
+            )
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query(
+                "INSERT INTO finance.statement_match_transactions
+                   (match_id, transaction_id, company_id)
+                 SELECT $1, transaction_id, $2
+                 FROM UNNEST($3::uuid[]) AS transaction_id ORDER BY transaction_id",
+            )
+            .bind(new.id)
+            .bind(statement.company_id())
+            .bind(
+                sorted_picks(&new.transactions)
+                    .iter()
+                    .map(|pick| pick.id)
+                    .collect::<Vec<_>>(),
+            )
+            .execute(&mut *tx)
+            .await?;
+            Ok::<(), RepositoryError>(())
+        }
+        .await;
+        match inserted {
             Err(error) if already_matched(&error) => {
                 tx.rollback().await?;
                 return Ok(StatementWrite::Done(MatchWrite::AlreadyMatched));
@@ -1167,8 +1140,6 @@ impl BankStatementRepository for PgBankStatementRepository {
         &self,
         statement: &BankStatement,
         match_id: Uuid,
-        by: Uuid,
-        at: DateTime<Utc>,
         action: &ActionPerformed,
     ) -> Result<StatementWrite<bool>, RepositoryError> {
         let mut tx = self.pool.begin().await?;
@@ -1176,31 +1147,6 @@ impl BankStatementRepository for PgBankStatementRepository {
             closed(tx).await?;
             return Ok(StatementWrite::PeriodClosed);
         }
-        if !share_statement(&mut tx, statement).await? {
-            tx.rollback().await?;
-            return Ok(StatementWrite::Done(false));
-        }
-        sqlx::query(
-            "INSERT INTO finance.statement_auto_exclusions
-               (statement_id, line_id, transaction_id, company_id, created_by, created_at)
-             SELECT m.statement_id, l.line_id, t.transaction_id, m.company_id, $5, $6
-             FROM finance.statement_matches m
-             JOIN finance.statement_match_lines l
-               ON l.match_id = m.id AND l.company_id = m.company_id
-             JOIN finance.statement_match_transactions t
-               ON t.match_id = m.id AND t.company_id = m.company_id
-             WHERE m.company_id = $1 AND m.statement_id = $2 AND m.account_id = $3 AND m.id = $4
-             ORDER BY l.line_id, t.transaction_id
-             ON CONFLICT (line_id, transaction_id) DO NOTHING",
-        )
-        .bind(statement.company_id())
-        .bind(statement.id())
-        .bind(statement.account_id())
-        .bind(match_id)
-        .bind(by)
-        .bind(at)
-        .execute(&mut *tx)
-        .await?;
         let deleted = sqlx::query(
             "DELETE FROM finance.statement_matches
              WHERE company_id = $1 AND statement_id = $2 AND account_id = $3 AND id = $4",

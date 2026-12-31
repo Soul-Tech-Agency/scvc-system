@@ -115,12 +115,7 @@ impl RegisterTitleUseCase {
             request.purchase_request_id,
             &category,
         )?;
-        require_planting(
-            self.ports.plantings.as_ref(),
-            actor.company_id(),
-            request.planting_id,
-        )
-        .await?;
+        require_planting(&self.ports, actor.company_id(), request.planting_id).await?;
         let purchase_request = require_bought(
             &self.ports,
             actor.company_id(),

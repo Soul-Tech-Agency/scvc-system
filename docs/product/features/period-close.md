@@ -95,7 +95,7 @@ Together, Q-23 (fech.) and Q-31: an account starting to close later doesn't hold
 | 2 | the month closes when every account is closed; notes, Funrural, payroll, offsets and intercompany of the month are locked; "Reabrir mês" / "Fechar mês"; SEFAZ cancellation marked; ships before 2b with the stock notice. See [What the closed month locks today](#what-the-closed-month-locks-today) | AC-20 to AC-22, AC-25 to AC-29, AC-37 to AC-40, AC-42, AC-43 |
 | 2b | the stock of a closed month is locked: manual movements refused, late scale tickets held as "recusado: mês fechado no financeiro" and posted by themselves on reopen, field applications refused | AC-23, AC-24, AC-41 |
 | ~~3~~ | ~~Sicredi CSV~~: withdrawn by the user 2026-12-15 (OFX only) | ~~AC-30~~ |
-| 4 | "Lançar" a line missing in the system; specified in [post-from-statement.md](post-from-statement.md) (#177) | AC-31 |
+| 4 | "Lançar" a line missing in the system | AC-31 |
 
 **Why the stock lock is slice 2b, not v1 (slices 1 and 2).** The rule is unchanged; only its delivery is separate. The stock is written by five sources, three of them asynchronous (scale tickets from `weighing`, field applications from `farming`, and `finance`'s purchase, input-purchase and harvest-closing events), and a ticket of a closed month must not be lost but held and posted after the reopen (Q-10b, Q-35), which adds a refusal code, a filter and an automatic repost in `weighing`. Each of those writers takes the month's lock in its own transaction (ADR 0045; the harvest-closing race accepted in ADR 0032 D8 is not reused, because of decision 6). Fiscal, Funrural and payroll are synchronous writes and fit slice 2. Slice 2b is built right after slice 2; slice 2 ships first with the notice "Neste mês o estoque ainda não fica travado." (Q-21), and 2b, once shipped, applies to every month already closed.
 
@@ -197,7 +197,7 @@ Other transactions, transfers, settlements and card entries are locked by the cl
 ### Slice 4: launch from a line
 
 - ~~**AC-30 CSV.**~~ **Withdrawn by the user on 2026-12-15**: statements are OFX only; there is no Sicredi CSV. The number is not reused.
-- **AC-31 Launch a missing line.** Given a line "No extrato, falta no sistema", when the clerk chooses "Lançar", then a window opens with the line's date, direction and amount and its text as description, the category is required, and the lançamento is saved already matched to the line. Detailed in [post-from-statement.md](post-from-statement.md) (#177). Rule: Reconciliation, "Lançar".
+- **AC-31 Launch a missing line.** Given a line "No extrato, falta no sistema", when the clerk chooses "Lançar", then the new-lançamento form opens prefilled with date, direction, amount and memo as description; saving goes through the normal register (category required) and the line matches the new transaction. Rule: Reconciliation, "Lançar".
 
 ## Rollout and production data
 

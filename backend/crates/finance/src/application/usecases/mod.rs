@@ -346,14 +346,15 @@ pub async fn require_partner(
 }
 
 pub async fn require_planting(
-    plantings: &dyn PlantingDirectory,
+    ports: &Ports,
     company_id: Uuid,
     planting_id: Option<Uuid>,
 ) -> Result<(), UseCaseError> {
     let Some(planting_id) = planting_id else {
         return Ok(());
     };
-    let found = plantings
+    let found = ports
+        .plantings
         .find(company_id, &[planting_id])
         .await?
         .into_iter()

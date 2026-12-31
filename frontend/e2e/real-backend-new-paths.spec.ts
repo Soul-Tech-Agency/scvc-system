@@ -305,7 +305,6 @@ test("covers a producer's missing grain from the menu of Saldos, and warns who o
     await next.click();
     await expect(picker("Para", "Dono")).toContainText("Produtor E2E");
     await expect(picker("Para", "Safra")).toContainText("Safra E2E");
-    await page.getByRole("textbox", { name: "Motivo", exact: true }).fill("Lançado no dono errado");
   };
 
   await open(page, "/estoque/saldos?safra=todas");

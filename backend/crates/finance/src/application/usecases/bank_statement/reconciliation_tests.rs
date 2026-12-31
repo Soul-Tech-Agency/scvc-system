@@ -724,31 +724,6 @@ async fn undoing_a_manual_match_returns_both_sides_to_the_lists() {
 }
 
 #[tokio::test]
-async fn undoing_a_manual_match_never_lets_the_system_pair_it_again() {
-    let bench = with_sample().await;
-    let fee = bench.add_entry(entry("2026-07-27", -4_700));
-    let line = bench.line_id();
-    bench
-        .create_match(&bench.owner(), vec![line], vec![fee])
-        .await
-        .unwrap();
-    let match_id = bench.matches()[0].id;
-
-    bench.remove_match(&bench.owner(), match_id).await.unwrap();
-
-    assert_eq!(
-        bench.exclusions(),
-        vec![Exclusion {
-            line_id: line,
-            transaction_id: fee
-        }]
-    );
-    let again = bench.read(&bench.owner()).await.unwrap().data;
-    assert!(again.matched.is_empty());
-    assert_eq!(again.missing_in_statement.len(), 1);
-}
-
-#[tokio::test]
 async fn undoing_an_automatic_match_excludes_the_pair_for_good() {
     let bench = with_sample().await;
     let fee = bench.add_entry(entry("2026-07-27", -4_700));

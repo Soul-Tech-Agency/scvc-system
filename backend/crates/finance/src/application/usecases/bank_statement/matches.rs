@@ -15,7 +15,7 @@ use crate::application::usecases::{brl, conflict, invalid, rule};
 use crate::enterprise::entities::bank_statement::{BankStatement, first_day};
 
 pub const MAX_MATCH_SIDE: usize = 50;
-pub(super) const NOT_IN_MONTH: &str = "Lançamento ou linha não encontrado neste mês.";
+const NOT_IN_MONTH: &str = "Lançamento ou linha não encontrado neste mês.";
 
 pub struct CreateMatchRequest {
     pub account_id: Uuid,
@@ -40,15 +40,15 @@ pub struct RemoveMatchResponse {
     pub data: Option<ReconciliationView>,
 }
 
-pub(super) struct Scope {
-    pub(super) user_id: Uuid,
-    pub(super) found: StatementAccount,
-    pub(super) statement: BankStatement,
-    pub(super) loaded: Loaded,
+struct Scope {
+    user_id: Uuid,
+    found: StatementAccount,
+    statement: BankStatement,
+    loaded: Loaded,
     month: NaiveDate,
 }
 
-pub(super) fn authorize(actor: &Actor) -> Result<Uuid, UseCaseError> {
+fn authorize(actor: &Actor) -> Result<Uuid, UseCaseError> {
     let user_id = require_person(actor)?;
     actor.require(RECONCILE)?;
     actor.require(TRANSACTION_READ)?;
@@ -56,7 +56,7 @@ pub(super) fn authorize(actor: &Actor) -> Result<Uuid, UseCaseError> {
     Ok(user_id)
 }
 
-pub(super) async fn scope(
+async fn scope(
     reader: &ReconciliationReader,
     actor: &Actor,
     account_id: Uuid,
@@ -150,7 +150,7 @@ fn transaction_picks(loaded: &Loaded, ids: &[Uuid]) -> Result<Vec<Pick>, UseCase
         .collect()
 }
 
-pub(super) fn already_matched() -> UseCaseError {
+fn already_matched() -> UseCaseError {
     conflict(
         "already_matched",
         "Esta linha ou este lançamento já está conciliado.",
@@ -161,11 +161,7 @@ fn total(picks: &[Pick]) -> i64 {
     picks.iter().map(|pick| pick.amount).sum()
 }
 
-pub(super) fn picked_state(
-    scope: &Scope,
-    lines: &[Pick],
-    transaction_ids: &[Uuid],
-) -> serde_json::Value {
+fn picked_state(scope: &Scope, lines: &[Pick], transaction_ids: &[Uuid]) -> serde_json::Value {
     json!({
         "account_id": scope.found.account.id(),
         "month": scope.month.format("%Y-%m").to_string(),
@@ -299,13 +295,7 @@ impl RemoveMatchUseCase {
         let write = self
             .reader
             .statements()
-            .remove_match(
-                &scope.statement,
-                found.id,
-                scope.user_id,
-                shared_kernel::now(),
-                &action,
-            )
+            .remove_match(&scope.statement, found.id, &action)
             .await?;
         written(write, &scope.found.account, &scope.statement)
     }

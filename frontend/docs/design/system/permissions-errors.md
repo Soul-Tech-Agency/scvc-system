@@ -48,7 +48,7 @@ The client turns `{ error: { code, message, field } }` into an `ApiError` (`stat
 | 503 `busy` (any upload) | the file waits and tries again 3 times, then shows the API's message on its row with "Reenviar" (`screens/tasks/attachments.md`) |
 | 422 `area_in_use` (tasks) | `Alert` inside the removal dialog (`screens/tasks/areas-and-sectors.md`) |
 | 422 `task_concluded` (tasks) | `Alert` inside the cancel dialog (`screens/tasks/task-status-dialogs.md`) |
-| 422 `run_concluded` (tasks) | the page reads the run again and shows it concluded; what the person had marked and is not in it is listed on the page (`screens/tasks/routine-run.md`) |
+| 422 `run_concluded` (tasks) | the dialog closes, a toast shows the API's message, and the page reads the run again (`screens/tasks/routine-run.md`) |
 | 422 `attachment_limit` (tasks) | the message on the file's row, "Remover da lista" only (`screens/tasks/attachments.md`) |
 | 422 `invalid_recipient` (tasks) | `Alert` above the list (`screens/tasks/recipients.md`) |
 | 422 `not_an_employee` (staff) | the employee's screens turn into the state "Você não está cadastrado como funcionário" (`screens/staff/employee-home.md`); on a punch, an `Alert` with the API's message |

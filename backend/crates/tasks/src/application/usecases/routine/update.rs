@@ -250,38 +250,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_days_due_and_not_made_yet_come_from_the_routine_as_it_was() {
-        let world = World::new();
-        let area = world.area("Animais");
-        let joao = [PersonRef::Member(world.joao)];
-        let routine = world.routine_since(&area, &joao, days_from_today(-3));
-
-        usecase(&world)
-            .handle(
-                &world.owner(),
-                UpdateRoutineRequest {
-                    title: Some("Tratar os patos".to_string()),
-                    ..change(routine.id())
-                },
-            )
-            .await
-            .unwrap();
-        run_the_job(&world).await;
-
-        let mut made: Vec<_> = world
-            .store
-            .runs()
-            .into_iter()
-            .map(|run| (run.day, run.title))
-            .collect();
-        made.sort();
-        let expected: Vec<_> = (-3..=0)
-            .map(|offset| (days_from_today(offset), "Tratar as galinhas".to_string()))
-            .collect();
-        assert_eq!(made, expected);
-    }
-
-    #[tokio::test]
     async fn an_unchanged_routine_writes_nothing() {
         let world = World::new();
         let area = world.area("Animais");

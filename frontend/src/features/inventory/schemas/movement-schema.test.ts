@@ -213,40 +213,16 @@ describe("movementBody", () => {
           harvest: "sem-safra",
           destinationOwner: "companhia",
           destinationHarvest: "h1",
-          reason: "Lançado no dono errado",
         }),
       ),
     ).toEqual({
       kind: "transfer",
       transfer_purpose: "correction",
-      reason: "Lançado no dono errado",
       lines: [
         { product_id: "diesel", owner_id: "p1", harvest_id: null, quantity: 1_200_000 },
         { product_id: "diesel", owner_id: null, harvest_id: "h1", quantity: 1_200_000 },
       ],
     });
-  });
-
-  it.each([
-    { sides: "the company's stock to a partner", owner: "companhia", destinationOwner: "p1", reason: "Informe o motivo." },
-    { sides: "a partner to the company's stock", owner: "p1", destinationOwner: "companhia", reason: "Informe o motivo." },
-    { sides: "a partner to another", owner: "p1", destinationOwner: "p2", reason: undefined },
-    { sides: "the company's stock to another harvest", owner: "companhia", destinationOwner: "companhia", reason: undefined },
-    { sides: "an owner not chosen yet to a partner", owner: "", destinationOwner: "p1", reason: undefined },
-    { sides: "the company's stock to an owner not chosen yet", owner: "companhia", destinationOwner: null, reason: undefined },
-  ])("asks for the reason of a correction only between a partner and the company: $sides", ({ owner, destinationOwner, reason }) => {
-    const correction = {
-      kind: "transfer",
-      transferType: "correction",
-      productCategory: "grain",
-      owner,
-      harvest: "h1",
-      destinationOwner,
-      destinationHarvest: "h2",
-    } as const;
-
-    expect(messages({ ...correction, reason: " " }).reason).toBe(reason);
-    expect(messages({ ...correction, reason: "Lançado no dono errado" }).reason).toBeUndefined();
   });
 
   it("sends a sale from the company's stock to the buyer in one harvest", () => {

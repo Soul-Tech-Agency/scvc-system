@@ -59,7 +59,6 @@ test.describe("QA #82 S1 — manual movement confirmation", () => {
     await page.getByRole("textbox", { name: "Quantidade" }).fill("1500");
     await expect(page.getByText("O saldo de João da Silva vai ficar negativo.")).toBeVisible();
     await continueTo(page, "Para onde");
-    await page.getByRole("textbox", { name: "Motivo", exact: true }).fill("Lançado no dono errado");
     await page.getByRole("button", { name: "Registrar transferência" }).click();
     const dialog = page.getByRole("alertdialog", { name: "O saldo de João da Silva vai ficar negativo" });
     await expect(dialog).toBeVisible();
@@ -78,7 +77,6 @@ test.describe("QA #82 S1 — manual movement confirmation", () => {
     await setup(page, 1_000_000, false, sent);
     await page.getByRole("textbox", { name: "Quantidade" }).fill("1500");
     await continueTo(page, "Para onde");
-    await page.getByRole("textbox", { name: "Motivo", exact: true }).fill("Lançado no dono errado");
     await page.getByRole("button", { name: "Registrar transferência" }).click();
     const dialog = page.getByRole("alertdialog");
     await expect(dialog).toBeVisible();

@@ -409,14 +409,12 @@ describe("MovementFormPage", () => {
     const para = screen.getByRole("group", { name: "Para" });
     await userEvent.click(within(para).getByRole("combobox", { name: "Dono" }));
     await userEvent.click(await screen.findByRole("option", { name: /João da Silva/ }));
-    await userEvent.type(screen.getByRole("textbox", { name: "Motivo" }), "Lançado no dono errado");
     await userEvent.click(screen.getByRole("button", { name: "Registrar transferência" }));
 
     await waitFor(() => expect(bodies).toHaveLength(1));
     expect(bodies[0]).toEqual({
       kind: "transfer",
       transfer_purpose: "correction",
-      reason: "Lançado no dono errado",
       lines: [
         { product_id: "d1", owner_id: null, harvest_id: null, quantity: 100_000 },
         { product_id: "d1", owner_id: "pj", harvest_id: null, quantity: 100_000 },

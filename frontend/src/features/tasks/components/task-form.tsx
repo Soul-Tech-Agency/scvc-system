@@ -191,7 +191,7 @@ function WhoStepFields({
         name="responsibles"
         label={TASK_FORM_TEXTS.responsibles}
         description={TASK_FORM_TEXTS.responsiblesHelp}
-        note={<NobodyHasAccessNote form={form} people={names.responsibles} />}
+        note={<NobodyHasAccessNote people={names.responsibles} />}
         render={({ field, controlProps }) => (
           <ResponsibleCombobox
             {...controlProps}
@@ -256,9 +256,8 @@ function WhoStepFields({
   );
 }
 
-function NobodyHasAccessNote({ form, people }: { form: TaskForm; people: readonly Responsible[] }) {
-  const chosen = useWatch({ control: form.control, name: "responsibles" });
-  if (people.length === 0 || people.length < chosen.length || people.some((person) => person.access)) return null;
+function NobodyHasAccessNote({ people }: { people: readonly Responsible[] }) {
+  if (people.length === 0 || people.some((person) => person.access)) return null;
   return (
     <span role="status" className="flex items-start gap-2">
       <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />

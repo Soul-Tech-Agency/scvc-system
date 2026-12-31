@@ -68,15 +68,8 @@ pub struct AttachInvoiceForm {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
-#[serde(untagged)]
-pub enum AttachedInvoiceData {
-    Note(Box<InvoiceData>),
-    Id { id: Uuid },
-}
-
-#[derive(Debug, Serialize, ToSchema)]
 pub struct AttachInvoiceBody {
-    data: AttachedInvoiceData,
+    data: InvoiceData,
     restored: bool,
     #[schema(example = json!(["fields"]))]
     ignored: Vec<String>,
@@ -795,7 +788,7 @@ fn refused(refusal: AttachRefusal) -> Response {
     ),
     responses(
         (status = 201, description = "The received note, with `restored: false`", body = AttachInvoiceBody),
-        (status = 200, description = "A removed note with this access key came back (`restored: true`); `ignored` lists what was sent and not used (`fields`, `xml`, `pdf`), and `data` has only the `id` for a caller without `invoice:read`, unless the note is as he sent it. Or the same `Idempotency-Key`, fields and files again: the note the first request saved or restored, as it is now, always with `restored: false` and `ignored` empty; nothing is saved", body = AttachInvoiceBody),
+        (status = 200, description = "A removed note with this access key came back (`restored: true`); `ignored` lists what was sent and not used (`fields`, `xml`, `pdf`). Or the same `Idempotency-Key`, fields and files again: the note the first request saved or restored, as it is now, always with `restored: false` and `ignored` empty; nothing is saved", body = AttachInvoiceBody),
         (status = 400, description = "Not a multipart form, an unknown part, a malformed `operation_id` or `Idempotency-Key` (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `invoice:create` or `invoice_import:create` (`forbidden`), or `operation_id` sent by a caller who may only import (`invoice_link_not_allowed` on `operation_id`; nothing is stored)", body = ErrorBody),
@@ -830,16 +823,7 @@ pub async fn attach(
                 StatusCode::CREATED
             };
             let body = AttachInvoiceBody {
-                data: if response.hidden {
-                    AttachedInvoiceData::Id {
-                        id: response.data.id(),
-                    }
-                } else {
-                    AttachedInvoiceData::Note(Box::new(InvoiceData::new(
-                        &response.data,
-                        &InvoiceLabels::default(),
-                    )))
-                },
+                data: InvoiceData::new(&response.data, &InvoiceLabels::default()),
                 restored: response.restored,
                 ignored: response
                     .ignored

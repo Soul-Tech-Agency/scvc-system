@@ -521,12 +521,15 @@ impl UnitOfWork for FakeStore {
                 Task::id,
             );
         }
-        let (changed, new): (Vec<_>, Vec<_>) = changes
-            .routines
-            .into_iter()
-            .partition(|change| matches!(change, Stored::Changed(_)));
-        for change in &new {
-            upsert(&mut self.routines.lock().unwrap(), change, Routine::id);
+        for change in changes.routines {
+            let change = match change {
+                Stored::Changed(mut routine) => {
+                    routine.bump_version();
+                    Stored::Changed(routine)
+                }
+                new => new,
+            };
+            upsert(&mut self.routines.lock().unwrap(), &change, Routine::id);
         }
         for run in changes.new_runs {
             let made = self
@@ -539,15 +542,6 @@ impl UnitOfWork for FakeStore {
             if active && !made {
                 self.add_run(run);
             }
-        }
-        for change in changed {
-            let mut routine = change.entity().clone();
-            routine.bump_version();
-            upsert(
-                &mut self.routines.lock().unwrap(),
-                &Stored::Changed(routine),
-                Routine::id,
-            );
         }
         for mut run in changes.runs {
             run.version += 1;
@@ -1105,13 +1099,10 @@ impl ObservationRepository for FakeStore {
                     && filter
                         .task_id
                         .is_none_or(|id| observation.record_of() == RecordOf::Task(id))
-                    && filter
-                        .routine_run_id
-                        .is_none_or(|id| observation.record_of() == RecordOf::RoutineRun(id))
                     && filter.record_of.is_none_or(|kind| match kind {
                         RecordKind::Inspection => observation.record_of() == RecordOf::Inspection,
                         RecordKind::Task => observation.record_of().task_id().is_some(),
-                        RecordKind::RoutineRun => observation.record_of().run_id().is_some(),
+                        RecordKind::RoutineRun => false,
                     })
             })
             .collect();
@@ -1224,18 +1215,6 @@ impl RoutineRunRepository for FakeStore {
         Ok(self.run(id).filter(|run| run.company_id == company_id))
     }
 
-    async fn find_many(
-        &self,
-        company_id: Uuid,
-        ids: &[Uuid],
-    ) -> Result<Vec<RoutineRun>, RepositoryError> {
-        Ok(self
-            .runs()
-            .into_iter()
-            .filter(|run| run.company_id == company_id && ids.contains(&run.id))
-            .collect())
-    }
-
     async fn list(
         &self,
         company_id: Uuid,
@@ -1258,20 +1237,6 @@ impl RoutineRunRepository for FakeStore {
             .collect();
         found.sort_by_key(|run| (Reverse(run.day), run.title.to_lowercase(), run.id));
         Ok(page_of(found, page))
-    }
-
-    async fn on_day(
-        &self,
-        company_id: Uuid,
-        day: NaiveDate,
-    ) -> Result<Vec<RoutineRun>, RepositoryError> {
-        let mut runs: Vec<RoutineRun> = self
-            .runs()
-            .into_iter()
-            .filter(|run| run.company_id == company_id && run.day == day)
-            .collect();
-        runs.sort_by_key(|run| (run.title.to_lowercase(), run.id));
-        Ok(runs)
     }
 
     async fn made(

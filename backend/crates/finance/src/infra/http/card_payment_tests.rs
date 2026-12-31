@@ -26,7 +26,6 @@ async fn closing_api(pool: &PgPool) -> Api {
         api.partners.clone(),
         api.members.clone(),
         Arc::new(FakeOwnerCount::default()),
-        api.plantings.clone(),
     ));
     api
 }

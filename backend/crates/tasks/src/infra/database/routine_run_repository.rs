@@ -102,10 +102,6 @@ impl RunRow {
     }
 }
 
-fn runs(rows: Vec<RunRow>) -> Result<Vec<RoutineRun>, RepositoryError> {
-    rows.into_iter().map(RunRow::into_run).collect()
-}
-
 pub struct PgRoutineRunRepository {
     pool: PgPool,
 }
@@ -158,22 +154,6 @@ impl RoutineRunRepository for PgRoutineRunRepository {
         row.map(RunRow::into_run).transpose()
     }
 
-    async fn find_many(
-        &self,
-        company_id: Uuid,
-        ids: &[Uuid],
-    ) -> Result<Vec<RoutineRun>, RepositoryError> {
-        let rows: Vec<RunRow> = sqlx::query_as(concat!(
-            run_select!(),
-            "WHERE run.company_id = $1 AND run.id = ANY($2)"
-        ))
-        .bind(company_id)
-        .bind(ids)
-        .fetch_all(&self.pool)
-        .await?;
-        runs(rows)
-    }
-
     async fn list(
         &self,
         company_id: Uuid,
@@ -208,25 +188,12 @@ impl RoutineRunRepository for PgRoutineRunRepository {
             .fetch_all(&self.pool)
             .await?;
         Ok(Page {
-            items: runs(rows)?,
+            items: rows
+                .into_iter()
+                .map(RunRow::into_run)
+                .collect::<Result<_, _>>()?,
             total,
         })
-    }
-
-    async fn on_day(
-        &self,
-        company_id: Uuid,
-        day: NaiveDate,
-    ) -> Result<Vec<RoutineRun>, RepositoryError> {
-        let rows: Vec<RunRow> = sqlx::query_as(concat!(
-            run_select!(),
-            "WHERE run.company_id = $1 AND run.day = $2 ORDER BY lower(run.title), run.id"
-        ))
-        .bind(company_id)
-        .bind(day)
-        .fetch_all(&self.pool)
-        .await?;
-        runs(rows)
     }
 
     async fn made(

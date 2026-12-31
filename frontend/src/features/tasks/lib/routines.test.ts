@@ -1,15 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { longDay, nextDueDays, recurrenceText } from "./routines";
+import { nextDueDays, recurrenceText } from "./routines";
 
 const SATURDAY = "2026-10-17";
-
-describe("longDay", () => {
-  it("spells the weekday out before the date", () => {
-    expect(longDay(SATURDAY)).toBe("Sábado, 17/10/2026");
-    expect(longDay("2026-10-18")).toBe("Domingo, 18/10/2026");
-  });
-});
 
 describe("recurrenceText", () => {
   it("says when a routine repeats, as the export does", () => {

@@ -44,9 +44,7 @@ export type FreightMode = (typeof FREIGHT_MODES)[number];
 export type InputPurchaseItemInput = {
   product: string | null;
   unit: QuantityUnit | null;
-  packageGrams?: number | null;
   quantity: NumberFieldValue;
-  fromPackages?: boolean;
   cost: NumberFieldValue;
   fromRequest?: boolean;
 };

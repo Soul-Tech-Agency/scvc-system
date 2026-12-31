@@ -3,7 +3,7 @@ import { z } from "zod";
 import { fileSchema, moneySchema, type FileFieldValue, type NumberFieldValue } from "@/lib/form-schemas";
 import { MONTH_MESSAGES, isYearMonth } from "@/lib/month";
 
-import { DIALOG_TEXTS, POST_TEXTS, RECONCILIATION_TEXTS } from "../lib/texts";
+import { DIALOG_TEXTS, RECONCILIATION_TEXTS } from "../lib/texts";
 
 export const REASON_MIN = 10;
 export const REASON_MAX = 200;
@@ -51,18 +51,6 @@ export const statementBalanceSchema = z.object({
 
 export type StatementBalanceInput = { balance_cents: NumberFieldValue };
 export type StatementBalanceValues = z.output<typeof statementBalanceSchema>;
-
-export const postLineSchema = z.object({
-  category: z
-    .string({ error: POST_TEXTS.categoryRequired })
-    .nullable()
-    .pipe(z.string({ error: POST_TEXTS.categoryRequired })),
-  description: z.string().trim().min(1, { error: POST_TEXTS.descriptionRequired }),
-  planting: z.string().nullable(),
-});
-
-export type PostLineInput = z.input<typeof postLineSchema>;
-export type PostLineValues = z.output<typeof postLineSchema>;
 
 export const closeSettingsSchema = z.object({
   statement_mode: z.string().pipe(z.enum(["with_statement", "without_statement"], { error: DIALOG_TEXTS.modeRequired })),

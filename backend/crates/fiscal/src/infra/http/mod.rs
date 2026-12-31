@@ -1410,45 +1410,6 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn a_restored_note_is_shown_to_who_reads_the_notes_or_sent_it_as_it_is(pool: PgPool) {
-        let api = api(&pool).await;
-        let access_key = access_key(79);
-        let note = |issuer: &'static str| {
-            let mut parts = typed_note(b"%PDF-1.4 nota", b"123");
-            parts[1] = ("kind", b"nfe");
-            parts[3] = ("issuer_name", issuer.as_bytes());
-            parts.push(("access_key", access_key.as_str().as_bytes()));
-            parts
-        };
-        let key = || Uuid::now_v7().to_string();
-        let (_, created) = api.attach(None, &key(), &note("Ana Souza")).await;
-        let id = &created["data"]["id"];
-        let uri = format!("/invoices/{}", id.as_str().unwrap());
-        let blind: &[&str] = &["invoice:create"];
-        let reader: &[&str] = &["invoice:create", "invoice:read"];
-
-        for (granted, issuer, shown) in [
-            (blind, "Ana Souza", true),
-            (blind, "Outro emitente", false),
-            (reader, "Outro emitente", true),
-        ] {
-            let (removed, _) = api.owner(Method::DELETE, &uri, None).await;
-            let (status, restored) = api.attach(Some(granted), &key(), &note(issuer)).await;
-
-            assert_eq!(removed, StatusCode::OK);
-            assert_eq!(status, StatusCode::OK, "{restored}");
-            assert_eq!(restored["restored"], true);
-            assert_eq!(restored["ignored"], json!(["fields", "pdf"]));
-            assert_eq!(&restored["data"]["id"], id);
-            if shown {
-                assert_eq!(restored["data"]["issuer_name"], "Ana Souza");
-            } else {
-                assert_eq!(restored["data"], json!({ "id": id }));
-            }
-        }
-    }
-
-    #[sqlx::test(migrations = false)]
     async fn the_patch_bodies_refuse_unknown_fields(pool: PgPool) {
         let api = api(&pool).await;
         let id = Uuid::now_v7();

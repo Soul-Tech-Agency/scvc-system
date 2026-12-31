@@ -314,196 +314,6 @@ async fn a_day_is_made_once_with_a_copy_of_the_routine_and_never_after_it_is_rem
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_removal_keeps_the_runs_that_come_with_it(pool: PgPool) {
-    let db = Db::new(&pool).await;
-    let area = db.area("Criações").await;
-    let mut routine = db.routine(&area, "Tratar", &someone(), &["Ração"]).await;
-    let missing = [
-        RoutineRun::of(&routine, day(-1)),
-        RoutineRun::of(&routine, today()),
-    ];
-    routine.remove(shared_kernel::now());
-
-    db.commit(Changes {
-        routines: vec![Stored::Changed(routine.clone())],
-        new_runs: missing.to_vec(),
-        ..Changes::default()
-    })
-    .await
-    .unwrap();
-
-    let removed = db.routines().find(db.company_id, routine.id()).await;
-    assert_eq!(removed.unwrap().unwrap().deleted_at(), routine.deleted_at());
-    for run in missing {
-        let stored = db.runs().find(db.company_id, run.id).await.unwrap();
-        assert_eq!(stored, Some(run));
-    }
-}
-
-#[sqlx::test(migrations = false)]
-async fn the_runs_are_read_by_id_and_by_day(pool: PgPool) {
-    let db = Db::new(&pool).await;
-    let area = db.area("Criações").await;
-    let feed = db
-        .routine(&area, "Tratar as galinhas", &someone(), &["Ração"])
-        .await;
-    let clean = db.routine(&area, "limpar a moega", &someone(), &[]).await;
-    let fed = RoutineRun::of(&feed, day(-1));
-    let cleaned = RoutineRun::of(&clean, day(-1));
-    let fed_today = RoutineRun::of(&feed, today());
-    db.make(&[fed.clone(), cleaned.clone(), fed_today.clone()])
-        .await;
-    let other = db.other();
-
-    let yesterday = db.runs().on_day(db.company_id, day(-1)).await.unwrap();
-    let ids = [fed_today.id, Uuid::now_v7()];
-    let by_id = db.runs().find_many(db.company_id, &ids).await.unwrap();
-
-    assert_eq!(yesterday, [cleaned, fed]);
-    assert_eq!(by_id, [fed_today]);
-    for theirs in [
-        other.runs().on_day(other.company_id, day(-1)).await,
-        other.runs().find_many(other.company_id, &ids).await,
-    ] {
-        assert!(theirs.unwrap().is_empty());
-    }
-}
-
-#[sqlx::test(migrations = false)]
-async fn an_observation_on_a_run_is_stored_as_an_inspection_and_read_on_its_run(pool: PgPool) {
-    let db = Db::new(&pool).await;
-    let area = db.area("Criações").await;
-    let sector = db.sector(&area, "Galinheiro", 7, &[]).await;
-    let routine = db.routine(&area, "Tratar", &someone(), &[]).await;
-    let run = RoutineRun::of(&routine, today());
-    db.make(std::slice::from_ref(&run)).await;
-    let on_run = RecordOf::RoutineRun(run.id);
-    let done = ObservationSituation::Done;
-    let mut on_run = db.observe(on_run, Some(&sector), day(0), None, done).await;
-    let inspected = db
-        .observe(RecordOf::Inspection, Some(&sector), day(0), None, done)
-        .await;
-
-    on_run.set_text("Galinheiro limpo").unwrap();
-    db.commit(Changes {
-        observations: vec![Stored::Changed(on_run.clone())],
-        ..Changes::default()
-    })
-    .await
-    .unwrap();
-    on_run.bump_version();
-
-    let stored: (String, Option<Uuid>, Uuid) = sqlx::query_as(
-        "SELECT o.record_of, o.record_of_id, ro.run_id
-         FROM tasks.observations o
-         JOIN tasks.routine_run_observations ro ON ro.observation_id = o.id",
-    )
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    assert_eq!(stored, ("inspection".to_string(), None, run.id));
-    let found = db.observations.find(db.company_id, on_run.id()).await;
-    assert_eq!(found.unwrap(), Some(on_run.clone()));
-    let of_kind = |kind: RecordKind| ObservationFilter {
-        record_of: Some(kind),
-        ..ObservationFilter::default()
-    };
-    let of_run = ObservationFilter {
-        routine_run_id: Some(run.id),
-        ..ObservationFilter::default()
-    };
-    for (filter, expected) in [
-        (of_run, &on_run),
-        (of_kind(RecordKind::RoutineRun), &on_run),
-        (of_kind(RecordKind::Inspection), &inspected),
-    ] {
-        let listed = db.observations.list(db.company_id, &filter, &page()).await;
-        let listed = listed.unwrap();
-        assert_eq!(listed.items, std::slice::from_ref(expected), "{filter:?}");
-        assert_eq!(listed.total, 1, "{filter:?}");
-    }
-}
-
-#[sqlx::test(migrations = false)]
-async fn the_export_writes_the_routines_their_runs_and_who_is_responsible(pool: PgPool) {
-    let db = Db::new(&pool).await;
-    let area = db.area("Criações").await;
-    let sector = db.sector(&area, "Galinheiro", 7, &[]).await;
-    let joao = [PersonRef::Member(Uuid::now_v7())];
-    let feed = db
-        .routine(&area, "Tratar", &joao, &["Ração", "Água", "Ovos"])
-        .await;
-    let mut clean = db.draft(&area, "Limpar", &joao, &[]);
-    clean.place(area.id(), Some(sector.id()));
-    clean.set_recurrence(Recurrence::new(RecurrenceKind::Weekly, None, &[4, 1]).unwrap());
-    db.save(Stored::New(clean.clone())).await.unwrap();
-    let mut weigh = db.draft(&area, "Aferir", &joao, &[]);
-    weigh.set_recurrence(Recurrence::new(RecurrenceKind::EveryNDays, Some(3), &[]).unwrap());
-    db.save(Stored::New(weigh)).await.unwrap();
-    let mut done = RoutineRun::of(&feed, day(-1));
-    let pending = RoutineRun::of(&feed, today());
-    db.make(&[
-        done.clone(),
-        RoutineRun::of(&clean, day(-1)),
-        pending.clone(),
-    ])
-    .await;
-    let checked = [done.items[0].item_id, done.items[1].item_id];
-    done.conclude(&checked, now_by_someone()).unwrap();
-    db.commit(Changes {
-        runs: vec![done.clone()],
-        ..Changes::default()
-    })
-    .await
-    .unwrap();
-    db.observe(
-        RecordOf::RoutineRun(done.id),
-        Some(&sector),
-        day(0),
-        None,
-        ObservationSituation::Done,
-    )
-    .await;
-    let other = db.other();
-    let theirs = other.area("Geral").await;
-    let theirs = other.routine(&theirs, "Alheia", &joao, &["Alheio"]).await;
-    other.make(&[RoutineRun::of(&theirs, today())]).await;
-
-    let (entries, _) = export_company_page(&pool, db.company_id, 1).await.unwrap();
-
-    let routines = text_of(&entries, "tarefas/rotinas.csv");
-    assert!(routines.contains(";;;Todo dia;"), "{routines}");
-    assert!(routines.contains(";Ração | Água | Ovos;"), "{routines}");
-    assert!(routines.contains(&format!("{};Galinheiro;Semanal: seg, qui;", sector.id())));
-    assert!(routines.contains(";A cada 3 dias;"), "{routines}");
-    let runs = text_of(&entries, "tarefas/execucoes_das_rotinas.csv");
-    assert!(runs.contains(";Tratar;Feita;"), "{runs}");
-    assert!(runs.contains(";Ração | Água;Ovos"), "{runs}");
-    assert!(runs.contains(";Limpar;Não feita;;;;"), "{runs}");
-    assert!(
-        runs.contains(";Tratar;Pendente;;;;Ração | Água | Ovos"),
-        "{runs}"
-    );
-    let responsibles = text_of(&entries, "tarefas/responsaveis.csv");
-    let user_id = joao[0].id();
-    assert!(responsibles.contains(&format!("Rotina;{};{user_id};membro;", feed.id())));
-    assert!(responsibles.contains(&format!(
-        "Execução da rotina;{};{user_id};membro;",
-        pending.id
-    )));
-    let observations = text_of(&entries, "tarefas/observacoes.csv");
-    assert!(observations.contains(&format!(
-        ";Rotina;{};{};Criações;Galinheiro;",
-        done.id,
-        sector.id()
-    )));
-    for csv in [routines, runs, responsibles] {
-        assert!(!csv.contains("Alhei"), "{csv}");
-        assert!(!csv.contains(&theirs.id().to_string()), "{csv}");
-    }
-}
-
-#[sqlx::test(migrations = false)]
 async fn a_run_waits_for_the_change_of_its_routine_that_makes_the_same_day(pool: PgPool) {
     let db = Db::new(&pool).await;
     let area = db.area("Criações").await;
@@ -772,14 +582,23 @@ async fn deleting_a_companys_areas_deletes_its_routines_and_runs(pool: PgPool) {
     db.save(Stored::New(routine.clone())).await.unwrap();
     let run = RoutineRun::of(&routine, today());
     db.make(std::slice::from_ref(&run)).await;
-    db.observe(
-        RecordOf::RoutineRun(run.id),
-        Some(&sector),
-        today(),
-        None,
-        ObservationSituation::Done,
+    let observation = db
+        .observe(
+            RecordOf::Inspection,
+            Some(&sector),
+            today(),
+            None,
+            ObservationSituation::Done,
+        )
+        .await;
+    sqlx::query(
+        "INSERT INTO tasks.routine_run_observations (observation_id, run_id) VALUES ($1, $2)",
     )
-    .await;
+    .bind(observation.id())
+    .bind(run.id)
+    .execute(&pool)
+    .await
+    .unwrap();
 
     for statement in [
         "DELETE FROM tasks.observations WHERE company_id = $1",

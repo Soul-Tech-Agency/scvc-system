@@ -53,13 +53,6 @@ export const routineKeys = {
   detail: (id: string) => [...routineKeys.details(), id] as const,
 };
 
-export const routineRunKeys = {
-  all: [...ROOT, "routine-runs"] as const,
-  mine: () => [...routineRunKeys.all, "mine"] as const,
-  details: () => [...routineRunKeys.all, "detail"] as const,
-  detail: (id: string) => [...routineRunKeys.details(), id] as const,
-};
-
 export const observationKeys = {
   all: [...ROOT, "observations"] as const,
   lists: () => [...observationKeys.all, "list"] as const,

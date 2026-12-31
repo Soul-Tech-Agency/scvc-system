@@ -58,12 +58,12 @@ One day of one routine.
 - `register` creates today's run at once when the routine is due today, so Hoje shows it.
 - `update` first creates the runs due and missing up to today, from the routine as it was: a change applies from the next day, also when the new recurrence is due today, and runs already made keep what they were.
 - A day is made once: `(routine_id, day)` is unique, and a day already made is left as it is. The routine is locked before its run is written, so a change and the job wait for each other.
-- `remove` first creates the runs due and missing up to today, as `update` does, and only then stops new ones; the runs already made stay.
-- The runs `register`, `update`, and `remove` create have no audit record of their own: only theirs is written.
+- `remove` stops new runs; the runs already made stay.
+- The runs `register` and `update` create have no audit record of their own: only theirs is written.
 
 ## Concluding a run
 
-`POST /routine-runs/{id}/conclude` with `checked_item_ids`: the run becomes `Done`, with `concluded_by`, `concluded_at`, and each item's `checked`. Any item can be left unchecked: the report lists it. An id not among the run's items is `invalid` on `checked_item_ids` ("Item da lista não encontrado."). A past day's run can still be concluded. A concluded run doesn't change (`run_concluded`). An observation about it (Feito by default on the screen, with photos) is recorded through `POST /observations` with `routine_run_id` (see `docs/observations.md`). It takes the run's sector; on a run without one, or whose sector was removed, a sector must be chosen (`invalid` on `sector_id`, "Escolha o setor."). **Waits for the user:** whether that sector may be left out, as the rule was first written ("optional on a task or a run").
+`POST /routine-runs/{id}/conclude` with `checked_item_ids`: the run becomes `Done`, with `concluded_by`, `concluded_at`, and each item's `checked`. Any item can be left unchecked: the report lists it. An id not among the run's items is `invalid` on `checked_item_ids` ("Item da lista não encontrado."). A past day's run can still be concluded. A concluded run doesn't change (`run_concluded`). An observation about it (Feito by default on the screen, with photos) is recorded through `POST /observations` with `routine_run_id` (see `docs/observations.md`).
 
 ## Usecases
 

@@ -110,12 +110,9 @@ pub struct AttachInvoiceResponse {
     pub ignored: Vec<&'static str>,
     /// An earlier request with the same key saved it; this one saved nothing.
     pub replayed: bool,
-    /// The restored note isn't as the caller sent it, and he doesn't read the notes: only its id
-    /// is answered.
-    pub hidden: bool,
 }
 
-/// What a caller without `invoice:read` sent: he is shown the note only while it is like this.
+/// What a caller without `invoice:read` sent: the replay shows him no change made since.
 struct Sent {
     typed: Option<TypedFields>,
     operation: Option<(String, Uuid)>,
@@ -424,11 +421,7 @@ impl AttachInvoiceUseCase {
         )
         .await;
         match outcome {
-            Ok(Outcome::Saved(mut response)) => {
-                response.hidden =
-                    response.restored && seen.is_some_and(|sent| !sent.matches(&response.data));
-                Ok(AttachOutcome::Saved(response))
-            }
+            Ok(Outcome::Saved(response)) => Ok(AttachOutcome::Saved(response)),
             Ok(Outcome::Replayed(id)) => {
                 let data = self
                     .invoice_repository
@@ -443,7 +436,6 @@ impl AttachInvoiceUseCase {
                     restored: false,
                     ignored: Vec::new(),
                     replayed: true,
-                    hidden: false,
                 })))
             }
             Err(error) => match refusal {
@@ -552,7 +544,6 @@ impl AttachInvoiceUseCase {
                                 restored: true,
                                 ignored,
                                 replayed: false,
-                                hidden: false,
                             }))
                         }
                         Restored::Refused(refusal) => AttachOutcome::Refused(refusal),
@@ -580,7 +571,6 @@ impl AttachInvoiceUseCase {
             restored: false,
             ignored: Vec::new(),
             replayed: false,
-            hidden: false,
         })))
     }
 }

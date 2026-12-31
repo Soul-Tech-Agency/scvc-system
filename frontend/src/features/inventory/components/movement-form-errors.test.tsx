@@ -55,7 +55,6 @@ async function sendCorrection() {
     within(screen.getByRole("group", { name: "Para" })).getByRole("combobox", { name: "Dono" }),
   );
   await userEvent.click(await screen.findByRole("option", { name: /João da Silva/ }));
-  await userEvent.type(screen.getByRole("textbox", { name: "Motivo" }), "Lançado no dono errado");
   await userEvent.click(screen.getByRole("button", { name: "Registrar transferência" }));
 }
 

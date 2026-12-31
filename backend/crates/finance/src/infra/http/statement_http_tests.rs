@@ -15,7 +15,6 @@ use super::{StatementsApiDoc, statements_router};
 use crate::application::ports::fakes::member_directory::FakeMemberDirectory;
 use crate::application::ports::fakes::owner_count::FakeOwnerCount;
 use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
-use crate::application::ports::fakes::planting_directory::FakePlantingDirectory;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::fixtures::{date, member, owner};
 use crate::enterprise::entities::account::{Account, BankDetails};
@@ -27,8 +26,6 @@ use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 use crate::infra::database::repositories;
 use crate::infra::database::testing::migrate;
-
-mod post_line;
 
 const SAMPLE: &[u8] = include_bytes!("../../../tests/fixtures/ofx/sicredi-2026-07-single-fee.ofx");
 const BOUNDARY: &str = "StBoundary";
@@ -77,7 +74,6 @@ struct Api {
     company_id: Uuid,
     account: Account,
     category: Category,
-    plantings: Arc<FakePlantingDirectory>,
 }
 
 impl Api {
@@ -109,7 +105,6 @@ impl Api {
             company_id,
             account,
             category,
-            plantings: Arc::new(FakePlantingDirectory::default()),
         }
     }
 
@@ -162,7 +157,6 @@ impl Api {
             Arc::new(FakePartnerDirectory::default()),
             Arc::new(FakeMemberDirectory::default()),
             Arc::new(FakeOwnerCount::default()),
-            self.plantings.clone(),
         )
     }
 
@@ -786,13 +780,6 @@ fn the_openapi_lists_every_statement_route_with_its_statuses() {
             "/accounts/{id}/reconciliations/{month}",
             "get",
             vec!["200", "400", "401", "403", "404", "422", "500", "503"],
-        ),
-        (
-            "/accounts/{id}/reconciliations/{month}/lines/{line_id}/transaction",
-            "post",
-            vec![
-                "200", "201", "400", "401", "403", "404", "409", "422", "500", "503",
-            ],
         ),
         (
             "/accounts/{id}/reconciliations/{month}/matches",

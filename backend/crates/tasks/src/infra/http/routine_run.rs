@@ -26,16 +26,6 @@ pub enum RunStatusData {
     Done,
 }
 
-impl RunStatusData {
-    pub(super) fn of(run: &RoutineRun) -> Self {
-        if run.conclusion.is_some() {
-            Self::Done
-        } else {
-            Self::Pending
-        }
-    }
-}
-
 #[derive(Debug, Serialize, ToSchema)]
 pub struct RunItemData {
     item_id: Uuid,
@@ -93,7 +83,11 @@ impl RoutineRunData {
                     checked: item.checked,
                 })
                 .collect(),
-            status: RunStatusData::of(run),
+            status: if run.conclusion.is_some() {
+                RunStatusData::Done
+            } else {
+                RunStatusData::Pending
+            },
             not_done: run.situation(labels.today()) == RunSituation::NotDone,
             late: run.is_late(),
             concluded_by: run

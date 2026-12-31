@@ -109,7 +109,6 @@ test.describe("Registrar movimento — a partner may go below zero on a correcti
     await expect(page.getByRole("button", { name: "Usar tudo" })).toHaveCount(0);
     expect(await wcagViolations(page)).toEqual([]);
     await continueTo(page, "Para onde");
-    await page.getByRole("textbox", { name: "Motivo", exact: true }).fill("Lançado no dono errado");
     await page.getByRole("button", { name: "Registrar transferência" }).click();
 
     const dialog = page.getByRole("alertdialog", { name: "O saldo de João da Silva vai ficar mais negativo" });
@@ -143,7 +142,6 @@ test.describe("Registrar movimento — a partner may go below zero on a correcti
 
     await fillCorrection(page);
     await continueTo(page, "Para onde");
-    await page.getByRole("textbox", { name: "Motivo", exact: true }).fill("Lançado no dono errado");
     await page.getByRole("button", { name: "Registrar transferência" }).click();
     const dialog = page.getByRole("alertdialog", { name: "O saldo de João da Silva vai ficar mais negativo" });
     await expect(dialog.getByText(/hoje −1\.500\sL; depois deste lançamento, −2\.000\sL\./)).toBeVisible();

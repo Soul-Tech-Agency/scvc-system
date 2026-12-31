@@ -2,14 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { ApiError } from "@/lib/api/api-error";
 
-import {
-  errorMonth,
-  lineCannotBePosted,
-  lockMonthLink,
-  notReconciledText,
-  openAccountsOf,
-  periodLockOf,
-} from "./errors";
+import { errorMonth, lockMonthLink, notReconciledText, openAccountsOf, periodLockOf } from "./errors";
 
 const OPEN_ID = "0a000000-0000-4000-8000-000000000002";
 
@@ -37,16 +30,6 @@ describe("period close error details", () => {
     }
     expect(periodLockOf(refusal("conflict"))).toBeNull();
     expect(periodLockOf(new Error("x"))).toBeNull();
-  });
-
-  it("tells the refusals that end the line's window from the ones that keep it open", () => {
-    for (const code of ["period_closed", "already_matched", "statement_line_gone"]) {
-      expect(lineCannotBePosted(refusal(code))).toBe(true);
-    }
-    for (const code of ["line_already_posted", "not_found", "conflict", "invalid"]) {
-      expect(lineCannotBePosted(refusal(code))).toBe(false);
-    }
-    expect(lineCannotBePosted(new Error("x"))).toBe(false);
   });
 
   it("links only account and month scopes", () => {

@@ -1422,13 +1422,7 @@ mod reconciliation {
         let removed = ledger
             .pg
             .repository
-            .remove_match(
-                &ledger.statement,
-                match_id,
-                Uuid::now_v7(),
-                shared_kernel::now(),
-                &action(match_id),
-            )
+            .remove_match(&ledger.statement, match_id, &action(match_id))
             .await
             .unwrap();
         let excluded = ledger
@@ -1472,40 +1466,23 @@ mod reconciliation {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn undoes_a_manual_match_and_its_rows_and_keeps_every_pair_apart(pool: PgPool) {
+    async fn undoes_a_manual_match_and_its_rows(pool: PgPool) {
         let ledger = Ledger::new(&pool).await;
-        let line = ledger.line("90000000017");
         let fee = ledger
-            .transaction(CashDirection::Out, 3_000, "2026-07-27")
+            .transaction(CashDirection::Out, 4_700, "2026-07-27")
             .await;
-        let rest = ledger
-            .transaction(CashDirection::Out, 1_700, "2026-07-27")
-            .await;
-        ledger.excluded(line, &rest).await;
-        let match_id = ledger.matched(&[line], &[&fee, &rest]).await;
+        let match_id = ledger.matched(&[ledger.line("90000000017")], &[&fee]).await;
 
         let removed = ledger
             .pg
             .repository
-            .remove_match(
-                &ledger.statement,
-                match_id,
-                Uuid::now_v7(),
-                shared_kernel::now(),
-                &action(match_id),
-            )
+            .remove_match(&ledger.statement, match_id, &action(match_id))
             .await
             .unwrap();
         let unknown = ledger
             .pg
             .repository
-            .remove_match(
-                &ledger.statement,
-                Uuid::now_v7(),
-                Uuid::now_v7(),
-                shared_kernel::now(),
-                &action(match_id),
-            )
+            .remove_match(&ledger.statement, Uuid::now_v7(), &action(match_id))
             .await
             .unwrap();
 
@@ -1514,80 +1491,6 @@ mod reconciliation {
         assert_eq!(ledger.pg.count("statement_matches").await, 0);
         assert_eq!(ledger.pg.count("statement_match_lines").await, 0);
         assert_eq!(ledger.pg.count("statement_match_transactions").await, 0);
-        let apart = ledger.exclusions().await;
-        assert_eq!(apart.len(), 2);
-        for transaction in [&fee, &rest] {
-            assert!(apart.contains(&Exclusion {
-                line_id: line.id,
-                transaction_id: transaction.id()
-            }));
-        }
-    }
-
-    #[sqlx::test(migrations = false)]
-    async fn a_posted_line_saves_its_entry_and_its_match_or_neither(pool: PgPool) {
-        let ledger = Ledger::new(&pool).await;
-        let line = ledger.line("90000000017");
-        let posted = |picked: Pick| {
-            let transaction = Transaction::new(TransactionDraft {
-                company_id: ledger.pg.company_id,
-                account_id: ledger.pg.account.id(),
-                direction: CashDirection::Out,
-                amount: 4_700,
-                occurred_on: date("2026-07-27"),
-                description: "Tarifa",
-                origin: TransactionOrigin::Manual(ledger.category.id()),
-            })
-            .unwrap();
-            let mut changes = Changes::audited(action(transaction.id()));
-            changes.statement_match = Some((
-                ledger.statement.clone(),
-                NewMatch {
-                    id: Uuid::now_v7(),
-                    created_by: Uuid::now_v7(),
-                    created_at: shared_kernel::now(),
-                    lines: vec![picked],
-                    transactions: vec![Pick {
-                        id: transaction.id(),
-                        amount: transaction.signed_amount(),
-                    }],
-                },
-            ));
-            changes.transactions.push(Stored::New(transaction));
-            changes
-        };
-
-        assert!(ledger.pg.unit_of_work().commit(posted(line)).await.unwrap());
-        assert_eq!(ledger.matches().await[0].line_ids, vec![line.id]);
-        assert_eq!(ledger.pg.count("transactions").await, 1);
-        let outbox = audits(&pool).await;
-
-        for (picked, name) in [
-            (line, STATEMENT_LINE_MATCHED),
-            (
-                Pick {
-                    id: Uuid::now_v7(),
-                    amount: -4_700,
-                },
-                STATEMENT_LINE_GONE,
-            ),
-            (
-                Pick {
-                    amount: 4_700,
-                    ..ledger.line("B1")
-                },
-                STATEMENT_LINE_GONE,
-            ),
-        ] {
-            let refused = ledger.pg.unit_of_work().commit(posted(picked)).await;
-            assert!(
-                matches!(&refused, Err(RepositoryError::Conflict(found)) if found == name),
-                "{refused:?}"
-            );
-        }
-        assert_eq!(ledger.pg.count("transactions").await, 1);
-        assert_eq!(ledger.pg.count("statement_matches").await, 1);
-        assert_eq!(audits(&pool).await, outbox);
     }
 
     #[sqlx::test(migrations = false)]

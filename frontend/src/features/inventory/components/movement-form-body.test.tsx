@@ -38,11 +38,6 @@ async function chooseDirection(name: string) {
   await continueStep(PRODUCT_STEP);
 }
 
-async function chooseOwner(side: "De" | "Para", name: RegExp) {
-  await userEvent.click(within(screen.getByRole("group", { name: side })).getByRole("combobox", { name: "Dono" }));
-  await userEvent.click(await screen.findByRole("option", { name }));
-}
-
 describe("MovementFormPage request bodies", () => {
   beforeEach(() => {
     resetNavigation();
@@ -343,60 +338,6 @@ describe("MovementFormPage request bodies", () => {
         { product_id: "p1", owner_id: "pj", harvest_id: "h1", quantity: 1_800_000 },
         { product_id: "p1", owner_id: "pm", harvest_id: "h1", quantity: 1_800_000 },
       ],
-    });
-  });
-
-  it("stops asking for the reason of a correction when both sides become partners", async () => {
-    harness = serveMovementForm({ partners: [joao, aPartner({ id: "pm", name: "Maria de Souza" })] });
-    renderPage(<MovementFormPage />, { searchParams: "?tipo=transfer&produto=d1&dono=pj" });
-
-    await chooseDirection("Correção de dono ou safra");
-    await userEvent.type(quantityBox(), "10");
-    await continueStep(DESTINATION_STEP);
-    await userEvent.click(screen.getByRole("button", { name: "Registrar transferência" }));
-    expect(await screen.findByText("Informe o motivo.")).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole("textbox", { name: "Motivo" })).toHaveFocus());
-    expect(harness.sent).toHaveLength(0);
-
-    await chooseOwner("Para", /Maria de Souza/);
-    await waitFor(() => expect(screen.queryByText("Informe o motivo.")).toBeNull());
-    expect(screen.getByRole("button", { name: /Mais detalhes/ })).toHaveAttribute("aria-expanded", "false");
-    await userEvent.click(screen.getByRole("button", { name: "Registrar transferência" }));
-
-    await waitFor(() => expect(harness.sent).toHaveLength(1));
-    expect(harness.sent[0]).toEqual({
-      kind: "transfer",
-      transfer_purpose: "correction",
-      lines: [
-        { product_id: "d1", owner_id: "pj", harvest_id: null, quantity: 10_000 },
-        { product_id: "d1", owner_id: "pm", harvest_id: null, quantity: 10_000 },
-      ],
-    });
-  });
-
-  it("keeps a typed reason in sight when a change of side makes it optional", async () => {
-    harness = serveMovementForm({ partners: [joao, aPartner({ id: "pm", name: "Maria de Souza" })] });
-    renderPage(<MovementFormPage />, { searchParams: "?tipo=transfer&produto=d1" });
-
-    await chooseDirection("Correção de dono ou safra");
-    await userEvent.type(quantityBox(), "10");
-    await continueStep(DESTINATION_STEP);
-    expect(screen.queryByRole("textbox", { name: /^Motivo/ })).toBeNull();
-    await chooseOwner("Para", /João da Silva/);
-    expect(await screen.findByText("Campo do motivo mostrado")).toBeInTheDocument();
-    await userEvent.type(screen.getByRole("textbox", { name: "Motivo" }), "Lançado no dono errado");
-
-    await userEvent.click(screen.getByRole("button", { name: "Voltar" }));
-    await stepHeading(PRODUCT_STEP);
-    await chooseOwner("De", /Maria de Souza/);
-    await continueStep(DESTINATION_STEP);
-    expect(screen.getByRole("textbox", { name: "Motivo (opcional)" })).toHaveValue("Lançado no dono errado");
-    await userEvent.click(screen.getByRole("button", { name: "Registrar transferência" }));
-
-    await waitFor(() => expect(harness.sent).toHaveLength(1));
-    expect(harness.sent[0]).toMatchObject({
-      reason: "Lançado no dono errado",
-      lines: [{ owner_id: "pm" }, { owner_id: "pj" }],
     });
   });
 

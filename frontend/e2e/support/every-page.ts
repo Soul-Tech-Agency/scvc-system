@@ -97,7 +97,6 @@ export const RECORDS: [string, string][] = [
   ["/membros/", "member"],
   ["/painel/", "card_of_dashboard"],
   ["/parceiros/", "partner"],
-  ["/tarefas/execucoes/", "routineRun"],
   ["/tarefas/observacoes/", "observation"],
   ["/tarefas/rotinas/", "routine"],
   ["/tarefas/setores/", "sector"],
@@ -321,7 +320,6 @@ export async function records(world: World, browser: Browser, kind: Kind, proble
         items: [{ text: "Item E2E" }],
       }),
     );
-    await made("routineRun", () => firstOf("/routine-runs?per_page=1"));
     return create("/tasks", { title: "Tarefa E2E", area_id: area, responsible_ids: [world.userId] });
   });
   await made("observation", () => create("/observations", { sector_id: ids.sector, text: "Observação E2E", situation: "ok" }));

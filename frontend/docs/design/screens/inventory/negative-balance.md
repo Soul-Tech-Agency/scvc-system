@@ -113,7 +113,7 @@ The API now sends negative owners and `owing_total`; `house_total` and `third_pa
 
 - **The parameters.** `destino` is whose balance it is: the partner's id, or `companhia` for the company's own stock. `safra` is the harvest's id or `sem-safra`, and is left out for a product that isn't grain. `quantidade` is an integer in the product's base unit (grams, milliliters or units), so no locale is read; "Quantidade" stays editable, and what somebody writes in the address follows the rules of the field: a text that isn't a whole number leaves it empty, and zero is refused as a typed zero is.
 - **What comes filled.** The form opens on "Tipo", as every transfer does, and the balance goes to the side the type gives it:
-  - "Correção de dono ou safra": the owner and the harvest of "Para". "De" is empty: the clerk chooses another producer or "Estoque da companhia" (ADR 0013). When only one of the two is the company's stock, "Motivo" is required (`movement-form.md`).
+  - "Correção de dono ou safra": the owner and the harvest of "Para". "De" is empty: the clerk chooses another producer or "Estoque da companhia" (ADR 0013).
   - "Venda" and "Transferência sem cobrança": the partner of "Para" and the one "Safra" of both sides. The company is never the buyer, so its own balance fills nothing.
   - "Para outra companhia", or another kind of movement: nothing.
   - The quantity comes only with a type that receives the balance. The others leave it empty, because they would move the grain the wrong way.

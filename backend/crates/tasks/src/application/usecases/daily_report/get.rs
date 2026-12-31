@@ -8,7 +8,6 @@ use uuid::Uuid;
 use crate::application::repositories::traits::observation_repository::ObservationRepository;
 use crate::application::usecases::labels::{Labels, Lookups, Needs};
 use crate::enterprise::entities::observation::{FUTURE_DATE, Observation};
-use crate::enterprise::entities::routine_run::RoutineRun;
 use crate::enterprise::value_objects::brasilia::today;
 use crate::enterprise::value_objects::score::SectorScore;
 
@@ -47,8 +46,6 @@ pub struct DailyReport {
     pub inspected_by: Vec<Uuid>,
     pub areas: Vec<ReportArea>,
     pub not_visited: Vec<NotVisited>,
-    /// Not concluded, concluded after the day, or with an item left unchecked.
-    pub routines: Vec<RoutineRun>,
 }
 
 pub struct GetDailyReportResponse {
@@ -137,25 +134,9 @@ impl GetDailyReportUseCase {
             })
             .collect();
 
-        let routines: Vec<RoutineRun> = self
-            .lookups
-            .runs
-            .on_day(company_id, request.date)
-            .await?
-            .into_iter()
-            .filter(|run| {
-                run.conclusion.is_none()
-                    || run.is_late()
-                    || run.items.iter().any(|item| !item.checked)
-            })
-            .collect();
-
         let mut needs = Needs::default();
         for observation in &observations {
             needs.observation(observation);
-        }
-        for run in &routines {
-            needs.run(run);
         }
         for sector in &not_visited {
             needs.sector_id(sector.sector_id);
@@ -230,7 +211,6 @@ impl GetDailyReportUseCase {
                 inspected_by,
                 areas,
                 not_visited,
-                routines,
             },
             labels,
         })
@@ -243,10 +223,7 @@ mod tests {
     use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
     use crate::application::usecases::fixtures::{World, days_from_today};
     use crate::enterprise::entities::observation::NewObservation;
-    use crate::enterprise::entities::routine::Routine;
-    use crate::enterprise::entities::routine_run::Conclusion;
     use crate::enterprise::value_objects::observation_situation::ObservationSituation;
-    use crate::enterprise::value_objects::person_ref::PersonRef;
     use crate::enterprise::value_objects::record_of::RecordOf;
 
     fn usecase(world: &World) -> GetDailyReportUseCase {
@@ -334,49 +311,6 @@ mod tests {
         assert_eq!(deposito_line.points[1].point.as_deref(), Some("telhado"));
         assert_eq!(deposito_line.points[1].observations, [telhado]);
         assert!(report.not_visited.is_empty());
-    }
-
-    #[tokio::test]
-    async fn the_days_runs_not_done_done_late_or_with_an_item_left_come_by_title() {
-        let world = World::new();
-        let area = world.area("Criações");
-        let joao = [PersonRef::Member(world.joao)];
-        let yesterday = days_from_today(-1);
-        let on_its_day = |routine: &Routine, checked: usize| {
-            let mut run = RoutineRun::of(routine, yesterday);
-            let ids: Vec<Uuid> = run.items.iter().map(|item| item.item_id).collect();
-            let at = yesterday.and_hms_opt(15, 0, 0).unwrap().and_utc();
-            let by = world.joao;
-            run.conclude(&ids[..checked], Conclusion { by, at })
-                .unwrap();
-            world.store.add_run(run.clone());
-            run
-        };
-        let items = ["Ração", "Água", "Ovos"];
-        let item_left = on_its_day(&world.routine(&area, &joao, &items), 2);
-        on_its_day(&world.routine(&area, &joao, &items), 3);
-        let weigh = world.titled_routine("Aferir a balança", &area, &joao);
-        let not_done = world.run(&weigh, yesterday);
-        world.run(&weigh, today());
-        let clean = world.titled_routine("limpar a moega", &area, &joao);
-        let late = world.concluded_run(&clean, yesterday, world.joao);
-        let other = World {
-            store: world.store.clone(),
-            ..World::new()
-        };
-        let theirs = other.titled_routine("Varrer", &other.area("Pátio"), &joao);
-        other.run(&theirs, yesterday);
-
-        let report = usecase(&world)
-            .handle(
-                &world.member(world.pedro, &["observation:read"]),
-                GetDailyReportRequest { date: yesterday },
-            )
-            .await
-            .unwrap()
-            .data;
-
-        assert_eq!(report.routines, [not_done, late, item_left]);
     }
 
     #[tokio::test]

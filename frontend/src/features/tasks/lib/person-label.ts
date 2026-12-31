@@ -8,7 +8,6 @@ export const REMOVED_EMPLOYEE = "Funcionário removido";
 export const NON_CURRENT_EMPLOYEE = `Funcionário ${TERMINATED_SUFFIX}`;
 export const HIDDEN_EMPLOYEE = "Funcionário (oculto)";
 export const REMOVED_PERSON = "pessoa removida";
-export const NAME_NOT_FOUND = "nome não encontrado";
 export const NO_NAME_MARK = "—";
 
 type Labelled = Pick<Responsible, "kind" | "name" | "status" | "access" | "hidden">;

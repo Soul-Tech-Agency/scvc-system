@@ -214,25 +214,6 @@ async fn what_he_forgave_of_a_load_that_stands_lowers_no_debit() {
     assert_eq!(sold.bill(), Some((7_000, 0)));
 }
 
-/// R$ 30,00 forgiven before the loads a forgiveness closed were written, and R$ 50,00 paid for the
-/// next load. It counts whole as of loads undone, so he may be asked for less, never for more.
-#[tokio::test]
-async fn an_older_forgiveness_is_never_asked_back() {
-    for (forgiven_undone, asked) in [(true, vec![]), (false, vec![2_000])] {
-        let sold = brokered();
-        let forgiven = delivered(&sold.kit, &sold.contract, 300).await;
-        not_charge(&sold.kit, &sold.payable(), 3_000).await;
-        sold.kit.store.seed(|state| state.commission_marks.clear());
-        let paid = delivered(&sold.kit, &sold.contract, 500).await;
-        sold.pay(5_000).await;
-
-        let undone = if forgiven_undone { &forgiven } else { &paid };
-        cancel(&sold.kit, undone).await.unwrap();
-
-        assert_eq!(sold.debits().await, asked);
-    }
-}
-
 /// The same R$ 35,00 paid and R$ 35,00 forgiven of loads of R$ 30,00 and R$ 40,00: whichever came
 /// first closed the load undone.
 #[tokio::test]

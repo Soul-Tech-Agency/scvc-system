@@ -10,8 +10,6 @@ export const MONTH_ACCOUNTS_OPEN = "month_accounts_open";
 
 export type OpenAccount = { id: string; name: string };
 
-const LINE_ENDED_CODES: readonly string[] = [PERIOD_CLOSED, "already_matched", "statement_line_gone"];
-
 const SCOPES: readonly PeriodScope[] = ["account", "month", "intercompany"];
 
 export type PeriodLock = {
@@ -38,10 +36,6 @@ export function periodLockOf(error: unknown): PeriodLock | null {
     month: monthOf(month),
     accountId: textOf(account_id),
   };
-}
-
-export function lineCannotBePosted(error: unknown): boolean {
-  return isApiError(error) && LINE_ENDED_CODES.includes(error.code);
 }
 
 export function lockMonthLink(lock: PeriodLock): string | null {

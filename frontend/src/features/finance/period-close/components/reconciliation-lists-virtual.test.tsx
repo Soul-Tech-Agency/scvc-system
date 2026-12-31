@@ -269,40 +269,6 @@ describe("reconciliation panes virtualization (m7)", () => {
     });
   });
 
-  it("focuses the Lançar of a line that isn't drawn yet, and says when lines have none (focusPost)", async () => {
-    const pane = createRef<PaneFocus>();
-    const paneOf = (onPost?: () => void) => (
-      <LinesPane
-        lines={linesOf(300)}
-        total={{ count: 300, total_cents: 0 }}
-        selection={EMPTY_SELECTION}
-        editable
-        onToggle={() => undefined}
-        onSuggestions={() => undefined}
-        onPost={onPost}
-        paneRef={pane}
-      />
-    );
-    const { rerender } = render(paneOf(() => undefined));
-    const table = screen.getByRole("table");
-    expect(table.querySelector("tr[data-index='250']")).toBeNull();
-
-    let focused = false;
-    act(() => {
-      focused = pane.current?.focusPost(250) ?? false;
-    });
-
-    expect(focused).toBe(true);
-    await waitFor(() => {
-      const row = table.querySelector<HTMLElement>("tr[data-index='250']");
-      expect(row).not.toBeNull();
-      expect(within(row!).getByRole("button", { name: /^Lançar 27\/07\/2026/ })).toHaveFocus();
-    });
-
-    rerender(paneOf());
-    expect(pane.current?.focusPost(250)).toBe(false);
-  });
-
   it("reports no row to focus when the list is empty (L3)", () => {
     const pane = createRef<PaneFocus>();
     render(

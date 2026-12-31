@@ -12,7 +12,7 @@ The inspection sheet's report per day: each area's sectors with their score and 
 | `inspected_by` | the authors of that day's observations with a sector: `user_id`, `name`, `member` |
 | `areas` | each area (by name) with its sectors that have observations that day (by name), each with its `score` (see `docs/observations.md`) and its observations grouped by `point` (the ones without a point first, then by point), each with its situation, text, author, time, attachments, `opened_task`, and `record_of` (the task's number, or the routine's title) |
 | `not_visited` | the sectors falta visitar that day (see `docs/observations.md`): area, name, and the date of their last observation (`null` when never) |
-| `routines` | that day's runs not concluded, concluded after it (atrasada), or with items left unchecked, by title: `run_id`, `title`, `responsibles`, `status`, `not_done`, `late`, `concluded_at`, and `unchecked_items` (empty while it isn't concluded) |
+| `routines` | that day's runs not done (title, responsibles) and the runs done with unchecked items (title, the unchecked items) |
 
 A sector shows under its current area.
 

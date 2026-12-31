@@ -14,9 +14,7 @@ use crate::application::repositories::traits::observation_repository::Observatio
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
 use crate::application::usecases::labels::{Labels, Lookups};
 use crate::application::usecases::responsibles;
-use crate::application::usecases::routine_run::visible_run;
 use crate::enterprise::entities::observation::{NewObservation, Observation};
-use crate::enterprise::entities::routine_run::RoutineRun;
 use crate::enterprise::entities::task::Task;
 use crate::enterprise::value_objects::brasilia::today;
 use crate::enterprise::value_objects::observation_situation::ObservationSituation;
@@ -25,7 +23,6 @@ use crate::enterprise::value_objects::record_of::RecordOf;
 pub struct RegisterObservationRequest {
     pub date: Option<NaiveDate>,
     pub task_id: Option<Uuid>,
-    pub routine_run_id: Option<Uuid>,
     pub sector_id: Option<Uuid>,
     pub point: Option<String>,
     pub text: String,
@@ -39,38 +36,6 @@ pub struct RegisterObservationResponse {
     pub labels: Labels,
     /// The observation an earlier request with the same key saved; this one saved nothing.
     pub replayed: bool,
-}
-
-/// What the observation is recorded on.
-enum Record {
-    Inspection,
-    Task(Task),
-    Run(RoutineRun),
-}
-
-impl Record {
-    fn record_of(&self) -> RecordOf {
-        match self {
-            Record::Inspection => RecordOf::Inspection,
-            Record::Task(task) => RecordOf::Task(task.id()),
-            Record::Run(run) => RecordOf::RoutineRun(run.id),
-        }
-    }
-
-    fn sector_id(&self) -> Option<Uuid> {
-        match self {
-            Record::Inspection => None,
-            Record::Task(task) => task.sector_id(),
-            Record::Run(run) => run.sector_id,
-        }
-    }
-
-    fn task(&self) -> Option<&Task> {
-        match self {
-            Record::Task(task) => Some(task),
-            Record::Inspection | Record::Run(_) => None,
-        }
-    }
 }
 
 pub struct RegisterObservationUseCase {
@@ -98,9 +63,29 @@ impl RegisterObservationUseCase {
         mut request: RegisterObservationRequest,
     ) -> Result<RegisterObservationResponse, UseCaseError> {
         let author_id = actor.caller().require_user()?;
-        let record = self
-            .record(actor, request.task_id, request.routine_run_id)
-            .await?;
+        let company_id = actor.company_id();
+        let me = responsibles::me(&self.lookups, actor, today()).await?;
+        let record_task = match request.task_id {
+            None => {
+                actor.require("observation:create")?;
+                None
+            }
+            Some(task_id) => {
+                let task = self.lookups.tasks.find(company_id, task_id).await?;
+                match task {
+                    Some(task)
+                        if actor.has("observation:create")
+                            || me.is_some_and(|me| task.is_responsible(&me)) =>
+                    {
+                        Some(task)
+                    }
+                    None if actor.has("observation:create") => {
+                        return Err(UseCaseError::NotFound("task"));
+                    }
+                    _ => return Err(UseCaseError::Forbidden("observation:create")),
+                }
+            }
+        };
         let attempt = request
             .retry
             .take()
@@ -110,7 +95,7 @@ impl RegisterObservationUseCase {
         let outcome = once(
             attempt.as_ref(),
             |attempt| self.unit_of_work.saved_by(attempt),
-            self.save(actor, author_id, record, request, attempt.as_ref()),
+            self.save(actor, author_id, record_task, request, attempt.as_ref()),
         )
         .await?;
         let (observation, replayed) = match outcome {
@@ -130,50 +115,11 @@ impl RegisterObservationUseCase {
         })
     }
 
-    /// Whoever may record on it: `observation:create`, or a responsible of the task or the run.
-    async fn record(
-        &self,
-        actor: &Actor,
-        task_id: Option<Uuid>,
-        routine_run_id: Option<Uuid>,
-    ) -> Result<Record, UseCaseError> {
-        const CREATE: &str = "observation:create";
-        match (task_id, routine_run_id) {
-            (None, None) => {
-                actor.require(CREATE)?;
-                Ok(Record::Inspection)
-            }
-            (Some(task_id), None) => {
-                let me = responsibles::me(&self.lookups, actor, today()).await?;
-                let task = self.lookups.tasks.find(actor.company_id(), task_id).await?;
-                match task {
-                    Some(task)
-                        if actor.has(CREATE) || me.is_some_and(|me| task.is_responsible(&me)) =>
-                    {
-                        Ok(Record::Task(task))
-                    }
-                    None if actor.has(CREATE) => Err(UseCaseError::NotFound("task")),
-                    _ => Err(UseCaseError::Forbidden(CREATE)),
-                }
-            }
-            (None, Some(run_id)) => Ok(Record::Run(
-                visible_run(&self.lookups, actor, run_id, CREATE).await?,
-            )),
-            (Some(_), Some(_)) => {
-                actor.require(CREATE)?;
-                Err(invalid(
-                    "routine_run_id",
-                    "Envie a tarefa ou a rotina, não as duas.",
-                ))
-            }
-        }
-    }
-
     async fn save(
         &self,
         actor: &Actor,
         author_id: Uuid,
-        record: Record,
+        record_task: Option<Task>,
         request: RegisterObservationRequest,
         attempt: Option<&Attempt>,
     ) -> Result<Observation, UseCaseError> {
@@ -181,23 +127,28 @@ impl RegisterObservationUseCase {
         let situation = request
             .situation
             .ok_or_else(|| invalid("situation", "Escolha a situação."))?;
-        let sector = match (request.sector_id, record.sector_id()) {
+        let sector = match (request.sector_id, &record_task) {
             (Some(sector_id), _) => {
                 Some(active_sector(&self.lookups, company_id, sector_id).await?)
             }
-            (None, Some(sector_id)) => self
-                .lookups
-                .sectors
-                .find(company_id, sector_id)
-                .await?
-                .filter(|sector| !sector.is_removed()),
+            (None, Some(task)) => match task.sector_id() {
+                Some(sector_id) => self
+                    .lookups
+                    .sectors
+                    .find(company_id, sector_id)
+                    .await?
+                    .filter(|sector| !sector.is_removed()),
+                None => None,
+            },
             (None, None) => None,
         };
         let observation = Observation::new(
             NewObservation {
                 company_id,
                 date: request.date,
-                record_of: record.record_of(),
+                record_of: record_task
+                    .as_ref()
+                    .map_or(RecordOf::Inspection, |task| RecordOf::Task(task.id())),
                 sector_id: sector.as_ref().map(|sector| sector.id()),
                 point: request.point.as_deref(),
                 text: &request.text,
@@ -231,7 +182,7 @@ impl RegisterObservationUseCase {
                     observation: &observation,
                     action,
                     sector: sector.as_ref(),
-                    record_task: record.task(),
+                    record_task: record_task.as_ref(),
                 },
             )
             .await?;
@@ -256,7 +207,6 @@ mod tests {
     use super::*;
     use crate::application::usecases::fixtures::{World, days_from_today, integration};
     use crate::enterprise::entities::sector::Sector;
-    use crate::enterprise::value_objects::person_ref::PersonRef;
     use crate::enterprise::value_objects::priority::Priority;
     use crate::enterprise::value_objects::task_origin::TaskOrigin;
     use crate::enterprise::value_objects::task_status::TaskStatus;
@@ -269,7 +219,6 @@ mod tests {
         RegisterObservationRequest {
             date: None,
             task_id: None,
-            routine_run_id: None,
             sector_id: Some(sector.id()),
             point: Some("telhado".to_string()),
             text: "Goteira sobre os sacos de adubo".to_string(),
@@ -617,164 +566,6 @@ mod tests {
         ));
     }
 
-    /// João's run of today, in the sector.
-    fn run_in(world: &World, sector: &Sector) -> RoutineRun {
-        let area = world.store.area(sector.area_id()).unwrap();
-        let routine = world.routine(&area, &[PersonRef::Member(world.joao)], &[]);
-        let run = RoutineRun {
-            sector_id: Some(sector.id()),
-            ..RoutineRun::of(&routine, today())
-        };
-        world.store.add_run(run.clone());
-        run
-    }
-
-    fn on_run(run_id: Uuid, situation: ObservationSituation) -> RegisterObservationRequest {
-        RegisterObservationRequest {
-            date: None,
-            task_id: None,
-            routine_run_id: Some(run_id),
-            sector_id: None,
-            point: None,
-            text: "Galinheiro limpo".to_string(),
-            situation: Some(situation),
-            action: None,
-            retry: None,
-        }
-    }
-
-    #[tokio::test]
-    async fn a_responsible_records_on_his_run_without_permissions_and_takes_its_sector() {
-        let world = World::new();
-        let area = world.area("Criações");
-        let sector = world.sector(&area, "Galinheiro", 7, &[]);
-        let run = run_in(&world, &sector);
-        let done = ObservationSituation::Done;
-        let joao = world.member(world.joao, &[]);
-        let pedro = world.member(world.pedro, &["routine:update"]);
-        let ana = world.member(world.ana, &["observation:create"]);
-        let usecase = usecase(&world);
-
-        let his = usecase.handle(&joao, on_run(run.id, done)).await.unwrap();
-        let by_ana = usecase.handle(&ana, on_run(run.id, done)).await;
-        let by_pedro = usecase.handle(&pedro, on_run(run.id, done)).await;
-        let unknown = usecase.handle(&joao, on_run(Uuid::now_v7(), done)).await;
-        let missing = usecase.handle(&ana, on_run(Uuid::now_v7(), done)).await;
-        let elsewhere = usecase
-            .handle(&world.stranger(), on_run(run.id, done))
-            .await;
-
-        assert_eq!(his.data.record_of(), RecordOf::RoutineRun(run.id));
-        assert_eq!(his.data.sector_id(), Some(sector.id()));
-        assert!(by_ana.is_ok());
-        for refused in [by_pedro, unknown] {
-            assert!(matches!(
-                refused,
-                Err(UseCaseError::Forbidden("observation:create"))
-            ));
-        }
-        for not_found in [missing, elsewhere] {
-            assert!(matches!(
-                not_found,
-                Err(UseCaseError::NotFound("routine_run"))
-            ));
-        }
-        let action = &world.store.actions()[0];
-        assert_eq!(
-            action.after.as_ref().unwrap()["record_of"]["kind"],
-            "routine_run"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_run_without_a_sector_needs_one_chosen() {
-        let world = World::new();
-        let area = world.area("Criações");
-        let sector = world.sector(&area, "Galinheiro", 7, &[]);
-        let routine = world.routine(&area, &[PersonRef::Member(world.joao)], &[]);
-        let run = world.run(&routine, today());
-        let joao = world.member(world.joao, &[]);
-        let done = ObservationSituation::Done;
-
-        let without = usecase(&world).handle(&joao, on_run(run.id, done)).await;
-        let chosen = usecase(&world)
-            .handle(
-                &joao,
-                RegisterObservationRequest {
-                    sector_id: Some(sector.id()),
-                    ..on_run(run.id, done)
-                },
-            )
-            .await
-            .unwrap();
-
-        assert_eq!(
-            invalid_field(without),
-            ("sector_id", "Escolha o setor.".to_string())
-        );
-        assert_eq!(chosen.data.sector_id(), Some(sector.id()));
-        assert_eq!(world.store.observations().len(), 1);
-    }
-
-    #[tokio::test]
-    async fn a_task_and_a_run_together_are_refused() {
-        let world = World::new();
-        let area = world.area("Criações");
-        let sector = world.sector(&area, "Galinheiro", 7, &[]);
-        let run = run_in(&world, &sector);
-        let task = world.task(&area, &[world.joao]);
-        let both = || RegisterObservationRequest {
-            task_id: Some(task.id()),
-            ..on_run(run.id, ObservationSituation::Done)
-        };
-
-        let result = usecase(&world).handle(&world.owner(), both()).await;
-        let without_permission = usecase(&world)
-            .handle(&world.member(world.joao, &[]), both())
-            .await;
-
-        assert_eq!(
-            invalid_field(result),
-            (
-                "routine_run_id",
-                "Envie a tarefa ou a rotina, não as duas.".to_string()
-            )
-        );
-        assert!(matches!(
-            without_permission,
-            Err(UseCaseError::Forbidden("observation:create"))
-        ));
-        assert!(world.store.observations().is_empty());
-    }
-
-    #[tokio::test]
-    async fn a_severe_finding_on_a_run_opens_its_task_in_the_runs_sector() {
-        let world = World::new();
-        let area = world.area("Criações");
-        let sector = world.sector(&area, "Galinheiro", 7, &[world.pedro]);
-        let run = run_in(&world, &sector);
-
-        let response = usecase(&world)
-            .handle(
-                &world.member(world.joao, &[]),
-                RegisterObservationRequest {
-                    action: Some(action(None)),
-                    ..on_run(run.id, ObservationSituation::Severe)
-                },
-            )
-            .await
-            .unwrap();
-
-        let opened = response.labels.opened_by(response.data.id()).unwrap();
-        assert_eq!(
-            (opened.area_id(), opened.sector_id()),
-            (Some(area.id()), Some(sector.id()))
-        );
-        assert_eq!(opened.requester_id(), world.joao);
-        assert_eq!(opened.responsible_ids(), [world.pedro]);
-        assert_eq!(opened.origin(), TaskOrigin::Observation(response.data.id()));
-    }
-
     #[tokio::test]
     async fn a_responsible_without_any_permission_opens_a_task_from_a_severe_finding_on_his_own() {
         let world = World::new();
@@ -784,7 +575,6 @@ mod tests {
         let on_task = |action: Option<ActionRequest>| RegisterObservationRequest {
             date: None,
             task_id: Some(his.id()),
-            routine_run_id: None,
             sector_id: None,
             point: None,
             text: "Correia rompida".to_string(),
@@ -834,7 +624,6 @@ mod tests {
                 RegisterObservationRequest {
                     date: None,
                     task_id: Some(his.id()),
-                    routine_run_id: None,
                     sector_id: None,
                     point: None,
                     text: "Lâmpada queimada".to_string(),
@@ -1074,7 +863,6 @@ mod tests {
                 RegisterObservationRequest {
                     date: None,
                     task_id: Some(task.id()),
-                    routine_run_id: None,
                     sector_id: None,
                     point: None,
                     text: "Bancada quebrada".to_string(),

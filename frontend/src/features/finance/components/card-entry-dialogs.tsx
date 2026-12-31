@@ -155,25 +155,13 @@ export function FormDialog({
   );
 }
 
-export function Footer({
-  onCancel,
-  submit,
-  pending,
-  disabled,
-}: {
-  onCancel: () => void;
-  submit: string;
-  pending: string;
-  disabled?: boolean;
-}) {
+export function Footer({ onCancel, submit, pending }: { onCancel: () => void; submit: string; pending: string }) {
   return (
     <DialogFooter>
       <Button type="button" variant="outline" onClick={onCancel}>
         {CANCEL_LABEL}
       </Button>
-      <SubmitButton pendingLabel={pending} disabled={disabled}>
-        {submit}
-      </SubmitButton>
+      <SubmitButton pendingLabel={pending}>{submit}</SubmitButton>
     </DialogFooter>
   );
 }

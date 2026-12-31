@@ -1018,8 +1018,6 @@ async fn the_export_writes_areas_sectors_responsibles_tasks_and_observations(poo
             "tarefas/comentarios.csv",
             "tarefas/mudancas_de_situacao.csv",
             "tarefas/observacoes.csv",
-            "tarefas/rotinas.csv",
-            "tarefas/execucoes_das_rotinas.csv",
             "tarefas/fotos_e_videos.csv",
             "tarefas/arquivos.csv",
         ]

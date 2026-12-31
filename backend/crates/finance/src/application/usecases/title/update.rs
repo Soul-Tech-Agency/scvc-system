@@ -161,12 +161,7 @@ impl UpdateTitleUseCase {
             && planting_id != title.planting_id()
         {
             title.plant(planting_id)?;
-            require_planting(
-                self.ports.plantings.as_ref(),
-                actor.company_id(),
-                planting_id,
-            )
-            .await?;
+            require_planting(&self.ports, actor.company_id(), planting_id).await?;
         }
         if let Some(installments) = &request.installments {
             let drafts = drafts(installments);

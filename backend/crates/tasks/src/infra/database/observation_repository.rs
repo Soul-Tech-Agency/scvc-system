@@ -15,12 +15,9 @@ use crate::enterprise::value_objects::record_of::RecordOf;
 
 macro_rules! observation_select {
     () => {
-        "SELECT o.id, o.company_id, o.date,
-                CASE WHEN ro.run_id IS NULL THEN o.record_of ELSE 'routine_run' END AS record_of,
-                COALESCE(ro.run_id, o.record_of_id) AS record_of_id, o.sector_id, o.point,
+        "SELECT o.id, o.company_id, o.date, o.record_of, o.record_of_id, o.sector_id, o.point,
                 o.text, o.situation, o.author_id, o.version, o.created_at
-         FROM tasks.observations o
-         LEFT JOIN tasks.routine_run_observations ro ON ro.observation_id = o.id "
+         FROM tasks.observations o "
     };
 }
 
@@ -36,9 +33,7 @@ macro_rules! observation_filter {
            AND (cardinality($6::text[]) = 0 OR o.situation = ANY($6))
            AND ($7::uuid IS NULL OR o.author_id = $7)
            AND ($8::uuid IS NULL OR (o.record_of = 'task' AND o.record_of_id = $8))
-           AND ($9::uuid IS NULL OR ro.run_id = $9)
-           AND ($10::text IS NULL
-                OR CASE WHEN ro.run_id IS NULL THEN o.record_of ELSE 'routine_run' END = $10) "
+           AND ($9::text IS NULL OR o.record_of = $9) "
     };
 }
 
@@ -108,7 +103,6 @@ fn bind_filter<'q, O>(
         .bind(situations)
         .bind(filter.author_id)
         .bind(filter.task_id)
-        .bind(filter.routine_run_id)
         .bind(filter.record_of.map(|kind| kind.as_str()))
 }
 
@@ -143,8 +137,7 @@ impl ObservationRepository for PgObservationRepository {
             .collect();
         let (total,): (i64,) = bind_filter(
             sqlx::query_as(concat!(
-                "SELECT count(*) FROM tasks.observations o
-                 LEFT JOIN tasks.routine_run_observations ro ON ro.observation_id = o.id ",
+                "SELECT count(*) FROM tasks.observations o ",
                 observation_filter!()
             )),
             company_id,
@@ -157,7 +150,7 @@ impl ObservationRepository for PgObservationRepository {
             sqlx::query_as(concat!(
                 observation_select!(),
                 observation_filter!(),
-                "ORDER BY o.date DESC, o.created_at DESC, o.id DESC LIMIT $11 OFFSET $12"
+                "ORDER BY o.date DESC, o.created_at DESC, o.id DESC LIMIT $10 OFFSET $11"
             )),
             company_id,
             filter,

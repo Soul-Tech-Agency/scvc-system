@@ -4,7 +4,6 @@ use shared_kernel::idempotency::Attempt;
 use shared_kernel::{PeriodScope, RepositoryError};
 use uuid::Uuid;
 
-use crate::application::repositories::traits::bank_statement_repository::NewMatch;
 use crate::application::repositories::traits::credit_card_repository::CreditChanges;
 use crate::application::repositories::traits::document_repository::RefundFile;
 use crate::application::repositories::traits::paid_by_other_repository::PaidByOtherChanges;
@@ -12,7 +11,6 @@ use crate::application::repositories::traits::service_contract_repository::Servi
 use crate::application::repositories::traits::shareholder_repository::ShareholderChanges;
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::account_offer::AccountOffer;
-use crate::enterprise::entities::bank_statement::BankStatement;
 use crate::enterprise::entities::board_price::BoardPrice;
 use crate::enterprise::entities::broker_debit::BrokerDebitEvent;
 use crate::enterprise::entities::brokerage::Brokerage;
@@ -133,11 +131,6 @@ pub const HARVEST_CLOSED: &str = "finance.harvest_closed";
 /// The conflict a commit answers when, under the lock of one producer's grain, another purchase of
 /// it was saved after the use case read them. Not an HTTP code: the use case decides again.
 pub const PRODUCER_GRAIN_CHANGED: &str = "finance.producer_grain_changed";
-
-/// The conflicts a commit with a `statement_match` answers when, under the statement's lock, the
-/// line is no longer in it, or another match took the line.
-pub const STATEMENT_LINE_GONE: &str = "finance.statement_line_gone";
-pub const STATEMENT_LINE_MATCHED: &str = "finance.statement_line_matched";
 
 /// ADR 0045 D3: inside the unit of work, a refused period travels as this conflict, followed by
 /// the trigger's detail (`:account:<account id>:<yyyy-mm>` or `:month:<yyyy-mm>`). `commit` turns
@@ -394,8 +387,6 @@ pub struct Changes {
     /// ADR 0053 D9: the labels of other people's cards and what is owed to who paid.
     pub paid_by_other: PaidByOtherChanges,
     pub transactions: Vec<Stored<Transaction>>,
-    /// The match of a statement's line with one of the new `transactions`, written after them.
-    pub statement_match: Option<(BankStatement, NewMatch)>,
     pub categories: Vec<Stored<Category>>,
     pub titles: Vec<Stored<Title>>,
     /// Written after the settlements they belong to.

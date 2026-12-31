@@ -1507,7 +1507,6 @@ impl UnitOfWork for FakeFinance {
             credit: _,
             paid_by_other,
             transactions,
-            statement_match: _,
             categories,
             titles,
             purged_titles,
@@ -1979,7 +1978,7 @@ impl UnitOfWork for FakeFinance {
                 .contracts
                 .iter()
                 .filter(|contract| {
-                    contract.company_id() == company_id && contract.is_buyer(partner_id)
+                    contract.company_id() == company_id && contract.partner_id() == partner_id
                 })
                 .map(|contract| contract.id())
                 .collect();

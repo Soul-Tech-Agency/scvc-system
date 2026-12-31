@@ -1,17 +1,14 @@
 import { useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { FINANCE_SCOPE, financeAccountKeys } from "@/features/finance/api/keys";
-import { fetchTransactions, refreshAfterMoney, type TransactionPage } from "@/features/finance/api/transactions";
+import { fetchTransactions, type TransactionPage } from "@/features/finance/api/transactions";
 import { useCan } from "@/lib/account/active-company-context";
-import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
 import { getActiveCompanyId } from "@/lib/active-company";
 import { api, companyHeaders, dataOf } from "@/lib/api/client";
-import { mayHaveBeenSaved, useRegisterKeys } from "@/lib/api/register-key";
 import { singleUpload, uploadWithProgress } from "@/lib/api/upload";
 import { monthEnd } from "@/lib/month";
 import { CHANGED_MONTHS_KEY } from "@/lib/records/changed-months";
 
-import { lineCannotBePosted } from "../lib/errors";
 import { previewFunrural, type FunruralPreview, type RecomputePlan, type RecomputeTarget } from "../lib/funrural";
 import { lastClosedMonth, nextMonthToClose, oldestMonth } from "../lib/months";
 import { periodCloseKeys } from "./keys";
@@ -23,7 +20,6 @@ import type {
   MonthDetail,
   MonthSummary,
   BillToClose,
-  PostStatementLineBody,
   Reconciliation,
   ReopenedMonths,
   StatementUploadResult,
@@ -120,21 +116,6 @@ export async function createMatch({
       body: { line_ids: lineIds, transaction_ids: transactionIds },
     }),
   ).data;
-}
-
-export const POST_LINE_PATH = "/accounts/{id}/reconciliations/{month}/lines/{line_id}/transaction";
-
-export async function postStatementLine(
-  { accountId, month, lineId, body }: AccountMonth & { lineId: string; body: PostStatementLineBody },
-  key: string,
-  companyId?: string,
-): Promise<{ data: Reconciliation | null; alreadySaved: boolean }> {
-  const result = await api.POST(POST_LINE_PATH, {
-    params: { path: { id: accountId, month, line_id: lineId } },
-    body,
-    headers: { ...companyHeaders(companyId), "Idempotency-Key": key },
-  });
-  return { data: dataOf(result).data, alreadySaved: result.response.status === 200 };
 }
 
 export async function removeMatch({
@@ -291,26 +272,20 @@ function refreshEverything(queryClient: QueryClient) {
   ]);
 }
 
-async function showReconciliation(
-  queryClient: QueryClient,
-  { accountId, month }: AccountMonth,
-  data: Reconciliation | null,
-) {
-  const key = periodCloseKeys.reconciliation(accountId, month);
-  if (!data) {
-    return Promise.all([queryClient.invalidateQueries({ queryKey: key }), refreshSummaries(queryClient, month)]);
-  }
-  await queryClient.cancelQueries({ queryKey: key });
-  queryClient.setQueryData(key, data);
-  return refreshSummaries(queryClient, month);
-}
-
 function useReconciliationWrite<TInput extends AccountMonth>(write: (input: TInput) => Promise<Reconciliation | null>) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationKey: periodCloseKeys.writes(),
     mutationFn: write,
-    onSuccess: (data, input) => showReconciliation(queryClient, input, data),
+    onSuccess: async (data, { accountId, month }) => {
+      const key = periodCloseKeys.reconciliation(accountId, month);
+      if (!data) {
+        return Promise.all([queryClient.invalidateQueries({ queryKey: key }), refreshSummaries(queryClient, month)]);
+      }
+      await queryClient.cancelQueries({ queryKey: key });
+      queryClient.setQueryData(key, data);
+      return refreshSummaries(queryClient, month);
+    },
   });
 }
 
@@ -333,28 +308,6 @@ export function useCreateMatch() {
 
 export function useRemoveMatch() {
   return useReconciliationWrite(removeMatch);
-}
-
-export function usePostStatementLine() {
-  const queryClient = useQueryClient();
-  const keyOf = useRegisterKeys(POST_LINE_PATH);
-  return useMutation({
-    mutationKey: periodCloseKeys.writes(),
-    mutationFn: (input: Parameters<typeof postStatementLine>[0]) => {
-      const { companyId, send } = keyOf(input.lineId);
-      return send((key) => postStatementLine(input, key, companyId));
-    },
-    onSuccess: ({ data }, input) =>
-      Promise.all([showReconciliation(queryClient, input, data), refreshAfterMoney(queryClient)]),
-    onError: (error, input) => {
-      if (lineCannotBePosted(error)) return showReconciliation(queryClient, input, null);
-      if (mayHaveBeenSaved(error)) {
-        void showReconciliation(queryClient, input, null);
-        void refreshAfterMoney(queryClient);
-      }
-      return refreshPermissionsOnForbidden(queryClient, error);
-    },
-  });
 }
 
 export function useUploadStatement() {

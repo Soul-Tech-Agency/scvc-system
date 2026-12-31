@@ -1,7 +1,6 @@
 import { differenceInCalendarDays, getISODay, parseISO } from "date-fns";
 
 import type { components } from "@/lib/api/schema";
-import { formatCalendarDate } from "@/lib/formatters";
 import { addDays } from "@/lib/period";
 import { isCalendarDate } from "@/lib/validators";
 
@@ -21,11 +20,6 @@ export const WEEKDAYS = [
   { value: 5, short: "Sex", name: "Sexta-feira" },
   { value: 6, short: "Sáb", name: "Sábado" },
 ] as const;
-
-export function longDay(day: string): string {
-  const weekday = WEEKDAYS.find(({ value }) => value === getISODay(parseISO(day)));
-  return `${weekday?.name}, ${formatCalendarDate(day)}`;
-}
 
 export function recurrenceText({ kind, every_days, weekdays }: Recurrence): string {
   if (kind === "daily") return frequencyText(1);
