@@ -85,7 +85,7 @@ João's automatic salary is R$ 3.000,00. On 10/12/2026 a vale of R$ 3.800,00 of 
 **What doesn't go on by itself**
 
 - **AC-13** Given 01/2027 is paid with a Salário typed by hand, then what waited comes off neither it nor 02/2027, and the vale says "O salário de 01/2027 foi lançado à mão. Os R$ 800,01 que faltavam não serão descontados de outro mês: confira se já saíram dele." To take them later, a person types a discount in "Salários do mês". When that Salário took the place of an automatic one, what this one had taken stops too, and what other salaries took stays: a discount or a smaller salary that leaves no room for it is refused, saying how much fits. If the Salário by hand is canceled and the month is launched, the launch takes them. A vale registered after it goes on (AC-4).
-- **AC-14** Given a vale registered before this was turned on, a vale of a month before the employee's first automatic salary, or an employee without an automatic salary, then nothing changes: today's rule and today's texts.
+- **AC-14** Given a vale registered before this was turned on, a vale of a month before the employee's first automatic salary, or an employee without an automatic salary, then nothing changes: today's rule and today's texts. A vale recorded before the very first automatic salary is launched goes on when that salary is of its month, so before saving the form doesn't tell anybody to settle the rest by hand (`first_salary_not_launched`).
 
 **What a person sees**
 

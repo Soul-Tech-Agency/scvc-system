@@ -9103,6 +9103,7 @@ export interface components {
              *     a closed month, takes nothing
              */
             deductions: components["schemas"]["AdvanceSplitPartData"][];
+            no_deduction_reason: components["schemas"]["NoDeductionReasonData"] | null;
             /**
              * Format: int64
              * @description What would wait for the next automatic salaries
@@ -17488,6 +17489,8 @@ export interface components {
             /** @example (14) 97777-6666 */
             phone: string;
         };
+        /** @enum {string} */
+        NoDeductionReasonData: "salary_paid" | "month_closed" | "salary_not_launched" | "first_salary_not_launched" | "salary_used_up";
         NoPayeeData: {
             /** Format: int64 */
             paid: number;

@@ -20,7 +20,7 @@ use crate::application::usecases::employee_payment::advance_carries::{
     AdvanceCarries, AdvanceCarry, AdvancePart, OtherMonthAdvance,
 };
 use crate::application::usecases::employee_payment::advance_split::{
-    AdvanceSplit, AdvanceSplitRequest, AdvanceSplitUseCase,
+    AdvanceSplit, AdvanceSplitRequest, AdvanceSplitUseCase, NoDeduction,
 };
 use crate::application::usecases::employee_payment::cancel::{
     CancelEmployeePaymentRequest, CancelEmployeePaymentUseCase,
@@ -680,6 +680,35 @@ pub struct AdvanceSplitData {
     /// What would wait for the next automatic salaries
     #[schema(example = 80_001)]
     waiting_amount: i64,
+    /// Why the salary of the advance's own month takes nothing; `null` when it takes a part.
+    /// `salary_paid`: it has a payment; `month_closed`: its month, or the one it is due in, is
+    /// closed; `salary_not_launched`: the automatic one isn't there; `first_salary_not_launched`: the
+    /// employee has none yet, and what doesn't fit goes on when the first one is of this month;
+    /// `salary_used_up`: other advances and discounts took all it could give
+    #[schema(required = true)]
+    no_deduction_reason: Option<NoDeductionReasonData>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum NoDeductionReasonData {
+    SalaryPaid,
+    MonthClosed,
+    SalaryNotLaunched,
+    FirstSalaryNotLaunched,
+    SalaryUsedUp,
+}
+
+impl From<NoDeduction> for NoDeductionReasonData {
+    fn from(reason: NoDeduction) -> Self {
+        match reason {
+            NoDeduction::SalaryPaid => Self::SalaryPaid,
+            NoDeduction::MonthClosed => Self::MonthClosed,
+            NoDeduction::SalaryNotLaunched => Self::SalaryNotLaunched,
+            NoDeduction::FirstSalaryNotLaunched => Self::FirstSalaryNotLaunched,
+            NoDeduction::SalaryUsedUp => Self::SalaryUsedUp,
+        }
+    }
 }
 
 impl From<AdvanceSplit> for AdvanceSplitData {
@@ -694,6 +723,7 @@ impl From<AdvanceSplit> for AdvanceSplitData {
                 })
                 .collect(),
             waiting_amount: split.waiting_amount,
+            no_deduction_reason: split.no_deduction.map(Into::into),
         }
     }
 }

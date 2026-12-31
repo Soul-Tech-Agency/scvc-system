@@ -191,7 +191,7 @@ impl AdvanceCarries {
             let later: i64 = carry
                 .deductions
                 .iter()
-                .filter(|part| part.month > salary.reference_month())
+                .filter(|part| !advance.is_canceled() && part.month > salary.reference_month())
                 .map(|part| part.amount)
                 .sum();
             found.left += later + carry.goes_on();

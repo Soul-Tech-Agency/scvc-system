@@ -5,12 +5,15 @@ use uuid::Uuid;
 
 use super::advance_carry::{ADVANCE_CARRY_ACTIVE, count_again, saved};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::period_lock::{closed_months, due_months};
 use crate::application::usecases::{Repositories, invalid};
 use crate::enterprise::entities::employee_payment::{
     EmployeePayment, EmployeePaymentDraft, EmployeePaymentOrigin,
 };
+use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::calendar::parse_month;
 use crate::enterprise::value_objects::employee_payment_kind::EmployeePaymentKind;
+use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 pub struct AdvanceSplitRequest {
     pub employee_id: Uuid,
@@ -18,11 +21,27 @@ pub struct AdvanceSplitRequest {
     pub amount: i64,
 }
 
+/// Why the salary of the advance's own month takes nothing of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoDeduction {
+    SalaryPaid,
+    /// Its own month or the due one.
+    MonthClosed,
+    SalaryNotLaunched,
+    /// The employee has no automatic salary yet: the advance goes on only when the first one is of
+    /// its month.
+    FirstSalaryNotLaunched,
+    /// The other advances and discounts took all it could give.
+    SalaryUsedUp,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AdvanceSplit {
     /// What each salary launched already would take, by month.
     pub deductions: Vec<(NaiveDate, i64)>,
     pub waiting_amount: i64,
+    /// `None` when the salary of its own month takes a part.
+    pub no_deduction: Option<NoDeduction>,
 }
 
 pub struct AdvanceSplitResponse {
@@ -80,13 +99,12 @@ impl AdvanceSplitUseCase {
         })?
         .going_on();
         let advance_id = advance.id();
-        let first_launched = self
+        let history = self
             .repositories
             .employee_payments
             .salary_history(actor.company_id(), advance.employee_id())
-            .await?
-            .first_launched;
-        if !self.carry_advances || first_launched.is_none_or(|first| month < first) {
+            .await?;
+        if !self.carry_advances || history.first_launched.is_some_and(|first| month < first) {
             return Ok(AdvanceSplitResponse { data: None });
         }
 
@@ -128,11 +146,48 @@ impl AdvanceSplitUseCase {
             .collect();
         deductions.sort_unstable();
         let taken: i64 = deductions.iter().map(|(_, amount)| amount).sum();
+        let no_deduction = if deductions.iter().any(|(taken_in, _)| *taken_in == month) {
+            None
+        } else if history.first_launched.is_none() {
+            Some(NoDeduction::FirstSalaryNotLaunched)
+        } else {
+            let salary = history.registered.iter().find(|payment| {
+                payment.is_scheduled_salary() && payment.reference_month() == month
+            });
+            Some(self.why_nothing(salary).await?)
+        };
         Ok(AdvanceSplitResponse {
             data: Some(AdvanceSplit {
                 deductions,
                 waiting_amount: advance.amount() - taken,
+                no_deduction,
             }),
+        })
+    }
+
+    async fn why_nothing(
+        &self,
+        salary: Option<&EmployeePayment>,
+    ) -> Result<NoDeduction, UseCaseError> {
+        let Some(salary) = salary else {
+            return Ok(NoDeduction::SalaryNotLaunched);
+        };
+        let origin = TitleOrigin::EmployeePayment(salary.id());
+        let titles = self
+            .repositories
+            .titles
+            .by_origins(salary.company_id(), &[origin])
+            .await?;
+        if titles.iter().any(Title::has_settlements) {
+            return Ok(NoDeduction::SalaryPaid);
+        }
+        let mut months = vec![salary.reference_month()];
+        months.extend(titles.iter().flat_map(due_months).map(|touch| touch.month));
+        let closed = closed_months(&self.repositories, salary.company_id(), &months).await?;
+        Ok(if closed.is_empty() {
+            NoDeduction::SalaryUsedUp
+        } else {
+            NoDeduction::MonthClosed
         })
     }
 }
