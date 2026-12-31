@@ -198,6 +198,7 @@ Batch 1 (backlog #26 to #29): taxes withheld from grain purchases, a broker on c
 |---|---|---|
 | Impostos retidos (the withheld amounts of a period, with the totals per tax) | `/financeiro/impostos-retidos` | `screens/finance/withholdings.md` |
 | Compras à espera de nota (block of Impostos retidos, notices on the guide's conta and on the purchase; #155, F3) | `/financeiro/impostos-retidos`, `/financeiro/contas-a-pagar/{id}`, `/comercial/compras/{id}` | `screens/finance/missing-notes.md` |
+| Guias do período (block of Impostos retidos), "Estornos" of a conta, and what a guide has a mais (#155, F5 and F6) | `/financeiro/impostos-retidos`, `/financeiro/contas-a-pagar`, `/financeiro/contas-a-pagar/{id}` | `screens/finance/guides-history.md` |
 | Impostos cadastrados (the registry of withheld taxes) | `/financeiro/impostos-retidos/impostos` | `screens/finance/withholding-taxes.md` |
 | Cadastrar ou editar imposto retido | `/financeiro/impostos-retidos/impostos/novo`, `/financeiro/impostos-retidos/impostos/{id}` | `screens/finance/withholding-tax-form.md` |
 | Nota do produtor e impostos de uma compra | `/comercial/compras/{id}/impostos` | `screens/finance/purchase-withholding-form.md` |

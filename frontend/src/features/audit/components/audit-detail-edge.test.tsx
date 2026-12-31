@@ -400,13 +400,21 @@ describe("RequestRecordPage details", () => {
   });
 
   it("shows a code it has no word for as a code", async () => {
-    serveRequestRecord(aRequestRecord({ method: "PUT", route: "/x", status: 302 }));
+    serveRequestRecord(aRequestRecord({ method: "HEAD", route: "/x", status: 302 }));
     renderPage(<RequestRecordPage id="rr1" />);
 
-    expect(await screen.findByRole("heading", { level: 1, name: "PUT de /x" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "HEAD de /x" })).toBeInTheDocument();
     expect(screen.getAllByText("Código 302").length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByRole("region", { name: "O pedido" })).toHaveTextContent("TipoPUT");
-    expect(screen.queryByRole("link", { name: /alterações feitas/ })).not.toBeNull();
+    expect(screen.getByRole("region", { name: "O pedido" })).toHaveTextContent("TipoHEAD");
+  });
+
+  it("names a PUT a Substituição and leads to its changes", async () => {
+    serveRequestRecord(aRequestRecord({ method: "PUT", route: "/dashboard", status: 200 }));
+    renderPage(<RequestRecordPage id="rr1" />);
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Substituição de /dashboard" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "O pedido" })).toHaveTextContent("TipoSubstituição (PUT)");
+    expect(screen.getByRole("link", { name: /alterações feitas/ })).toBeInTheDocument();
   });
 
   it("shows the moment in Brasília time with seconds, across the UTC day change", async () => {

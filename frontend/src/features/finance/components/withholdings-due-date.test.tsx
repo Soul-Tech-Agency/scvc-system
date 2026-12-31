@@ -107,6 +107,49 @@ describe("WithholdingsPage: competence and due date", () => {
     expect(within(rows[2]).queryByText("Vencida")).not.toBeInTheDocument();
   });
 
+  it("names the guide of each amount after the first, with its own situation and what it has a mais (#155, AC-37)", async () => {
+    const second = "01960000-0000-7000-8000-0000000004b2";
+    servePurchaseWithholdings(
+      () => [
+        { ...november, title_number: 1, title_status: "settled", title_difference: 16_300 },
+        aWithheldAmount({
+          ...november,
+          purchase_id: "01960000-0000-7000-8000-0000000002e6",
+          title_id: second,
+          title_number: 2,
+          title_difference: 0,
+        }),
+      ],
+      [aTotal()],
+    );
+    renderPage(<WithholdingsPage />);
+    const rows = await firstRows();
+    expect(rows).toHaveLength(3);
+    expect(within(rows[1]).getAllByRole("link", { name: LINK_NAME })[0]).toHaveAttribute(
+      "href",
+      `/financeiro/contas-a-pagar/${MONTH_TITLE_ID}`,
+    );
+    expect(within(rows[1]).getAllByText("Paga")[0]).toBeInTheDocument();
+    expect(within(rows[1]).getAllByText("R$ 163,00 a mais")[0]).toBeInTheDocument();
+    expect(
+      within(rows[2]).getAllByRole("link", {
+        name: "Competência 11/2026 · guia 2 · vence 20/12/2026, abrir a guia do mês",
+      })[0],
+    ).toHaveAttribute("href", `/financeiro/contas-a-pagar/${second}`);
+    expect(within(rows[2]).queryByText(/a mais$/)).not.toBeInTheDocument();
+  });
+
+  it("never marks an Estornada guide as Vencida (#155)", async () => {
+    servePurchaseWithholdings(
+      () => [aWithheldAmount({ competence: "2026-01-01", due_on: "2026-02-20", title_status: "reversed" })],
+      [aTotal()],
+    );
+    renderPage(<WithholdingsPage />);
+    const rows = await firstRows();
+    expect(within(rows[1]).getAllByText("Estornada")[0]).toBeInTheDocument();
+    expect(within(rows[1]).queryByText("Vencida")).not.toBeInTheDocument();
+  });
+
   it("marks a pending competence with a focusable badge, its tooltip, and the line under the table", async () => {
     const pending = aWithheldAmount({
       ...november,

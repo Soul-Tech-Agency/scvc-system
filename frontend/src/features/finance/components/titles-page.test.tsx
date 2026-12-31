@@ -227,6 +227,67 @@ describe("TitlesPage", () => {
     expect(plain(screen.getByText(/^Vence\s+· Parcela 2 de 2$/))).toBe("Vence 10/11/2026 · Parcela 2 de 2");
   });
 
+  describe("a month's guide (#155, AC-35)", () => {
+    const guide = aTitle({
+      description: "Funrural retido em 11/2026 (guia 3)",
+      origin: "monthly_withholding",
+      amount: 29_340,
+      reversed_amount: 9_780,
+      open_amount: 19_560,
+      installments: [anInstallment({ amount: 29_340, settled: 9_780, reversed: 9_780, open: 19_560 })],
+    });
+
+    it("says what left it by estorno under the total and what it has a mais beside the situation", async () => {
+      setup([guide, { ...soy, status: "settled", open_amount: 0, difference_amount: 16_300 }, energy]);
+      renderPage(<TitlesPage kind="payable" />);
+
+      const table = await screen.findByRole("table", { name: "Lista de contas a pagar" });
+      const [, reduced, paid, ordinary] = within(table).getAllByRole("row");
+      const [total, open] = within(reduced).getAllByText("Estornado R$ 97,80");
+      expect(plain(total.closest("td") as HTMLElement)).toBe("R$ 293,40Estornado R$ 97,80");
+      expect(plain(open.closest("td") as HTMLElement)).toBe("R$ 195,60de R$ 293,40Estornado R$ 97,80");
+      expect(within(reduced).getByText("Em aberto")).toBeInTheDocument();
+      expect(within(paid).getByText("R$ 163,00 a mais")).toBeInTheDocument();
+      expect(plain(ordinary)).not.toMatch(/Estornado|a mais/);
+    });
+
+    it("offers Editar while something is to pay, and never once it is Estornada", async () => {
+      const emptied = aTitle({
+        id: "01960000-0000-7000-8000-0000000001a3",
+        description: "Funrural retido em 11/2026 (guia 2)",
+        origin: "monthly_withholding",
+        status: "reversed",
+        amount: 16_300,
+        reversed_amount: 16_300,
+        open_amount: 0,
+        next_due_on: null,
+        installments: [
+          anInstallment({ amount: 16_300, settled: 16_300, reversed: 16_300, open: 0, status: "reversed" }),
+        ],
+      });
+      setup([guide, emptied]);
+      renderPage(<TitlesPage kind="payable" />);
+
+      const reduced = await openMenu(guide.description);
+      expect(within(reduced).getByRole("menuitem", { name: "Editar" })).toBeInTheDocument();
+      await userEvent.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+      const closed = await openMenu(emptied.description);
+      expect(within(closed).getByRole("menuitem", { name: "Ver conta" })).toBeInTheDocument();
+      expect(within(closed).queryByRole("menuitem", { name: "Editar" })).not.toBeInTheDocument();
+      expect(within(closed).queryByRole("menuitem", { name: /Dar baixa/ })).not.toBeInTheDocument();
+    });
+
+    it("shows both as lines of the block on a phone", async () => {
+      setViewportWidth(360);
+      setup([{ ...guide, difference_amount: 16_300 }]);
+      renderPage(<TitlesPage kind="payable" />);
+      await screen.findByRole("link", { name: guide.description });
+      expect(screen.getByText("Estornado R$ 97,80")).toBeInTheDocument();
+      expect(screen.getByText("R$ 163,00 a mais")).toBeInTheDocument();
+    });
+  });
+
   it("shows the forbidden state without title:read", () => {
     renderPage(<TitlesPage kind="payable" />, { membership: restrictedTo("account:read") });
     expect(screen.getByRole("heading", { name: "Sem permissão para ver esta página" })).toBeInTheDocument();

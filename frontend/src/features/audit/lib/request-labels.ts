@@ -6,7 +6,7 @@ import { EMPTY_VALUE } from "@/lib/formatters";
 import { ANONYMIZED_VALUE } from "./audit-fields";
 import type { LabelOption } from "./audit-labels";
 
-export const METHODS = ["GET", "POST", "PATCH", "DELETE"] as const;
+export const METHODS = ["GET", "POST", "PATCH", "PUT", "DELETE"] as const;
 
 export type Method = (typeof METHODS)[number];
 
@@ -14,6 +14,7 @@ export const METHOD_WORDS: Readonly<Record<Method, string>> = {
   GET: "Consulta",
   POST: "Envio",
   PATCH: "Alteração",
+  PUT: "Substituição",
   DELETE: "Remoção",
 };
 
@@ -21,6 +22,7 @@ export const STATUS_WORDS: Readonly<Record<number, string>> = {
   200: "Concluída",
   201: "Criada",
   202: "Aceita",
+  204: "Concluída sem retorno",
   400: "Pedido inválido",
   401: "Sem login",
   403: "Sem permissão",
@@ -30,6 +32,7 @@ export const STATUS_WORDS: Readonly<Record<number, string>> = {
   429: "Muitas tentativas",
   500: "Erro interno",
   502: "Serviço externo",
+  503: "Sistema ocupado",
 };
 
 export const PARAM_LABELS: Readonly<Record<string, string>> = {

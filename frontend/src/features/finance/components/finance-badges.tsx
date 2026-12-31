@@ -30,6 +30,7 @@ import {
 
 import { StatusBadge } from "@/components/shared/status-badge";
 import { useActiveCompany } from "@/lib/account/active-company-context";
+import { formatMoney } from "@/lib/formatters";
 import { formatQuantity } from "@/lib/units";
 
 import {
@@ -172,9 +173,15 @@ export function RevertedBadge() {
   return <StatusBadge variant="secondary" icon={Undo2} label="Desfeita" />;
 }
 
+export function DifferenceBadge({ amount }: { amount: number | null | undefined }) {
+  if (!amount) return null;
+  return <StatusBadge variant="outline" icon={TriangleAlert} label={`${formatMoney(amount)} a mais`} />;
+}
+
 export function TitleBadges({
   status,
   overdue,
+  difference,
   kind,
   reverted = false,
   notChargedAmount = 0,
@@ -184,6 +191,7 @@ export function TitleBadges({
 }: {
   status: string;
   overdue: boolean;
+  difference?: number | null;
   kind: TitleKind;
   reverted?: boolean;
   notChargedAmount?: number;
@@ -207,6 +215,7 @@ export function TitleBadges({
           label={notChargedSeal(notChargedWordsOf(kind, origin), notChargedAmount)}
         />
       ) : null}
+      <DifferenceBadge amount={difference} />
       {overdue ? <OverdueBadge /> : null}
       {reverted ? <RevertedBadge /> : null}
     </span>

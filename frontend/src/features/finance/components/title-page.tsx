@@ -83,6 +83,7 @@ import {
   titleListPath,
 } from "../lib/paths";
 import { WAITING_FOR_NOTE_TEXTS, guideWaitingText, waitingForNotePath } from "../lib/waiting-for-note";
+import { GUIDES_TEXTS, guideDifferenceText, guideNotice, isEmptiedGuide } from "../lib/withholding-guides";
 import { useTitleDocuments } from "../documents/api/hooks";
 import { documentInfoOf } from "../documents/lib/info";
 import { MAX_DOCUMENTS } from "../documents/lib/labels";
@@ -91,7 +92,14 @@ import { DocumentsSection } from "../documents/components/documents-section";
 import { RECEIPT_COLUMN, SettlementReceiptCell } from "../documents/components/settlement-receipt-cell";
 import { CustomerCreditNotice } from "./customer-credit";
 import { BlocksSkeleton, TitleSkeleton } from "./detail-parts";
-import { OffsetBadge, OverdueBadge, SystemCategoryBadge, TitleKindBadge, TitleStatusBadge } from "./finance-badges";
+import {
+  DifferenceBadge,
+  OffsetBadge,
+  OverdueBadge,
+  SystemCategoryBadge,
+  TitleKindBadge,
+  TitleStatusBadge,
+} from "./finance-badges";
 import { PaidByOtherDialog, UndoPaidByOtherDialog, type UndoTarget } from "./paid-by-other-dialogs";
 import { PLANTING_TEXTS, PlantingValue } from "./planting-field";
 import { RemoveTitleDialog } from "./remove-title-dialog";
@@ -112,6 +120,7 @@ import { TitleSalaryLines } from "./salary-advances";
 import { ENCONTRO_SETTLED } from "../lib/encontro-texts";
 import { useTitleEncontros } from "./title-encontros";
 import { useTitleNotCharged } from "./title-not-charged";
+import { TitleReversals } from "./title-reversals";
 import {
   installmentMoney,
   installmentNotCharged,
@@ -146,10 +155,7 @@ export const TITLE_PAGE_TEXTS = {
   edit: "Editar",
   more: "Mais ações",
   hasSettlements: "Estorne as baixas antes.",
-  withheldTax:
-    "Esta é a guia do mês: ela soma o imposto retido nas compras do mês. Cresce a cada compra e diminui se uma compra for desfeita antes de o mês ser pago. Se ela já foi paga e cresceu, o que falta é o que ainda se deve.",
   seeWithholdings: "Ver os impostos retidos",
-  withheldTaxDue: "O vencimento pode ser mudado à mão enquanto não houver baixa.",
   brokerage:
     "Esta conta soma as comissões do corretor neste contrato. Ela cresce a cada entrega do contrato e diminui se uma entrega for desfeita.",
   brokerageDate: "A data desta conta vem do contrato.",
@@ -230,19 +236,20 @@ function OperationNotice({ title }: { title: TitleDetail }) {
   return null;
 }
 
-function WithheldTaxNotice() {
+function WithheldTaxNotice({ title }: { title: TitleWithPaymentAccount }) {
   const canReadPurchases = useCan("purchase:read");
+  const { text, due } = guideNotice(title);
   return (
     <Alert variant="info" role="status">
       <Info aria-hidden="true" />
       <AlertDescription className="flex flex-col items-start gap-1">
-        <p>{TITLE_PAGE_TEXTS.withheldTax}</p>
+        <p>{text}</p>
         {canReadPurchases ? (
           <Link href={WITHHOLDING_PATHS.list} className="font-medium">
             {TITLE_PAGE_TEXTS.seeWithholdings}
           </Link>
         ) : null}
-        <p>{TITLE_PAGE_TEXTS.withheldTaxDue}</p>
+        {due ? <p>{due}</p> : null}
       </AlertDescription>
     </Alert>
   );
@@ -263,6 +270,18 @@ function WaitingForNoteNotice({ title }: { title: TitleWithPaymentAccount }) {
             {WAITING_FOR_NOTE_TEXTS.seePurchases}
           </Link>
         ) : null}
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+function GuideDifferenceNotice({ title }: { title: TitleWithPaymentAccount }) {
+  if (!title.difference_amount) return null;
+  return (
+    <Alert variant="warning" role="status">
+      <TriangleAlert aria-hidden="true" />
+      <AlertDescription>
+        {guideDifferenceText(title.difference_amount, title.second_guide_active === true && title.settled_amount > 0)}
       </AlertDescription>
     </Alert>
   );
@@ -308,8 +327,9 @@ function OriginNotices({ title }: { title: TitleWithPaymentAccount }) {
     <>
       <OperationNotice title={title} />
       {title.origin === BROKERAGE_ORIGIN ? <BrokerageNotice brokerageId={title.origin_id} /> : null}
-      {title.origin === WITHHELD_TAX_ORIGIN ? <WithheldTaxNotice /> : null}
+      {title.origin === WITHHELD_TAX_ORIGIN ? <WithheldTaxNotice title={title} /> : null}
       <WaitingForNoteNotice title={title} />
+      <GuideDifferenceNotice title={title} />
       {isUndone || SELF_EXPLAINED_ORIGINS.includes(title.origin) ? null : <CreatedByNotice title={title} />}
     </>
   );
@@ -465,6 +485,7 @@ function InstallmentsSection({
 }) {
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const showNotCharged = notChargedAmount > 0;
+  const showReversed = title.installments.some((installment) => installment.reversed > 0);
   const settledLabel = showNotCharged ? INSTALLMENTS_NOT_CHARGED_TEXTS.money : TITLE_KIND_TEXTS[kind].settledAmount;
   const notChargedLabel = INSTALLMENTS_NOT_CHARGED_TEXTS.column[notChargedWordsOf(kind, title.origin)];
   const settleButton = (installment: Installment, wide: boolean) =>
@@ -500,6 +521,11 @@ function InstallmentsSection({
                 <TableHead scope="col" className="bg-muted px-3 text-right">
                   Valor
                 </TableHead>
+                {showReversed ? (
+                  <TableHead scope="col" className="bg-muted px-3 text-right">
+                    {GUIDES_TEXTS.reversed}
+                  </TableHead>
+                ) : null}
                 <TableHead scope="col" className="bg-muted px-3 text-right">
                   {settledLabel}
                 </TableHead>
@@ -529,6 +555,11 @@ function InstallmentsSection({
                   <TableCell className="px-3 text-right">
                     <Money value={installment.amount} />
                   </TableCell>
+                  {showReversed ? (
+                    <TableCell className="px-3 text-right">
+                      <Money value={installment.reversed} />
+                    </TableCell>
+                  ) : null}
                   <TableCell className="px-3 text-right">
                     <InstallmentMoney installment={installment} kind={kind} />
                   </TableCell>
@@ -570,6 +601,14 @@ function InstallmentsSection({
                 <dd className="text-right">
                   <Money value={installment.amount} />
                 </dd>
+                {showReversed ? (
+                  <>
+                    <dt className="text-muted-foreground">{GUIDES_TEXTS.reversed}</dt>
+                    <dd className="text-right">
+                      <Money value={installment.reversed} />
+                    </dd>
+                  </>
+                ) : null}
                 <dt className="text-muted-foreground">{settledLabel}</dt>
                 <dd className="text-right">
                   <InstallmentMoney installment={installment} kind={kind} />
@@ -1122,7 +1161,11 @@ function TitleView({
     setUndoing(target);
     setConfirmingUndo(true);
   };
-  const listedSettlements = title.settlements.filter((settlement) => !isNotChargedSettlement(settlement));
+  const listedSettlements = title.settlements.filter(
+    (settlement) => !isNotChargedSettlement(settlement) && !(title.reversals && settlement.reversal),
+  );
+  const difference = title.difference_amount ?? 0;
+  const guideFigures = title.origin === WITHHELD_TAX_ORIGIN && (title.reversed_amount > 0 || difference > 0);
 
   const removeHint = title.has_settlements ? (notCharged.removeHint ?? encontros.removeHint ?? advice(TITLE_PAGE_TEXTS.hasSettlements)) : null;
 
@@ -1166,6 +1209,7 @@ function TitleView({
               offsetOnly={title.encontro_amount === title.settled_amount}
             />
             {notCharged.seal}
+            <DifferenceBadge amount={difference} />
             {title.overdue ? <OverdueBadge /> : null}
           </>
         }
@@ -1186,7 +1230,7 @@ function TitleView({
                 {BOTH_SIDES_TEXTS.action}
               </Button>
             ) : null}
-            {canUpdate ? (
+            {canUpdate && !isEmptiedGuide(title) ? (
               <Button asChild variant="outline">
                 <Link href={titleEditPath(title.id, kind)}>{TITLE_PAGE_TEXTS.edit}</Link>
               </Button>
@@ -1235,7 +1279,13 @@ function TitleView({
           {shareholderMark.row}
           {title.author ? <LabeledValue label="Criada por" value={authorText(title.author)} /> : null}
           <TitleSalaryLines title={title} />
-          <LabeledValue label="Total" value={<Money value={title.amount} />} />
+          <LabeledValue
+            label={guideFigures ? GUIDES_TEXTS.original : "Total"}
+            value={<Money value={title.amount} />}
+          />
+          {guideFigures || title.reversed_amount > 0 ? (
+            <LabeledValue label={GUIDES_TEXTS.reversed} value={<Money value={title.reversed_amount} />} />
+          ) : null}
           <LabeledValue
             label={texts.settledAmount}
             value={<Money value={title.settled_amount - (title.encontro_amount ?? 0)} />}
@@ -1244,7 +1294,11 @@ function TitleView({
             <LabeledValue label={ENCONTRO_SETTLED[kind]} value={<Money value={title.encontro_amount} />} />
           ) : null}
           {notCharged.row}
-          <LabeledValue label="Em aberto" value={<Money value={title.open_amount} />} />
+          <LabeledValue
+            label={guideFigures ? GUIDES_TEXTS.open : "Em aberto"}
+            value={<Money value={title.open_amount} />}
+          />
+          {difference > 0 ? <LabeledValue label={GUIDES_TEXTS.difference} value={<Money value={difference} />} /> : null}
         </LabeledValueList>
       </section>
       <PaymentAccountSection title={title} />
@@ -1288,6 +1342,7 @@ function TitleView({
           setReverseRefundOpen(true);
         }}
       />
+      <TitleReversals title={title} />
       {encontros.section}
       {notCharged.section}
       <DocumentsSection title={title} />

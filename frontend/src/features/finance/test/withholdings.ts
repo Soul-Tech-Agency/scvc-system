@@ -12,6 +12,7 @@ type WithheldTotalData = components["schemas"]["WithheldTotalData"];
 type ProducerWithholdingTaxData = components["schemas"]["ProducerWithholdingTaxData"];
 type ProducerWithholdingsData = components["schemas"]["ProducerWithholdingsData"];
 type PurchaseWithholdingData = components["schemas"]["PurchaseWithholdingData"];
+type WithholdingGuideData = components["schemas"]["WithholdingGuideData"];
 type GuideWaitingForNoteData = components["schemas"]["GuideWaitingForNoteData"];
 type GuideWaitingForNoteListMeta = components["schemas"]["GuideWaitingForNoteListMeta"];
 type PurchaseWaitingForNoteData = components["schemas"]["PurchaseWaitingForNoteData"];
@@ -99,6 +100,25 @@ export function producerWithholdings(
 
 export function aPurchaseWithholding(overrides: Partial<PurchaseWithholdingData> = {}): PurchaseWithholdingData {
   return { tax_id: FUNRURAL_ID, name: "Funrural", rate: "1.63", amount: 48_900, status: "withheld", ...overrides };
+}
+
+export function aWithholdingGuide(overrides: Partial<WithholdingGuideData> = {}): WithholdingGuideData {
+  return {
+    title_id: MONTH_TITLE_ID,
+    description: "Funrural retido em 11/2026",
+    tax_name: "Funrural",
+    competence: "2026-11-01",
+    number: 1,
+    due_on: "2026-12-18",
+    original: 48_900,
+    reversed: 0,
+    paid: 0,
+    open: 48_900,
+    difference: 0,
+    status: "open",
+    overdue: false,
+    ...overrides,
+  };
 }
 
 export function aGuideWaitingForNote(overrides: Partial<GuideWaitingForNoteData> = {}): GuideWaitingForNoteData {
@@ -216,6 +236,30 @@ export function servePurchaseWithholdings(
           per_page: Number(query.get("per_page") ?? 20),
           total: rows.length,
           totals: rows.length > 0 ? totals : [],
+        },
+      });
+    }),
+  );
+  return record;
+}
+
+export function serveWithholdingGuides(read: (query: URLSearchParams) => WithholdingGuideData[]): Served {
+  const record = served();
+  server.use(
+    http.get("/purchase-withholdings/guides", ({ request, response }) => {
+      const query = new URL(request.url).searchParams;
+      record.queries.push(query);
+      const data = read(query);
+      const sum = (amountOf: (guide: WithholdingGuideData) => number) =>
+        data.reduce((total, guide) => total + amountOf(guide), 0);
+      return response(200).json({
+        data,
+        meta: {
+          in_force: sum((guide) => guide.original - guide.reversed),
+          paid: sum((guide) => guide.paid),
+          open: sum((guide) => guide.open),
+          count: data.length,
+          reversed_count: data.filter((guide) => guide.status === "reversed").length,
         },
       });
     }),

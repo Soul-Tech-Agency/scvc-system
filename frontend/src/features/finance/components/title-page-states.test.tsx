@@ -315,17 +315,18 @@ describe("TitlePage: failures", () => {
   });
 });
 
-describe("TitlePage: the line that undid the conta", () => {
+describe("TitlePage: the line that undid the conta, from an API that doesn't list the estornos yet", () => {
   const undone = (reason: string, by_name: string | null) =>
     aTitle({
       kind: "receivable",
       status: "reversed",
       amount: 100_000,
-      settled_amount: 100_000,
       open_amount: 0,
       reversed_amount: 100_000,
       has_settlements: true,
-      installments: [anInstallment({ amount: 100_000, settled: 100_000, open: 0, status: "settled" })],
+      installments: [
+        anInstallment({ amount: 100_000, settled: 100_000, reversed: 100_000, open: 0, status: "reversed" }),
+      ],
       settlements: [
         {
           ...aSettlement({
@@ -361,10 +362,10 @@ describe("TitlePage: the line that undid the conta", () => {
   it("says that it undid only a part while the rest of the conta still counts", async () => {
     serveTitle(() => ({
       ...undone("Fixação liberada", "Maria"),
-      status: "partial",
+      status: "open",
       amount: 250_000,
       open_amount: 150_000,
-      installments: [anInstallment({ amount: 250_000, settled: 100_000, open: 150_000, status: "partial" })],
+      installments: [anInstallment({ amount: 250_000, settled: 100_000, reversed: 100_000, open: 150_000 })],
     }));
     renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);
     expect(await screen.findByText("Estorno de parte da conta")).toBeInTheDocument();
