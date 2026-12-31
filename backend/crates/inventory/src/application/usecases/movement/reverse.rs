@@ -1289,6 +1289,7 @@ mod tests {
             created_at: manual.created_at(),
             lines: manual.lines().to_vec(),
             reversed_by_id: None,
+            input_receipt_id: None,
         })
         .unwrap()
     }
