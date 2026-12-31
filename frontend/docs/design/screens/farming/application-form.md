@@ -176,7 +176,7 @@ Phone (360 px), step 2: the context line (talhão and safra, and the area with "
 
 **Expenses already on the talhão** (2026-12-29; `components/planting-expenses-warning.tsx`). With `field_cost:read`, when the plantio has linked expenses, an `Alert` (`warning`, `role="status"`) after the products: "Este talhão já tem despesas ligadas a ele", then "Se uma delas pagou os produtos desta aplicação, o gasto conta duas vezes no custo do talhão. Você pode registrar mesmo assim." and "Os valores abaixo já estão sem os descontos das contas." (the conta itself shows the full value), and the list "{data} · {descrição} · {categoria} · {valor}" (`GET /plantings/{id}/costs`), which scrolls inside when long. It never blocks. Without the permission nothing is shown.
 
-**The consequence** (an `Alert` `info`, `role="status"`, above the buttons): "Ao registrar, os produtos saem do estoque da fazenda ao custo médio de cada um e o custo vai para {talhão} em {safra}. Para corrigir depois, cancele a aplicação e registre outra." With the estimate it adds "Custo estimado: R$ 2.500,00."
+**The consequence** (an `Alert` `info`, `role="status"`, above the buttons): "Ao registrar, os produtos saem do estoque da fazenda ao custo médio de cada um e o custo vai para {talhão} em {safra}. Para corrigir depois, cancele a aplicação e registre outra." (without `field_application:delete`: "Para corrigir depois, peça a quem pode cancelar a aplicação e registre outra.") With the estimate it adds "Custo estimado: R$ 2.500,00."
 
 ## Actions
 

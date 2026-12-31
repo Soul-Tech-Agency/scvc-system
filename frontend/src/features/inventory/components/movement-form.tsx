@@ -82,7 +82,7 @@ import { useWithdrawalMarkup } from "../api/finance";
 import { useBoardPriceAt } from "../api/grain-debts";
 import { REGISTER_MOVEMENT_PATH, useRegisterMovement } from "../api/movements";
 import { balanceIn, useOwnerBalances } from "../api/stock-balances";
-import { usedByApplication } from "../lib/application-only";
+import { NEW_APPLICATION_PATH, usedByApplication } from "../lib/application-only";
 import { COMPANY_STOCK_LABEL, WITHOUT_HARVEST_LABEL } from "../lib/labels";
 import { errorBalanceOf } from "../lib/error-balance";
 import { isNotFound } from "../lib/page-errors";
@@ -220,7 +220,6 @@ const NO_OTHER_COMPANY = "Você não tem outra companhia do mesmo dono.";
 const COST_HELP =
   "O valor de toda a quantidade, não o preço de uma unidade. Pode ser R$ 0,00 no saldo inicial.";
 const FINANCE_SETTINGS_PATH = "/financeiro/configuracoes";
-const NEW_APPLICATION_PATH = "/lavoura/aplicacoes/nova";
 const APPLICATION_ONLY_TEXT =
   "Defensivo e fertilizante só saem do estoque pela aplicação no talhão. Em venda ou devolução ao fornecedor, informe o comprador em “Mais detalhes”.";
 
@@ -232,6 +231,7 @@ function salePriceSentence(markup: number): string {
 }
 
 const NO_BOARD_PRICE = "Não há lousa lançada para este produto. Informe o preço.";
+const FARM_SALE_PRICE = "A venda fica sem preço: abra a venda e informe o preço.";
 
 function referencePriceSentence(reference: number, markup: number): string {
   return `Última lousa mais ${formatMoney(markup)}: ${formatMoney(reference)} por saca.`;
@@ -414,11 +414,13 @@ function SalePriceLine({ markup }: { markup: number }) {
 function BuyerPicker({
   form,
   markup,
+  priceNote,
 }: {
   form: FormApi;
   markup: ReturnType<typeof useWithdrawalMarkup> | null;
+  priceNote?: string;
 }) {
-  const priceLine = markup === null ? undefined : markup.isPending ? (
+  const priceLine = markup === null ? priceNote : markup.isPending ? (
     <span data-slot="skeleton" className="block h-4 w-48 max-w-full animate-pulse rounded-md bg-muted" />
   ) : markup.isSuccess ? (
     <SalePriceLine markup={markup.data} />
@@ -649,8 +651,9 @@ function MovementForm() {
     subcategory: product?.subcategory ?? null,
     unit: product?.unit ?? null,
   });
-  const markup = useWithdrawalMarkup({ enabled: sale });
-  const canReadBoard = useCan("board_price:read");
+  const isFarm = companyKind === "farm";
+  const markup = useWithdrawalMarkup({ enabled: sale && !isFarm });
+  const canReadBoard = useCan("board_price:read") && !isFarm;
   const pricing = asksSalePrice({
     kind,
     transferType,
@@ -660,7 +663,7 @@ function MovementForm() {
   const board = useBoardPriceAt(productId ?? "", openedAt, {
     enabled: pricing && canReadBoard && productId !== null,
   });
-  const loadingReference = pricing && (markup.isPending || (canReadBoard && board.isPending));
+  const loadingReference = pricing && !isFarm && (markup.isPending || (canReadBoard && board.isPending));
   const referencePrice =
     pricing && markup.data !== undefined && board.data ? board.data.price_per_sack + markup.data : null;
   const confirmable = changesOwner || (kind === "adjustment" && direction === "decrease");
@@ -1203,7 +1206,13 @@ function MovementForm() {
       <FieldLegend variant="label" className="mb-0 text-base font-semibold">
         Para
       </FieldLegend>
-      {sale ? <BuyerPicker form={form} markup={pricing ? null : markup} /> : null}
+      {sale ? (
+        <BuyerPicker
+          form={form}
+          markup={pricing || isFarm ? null : markup}
+          priceNote={isFarm && !pricing ? FARM_SALE_PRICE : undefined}
+        />
+      ) : null}
       {free ? <OwnerPicker form={form} name="destinationOwner" label="Dono" partnersOnly /> : null}
       {pricing ? (
         <SalePriceField

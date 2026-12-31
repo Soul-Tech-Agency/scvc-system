@@ -60,6 +60,8 @@ import {
 } from "./application-parts";
 import { ItemCost, ItemQuantity, doseText, pumpDoseText } from "./item-parts";
 
+type Allowed = { cancel: boolean; register: boolean };
+
 export const APPLICATION_PAGE_TEXTS = {
   list: "Aplicações",
   listLower: "aplicações",
@@ -75,6 +77,7 @@ export const APPLICATION_PAGE_TEXTS = {
   seeProductMovements: "Ver movimentos do produto",
   insufficientHint: "Registre a entrada do produto no estoque e lance de novo.",
   askForEntry: "Peça a quem lança no estoque a entrada do produto; depois lance de novo.",
+  askForResend: "Depois da entrada do produto no estoque, quem registra aplicações pode lançar de novo.",
   nothingLeft: "Nada saiu do estoque.",
   requestedTitle: "Aguardando o estoque",
   requestedText: "Estamos tirando os produtos do estoque da fazenda. Isso leva alguns instantes.",
@@ -89,15 +92,25 @@ export const APPLICATION_PAGE_TEXTS = {
     "Os produtos voltaram ao estoque da fazenda com o custo com que saíram. Esta aplicação não conta no custo do talhão.",
   canceledWithoutExits:
     "Ela foi cancelada antes de sair do estoque. Nada mudou no estoque e ela não conta no custo do talhão.",
-  fixPosted:
-    "Uma aplicação não muda depois de registrada. Se algo está errado, cancele esta e registre outra: os produtos voltam ao estoque com o custo com que saíram.",
-  fixWaiting: "Espere o estoque responder. Depois, se algo estiver errado, você poderá cancelar.",
-  fixRejected:
-    "Para trocar os produtos ou as quantidades, cancele esta aplicação e registre outra. Se só faltou saldo, lance de novo depois que a entrada estiver no estoque.",
-  fixCanceled: "Esta aplicação está cancelada e não pode ser desfeita. Para repetir, registre outra.",
+  fixPosted: ({ cancel, register }: Allowed) =>
+    `Uma aplicação não muda depois de registrada. Se algo está errado, ${
+      cancel && register ? "cancele esta e registre outra" : "peça a quem pode cancelar esta e registrar outra"
+    }: os produtos voltam ao estoque com o custo com que saíram.`,
+  fixWaiting: ({ cancel }: Allowed) =>
+    `Espere o estoque responder. Depois, se algo estiver errado, ${
+      cancel ? "você poderá cancelar" : "peça a quem pode cancelar"
+    }.`,
+  fixRejected: ({ cancel, register }: Allowed) =>
+    cancel && register
+      ? "Para trocar os produtos ou as quantidades, cancele esta aplicação e registre outra. Se só faltou saldo, lance de novo depois que a entrada estiver no estoque."
+      : "Para trocar os produtos ou as quantidades, peça a quem pode cancelar esta aplicação e registrar outra. Se só faltou saldo, ela pode ser lançada de novo depois que a entrada estiver no estoque.",
+  fixCanceled: ({ register }: Allowed) =>
+    `Esta aplicação está cancelada e não pode ser desfeita. Para repetir, ${
+      register ? "registre outra" : "peça a quem pode registrar outra"
+    }.`,
 };
 
-const FIX_TEXTS: Record<ApplicationListStatus, string> = {
+const FIX_TEXTS: Record<ApplicationListStatus, (allowed: Allowed) => string> = {
   posted: APPLICATION_PAGE_TEXTS.fixPosted,
   requested: APPLICATION_PAGE_TEXTS.fixWaiting,
   reversal_requested: APPLICATION_PAGE_TEXTS.fixWaiting,
@@ -212,7 +225,13 @@ function ApplicationStatus({
       <StatusBlock variant="destructive" icon={CircleX} title={APPLICATION_PAGE_TEXTS.rejectedTitle} headingRef={headingRef}>
         <p>{resendError ?? rejectionText(code, application.rejected_product_name, application.started_on)}</p>
         {insufficient ? (
-          <p>{canRegister ? APPLICATION_PAGE_TEXTS.insufficientHint : APPLICATION_PAGE_TEXTS.askForEntry}</p>
+          <p>
+            {!canCreate
+              ? APPLICATION_PAGE_TEXTS.askForResend
+              : canRegister
+                ? APPLICATION_PAGE_TEXTS.insufficientHint
+                : APPLICATION_PAGE_TEXTS.askForEntry}
+          </p>
         ) : null}
         {insufficient && canSeeMovements && application.rejected_product_id ? (
           <TextLink href={productMovementsPath(application.rejected_product_id)}>
@@ -389,6 +408,10 @@ function ApplicationView({
   onChanged: () => void;
 }) {
   const canDelete = useCan("field_application:delete");
+  const canCreate = useCan("field_application:create");
+  const canReadHarvests = useCan("harvest:read");
+  const canReadFields = useCan("field:read");
+  const canReadProducts = useCan("product:read");
   const canSeeHistory = useCan("change_record:read");
   const resend = useResendApplication();
   const statusHeading = useRef<HTMLHeadingElement>(null);
@@ -397,6 +420,10 @@ function ApplicationView({
   const status = statusOf(application);
   const title = applicationTitle(application);
   const cancelable = status === "posted" || status === "rejected";
+  const allowed: Allowed = {
+    cancel: canDelete,
+    register: canCreate && canReadHarvests && canReadFields && canReadProducts,
+  };
   const pumps = pumpsText(application);
 
   const runResend = async () => {
@@ -463,7 +490,7 @@ function ApplicationView({
         <h2 id="como-corrigir" className="text-lg font-semibold">
           {APPLICATION_PAGE_TEXTS.fix}
         </h2>
-        <p className="max-w-prose text-sm">{status ? FIX_TEXTS[status] : null}</p>
+        <p className="max-w-prose text-sm">{status ? FIX_TEXTS[status](allowed) : null}</p>
       </section>
       {canSeeHistory ? (
         <TextLink href={historyPath("application", application.id)} className="self-start">
