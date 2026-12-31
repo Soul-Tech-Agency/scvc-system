@@ -292,6 +292,7 @@ fn product(name: &str, category: &str, subcategory: &str, unit: &str) -> Product
         category: category.to_string(),
         subcategory: Some(subcategory.to_string()),
         unit: unit.to_string(),
+        package_grams: None,
     }
 }
 

@@ -12,6 +12,7 @@ pub struct InputPurchaseItem {
     product_id: Uuid,
     quantity: i64,
     cost: i64,
+    package_grams: Option<i64>,
 }
 
 impl InputPurchaseItem {
@@ -32,7 +33,15 @@ impl InputPurchaseItem {
             product_id,
             quantity,
             cost,
+            package_grams: None,
         })
+    }
+
+    pub fn in_packages_of(self, package_grams: Option<i64>) -> Self {
+        Self {
+            package_grams,
+            ..self
+        }
     }
 
     pub fn product_id(&self) -> Uuid {
@@ -45,6 +54,11 @@ impl InputPurchaseItem {
 
     pub fn cost(&self) -> i64 {
         self.cost
+    }
+
+    /// What each package weighed on the day of the purchase; the quantity never depends on it.
+    pub fn package_grams(&self) -> Option<i64> {
+        self.package_grams
     }
 }
 
@@ -190,6 +204,12 @@ impl InputPurchase {
 
     pub fn name_purchase_request(&mut self, purchase_request_id: Option<Uuid>) {
         self.purchase_request_id = purchase_request_id;
+    }
+
+    pub fn keep_packages(&mut self, package_of: impl Fn(Uuid) -> Option<i64>) {
+        for item in &mut self.items {
+            *item = item.in_packages_of(package_of(item.product_id));
+        }
     }
 
     /// The freight of the purchase, in the supplier's own nota until `link_freight`.

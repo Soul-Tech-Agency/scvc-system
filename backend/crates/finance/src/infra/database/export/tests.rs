@@ -1337,23 +1337,31 @@ async fn input_purchases(pool: &PgPool, s: &Ids) {
         )
         .await;
     }
-    for (input_purchase_id, line, product_id, quantity, cost) in [
-        (s.supplies, 1_i16, s.diesel, 2_000_000_i64, 1_200_000_i64),
-        (s.supplies, 2, s.bolt, 40, 49_600),
-        (s.reverted_supplies, 1, s.bolt, 5, 0),
+    for (input_purchase_id, line, product_id, quantity, cost, package_grams) in [
+        (
+            s.supplies,
+            1_i16,
+            s.diesel,
+            2_000_000_i64,
+            1_200_000_i64,
+            Some(20_500_i64),
+        ),
+        (s.supplies, 2, s.bolt, 40, 49_600, None),
+        (s.reverted_supplies, 1, s.bolt, 5, 0, None),
     ] {
         exec(
             pool,
             sqlx::query(
                 "INSERT INTO finance.input_purchase_items
-                   (input_purchase_id, line, product_id, quantity, cost)
-                 VALUES ($1, $2, $3, $4, $5)",
+                   (input_purchase_id, line, product_id, quantity, cost, package_grams)
+                 VALUES ($1, $2, $3, $4, $5, $6)",
             )
             .bind(input_purchase_id)
             .bind(line)
             .bind(product_id)
             .bind(quantity)
-            .bind(cost),
+            .bind(cost)
+            .bind(package_grams),
         )
         .await;
     }
@@ -1935,8 +1943,7 @@ const SERVICE_ATTACHMENTS_HEADER: &str = "Id;Id do contrato de serviço;Número 
                                           SHA-256;Enviado por;Enviado em;Removido por;\
                                           Removido em;Nome original";
 const INPUT_PURCHASES_HEADER: &str = "Id;Id do fornecedor;Nota;Data da compra;Id da categoria;Situação;Id do pedido de compra;Criada em;Frete;Id do frete";
-const INPUT_PURCHASE_ITEMS_HEADER: &str =
-    "Id da compra de insumos;Linha;Id do produto;Quantidade (g, mL ou un);Custo";
+const INPUT_PURCHASE_ITEMS_HEADER: &str = "Id da compra de insumos;Linha;Id do produto;Quantidade (g, mL ou un);Custo;Quilos por embalagem";
 const BOARD_PRICES_HEADER: &str = "Id;Id do produto;Vale desde;Preço por saca;Criada em";
 const FREIGHTS_HEADER: &str = "Id;Id do ticket;Id da transportadora;Condição do frete;\
                                A companhia paga;Forma de cobrança;Tarifa;Medida;\
@@ -2459,9 +2466,9 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
             ),
         ],
         vec![
-            format!("{};1;{};2000000;12000,00", s.supplies, s.diesel),
-            format!("{};2;{};40;496,00", s.supplies, s.bolt),
-            format!("{};1;{};5;0,00", s.reverted_supplies, s.bolt),
+            format!("{};1;{};2000000;12000,00;20,5", s.supplies, s.diesel),
+            format!("{};2;{};40;496,00;", s.supplies, s.bolt),
+            format!("{};1;{};5;0,00;", s.reverted_supplies, s.bolt),
         ],
         vec![
             format!(

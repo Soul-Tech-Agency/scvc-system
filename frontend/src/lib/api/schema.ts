@@ -15750,6 +15750,12 @@ export interface components {
         InputPurchaseItemData: {
             /** Format: int64 */
             cost: number;
+            /**
+             * Format: int64
+             * @description Seeds in kg: grams per package, as they were when it was bought
+             * @example 20000
+             */
+            package_grams: number | null;
             /** @example fuel */
             product_category: string | null;
             /** Format: uuid */

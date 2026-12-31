@@ -11,6 +11,8 @@ pub struct ProductInfo {
     pub category: String,
     pub subcategory: Option<String>,
     pub unit: String,
+    /// What one bag or big bag of a seed weighs.
+    pub package_grams: Option<i64>,
 }
 
 impl ProductInfo {

@@ -1774,6 +1774,7 @@ struct InputPurchaseItemRow {
     product_id: Uuid,
     quantity: i64,
     cost: i64,
+    package_grams: Option<i64>,
 }
 
 async fn input_purchase_items(
@@ -1786,10 +1787,11 @@ async fn input_purchase_items(
         "Id do produto",
         "Quantidade (g, mL ou un)",
         "Custo",
+        "Quilos por embalagem",
     ]);
     each_row(
         conn,
-        "SELECT i.input_purchase_id, i.line, i.product_id, i.quantity, i.cost
+        "SELECT i.input_purchase_id, i.line, i.product_id, i.quantity, i.cost, i.package_grams
          FROM finance.input_purchase_items i
          JOIN finance.input_purchases p ON p.id = i.input_purchase_id
          WHERE p.company_id = $1 AND (i.input_purchase_id, i.line) > ($2, $3)
@@ -1805,6 +1807,9 @@ async fn input_purchase_items(
                 CsvField::uuid(row.product_id),
                 CsvField::integer(row.quantity),
                 CsvField::money(row.cost),
+                row.package_grams
+                    .map(|grams| CsvField::quantity(grams, 3))
+                    .unwrap_or_default(),
             ]);
             Ok(())
         },
