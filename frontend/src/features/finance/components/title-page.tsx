@@ -1251,6 +1251,18 @@ function TitleView({
 
   const leave = () => router.push(listPath);
 
+  const bothFirst = title.one_side_settlement === "refused";
+  const bothSidesButton = title.can_settle_both_sides ? (
+    <Button
+      type="button"
+      variant={bothFirst ? "default" : "outline"}
+      className="max-sm:w-full"
+      onClick={() => setSettlingBoth(true)}
+    >
+      {BOTH_SIDES_TEXTS.action}
+    </Button>
+  ) : null;
+
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 xl:max-w-5xl xl:[&>*:not([data-full-width])]:max-w-3xl">
       <DocumentTitle title={title.description} />
@@ -1274,9 +1286,11 @@ function TitleView({
         }
         actions={
           <div className="flex flex-wrap gap-2 max-sm:w-full">
+            {bothFirst ? bothSidesButton : null}
             {canSettle && !["settled", "not_charged", "reversed"].includes(title.status) ? (
               <Button
                 type="button"
+                variant={bothFirst ? "outline" : "default"}
                 className="max-sm:w-full"
                 onClick={() => setSettling({ number: null })}
               >
@@ -1285,11 +1299,7 @@ function TitleView({
             ) : null}
             {advance.button}
             {encontros.button}
-            {title.can_settle_both_sides ? (
-              <Button type="button" variant="outline" className="max-sm:w-full" onClick={() => setSettlingBoth(true)}>
-                {BOTH_SIDES_TEXTS.action}
-              </Button>
-            ) : null}
+            {bothFirst ? null : bothSidesButton}
             {canUpdate && !isEmptiedGuide(title) ? (
               <Button asChild variant="outline">
                 <Link href={titleEditPath(title.id, kind)}>{TITLE_PAGE_TEXTS.edit}</Link>
