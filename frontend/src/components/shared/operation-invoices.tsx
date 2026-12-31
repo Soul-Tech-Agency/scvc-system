@@ -19,7 +19,7 @@ import {
   IssueInvoiceDialog,
   type IssueInvoiceSale,
 } from "@/components/shared/issue-invoice-dialog";
-import { StillWaitingNotice } from "@/components/shared/still-waiting-notice";
+import { REFRESH_LABEL, StillWaitingNotice } from "@/components/shared/still-waiting-notice";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -70,6 +70,7 @@ export const OPERATION_INVOICES_TEXTS = {
   askAnother: "Emitir outra nota para esta venda?",
   issueAnother: "Emitir outra nota",
   back: "Voltar",
+  linked: "Nota ligada à compra.",
 } as const;
 
 const LIST_TEXTS: Readonly<Record<InvoiceOperation, { empty: string; caption: string }>> = {
@@ -107,7 +108,10 @@ export type OperationInvoicesProps =
       operation: Exclude<InvoiceOperation, "sale">;
       operationId: string;
       empty?: ReactNode;
+      expected?: ExpectedNote | null;
     };
+
+type ExpectedNote = { invoice_id: string; number: string };
 
 function outsideNotesText(notes: readonly Invoice[]): string {
   if (notes.length === 1) {
@@ -127,8 +131,40 @@ export function attachHref(operation: InvoiceOperation, operationId: string, ret
   return `/fiscal/notas/anexar?${query.toString()}`;
 }
 
-function invoiceHref(invoice: Invoice): string {
+function invoiceHref(invoice: Pick<Invoice, "id">): string {
   return `/fiscal/notas/${invoice.id}`;
+}
+
+function isMissing(expected: ExpectedNote | null, notes: readonly Invoice[]): boolean {
+  return expected !== null && !notes.some((note) => note.id === expected.invoice_id);
+}
+
+function ExpectedNoteNotice({
+  note,
+  timedOut,
+  onRefresh,
+}: {
+  note: ExpectedNote;
+  timedOut: boolean;
+  onRefresh: () => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+      <p role="status" className="text-muted-foreground">
+        {timedOut ? `A nota ${note.number} ainda não apareceu aqui.` : `Ligando a nota ${note.number}…`}
+      </p>
+      {timedOut ? (
+        <>
+          <Button type="button" variant="outline" size="sm" onClick={onRefresh} className="max-md:h-11">
+            {REFRESH_LABEL}
+          </Button>
+          <Button asChild variant="outline" size="sm" className="max-md:h-11">
+            <Link href={invoiceHref({ id: note.invoice_id })}>{OPERATION_INVOICES_TEXTS.openNote}</Link>
+          </Button>
+        </>
+      ) : null}
+    </div>
+  );
 }
 
 function InvoiceActions({ invoice }: { invoice: Invoice }) {
@@ -286,6 +322,7 @@ export function OperationInvoices(props: OperationInvoicesProps) {
   const wantsAnother = useRef(false);
   const [announcement, setAnnouncement] = useState("");
   const wait = useWaitWindow(ANOTHER_MODULE_WINDOW);
+  const expected = (props.operation === "sale" ? null : props.expected) ?? null;
   const params: InvoiceListParams = {
     operation,
     operation_id: operationId,
@@ -296,8 +333,9 @@ export function OperationInvoices(props: OperationInvoicesProps) {
     queryKey: invoiceKeys.list(params),
     queryFn: ({ signal }) => fetchInvoices(params, signal),
     enabled: canRead,
-    refetchInterval: wait.refetchWhile((page: { data: Invoice[] }) =>
-      page.data.some((invoice) => issueStatusOf(invoice) === "processing"),
+    refetchInterval: wait.refetchWhile(
+      (page: { data: Invoice[] }) =>
+        isMissing(expected, page.data) || page.data.some((invoice) => issueStatusOf(invoice) === "processing"),
     ),
   });
   const invoices = list.data?.data;
@@ -310,6 +348,12 @@ export function OperationInvoices(props: OperationInvoicesProps) {
     );
     setWatched(processingIds);
     if (settled) setAnnouncement(settledStatusText(settled) ?? "");
+  }
+  const linking = invoices !== undefined && isMissing(expected, invoices);
+  const [wasLinking, setWasLinking] = useState(false);
+  if (linking !== wasLinking) {
+    setWasLinking(linking);
+    if (!linking && expected) setAnnouncement(OPERATION_INVOICES_TEXTS.linked);
   }
 
   if (!canRead && !canCreate) return null;
@@ -329,7 +373,7 @@ export function OperationInvoices(props: OperationInvoicesProps) {
     sale !== null && canCreate && (!canRead || (invoices !== undefined && !blocking && !rejected));
   const issueDisabled = sale !== null && !sale.priced;
   const showAttach = canCreate && (!isSale || !canRead || !list.isPending);
-  const noNotes = canRead && invoices?.length === 0;
+  const noNotes = canRead && invoices?.length === 0 && !linking;
   const hint = showIssue && issueDisabled ? OPERATION_INVOICES_TEXTS.notPriced : noNotes ? empty : null;
 
   const focusHeading = (event: Event) => {
@@ -359,6 +403,16 @@ export function OperationInvoices(props: OperationInvoicesProps) {
             received={!isSale}
           />
         ) : null
+      ) : null}
+      {linking && expected ? (
+        <ExpectedNoteNotice
+          note={expected}
+          timedOut={wait.timedOut}
+          onRefresh={() => {
+            wait.restart();
+            void list.refetch();
+          }}
+        />
       ) : null}
       {wait.timedOut && processing.length > 0 ? (
         <StillWaitingNotice

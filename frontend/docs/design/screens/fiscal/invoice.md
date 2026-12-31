@@ -136,7 +136,7 @@ A received note has no situation at SEFAZ for the company. The block is replaced
 
 Spec: `docs/product/features/note-to-purchase.md` (#154), AC-6, AC-7, AC-42, AC-43 and AC-46. Between "A nota" and "Duplicatas". All of it waits for the field `purchase` of `GET /invoices/{id}` (`null` when the note has none): while the server doesn't send the field, the page has none of this.
 
-**A free note** made no bill and has no link, or only the one to its canceled purchase; it isn't a CT-e, nor issued by the company. Grain merchant only. Each button only with its permission, and no section without any; on a phone they stack, full width:
+**A free note** made no bill and has no link, or only the one to its canceled purchase (`purchase` is `null` then for who has no `purchase:read`); it isn't a CT-e, nor issued by the company. Grain merchant only. Each button only with its permission, and no section without any; on a phone they stack, full width:
 
 | Button | Permission | What it does |
 |---|---|---|

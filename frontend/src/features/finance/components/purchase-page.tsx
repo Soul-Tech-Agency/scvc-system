@@ -805,6 +805,7 @@ function PurchaseView({
       <OperationInvoices
         operation="purchase"
         operationId={purchase.id}
+        expected={purchase.status === "canceled" ? null : purchase.fiscal_note}
         empty={note === "reading" ? null : note === "on_bill" ? <NoteOnBill titleId={purchase.title_id} /> : undefined}
       />
       <FixSection purchase={purchase} onDefinePrice={() => setPricing(true)} onReverse={openReverse} />

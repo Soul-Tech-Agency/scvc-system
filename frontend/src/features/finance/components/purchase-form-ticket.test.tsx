@@ -321,7 +321,7 @@ describe("A ticket that can't fill the purchase", () => {
     expectEmptyForm();
   });
 
-  it("opens empty when the ticket can't be read, keeps what was typed while it fails, and fills it when it can", async () => {
+  it("opens empty when the ticket can't be read, keeps what was typed, and fills the rest when it can", async () => {
     setup([]);
     let reads = 0;
     let down = true;
@@ -345,7 +345,10 @@ describe("A ticket that can't fill the purchase", () => {
     await userEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
     expect(await screen.findByText(FILLED)).toBeInTheDocument();
     expect(screen.queryByText(UNREADABLE)).not.toBeInTheDocument();
-    expect(quantity()).toHaveValue("495,00");
+    await waitFor(() => expect(picker("Produtor")).toHaveTextContent("João da Silva"));
+    await waitFor(() => expect(picker("Produto")).toHaveTextContent("Soja"));
+    await waitFor(() => expect(picker("Safra")).toHaveTextContent("Soja 2025/26"));
+    expect(quantity()).toHaveValue("10");
   });
 
   it("opens today's form, without an error or a request, for who can't see the tickets", async () => {

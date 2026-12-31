@@ -432,7 +432,7 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
   const hasEnd = canCancel || canEdit || canRemove;
   const duplicatasAction = !issued && mayCreateTitle && canCreateFromDuplicatas(invoice);
   const duplicatasLabel = `${createLabel(noteImportFields(invoice).companyRole === "issuer" ? "receivable" : "payable")} a partir das duplicatas`;
-  const isFree = isGrainMerchant && canStartPurchase(invoice);
+  const isFree = isGrainMerchant && canStartPurchase(invoice, canReadPurchases);
   const newPurchaseHref = isFree && canCreatePurchase ? `/comercial/compras/nova?nota=${invoice.id}` : null;
   const linkPurchaseHref =
     isFree && canUpdate && canReadPurchases ? `${invoiceHref(invoice)}/editar?operacao=purchase` : null;

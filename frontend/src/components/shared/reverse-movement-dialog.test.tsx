@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
 import { harvestClosingKeys } from "@/lib/records/finance-keys";
+import { invoiceKeys } from "@/lib/records/invoices";
 import {
   movementKeys,
   movementProductName,
@@ -80,22 +81,21 @@ describe("ReverseMovementDialog", () => {
   });
 
   it.each([
-    ["purchase", 1],
-    ["input_purchase", 1],
-    ["sale", 0],
-  ] as const)("says where the note linked to the %s stays", async (record, times) => {
+    ["purchase", "A nota ligada a esta compra, se houver, pode ser usada de novo: as opções ficam na página dela."],
+    [
+      "input_purchase",
+      "A nota ligada a esta compra, se houver, continua nela. Para usar a nota em outra compra, a ligação é trocada na própria nota, em «Editar».",
+    ],
+    ["sale", null],
+  ] as const)("says what becomes of the note linked to the %s", async (record, sentence) => {
     renderInCompany(<Harness record={record} />);
 
     const dialog = await openDialog();
 
-    expect(
-      within(dialog).queryAllByText(
-        "A nota ligada a esta compra, se houver, continua nela. Para usar a nota em outra compra, a ligação é trocada na própria nota, em «Editar».",
-      ),
-    ).toHaveLength(times);
+    expect(within(dialog).queryByText(/^A nota ligada a esta compra/)?.textContent ?? null).toBe(sentence);
   });
 
-  it("reverses with no body, toasts, refreshes the stock and the closings, and gives the page the reversed movement", async () => {
+  it("reverses with no body, toasts, refreshes the stock, the closings and the notes, and gives the page the reversed movement", async () => {
     const reversed = aMovement({ reversed_by_id: "01960000-0000-7000-8000-000000000102" });
     server.use(
       http.post("/movements/{id}/reverse", ({ response }) => response(200).json({ negative_balances: [], data: reversed })),
@@ -114,6 +114,7 @@ describe("ReverseMovementDialog", () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: movementKeys.all });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: stockBalanceKeys.all });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: harvestClosingKeys.all });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: invoiceKeys.all });
   });
 
   it("asks before the company's grain goes below zero, sends the confirmation, and forgets it when closed", async () => {

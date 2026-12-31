@@ -107,9 +107,8 @@ The audit record holds who did it and when in both.
 | O financeiro cancela a compra e estorna a conta a pagar    |
 | dela. Se a conta já tem baixa, o estorno é recusado:       |
 | estorne antes as baixas da conta.                          |
-| A nota ligada a esta compra, se houver, continua nela.     |
-| Para usar a nota em outra compra, a ligação é trocada na   |
-| própria nota, em «Editar».                                 |
+| A nota ligada a esta compra, se houver, pode ser usada de  |
+| novo: as opções ficam na página dela.                      |
 |                                                            |
 | (!) A conta a pagar desta compra tem baixa de R$ 10.980,00.|
 |     Ver a conta a pagar                                    |
@@ -120,9 +119,9 @@ The audit record holds who did it and when in both.
 
 - **Title:** "Estornar {registro}?", where the registro is "a compra de {produto}", "a venda de {produto}", or "a compra de insumos" (the entries of a purchase of supplies).
 - **Body:** the first two sentences always; the financial sentences by case (the finance rules are settled, `crates/finance/docs/stock-and-pricing.md`, step 5):
-  - **Purchase:** "O financeiro cancela a compra e estorna a conta a pagar dela. Se a conta já tem baixa, o estorno é recusado: estorne antes as baixas da conta." and then "A nota ligada a esta compra, se houver, continua nela. Para usar a nota em outra compra, a ligação é trocada na própria nota, em «Editar»."
+  - **Purchase:** "O financeiro cancela a compra e estorna a conta a pagar dela. Se a conta já tem baixa, o estorno é recusado: estorne antes as baixas da conta." and then "A nota ligada a esta compra, se houver, pode ser usada de novo: as opções ficam na página dela." (`docs/product/features/note-to-purchase.md`, AC-43)
   - **Sale:** "O financeiro cancela a venda, e a conta a receber dela fica no histórico como «Estornada». Se a venda foi precificada por fixações de um contrato, a quantidade volta a ficar livre nas fixações, e só a parte desta venda é estornada na conta a receber de cada uma. Se a conta já tem baixa, o estorno é recusado: estorne antes as baixas da conta."
-  - **Purchase of supplies:** "Todas as entradas desta compra de insumos são estornadas juntas. O financeiro cancela a compra e estorna a conta a pagar dela. Se a conta já tem baixa, o estorno é recusado: estorne antes as baixas da conta." and then the same sentence about the note.
+  - **Purchase of supplies:** "Todas as entradas desta compra de insumos são estornadas juntas. O financeiro cancela a compra e estorna a conta a pagar dela. Se a conta já tem baixa, o estorno é recusado: estorne antes as baixas da conta." and then "A nota ligada a esta compra, se houver, continua nela. Para usar a nota em outra compra, a ligação é trocada na própria nota, em «Editar»."
 - **The warning about a baixa** (an `Alert`, `warning`, inside the dialog): when the dialog can find the operation (the member has its read permission) and its conta has a baixa, it says "A conta a pagar (a receber) desta compra (venda) tem baixa. Estorne a baixa antes, para a conta sair junto." (a sale: "…para a conta ser estornada junto.") With `title:read` the sentence also gives the amount ("tem baixa de {valor}.") and the link "Ver a conta a pagar" ("Ver a conta a receber" for a sale) is drawn; without it the sentence has no amount and there is no link (the rule is in the paragraph under the table). A sale priced by fixations has no conta of its own, so its warning has no amount and no link either. The API refuses the estorno while there is a baixa. The page that opens the dialog passes the operation through the dialog's optional `notice` slot, where the warning is drawn. The finance pages fill it from the operation they already hold. **The movement's own page now finds the conta itself,** with the finance reads that exist (the member needs the operation's read permission; without it the warning is simply absent and the dialog works, because the API itself refuses it when there is a baixa):
 
 | The movement | How the page finds the conta | Needs |
