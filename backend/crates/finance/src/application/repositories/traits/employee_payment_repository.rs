@@ -22,7 +22,6 @@ pub struct EmployeePaymentFilter {
 }
 
 impl EmployeePaymentFilter {
-    #[cfg(test)]
     pub fn matches(&self, payment: &EmployeePayment) -> bool {
         self.employee_id
             .is_none_or(|id| payment.employee_id() == id)
@@ -45,6 +44,8 @@ pub struct EmployeePaymentPage {
     pub items: Vec<EmployeePayment>,
     pub total: i64,
     pub amount: i64,
+    /// The employees with a filtered advance that goes on to other months and wasn't taken in full.
+    pub waiting_employees: Vec<Uuid>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -108,6 +109,14 @@ pub trait EmployeePaymentRepository: Send + Sync {
         company_id: Uuid,
         employee_id: Uuid,
     ) -> Result<SalaryHistory, RepositoryError>;
+
+    /// Of each of these employees with an advance that goes on to other months: every Salário, of any
+    /// origin, and every such advance, canceled ones included, by month and registration.
+    async fn carry_payments(
+        &self,
+        company_id: Uuid,
+        employee_ids: &[Uuid],
+    ) -> Result<Vec<EmployeePayment>, RepositoryError>;
 
     async fn repeating_salary_lines(
         &self,

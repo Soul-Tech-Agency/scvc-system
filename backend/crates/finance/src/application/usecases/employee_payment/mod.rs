@@ -1,3 +1,6 @@
+pub mod advance_carries;
+#[cfg(test)]
+mod advance_carries_tests;
 pub mod advance_carry;
 #[cfg(test)]
 mod advance_carry_tests;

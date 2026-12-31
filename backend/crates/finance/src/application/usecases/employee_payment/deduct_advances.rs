@@ -2,6 +2,7 @@ use serde_json::json;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use super::advance_carries::AdvanceCarries;
 use super::advance_carry::{carried_into, count_again};
 use super::label_ids;
 use super::salary_advances::{Recompute, amount_due, deducted_from, recompute, undeducted};
@@ -20,6 +21,7 @@ pub struct DeductAdvancesRequest {
 pub struct DeductAdvancesResponse {
     pub data: EmployeePayment,
     pub labels: Labels,
+    pub carries: AdvanceCarries,
 }
 
 /// "Descontar" (FOL F1): takes the month's advances still not deducted off a scheduled salary
@@ -144,6 +146,12 @@ impl DeductAdvancesUseCase {
         id: Uuid,
     ) -> Result<DeductAdvancesResponse, UseCaseError> {
         let data = self.find(actor, id).await?;
+        let carries = AdvanceCarries::load(
+            &self.repositories,
+            actor.company_id(),
+            &[data.employee_id()],
+        )
+        .await?;
         let labels = load_labels(
             &self.repositories,
             &self.ports,
@@ -151,6 +159,10 @@ impl DeductAdvancesUseCase {
             label_ids(std::iter::once(&data)),
         )
         .await?;
-        Ok(DeductAdvancesResponse { data, labels })
+        Ok(DeductAdvancesResponse {
+            data,
+            labels,
+            carries,
+        })
     }
 }

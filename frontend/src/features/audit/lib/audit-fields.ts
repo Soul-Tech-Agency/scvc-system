@@ -131,6 +131,7 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
   launched_due_months: "Meses lançados",
   launched_months: "Meses lançados",
   canceled_months: "Meses cancelados",
+  closed_months: "Meses fechados",
   first_month: "Primeiro mês",
   last_month: "Último mês",
   employee_payment_id: "Pagamento a funcionário",

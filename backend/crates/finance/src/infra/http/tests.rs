@@ -7560,6 +7560,9 @@ async fn employee_payments_create_their_payables_list_summarize_and_cancel(pool:
     assert_eq!(listed["data"].as_array().unwrap().len(), 2);
     assert_eq!(listed["meta"]["total"], 2);
     assert_eq!(listed["meta"]["totals"]["amount"], 295_000);
+    assert_eq!(listed["meta"]["totals"]["waiting_advances"], 0);
+    assert_eq!(listed["data"][0]["advances_from_other_months"], json!([]));
+    assert!(listed["data"][0].get("advance_carry").is_none());
     let summary = api
         .ok(
             Method::GET,

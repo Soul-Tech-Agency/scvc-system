@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use chrono::NaiveDate;
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
@@ -161,13 +162,7 @@ pub async fn count_again(
             month: advance.reference_month(),
             amount: advance.amount(),
             stopped: first_month.is_none_or(|first| advance.reference_month() < first)
-                || payments.iter().any(|payment| {
-                    payment.kind() == EmployeePaymentKind::Salary
-                        && !payment.is_scheduled_salary()
-                        && payment.reference_month() >= advance.reference_month()
-                        && (payment.created_at(), payment.id())
-                            > (advance.created_at(), advance.id())
-                }),
+                || stopping_month(advance, &payments).is_some(),
             taken: advance.takes().collect(),
         })
         .collect();
@@ -306,29 +301,57 @@ pub async fn count_again(
     Ok(())
 }
 
+/// The first month of a Salário typed by hand after the advance, of its month or a later one: from it
+/// on no salary takes more of the advance than it had.
+pub fn stopping_month(
+    advance: &EmployeePayment,
+    payments: &[EmployeePayment],
+) -> Option<NaiveDate> {
+    payments
+        .iter()
+        .filter(|payment| {
+            payment.kind() == EmployeePaymentKind::Salary
+                && !payment.is_scheduled_salary()
+                && !payment.is_canceled()
+                && payment.reference_month() >= advance.reference_month()
+                && (payment.created_at(), payment.id()) > (advance.created_at(), advance.id())
+        })
+        .map(EmployeePayment::reference_month)
+        .min()
+}
+
 /// What a stopped advance took off a salary would leave it for good, because no other month takes it:
-/// the deductions pass by `excess` what fits beside it.
+/// the change passes by `excess` what fits beside it.
 fn no_room(actor: &Actor, salary: &EmployeePayment, excess: i64) -> UseCaseError {
     let month = format_month(salary.reference_month());
     let why = "tem vale que não passa para outro mês";
-    if !actor.has("employee_payment:read") {
-        return rule(
-            DEDUCTIONS_EXCEED,
-            &format!("O salário de {month} já {why}. Os descontos passam do que cabe nele."),
-        );
-    }
     let deducted: i64 = salary
         .lines()
         .iter()
         .filter(|line| line.kind() == SalaryLineKind::Deduct)
         .map(SalaryLine::amount)
         .sum();
+    if !actor.has("employee_payment:read") {
+        return rule(
+            DEDUCTIONS_EXCEED,
+            &format!("O salário de {month} já {why}, e esta mudança não cabe nele."),
+        );
+    }
+    if deducted < excess {
+        return rule(
+            DEDUCTIONS_EXCEED,
+            &format!(
+                "O salário de {month} já {why}. Com esta mudança, os vales e os descontos passam em {} do que cabe nele, e nada foi salvo. Acerte esse valor à mão com o funcionário.",
+                brl(excess)
+            ),
+        );
+    }
     rule(
         DEDUCTIONS_EXCEED,
         &format!(
             "O salário de {month} já {why}. Os descontos passam em {} do que cabe: além do vale, cabem até {}.",
             brl(excess),
-            brl((deducted - excess).max(0))
+            brl(deducted - excess)
         ),
     )
 }

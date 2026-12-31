@@ -682,7 +682,7 @@ impl ChangeScheduledSalaryAmountUseCase {
             // Only the launch's own payment is ever changed, whatever other origin carries the
             // same id (QA Security I-1, as `SalaryMonthGuard` does).
             return self
-                .refused(actor, changes, &request, None, "not_found")
+                .refused(actor, changes, &request, None, "not_found", &[])
                 .await;
         };
         let title = self
@@ -700,6 +700,7 @@ impl ChangeScheduledSalaryAmountUseCase {
                         &request,
                         Some(stored.id()),
                         "payment_canceled",
+                        &[],
                     )
                     .await;
             }
@@ -712,6 +713,7 @@ impl ChangeScheduledSalaryAmountUseCase {
                     &request,
                     Some(stored.id()),
                     "title_has_settlements",
+                    &[],
                 )
                 .await;
         }
@@ -724,6 +726,7 @@ impl ChangeScheduledSalaryAmountUseCase {
                     &request,
                     Some(stored.id()),
                     DEDUCTIONS_EXCEED,
+                    &[],
                 )
                 .await;
         }
@@ -741,7 +744,14 @@ impl ChangeScheduledSalaryAmountUseCase {
         } else {
             if month_closed(&self.repositories, &stored).await? {
                 return self
-                    .refused(actor, changes, &request, Some(stored.id()), PERIOD_CLOSED)
+                    .refused(
+                        actor,
+                        changes,
+                        &request,
+                        Some(stored.id()),
+                        PERIOD_CLOSED,
+                        &[stored.reference_month()],
+                    )
                     .await;
             }
             let refusal = changes.clone();
@@ -790,7 +800,7 @@ impl ChangeScheduledSalaryAmountUseCase {
             let code = code.or((!closed.is_empty()).then_some(PERIOD_CLOSED));
             if let Some(code) = code {
                 return self
-                    .refused(actor, refusal, &request, Some(stored.id()), code)
+                    .refused(actor, refusal, &request, Some(stored.id()), code, &closed)
                     .await;
             }
         }
@@ -814,7 +824,19 @@ impl ChangeScheduledSalaryAmountUseCase {
         request: &ChangeScheduledSalaryAmountRequest,
         payment_id: Option<Uuid>,
         code: &str,
+        closed: &[NaiveDate],
     ) -> Result<ChangeScheduledSalaryAmountOutcome, UseCaseError> {
+        let mut after = json!({
+            "launch_id": request.launch_id,
+            "change_id": request.change_id,
+            "code": code,
+        });
+        if code == PERIOD_CLOSED {
+            after["closed_months"] = closed
+                .iter()
+                .map(|month| month.format("%Y-%m").to_string())
+                .collect();
+        }
         changes.actions.push(
             ActionPerformed::new(
                 actor,
@@ -826,11 +848,7 @@ impl ChangeScheduledSalaryAmountUseCase {
                 },
                 payment_id.unwrap_or(request.launch_id),
             )
-            .after(json!({
-                "launch_id": request.launch_id,
-                "change_id": request.change_id,
-                "code": code,
-            })),
+            .after(after),
         );
         changes.events.push(EventEnvelope::new(
             actor,

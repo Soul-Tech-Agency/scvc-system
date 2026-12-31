@@ -9040,6 +9040,38 @@ export interface components {
         AdjustmentDirectionData: "increase" | "decrease";
         /** @enum {string} */
         AdjustmentKindData: "add" | "change" | "disregard";
+        AdvanceCarryData: {
+            /**
+             * @description What each salary took of it, by month, its own month too; on a canceled advance, what the
+             *     salaries already paid keep
+             */
+            deductions: components["schemas"]["AdvanceDeductionData"][];
+            /**
+             * @description The month of the `salary` typed by hand that stopped it: `waiting_amount` comes off no
+             *     other salary. `null` while it goes on, or with nothing waiting
+             * @example 2027-01
+             */
+            stopped_by_month: string | null;
+            /**
+             * Format: int64
+             * @description What no salary took yet
+             * @example 80001
+             */
+            waiting_amount: number;
+        };
+        AdvanceDeductionData: {
+            /**
+             * Format: int64
+             * @example 299999
+             */
+            amount: number;
+            /** @example 2026-12 */
+            month: string;
+            /** @description The salary has a payment, so it doesn't change */
+            paid: boolean;
+            /** Format: uuid */
+            salary_id: string;
+        };
         AdvanceReversalData: {
             /** Format: date-time */
             at: string;
@@ -13890,6 +13922,19 @@ export interface components {
             data: components["schemas"]["EmployeePaymentData"];
         };
         EmployeePaymentData: components["schemas"]["TitleSummaryData"] & {
+            advance_carry?: components["schemas"]["AdvanceCarryData"] | null;
+            /**
+             * @description What this automatic salary took of the advances of earlier months; the part of its own
+             *     month's advances isn't here
+             */
+            advances_from_other_months?: components["schemas"]["OtherMonthAdvanceData"][];
+            /**
+             * Format: int64
+             * @description What the advances taken off this automatic salary, and the others of its month, still had
+             *     after it, for the next salaries
+             * @example 80001
+             */
+            advances_left?: number;
             /** Format: int64 */
             amount: number;
             /** Format: uuid */
@@ -13943,7 +13988,8 @@ export interface components {
             status: string;
             /**
              * Format: int64
-             * @description The sum of the month's advances not taken off this automatic salary; 0 when there is none
+             * @description The sum of the month's advances not taken off this automatic salary, with what it could
+             *     still take of the ones that go on to other months; 0 when there is none
              * @example 0
              */
             undeducted_advances: number;
@@ -13973,6 +14019,11 @@ export interface components {
         EmployeePaymentTotals: {
             /** Format: int64 */
             amount: number;
+            /**
+             * Format: int64
+             * @description What the filtered advances that go on to other months still have for the next salaries
+             */
+            waiting_advances?: number;
         };
         /** @enum {string} */
         EmploymentKindData: "registered" | "day_laborer" | "contractor";
@@ -18057,6 +18108,21 @@ export interface components {
         OtherCompanyData: {
             /** @example Fazenda São Carlos */
             name: string;
+        };
+        OtherMonthAdvanceData: {
+            /** Format: uuid */
+            advance_id: string;
+            /**
+             * Format: int64
+             * @description What this salary took of it
+             * @example 80001
+             */
+            amount: number;
+            /**
+             * @description The advance's month
+             * @example 2026-12
+             */
+            month: string;
         };
         OtherSuppliersData: {
             /** Format: int64 */
@@ -43562,7 +43628,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's payments to employees, latest month first (`reference_month`, `created_at`, then `id`); `from_month` and `to_month` (`yyyy-mm`) bound the month of reference; `origin` (`manual` or `scheduled_salary`) filters who created the payment, and every item carries its `origin`; each one carries its payable (`title_id`, `title_status`, `open_amount`, `title_next_due_on`, `title_overdue`, all `null` once canceled); `meta.totals.amount` sums the filtered payments not canceled */
+            /** @description The company's payments to employees, latest month first (`reference_month`, `created_at`, then `id`); `from_month` and `to_month` (`yyyy-mm`) bound the month of reference; `origin` (`manual` or `scheduled_salary`) filters who created the payment, and every item carries its `origin`; each one carries its payable (`title_id`, `title_status`, `open_amount`, `title_next_due_on`, `title_overdue`, all `null` once canceled); `meta.totals.amount` sums the filtered payments not canceled, and `meta.totals.waiting_advances` what the filtered advances still have for the next salaries, on every page */
             200: {
                 headers: {
                     [name: string]: unknown;
