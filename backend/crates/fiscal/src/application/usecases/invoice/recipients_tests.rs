@@ -449,6 +449,35 @@ async fn a_note_sent_again_goes_to_the_only_document_after_its_correction_and_ke
 }
 
 #[tokio::test]
+async fn a_note_sent_again_goes_to_the_corrected_number_of_its_branch() {
+    let scene = scene(rejected_then_authorized());
+    let world = &scene.world;
+    let rejected = issue(world, Some(scene.south.id), None).await.unwrap();
+    let corrected = PartnerDocument {
+        document: document(COMPANY_CNPJ),
+        ..scene.south.clone()
+    };
+    world.partners.set_documents(
+        scene.buyer_id,
+        vec![
+            scene.north.clone(),
+            corrected.clone(),
+            removed(&scene.south),
+        ],
+    );
+
+    let previewed = preview_retry(world, rejected.id()).await.unwrap();
+    let sent = retry(world, rejected.id()).await.unwrap();
+
+    assert_eq!(previewed.recipient, corrected);
+    assert_eq!(sent.recipient_document(), Some(&corrected.document));
+    assert_eq!(
+        last_signed(world).recipient.party.document,
+        corrected.document
+    );
+}
+
+#[tokio::test]
 async fn a_note_of_a_removed_branch_is_not_sent_again_while_the_buyer_has_several() {
     let scene = scene(rejected_then_authorized());
     let world = &scene.world;

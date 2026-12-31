@@ -845,7 +845,7 @@ impl Journey {
 
     /// The exported fake only authorizes, so SEFAZ's rejection of the screen's issue is
     /// recorded as the issue use case records one: status, no access key, no SEFAZ files.
-    async fn as_rejected_by_sefaz(&self, note: &str) {
+    pub(super) async fn as_rejected_by_sefaz(&self, note: &str) {
         let mut tx = self.api.pool.begin().await.unwrap();
         sqlx::query(
             "UPDATE fiscal.issued_invoices SET status = 'rejected' WHERE invoice_id = $1::uuid",

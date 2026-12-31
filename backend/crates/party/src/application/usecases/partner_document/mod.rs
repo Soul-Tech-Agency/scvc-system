@@ -163,7 +163,7 @@ struct Change<'a> {
     seen: Vec<(Uuid, i64)>,
     before: Option<&'a PartnerDocument>,
     document: &'a PartnerDocument,
-    kind: DocumentWriteKind,
+    kind: DocumentWriteKind<'a>,
 }
 
 struct Loaded {

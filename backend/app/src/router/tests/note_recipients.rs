@@ -198,6 +198,40 @@ async fn the_note_of_a_buyer_with_one_document_changes_only_with_his_registratio
 }
 
 #[sqlx::test]
+async fn a_rejected_note_goes_to_the_corrected_cnpj_of_its_branch(pool: PgPool) {
+    let journey = journey(pool, "homologation").await;
+    let south = with_two_branches(&journey).await;
+    fill_the_address(&journey, south).await;
+    let note = json!({ "sale_id": journey.sale, "recipient_document_id": south });
+    let (status, issued) = session_call(&journey, "POST", "/invoices/issue", Some(note)).await;
+    assert_eq!(status, StatusCode::CREATED, "{issued}");
+    let rejected = issued["data"]["id"].as_str().unwrap();
+    journey.as_rejected_by_sefaz(rejected).await;
+    let corrected = json!({
+        "unit_name": "Filial Sul de Toledo", "document": "11222333000424", "version": 0,
+        "address": { "street": "Rua do Sul", "number": "10", "district": "Centro",
+            "city": "Toledo", "city_code": "4127700", "state": "PR", "zip": "85900000" },
+    });
+    let branch = format!("/partners/{}/documents/{south}", journey.customer);
+    let (status, answer) = session_call(&journey, "PATCH", &branch, Some(corrected)).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+
+    let page = format!("/invoices/{rejected}");
+    let retry = format!("{page}/retry");
+    let (status, preview) = session_call(&journey, "POST", &format!("{retry}/preview"), None).await;
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    assert_eq!(
+        preview["data"]["recipient_document"],
+        json!({ "id": south, "unit_name": "Filial Sul de Toledo", "document": "11222333000424" })
+    );
+    let (status, sent) = session_call(&journey, "POST", &retry, None).await;
+    assert_eq!(status, StatusCode::OK, "{sent}");
+    let (_, shown) = session_call(&journey, "GET", &page, None).await;
+    assert_eq!(shown["data"]["issue"]["status"], "authorized", "{shown}");
+    assert_eq!(shown["data"]["recipient_document"], "11222333000424");
+}
+
+#[sqlx::test]
 async fn who_only_issues_sees_the_branches_and_who_only_reads_notes_does_not(pool: PgPool) {
     let journey = journey(pool, "homologation").await;
     let (api, session, company) = (&journey.api, &journey.session, &journey.company);
