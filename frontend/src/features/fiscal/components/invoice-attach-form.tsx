@@ -724,7 +724,7 @@ function FilesList({ invoice }: { invoice: Invoice }) {
         ) : null}
       </ul>
       <p className="text-sm text-muted-foreground">
-        <FilesDoNotChangeText />
+        <FilesDoNotChangeText invoice={invoice} />
       </p>
     </>
   );

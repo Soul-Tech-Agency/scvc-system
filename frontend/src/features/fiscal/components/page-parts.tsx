@@ -11,6 +11,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCanAny } from "@/lib/account/active-company-context";
+import type { Invoice } from "@/lib/records/invoices";
 import { cn } from "@/lib/utils";
 
 export const READ_ONLY_TEXT = "Você pode ver estes dados, mas não pode alterá-los.";
@@ -68,8 +69,9 @@ export function ReadOnlyNotice() {
   return <InfoNotice>{READ_ONLY_TEXT}</InfoNotice>;
 }
 
-export function FilesDoNotChangeText() {
-  const canImport = useCanAny(["invoice:create", "invoice_import:create"]);
+export function FilesDoNotChangeText({ invoice }: { invoice: Pick<Invoice, "kind"> }) {
+  const mayImport = useCanAny(["invoice:create", "invoice_import:create"]);
+  const canImport = mayImport && invoice.kind === "nfe";
   return (
     <>
       Os arquivos não mudam.{" "}
