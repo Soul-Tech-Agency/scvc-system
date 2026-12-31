@@ -23,7 +23,12 @@ const ORIGIN = process.env.E2E_ORIGIN ?? "http://localhost:3100";
 
 type Balance = { product_id: string; owner_id: string | null; quantity: number };
 type Alias = { id: string; external_id: string };
-type Ticket = { id: string; stock_status: string; gross_weight_kg: number };
+type Ticket = {
+  id: string;
+  stock_status: string;
+  gross_weight_kg: number;
+  manual?: { approval?: { status: string; version: number } | null } | null;
+};
 
 async function open(page: Page, path: string): Promise<void> {
   await page.goto(path);
@@ -111,6 +116,10 @@ test("fills the farm's harvest from the grain merchant's ticket and shows the gr
     second_weighing_at: new Date(Date.now() - 60_000).toISOString(),
     tractor_plate: "ABC1D23",
   });
+  const { manual } = await ticketOf(merchant, weighed.id);
+  if (manual?.approval?.status === "waiting") {
+    await api(merchant, "post", `/manual-tickets/${weighed.id}/approve`, { version: manual.approval.version }, 200);
+  }
   await posted(merchant, weighed.id);
 
   const farmSoy = await grain(farm);
