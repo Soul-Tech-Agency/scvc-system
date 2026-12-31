@@ -37,6 +37,13 @@ async fn registered_from(world: &World, note: &str) -> Uuid {
     .unwrap();
     drop(conn);
     world.api.dispatcher.deliver_pending().await;
+    let failed: Vec<(String, String)> = sqlx::query_as(
+        "SELECT event_type, last_error FROM outbox.events WHERE last_error IS NOT NULL",
+    )
+    .fetch_all(&world.api.pool)
+    .await
+    .unwrap();
+    assert_eq!(failed, []);
     purchase_id
 }
 

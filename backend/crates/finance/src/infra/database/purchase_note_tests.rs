@@ -305,7 +305,7 @@ async fn the_same_request_twice_at_once_answers_one_purchase(pool: PgPool) {
     let actor = case.docs.owner();
     let retry = RequestKey {
         key: Uuid::now_v7(),
-        request_hash: "same".to_string(),
+        request_hash: "a".repeat(64),
     };
     let send = || case.buy_as(&actor, Some(invoice_id), Some(retry.clone()));
     let holder = case.hold(invoice_id).await;
