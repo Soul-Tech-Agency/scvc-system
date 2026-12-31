@@ -1043,12 +1043,13 @@ impl InvoiceRepository for FakeInvoiceRepository {
     async fn save_received(
         &self,
         invoice: &Invoice,
-        _typed: bool,
+        typed: bool,
         guard: Option<&dyn crate::application::repositories::traits::import_repository::TitleGuard>,
         expected: Option<Option<Uuid>>,
         action: &ActionPerformed,
     ) -> Result<(), shared_kernel::UseCaseError> {
         if let Some(guard) = guard
+            && invoice.operation().is_some()
             && guard.holds_title(invoice.id()).await?
         {
             return Err(shared_kernel::UseCaseError::Domain(shared_kernel::DomainError::Rule {
@@ -1056,12 +1057,19 @@ impl InvoiceRepository for FakeInvoiceRepository {
                 message: "Esta nota já gerou uma conta. Remova a conta para ligar a nota a outra operação.".to_string(),
             }));
         }
-        let linked = self
+        let stored = self
             .stored(invoice.id())
-            .and_then(|stored| stored.operation())
-            .map(|operation| operation.id());
+            .ok_or_else(|| RepositoryError::Conflict("fiscal.invoices".to_string()))?;
+        let linked = stored.operation().map(|operation| operation.id());
         check_expected_link(expected, linked)?;
-        self.save(invoice, None, &[], action).await?;
+        let mut saved = invoice.clone();
+        if !typed {
+            saved.retype(stored.received_data())?;
+        }
+        if guard.is_none() {
+            saved.link(stored.operation())?;
+        }
+        self.save(&saved, None, &[], action).await?;
         Ok(())
     }
 

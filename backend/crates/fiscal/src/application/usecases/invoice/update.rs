@@ -171,12 +171,11 @@ impl UpdateInvoiceUseCase {
             finance: self.finance.clone(),
             company_id: actor.company_id(),
         };
-        let new_link = link_changed && invoice.operation().is_some();
         self.invoice_repository
             .save_received(
                 &invoice,
                 !only_link,
-                new_link.then_some(&guard as &dyn TitleGuard),
+                link_changed.then_some(&guard as &dyn TitleGuard),
                 request.expected_operation_id,
                 &action,
             )
@@ -249,6 +248,7 @@ mod tests {
             Some(InvoiceOperation::Freight(freight_id))
         );
         assert_eq!(unlinked.operation(), None);
+        assert_eq!(invoices.stored(invoice.id()).unwrap().operation(), None);
         assert_eq!(invoices.actions().len(), 2);
     }
 
@@ -366,7 +366,7 @@ mod tests {
             ),
         );
         let usecase =
-            UpdateInvoiceUseCase::new(invoices, Arc::new(FakeFinanceDirectory::default()));
+            UpdateInvoiceUseCase::new(invoices.clone(), Arc::new(FakeFinanceDirectory::default()));
         let change = |id| UpdateInvoiceRequest {
             id,
             fields: TypedFields {
@@ -383,6 +383,7 @@ mod tests {
             .data;
 
         assert_eq!(changed.total(), 99);
+        assert_eq!(invoices.stored(typed.id()).unwrap().total(), 99);
         assert_eq!(changed.number(), typed.number());
         assert!(matches!(
             usecase

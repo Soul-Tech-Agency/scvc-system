@@ -332,8 +332,8 @@ pub trait InvoiceRepository: Send + Sync {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError>;
 
-    /// Saves what a person changed in a received note: its link and, when `typed`, its data. A new
-    /// link brings its `guard`, asked under the lock that a bill made from the note also takes, and
+    /// Saves what a person changed in a received note: its data when `typed`, and its link when it
+    /// comes with the `guard`, asked under the lock that a bill made from the note also takes.
     /// `expected` is the operation the person saw (`check_expected_link`).
     async fn save_received(
         &self,

@@ -341,6 +341,8 @@ pub async fn link(
     Ok(())
 }
 
+/// Taken after the month and before the note's row, everywhere: whoever makes a bill from the note
+/// holds it too, and two orders would leave two writes waiting for each other.
 pub async fn lock_title_link(
     conn: &mut PgConnection,
     invoice_id: Uuid,
@@ -522,6 +524,9 @@ async fn apply_write(
         } => {
             let new_date = xml.as_ref().map(|xml| xml.data.issued_on);
             refuse_closed(conn, closed_months, company_id, *invoice_id, new_date).await?;
+            if operation.is_some() {
+                lock_title_link(conn, *invoice_id).await?;
+            }
             let removed: Option<bool> = sqlx::query_scalar(
                 "SELECT deleted_at IS NOT NULL FROM fiscal.invoices
                  WHERE id = $1 AND company_id = $2 AND direction = 'received'
@@ -578,7 +583,6 @@ async fn apply_write(
                 });
             }
             if let Some(operation) = operation {
-                lock_title_link(conn, *invoice_id).await?;
                 let held = match guard {
                     Some(guard) => guard.holds_title(*invoice_id).await?,
                     None => true,
