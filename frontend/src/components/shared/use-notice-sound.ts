@@ -69,8 +69,7 @@ export function useNoticeSound(
     soundFor(rises);
     if (arrivals.length > 0) onArrival(arrivals);
     if (rises.every(({ key }) => key === OFFLINE_SIGNAL || key === `${companyId}:${PURGE_SIGNAL}`)) return;
-    const frame = window.requestAnimationFrame(() => setIsMoving(true));
-    return () => window.cancelAnimationFrame(frame);
+    window.requestAnimationFrame(() => setIsMoving(true));
   }, [read, isOnline, companyId, onArrival]);
 
   const stopMoving = useCallback(() => setIsMoving(false), []);
