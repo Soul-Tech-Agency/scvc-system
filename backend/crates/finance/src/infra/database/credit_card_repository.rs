@@ -7,6 +7,7 @@ use sqlx::{PgConnection, PgExecutor, PgPool};
 use uuid::Uuid;
 
 use super::document_repository::{bill_has_payroll, is_payroll_payment, restricted_in};
+use super::figure_rules::still_owed;
 use super::payroll_records::{is_intercompany_payroll_title, payroll_record_titles};
 use super::title_repository::{filtered_sql, like_pattern, status_text, titles_by_id};
 use super::{conflict, corrupt};
@@ -1052,11 +1053,11 @@ impl CreditCardRepository for PgCreditCardRepository {
         let status = filter.status.map(status_text);
         let search = like_pattern(filter.q.as_deref());
         let mut tx = snapshot(&self.pool).await?;
-        let rows = sqlx::query_as::<_, PayableRow>(sqlx::AssertSqlSafe(payables_sql(
+        let rows = sqlx::query_as::<_, PayableRow>(sqlx::AssertSqlSafe(still_owed(&payables_sql(
             filter,
             PAYABLES_PAGE,
             15,
-        )))
+        ))))
         .bind(company_id)
         .bind(TitleKind::Payable.as_str())
         .bind(filter.partner_id)
@@ -1077,10 +1078,8 @@ impl CreditCardRepository for PgCreditCardRepository {
         }
         .fetch_all(&mut *tx)
         .await?;
-        let totals = sqlx::query_as::<_, (i64, i64, i64)>(sqlx::AssertSqlSafe(payables_sql(
-            filter,
-            PAYABLES_TOTALS,
-            13,
+        let totals = sqlx::query_as::<_, (i64, i64, i64)>(sqlx::AssertSqlSafe(still_owed(
+            &payables_sql(filter, PAYABLES_TOTALS, 13),
         )))
         .bind(company_id)
         .bind(TitleKind::Payable.as_str())

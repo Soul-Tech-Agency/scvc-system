@@ -10,6 +10,7 @@ use super::credit_card_repository::company_bills;
 use super::figure_rules::{
     account_balance, counted_accounts, counted_purchases, counted_sales, is_card_with_bills,
     is_open, is_own_category, is_past_due, is_payroll_title, left_value, open_amount, open_credits,
+    owed_mark, still_owed,
 };
 use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::money::{GRAMS_PER_SACK, cents, round_div};
@@ -141,7 +142,7 @@ const CATEGORY_NAMES: &str = concat!(
     " ORDER BY c.name, c.id"
 );
 
-const TITLE_TOTALS: &str = concat!(
+pub(super) const TITLE_TOTALS: &str = concat!(
     "WITH owed AS (
        SELECT t.kind, ",
     open_amount!(),
@@ -151,6 +152,7 @@ const TITLE_TOTALS: &str = concat!(
        FROM finance.titles t JOIN finance.installments i ON i.title_id = t.id
        WHERE t.company_id = $1 AND t.deleted_at IS NULL AND ",
     is_open!(),
+    owed_mark!(),
     "
          AND ($2::date IS NULL OR EXISTS (
            SELECT 1 FROM finance.installments d WHERE d.title_id = t.id AND d.due_on <= $2))
@@ -245,7 +247,7 @@ const HARVEST_TRADE_TOTALS: &str = concat!(
      FROM trades GROUP BY harvest_id, product_id, bought"
 );
 
-const RECEIVING_CAPACITY_TOTALS: &str = concat!(
+pub(super) const RECEIVING_CAPACITY_TOTALS: &str = concat!(
     "WITH cash AS (
        SELECT COALESCE($6::bigint, (
                 SELECT SUM(",
@@ -265,7 +267,9 @@ const RECEIVING_CAPACITY_TOTALS: &str = concat!(
        FROM finance.titles t JOIN finance.installments i ON i.title_id = t.id
        WHERE t.company_id = $1 AND t.deleted_at IS NULL
          AND (t.kind = 'receivable' AND t.origin IN ('sale', 'sale_allocation', 'fixation')
-              OR t.kind = 'payable' AND t.origin = 'purchase')
+              OR t.kind = 'payable' AND t.origin = 'purchase')",
+    owed_mark!(),
+    "
      ), sale_contracts AS (
        SELECT c.id, c.pricing, c.quantity, c.price_per_sack, ",
     left_value!("c"),
@@ -459,12 +463,13 @@ pub async fn find_title_totals(
     due_until: Option<NaiveDate>,
     today: NaiveDate,
 ) -> Result<DashboardTitleTotals, RepositoryError> {
-    let rows: Vec<(String, i64, i64)> = sqlx::query_as(TITLE_TOTALS)
-        .bind(company_id)
-        .bind(due_until)
-        .bind(today)
-        .fetch_all(conn)
-        .await?;
+    let rows: Vec<(String, i64, i64)> =
+        sqlx::query_as(sqlx::AssertSqlSafe(still_owed(TITLE_TOTALS)))
+            .bind(company_id)
+            .bind(due_until)
+            .bind(today)
+            .fetch_all(conn)
+            .await?;
     let mut totals = DashboardTitleTotals::default();
     for (kind, open_amount, overdue_amount) in rows {
         let amounts = match kind.parse::<TitleKind>().map_err(corrupt)? {
@@ -562,7 +567,7 @@ pub async fn find_receiving_capacity_totals(
     let owner_ids: Vec<Uuid> = third_party.iter().map(|b| b.owner_id).collect();
     let quantities: Vec<i64> = third_party.iter().map(|b| b.quantity).collect();
     let (capacity, missing, products, prices): (i64, Vec<Uuid>, Vec<Uuid>, Vec<i64>) =
-        sqlx::query_as(RECEIVING_CAPACITY_TOTALS)
+        sqlx::query_as(sqlx::AssertSqlSafe(still_owed(RECEIVING_CAPACITY_TOTALS)))
             .bind(company_id)
             .bind(at)
             .bind(product_ids)

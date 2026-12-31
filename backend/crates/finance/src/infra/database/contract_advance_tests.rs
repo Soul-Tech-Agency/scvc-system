@@ -97,7 +97,7 @@ async fn count(pool: &PgPool, sql: &'static str) -> i64 {
     sqlx::query_scalar(sql).fetch_one(pool).await.unwrap()
 }
 
-fn test_changes(docs: &Docs) -> Changes {
+pub(super) fn test_changes(docs: &Docs) -> Changes {
     Changes::audited(ActionPerformed::new(
         &docs.system(),
         "finance.test",
@@ -106,7 +106,7 @@ fn test_changes(docs: &Docs) -> Changes {
     ))
 }
 
-async fn purchase(docs: &Docs) -> Contract {
+pub(super) async fn purchase(docs: &Docs) -> Contract {
     contract_of(docs, ContractKind::Purchase).await
 }
 
@@ -1399,7 +1399,7 @@ async fn foreseen(docs: &Docs, company_id: Uuid, until: &str, sees: bool) -> For
 }
 
 /// The bill of a load of the contract, of 1.000,00.
-async fn owed_on(docs: &Docs, contract: &Contract, due_on: &str) -> Title {
+pub(super) async fn owed_on(docs: &Docs, contract: &Contract, due_on: &str) -> Title {
     let origin = TitleOrigin::Purchase(loaded(docs, contract).await);
     let title = docs
         .title_with(TitleKind::Payable, &docs.expense, origin)
@@ -1467,7 +1467,7 @@ async fn the_forecast_never_goes_below_zero_nor_lowers_an_undone_load(pool: PgPo
 }
 
 /// A load of 40 sacas on a contract a fixar, priced by a fixation of R$ 140,00.
-async fn fixed_load(docs: &Docs) -> (Contract, Sale) {
+pub(super) async fn fixed_load(docs: &Docs) -> (Contract, Sale) {
     let kit = &docs.kit;
     let contract = kit.contract(
         ContractKind::Sale,
@@ -1490,11 +1490,8 @@ async fn fixed_load(docs: &Docs) -> (Contract, Sale) {
     (contract, sale)
 }
 
-#[sqlx::test(migrations = false)]
-async fn the_forecast_takes_the_advance_off_a_fixations_bill(pool: PgPool) {
-    let docs = Docs::new(&pool).await;
-    let (contract, sale) = fixed_load(&docs).await;
-    advance(&docs, &contract, 100_000).await.unwrap();
+/// The whole load goes to the contract, priced by its fixation.
+pub(super) async fn delivered(docs: &Docs, contract: &Contract, sale: &Sale) {
     let request = SetSaleAllocationsRequest {
         id: sale.id(),
         version: sale.version(),
@@ -1515,6 +1512,14 @@ async fn the_forecast_takes_the_advance_off_a_fixations_bill(pool: PgPool) {
     Box::pin(allocate.handle(&docs.owner(), request))
         .await
         .unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_forecast_takes_the_advance_off_a_fixations_bill(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let (contract, sale) = fixed_load(&docs).await;
+    advance(&docs, &contract, 100_000).await.unwrap();
+    delivered(&docs, &contract, &sale).await;
 
     let found = foreseen(&docs, docs.company_id(), "2027-12-31", true).await;
 
