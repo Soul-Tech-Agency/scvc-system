@@ -453,6 +453,10 @@ impl CommissionRepository for FakeFinance {
             .collect())
     }
 
+    fn pays_loads_with_debits(&self) -> bool {
+        self.state().pays_loads_with_debits
+    }
+
     async fn list_broker_debits(
         &self,
         company_id: Uuid,

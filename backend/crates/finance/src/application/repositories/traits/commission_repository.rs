@@ -5,6 +5,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
+use crate::application::usecases::broker_debit::BROKER_DEBIT_ACTIVE;
 use crate::enterprise::entities::broker_debit::{BrokerDebit, BrokerDebitEvent};
 use crate::enterprise::entities::commission::{Commission, CommissionLoad, CommissionMark};
 use crate::enterprise::value_objects::broker_debit::BrokerDebitStatus;
@@ -121,6 +122,11 @@ pub trait CommissionRepository: Send + Sync {
         company_id: Uuid,
         brokerage_id: Uuid,
     ) -> Result<Vec<BrokerDebit>, RepositoryError>;
+
+    /// Whether what a broker still holds of a load pays it when it comes back.
+    fn pays_loads_with_debits(&self) -> bool {
+        BROKER_DEBIT_ACTIVE
+    }
 
     /// The debits proposed to the company's brokers, the newest first.
     async fn list_broker_debits(

@@ -165,6 +165,8 @@ pub struct State {
     pub commission_reversals: Vec<CommissionReversal>,
     pub broker_debit_proposals: Vec<BrokerDebitProposal>,
     pub broker_debit_events: Vec<BrokerDebitEvent>,
+    /// Lets the tests pay a load that comes back with its debit while a release has it off.
+    pub pays_loads_with_debits: bool,
     pub quality_standards: Vec<QualityStandard>,
     pub contract_qualities: Vec<ContractQuality>,
     pub harvest_closings: Vec<HarvestClosing>,
