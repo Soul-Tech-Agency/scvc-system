@@ -531,7 +531,7 @@ TOAST space is given back to Postgres by autovacuum. No `VACUUM FULL` is needed 
     - 409 `fiscal_note_draft_changed` when the draft no longer hashes the same;
     - 422 `partner_missing`, "Cadastre o parceiro da nota antes de criar a conta.";
     - 422 `fiscal_note_without_duplicatas`;
-    - 422 `invoice_operation_has_title`, "Esta nota está ligada a uma compra/venda/frete que já gera a conta.", when the note is linked to an operation that generates its own title;
+    - 422 `invoice_operation_has_title`, "Esta nota já tem uma compra, uma venda ou um frete, que já gerou a conta.", when the note is linked to an operation that generates its own title;
     - 422 `invoice_linked_to_title`, when the note is already linked to a manual account;
     - the category kind check, as today.
   - **It creates** one title: Payable with an Expense category, or Receivable with an Income category. The description defaults to "NF-e {número} – {parceiro}", and the installments are the duplicatas'.

@@ -88,7 +88,7 @@ impl NoteTitleDraft {
             Some(_) => {
                 return Err(rule(
                     "invoice_operation_has_title",
-                    "Esta nota está ligada a uma compra/venda/frete que já gera a conta.",
+                    "Esta nota já tem uma compra, uma venda ou um frete, que já gerou a conta.",
                 ));
             }
             None => {}
