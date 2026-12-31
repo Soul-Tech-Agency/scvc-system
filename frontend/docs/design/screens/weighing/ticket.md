@@ -346,10 +346,11 @@ All three are also opened from the tickets list (`tickets.md`), and the correcti
 | O financeiro cancela a venda ou a retirada que essa saída    |
 | gerou. O valor da venda é estornado na conta a receber, que  |
 | continua no histórico; a conta da retirada também continua,  |
-| como Estornada. Se a conta já tem baixa, o lançamento não é  |
-| desfeito: estorne a baixa antes. Ao relançar o ticket, o     |
-| financeiro cria a venda ou a retirada de novo. Uma venda     |
-| nova começa sem o preço que você tinha digitado.             |
+| como Estornada. Se uma baixa da conta impedir, o sistema     |
+| avisa e não desfaz o lançamento: estorne a baixa antes. Ao   |
+| relançar o ticket, o financeiro cria a venda ou a retirada   |
+| de novo. Uma venda nova começa sem o preço que você tinha    |
+| digitado.                                                    |
 |                                                              |
 | Se o grão já saiu do estoque, o estoque pode recusar.        |
 |                                                              |

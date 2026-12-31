@@ -73,7 +73,7 @@ const REFRESH_CODES = new Set([
 ]);
 
 export const OUTBOUND_REVIEW_FINANCE =
-  "O financeiro cancela a venda ou a retirada que este ticket gerou. Se a conta já tem baixa, o lançamento não é desfeito: estorne a baixa antes.";
+  "O financeiro cancela a venda ou a retirada que este ticket gerou. Se uma baixa da conta impedir, o sistema avisa e não desfaz o lançamento: estorne a baixa antes.";
 export const INBOUND_REVIEW_FINANCE =
   "O estoque estorna a entrada; o financeiro não cria nem cancela cobrança por ela.";
 export const ALREADY_REVERSED_STOCK =
