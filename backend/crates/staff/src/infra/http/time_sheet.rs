@@ -352,6 +352,9 @@ pub struct DayEmployeeData {
     pairs: Vec<PairData>,
     disregarded: Vec<DisregardedPunchData>,
     minutes: i64,
+    /// As in his sheet
+    #[schema(required = true)]
+    situation: Option<DaySituationData>,
 }
 
 impl DayEmployeeData {
@@ -363,6 +366,7 @@ impl DayEmployeeData {
             pairs: pairs(&listed.day, adjusted),
             disregarded: disregarded(&listed.day),
             minutes: listed.day.minutes(),
+            situation: listed.day.situation().map(Into::into),
         }
     }
 }
@@ -453,11 +457,34 @@ pub struct OwnClosingData {
     closed_at: DateTime<Utc>,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ExpectedChangeSubjectData {
+    Schedule,
+    Absence,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct OwnExpectedChangeData {
+    #[schema(required = true, example = "José da Silva")]
+    user_name: Option<String>,
+    subject: ExpectedChangeSubjectData,
+    /// `false`: registered, or corrected
+    removed: bool,
+    starts_on: NaiveDate,
+    /// `null` for a schedule
+    #[schema(required = true)]
+    ends_on: Option<NaiveDate>,
+    changed_at: DateTime<Utc>,
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct TimeSheetNoticesData {
     incomplete: Vec<IncompleteDayData>,
     own_adjustments: Vec<OwnAdjustmentData>,
     own_closings: Vec<OwnClosingData>,
+    /// Without the kind of an absence
+    own_expected_changes: Vec<OwnExpectedChangeData>,
 }
 
 impl TimeSheetNoticesData {
@@ -500,6 +527,22 @@ impl TimeSheetNoticesData {
                     user_name: name(closing.closed_by()),
                     month: closing.month().label(),
                     closed_at: closing.created_at(),
+                })
+                .collect(),
+            own_expected_changes: notices
+                .own_expected_changes
+                .iter()
+                .map(|change| OwnExpectedChangeData {
+                    user_name: name(change.changed_by),
+                    subject: if change.ends_on.is_some() {
+                        ExpectedChangeSubjectData::Absence
+                    } else {
+                        ExpectedChangeSubjectData::Schedule
+                    },
+                    removed: change.removed,
+                    starts_on: change.starts_on,
+                    ends_on: change.ends_on,
+                    changed_at: change.changed_at,
                 })
                 .collect(),
         }
@@ -555,7 +598,7 @@ pub struct ReopenTimeSheetBody {
         ("month" = String, Path, description = "The month, `yyyy-mm`", example = "2026-10"),
     ),
     responses(
-        (status = 200, description = "The employee's monthly sheet: the header, one line per day with its pairs (each on the Brasília day of its Entrada) and disregarded punches, the totals, and the closing; with a schedule or an absence, also the hours expected of a registered employee, their difference, and the situation of each day; a punch recorded after the closing of its open Entrada's month starts a new pair; `employee_document` and `company_document` are `null` unless the caller is the employee himself, an owner, or a member with `employee:read`; `meta.server_time` tells whether the month has ended", body = TimeSheetBody),
+        (status = 200, description = "The employee's monthly sheet: the header, one line per day with its pairs (each on the Brasília day of its Entrada) and disregarded punches, the totals, and the closing; with a schedule or an absence, also the hours expected of a registered employee, their difference, and the situation of each day (an integration key gets the hours alone: `absences` and `situations` empty, `situation` and `absence_id` `null`); a punch recorded after the closing of its open Entrada's month starts a new pair; `employee_document` and `company_document` are `null` unless the caller is the employee himself, an owner, or a member with `employee:read`; `meta.server_time` tells whether the month has ended", body = TimeSheetBody),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `time_punch:read` (`forbidden`)", body = ErrorBody),
@@ -622,7 +665,7 @@ pub async fn get_own(
     security(("session" = []), ("integration_key" = [])),
     params(TimeSheetDayQuery),
     responses(
-        (status = 200, description = "The manager's day (Brasília's today when `date` is absent): each employee current on it, by name, with the day's pairs and minutes (who punched always; without a punch, by `expected_to_punch`, or only registered employees when it is `null`), and the days to check, newest first: of the last 30 days, in months not closed, with a pair over 12 hours or incomplete, and of any date with a picked role not checked; not paginated", body = TimeSheetDayBody),
+        (status = 200, description = "The manager's day (Brasília's today when `date` is absent): each employee current on it, by name, with the day's pairs, minutes and situation (`null` to an integration key; who punched always; without a punch, by `expected_to_punch`, or only registered employees when it is `null`), and the days to check, newest first: of the last 30 days, in months not closed, with a pair over 12 hours or incomplete, and of any date with a picked role not checked; not paginated", body = TimeSheetDayBody),
         (status = 400, description = "Malformed date (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `time_punch:read` (`forbidden`)", body = ErrorBody),
@@ -653,7 +696,7 @@ pub async fn day(
     tag = "staff",
     security(("session" = []), ("integration_key" = [])),
     responses(
-        (status = 200, description = "What the bell tells who edits the Ponto: the incomplete days of the last 30 days in months not closed (an Entrada open for more than 24 hours), one per employee and day; and the adjustments and month closings that someone made on his own punches in the last 7 days, newest first, at most 100 of each, without the caller's own; not paginated", body = TimeSheetNoticesBody),
+        (status = 200, description = "What the bell tells who edits the Ponto: the incomplete days of the last 30 days in months not closed (an Entrada open for more than 24 hours), one per employee and day; and the adjustments, the month closings, and the changes of schedule and absences that someone made for himself in the last 7 days, newest first, at most 100 of each, without the caller's own, and none of schedule or absences to an integration key; not paginated", body = TimeSheetNoticesBody),
         (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `time_punch:update` or `time_punch:read` (`forbidden`)", body = ErrorBody),

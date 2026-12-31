@@ -196,6 +196,50 @@ async fn a_closed_month_refuses_the_dates_and_the_removal_that_would_change_its_
 }
 
 #[sqlx::test(migrations = false)]
+async fn what_someone_changes_for_himself_is_told_to_the_others_without_the_kind(pool: PgPool) {
+    const MANAGER: &[&str] = &["time_punch:read", "time_punch:update"];
+    let api = api(&pool).await;
+    let maria = api.world.maria.id();
+    let link = json!({ "user_id": api.world.manager_user });
+    api.owner(Method::PATCH, &format!("/employees/{maria}"), Some(link))
+        .await;
+    let vacation = json!({
+        "kind": "vacation", "starts_on": "2026-10-19", "ends_on": "2026-10-30"
+    });
+    let absences = format!("/employees/{maria}/absences");
+    set(&api, As::Member(MANAGER), maria, "2026-10-01").await;
+    api.call(As::Member(MANAGER), Method::POST, &absences, Some(vacation))
+        .await;
+
+    let notices = "/time-sheets/notices";
+    let (status, told) = api.owner(Method::GET, notices, None).await;
+    let (_, his_own) = api
+        .call(As::Member(MANAGER), Method::GET, notices, None)
+        .await;
+
+    assert_eq!(status, StatusCode::OK, "{told}");
+    let mut changes = told["data"]["own_expected_changes"].clone();
+    for change in changes.as_array_mut().unwrap() {
+        assert!(change["changed_at"].is_string(), "{change}");
+        change.as_object_mut().unwrap().remove("changed_at");
+    }
+    assert_eq!(
+        changes,
+        json!([
+            {
+                "user_name": "Ana Gestora", "subject": "absence", "removed": false,
+                "starts_on": "2026-10-19", "ends_on": "2026-10-30"
+            },
+            {
+                "user_name": "Ana Gestora", "subject": "schedule", "removed": false,
+                "starts_on": "2026-10-01", "ends_on": null
+            }
+        ])
+    );
+    assert_eq!(his_own["data"]["own_expected_changes"], json!([]));
+}
+
+#[sqlx::test(migrations = false)]
 async fn only_who_adjusts_the_punches_sets_and_removes_and_another_company_finds_nobody(
     pool: PgPool,
 ) {

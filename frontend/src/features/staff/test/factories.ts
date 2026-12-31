@@ -160,6 +160,7 @@ export function aDayEmployee(overrides: Partial<S["DayEmployeeData"]> = {}): S["
     pairs,
     disregarded: [],
     minutes: pairs.reduce((sum, pair) => sum + pair.minutes, 0),
+    situation: null,
     ...overrides,
   };
 }

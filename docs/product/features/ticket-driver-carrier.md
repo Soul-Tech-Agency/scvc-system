@@ -1,6 +1,6 @@
 # Driver and carrier on the scale ticket: what is left to do (backlog #180, number proposed)
 
-**Status:** slice 1 built on the server (2026-12-30); slice 4 can start, slices 2 and 3 only after slice 1 is in use; no question for the owner · **Track:** Full (tickets already in the stock, and a permission in the scale's database); slice 4 Normal · **Modules:** `weighing`, the scale program (`desktop/scale-app`), frontend (`weighing`) · **Company kinds:** grain merchant · **Input:** user, 2026-12-29 (BAL-51) · **Completes:** slice 4 of [scale-app](scale-app.md) (AC-80 to AC-84, decided 2026-12-03) and [ticket-correction](ticket-correction.md) (AC-21 to AC-24) · **Design:** [ADR 0006](../../adr/0006-scale-desktop-app.md), Decision 17
+**Status:** slices 1 (the server) and 4 (the printed ticket) built (2026-12-30); slices 2 and 3 only after slice 1 is in use; no question for the owner · **Track:** Full (tickets already in the stock, and a permission in the scale's database); slice 4 Normal · **Modules:** `weighing`, the scale program (`desktop/scale-app`), frontend (`weighing`) · **Company kinds:** grain merchant · **Input:** user, 2026-12-29 (BAL-51) · **Completes:** slice 4 of [scale-app](scale-app.md) (AC-80 to AC-84, decided 2026-12-03) and [ticket-correction](ticket-correction.md) (AC-21 to AC-24) · **Design:** [ADR 0006](../../adr/0006-scale-desktop-app.md), Decision 17
 
 All names and figures here are invented.
 
@@ -22,7 +22,7 @@ The paper of ticket 48213 has "Motorista: José" and "Transportadora: Transporta
 | List of tickets | under the plate | no |
 | **Freight** | not used | "Registrar frete" opens with it, when the scale's code is linked to a registered carrier; the person may change it |
 | **Note** (nota fiscal) | isn't on it | comes from the sale's freight, never from the ticket, and needs a CPF or CNPJ. The plates come from the ticket |
-| **Printed ticket** | yes, "Motorista" | **no: missing** (slice 4) |
+| **Printed ticket** | yes, "Motorista" | yes, only when the ticket has one (slice 4) |
 | Export, assistant | yes | yes |
 
 Neither one moves grain or money, and the code of a driver or a carrier without a link never holds a ticket.
@@ -64,7 +64,7 @@ Neither one moves grain or money, and the code of a driver or a carrier without 
 
 | Side | Part |
 |---|---|
-| Site | receives, stores, shows, lists and exports both: in use already. Missing: AC-5 (slice 1) and the printed ticket (slice 4) |
+| Site | receives, stores, shows, lists and exports both: in use already. Built since: AC-5 (slice 1) and the printed ticket (slice 4) |
 | Scale program | reads both, sends them, and goes over the old ones (slices 2 and 3) |
 | Scale's computer | one visit, which can be remote: run the script of the read-only login again, with two more columns of the table of tickets, and start the program again |
 

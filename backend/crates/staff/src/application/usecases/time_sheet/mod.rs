@@ -77,6 +77,22 @@ pub struct TimeSheetView {
     pub names: HashMap<Uuid, String>,
 }
 
+impl TimeSheetView {
+    fn hours_only(self) -> Self {
+        Self {
+            sheet: self.sheet.hours_only(),
+            absences: Vec::new(),
+            ..self
+        }
+    }
+}
+
+/// An absence may hint at someone's health: a person who reads the time clock is told of it, and an
+/// integration key gets the hours alone (AC-13 of #170).
+pub(crate) fn told_of_absences(actor: &Actor) -> bool {
+    actor.user_id().is_some()
+}
+
 pub fn punch_ids<'a>(days: impl IntoIterator<Item = &'a SheetDay>) -> Vec<Uuid> {
     unique(days.into_iter().flat_map(|day| {
         day.pairs()

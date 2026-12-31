@@ -1,6 +1,6 @@
 # staff: expected hours
 
-The hours a registered employee should work, beside the ones he did. Spec: `docs/product/features/expected-hours.md` (#170); slices 1 and 2 are built: the schedule, the national holidays, the absences and the difference.
+The hours a registered employee should work, beside the ones he did. Spec: `docs/product/features/expected-hours.md` (#170); slices 1 to 3 are built: the schedule, the national holidays, the absences, the difference, the day view, the notice and the export.
 
 **It only shows the difference** (user, 2026-12-29, FOL-P7). It is never called overtime, never reaches a payment, and publishes no event. Tolerance, overtime, night hours and the hour bank wait for the accountant. The system never calls a day "Falta": only a person does.
 
@@ -66,6 +66,10 @@ Every write of a schedule or an absence locks the employee's row and compares hi
 | remove absence | as setting a schedule | `DELETE /absences/{id}` (204) |
 
 `GET /employees/{id}/time-sheets/{yyyy-mm}` and the employee's own sheet carry `expected_minutes`, `difference_minutes`, `situation` and `absence_id` on each day, `absences` (those with a day in the month) and `totals`; there is no other list of absences. The assistant reads and writes none of it (`closed`), and doesn't see their records in the audit (`EMPLOYEE_ROUTES` and `EMPLOYEE_ACTIONS` in `backend/mcp/src/privacy.rs`).
+
+- **The day view** (`GET /time-sheets/day`) has each employee's `situation` on that day, as in his sheet.
+- **The bell** tells the others who manage the time clock that someone changed his own schedule or absences (`own_expected_changes`, see The notices in `docs/time-clock.md`).
+- **An integration key gets the hours alone** (`told_of_absences`), because "Falta justificada" can hint at someone's health and the keys in use were made before absences existed: `absences` and `situations` empty, `situation` and `absence_id` `null` (a holiday and a missing punch too, or what is hidden could be told from what is not), no `totals` when there are only absences, and nothing in `own_expected_changes`. The audit hides the kind and the days of an absence from it as well (Protected values in `crates/audit/CLAUDE.md`).
 
 ## Errors
 

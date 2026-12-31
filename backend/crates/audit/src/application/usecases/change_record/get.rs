@@ -248,6 +248,42 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_integration_key_never_reads_the_kind_or_the_days_of_an_absence() {
+        let company_id = Uuid::now_v7();
+        let mut fields = change_record_fields(
+            Some(company_id),
+            CallerKind::User(Uuid::now_v7()),
+            minutes_ago(1),
+        );
+        fields.action = "staff.employee.absence_register".to_string();
+        fields.entity = "employee".to_string();
+        fields.before = None;
+        fields.after = Some(serde_json::json!({
+            "kind": "justified_absence", "starts_on": "2026-10-14", "ends_on": "2026-10-14"
+        }));
+        fields.personal_fields = ["/kind", "/starts_on", "/ends_on"]
+            .map(String::from)
+            .to_vec();
+        fields.read_permission = Some("time_punch:read".to_string());
+        let record = ChangeRecord::new(fields).unwrap();
+        let granted = ["change_record:read", "time_punch:read"];
+        let key = Actor::integration(
+            None,
+            Uuid::now_v7(),
+            company_id,
+            granted.map(String::from).into_iter().collect(),
+        );
+
+        let hidden = read_by(&key, record.clone()).await;
+        let shown = read_by(&restricted_in(company_id, &granted), record.clone()).await;
+
+        for field in ["kind", "starts_on", "ends_on"] {
+            assert_eq!(hidden.after().unwrap()[field], RESTRICTED, "{field}");
+        }
+        assert_eq!(shown, record);
+    }
+
+    #[tokio::test]
     async fn an_assistant_connection_never_reads_a_partner_contracts_protected_values() {
         let company_id = Uuid::now_v7();
         let mut fields = change_record_fields(

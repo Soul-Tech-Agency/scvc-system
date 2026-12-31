@@ -21,7 +21,9 @@ function serve(data: Partial<TimeClockNotices["data"]>) {
   server.use(
     http.get("/time-sheets/notices", ({ response }) => {
       calls += 1;
-      return response(200).json({ data: { incomplete: [], own_adjustments: [], own_closings: [], ...data } });
+      return response(200).json({
+        data: { incomplete: [], own_adjustments: [], own_closings: [], own_expected_changes: [], ...data },
+      });
     }),
   );
   return () => calls;
@@ -75,6 +77,44 @@ describe("the time clock in the bell", () => {
     expect(screen.getByText("José incluiu 16/10/2026 às 17:30. Motivo: Esqueci de bater")).toBeInTheDocument();
     expect(screen.getByText("José desconsiderou 16/10/2026 às 08:01. Motivo: Esqueci de bater")).toBeInTheDocument();
     expect(screen.getByText("José fechou 10/2026 em 03/11/2026 às 09:00.")).toBeInTheDocument();
+  });
+
+  it("tells who changed his own expected hours or his own absence, with the days", async () => {
+    const own = { user_name: "José", removed: false, ends_on: null };
+    serve({
+      own_expected_changes: [
+        { ...own, subject: "schedule", starts_on: "2026-10-01", changed_at: "2026-10-17T12:00:00Z" },
+        { ...own, subject: "schedule", removed: true, starts_on: "2026-09-01", changed_at: "2026-10-17T12:01:00Z" },
+        {
+          ...own,
+          subject: "absence",
+          starts_on: "2026-10-19",
+          ends_on: "2026-10-30",
+          changed_at: "2026-10-17T12:02:00Z",
+        },
+        {
+          ...own,
+          subject: "absence",
+          removed: true,
+          starts_on: "2026-10-14",
+          ends_on: "2026-10-14",
+          changed_at: "2026-10-17T12:03:00Z",
+        },
+      ],
+    });
+    renderBell(EDITOR);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Avisos: 4" }));
+
+    expect(screen.getByRole("link", { name: /Registrou a própria ausência/ })).toHaveAttribute("href", "/ponto");
+    for (const text of [
+      "José mudou o próprio horário previsto, a partir de 01/10/2026.",
+      "José removeu o próprio horário previsto, que valia a partir de 01/09/2026.",
+      "José registrou a própria ausência, de 19/10/2026 a 30/10/2026.",
+      "José removeu a própria ausência, em 14/10/2026.",
+    ]) {
+      expect(screen.getByText(text)).toBeInTheDocument();
+    }
   });
 
   it("asks for nothing to who does not edit the punches", async () => {

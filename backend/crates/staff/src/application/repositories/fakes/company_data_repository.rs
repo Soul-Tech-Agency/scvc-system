@@ -42,6 +42,16 @@ impl CompanyDataRepository for FakeStore {
                 })
                 .count() as i64,
             time_clock_invitations: 0,
+            work_schedules: self
+                .schedules()
+                .iter()
+                .filter(|schedule| schedule.company_id() == company_id)
+                .count() as i64,
+            absences: self
+                .absences()
+                .iter()
+                .filter(|absence| absence.company_id() == company_id)
+                .count() as i64,
             salary_launches: self
                 .launches()
                 .iter()
@@ -82,6 +92,14 @@ impl CompanyDataRepository for FakeStore {
             .lock()
             .unwrap()
             .retain(|closing| closing.company_id() != company_id);
+        self.schedules
+            .lock()
+            .unwrap()
+            .retain(|schedule| schedule.company_id() != company_id);
+        self.absences
+            .lock()
+            .unwrap()
+            .retain(|absence| absence.company_id() != company_id);
         self.launches
             .lock()
             .unwrap()

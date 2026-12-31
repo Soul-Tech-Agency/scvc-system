@@ -35,7 +35,9 @@ impl CompanyDataRepository for PgCompanyDataRepository {
             salary_launches,
             write_idempotency,
             time_clock_invitations,
-        ): (i64, i64, i64, i64, i64, i64, i64, i64) = sqlx::query_as(
+            work_schedules,
+            absences,
+        ): (i64, i64, i64, i64, i64, i64, i64, i64, i64, i64) = sqlx::query_as(
             "SELECT
                (SELECT count(*) FROM staff.employees WHERE company_id = $1),
                (SELECT count(*) FROM staff.time_punches WHERE company_id = $1),
@@ -44,7 +46,9 @@ impl CompanyDataRepository for PgCompanyDataRepository {
                (SELECT count(*) FROM staff.employee_salaries WHERE company_id = $1),
                (SELECT count(*) FROM staff.salary_launches WHERE company_id = $1),
                (SELECT count(*) FROM staff.write_idempotency WHERE company_id = $1),
-               (SELECT count(*) FROM staff.time_clock_invitations WHERE company_id = $1)",
+               (SELECT count(*) FROM staff.time_clock_invitations WHERE company_id = $1),
+               (SELECT count(*) FROM staff.work_schedules WHERE company_id = $1),
+               (SELECT count(*) FROM staff.absences WHERE company_id = $1)",
         )
         .bind(company_id)
         .fetch_one(&self.pool)
@@ -58,6 +62,8 @@ impl CompanyDataRepository for PgCompanyDataRepository {
             salary_launches,
             write_idempotency,
             time_clock_invitations,
+            work_schedules,
+            absences,
         })
     }
 

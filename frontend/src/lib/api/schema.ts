@@ -12630,6 +12630,7 @@ export interface components {
             /** Format: int64 */
             minutes: number;
             pairs: components["schemas"]["PairData"][];
+            situation: components["schemas"]["DaySituationData"] | null;
         };
         /** @enum {string} */
         DaySituationData: "holiday" | "day_off" | "vacation" | "justified_absence" | "absence" | "missing";
@@ -13864,6 +13865,8 @@ export interface components {
             /** @example payable */
             kind?: string | null;
         };
+        /** @enum {string} */
+        ExpectedChangeSubjectData: "schedule" | "absence";
         /**
          * @description Cents. `offset_paid` is the part of `paid` that came from barter offsets; `paid_by_other`, the
          *     part paid with someone else's card that the company will not pay back (ADR 0053); `encontro_paid`,
@@ -17021,6 +17024,22 @@ export interface components {
             id: string;
             /** @example 2026-10 */
             month: string;
+            /** @example José da Silva */
+            user_name: string | null;
+        };
+        OwnExpectedChangeData: {
+            /** Format: date-time */
+            changed_at: string;
+            /**
+             * Format: date
+             * @description `null` for a schedule
+             */
+            ends_on: string | null;
+            /** @description `false`: registered, or corrected */
+            removed: boolean;
+            /** Format: date */
+            starts_on: string;
+            subject: components["schemas"]["ExpectedChangeSubjectData"];
             /** @example José da Silva */
             user_name: string | null;
         };
@@ -24510,6 +24529,8 @@ export interface components {
             incomplete: components["schemas"]["IncompleteDayData"][];
             own_adjustments: components["schemas"]["OwnAdjustmentData"][];
             own_closings: components["schemas"]["OwnClosingData"][];
+            /** @description Without the kind of an absence */
+            own_expected_changes: components["schemas"]["OwnExpectedChangeData"][];
         };
         TimelineAttachmentData: {
             /** Format: uuid */
@@ -43853,7 +43874,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The employee's monthly sheet: the header, one line per day with its pairs (each on the Brasília day of its Entrada) and disregarded punches, the totals, and the closing; with a schedule or an absence, also the hours expected of a registered employee, their difference, and the situation of each day; a punch recorded after the closing of its open Entrada's month starts a new pair; `employee_document` and `company_document` are `null` unless the caller is the employee himself, an owner, or a member with `employee:read`; `meta.server_time` tells whether the month has ended */
+            /** @description The employee's monthly sheet: the header, one line per day with its pairs (each on the Brasília day of its Entrada) and disregarded punches, the totals, and the closing; with a schedule or an absence, also the hours expected of a registered employee, their difference, and the situation of each day (an integration key gets the hours alone: `absences` and `situations` empty, `situation` and `absence_id` `null`); a punch recorded after the closing of its open Entrada's month starts a new pair; `employee_document` and `company_document` are `null` unless the caller is the employee himself, an owner, or a member with `employee:read`; `meta.server_time` tells whether the month has ended */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -85278,7 +85299,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The manager's day (Brasília's today when `date` is absent): each employee current on it, by name, with the day's pairs and minutes (who punched always; without a punch, by `expected_to_punch`, or only registered employees when it is `null`), and the days to check, newest first: of the last 30 days, in months not closed, with a pair over 12 hours or incomplete, and of any date with a picked role not checked; not paginated */
+            /** @description The manager's day (Brasília's today when `date` is absent): each employee current on it, by name, with the day's pairs, minutes and situation (`null` to an integration key; who punched always; without a punch, by `expected_to_punch`, or only registered employees when it is `null`), and the days to check, newest first: of the last 30 days, in months not closed, with a pair over 12 hours or incomplete, and of any date with a picked role not checked; not paginated */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -85338,7 +85359,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description What the bell tells who edits the Ponto: the incomplete days of the last 30 days in months not closed (an Entrada open for more than 24 hours), one per employee and day; and the adjustments and month closings that someone made on his own punches in the last 7 days, newest first, at most 100 of each, without the caller's own; not paginated */
+            /** @description What the bell tells who edits the Ponto: the incomplete days of the last 30 days in months not closed (an Entrada open for more than 24 hours), one per employee and day; and the adjustments, the month closings, and the changes of schedule and absences that someone made for himself in the last 7 days, newest first, at most 100 of each, without the caller's own, and none of schedule or absences to an integration key; not paginated */
             200: {
                 headers: {
                     [name: string]: unknown;

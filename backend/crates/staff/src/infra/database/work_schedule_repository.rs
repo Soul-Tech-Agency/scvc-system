@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use chrono::{NaiveDate, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::{RepositoryError, UseCaseError, outbox};
 use sqlx::{PgConnection, PgExecutor, PgPool};
@@ -8,8 +8,9 @@ use uuid::Uuid;
 use super::{
     absence_repository, check_closed_months, closed_months, conflict, corrupt, lock_employee,
 };
+use crate::application::repositories::traits::time_punch_repository::OWN_CHANGES_MAX;
 use crate::application::repositories::traits::work_schedule_repository::{
-    ExpectedHoursRead, WorkScheduleRepository,
+    ExpectedHoursRead, OwnExpectedChange, WorkScheduleRepository,
 };
 use crate::enterprise::entities::employee::Employee;
 use crate::enterprise::entities::work_schedule::WorkSchedule;
@@ -44,6 +45,27 @@ pub(super) async fn of_employees(
         WorkSchedule::new(company_id, employee_id, starts_on, &minutes).map_err(corrupt)
     })
     .collect()
+}
+
+#[derive(sqlx::FromRow)]
+struct OwnChangeRow {
+    removed: bool,
+    starts_on: NaiveDate,
+    ends_on: Option<NaiveDate>,
+    changed_by: Uuid,
+    changed_at: DateTime<Utc>,
+}
+
+impl OwnChangeRow {
+    fn into_change(self) -> OwnExpectedChange {
+        OwnExpectedChange {
+            removed: self.removed,
+            starts_on: self.starts_on,
+            ends_on: self.ends_on,
+            changed_by: self.changed_by,
+            changed_at: self.changed_at,
+        }
+    }
 }
 
 /// For a change of his schedules or of his absences.
@@ -87,6 +109,39 @@ impl WorkScheduleRepository for PgWorkScheduleRepository {
         employee_ids: &[Uuid],
     ) -> Result<Vec<WorkSchedule>, RepositoryError> {
         of_employees(&self.pool, company_id, employee_ids).await
+    }
+
+    async fn own_changes(
+        &self,
+        company_id: Uuid,
+        since: DateTime<Utc>,
+    ) -> Result<Vec<OwnExpectedChange>, RepositoryError> {
+        Ok(sqlx::query_as::<_, OwnChangeRow>(
+            "SELECT c.removed, c.starts_on, c.ends_on, c.changed_by, c.changed_at
+             FROM (
+               SELECT employee_id, starts_on, NULL::date AS ends_on,
+                      removed_at IS NOT NULL AS removed,
+                      COALESCE(removed_by, saved_by) AS changed_by,
+                      COALESCE(removed_at, saved_at) AS changed_at
+               FROM staff.work_schedules WHERE company_id = $1
+               UNION ALL
+               SELECT employee_id, starts_on, ends_on, removed_at IS NOT NULL,
+                      COALESCE(removed_by, created_by), COALESCE(removed_at, created_at)
+               FROM staff.absences WHERE company_id = $1
+             ) c
+             JOIN staff.employees e ON e.id = c.employee_id AND e.company_id = $1
+             WHERE c.changed_at >= $2 AND e.user_id = c.changed_by
+             ORDER BY c.changed_at DESC, c.employee_id, c.starts_on, c.ends_on
+             LIMIT $3",
+        )
+        .bind(company_id)
+        .bind(since)
+        .bind(OWN_CHANGES_MAX as i64)
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(OwnChangeRow::into_change)
+        .collect())
     }
 
     async fn save(
@@ -152,9 +207,11 @@ impl WorkScheduleRepository for PgWorkScheduleRepository {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::application::repositories::traits::absence_repository::AbsenceRepository;
     use crate::application::repositories::traits::employee_repository::EmployeeRepository;
     use crate::application::repositories::traits::time_sheet_closing_repository::TimeSheetClosingRepository;
     use crate::application::usecases::fixtures::{FULL_WEEK, World};
+    use crate::infra::database::absence_repository::PgAbsenceRepository;
     use crate::infra::database::employee_repository::PgEmployeeRepository;
     use crate::infra::database::testing::{action, actions, migrate};
     use crate::infra::database::time_sheet_closing_repository::PgTimeSheetClosingRepository;
@@ -302,6 +359,70 @@ mod tests {
         };
         assert!(pg.save(&november, &closed).await);
         assert_eq!(pg.of(jose).await, [october, november]);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn own_changes_are_the_last_ones_the_employees_own_user_made(pool: PgPool) {
+        let pg = stored(&pool).await;
+        let world = &pg.world;
+        let (jose, maria) = (&world.jose, &world.maria);
+        let (himself, manager) = (world.jose_user, world.manager_user);
+        for (employee, starts_on, by) in [
+            (jose, "2026-10-01", himself),
+            (jose, "2026-11-01", himself),
+            (jose, "2026-11-01", manager),
+            (maria, "2026-10-01", himself),
+        ] {
+            let schedule = world.schedule(employee, starts_on, FULL_WEEK);
+            pg.schedules
+                .save(
+                    &schedule,
+                    by,
+                    &pg.read(employee).await,
+                    &action(employee.id()),
+                )
+                .await
+                .unwrap();
+        }
+        let absences = PgAbsenceRepository::new(pool.clone());
+        let vacation = world.absence(jose, "vacation", "2026-10-19", "2026-10-30");
+        let before = pg.read(jose).await;
+        absences
+            .register(&vacation, manager, &before, &action(jose.id()))
+            .await
+            .unwrap();
+        let registered = ExpectedHoursRead {
+            absences: vec![vacation],
+            ..before
+        };
+        absences
+            .remove(&vacation, himself, &registered, &action(jose.id()))
+            .await
+            .unwrap();
+        let since = Utc::now() - chrono::Duration::hours(1);
+        let changes = async |company_id, since| {
+            pg.schedules
+                .own_changes(company_id, since)
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|change| {
+                    assert_eq!(change.changed_by, himself);
+                    (change.removed, change.starts_on, change.ends_on)
+                })
+                .collect::<Vec<_>>()
+        };
+
+        assert_eq!(
+            changes(world.company_id, since).await,
+            [
+                (true, vacation.starts_on(), Some(vacation.ends_on())),
+                (false, "2026-10-01".parse().unwrap(), None),
+            ]
+        );
+        let later = since + chrono::Duration::hours(2);
+        assert!(changes(world.company_id, later).await.is_empty());
+        assert!(changes(Uuid::now_v7(), since).await.is_empty());
     }
 
     #[sqlx::test(migrations = false)]

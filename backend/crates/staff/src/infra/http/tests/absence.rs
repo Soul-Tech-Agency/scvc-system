@@ -33,6 +33,8 @@ async fn an_absence_explains_its_days_on_the_sheet_and_on_his_own(pool: PgPool) 
     register(&api, As::Owner, jose, day_off).await;
     let october = sheet(&api, jose, "2025-10").await;
     let november = sheet(&api, jose, "2025-11").await;
+    let day = "/time-sheets/day?date=2025-10-21";
+    let (_, day) = api.owner(Method::GET, day, None).await;
     let himself = As::User(api.world.jose_user);
     let own = "/employees/me/time-sheets/2025-10";
     let (status, own) = api.call(himself, Method::GET, own, None).await;
@@ -74,9 +76,49 @@ async fn an_absence_explains_its_days_on_the_sheet_and_on_his_own(pool: PgPool) 
             { "situation": "missing", "days": 19 }
         ])
     );
+    let of_the_day: Vec<Value> = day["data"]["employees"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|employee| json!([employee["employee_name"], employee["situation"]]))
+        .collect();
+    assert_eq!(
+        of_the_day,
+        [
+            json!(["José da Silva", "vacation"]),
+            json!(["Maria Souza", null])
+        ]
+    );
     assert_eq!(status, StatusCode::OK, "{own}");
     assert_eq!(own["data"]["days"], october["data"]["days"]);
     assert_eq!(own["data"]["absences"], october["data"]["absences"]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_key_gets_the_hours_and_nothing_of_an_absence(pool: PgPool) {
+    let api = api(&pool).await;
+    let jose = api.world.jose.id();
+    let schedule = format!("/employees/{jose}/work-schedules/2025-10-01");
+    let hours = json!({ "minutes": [480, 480, 480, 480, 480, 240, 0] });
+    api.owner(Method::PUT, &schedule, Some(hours)).await;
+    let falta = absence("justified_absence", "2025-10-14", "2025-10-14");
+    register(&api, As::Owner, jose, falta).await;
+    let person = sheet(&api, jose, "2025-10").await;
+
+    let uri = format!("/employees/{jose}/time-sheets/2025-10");
+    let key = As::Key(&["time_punch:read"]);
+    let (status, sheet) = api.call(key, Method::GET, &uri, None).await;
+
+    assert_eq!(status, StatusCode::OK, "{sheet}");
+    assert_eq!(person["data"]["days"][13]["situation"], "justified_absence");
+    assert_eq!(sheet["data"]["absences"], json!([]));
+    assert_eq!(sheet["data"]["totals"]["situations"], json!([]));
+    let totals = |sheet: &Value| sheet["data"]["totals"]["hours"].clone();
+    assert_eq!(totals(&sheet), totals(&person));
+    for day in sheet["data"]["days"].as_array().unwrap() {
+        assert_eq!(day["situation"], Value::Null, "{day}");
+        assert_eq!(day["absence_id"], Value::Null, "{day}");
+    }
 }
 
 #[sqlx::test(migrations = false)]

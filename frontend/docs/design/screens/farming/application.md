@@ -91,7 +91,7 @@ Phone (360 px): the pairs stack; the products are blocks headed by the product's
 
 | Code | Text |
 |---|---|
-| `insufficient_stock` | "Saldo insuficiente de {produto} no estoque." and, below, "Registre a entrada do produto no estoque e lance de novo." with the link "Ver movimentos do produto" (owner or `movement:read`, `/estoque/movimentos?produto={product_id}`) |
+| `insufficient_stock` | "Saldo insuficiente de {produto} no estoque." and, below, "Registre a entrada do produto no estoque e lance de novo." (without `stock_entry_exit:create`, which `movement:create` includes: "Peça a quem lança no estoque a entrada do produto; depois lance de novo.") with the link "Ver movimentos do produto" (owner or `movement:read`, `/estoque/movimentos?produto={product_id}`) |
 | `product_not_found` | "O produto {produto} não está mais no estoque." |
 | `product_is_grain` | "Grão não entra em aplicação." |
 | `harvest_not_found` | "A safra do plantio foi removida." |
@@ -134,7 +134,7 @@ While the application is Aguardando or Cancelando, the page asks for it again ev
 | Custo | `Money` once Lançada (or Cancelada after having left); "—" with the hidden text "ainda sem custo" before; R$ 0,00 shows "Sem custo no estoque" with `AlertCircle` in `text-warning` (AC-19) | right, `tabular-nums` | `cost` |
 | Total (last row) | `Money`: the sum of the items' costs, only when every item has its cost | right | derived from `cost` |
 
-**Como corrigir:** plain text by situation. Lançada: "Uma aplicação não muda depois de registrada. Se algo está errado, cancele esta e registre outra: os produtos voltam ao estoque com o custo com que saíram." Aguardando or Cancelando: "Espere o estoque responder. Depois, se algo estiver errado, você poderá cancelar." Recusada: "Para trocar os produtos ou as quantidades, cancele esta aplicação e registre outra. Se só faltou saldo, registre a entrada no estoque e lance de novo." Cancelada: "Esta aplicação está cancelada e não pode ser desfeita. Para repetir, registre outra."
+**Como corrigir:** plain text by situation. Lançada: "Uma aplicação não muda depois de registrada. Se algo está errado, cancele esta e registre outra: os produtos voltam ao estoque com o custo com que saíram." Aguardando or Cancelando: "Espere o estoque responder. Depois, se algo estiver errado, você poderá cancelar." Recusada: "Para trocar os produtos ou as quantidades, cancele esta aplicação e registre outra. Se só faltou saldo, lance de novo depois que a entrada estiver no estoque." Cancelada: "Esta aplicação está cancelada e não pode ser desfeita. Para repetir, registre outra."
 
 ## Actions
 
