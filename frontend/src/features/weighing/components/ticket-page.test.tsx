@@ -217,7 +217,6 @@ describe("TicketPage", () => {
     serveTicket(
       aTicket({
         stock_status: "awaiting_links",
-        alerted_at: "2026-10-15T13:00:00Z",
         product: aTicketProduct({ product_id: null, product_name: null }),
         participants: [aTicketParticipant({ name: null, partner_id: null, partner_name: null })],
       }),
@@ -227,8 +226,8 @@ describe("TicketPage", () => {
     const block = await findStatus("Aguardando vínculo");
     expect(within(block).getByRole("list")).toHaveTextContent("Vincular o produto «MILHO EM GRAO» (código 3)");
     expect(within(block).getByRole("list")).toHaveTextContent("Vincular o produtor do código 15");
-    expect(block).toHaveTextContent("para o responsável da balança, Ana Souza.");
-    expect(block).toHaveTextContent("Último aviso: 15/10/2026 10:00.");
+    expect(block).toHaveTextContent("o ticket aparece no sininho do sistema, para quem pode ver os tickets.");
+    expect(block).not.toHaveTextContent("WhatsApp");
     expect(within(block).getByRole("button", { name: "Vincular produto MILHO EM GRAO" })).toBeInTheDocument();
     expect(within(block).getByRole("button", { name: "Vincular produtor código 15" })).toBeInTheDocument();
   });
@@ -237,7 +236,6 @@ describe("TicketPage", () => {
     serveTicket(
       aTicket({
         stock_status: "awaiting_links",
-        scale_responsible_name: null,
         participants: [aTicketParticipant({ partner_id: null, partner_name: null })],
       }),
     );
@@ -245,7 +243,6 @@ describe("TicketPage", () => {
 
     const block = await findStatus("Aguardando vínculo");
     expect(block).toHaveTextContent("Peça a quem cuida dos códigos da balança para vincular.");
-    expect(block).toHaveTextContent("geram um aviso por WhatsApp para o responsável da balança.");
     expect(within(block).queryByRole("button")).not.toBeInTheDocument();
   });
 
@@ -319,7 +316,7 @@ describe("TicketPage", () => {
     });
     expect(dialog).toHaveTextContent("O estoque desfaz a saída de 17.460 kg");
     expect(dialog).toHaveTextContent(
-      "O valor da venda é estornado na conta a receber, que continua no histórico; a conta da retirada é removida.",
+      "O valor da venda é estornado na conta a receber, que continua no histórico; a conta da retirada também continua, como Estornada.",
     );
     await confirmUndo(dialog);
 
@@ -463,7 +460,7 @@ describe("TicketPage", () => {
 
     await userEvent.click(within(await findStatus("Recusado pelo estoque")).getByRole("button", { name: "Relançar no estoque" }));
     const dialog = await screen.findByRole("dialog");
-    expect(dialog).toHaveTextContent("O estoque recusou este ticket antes: recusado pela regra antiga de saldo; relance o ticket.");
+    expect(dialog).toHaveTextContent("O estoque recusou este ticket antes: o saldo do parceiro não podia ficar negativo (regra antiga).");
     expect(within(dialog).queryByText("Safra")).not.toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Relançar no estoque" }));
 

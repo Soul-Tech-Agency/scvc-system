@@ -11,6 +11,7 @@ use crate::application::repositories::traits::stock_balance_repository::{
     SeenBalance, StockBalanceFilter, StockBalanceRepository,
 };
 use crate::enterprise::entities::stock_balance::{StockBalance, StockBalanceRecord};
+use crate::enterprise::value_objects::crop::Crop;
 
 macro_rules! filter_balances {
     () => {
@@ -26,7 +27,8 @@ macro_rules! filter_balances {
             AND ($8::text IS NULL OR p.subcategory = $8)
             AND ($9::boolean OR b.quantity <> 0)
             AND (NOT $10::boolean OR b.quantity < 0)
-            AND (b.harvest_id IS NULL OR b.harvest_id <> ALL($11::uuid[]))
+            AND (b.harvest_id IS NULL OR (b.owner_id IS NULL AND b.quantity < 0)
+                 OR b.harvest_id <> ALL($11::uuid[]))
             AND ($12::uuid IS NULL OR NOT EXISTS (
                  SELECT 1 FROM inventory.negative_balance_dismissals d
                  WHERE d.company_id = b.company_id AND d.user_id = $12
@@ -162,7 +164,7 @@ impl StockBalanceRepository for PgStockBalanceRepository {
               AND s.owner_id IS NOT DISTINCT FROM b.owner_id
               AND s.harvest_id IS NOT DISTINCT FROM b.harvest_id
              WHERE b.company_id = $1 AND b.quantity < 0
-               AND (b.harvest_id IS NULL OR b.harvest_id <> ALL($2::uuid[]))
+               AND (b.harvest_id IS NULL OR b.owner_id IS NULL OR b.harvest_id <> ALL($2::uuid[]))
                AND NOT EXISTS (
                  SELECT 1 FROM inventory.negative_balance_dismissals d
                  WHERE d.company_id = b.company_id AND d.user_id = $3
@@ -222,6 +224,30 @@ impl StockBalanceRepository for PgStockBalanceRepository {
         .await?;
         tx.commit().await?;
         Ok(found)
+    }
+
+    async fn partner_grain_by_harvest(
+        &self,
+        company_id: Uuid,
+        owner_id: Uuid,
+        crop: Crop,
+        harvest_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, i64>, RepositoryError> {
+        let rows: Vec<(Uuid, i64)> = sqlx::query_as(
+            "SELECT b.harvest_id, sum(b.quantity)::bigint
+             FROM inventory.stock_balances b
+             JOIN inventory.products p ON p.id = b.product_id AND p.company_id = b.company_id
+             WHERE b.company_id = $1 AND b.owner_id = $2 AND b.harvest_id = ANY($3)
+               AND p.category = 'grain' AND p.subcategory = $4
+             GROUP BY b.harvest_id",
+        )
+        .bind(company_id)
+        .bind(owner_id)
+        .bind(harvest_ids)
+        .bind(crop.as_str())
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.into_iter().collect())
     }
 }
 
@@ -1328,5 +1354,71 @@ mod tests {
             stocked.iter().map(Product::id).collect::<Vec<_>>(),
             "ordered by product name, the removed one in its place"
         );
+    }
+    #[sqlx::test(migrations = false)]
+    async fn a_partners_grain_is_summed_per_harvest_and_nothing_else_of_the_company_counts(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let other_company = Uuid::now_v7();
+        let grain = |name: &str, crop| {
+            Product::new(
+                company_id,
+                name,
+                ProductCategory::Grain(crop),
+                MeasurementUnit::Kilogram,
+            )
+            .unwrap()
+        };
+        let soybean = soybean(company_id);
+        let damaged = grain("Soja avariada", Crop::Soybean);
+        let corn = grain("Milho", Crop::Corn);
+        let elsewhere = crate::application::usecases::fixtures::soybean(other_company);
+        for product in [&soybean, &damaged, &corn, &elsewhere] {
+            PgProductRepository::new(pool.clone())
+                .register(product, &action(product.id()))
+                .await
+                .unwrap();
+        }
+        let (farm, joao) = (Uuid::now_v7(), Uuid::now_v7());
+        let (current, previous, not_asked) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        for (product, owner_id, harvest_id, quantity) in [
+            (&soybean, Some(farm), Some(current), 700),
+            (&damaged, Some(farm), Some(current), -100),
+            (&soybean, Some(farm), Some(previous), -40),
+            (&corn, Some(farm), Some(current), 5_000),
+            (&soybean, Some(farm), Some(not_asked), 5_000),
+            (&soybean, Some(farm), None, 5_000),
+            (&soybean, Some(joao), Some(current), 5_000),
+            (&soybean, None, Some(current), 5_000),
+            (&elsewhere, Some(farm), Some(current), 5_000),
+        ] {
+            sqlx::query(
+                "INSERT INTO inventory.stock_balances
+                   (company_id, product_id, owner_id, harvest_id, quantity, value)
+                 VALUES ($1, $2, $3, $4, $5, 0)",
+            )
+            .bind(product.company_id())
+            .bind(product.id())
+            .bind(owner_id)
+            .bind(harvest_id)
+            .bind(quantity)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+
+        let quantities = PgStockBalanceRepository::new(pool)
+            .partner_grain_by_harvest(
+                company_id,
+                farm,
+                Crop::Soybean,
+                &[current, previous, Uuid::now_v7()],
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(quantities, HashMap::from([(current, 600), (previous, -40)]));
     }
 }

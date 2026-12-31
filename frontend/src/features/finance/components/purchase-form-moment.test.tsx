@@ -265,18 +265,18 @@ describe("Registrar compra: the moment of the purchase", () => {
     expect(world.bodies[1]).toEqual(world.bodies[0]);
   });
 
-  it("sends the same instant when a negative balance is confirmed later", async () => {
-    const { bodies } = setup([{ code: "negative_balance_unconfirmed", message: "O saldo dele fica negativo." }]);
+  it("sends the same instant when the question about the contract is answered later", async () => {
+    const { bodies } = setup([{ code: "allocation_over_contract", message: "Esta compra passa do contrato." }]);
     renderPage(<PurchaseFormPage />);
     await fill();
     await boardPriceLine();
     await submit();
-    const confirm = await screen.findByRole("button", { name: "Lançar assim" });
+    const confirm = await screen.findByRole("button", { name: "Lançar assim mesmo" });
     vi.setSystemTime(NOW + 90_000);
     await userEvent.click(confirm);
     await waitFor(() => expect(bodies).toHaveLength(2));
     expect(bodies[0]?.purchased_at).toMatch(/^2026-03-10T15:30:2\d/);
-    expect(bodies[1]).toEqual({ ...bodies[0], confirm_negative_balance: true });
+    expect(bodies[1]).toEqual({ ...bodies[0], confirm_over_contract: true });
   });
 
   it("releases the instant of a lost answer when the time is typed", async () => {

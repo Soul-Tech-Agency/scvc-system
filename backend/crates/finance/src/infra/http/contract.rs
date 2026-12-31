@@ -9,10 +9,14 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::common::{FinanceState, RateBody, RateData, offset_only, present};
+use super::contract_advance::ContractAdvancesData;
 use super::contract_attachment::{AttachmentMemberData, ContractAttachmentData};
 use super::quality_standard::{QualityItemBody, QualityItemData, item_inputs};
+use crate::application::repositories::traits::contract_repository::ContractAdvanceLine;
 use crate::application::usecases::Labels;
-use crate::application::usecases::brokerage::{AppliesTo, BrokerageInput, BrokeragePatch};
+use crate::application::usecases::brokerage::{
+    AppliesTo, BrokerageInput, BrokeragePatch, Leftover,
+};
 use crate::application::usecases::contract::close::{
     CloseContractRequest, CloseContractUseCase, ShortfallChargeInput,
 };
@@ -253,8 +257,10 @@ impl BarterData {
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BrokerLeftoverBody {
-    /// What stays with the broker who leaves, in cents: from what was paid to the agreed amount
+    /// What stays with the broker who leaves, in cents: from what was paid to what he earned
     keeps: i64,
+    /// Of the rest, what the new broker receives, in cents; without it, the rest is given up
+    passes: Option<i64>,
     reason: String,
 }
 
@@ -290,8 +296,8 @@ pub struct UpdateContractBody {
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<BrokerageBody>)]
     brokerage: Option<Option<BrokerageBody>>,
-    /// Only when a broker of a fixed amount who was already paid in part leaves or changes; never
-    /// by the assistant
+    /// Only when a broker already paid leaves or changes; required for a fixed amount paid in part;
+    /// never by the assistant
     brokerage_leftover: Option<BrokerLeftoverBody>,
     quality_items: Option<Vec<QualityItemBody>>,
     #[serde(default, deserialize_with = "present")]
@@ -529,6 +535,13 @@ pub struct ContractData {
     additional_buyers_count: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     buyers: Option<Vec<ContractBuyerData>>,
+    /// Advanced and neither deducted nor returned; absent at zero and without `title:read`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = 2_000_000)]
+    advance_balance: Option<i64>,
+    /// Only in one contract, not in the list; absent without `title:read`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    advances: Option<ContractAdvancesData>,
 }
 
 impl ContractData {
@@ -536,6 +549,7 @@ impl ContractData {
         Self {
             attachments: Some(ContractAttachmentData::all(view, labels)),
             buyers: ContractBuyerData::all(view, labels),
+            advances: ContractAdvancesData::of(view, labels),
             ..Self::listed(view, labels)
         }
     }
@@ -610,6 +624,12 @@ impl ContractData {
             attachments: None,
             additional_buyers_count: contract.additional_buyer_ids().len(),
             buyers: None,
+            advance_balance: view
+                .advances
+                .as_deref()
+                .map(|lines| lines.iter().map(ContractAdvanceLine::balance).sum())
+                .filter(|balance| *balance > 0),
+            advances: None,
         }
     }
 }
@@ -668,7 +688,7 @@ pub struct ContractNumberBody {
     data: ContractNumberData,
 }
 
-const FIGURES: &str = "With its `quality_items` (a sale contract's classification standard, in order; empty for none) and its figures: `delivered` (the purchases or sales not canceled allocated to it; in a contract by value, without the reversed ones either), `missing` (`max(quantity - delivered, 0)`, what a close leaves undelivered), `fixed`, `covered`, `uncovered`, `effective_price` (the fixed price, or the average price of a purchase contract's purchases, of a sale contract's fixations, or of the sales of a sale contract at the lousa; null while nothing is priced), `unpriced_delivered` (a sale contract a fixar: delivered grams waiting for a fixation; a contract by value: delivered grams without a price), `average_linked_price`, and the gross margin (`margin_per_sack`, `margin_total`, null with nothing priced on a side; `margin_partial` while a side isn't priced for all of the linked quantity); its current `brokerage` (`null` without a broker): the broker, his `rate` (`kind` `per_sack` or `fixed` with `value` in cents, or `percentage` with `value` a decimal string), and his `due_on` (`null` while none is agreed), read with `contract:read`, and what the company owes him, `commissions_total` (its earned and reverted commissions) and its payable (`title_id`, `title_status`, `title_amount`, `title_has_settlements`), all `null` for a caller without `commission:read`; `commission_per_sack` (`null` without a broker), and the margin after both sides' commissions (`margin_after_commission_per_sack`, `margin_after_commission_total`, `null` when the margin is); `additional_buyers_count` and, on a sale contract only, `buyers` (the principal first, `principal: true`, then the additional buyers by name, compared without case or accents, each with its `partner_id`, `name`, and `document`, digits only; `document` is `null` for a caller without `partner:read` and when the stored document is not valid; `name` and `document` are `null` for a partner removed since); a purchase contract has no `buyers`. A contract **by value** has an `agreed_value` in cents instead of a `quantity`: `delivered_value` is the gross value of its priced loads and `missing_value` is `max(agreed_value - delivered_value, 0)`, the three `null` in a contract by quantity; `quantity`, `missing`, and `uncovered` are `null`, `complete` and `over_delivered` compare the values, and a `fixed` commission has no `commission_per_sack`. `pricing` `board_price` is only of a sale contract by value: each sale takes the lousa in effect at its moment plus `premium`";
+const FIGURES: &str = "With its `quality_items` (a sale contract's classification standard) and its figures: `delivered` (the purchases or sales not canceled allocated to it), `missing` (what a close leaves undelivered), `fixed`, `covered`, `uncovered`, `effective_price` (the fixed price, or the average price of a purchase contract's purchases, of a sale contract's fixations, or of the sales of a sale contract at the lousa; null while nothing is priced), `unpriced_delivered` (a sale contract a fixar: delivered grams waiting for a fixation; a contract by value: delivered grams without a price), `average_linked_price`, and the gross margin (`margin_per_sack`, `margin_total`, null with nothing priced on a side; `margin_partial` while a side isn't priced for all of the linked quantity); its current `brokerage` (`null` without a broker): the broker, his `rate` (`kind` `per_sack` or `fixed` with `value` in cents, or `percentage` with `value` a decimal string), and his `due_on` (`null` while none is agreed), read with `contract:read`, and what the company owes him, `commissions_total` (its earned and reverted commissions) and its payable (`title_id`, `title_status`, `title_amount`, `title_has_settlements`), all `null` for a caller without `commission:read`; `commission_per_sack` (`null` without a broker), and the margin after both sides' commissions (`margin_after_commission_per_sack`, `margin_after_commission_total`, `null` when the margin is); `additional_buyers_count` and, on a sale contract only, `buyers` (the principal first, `principal: true`; `document` is `null` without `partner:read` or when not valid, and `name` and `document` for a partner removed since). A contract **by value** has an `agreed_value` in cents instead of a `quantity`: `delivered_value` is the gross value of its priced loads and `missing_value` is `max(agreed_value - delivered_value, 0)`, the three `null` in a contract by quantity; `quantity`, `missing`, and `uncovered` are `null`, `complete` and `over_delivered` compare the values, and a `fixed` commission has no `commission_per_sack`. `pricing` `board_price` is only of a sale contract by value: each sale takes the lousa in effect at its moment plus `premium`";
 
 #[utoipa::path(
     post,
@@ -983,7 +1003,7 @@ pub async fn get(
     params(("id" = Uuid, Path, description = "The contract's id")),
     request_body(
         content = UpdateContractBody,
-        description = "Only the fields that change; `null` clears `notes`, `payment_term_days`, `payment_due_on`, `price_per_sack`, or `premium`. The number changes any time, also on a closed contract, trimmed, and never back to `null` once the contract has one (`null` on a contract without a number changes nothing); a typed `NNN/AAAA` moves the sequence of its kind and year. The notes, the delivery period, and the payment term change any time (for purchases and sales from then on); the quantity, never below what is delivered, fixed, or linked; the pricing, the premium, the modality, and the harvest, only before any purchase, sale, or fixation (the harvest also only without links). A sale contract's `quality_items` replace its whole classification standard while it is open, whatever was delivered (an empty list removes it; the company's standard doesn't change), in the shape of `finance_quality_standard_update`'s `items`; a purchase contract takes none. `brokerage` changes the broker, his commission, or his date at any time, also on a closed contract (only the fields that change; `due_on: null` clears the date), and `brokerage: null` removes the broker. Before any payment of the broker's payable, the change applies to the whole brokerage (a new rate values its commissions again, a new broker takes them and the payable, a date generates or moves the payable, and removing the broker removes the brokerage, its commissions, and its payable); after a payment, what was earned stays, and a new brokerage with the new terms takes the deliveries from then on, except a `fixed` amount of the same broker, which changes in place, never below what was paid. `additional_buyer_ids` replaces the contract's additional buyers (`[]` removes them all) at any time, also on a closed contract, with the rules of `finance_contract_register`; a buyer that a sale of the contract not canceled names stays"
+        description = "Only the fields that change; `null` clears `notes`, `payment_term_days`, `payment_due_on`, `price_per_sack`, or `premium`. The number changes any time, also on a closed contract, trimmed, and never back to `null` once the contract has one (`null` on a contract without a number changes nothing); a typed `NNN/AAAA` moves the sequence of its kind and year. The notes, the delivery period, and the payment term change any time (for purchases and sales from then on); the quantity, never below what is delivered, fixed, or linked; the pricing, the premium, the modality, and the harvest, only before any purchase, sale, or fixation (the harvest also only without links). A sale contract's `quality_items` replace its whole classification standard while it is open, whatever was delivered (an empty list removes it; the company's standard doesn't change), in the shape of `finance_quality_standard_update`'s `items`; a purchase contract takes none. `brokerage` changes the broker, his commission, or his date at any time, also on a closed contract (only the fields that change; `due_on: null` clears the date), and `brokerage: null` removes the broker. Before any payment of the broker's payable, the change applies to the whole brokerage (a new rate values its commissions again, a new broker takes them and the payable, a date generates or moves the payable, and removing the broker removes the brokerage, its commissions, and its payable); after a payment, what was earned stays, and a new brokerage with the new terms takes the deliveries dated from that day on, except a `fixed` amount of the same broker, which changes in place, never below what was paid. `additional_buyer_ids` replaces the contract's additional buyers (`[]` removes them all) at any time, also on a closed contract, with the rules of `finance_contract_register`; a buyer that a sale of the contract not canceled names stays"
     ),
     responses(
         (status = 200, description = "The contract with the changes", body = ContractBody),
@@ -1003,10 +1023,15 @@ pub async fn update(
     ApiJson(body): ApiJson<UpdateContractBody>,
 ) -> Result<Json<ContractBody>, UseCaseError> {
     let response = UpdateContractUseCase::new(finance.repositories.clone(), finance.ports.clone())
-        .with_broker_leftover(
-            body.brokerage_leftover
-                .map(|leftover| (leftover.keeps, leftover.reason)),
-        )
+        .with_broker_leftover(body.brokerage_leftover.map(|leftover| {
+            (
+                Leftover {
+                    keeps: leftover.keeps,
+                    passes: leftover.passes,
+                },
+                leftover.reason,
+            )
+        }))
         .handle(
             &actor,
             UpdateContractRequest {

@@ -97,6 +97,10 @@ pub struct SourceState {
     pub fail: Option<SourceError>,
     pub start_cursor_calls: Vec<DateTime<Utc>>,
     pub window_calls: Vec<(DateTime<Utc>, Option<String>)>,
+    /// When each `read_window` began, failed ones too, on the clock a paused test controls.
+    pub window_times: Vec<tokio::time::Instant>,
+    /// How long each `read_window` takes.
+    pub window_takes: std::time::Duration,
     pub since_calls: Vec<(String, Vec<String>)>,
     /// `Some`: the brand has a change log with these marks; the cursor is an index.
     pub changes: Option<Vec<ChangeMark>>,
@@ -199,6 +203,14 @@ impl ScaleSource for FakeSource {
         limit: u32,
         after: Option<&str>,
     ) -> Result<WindowPage, SourceError> {
+        let takes = {
+            let mut s = self.state();
+            s.window_times.push(tokio::time::Instant::now());
+            s.window_takes
+        };
+        if !takes.is_zero() {
+            tokio::time::sleep(takes).await;
+        }
         let mut s = self.state();
         if let Some(e) = &s.fail {
             return Err(e.clone());

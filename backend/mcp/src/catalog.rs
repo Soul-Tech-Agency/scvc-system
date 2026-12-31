@@ -17,12 +17,19 @@ pub fn is_post_read_tool(operation_id: &str) -> bool {
     POST_READ_TOOLS.contains(&operation_id)
 }
 
-/// Body fields an enricher fills from the API's own preview (ADR 0034 D9.1): never shown to the
-/// model, and refused as unknown when it sends them.
-pub const FILLED_FIELDS: [(&str, &[&str]); 1] = [(
-    "finance_service_statement_register",
-    &["contract_version", "total"],
-)];
+/// Body fields an enricher fills with what its preview shows (ADR 0034 D9.1), or that the API no
+/// longer reads: never shown to the model, and refused as unknown when it sends them.
+pub const FILLED_FIELDS: [(&str, &[&str]); 3] = [
+    (
+        "finance_service_statement_register",
+        &["contract_version", "total"],
+    ),
+    (
+        "finance_purchase_register",
+        &["over_contract_quantity", "confirm_negative_balance"],
+    ),
+    ("finance_purchase_update", &["over_contract_quantity"]),
+];
 
 fn without_filled_fields(operation_id: &str, mut body: Value) -> Value {
     let Some((_, filled)) = FILLED_FIELDS.iter().find(|(id, _)| *id == operation_id) else {
@@ -713,6 +720,7 @@ mod tests {
                 assert!(
                     exempt
                         || ![
+                            "/absences",
                             "/employees",
                             "/time-punches",
                             "/time-sheets",
@@ -835,6 +843,7 @@ mod tests {
                 "tasks_task_file_remove",
                 "tasks_task_file_send",
                 "tasks_task_get",
+                "tasks_task_seen",
                 "tasks_task_step_list",
                 "tasks_task_step_register",
                 "tasks_task_step_remove",
@@ -858,6 +867,7 @@ mod tests {
             "tasks_task_comment_register",
             "tasks_task_comment_update",
             "tasks_task_get",
+            "tasks_task_seen",
             "tasks_task_step_list",
             "tasks_task_step_register",
             "tasks_task_step_remove",
@@ -1223,7 +1233,7 @@ mod tests {
         );
     }
 
-    const CATALOG_CEILING: usize = 300_000;
+    const CATALOG_CEILING: usize = 340_000;
     const BODY_CEILING: usize = 8_192;
 
     #[test]

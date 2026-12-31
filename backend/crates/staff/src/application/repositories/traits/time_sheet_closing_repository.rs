@@ -4,15 +4,21 @@ use shared_kernel::RepositoryError;
 use shared_kernel::events::ActionPerformed;
 use uuid::Uuid;
 
+use crate::enterprise::entities::absence::Absence;
 use crate::enterprise::entities::time_sheet_closing::TimeSheetClosing;
+use crate::enterprise::entities::work_schedule::WorkSchedule;
 use crate::enterprise::value_objects::month::Month;
 
-/// The employee's punches as they were when his sheet was read: any punch recorded, changed, or
-/// disregarded since gives another value.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PunchesRead {
-    pub count: i64,
-    pub versions: i64,
+/// What makes the employee's sheet, as it was when the sheet was read: any punch recorded, changed,
+/// or disregarded since, and any change of his record, schedules or absences, gives another value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SheetRead {
+    /// `None` without such an employee in the company.
+    pub employee_version: Option<i64>,
+    pub punches: i64,
+    pub punch_versions: i64,
+    pub schedules: Vec<WorkSchedule>,
+    pub absences: Vec<Absence>,
 }
 
 #[async_trait]
@@ -37,18 +43,19 @@ pub trait TimeSheetClosingRepository: Send + Sync {
         since: DateTime<Utc>,
     ) -> Result<Vec<TimeSheetClosing>, RepositoryError>;
 
-    async fn punches_read(
+    async fn sheet_read(
         &self,
         company_id: Uuid,
         employee_id: Uuid,
-    ) -> Result<PunchesRead, RepositoryError>;
+    ) -> Result<SheetRead, RepositoryError>;
 
-    /// `read` is taken before the sheet that was checked; under the employee's lock, which every
-    /// punch write takes too, another value is a conflict.
+    /// `read` is taken before the employee and the sheet that were checked; under his lock, which
+    /// every write of his record, punches, schedules and absences takes too, another value is a
+    /// conflict.
     async fn register(
         &self,
         closing: &TimeSheetClosing,
-        read: PunchesRead,
+        read: SheetRead,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError>;
 

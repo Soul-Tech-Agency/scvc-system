@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use crate::enterprise::entities::import::{MAX_IMPORT_ROWS, Problem};
 
 pub const MAX_FIELDS: usize = 64;
@@ -26,10 +28,44 @@ impl Encoding {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Table {
-    pub encoding: Encoding,
-    pub separator: char,
+    /// `None`, as the separator, when the file is an Excel sheet.
+    pub encoding: Option<Encoding>,
+    pub separator: Option<char>,
     pub header: Vec<String>,
     pub rows: Vec<(u32, Vec<String>)>,
+    /// What the person must know about an Excel sheet, besides its cells.
+    pub warnings: Vec<Problem>,
+    /// The number and column of each cell Excel shows with leading zeros its number doesn't have.
+    pub lost_zeros: HashSet<(u32, usize)>,
+}
+
+impl Table {
+    pub fn new(
+        encoding: Option<Encoding>,
+        separator: Option<char>,
+        records: Vec<(u32, Vec<String>)>,
+    ) -> Result<Self, Problem> {
+        let mut rows = records.into_iter();
+        let Some((_, header)) = rows.next() else {
+            return Err(Problem::error(
+                None,
+                None,
+                "file_empty",
+                "O arquivo não tem linhas.".to_string(),
+            ));
+        };
+        Ok(Self {
+            encoding,
+            separator,
+            header: header
+                .into_iter()
+                .map(|name| name.trim().to_string())
+                .collect(),
+            rows: rows.collect(),
+            warnings: Vec::new(),
+            lost_zeros: HashSet::new(),
+        })
+    }
 }
 
 fn windows_1252(byte: u8) -> char {
@@ -75,7 +111,7 @@ fn detect_separator(text: &str) -> char {
         .map_or(';', |(separator, _)| *separator)
 }
 
-fn too_many_rows() -> Problem {
+pub(super) fn too_many_rows() -> Problem {
     Problem::error(
         None,
         None,
@@ -84,7 +120,7 @@ fn too_many_rows() -> Problem {
     )
 }
 
-fn too_many_columns(row: u32) -> Problem {
+pub(super) fn too_many_columns(row: u32) -> Problem {
     Problem::error(
         Some(row),
         None,
@@ -173,24 +209,7 @@ pub fn parse(bytes: &[u8]) -> Result<Table, Problem> {
         ));
     }
     let separator = detect_separator(&text);
-    let mut rows = records(&text, separator)?.into_iter();
-    let Some((_, header)) = rows.next() else {
-        return Err(Problem::error(
-            None,
-            None,
-            "file_empty",
-            "O arquivo não tem linhas.".to_string(),
-        ));
-    };
-    Ok(Table {
-        encoding,
-        separator,
-        header: header
-            .into_iter()
-            .map(|name| name.trim().to_string())
-            .collect(),
-        rows: rows.collect(),
-    })
+    Table::new(Some(encoding), Some(separator), records(&text, separator)?)
 }
 
 #[cfg(test)]
@@ -204,8 +223,8 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(table.separator, ';');
-        assert_eq!(table.encoding, Encoding::Utf8);
+        assert_eq!(table.separator, Some(';'));
+        assert_eq!(table.encoding, Some(Encoding::Utf8));
         assert_eq!(table.header, ["cpf", "nome", "valor"]);
         assert_eq!(
             table.rows,
@@ -233,12 +252,12 @@ mod tests {
     #[test]
     fn falls_back_to_latin1_and_detects_commas_and_tabs() {
         let latin = parse(b"cargo,valor\nOperador de m\xe1quinas,10.5\n").unwrap();
-        assert_eq!(latin.encoding, Encoding::Windows1252);
-        assert_eq!(latin.separator, ',');
+        assert_eq!(latin.encoding, Some(Encoding::Windows1252));
+        assert_eq!(latin.separator, Some(','));
         assert_eq!(latin.rows[0].1[0], "Operador de máquinas");
 
         let tabs = parse("cpf\tvalor\n1\t2\n".as_bytes()).unwrap();
-        assert_eq!(tabs.separator, '\t');
+        assert_eq!(tabs.separator, Some('\t'));
     }
 
     #[test]
@@ -260,7 +279,7 @@ mod tests {
     fn windows_1252_punctuation_is_decoded() {
         let table = parse(b"cargo;valor\nOpera\xe7\xe3o \x96 \x93turno\x94;1\n").unwrap();
 
-        assert_eq!(table.encoding, Encoding::Windows1252);
+        assert_eq!(table.encoding, Some(Encoding::Windows1252));
         assert_eq!(
             table.rows[0].1[0],
             "Operação \u{2013} \u{201C}turno\u{201D}"

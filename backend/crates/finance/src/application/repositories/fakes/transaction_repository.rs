@@ -118,7 +118,13 @@ impl TransactionRepository for FakeFinance {
             .transactions
             .iter()
             .filter(|transaction| {
-                transaction.company_id() == company_id && !transaction.is_removed()
+                transaction.company_id() == company_id
+                    && (!transaction.is_removed()
+                        || filter.reversed
+                            && matches!(
+                                transaction.origin(),
+                                TransactionOrigin::Manual(_) | TransactionOrigin::Transfer(_)
+                            ))
             })
             .filter(|transaction| {
                 filter

@@ -43,7 +43,12 @@ function serveStock(rows: ReturnType<typeof negatives>) {
   const served = serveBalances((query) =>
     state.rows.filter(
       (row) =>
-        !(state.closed && query.get("exclude_closed_harvests") === "true" && row.harvest_id === OLD.id) &&
+        !(
+          state.closed &&
+          query.get("exclude_closed_harvests") === "true" &&
+          row.harvest_id === OLD.id &&
+          row.owner_id !== null
+        ) &&
         (query.get("harvest_id") === null || row.harvest_id === query.get("harvest_id")),
     ),
   );
@@ -58,7 +63,7 @@ async function rowsShown(count: number) {
   );
 }
 
-describe("StockBalancesPage: a closed harvest raises no warning", () => {
+describe("StockBalancesPage: a partner's balance in a closed harvest raises no warning", () => {
   beforeEach(() => {
     resetNavigation();
     serveHarvests(() => [CURRENT, OLD]);
@@ -93,6 +98,24 @@ describe("StockBalancesPage: a closed harvest raises no warning", () => {
     state.closed = false;
     await queryClient.invalidateQueries({ queryKey: stockBalanceKeys.all });
     expect(await screen.findByText("3 saldos negativos.")).toBeInTheDocument();
+  });
+
+  it("still warns of the company's own balance in a closed harvest, and opens it", async () => {
+    const own = aStockBalance({
+      owner_id: null,
+      owner_name: null,
+      harvest_id: OLD.id,
+      harvest_name: OLD.name,
+      quantity: -1_200_000,
+      negative: true,
+    });
+    serveStock([...closedThree, own]);
+    renderPage(<StockBalancesPage />);
+
+    expect(await screen.findByText("1 saldo negativo.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Ver saldos negativos" }));
+
+    await rowsShown(1);
   });
 
   it("follows the harvest: 2 open, gone when it closes, 2 again when it reopens", async () => {

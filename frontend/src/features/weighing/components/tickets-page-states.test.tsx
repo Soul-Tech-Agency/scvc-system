@@ -6,14 +6,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SEARCH_DEBOUNCE_MS } from "@/components/shared/search-input";
 import { notify } from "@/lib/notify";
-import { aProduct, errorBody, aPartnerDetail, aPartnerListItem } from "@/test/factories";
+import { aProduct, aScaleReviewSummary, errorBody, aPartnerDetail, aPartnerListItem } from "@/test/factories";
 import { setViewportWidth } from "@/test/match-media";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
 
-import { scaleReviewKeys, ticketKeys } from "../api/keys";
+import { ticketKeys } from "../api/keys";
 import type { Ticket } from "../api/tickets";
 import {
   aDoNotPost,
@@ -248,7 +248,7 @@ describe("TicketsPage states", () => {
       expect(screen.getByRole("combobox", { name: "Correção: Todos" })).toBeInTheDocument();
     });
 
-    it("offers the nine situations in the words of the spec", async () => {
+    it("offers the eleven situations in the words of the spec", async () => {
       serveTickets(() => [posted]);
       renderPage(<TicketsPage />);
 
@@ -265,6 +265,8 @@ describe("TicketsPage states", () => {
         "Lançamento desfeito",
         "Conferir duplicado",
         "Não lançado",
+        "Esperando aprovação",
+        "Recusado na aprovação",
       ]);
     });
 
@@ -641,11 +643,16 @@ describe("TicketsPage states", () => {
     it("undoes a launch from the row, toasts, and reads the list, the count, and the summary of the bell again", async () => {
       let counts = 0;
       let lists = 0;
+      let summaries = 0;
       const success = vi.spyOn(notify, "success");
       server.use(
+        http.get("/scale-reviews/summary", ({ response }) => {
+          summaries += 1;
+          return response(200).json({ data: aScaleReviewSummary() });
+        }),
         http.get("/tickets", ({ request, response }) => {
           const query = new URL(request.url).searchParams;
-          if (query.get("per_page") === "1") {
+          if (query.get("possible_duplicate") === "true") {
             counts += 1;
             return response(200).json({ data: [], meta: { page: 1, per_page: 1, total: 0 } });
           }
@@ -656,18 +663,17 @@ describe("TicketsPage states", () => {
           response(200).json({ data: { ...posted, stock_status: "reversal_requested" } satisfies Ticket }),
         ),
       );
-      const { queryClient } = renderPage(<TicketsPage />);
-      queryClient.setQueryData(scaleReviewKeys.summary(), null);
+      renderPage(<TicketsPage />);
 
       await userEvent.click(within(await openMenu("48213")).getByRole("menuitem", { name: "Desfazer lançamento" }));
       const dialog = await screen.findByRole("alertdialog", { name: "Desfazer o lançamento do ticket 48213?" });
-      const before = { counts, lists };
+      const before = { counts, lists, summaries };
       await confirmUndo(dialog);
 
       await waitFor(() => expect(success).toHaveBeenCalledWith("Desfazendo o lançamento no estoque."));
       await waitFor(() => expect(lists).toBeGreaterThan(before.lists));
       await waitFor(() => expect(counts).toBeGreaterThan(before.counts));
-      expect(queryClient.getQueryState(scaleReviewKeys.summary())?.isInvalidated).toBe(true);
+      await waitFor(() => expect(summaries).toBeGreaterThan(before.summaries));
     });
 
     it("relaunches from the row and toasts what the stock answered", async () => {
@@ -835,10 +841,12 @@ describe("TicketsPage states", () => {
     });
 
     it.each([
-      ["conferir_duplicado", { possible_duplicate: "true", awaiting_month: null, do_not_post: null, stock_status: null }],
-      ["nao_lancado", { possible_duplicate: null, awaiting_month: null, do_not_post: "true", stock_status: null }],
-      ["rejected", { possible_duplicate: "false", awaiting_month: "false", do_not_post: null, stock_status: "rejected" }],
-      ["skipped", { possible_duplicate: null, awaiting_month: null, do_not_post: "false", stock_status: "skipped" }],
+      ["conferir_duplicado", { possible_duplicate: "true", awaiting_month: null, do_not_post: null, stock_status: null, manual_approval: null }],
+      ["nao_lancado", { possible_duplicate: null, awaiting_month: null, do_not_post: "true", stock_status: null, manual_approval: null }],
+      ["esperando_aprovacao", { possible_duplicate: null, awaiting_month: null, do_not_post: null, stock_status: null, manual_approval: "waiting" }],
+      ["aprovacao_recusada", { possible_duplicate: null, awaiting_month: null, do_not_post: null, stock_status: null, manual_approval: "refused" }],
+      ["rejected", { possible_duplicate: "false", awaiting_month: "false", do_not_post: null, stock_status: "rejected", manual_approval: "none" }],
+      ["skipped", { possible_duplicate: null, awaiting_month: null, do_not_post: "false", stock_status: "skipped", manual_approval: null }],
     ])("sends the filter of %s", async (situacao, expected) => {
       const served = serveTickets(() => [undone]);
       renderPage(<TicketsPage />, { searchParams: `?situacao=${situacao}&periodo=todos` });
@@ -850,6 +858,7 @@ describe("TicketsPage states", () => {
         awaiting_month: query.get("awaiting_month"),
         do_not_post: query.get("do_not_post"),
         stock_status: query.get("stock_status"),
+        manual_approval: query.get("manual_approval"),
       }).toEqual(expected);
     });
 

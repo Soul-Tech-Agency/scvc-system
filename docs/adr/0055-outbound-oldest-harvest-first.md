@@ -40,7 +40,7 @@ The rule applies to the tickets posted after it is turned on. Reposting earlier 
 
 ## D5. Turned on (user, 2026-12-29)
 
-`inventory::subscribers` uses `OutboundHarvest::OldestFirst`. It applies to the exits posted from then on; nothing already posted is recalculated. The user confirmed the oldest first and that a harvest may be picked by hand, so a harvest named in the request always wins. He expects loads sem safra to be rare; the recorded order (sem safra first) stays. `subscribers_with(.., OutboundHarvest::MostRecent)` is the way back to ADR 0013 D2.
+`inventory::subscribers` uses `OutboundHarvest::OldestFirst`. It applies to the exits posted from then on; nothing already posted is recalculated. The user confirmed the oldest first and that a harvest may be picked by hand, so a harvest named in the request always wins. He expects loads sem safra to be rare; the recorded order (sem safra first) stays. `subscribers_with(.., OutboundHarvest::MostRecent)` is the way back to ADR 0013 D2. Once `finance` charges the withdrawal fee on `covered_quantity`, that way back charges less from who has grain in two harvests: the load leaves one of them only, and what it lacks there counts as not covered.
 
 ## D6. A split ticket posted again keeps its harvests (AC-9)
 

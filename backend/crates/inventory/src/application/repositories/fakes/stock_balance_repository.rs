@@ -12,6 +12,7 @@ use crate::application::repositories::traits::stock_balance_repository::{
     SeenBalance, StockBalanceFilter, StockBalanceRepository,
 };
 use crate::enterprise::entities::stock_balance::{StockBalance, StockBalanceRecord};
+use crate::enterprise::value_objects::crop::Crop;
 
 #[async_trait]
 impl StockBalanceRepository for FakeMovementRepository {
@@ -46,7 +47,8 @@ impl StockBalanceRepository for FakeMovementRepository {
                         })
                         && (filter.include_zero || *quantity != 0)
                         && (!filter.negative || *quantity < 0)
-                        && harvest_id.is_none_or(|id| !filter.without_harvests.contains(&id))
+                        && (owner_id.is_none() && *quantity < 0
+                            || harvest_id.is_none_or(|id| !filter.without_harvests.contains(&id)))
                         && filter.not_dismissed_by.is_none_or(|user_id| {
                             !dismissed
                                 .get(&(user_id, (*company, *product_id, *owner_id, *harvest_id)))
@@ -109,8 +111,10 @@ impl StockBalanceRepository for FakeMovementRepository {
         let hidden: Vec<((Uuid, BalanceKey), i64)> = seen
             .iter()
             .filter(|seen| {
-                seen.harvest_id
-                    .is_none_or(|id| !without_harvests.contains(&id))
+                seen.owner_id.is_none()
+                    || seen
+                        .harvest_id
+                        .is_none_or(|id| !without_harvests.contains(&id))
             })
             .filter_map(|seen| {
                 let key = (company_id, seen.product_id, seen.owner_id, seen.harvest_id);
@@ -131,5 +135,30 @@ impl StockBalanceRepository for FakeMovementRepository {
             .unwrap()
             .push(action.after(json!({ "balances": found })));
         Ok(found)
+    }
+
+    async fn partner_grain_by_harvest(
+        &self,
+        company_id: Uuid,
+        owner_id: Uuid,
+        crop: Crop,
+        harvest_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, i64>, RepositoryError> {
+        let products = self.products.lock().unwrap();
+        let mut quantities = HashMap::new();
+        for ((company, product_id, owner, harvest_id), (quantity, _)) in
+            self.balances.lock().unwrap().iter()
+        {
+            if let Some(harvest_id) = harvest_id.filter(|id| harvest_ids.contains(id))
+                && *company == company_id
+                && *owner == Some(owner_id)
+                && products
+                    .get(product_id)
+                    .is_some_and(|product| product.category().grain_crop() == Some(crop))
+            {
+                *quantities.entry(harvest_id).or_insert(0) += quantity;
+            }
+        }
+        Ok(quantities)
     }
 }

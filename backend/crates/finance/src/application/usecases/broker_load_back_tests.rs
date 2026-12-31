@@ -1,0 +1,606 @@
+//! A paid broker left with a choice about what he still had to receive (user, 2026-12-30). A load of
+//! his launched again stays as the choice left it, and one entered late pays the new broker by the
+//! old rate: the contract never owes more than it did.
+use chrono::Utc;
+use shared_kernel::Caller;
+use shared_kernel::events::{ActionPerformed, MovementRegistered};
+use shared_kernel::value_objects::MovementKind;
+use uuid::Uuid;
+
+use super::Repositories;
+use super::brokerage::{BrokerageInput, BrokeragePatch, Leftover, RateInput, RateValueInput};
+use super::contract::update::{UpdateContractRequest, UpdateContractUseCase};
+use super::fixation::register::{RegisterFixationRequest, RegisterFixationUseCase};
+use super::fixation::remove::{RemoveFixationRequest, RemoveFixationUseCase};
+use super::fixtures::{Kit, date, inbox, moment, sacks};
+use super::movement::apply::{ApplyMovementRequest, ApplyMovementUseCase, MovementOutcome};
+use super::purchase::ContractInput;
+use super::purchase::update::{UpdatePurchaseRequest, UpdatePurchaseUseCase};
+use super::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
+use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::enterprise::entities::brokerage::{Brokerage, BrokerageTerms};
+use crate::enterprise::entities::commission::Commission;
+use crate::enterprise::entities::contract::{Contract, ContractTerms};
+use crate::enterprise::entities::purchase::{Purchase, PurchaseDraft};
+use crate::enterprise::entities::sale::{Sale, SaleDraft};
+use crate::enterprise::entities::title::Title;
+use crate::enterprise::value_objects::calendar::date_of;
+use crate::enterprise::value_objects::commission_rate::CommissionRate::{
+    self, Fixed, PerSack, Percentage,
+};
+use crate::enterprise::value_objects::contract_kind::ContractKind;
+use crate::enterprise::value_objects::payment_modality::PaymentModality;
+use crate::enterprise::value_objects::pricing::Pricing;
+use crate::enterprise::value_objects::title_origin::TitleOrigin;
+
+/// A sack of R$ 100,00: 500 of them earn R$ 50,00 at R$ 0,10 a sack or at 0,10%.
+const PRICE: i64 = 10_000;
+/// The days of the two loads, both of who leaves.
+pub const DAYS: [&str; 2] = ["2026-03-07T15:00:00Z", "2026-03-08T15:00:00Z"];
+
+/// Both contracts, by the sack and by the value, with the rate of who leaves and the higher one of
+/// who takes his place.
+pub fn cases() -> Vec<(ContractKind, CommissionRate, CommissionRate)> {
+    [ContractKind::Sale, ContractKind::Purchase]
+        .into_iter()
+        .flat_map(|kind| {
+            [
+                (kind, PerSack(10), PerSack(15)),
+                (kind, Percentage(10), Percentage(15)),
+            ]
+        })
+        .collect()
+}
+
+#[derive(Clone, Copy)]
+pub struct Load {
+    /// The sale's movement, or the purchase.
+    id: Uuid,
+    pub ticket: Uuid,
+}
+
+pub struct Scene {
+    kit: Kit,
+    repositories: Repositories,
+    contract: Contract,
+    old: Brokerage,
+    pub loads: Vec<Load>,
+}
+
+impl Scene {
+    async fn empty(
+        repositories: Option<Repositories>,
+        kind: ContractKind,
+        pricing: Pricing,
+        rate: CommissionRate,
+    ) -> Self {
+        let kit = Kit::new();
+        let contract = Contract::new(
+            kit.company_id,
+            ContractTerms {
+                kind,
+                partner_id: match kind {
+                    ContractKind::Purchase => kit.producer,
+                    ContractKind::Sale => kit.buyer,
+                },
+                product_id: kit.soybean.id,
+                harvest_id: kit.harvest.id,
+                quantity: Some(sacks(10_000)),
+                agreed_value: None,
+                pricing,
+                premium: None,
+                payment_modality: if pricing.is_to_be_fixed() {
+                    PaymentModality::OnFixation
+                } else {
+                    PaymentModality::OnDelivery
+                },
+                payment_term_days: None,
+                payment_due_on: None,
+                delivery_from: date("2026-01-01"),
+                delivery_until: date("2026-06-30"),
+                notes: None,
+            },
+        )
+        .unwrap();
+        let old = Brokerage::new(
+            kit.company_id,
+            contract.id(),
+            BrokerageTerms {
+                broker_id: kit.broker,
+                rate,
+                due_on: Some(date("2026-06-30")),
+                on_net: false,
+            },
+        );
+        let scene = Self {
+            repositories: repositories.unwrap_or_else(|| kit.repositories.clone()),
+            kit,
+            contract,
+            old,
+            loads: Vec::new(),
+        };
+        let contract = scene.contract.clone();
+        scene
+            .store(|changes| changes.contracts.push(Stored::New(contract)))
+            .await;
+        let old = scene.old.clone();
+        scene
+            .store(|changes| changes.brokerages.push(Stored::New(old)))
+            .await;
+        scene
+    }
+
+    /// Two loads of 500 sacks, R$ 50,00 each to the broker, with `paid` of it already paid. In the
+    /// fakes, or in the repositories given.
+    pub async fn new(
+        repositories: Option<Repositories>,
+        kind: ContractKind,
+        rate: CommissionRate,
+        paid: i64,
+    ) -> Self {
+        let mut scene = Self::empty(repositories, kind, Pricing::Fixed(PRICE), rate).await;
+        for day in DAYS {
+            let load = scene.launch(Uuid::now_v7(), day, 500).await;
+            scene.loads.push(load);
+        }
+        assert_eq!(scene.owed().await, (10_000, 0));
+        scene.pay(paid).await;
+        scene
+    }
+
+    async fn store(&self, fill: impl FnOnce(&mut Changes)) {
+        let mut changes = Changes::audited(ActionPerformed::new(
+            &Caller::system(None),
+            "finance.test",
+            "test",
+            Uuid::now_v7(),
+        ));
+        fill(&mut changes);
+        let stored = self.repositories.unit_of_work.commit(changes).await;
+        assert!(stored.unwrap());
+    }
+
+    async fn pay(&self, amount: i64) {
+        let mut bill = self.bill(self.old.id()).await.unwrap();
+        bill.settle(1, amount).unwrap();
+        self.store(|changes| changes.titles.push(Stored::Changed(bill)))
+            .await;
+    }
+
+    async fn bill(&self, brokerage_id: Uuid) -> Option<Title> {
+        self.repositories
+            .titles
+            .by_origins(self.kit.company_id, &[TitleOrigin::Brokerage(brokerage_id)])
+            .await
+            .unwrap()
+            .pop()
+    }
+
+    /// What who left and who took his place are owed: the same by their bills and by their
+    /// commissions.
+    pub async fn owed(&self) -> (i64, i64) {
+        let company_id = self.kit.company_id;
+        let brokerages = self
+            .repositories
+            .brokerages
+            .of_contract(company_id, self.contract.id())
+            .await
+            .unwrap();
+        let mut owed = [0_i64; 2];
+        for (index, brokerage) in brokerages.iter().enumerate() {
+            let bill = self.bill(brokerage.id()).await;
+            let commissions = self
+                .repositories
+                .commissions
+                .of_brokerages(company_id, &[brokerage.id()])
+                .await
+                .unwrap();
+            owed[index] = commissions.iter().map(Commission::counted).sum();
+            assert_eq!(bill.map_or(0, |bill| bill.amount()), owed[index]);
+        }
+        (owed[0], owed[1])
+    }
+
+    pub async fn launch(&self, ticket: Uuid, at: &str, sacks_count: i64) -> Load {
+        let kit = &self.kit;
+        if self.contract.kind() == ContractKind::Purchase {
+            let purchase = Purchase::new(PurchaseDraft {
+                company_id: kit.company_id,
+                producer_id: kit.producer,
+                product_id: kit.soybean.id,
+                quantity: sacks(sacks_count),
+                purchased_on: date_of(moment(at)),
+                purchased_at: None,
+                harvest_id: Some(kit.harvest.id),
+            })
+            .unwrap();
+            let id = purchase.id();
+            self.store(|changes| changes.purchases.push(Stored::New(purchase)))
+                .await;
+            UpdatePurchaseUseCase::new(self.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &kit.owner(),
+                    UpdatePurchaseRequest {
+                        id,
+                        contract: Some(ContractInput {
+                            contract_id: self.contract.id(),
+                            board_price_id: None,
+                        }),
+                        ..UpdatePurchaseRequest::default()
+                    },
+                )
+                .await
+                .unwrap();
+            return Load { id, ticket };
+        }
+        let sale = Sale::new(SaleDraft {
+            company_id: kit.company_id,
+            movement_id: Uuid::now_v7(),
+            movement_kind: MovementKind::Exit,
+            ticket_id: Some(ticket),
+            buyer_id: Some(kit.buyer),
+            product_id: kit.soybean.id,
+            quantity: sacks(sacks_count),
+            occurred_at: moment(at),
+            harvest_id: Some(kit.harvest.id),
+        })
+        .unwrap();
+        let (id, movement_id) = (sale.id(), sale.movement_id());
+        self.store(|changes| changes.sales.push(Stored::New(sale)))
+            .await;
+        UpdateSaleUseCase::new(self.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                UpdateSaleRequest {
+                    id,
+                    buyer_id: None,
+                    price_per_sack: None,
+                    contract_id: Some(self.contract.id()),
+                    due_on: None,
+                    version: None,
+                    confirm_end_allocations: None,
+                    confirm_over_contract: None,
+                },
+            )
+            .await
+            .unwrap();
+        Load {
+            id: movement_id,
+            ticket,
+        }
+    }
+
+    /// The stock undoes the load, as when its ticket or its purchase is reversed.
+    pub async fn undo(&self, load: Load) {
+        let purchase = self.contract.kind() == ContractKind::Purchase;
+        let outcome = ApplyMovementUseCase::new(self.repositories.clone(), self.kit.ports.clone())
+            .handle(
+                &self.kit.system(),
+                ApplyMovementRequest {
+                    movement: MovementRegistered {
+                        movement_id: Uuid::now_v7(),
+                        company_id: self.kit.company_id,
+                        product_id: self.kit.soybean.id,
+                        category: "grain".to_string(),
+                        kind: MovementKind::Reversal,
+                        transfer_purpose: None,
+                        counterparty_id: None,
+                        source_ticket_id: None,
+                        input_purchase_id: None,
+                        purchase_id: purchase.then_some(load.id),
+                        reverses_id: Some(load.id),
+                        occurred_at: Utc::now(),
+                        changes: Vec::new(),
+                        origin: None,
+                        grain_debt_action_id: None,
+                        price_per_sack: None,
+                        due_on: None,
+                        residue_of_ticket_id: None,
+                        reverses_transfer_purpose: None,
+                        actor_user_id: None,
+                        covered_quantity: None,
+                    },
+                    inbox: inbox("finance.MovementRegistered"),
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+        assert!(matches!(
+            outcome,
+            MovementOutcome::PurchaseUndone(_) | MovementOutcome::SaleUndone(_)
+        ));
+    }
+
+    /// The broker leaves keeping `keeps`; João takes his place at `rate` and receives `passes`.
+    pub async fn replace(&self, rate: CommissionRate, keeps: i64, passes: Option<i64>) {
+        let next = Uuid::now_v7();
+        self.kit
+            .partners
+            .set(self.kit.company_id, next, "João da Silva");
+        self.change(
+            BrokerageInput {
+                broker_id: Some(next),
+                rate: Some(input_of(rate)),
+                ..BrokerageInput::default()
+            },
+            Some((Leftover { keeps, passes }, "Saiu da região.".to_string())),
+        )
+        .await;
+    }
+
+    async fn change(&self, input: BrokerageInput, leftover: Option<(Leftover, String)>) {
+        UpdateContractUseCase::new(self.repositories.clone(), self.kit.ports.clone())
+            .with_broker_leftover(leftover)
+            .handle(
+                &self.kit.owner(),
+                UpdateContractRequest {
+                    id: self.contract.id(),
+                    number: None,
+                    notes: None,
+                    delivery_from: None,
+                    delivery_until: None,
+                    payment_term_days: None,
+                    payment_due_on: None,
+                    quantity: None,
+                    agreed_value: None,
+                    pricing: None,
+                    price_per_sack: None,
+                    premium: None,
+                    payment_modality: None,
+                    harvest_id: None,
+                    quality_items: None,
+                    brokerage: Some(BrokeragePatch::Set(input)),
+                    barter_purchase_ids: None,
+                    additional_buyer_ids: None,
+                },
+            )
+            .await
+            .unwrap();
+    }
+
+    /// Fixes the price of 500 sacks, and answers the fixation.
+    async fn fix(&self) -> Uuid {
+        RegisterFixationUseCase::new(self.repositories.clone(), self.kit.ports.clone())
+            .handle(
+                &self.kit.owner(),
+                RegisterFixationRequest {
+                    contract_id: self.contract.id(),
+                    quantity: sacks(500),
+                    price_per_sack: PRICE,
+                    fixed_on: date("2026-03-12"),
+                    retry: None,
+                },
+            )
+            .await
+            .unwrap()
+            .data
+            .fixation
+            .id()
+    }
+}
+
+fn input_of(rate: CommissionRate) -> RateInput {
+    RateInput {
+        kind: rate.kind().as_str().to_string(),
+        value: Some(match rate.as_decimal() {
+            Some(percentage) => RateValueInput::Text(percentage),
+            None => RateValueInput::Cents(rate.stored_value()),
+        }),
+    }
+}
+
+/// R$ 100,00 earned, R$ 60,00 paid and kept, and R$ 40,00 passed on or given up.
+#[tokio::test]
+async fn a_load_launched_again_after_the_choice_costs_what_it_did() {
+    for (kind, rate, next_rate) in cases() {
+        for passes in [Some(4_000), None] {
+            for redone in [0, 1] {
+                let scene = Scene::new(None, kind, rate, 6_000).await;
+                scene.replace(next_rate, 6_000, passes).await;
+                let wanted = (6_000, passes.unwrap_or(0));
+                assert_eq!(scene.owed().await, wanted);
+                let load = scene.loads[redone];
+
+                scene.undo(load).await;
+                scene.launch(load.ticket, DAYS[redone], 500).await;
+
+                assert_eq!(scene.owed().await, wanted, "{kind:?} {rate:?} {redone}");
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn it_comes_back_the_same_whatever_was_corrected_and_however_many_times() {
+    for (kind, rate, next_rate) in cases() {
+        for (same_ticket, day, sacks_count) in [
+            (true, DAYS[1], 400),
+            (false, DAYS[1], 500),
+            (false, "2026-03-20T15:00:00Z", 650),
+        ] {
+            let scene = Scene::new(None, kind, rate, 6_000).await;
+            scene.replace(next_rate, 6_000, Some(4_000)).await;
+            let mut load = scene.loads[1];
+
+            for _ in 0..2 {
+                scene.undo(load).await;
+                let ticket = if same_ticket {
+                    load.ticket
+                } else {
+                    Uuid::now_v7()
+                };
+                load = scene.launch(ticket, day, sacks_count).await;
+
+                assert_eq!(
+                    scene.owed().await,
+                    (6_000, 4_000),
+                    "{kind:?} {rate:?} {day}"
+                );
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn both_loads_come_back_in_any_order() {
+    for (kind, rate, next_rate) in cases() {
+        let scene = Scene::new(None, kind, rate, 6_000).await;
+        scene.replace(next_rate, 6_000, Some(4_000)).await;
+        for load in &scene.loads {
+            scene.undo(*load).await;
+        }
+
+        for day in [DAYS[1], DAYS[0]] {
+            scene.launch(Uuid::now_v7(), day, 500).await;
+        }
+
+        assert_eq!(scene.owed().await, (6_000, 4_000), "{kind:?} {rate:?}");
+    }
+}
+
+#[tokio::test]
+async fn what_he_was_still_to_receive_for_a_load_comes_back_with_it() {
+    for (kind, rate, next_rate) in cases() {
+        for (paid, keeps) in [(6_000, 8_000), (2_000, 6_000)] {
+            let scene = Scene::new(None, kind, rate, paid).await;
+            scene.replace(next_rate, keeps, Some(10_000 - keeps)).await;
+
+            scene.undo(scene.loads[1]).await;
+            scene.launch(scene.loads[1].ticket, DAYS[1], 500).await;
+
+            assert_eq!(scene.owed().await, (keeps, 10_000 - keeps));
+            let bill = scene.bill(scene.old.id()).await.unwrap();
+            assert_eq!(bill.settled(), paid);
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_load_whose_whole_commission_left_him_earns_nobody_when_it_comes_back() {
+    for (kind, rate, next_rate) in cases() {
+        for passes in [Some(5_000), None] {
+            let scene = Scene::new(None, kind, rate, 5_000).await;
+            scene.replace(next_rate, 5_000, passes).await;
+            let mut load = scene.loads[1];
+
+            for _ in 0..2 {
+                scene.undo(load).await;
+                load = scene.launch(load.ticket, DAYS[1], 500).await;
+
+                assert_eq!(scene.owed().await, (5_000, passes.unwrap_or(0)));
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_ticket_corrected_to_a_day_of_the_new_broker_stays_with_who_left() {
+    let scene = Scene::new(None, ContractKind::Sale, PerSack(10), 6_000).await;
+    scene.replace(PerSack(15), 6_000, Some(4_000)).await;
+    let (ticket, today) = (scene.loads[1].ticket, Utc::now().to_rfc3339());
+
+    scene.undo(scene.loads[1]).await;
+    scene.launch(ticket, &today, 500).await;
+    assert_eq!(scene.owed().await, (6_000, 4_000));
+
+    scene.launch(Uuid::now_v7(), &today, 500).await;
+    assert_eq!(scene.owed().await, (6_000, 11_500));
+}
+
+/// Undone while its broker was there, a load was not in what the choice shared out: launched again
+/// it is one more, by his rate.
+#[tokio::test]
+async fn a_load_undone_before_he_left_comes_back_as_a_late_one() {
+    for (kind, rate, next_rate) in cases() {
+        for (passes, wanted) in [(Some(2_000), 7_000), (None, 0)] {
+            let scene = Scene::new(None, kind, rate, 3_000).await;
+            scene.undo(scene.loads[1]).await;
+            scene.replace(next_rate, 3_000, passes).await;
+            assert_eq!(scene.owed().await, (3_000, passes.unwrap_or(0)));
+
+            scene.launch(scene.loads[1].ticket, DAYS[1], 500).await;
+
+            assert_eq!(scene.owed().await, (3_000, wanted), "{kind:?} {rate:?}");
+        }
+    }
+}
+
+/// The broker left on 01/04 at 22:30 in Brasília, already 02/04 in UTC: 01/04 is of the new one.
+#[tokio::test]
+async fn a_late_load_of_who_left_pays_the_new_broker_by_the_old_rate() {
+    for (kind, rate, next_rate) in cases() {
+        let scene = Scene::new(None, kind, rate, 6_000).await;
+        scene.replace(next_rate, 6_000, Some(4_000)).await;
+        scene
+            .kit
+            .end_brokerage(scene.old.id(), "2026-04-02T01:30:00Z");
+
+        scene
+            .launch(Uuid::now_v7(), "2026-04-01T02:30:00Z", 500)
+            .await;
+        assert_eq!(scene.owed().await, (6_000, 9_000), "{kind:?} {rate:?}");
+        scene
+            .launch(Uuid::now_v7(), "2026-04-01T03:30:00Z", 500)
+            .await;
+        assert_eq!(scene.owed().await, (6_000, 16_500), "{kind:?} {rate:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_late_load_adds_to_a_fixed_amount_and_no_later_rate_changes_it() {
+    let scene = Scene::new(None, ContractKind::Sale, PerSack(10), 6_000).await;
+    scene.replace(Fixed(30_000), 6_000, Some(4_000)).await;
+    scene
+        .launch(Uuid::now_v7(), "2026-03-20T15:00:00Z", 500)
+        .await;
+    assert_eq!(scene.owed().await, (6_000, 39_000));
+
+    for (rate, wanted) in [
+        (Fixed(20_000), 29_000),
+        (PerSack(15), 9_000),
+        (PerSack(20), 9_000),
+        (Percentage(15), 9_000),
+        (Fixed(10_000), 19_000),
+    ] {
+        let input = BrokerageInput {
+            rate: Some(input_of(rate)),
+            ..BrokerageInput::default()
+        };
+        scene.change(input, None).await;
+
+        assert_eq!(scene.owed().await, (6_000, wanted), "{rate:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_load_still_without_a_price_follows_the_choice_by_the_old_percentage() {
+    for (passes, priced) in [(Some(3_000), 8_000), (None, 0)] {
+        let scene =
+            Scene::empty(None, ContractKind::Sale, Pricing::ToBeFixed, Percentage(10)).await;
+        scene.launch(Uuid::now_v7(), DAYS[0], 500).await;
+        scene.fix().await;
+        scene.launch(Uuid::now_v7(), DAYS[1], 500).await;
+        scene.pay(2_000).await;
+        scene.replace(PerSack(15), 2_000, passes).await;
+        let unpriced = (2_000, passes.unwrap_or(0));
+        assert_eq!(scene.owed().await, unpriced);
+
+        let fixation = scene.fix().await;
+        assert_eq!(scene.owed().await, (2_000, priced));
+        RemoveFixationUseCase::new(scene.repositories.clone(), scene.kit.ports.clone())
+            .handle(
+                &scene.kit.owner(),
+                RemoveFixationRequest {
+                    id: fixation,
+                    reason: None,
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(scene.owed().await, unpriced);
+        scene.fix().await;
+
+        assert_eq!(scene.owed().await, (2_000, priced));
+    }
+}

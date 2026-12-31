@@ -16,11 +16,14 @@ use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
 use crate::application::ports::finance_directory::DirectoryCategoryKind;
 use crate::application::repositories::fakes::store::FakeStore;
 use crate::application::usecases::time_sheet::SheetSources;
+use crate::enterprise::entities::absence::{Absence, NewAbsence};
 use crate::enterprise::entities::employee::{Employee, NewEmployee};
 use crate::enterprise::entities::time_punch::{TimePunch, TimePunchRecord};
 use crate::enterprise::entities::time_sheet_closing::{
     NewClosing, TimeSheetClosing, TimeSheetClosingRecord,
 };
+use crate::enterprise::entities::work_schedule::WorkSchedule;
+use crate::enterprise::value_objects::absence_kind::AbsenceKind;
 use crate::enterprise::value_objects::calendar::date_of;
 use crate::enterprise::value_objects::month::Month;
 use crate::enterprise::value_objects::pairing::PunchRole;
@@ -118,6 +121,9 @@ pub fn conflict_code<T>(result: Result<T, UseCaseError>) -> &'static str {
         other => panic!("expected a conflict, got {other:?}"),
     }
 }
+
+/// 8h00 from Monday to Friday and 4h00 on Saturdays.
+pub const FULL_WEEK: [i32; 7] = [480, 480, 480, 480, 480, 240, 0];
 
 pub struct World {
     pub company_id: Uuid,
@@ -282,6 +288,7 @@ impl World {
                 "71428793860",
                 &[PartnerType::Producer],
             )
+            .with_phone(self.company_id, self.maria.partner_id(), "+5514966665555")
     }
 
     pub fn memberships(&self) -> FakeMembershipDirectory {
@@ -305,6 +312,8 @@ impl World {
         SheetSources {
             punches: self.store.clone(),
             closings: self.store.clone(),
+            schedules: self.store.clone(),
+            absences: self.store.clone(),
             partners: Arc::new(self.partners()),
             memberships: Arc::new(self.memberships()),
             companies: Arc::new(self.companies()),
@@ -367,6 +376,38 @@ impl World {
             .iter()
             .map(|time| self.punch(employee, at(day, time)))
             .collect()
+    }
+
+    /// Saved a minute ago, so a change made now is always another one.
+    pub fn schedule(
+        &self,
+        employee: &Employee,
+        starts_on: &str,
+        minutes: [i32; 7],
+    ) -> WorkSchedule {
+        let schedule = WorkSchedule::new(
+            employee.company_id(),
+            employee.id(),
+            date(starts_on),
+            &minutes,
+            Utc::now() - Duration::minutes(1),
+        )
+        .unwrap();
+        self.store.add_schedule(schedule.clone());
+        schedule
+    }
+
+    pub fn absence(&self, employee: &Employee, kind: &str, first: &str, last: &str) -> Absence {
+        let absence = Absence::new(NewAbsence {
+            company_id: employee.company_id(),
+            employee_id: employee.id(),
+            kind: Some(AbsenceKind::parse(kind).unwrap()),
+            starts_on: Some(date(first)),
+            ends_on: Some(date(last)),
+        })
+        .unwrap();
+        self.store.add_absence(absence);
+        absence
     }
 
     pub fn close_month(&self, employee: &Employee, month: &str) {

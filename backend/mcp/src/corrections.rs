@@ -58,7 +58,7 @@ fn card_line(card: Option<&str>, paid: &Value) -> Option<String> {
 }
 
 impl Batch {
-    /// AC-3b: what earlier purchases of the batch take from one producer's
+    /// What earlier purchases of the batch take from one producer's
     /// balance of a product and harvest.
     pub fn purchased(&self, key: (Uuid, Uuid, Option<Uuid>)) -> i64 {
         self.purchased.get(&key).copied().unwrap_or_default()

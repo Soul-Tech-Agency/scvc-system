@@ -15,7 +15,8 @@ const EMPLOYEE_OPERATIONS: [&str; 4] = [
 const WITHOUT_EMPLOYEE_DATA: [&str; 2] =
     ["payroll_charge_profile_list", "payroll_cost_center_list"];
 const EMPLOYEE_ACTIONS: [&str; 3] = ["staff.", "payroll.", "finance.employee_payment."];
-const EMPLOYEE_ROUTES: [&str; 6] = [
+const EMPLOYEE_ROUTES: [&str; 7] = [
+    "/absences",
     "/employees",
     "/employee-payments",
     "/payroll",
@@ -323,6 +324,7 @@ pub fn filter_employees(
     if employees.names_payroll(body) {
         return Err(UNAVAILABLE);
     }
+    hide_former_member_names(body);
     if operation_id == "tasks_task_people" {
         drop_employee_items(body);
     } else if operation_id.starts_with("tasks_") {
@@ -463,6 +465,23 @@ fn drop_employee_items(body: &mut Value) {
             item.as_object()
                 .is_none_or(|item| !is_hidden_employee(item))
         });
+    }
+}
+
+/// Every person answered with `member: false`, at any depth, keeps the id and has a `null` name.
+/// Runs in every operation, since a write's answer is filtered without its operation id.
+fn hide_former_member_names(value: &mut Value) {
+    match value {
+        Value::Object(fields) => {
+            if fields.get("member") == Some(&Value::Bool(false))
+                && let Some(name) = fields.get_mut("name")
+            {
+                *name = Value::Null;
+            }
+            fields.values_mut().for_each(hide_former_member_names);
+        }
+        Value::Array(items) => items.iter_mut().for_each(hide_former_member_names),
+        _ => {}
     }
 }
 
@@ -754,6 +773,29 @@ mod tests {
     }
 
     #[test]
+    fn a_former_member_has_no_name_in_a_read_nor_in_a_write_answer_in_any_scope() {
+        let former = "0192f0aa-0000-7000-8000-00000000eeee";
+        let ana = json!({ "user_id": "0192f0aa-0000-7000-8000-00000000bbbb", "name": "Ana",
+            "member": true });
+        let person = |name: Value| {
+            json!({ "kind": "member", "id": former, "user_id": former, "name": name,
+                "member": false, "access": false, "status": "removed" })
+        };
+        let body = |name: Value| {
+            json!({ "data": { "number": 7, "requester": ana.clone(),
+                "responsibles": [person(name.clone())],
+                "observations": [{ "author": { "user_id": former, "name": name, "member": false } }] } })
+        };
+        for operation_id in ["tasks_task_get", ""] {
+            for filter in [apply, full] {
+                let mut answer = body(json!("Beto da Conta"));
+                filter(operation_id, &mut answer, &with_the_employee()).unwrap();
+                assert_eq!(answer, body(Value::Null), "{operation_id}");
+            }
+        }
+    }
+
+    #[test]
     fn a_full_scope_hides_the_employee_responsible_too() {
         let mut task = json!({ "data": { "number": 12, "caller_is_responsible": true,
             "responsibles": [employee_responsible()] } });
@@ -945,6 +987,7 @@ mod tests {
             { "id": "r3", "route": "/employees/{id}", "params": {} },
             { "id": "r4", "route": "/partners/{id}", "params": { "id": "e1" } },
             { "id": "r5", "route": "/employeesx", "params": {} },
+            { "id": "r6", "route": "/absences/{id}", "params": {} },
         ] });
         full("audit_request_record_list", &mut requests, &employees()).unwrap();
         let kept: Vec<&str> = requests["data"]

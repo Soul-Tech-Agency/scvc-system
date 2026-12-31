@@ -389,6 +389,7 @@ async fn a_waived_withdrawal_is_stored_exported_and_purged_with_the_service_tabl
         residue_of_ticket_id: None,
         reverses_transfer_purpose: None,
         actor_user_id: None,
+        covered_quantity: None,
         movement_id: Uuid::now_v7(),
         company_id: pg.kit.company_id,
         product_id: pg.kit.soybean.id,
@@ -464,7 +465,7 @@ async fn a_waived_withdrawal_is_stored_exported_and_purged_with_the_service_tabl
     let header = withdrawals.lines().next().unwrap();
     assert!(header.ends_with(
         "Isenta pelo contrato de serviço;Quantidade isenta (kg);Quantidade cobrada (kg);\
-         Isenção da taxa"
+         Isenção da taxa;Quantidade coberta pelo saldo (kg)"
     ));
     assert!(withdrawals.contains(&contract.id().to_string()));
 

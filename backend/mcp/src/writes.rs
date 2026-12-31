@@ -711,7 +711,6 @@ impl Assistant {
             }
             let header = format!("{confirmation}; item={index}; batch={batch}");
             let invoice = invoice_write(&method, path);
-            let purchase = purchase_write(&method, path);
             let reverse = reverse_write(&method, path);
             let timeout = write_timeout(&method, path);
             let unconfirmed = || unconfirmed_item(index, invoice, path, &item["body"]);
@@ -797,12 +796,6 @@ impl Assistant {
                 }
                 (status, _) if status.is_server_error() => {
                     results.push(unconfirmed());
-                }
-                (_, Some(code)) if purchase && code == enrichers::NEGATIVE_UNCONFIRMED => {
-                    results.push(json!({
-                        "index": index, "status": "failed", "code": code, "message": message,
-                        "hint": enrichers::NEW_PREVIEW,
-                    }));
                 }
                 (_, Some(code)) if reverse && code == enrichers::NEGATIVE_UNCONFIRMED => {
                     results.push(json!({
@@ -904,19 +897,6 @@ fn refusal(response: &ApiResponse) -> (Option<String>, String) {
         None => UNCONFIRMED.to_owned(),
     };
     (code, message)
-}
-
-/// `POST /purchases` or `PATCH /purchases/{id}`: the purchase writes, whose
-/// `negative_balance_unconfirmed` gets the apply hint (AC-3b).
-fn purchase_write(method: &Method, path: &str) -> bool {
-    let path = path.split_once('?').map_or(path, |(path, _)| path);
-    match *method {
-        Method::POST => path == "/purchases",
-        Method::PATCH => path
-            .strip_prefix("/purchases/")
-            .is_some_and(|id| Uuid::parse_str(id).is_ok()),
-        _ => false,
-    }
 }
 
 /// ADR 0032 D6: `POST /movements/{id}/reverse`.
@@ -1044,28 +1024,5 @@ pub(crate) mod tests_support {
 
     pub fn unconfirmed(index: usize, invoice: Option<&str>, path: &str, body: &Value) -> Value {
         super::unconfirmed_item(index, invoice, path, body)
-    }
-}
-
-#[cfg(test)]
-mod purchase_write_tests {
-    use reqwest::Method;
-
-    use super::purchase_write;
-
-    #[test]
-    fn only_a_purchase_register_or_update_is_a_purchase_write() {
-        let id = "0190a8a8-7b1c-7c3e-8f00-000000000073";
-        assert!(purchase_write(&Method::POST, "/purchases"));
-        assert!(purchase_write(&Method::PATCH, &format!("/purchases/{id}")));
-        assert!(purchase_write(
-            &Method::PATCH,
-            &format!("/purchases/{id}?version=2")
-        ));
-        assert!(!purchase_write(&Method::PATCH, "/purchases/x"));
-        assert!(!purchase_write(&Method::POST, &format!("/purchases/{id}")));
-        assert!(!purchase_write(&Method::POST, "/movements"));
-        assert!(!purchase_write(&Method::PATCH, &format!("/titles/{id}")));
-        assert!(!purchase_write(&Method::POST, "/purchase-requests"));
     }
 }

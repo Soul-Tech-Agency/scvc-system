@@ -31,7 +31,7 @@ A task without quotes shows one short card in the place of Cotações; on the de
 - **The mark** falls when the chosen quote's store or total changes; the message says to choose again.
 - **Several items:** one card per item, in the order they were created.
 - **Steps** are checkboxes; the new step field keeps the focus after "Adicionar". A rename or a move sends what the screen showed; when it changed meanwhile, nothing is saved, the API's message shows and the list is read again. Who may put the steps in order keeps the block after removing the last one.
-- **Notice:** a count on Tarefas in the menu and in the phone's bar, and lines in the Avisos of Resumo and on top of Minhas tarefas.
+- **Notice:** what is new is a card in the bell, with a toast and the sound (BAL-52, user, 2026-12-29); what is due today or late, lines on top of "Minhas tarefas", which has the count of both in the menu and in the phone's bar. The entry is the one every member has, and it opens those tasks (**proposal**; AC-30 says Tarefas). "Avisos" left Resumo on 2026-12-26 (`../dashboard/home.md`), so the lines stay out of it.
 - **States:** each block loads and fails on its own, with "Tentar de novo"; a failed Cotações never hides the task. A change made by someone else reloads the block (409). When sending a quote gets no answer, the dialog says so and the same quote may be sent again (`../procurement/quote-dialog.md`, "Sending again").
 - **Accessibility:** the filter pills are pressed buttons; the total is announced politely; a dialog returns the focus to its button; nothing depends on color alone; no sideways scroll at 320 px.
 
@@ -99,10 +99,10 @@ Approved by the user with the design. What is not here already exists in the sys
 | O que precisa ser feito | Nova tarefa | Exemplo dentro do campo |
 | Criar tarefa | Nova tarefa | Botão |
 | Sem área | Tarefa e Resumo do mês | Tarefa ainda sem área |
-| {n} tarefa nova para você / tarefas novas para você | Resumo e Minhas tarefas | Aviso |
-| {n} tarefa sua vence hoje / tarefas suas vencem hoje | Resumo e Minhas tarefas | Aviso |
-| {n} tarefa sua está atrasada / tarefas suas estão atrasadas | Resumo e Minhas tarefas | Aviso |
-| Ver minhas tarefas | Resumo | Link do aviso |
+| Tarefa nova para você · Abra a tarefa para ver o que fazer / Tarefas novas para você · Abra cada uma para ver o que fazer | Sino | Aviso (the toast is the title) |
+| {n} tarefa sua vence hoje / tarefas suas vencem hoje | Minhas tarefas | Aviso |
+| {n} tarefa sua está atrasada / tarefas suas estão atrasadas | Minhas tarefas | Aviso |
+| Ver minhas tarefas | Not used: it was the link of the notice in Resumo | Link do aviso |
 | Nova | Minhas tarefas | Selo até a pessoa abrir a tarefa |
-| {n} precisa de você / precisam de você | Leitor de tela | Número ao lado de Tarefas |
+| {n} precisa de você / precisam de você | Leitor de tela | Número ao lado de Minhas tarefas |
 | Cotação adicionada. · Cotação corrigida. · Cotação removida. · Cotação escolhida. · Escolha retirada. · Enviado para aprovação. · Compra marcada. · Despesa lançada. · Arquivo adicionado. · Foto adicionada. · Comentário adicionado. · Tarefa criada. | Avisos rápidos | Confirmam a ação |

@@ -59,7 +59,7 @@ pub(super) fn restore(
                     notes,
                 );
             }
-            let line = SalaryLine::new(&row.name, kind, row.amount, notes)?;
+            let line = SalaryLine::restore(&row.name, kind, row.amount, notes)?;
             Ok(if row.repeating { line.repeated() } else { line })
         })
         .collect::<Result<_, DomainError>>()
@@ -138,4 +138,31 @@ pub(super) fn restore_periods(
         })
         .collect::<Result<_, DomainError>>()
         .map_err(corrupt)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_saved_line_reads_a_remark_longer_than_what_can_be_typed() {
+        let read = |notes: String| {
+            let row = |rate| SalaryLineRow {
+                name: "INSS".to_string(),
+                kind: "deduct".to_string(),
+                amount: 25_000,
+                notes: Some(notes.clone()),
+                repeating: false,
+                rate,
+            };
+            restore(vec![row(None), row(Some(750))], Some(300_000))
+        };
+        let long = "é".repeat(10_000);
+
+        let lines = read(long.clone()).unwrap();
+
+        assert_eq!(lines.len(), 2);
+        assert!(lines.iter().all(|line| line.notes() == Some(long.as_str())));
+        assert!(read("a".repeat(10_001)).is_err());
+    }
 }

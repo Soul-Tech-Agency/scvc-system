@@ -2,7 +2,7 @@ import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { aCompany, aPartner, aProduct, pageOf } from "@/test/factories";
+import { aCompany, aPartner, aProduct, aStockBalance, pageOf } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
@@ -118,6 +118,41 @@ describe("MovementFormPage request bodies", () => {
 
     await waitFor(() => expect(harness.sent).toHaveLength(1));
     expect(harness.sent[0]).toMatchObject({ kind: "exit", counterparty_id: "pj" });
+  });
+
+  it("asks a farm for no harvest of use in the loss of its fertilizer, whatever the link says", async () => {
+    const urea = { category: "fertilizer", subcategory: "urea", unit: "kilogram" } as const;
+    harness = serveMovementForm({
+      products: [aProduct({ id: "u1", name: "Ureia 46%", ...urea })],
+      balances: () => [
+        aStockBalance({
+          ...urea,
+          product_id: "u1",
+          product_name: "Ureia 46%",
+          harvest_id: null,
+          harvest_name: null,
+          quantity: 5_000_000,
+        }),
+      ],
+    });
+    renderPage(<MovementFormPage />, {
+      searchParams: "?tipo=loss&produto=u1&usada_na_safra=h1",
+      company: aCompany({ kind: "farm" }),
+    });
+
+    await stepHeading(PRODUCT_STEP);
+    await userEvent.type(quantityBox(), "10");
+    await userEvent.type(screen.getByRole("textbox", { name: "Motivo" }), "Vazou");
+    expect(screen.queryByRole("combobox", { name: "Usado na safra (opcional)" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Registrar aplicação" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Registrar perda" }));
+
+    await waitFor(() => expect(harness.sent).toHaveLength(1));
+    expect(harness.sent[0]).toEqual({
+      kind: "loss",
+      reason: "Vazou",
+      lines: [{ product_id: "u1", owner_id: null, harvest_id: null, quantity: 10_000 }],
+    });
   });
 
   it("asks an increase outside grain for its total cost, accepts zero, and sends it", async () => {

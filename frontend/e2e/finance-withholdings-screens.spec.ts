@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 
+import { aGuide, aPlan, anItem } from "@/features/finance/period-close/test/recompute";
 import { aTitle } from "@/features/finance/test/factories";
 
 import { onPhone } from "./finance-commerce-world";
@@ -183,6 +184,38 @@ test.describe("A compra e os impostos retidos", () => {
     await expect(page.getByRole("link", { name: "Mudar os impostos retidos" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Ver os impostos retidos de 03/2026" })).toBeVisible();
     await expectAccessible(page);
+  });
+
+  test("corrects the month of the tax from the purchase (#172)", async ({ page }) => {
+    const waiting = pricedWithTax({ competence_pending: "2026-04-01", competence_pending_reason: "awaiting_recompute" });
+    const plan = aPlan(
+      "this-purchase",
+      [anItem(PURCHASE_ID, "2026-03-01", "2026-04-01", 48_900)],
+      [aGuide("2026-03-01", 81_500, 32_600), aGuide("2026-04-01", 32_600, 81_500)],
+    );
+    let purchase = waiting;
+    await openWithholdings(page, `/comercial/compras/${PURCHASE_ID}`, {
+      "GET /purchases/*": () => ({ status: 200, body: { data: purchase } }),
+      "POST /purchase-withholdings/recompute-competence": (request) => {
+        if (request.postDataJSON().mode === "apply") purchase = pricedWithTax({ competence: "2026-04-01" });
+        return { status: 200, body: { data: plan } };
+      },
+    });
+
+    await expect(page.getByText("Pela nota, o mês é 04/2026. Falta o dono confirmar a mudança.")).toBeVisible();
+    await page.getByRole("button", { name: "Simular a mudança" }).click();
+    await expect(page.getByRole("heading", { level: 3, name: "Guias que mudam" })).toBeVisible();
+    await expectAccessible(page);
+
+    await page.getByRole("button", { name: "Aplicar a mudança" }).click();
+    const dialog = page.getByRole("alertdialog", { name: "Aplicar a mudança do mês?" });
+    await expect(dialog).toContainText("Funrural de 04/2026");
+    await dialog.getByRole("button", { name: "Aplicar a mudança" }).click();
+
+    await expect(page.getByText("Mês do imposto corrigido.")).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: "Impostos retidos" })).toBeFocused();
+    await expect(page.getByRole("button", { name: "Simular a mudança" })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Ver os impostos retidos de 04/2026" })).toBeVisible();
   });
 
   test("shows the page to change the taxes with one parcela", { tag: "@visual" }, async ({ page }) => {

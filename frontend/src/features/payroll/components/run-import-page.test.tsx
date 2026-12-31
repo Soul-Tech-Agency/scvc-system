@@ -214,13 +214,25 @@ describe("RunImportPage", () => {
     expect(await screen.findByText("Etapa 1 de 3")).toBeInTheDocument();
   });
 
-  it("shows the API's message under the file when Excel is not read yet", async () => {
+  it("validates an Excel file with the template's names, without the columns step", async () => {
+    const served = serveImport(aValidatedImport());
+    renderPayrollPage(<RunImportPage />);
+    expect(await screen.findByText("No Excel, só a primeira aba visível é lida, com as linhas escondidas. As colunas precisam ter os nomes do modelo, e as horas vão como número (220,00), não como hora (220:00).")).toBeInTheDocument();
+    await chooseFile(new File(["x"], "folha.xlsx", { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+    expect(await screen.findByText("Etapa 3 de 3")).toBeInTheDocument();
+    expect(served.validations).toHaveLength(1);
+    expect(served.validations[0].fileName).toBe("folha.xlsx");
+    expect(served.validations[0].fields.columns).toBeUndefined();
+    expect(served.commits).toEqual([]);
+  });
+
+  it("shows the API's message under the file when the server refuses it", async () => {
     serveImport(aValidatedImport(), {
-      validateFailure: { status: 422, body: anError("xlsx_unavailable", "Planilhas Excel ainda não são lidas. Salve como .csv.", "file") },
+      validateFailure: { status: 422, body: anError("invalid", "Arquivos .xls ou com senha não são aceitos.", "file") },
     });
     renderPayrollPage(<RunImportPage />);
     await chooseFile(new File(["x"], "folha.xlsx", { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
-    expect(await screen.findByText("Planilhas Excel ainda não são lidas. Salve como .csv.")).toBeInTheDocument();
+    expect(await screen.findByText("Arquivos .xls ou com senha não são aceitos.")).toBeInTheDocument();
     expect(screen.getByText("Etapa 1 de 3")).toBeInTheDocument();
   });
 

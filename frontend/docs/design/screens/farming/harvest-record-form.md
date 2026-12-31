@@ -25,7 +25,7 @@ The new record has 8 questions (safra, talhão, data, destino, código do ticket
 - **`?safra={id}`** (from "Registrar colheita" on the list, `harvest-records.md`) only chooses the initial safra; the talhão stays empty, so `hasPreset` is false and the form opens on step 1. `?plantio` wins: when both are present, the plantio's safra is used and `safra` is ignored. A `safra` that is `todas`, unknown, or not readable falls back to the default (the safra in progress), without an error. After registering, the person goes back to the list (`/lavoura/colheitas`), which opens on its default view.
 - **`hasPreset`** is true when the URL has `plantio` (the plantio's page, `planting.md`, "Registrar colheita"). The preset answers the safra and the talhão; the date is today and the destination is optional, so step 1 is valid and the form **opens on step 2, "A carga"**.
 - **"Registrar e adicionar outra carga"** (`another`): registers, shows the toast "Colheita registrada.", **keeps step 1** (safra, talhão, data, destino), clears step 2, and reopens on step 2 with focus on "Código do ticket". The `announcement` is "Colheita registrada. Formulário limpo para a próxima carga." For a different talhão or day, the person goes back to step 1 with `Voltar`; nothing else is lost.
-- **Edit page:** one page with the two sections, `mode="page"` (6.20): "De onde e para onde" (the safra and the talhão as `LabeledValue`s with the line "O talhão e a safra não podem ser trocados. Para isso, remova a colheita e registre outra.", then "Data da colheita" and "Destino" as fields) and "A carga". "Remover colheita" is in the `PageHeader` (owner or `field_harvest:delete`).
+- **Edit page:** one page with the two sections, `mode="page"` (6.20): "De onde e para onde" (the safra and the talhão as `LabeledValue`s with the line "O talhão e a safra não podem ser trocados. Para isso, remova a colheita e registre outra." (who can't do both steps, `field_harvest:delete` and `field_harvest:create` with `harvest:read` and `field:read`, reads "Para isso, peça a quem pode remover a colheita e registrar outra."), then "Data da colheita" and "Destino" as fields) and "A carga". "Remover colheita" is in the `PageHeader` (owner or `field_harvest:delete`).
 
 Step 2, desktop:
 
@@ -97,7 +97,7 @@ The weights filled are what the other colheitas left of the ticket (the colheita
 | State | Text |
 |---|---|
 | No linked cerealista | "Nenhuma cerealista está vinculada a esta fazenda." |
-| No `ticket:read` in the cerealista | "Você não tem permissão para ver os tickets desta cerealista." |
+| No `ticket:read` in the cerealista | "Você não tem permissão para ver os tickets desta cerealista. Peça ao dono da cerealista, ou preencha a colheita à mão." |
 | The farm's partner removed there | "O cadastro da fazenda nesta cerealista foi removido." |
 | No ticket in the period | "Nenhum ticket neste período." |
 | More than 100 | "Mostramos só os 100 mais novos. Diminua o período para ver os outros." |

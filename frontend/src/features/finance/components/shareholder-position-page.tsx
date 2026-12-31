@@ -22,6 +22,7 @@ import { errorMessage } from "@/lib/api/api-error";
 import { saveBlob } from "@/lib/files";
 import { formatDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
+import { onlyWhileShown } from "@/lib/only-while-shown";
 import { usePageError } from "@/lib/page-hold";
 import { cn } from "@/lib/utils";
 
@@ -39,6 +40,7 @@ import { ReferencePriceDialog, UnmarkBillDialog, type UnmarkTarget } from "./sha
 import { netFigureText } from "./shareholder-net";
 import {
   CompanyOwesTable,
+  FarmsSection,
   GrainDebtList,
   HEADING_FOCUS,
   NotChargedList,
@@ -221,7 +223,7 @@ function PositionView({
 
   return (
     <div data-shareholder-position="" className="flex flex-col gap-8">
-      <style>{PRINT_CSS}</style>
+      <style ref={onlyWhileShown}>{PRINT_CSS}</style>
       <DocumentTitle title={title} />
       <p className="hidden print:block">{`${title} em ${asOf} · ${companyName}`}</p>
       <PageHeader
@@ -323,6 +325,7 @@ function PositionView({
             </PositionSection>
           </div>
         </PositionSection>
+        <FarmsSection debts={position.farm_debts ?? []} notLinked={position.farms_not_linked ?? []} />
         {position.not_charged.length > 0 ? (
           <>
             <Separator />

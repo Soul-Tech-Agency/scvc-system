@@ -57,7 +57,7 @@ Desktop, open, with two statements:
 |   Recebido         R$ 0,00                                                   |
 |   A receber        R$ 1.800,00                                               |
 |                                                                              |
-| Isenção da taxa de retirada  (service-contract-waiver.md, section 1)         |
+| Isenção da taxa de secagem e limpeza (service-contract-waiver.md, section 1) |
 |   Sacas medidas                  1.500,00 sc  (90.000 kg)                    |
 |   Sacas retiradas isentas    1.280,00 sc  (76.800 kg)                    |
 |   Saldo de isenção                 220,00 sc  (13.200 kg)                    |
@@ -89,7 +89,7 @@ Desktop, open, with two statements:
 
 `max-w-3xl` for the blocks; the two tables may use the full width (`max-w-6xl`). The prices and the amounts in the wireframe are examples: they are what the user typed, never defaults.
 
-**Order of the sections** follows the work: notices, "O contrato", "Andamento", "Isenção da taxa de retirada", "Taxas de retirada a cobrar", "Tickets vinculados", "Medições", "Vias assinadas".
+**Order of the sections** follows the work: notices, "O contrato", "Andamento", "Isenção da taxa de secagem e limpeza", "Taxas de retirada a cobrar", "Tickets vinculados", "Medições", "Vias assinadas".
 
 Phone (360 px): the pairs stack; the title area takes two lines (the name, then the badges); the primary button goes under it at full width, with "Editar" and the menu side by side below it; each table becomes blocks, one per row.
 
@@ -157,7 +157,7 @@ All of it comes from the API, computed and never stored.
 | Recebido | `Money`: what was settled on their contas | `figures.received` |
 | A receber | `Money` | `figures.open` |
 
-## Isenção da taxa de retirada and Taxas de retirada a cobrar (AC-20g to AC-20l)
+## Isenção da taxa de secagem e limpeza and Taxas de retirada a cobrar (AC-20g to AC-20l)
 
 The two sections of `service-contract-waiver.md` (sections 1 and 2): the waiver balance (sacas medidas, retiradas com isenção, saldo, até quando), always shown, open or closed; and the shortfall charges with "Aprovar" and "Dispensar" (owner or `withdrawal:update`; list with `withdrawal:read`). There is no "Taxa de retirada" row, no "Mudar a isenção", and no "Isenta até" badge (W1).
 
@@ -200,7 +200,7 @@ A `Table`, caption "Medições do contrato de serviço {número}" (hidden), newe
 | Data | `issued_on`, a link to `/comercial/contratos/servico/{id}/medicoes/{statement_id}` | left | `issued_on`, `id` |
 | Tickets | how many tickets the items hold (distinct `ticket_id`) | right | `items[]` |
 | Total | `Money` | right, `tabular-nums` | `total` |
-| Conta a receber | with `title:read`: the situation badge of the conta (Em aberto, Parcial, Recebida, with **Vencida**), "vence {data}", as a link to `/financeiro/contas-a-receber/{title_id}`; "Sem conta: o total é R$ 0,00." for a zero total; "Removida." once reversed | left | `title_id` + the conta's situation (**API addition**, `service-contract-messages.md`) |
+| Conta a receber | with `title:read`: the situation badge of the conta (Em aberto, Parcial, Recebida, with **Vencida**), "vence {data}", as a link to `/financeiro/contas-a-receber/{title_id}`; "Sem conta: o total é R$ 0,00." for a zero total; "Desfeita com o estorno." once reversed | left | `title_id` + the conta's situation (**API addition**, `service-contract-messages.md`) |
 | Situação | **Confirmada** (`success`, `CheckCircle2`) or **Estornada** (`secondary`, `Undo2`) | left | `status` |
 | (Ações) | menu "Ações da medição de {data}": "Ver medição", "Ver a conta a receber" (`title:read`; confirmed with a conta), "Estornar medição" (owner or `service_statement:delete`; confirmed; after a `Separator`, `text-destructive`) | | |
 

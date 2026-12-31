@@ -1,8 +1,8 @@
 use async_trait::async_trait;
-use shared_kernel::Actor;
 use shared_kernel::events::{
     Event, EventEnvelope, EventSubscriber, InboxEntry, TicketStockReversalRequested,
 };
+use shared_kernel::{Actor, CallerKind};
 
 use super::outcome_name;
 use crate::application::usecases::movement::reverse_ticket_stock::{
@@ -44,6 +44,11 @@ impl EventSubscriber for TicketStockReversalRequestedSubscriber {
                 ReverseTicketStockRequest {
                     ticket_id: payload.ticket_id,
                     movement_id: payload.movement_id,
+                    residue_movement_id: payload.residue_movement_id,
+                    asked: match event.actor {
+                        CallerKind::User(user_id) => Some((user_id, event.occurred_at)),
+                        _ => None,
+                    },
                     inbox: InboxEntry {
                         event_id: event.id,
                         subscriber: self.name(),

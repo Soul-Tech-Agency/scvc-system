@@ -6,6 +6,7 @@ use uuid::Uuid;
 
 use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::commission_reversal::CommissionReversal;
+use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::commission_rate::CommissionRate;
 use crate::enterprise::value_objects::commission_status::CommissionStatus;
@@ -21,6 +22,21 @@ pub struct Delivery {
     pub withheld: i64,
     /// The other origin the same delivery's commission may be under (ADR 0037 R2 moves no row).
     pub alternate: Option<CommissionOrigin>,
+    /// The sale's ticket or, without one, the sale itself: the same load, undone, may come back
+    /// under another origin. A purchase registered again is another one.
+    pub load: Option<Uuid>,
+}
+
+/// What became of the load a commission is of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CommissionLoad {
+    /// The same as [`Delivery::load`], or the purchase.
+    pub id: Uuid,
+    /// Whether it was undone or left the contract. One whose commission a "Não cobrar" took back
+    /// was not.
+    pub undone: bool,
+    /// When, if known: a purchase without a bill leaves no moment.
+    pub undone_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,11 +79,20 @@ fn status_of(value: Option<i64>) -> CommissionStatus {
 }
 
 impl Commission {
+    #[cfg(test)]
     pub fn on_delivery(
         brokerage: &Brokerage,
         delivery: &Delivery,
     ) -> Result<Option<Self>, DomainError> {
-        let rate = brokerage.rate();
+        Self::by_rate(brokerage, brokerage.rate(), delivery)
+    }
+
+    /// The brokerage's commission on a load, by another one's rate when it was passed on from there.
+    pub fn by_rate(
+        brokerage: &Brokerage,
+        rate: CommissionRate,
+        delivery: &Delivery,
+    ) -> Result<Option<Self>, DomainError> {
         if rate.is_fixed() || delivery.origin == CommissionOrigin::Fixed {
             return Ok(None);
         }
@@ -86,20 +111,26 @@ impl Commission {
     }
 
     pub fn fixed(brokerage: &Brokerage) -> Option<Self> {
-        let CommissionRate::Fixed(amount) = brokerage.rate() else {
-            return None;
-        };
-        Some(Self {
+        match brokerage.rate() {
+            CommissionRate::Fixed(amount) => Some(Self::passed_on(brokerage, amount)),
+            _ => None,
+        }
+    }
+
+    /// One amount of the brokerage's that no delivery earns, whatever its rate: what the broker
+    /// before still had to receive and was passed on.
+    pub fn passed_on(brokerage: &Brokerage, amount: i64) -> Self {
+        Self {
             id: Uuid::now_v7(),
             company_id: brokerage.company_id(),
             brokerage_id: brokerage.id(),
             origin: CommissionOrigin::Fixed,
             earned_on: brokerage.started_on(),
-            rate: brokerage.rate(),
+            rate: CommissionRate::Fixed(amount),
             value: Some(amount),
             status: CommissionStatus::Earned,
             created_at: Utc::now(),
-        })
+        }
     }
 
     pub fn restore(record: CommissionRecord) -> Result<Self, DomainError> {
@@ -213,6 +244,55 @@ impl Commission {
         }
     }
 
+    /// Leaves its broker only `amount` of it, when he leaves the contract; nothing cancels it, and
+    /// its value says so in case its load is undone and comes back. Answers whether it changed.
+    pub fn keep(&mut self, amount: i64) -> bool {
+        if amount >= self.counted() {
+            return false;
+        }
+        self.value = Some(amount.max(0));
+        if amount <= 0 {
+            self.cancel();
+        } else if self.rate.is_fixed() {
+            self.rate = CommissionRate::Fixed(amount);
+        }
+        true
+    }
+
+    /// Goes on under the load that came back in place of its own, with what its broker had left of
+    /// it: nothing stays nothing.
+    pub fn follow(&mut self, delivery: &Delivery) {
+        self.origin = delivery.origin;
+        self.earned_on = delivery.date;
+        if self.value != Some(0) {
+            self.status = CommissionStatus::Earned;
+        }
+    }
+
+    /// `amount` of this reversed commission, owed again on the load that came back.
+    pub fn again(&self, amount: i64, delivery: &Delivery) -> Self {
+        Self {
+            id: Uuid::now_v7(),
+            origin: delivery.origin,
+            earned_on: delivery.date,
+            value: Some(amount),
+            status: CommissionStatus::Earned,
+            created_at: Utc::now(),
+            ..self.clone()
+        }
+    }
+
+    /// This commission, still without a price, given to the broker who comes next, by the same rate.
+    pub fn passed_to(&self, brokerage: &Brokerage) -> Self {
+        Self {
+            id: Uuid::now_v7(),
+            brokerage_id: brokerage.id(),
+            status: CommissionStatus::Pending,
+            created_at: Utc::now(),
+            ..self.clone()
+        }
+    }
+
     /// Takes the whole commission back for good, whatever was paid of it (ADR 0037 R2 12.2). One
     /// with nothing earned has nothing to take back: it is canceled.
     pub fn reverse(&mut self, cause: ReversalCause) -> Result<CommissionReversal, DomainError> {
@@ -280,10 +360,38 @@ pub fn paid_shares<'a>(
     shares
 }
 
+/// What a broker's bill keeps above his live commissions: the settled part of reversed ones, which
+/// it can never go below (ADR 0037 R2 12.3). A part no longer settled isn't kept.
+pub fn carried<'a>(bill: &Title, commissions: impl IntoIterator<Item = &'a Commission>) -> i64 {
+    let (mut live, mut reversed) = (0, false);
+    for commission in commissions {
+        live += commission.counted();
+        reversed |= commission.status == CommissionStatus::Reversed;
+    }
+    if reversed {
+        (bill.amount() - live).clamp(0, bill.held())
+    } else {
+        0
+    }
+}
+
+/// What a broker's bill settled of his live commissions: what it keeps for reversed ones pays no
+/// later one.
+pub fn settled_of_live<'a>(
+    bill: &Title,
+    commissions: impl IntoIterator<Item = &'a Commission>,
+) -> i64 {
+    (bill.settled() - carried(bill, commissions)).max(0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::enterprise::entities::brokerage::BrokerageTerms;
+    use crate::enterprise::entities::title::{InstallmentDraft, TitleDraft};
+    use crate::enterprise::value_objects::reversal_reason::ReversalReason;
+    use crate::enterprise::value_objects::title_kind::TitleKind;
+    use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
     fn date(text: &str) -> NaiveDate {
         text.parse().unwrap()
@@ -310,6 +418,7 @@ mod tests {
             gross,
             alternate: None,
             withheld: 0,
+            load: None,
         }
     }
 
@@ -360,6 +469,72 @@ mod tests {
                 .is_none()
         );
         assert!(Commission::fixed(&brokerage(CommissionRate::PerSack(10))).is_none());
+    }
+
+    #[test]
+    fn a_broker_who_leaves_keeps_all_a_part_or_nothing_of_a_commission() {
+        let earned = Commission::on_delivery(
+            &brokerage(CommissionRate::PerSack(10)),
+            &sale(30_000_000, None),
+        )
+        .unwrap()
+        .unwrap();
+        let kept = |commission: &Commission, amount| {
+            let mut commission = commission.clone();
+            let changed = commission.keep(amount);
+            (changed, commission.status(), commission.value())
+        };
+
+        assert_eq!(
+            kept(&earned, 5_000),
+            (false, CommissionStatus::Earned, Some(5_000))
+        );
+        assert_eq!(
+            kept(&earned, 2_000),
+            (true, CommissionStatus::Earned, Some(2_000))
+        );
+        assert_eq!(
+            kept(&earned, 0),
+            (true, CommissionStatus::Canceled, Some(0))
+        );
+
+        let mut passed = Commission::passed_on(&brokerage(CommissionRate::PerSack(10)), 4_575);
+        assert_eq!(passed.origin(), CommissionOrigin::Fixed);
+        assert_eq!(passed.counted(), 4_575);
+        assert!(passed.keep(1_000));
+        assert_eq!(passed.rate(), CommissionRate::Fixed(1_000));
+    }
+
+    #[test]
+    fn a_commission_follows_its_load_with_what_its_broker_had_left_of_it() {
+        let earned = Commission::on_delivery(
+            &brokerage(CommissionRate::PerSack(10)),
+            &sale(30_000_000, None),
+        )
+        .unwrap()
+        .unwrap();
+        let back = Delivery {
+            date: date("2026-03-12"),
+            ..sale(60_000_000, None)
+        };
+
+        for (keeps, status) in [
+            (2_000, CommissionStatus::Earned),
+            (0, CommissionStatus::Canceled),
+        ] {
+            let mut followed = earned.clone();
+            followed.keep(keeps);
+            followed.revert();
+
+            followed.follow(&back);
+
+            assert_eq!(
+                (followed.id(), followed.origin()),
+                (earned.id(), back.origin)
+            );
+            assert_eq!(followed.earned_on(), back.date);
+            assert_eq!((followed.value(), followed.status()), (Some(keeps), status));
+        }
     }
 
     #[test]
@@ -431,6 +606,61 @@ mod tests {
         assert_eq!(touched, reversed);
         assert_eq!(touched.value(), Some(5_000));
         assert_eq!(touched.counted(), 0);
+    }
+
+    #[test]
+    fn what_a_bill_keeps_for_a_reversed_commission_pays_no_later_one() {
+        let brokerage = brokerage(CommissionRate::PerSack(10));
+        let earned = || {
+            Commission::on_delivery(&brokerage, &sale(30_000_000, None))
+                .unwrap()
+                .unwrap()
+        };
+        let (mut first, later) = (earned(), earned());
+        let bill = |settled: &[(i16, i64)]| {
+            let installment = InstallmentDraft {
+                due_on: date("2026-06-30"),
+                amount: 5_000,
+            };
+            let mut bill = Title::new(TitleDraft {
+                company_id: brokerage.company_id(),
+                kind: TitleKind::Payable,
+                partner_id: Some(brokerage.broker_id()),
+                description: "Comissão de corretagem",
+                category_id: Uuid::now_v7(),
+                origin: TitleOrigin::Brokerage(brokerage.id()),
+                installments: vec![installment, installment],
+            })
+            .unwrap();
+            for (number, amount) in settled {
+                bill.settle(*number, *amount).unwrap();
+            }
+            bill
+        };
+        let paid = bill(&[(1, 5_000)]);
+        assert_eq!(settled_of_live(&paid, [&first, &later]), 5_000);
+
+        first
+            .reverse(ReversalCause {
+                reason: ReversalReason::TicketReversed,
+                settled_on: date("2026-04-02"),
+                month_closed: false,
+                created_by: None,
+                offset_id: None,
+            })
+            .unwrap();
+
+        let live = |bill: &Title| settled_of_live(bill, [&first, &later]);
+        assert_eq!(carried(&paid, [&first, &later]), 5_000);
+        assert_eq!(live(&paid), 0);
+        assert_eq!(live(&bill(&[(1, 5_000), (2, 1_000)])), 1_000);
+        assert_eq!(live(&bill(&[])), 0);
+        assert_eq!(carried(&bill(&[(1, 2_000)]), [&first, &later]), 2_000);
+        assert_eq!(carried(&bill(&[]), [&first, &later]), 0);
+        let mut owed = bill(&[]);
+        owed.reimburse(1, Uuid::now_v7(), date("2026-04-01"))
+            .unwrap();
+        assert_eq!(carried(&owed, [&first, &later]), 5_000);
     }
 
     #[test]

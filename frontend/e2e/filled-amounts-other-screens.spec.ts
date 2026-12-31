@@ -205,7 +205,7 @@ const CASES: FieldCase[] = [
     save: async (page) => {
       await save("Salvar")(page);
       const question = page.getByRole("alertdialog", { name: "A nova comissão vale para quais cargas?" });
-      await question.getByRole("radio", { name: "Só para as cargas novas" }).click();
+      await question.getByRole("radio", { name: "Só para as cargas com data a partir de hoje" }).click();
       await question.getByRole("button", { name: "Continuar" }).click();
     },
     sent: ":755",

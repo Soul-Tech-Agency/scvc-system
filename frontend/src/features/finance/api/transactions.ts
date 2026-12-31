@@ -47,8 +47,8 @@ export async function registerTransaction(
   return { transaction: dataOf(result).data, alreadySaved: result.response.status === 200 };
 }
 
-export async function removeTransaction(id: string): Promise<Transaction> {
-  return dataOf(await api.DELETE("/transactions/{id}", { params: { path: { id } } })).data;
+export async function removeTransaction({ id, reason }: { id: string; reason: string }): Promise<Transaction> {
+  return dataOf(await api.DELETE("/transactions/{id}", { params: { path: { id } }, body: { reason } })).data;
 }
 
 export async function fetchTransaction(id: string, signal?: AbortSignal): Promise<VersionedTransaction> {

@@ -191,6 +191,13 @@ impl CategoryRepository for FakeFinance {
                     })
             })
         };
+        let of_an_advance = |settlement: &crate::enterprise::entities::settlement::Settlement| {
+            state.offsets.iter().any(|offset| {
+                settlement.offset_id() == Some(offset.id())
+                    && offset.purpose()
+                        == crate::enterprise::value_objects::offset_purpose::OffsetPurpose::ContractAdvance
+            })
+        };
         let is_reversal = |settlement: &crate::enterprise::entities::settlement::Settlement| {
             state
                 .offsets
@@ -224,6 +231,7 @@ impl CategoryRepository for FakeFinance {
             let settled = state.settlements.iter().filter(|settlement| {
                 settlement.title_id() == title.id()
                     && !settlement.is_removed()
+                    && !of_an_advance(settlement)
                     && within(settlement.settled_on())
             });
             let (reversed, settled): (Vec<_>, Vec<_>) =

@@ -10,6 +10,12 @@ import { isCalendarDate } from "@/lib/validators";
 import type { Direction } from "../api/tickets";
 import type { CodeChoice } from "../lib/code-choice";
 import {
+  MANUAL_DISCOUNTS,
+  sumsAboveWhole,
+  type ManualDiscountsBody,
+  type ManualDiscountsInput,
+} from "../lib/manual-discounts";
+import {
   MANUAL_GROSS_MAX_KG,
   MANUAL_LIMIT_MESSAGES,
   MANUAL_MAX_TRAILER_PLATES,
@@ -34,6 +40,7 @@ export const CORRECTION_MESSAGES = {
   percentage: "Use um percentual de 0 a 100.",
   decimals: "Use até 3 casas decimais.",
   discountWeight: "Informe o peso descontado.",
+  discountsAboveWhole: "Os descontos somam mais de 100% do peso líquido.",
   manualProduct: "Escolha o produto.",
   manualProducer: "Escolha o produtor ou o estoque da companhia.",
   ...MANUAL_LIMIT_MESSAGES,
@@ -85,6 +92,29 @@ export function canonicalDecimal(text: string, { percentage = false } = {}): Dec
   return { ok: true, value: fraction ? `${whole}.${fraction}` : whole };
 }
 
+export function manualDiscountPercentages(typed: ManualDiscountsInput): ManualDiscountsBody | null {
+  const percentages: ManualDiscountsBody = {};
+  for (const { kind } of MANUAL_DISCOUNTS) {
+    const result = canonicalDecimal(typed[kind], { percentage: true });
+    if (!result.ok) return null;
+    if (result.value !== null && Number(result.value) > 0) percentages[kind] = result.value;
+  }
+  return percentages;
+}
+
+export function manualDiscountIssues(typed: ManualDiscountsInput): { path: string[]; message: string }[] {
+  const percentages = manualDiscountPercentages(typed);
+  if (percentages) {
+    return sumsAboveWhole(percentages)
+      ? [{ path: ["manual_discounts"], message: CORRECTION_MESSAGES.discountsAboveWhole }]
+      : [];
+  }
+  return MANUAL_DISCOUNTS.flatMap(({ kind }) => {
+    const result = canonicalDecimal(typed[kind], { percentage: true });
+    return result.ok ? [] : [{ path: ["manual_discounts", kind], message: result.message }];
+  });
+}
+
 export type DiscountRowInput = {
   alias: CodeChoice | null;
   measured_value: string;
@@ -110,6 +140,7 @@ export type CorrectionInput = {
   driver: CodeChoice | null;
   grain_merchant: CodeChoice | null;
   discounts: DiscountRowInput[];
+  manual_discounts: ManualDiscountsInput;
   third_party: boolean;
   reason: string;
   manual: boolean;
@@ -161,6 +192,7 @@ function manualIssues(values: CorrectionInput): Issue[] {
   if ([...values.source_document.trim()].length > MANUAL_SOURCE_DOCUMENT_MAX) {
     issues.push({ path: ["source_document"], message: MANUAL_LIMIT_MESSAGES.sourceDocumentLong });
   }
+  if (values.direction !== "outbound") issues.push(...manualDiscountIssues(values.manual_discounts));
   return issues;
 }
 
@@ -239,6 +271,7 @@ export const correctionSchema = z
         weight_kg: z.custom<DecimalFieldValue>(),
       }),
     ),
+    manual_discounts: z.custom<ManualDiscountsInput>(),
     third_party: z.boolean(),
     reason: z.string(),
     manual: z.boolean(),

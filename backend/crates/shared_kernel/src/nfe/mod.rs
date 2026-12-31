@@ -40,6 +40,21 @@ pub enum NoteDirection {
     Outbound,
 }
 
+/// Which note of a sale for future delivery it is: the one of the whole value, before the goods, or
+/// the one that goes with each trip (backlog #109).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FutureDelivery {
+    Invoice,
+    Trip,
+}
+
+/// What a kept note says that decides whether its duplicatas may make a bill.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NoteReading {
+    pub direction: NoteDirection,
+    pub future_delivery: Option<FutureDelivery>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RawAddress {
     pub street: Option<String>,
@@ -108,6 +123,8 @@ pub struct NfeData {
     pub recipient: Option<Party>,
     pub total: i64,
     pub duplicatas: Duplicatas,
+    /// From the CFOP of its items; `None` too when a code is missing or odd.
+    pub future_delivery: Option<FutureDelivery>,
     pub protocol: Option<Protocol>,
     /// The digest of the canonical signed `infNFe`, **computed** by `read_verified` and set only
     /// when the digest step ran and matched the signature's `DigestValue`. `None` on

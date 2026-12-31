@@ -125,13 +125,16 @@ mod tests {
 
     use super::*;
     use crate::application::usecases::fixtures::{Kit, date};
+    use crate::application::usecases::withdrawal::get::{
+        GetWithdrawalRequest, GetWithdrawalUseCase,
+    };
     use crate::application::usecases::withdrawal::update::{
         UpdateWithdrawalRequest, UpdateWithdrawalUseCase,
     };
     use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 
     #[tokio::test]
-    async fn a_withdrawal_not_charged_is_canceled_with_its_receivable() {
+    async fn a_withdrawal_not_charged_is_canceled_with_its_receivable_and_still_shows_it() {
         let kit = Kit::new();
         let withdrawal = kit.withdrawal(300, "2026-03-10T15:00:00Z");
         UpdateWithdrawalUseCase::new(kit.repositories.clone(), kit.ports.clone())
@@ -159,6 +162,12 @@ mod tests {
         assert_eq!(canceled.status(), CommercialStatus::Canceled);
         assert!(kit.store.active_titles().is_empty());
         assert!(kit.store.live_titles()[0].is_reversed());
+        let id = withdrawal.id();
+        let shown = GetWithdrawalUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(&kit.owner(), GetWithdrawalRequest { id })
+            .await
+            .unwrap();
+        assert!(shown.labels.title_of(id).unwrap().is_reversed());
     }
 
     #[tokio::test]

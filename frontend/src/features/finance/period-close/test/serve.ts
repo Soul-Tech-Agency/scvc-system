@@ -10,6 +10,7 @@ import { server } from "@/test/msw/server";
 import type { Transaction } from "@/features/finance/api/transactions";
 
 import type { MonthDetail, MonthSummary, Reconciliation } from "../api/types";
+import type { RecomputePlan } from "../lib/funrural";
 
 export const closeHttp = createOpenApiHttp<paths>({ baseUrl: API_URL });
 
@@ -45,6 +46,20 @@ export function serveMonth(read: () => MonthDetail): Served {
     }),
   );
   return record;
+}
+
+export type RecomputeBody = { mode: string; purchase_ids?: string[]; plan_digest?: string; force?: boolean };
+
+export function serveRecompute(plan: (purchaseIds: string[] | undefined) => RecomputePlan): RecomputeBody[] {
+  const bodies: RecomputeBody[] = [];
+  server.use(
+    closeHttp.post("/purchase-withholdings/recompute-competence", async ({ request, response }) => {
+      const body = (await request.json()) as RecomputeBody;
+      bodies.push(body);
+      return response(200).json({ data: plan(body.purchase_ids) });
+    }),
+  );
+  return bodies;
 }
 
 export function serveReconciliation(read: () => Reconciliation): Served {

@@ -11,7 +11,9 @@ use super::partner_repository::{AddressRow, partner_types};
 use super::payment_account_repository::AccountRow;
 use super::{corrupt, stored_email};
 use crate::application::queries::company::{AssistantCompany, CompanyLinkSummary, CompanySummary};
-use crate::application::queries::member::{MemberContact, MemberName, MembershipSummary};
+use crate::application::queries::member::{
+    MemberContact, MemberName, MemberPerson, MembershipSummary,
+};
 use crate::application::queries::partner::{
     EmployeePartner, PartnerDetails, PartnerDocument, PartnerPrint, PartnerRef, PartnerSummary,
 };
@@ -399,6 +401,35 @@ pub async fn find_current_member_names(
     Ok(rows
         .into_iter()
         .map(|(user_id, name)| MemberName { user_id, name })
+        .collect())
+}
+
+pub async fn find_member_people(
+    pool: &PgPool,
+    company_id: Uuid,
+    user_ids: &[Uuid],
+) -> Result<Vec<MemberPerson>, RepositoryError> {
+    let rows: Vec<(Uuid, String, bool)> = sqlx::query_as(
+        "SELECT u.id, u.name, bool_or(m.deleted_at IS NULL)
+         FROM party.members m
+         JOIN party.users u ON u.id = m.user_id
+         JOIN party.companies c ON c.id = m.company_id
+         WHERE m.company_id = $1 AND m.user_id = ANY($2)
+           AND u.deleted_at IS NULL AND c.deleted_at IS NULL
+         GROUP BY u.id, u.name
+         ORDER BY u.id",
+    )
+    .bind(company_id)
+    .bind(user_ids)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(user_id, name, current)| MemberPerson {
+            user_id,
+            name,
+            current,
+        })
         .collect())
 }
 
@@ -1565,6 +1596,167 @@ mod tests {
         assert_eq!(others, [jose.id()]);
         assert!(
             find_member_contacts(&pool, company.id())
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn find_member_people_names_who_left_only_in_the_company_they_left(pool: PgPool) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let jose = jose();
+        PgUserRepository::new(pool.clone())
+            .register(&jose, &action(jose.id()), &[])
+            .await
+            .unwrap();
+        let companies = PgCompanyRepository::new(pool.clone());
+        let elsewhere = Company::new(
+            "Fazenda",
+            shared_kernel::value_objects::Document::new("11444777000161").unwrap(),
+            CompanyKind::Farm,
+            jose.id(),
+        )
+        .unwrap();
+        companies
+            .register(&elsewhere, &action(elsewhere.id()))
+            .await
+            .unwrap();
+        let ids = [f.owner.id(), f.ana.id(), jose.id(), Uuid::now_v7()];
+        let person = |user: &User, name: &str, current: bool| MemberPerson {
+            user_id: user.id(),
+            name: name.to_string(),
+            current,
+        };
+        let sorted = |mut people: Vec<MemberPerson>| {
+            people.sort_by_key(|person| person.user_id);
+            people
+        };
+
+        let mut company = companies.find_by_id(f.company.id()).await.unwrap().unwrap();
+        company.remove_member_of(f.ana.id()).unwrap();
+        companies
+            .save(&company, &action(company.id()), &[])
+            .await
+            .unwrap();
+        assert_eq!(
+            find_member_people(&pool, company.id(), &ids).await.unwrap(),
+            sorted(vec![
+                person(&f.owner, "Bruno", true),
+                person(&f.ana, "Ana", false)
+            ])
+        );
+        assert!(
+            find_member_people(&pool, elsewhere.id(), &[f.owner.id(), f.ana.id()])
+                .await
+                .unwrap()
+                .is_empty()
+        );
+
+        let mut company = companies.find_by_id(f.company.id()).await.unwrap().unwrap();
+        company
+            .add_member(f.ana.id(), Role::Restricted, BTreeSet::new())
+            .unwrap();
+        companies
+            .save(&company, &action(company.id()), &[])
+            .await
+            .unwrap();
+        assert_eq!(
+            find_member_people(&pool, company.id(), &[f.ana.id()])
+                .await
+                .unwrap(),
+            [person(&f.ana, "Ana", true)]
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn find_member_people_names_as_former_who_came_back_and_had_the_newer_membership_purged(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let companies = PgCompanyRepository::new(pool.clone());
+        let mut company = companies.find_by_id(f.company.id()).await.unwrap().unwrap();
+        company.remove_member_of(f.ana.id()).unwrap();
+        companies
+            .save(&company, &action(company.id()), &[])
+            .await
+            .unwrap();
+        let mut company = companies.find_by_id(f.company.id()).await.unwrap().unwrap();
+        let newer = company
+            .add_member(f.ana.id(), Role::Restricted, BTreeSet::new())
+            .unwrap()
+            .id();
+        companies
+            .save(&company, &action(company.id()), &[])
+            .await
+            .unwrap();
+
+        let mut company = companies.find_by_id(f.company.id()).await.unwrap().unwrap();
+        company.purge_member(newer).unwrap();
+        companies
+            .save(&company, &action(company.id()), &[])
+            .await
+            .unwrap();
+
+        assert_eq!(
+            find_member_people(&pool, company.id(), &[f.ana.id()])
+                .await
+                .unwrap(),
+            [MemberPerson {
+                user_id: f.ana.id(),
+                name: "Ana".to_string(),
+                current: false,
+            }]
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn find_member_people_never_names_a_purged_or_removed_account(pool: PgPool) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let companies = PgCompanyRepository::new(pool.clone());
+        let mut company = companies.find_by_id(f.company.id()).await.unwrap().unwrap();
+        company.remove_member_of(f.ana.id()).unwrap();
+        companies
+            .save(&company, &action(company.id()), &[])
+            .await
+            .unwrap();
+        let ids = [f.ana.id()];
+        assert_eq!(
+            find_member_people(&pool, company.id(), &ids)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+
+        sqlx::query("UPDATE party.users SET deleted_at = now() WHERE id = $1")
+            .bind(f.ana.id())
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert!(
+            find_member_people(&pool, company.id(), &ids)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+
+        sqlx::query("UPDATE party.users SET deleted_at = NULL WHERE id = $1")
+            .bind(f.ana.id())
+            .execute(&pool)
+            .await
+            .unwrap();
+        let mut company = companies.find_by_id(f.company.id()).await.unwrap().unwrap();
+        company.purge_members_of(f.ana.id()).unwrap();
+        PgUserRepository::new(pool.clone())
+            .purge(&f.ana, &[company], &action(f.ana.id()), &[])
+            .await
+            .unwrap();
+        assert!(
+            find_member_people(&pool, f.company.id(), &ids)
                 .await
                 .unwrap()
                 .is_empty()

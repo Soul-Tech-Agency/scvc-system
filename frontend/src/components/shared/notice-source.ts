@@ -20,9 +20,11 @@ export type AppNotice = {
 export type NoticeSignal = {
   id: string;
   count: number;
+  items?: string[];
   tone: NoticeTone;
   readAt: number;
   toastFor?: string;
+  toastTitle?: string;
 };
 
 export type NoticeSource = {
@@ -32,6 +34,12 @@ export type NoticeSource = {
   hasFailed: boolean;
   retry: () => void;
 };
+
+const TOTALS_PER_INSTANT = 1000;
+
+export function newestAndTotal(newestAt: number, total: number): number {
+  return newestAt * TOTALS_PER_INSTANT + Math.min(total, TOTALS_PER_INSTANT - 1);
+}
 
 function isAbsent(error: unknown): boolean {
   return isApiError(error) && (error.status === 403 || error.status === 404);

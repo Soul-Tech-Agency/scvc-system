@@ -6,7 +6,7 @@ Rules: `backend/crates/party/docs/companies-and-members.md` (Member register, `u
 
 ## Purpose
 
-Let an employee use the system on his phone. There is no invitation: the person signs up first (name, CPF, celular, and an e-mail only if he has one), and the manager then types the celular here. In one step the dialog adds him as a member of the company **without permissions** and links his account to the employee, so he sees only what is his (his punches and, later, his tasks).
+Let an employee use the system on his phone. This dialog doesn't invite (that is [time-clock-invite.md](time-clock-invite.md)): the person signs up first (name, CPF, celular, and an e-mail only if he has one), and the manager then types the celular here. In one step the dialog adds him as a member of the company **without permissions** and links his account to the employee, so he sees only what is his (his punches and, later, his tasks).
 
 One job, one field. The permissions are not chosen here (a matrix does not fit a dialog, 6.4): the dialog says he enters with none, and the page offers "Ver as permissões" afterwards.
 
@@ -100,7 +100,7 @@ The field takes a celular, not "e-mail ou celular": every account has a phone, a
 
 **When the member already exists** (409 `member_already_exists`, typical after a try that added the member and failed to link): the dialog finds the member by the celular in `GET /members?per_page=100` (needs `member:read`) and sends only the link. Without `member:read` the account's id is not known, so the API's message "Esta pessoa já é membro da companhia." shows under the field with the line "Peça a quem vê Membros para ligar a conta a este funcionário.", and nothing is linked.
 
-**The message of WhatsApp** (the text of the link): "Olá, {primeiro nome}! Para usar o ponto da {companhia} no celular, abra {endereço}, toque em «Criar conta» e use este celular. O código chega por WhatsApp." The employee's celular is in the link: it goes to WhatsApp, where he already is, from the manager's own device. Flagged for `security-qa` (open points).
+**The message of WhatsApp** (the text of the link): "Olá, {primeiro nome}! Para usar o ponto da {companhia} no celular, abra {endereço}, toque em «Criar conta» e use este celular. O código chega por WhatsApp. Não passe o código a ninguém, nem a mim." The employee's celular is in the link: it goes to WhatsApp, where he already is, from the manager's own device. Flagged for `security-qa` (open points).
 
 ## States and texts
 

@@ -3,7 +3,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { CircleAlert, TriangleAlert } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { ErrorState } from "@/components/shared/error-state";
@@ -112,6 +112,7 @@ export function ImportBatchPage({ batchId }: { batchId: string }) {
 
   const [stored] = useState(() => (active?.userId ? peekHandoff(active.userId, active.company.id, batchId) : null));
   const returned = stored !== null;
+  const partnerRegistered = useSearchParams().get("parceiro") !== null;
   const [decisions, setDecisions] = useState<Decisions>(() => {
     const next: Record<string, Decision> = {};
     for (const [id, value] of Object.entries(stored ?? {})) {
@@ -163,8 +164,14 @@ export function ImportBatchPage({ batchId }: { batchId: string }) {
   useEffect(() => {
     if (!active?.userId || !returned) return;
     eraseHandoff(active.userId, active.company.id, batchId);
+  }, [active, batchId, returned]);
+
+  useEffect(() => {
+    if (!partnerRegistered) return;
+    router.replace(`/fiscal/importar/${batchId}`);
+    void queryClient.invalidateQueries({ queryKey: importKeys.batch(batchId) });
     announce("Parceiro cadastrado.");
-  }, [active, batchId, returned, announce]);
+  }, [partnerRegistered, batchId, router, queryClient, announce]);
 
   const wasRunning = useRef(false);
   useEffect(() => {

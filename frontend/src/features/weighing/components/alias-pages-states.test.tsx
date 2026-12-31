@@ -849,7 +849,7 @@ describe("DiscountAliasesPage states", () => {
     expect(await screen.findByText("4 descontos")).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Os tipos de desconto que a balança aplica nos tickets. Eles aparecem aqui sozinhos, quando chegam no primeiro ticket que os usa. Marque o que é a umidade: é por ele que os contratos de serviço calculam a secagem cobrada por ponto de umidade. Marque também o que é a impureza; por enquanto, essa marca só identifica o desconto e não muda o estoque.",
+        "Os tipos de desconto que a balança aplica nos tickets. Eles aparecem aqui sozinhos, quando chegam no primeiro ticket que os usa. Marque o que é a umidade: é por ele que os contratos de serviço calculam a secagem cobrada por ponto de umidade. Mudar a marca vale só para os próximos tickets; os já lançados não mudam. Marque também o que é a impureza; por enquanto, essa marca só identifica o desconto e não muda o estoque.",
       ),
     ).toBeInTheDocument();
     const table = screen.getByRole("table", { name: "Códigos de descontos da balança" });

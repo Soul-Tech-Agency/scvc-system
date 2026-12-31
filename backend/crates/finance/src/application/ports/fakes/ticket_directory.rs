@@ -19,6 +19,8 @@ pub struct FakeTicketDirectory {
     refused: Mutex<Vec<(Uuid, Option<Uuid>, RefusedExit)>>,
     service: Mutex<Vec<(Uuid, ServiceTicketInfo)>>,
     service_calls: Mutex<Vec<usize>>,
+    awaiting_approval: Mutex<Vec<(Uuid, Uuid)>>,
+    awaiting_without_harvest: Mutex<Vec<(Uuid, Uuid, DateTime<Utc>)>>,
 }
 
 impl FakeTicketDirectory {
@@ -53,6 +55,27 @@ impl FakeTicketDirectory {
 
     pub fn service_calls(&self) -> Vec<usize> {
         self.service_calls.lock().unwrap().clone()
+    }
+
+    /// A ticket typed by hand for the harvest waits for approval.
+    pub fn await_approval(&self, company_id: Uuid, harvest_id: Uuid) {
+        self.awaiting_approval
+            .lock()
+            .unwrap()
+            .push((company_id, harvest_id));
+    }
+
+    /// A ticket of the product typed by hand without a harvest waits for approval.
+    pub fn await_approval_without_harvest(
+        &self,
+        company_id: Uuid,
+        product_id: Uuid,
+        weighed_at: DateTime<Utc>,
+    ) {
+        self.awaiting_without_harvest
+            .lock()
+            .unwrap()
+            .push((company_id, product_id, weighed_at));
     }
 
     pub fn clear_refused(&self) {
@@ -97,6 +120,35 @@ impl TicketDirectory for FakeTicketDirectory {
             .collect();
         found.sort_by_key(|exit| (exit.second_weighing_at, exit.id));
         Ok(found)
+    }
+
+    async fn manual_tickets_awaiting_approval(
+        &self,
+        company_id: Uuid,
+        product_ids: &[Uuid],
+        harvest_id: Uuid,
+        from: DateTime<Utc>,
+        to: DateTime<Utc>,
+    ) -> Result<i64, UseCaseError> {
+        let chosen = self
+            .awaiting_approval
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|waiting| **waiting == (company_id, harvest_id))
+            .count();
+        let without_harvest = self
+            .awaiting_without_harvest
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(company, product, weighed_at)| {
+                *company == company_id
+                    && product_ids.contains(product)
+                    && (from..=to).contains(weighed_at)
+            })
+            .count();
+        Ok((chosen + without_harvest) as i64)
     }
 
     async fn service_tickets(

@@ -69,10 +69,11 @@ describe("HarvestComparisonPage", () => {
       ["Produtos aplicados nos talhões", "R$ 500,00"],
       ["Usado na safra, fora dos talhões", "R$ 70,00"],
       ["Despesas gerais do período", "R$ 230,00"],
+      ["Juros e multas das contas dos talhões", "R$ 90,00"],
     ]) {
       expect(within(outside).getByText(label).closest("div")).toHaveTextContent(value);
     }
-    expect(within(outside).getByText(/não entram no custo por área nem no custo por saca/)).toBeInTheDocument();
+    expect(within(outside).getByText(/^Destes valores, só os produtos aplicados entram no custo dos talhões\./)).toBeInTheDocument();
     expect(within(outside).getByText(/a conta dela digitada à parte contam nas duas linhas/)).toBeInTheDocument();
     expect(screen.queryByText(/Sem os gastos com pessoal/)).not.toBeInTheDocument();
     unmount();

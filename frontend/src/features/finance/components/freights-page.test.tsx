@@ -115,6 +115,23 @@ describe("FreightsPage", () => {
     expect(within(dialog).getByRole("link", { name: "Ver a conta a pagar" })).toBeInTheDocument();
   });
 
+  it("sends who can't reverse the baixa of its conta to who can", async () => {
+    serveFreights(() => [paid]);
+    server.use(
+      http.delete("/freights/{id}", ({ response }) =>
+        response(422).json(errorBody("title_has_settlements", "A conta já tem baixas. Estorne as baixas antes.")),
+      ),
+    );
+    renderPage(<FreightsPage />, { membership: restrictedTo("freight:read", "freight:delete") });
+    await userEvent.click(await screen.findByRole("button", { name: "Ações do frete de Transp. Alfa" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Remover" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
+    expect(
+      await within(dialog).findByText("Peça a quem pode estornar a baixa da conta a pagar do frete e tente de novo."),
+    ).toBeInTheDocument();
+  });
+
   it("shows tickets as text on a farm and says what the list is for when empty", async () => {
     serveFreights(() => [paid]);
     renderInCompany(

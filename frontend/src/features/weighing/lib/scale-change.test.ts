@@ -216,6 +216,28 @@ describe("historyEntries", () => {
     expect(entries[1]?.outcomes).toBeUndefined();
   });
 
+  it("says which month sent it to review and who reopens it, only while the month is closed", () => {
+    const held = (closed_month: string | null) =>
+      historyEntries(
+        aB3Ticket({
+          closed_month,
+          scale_changes: [aScaleChange({ reasons: ["month_closed"], closed_month, detected_at: "2026-12-03T17:00:00Z" })],
+          scale_removals: [
+            aScaleRemoval({
+              reasons: ["auto_off", "month_closed"],
+              events: [{ at: "2026-12-03T14:00:00Z", kind: "to_review", actor: { kind: "system", user_id: null, name: null } }],
+            }),
+          ],
+        }),
+      );
+    const [change, removal] = held("2026-12");
+    expect(change?.outcomes).toEqual(["Enviado para revisão: O mês 12/2026 está fechado. Um dono precisa reabrir o mês."]);
+    expect(removal?.header).toBe(
+      "Enviado para revisão em 03/12/2026 11:00: O sistema não estorna sozinho: uma pessoa precisa decidir; O mês 12/2026 está fechado. Um dono precisa reabrir o mês.",
+    );
+    expect(held(null)[0]?.outcomes).toEqual(["Enviado para revisão: Mês fechado no financeiro."]);
+  });
+
   it("orders by the server's time, not the scale's clock", () => {
     const ticket = aB3Ticket({
       corrections: [

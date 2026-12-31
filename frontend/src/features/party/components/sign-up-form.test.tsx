@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { PublicFlowProvider } from "@/lib/public-flow";
+import { PublicFlowProvider, type PublicFlow } from "@/lib/public-flow";
 import { seriousAxeViolations } from "@/test/axe";
 import { aUser, errorBody } from "@/test/factories";
 import { FlowProbe, flowOf } from "@/test/flow-probe";
@@ -16,9 +16,9 @@ import { SignUpForm } from "./sign-up-form";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 
-function renderForm(returnPath: string | null = null) {
+function renderForm(returnPath: string | null = null, flow: PublicFlow | null = null) {
   return renderWithProviders(
-    <PublicFlowProvider>
+    <PublicFlowProvider initialFlow={flow}>
       <SignUpForm returnPath={returnPath} />
       <FlowProbe />
     </PublicFlowProvider>,
@@ -34,6 +34,19 @@ async function fillValid() {
   await userEvent.type(field(EMAIL), "Ana@Fazenda.com.br");
   await userEvent.type(field("Celular"), "14999991111");
 }
+
+const BEFORE: PublicFlow = {
+  contact: "+5514999992222",
+  purpose: "sign_up",
+  codeRequestedAt: 0,
+  typed: {
+    name: "Ana Souza",
+    document: "52998224725",
+    email: "Ana@Fazenda.com.br",
+    phone: "+5514999992222",
+    confirmation_channel: "whatsapp",
+  },
+};
 
 function registering() {
   const sent: unknown[] = [];
@@ -116,6 +129,13 @@ describe("SignUpForm", () => {
       contact: "+5514999999999",
       purpose: "sign_up",
       codeRequestedAt: 0,
+      typed: {
+        name: "José Lima",
+        document: "52998224725",
+        email: "",
+        phone: "+5514999999999",
+        confirmation_channel: "whatsapp",
+      },
     });
   });
 
@@ -178,7 +198,7 @@ describe("SignUpForm", () => {
     expect(screen.getByText("Informe o celular com DDD.")).toBeInTheDocument();
   });
 
-  it("creates the account and goes to /confirmar with only the chosen contact", async () => {
+  it("creates the account and goes to /confirmar with the chosen contact and what was typed", async () => {
     const sent = registering();
     renderForm("/parceiros");
 
@@ -199,6 +219,13 @@ describe("SignUpForm", () => {
       contact: "+5514999991111",
       purpose: "sign_up",
       codeRequestedAt: 0,
+      typed: {
+        name: "Ana Souza",
+        document: "52998224725",
+        email: "Ana@Fazenda.com.br",
+        phone: "+5514999991111",
+        confirmation_channel: "whatsapp",
+      },
     });
   });
 
@@ -230,7 +257,63 @@ describe("SignUpForm", () => {
     await waitFor(() => expect(field(label)).toHaveFocus());
     expect(field(label)).toHaveAttribute("aria-invalid", "true");
     expect(field(label)).toHaveAccessibleDescription(
-      `${message} Se a conta é sua e ainda não foi confirmada, use Entrar com o contato pelo qual escolheu receber o código.`,
+      `${message} Se a conta é sua, use Entrar com o contato pelo qual escolheu receber o código.`,
+    );
+  });
+
+  it("comes back filled to correct the number, and says how to go on with the e-mail the sign-up before holds", async () => {
+    const message = "Este e-mail já está em uso por outra conta.";
+    const bodies: unknown[] = [];
+    server.use(
+      http.post("/users", async ({ request, response }) => {
+        bodies.push(await request.json());
+        return bodies.length === 1
+          ? response(409).json(errorBody("email_in_use", message))
+          : response(201).json({ data: aUser({ confirmed_at: null }) });
+      }),
+    );
+    renderForm(null, BEFORE);
+
+    expect(field("Nome completo")).toHaveValue("Ana Souza");
+    expect(field("CPF ou CNPJ")).toHaveValue("529.982.247-25");
+    expect(field(EMAIL)).toHaveValue("Ana@Fazenda.com.br");
+    expect(field("Celular")).toHaveValue("(14) 99999-2222");
+    await userEvent.clear(field("Celular"));
+    await userEvent.type(field("Celular"), "14999991111");
+    await userEvent.click(screen.getByRole("button", { name: "Criar conta" }));
+
+    await waitFor(() =>
+      expect(field(EMAIL)).toHaveAccessibleDescription(
+        `${message} Ele ficou no seu cadastro anterior, ainda sem confirmar. Deixe em branco agora e inclua depois, em Meu perfil.`,
+      ),
+    );
+    await userEvent.clear(field(EMAIL));
+    await userEvent.click(screen.getByRole("button", { name: "Criar conta" }));
+
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/confirmar"));
+    expect(bodies[1]).toEqual({
+      name: "Ana Souza",
+      document: "52998224725",
+      phone: "+5514999991111",
+      confirmation_channel: "whatsapp",
+    });
+  });
+
+  it("sends whoever kept the number of the sign-up before to type its code", async () => {
+    const message = "Este telefone já está em uso por outra conta.";
+    server.use(http.post("/users", ({ response }) => response(409).json(errorBody("phone_in_use", message))));
+    renderForm("/parceiros", BEFORE);
+
+    await userEvent.click(screen.getByRole("button", { name: "Criar conta" }));
+
+    await waitFor(() =>
+      expect(field("Celular")).toHaveAccessibleDescription(
+        `${message} Ele ficou no seu cadastro anterior, ainda sem confirmar. Se o código chegou, digite o código. Se não, use outro celular ou espere até 2 dias.`,
+      ),
+    );
+    expect(screen.getByRole("link", { name: "digite o código" })).toHaveAttribute(
+      "href",
+      "/confirmar?retorno=%2Fparceiros",
     );
   });
 

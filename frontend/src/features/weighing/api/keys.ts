@@ -5,6 +5,9 @@ import type { DuplicateCheckBody } from "../lib/manual-ticket";
 
 export type ScaleListParams = NonNullable<operations["weighing_scale_list"]["parameters"]["query"]>;
 export type TicketListParams = NonNullable<operations["weighing_ticket_list"]["parameters"]["query"]>;
+export type RefusedTicketListParams = NonNullable<
+  operations["weighing_ticket_refused_list"]["parameters"]["query"]
+>;
 export type ParticipantAliasListParams = NonNullable<
   operations["weighing_participant_alias_list"]["parameters"]["query"]
 >;
@@ -37,11 +40,13 @@ export const ticketKeys = {
   all: [...ROOT, "tickets"] as const,
   lists: () => [...ticketKeys.all, "list"] as const,
   list: (params: TicketListParams) => [...ticketKeys.lists(), params] as const,
+  refused: (params: RefusedTicketListParams) => [...ticketKeys.lists(), "refused", params] as const,
   counts: () => [...ticketKeys.all, "count"] as const,
   count: (status: string) => [...ticketKeys.counts(), status] as const,
   details: () => [...ticketKeys.all, "detail"] as const,
   detail: (id: string) => [...ticketKeys.details(), id] as const,
   links: (id: string) => [...ticketKeys.all, "links", id] as const,
+  entryReversal: (movementId: string) => [...ticketKeys.all, "entry-reversal", movementId] as const,
   coveringExits: (id: string) => [...ticketKeys.all, "covering-exits", id] as const,
 };
 
@@ -81,6 +86,8 @@ export const discountAliasKeys = {
   list: (params: DiscountAliasListParams) => [...discountAliasKeys.lists(), params] as const,
   details: () => [...discountAliasKeys.all, "detail"] as const,
   detail: (id: string) => [...discountAliasKeys.details(), id] as const,
+  received: (id: string) => [...discountAliasKeys.all, "received", id] as const,
+  receivedWith: (id: string, moisture: boolean) => [...discountAliasKeys.received(id), moisture] as const,
 };
 
 export const responsibleKeys = {

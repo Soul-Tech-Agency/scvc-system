@@ -32,7 +32,6 @@ const LOST =
   "Não recebemos a resposta do servidor. O registro pode ter sido salvo. Envie de novo: se já foi salvo, nada será duplicado.";
 const ALREADY_SAVED = "Este registro já tinha sido salvo. Nada foi duplicado.";
 const REUSED = "O registro anterior já foi salvo. Confira na lista antes de registrar outro.";
-const NEGATIVE = "O saldo do produtor ficaria negativo em 150,00 sc.";
 const FIXED = sacks(1_000);
 
 const partners = [
@@ -44,7 +43,7 @@ const soy = aProduct({ id: SOY_ID });
 const diesel = aProduct({ id: DIESEL_ID, name: "Diesel S10", category: "fuel", subcategory: "diesel_s10", unit: "liter" });
 const harvest = aHarvest({ id: HARVEST_ID });
 
-async function openPage(page: Page, path: string, { confirmation = false } = {}) {
+async function openPage(page: Page, path: string) {
   const world = { saved: new Map<string, string>(), sent: [] as string[] };
   const contract = () =>
     aSaleContract({ quantity: FIXED, fixed: Math.min(FIXED, world.saved.size * FIXED), unpriced_delivered: 0 });
@@ -55,9 +54,6 @@ async function openPage(page: Page, path: string, { confirmation = false } = {})
     const earlier = world.saved.get(key);
     if (earlier === body) return { status: 200, body: { data, ...more } };
     if (earlier !== undefined) return { status: 422, body: errorBody("idempotency_key_reused", REUSED) };
-    if (confirmation && !body.includes("confirm_negative_balance")) {
-      return { status: 422, body: errorBody("negative_balance_unconfirmed", NEGATIVE) };
-    }
     world.saved.set(key, body);
     return { status: 201, body: { data, ...more } };
   };
@@ -107,10 +103,6 @@ async function openPage(page: Page, path: string, { confirmation = false } = {})
   await page.route(/\/(purchases|input-purchases|freights|employee-payments|fixations)$/, async (route) => {
     const request = route.request();
     if (request.method() !== "POST" || dropped) {
-      await route.fallback();
-      return;
-    }
-    if (confirmation && !request.postData()?.includes("confirm_negative_balance")) {
       await route.fallback();
       return;
     }
@@ -246,19 +238,6 @@ for (const form of FORMS) {
     });
   });
 }
-
-test("a confirmed purchase whose answer was lost goes again without asking twice", async ({ page }) => {
-  const world = await openPage(page, "/comercial/compras/nova", { confirmation: true });
-  await fillPurchase(page);
-  await page.getByRole("button", { name: "Registrar compra", exact: true }).click();
-  await page.getByRole("button", { name: "Lançar assim" }).click();
-  await expectFocusedAlert(page, LOST);
-
-  await page.getByRole("button", { name: "Registrar compra", exact: true }).click();
-  await expect(page.getByText(ALREADY_SAVED)).toBeVisible();
-  expect(world.sent).toHaveLength(3);
-  expect(world.saved.size).toBe(1);
-});
 
 test("a fixation of all that was left goes again after the answer was lost", async ({ page }) => {
   const world = await openPage(page, `/comercial/contratos/${SALE_CONTRACT_ID}`);

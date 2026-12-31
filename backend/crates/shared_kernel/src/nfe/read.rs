@@ -3,8 +3,8 @@ use roxmltree::{Document as Xml, Node};
 
 use super::locate::{DSIG_NS, Located, SignatureSlot, is, locate};
 use super::{
-    AccessKey, Duplicata, Duplicatas, Environment, MAX_DUPLICATAS, MAX_XML_BYTES, NfeData, NfeKind,
-    NoteDirection, Party, Protocol, RawAddress, depth,
+    AccessKey, Duplicata, Duplicatas, Environment, FutureDelivery, MAX_DUPLICATAS, MAX_XML_BYTES,
+    NfeData, NfeKind, NoteDirection, Party, Protocol, RawAddress, depth,
 };
 use crate::error::DomainError;
 use crate::value_objects::Document;
@@ -195,6 +195,24 @@ fn duplicatas(info: Node<'_, '_>) -> Result<Duplicatas, DomainError> {
     })
 }
 
+/// One item is enough, because the duplicatas belong to the whole note. A code missing, repeated or
+/// odd says nothing and never refuses the note.
+fn future_delivery(info: Node<'_, '_>) -> Option<FutureDelivery> {
+    let mut found = None;
+    for item in children_named(info, "det") {
+        let code = child(item, "prod")
+            .ok()
+            .flatten()
+            .and_then(|product| text(product, "CFOP").ok().flatten());
+        match code {
+            Some("5922" | "6922") => return Some(FutureDelivery::Invoice),
+            Some("5116" | "5117" | "6116" | "6117") => found = Some(FutureDelivery::Trip),
+            _ => {}
+        }
+    }
+    found
+}
+
 fn claimed_digest<'a>(signature: SignatureSlot<'a, '_>) -> Option<&'a str> {
     let SignatureSlot::One(signature) = signature else {
         return None;
@@ -296,6 +314,10 @@ fn extract(located: &Located<'_, '_>) -> Result<NfeData, DomainError> {
         duplicatas: match located.kind {
             NfeKind::Nfe => duplicatas(info)?,
             NfeKind::Cte => Duplicatas::None,
+        },
+        future_delivery: match located.kind {
+            NfeKind::Nfe => future_delivery(info),
+            NfeKind::Cte => None,
         },
         protocol: match located.kind {
             NfeKind::Nfe => protocol(located, &access_key)?,

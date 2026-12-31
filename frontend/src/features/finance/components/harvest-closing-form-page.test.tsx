@@ -1,4 +1,4 @@
-import { configure, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { notify } from "@/lib/notify";
 import { seriousAxeViolations } from "@/test/axe";
 import { aCompany } from "@/test/factories";
+import { setViewportWidth } from "@/test/match-media";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { renderInCompany, restrictedTo } from "@/test/render";
@@ -13,7 +14,7 @@ import { resetNavigation, router } from "@/test/navigation";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 
 import { POSITION_HARVEST_ID, POSITION_PRODUCT_ID } from "../test/employee-payments";
-import { renderPage } from "../test/helpers";
+import { chooseBeyondStock, renderPage } from "../test/helpers";
 import {
   CLOSING_ID,
   TICKET_1202,
@@ -48,7 +49,7 @@ afterEach(() => {
 });
 
 describe("HarvestClosingFormPage", () => {
-  it("proposes the refused loads, the lousa as the price, and the total (AC-1)", async () => {
+  it("proposes the refused loads and leaves the choice open, then takes the lousa as the price (AC-1)", async () => {
     servePreview(() => aPreview());
     serveClosings(() => []);
     renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
@@ -59,7 +60,15 @@ describe("HarvestClosingFormPage", () => {
     expect(within(loads).getByRole("checkbox", { name: "Incluir o ticket 1201" })).toBeChecked();
     expect(within(loads).getByRole("checkbox", { name: "Incluir todas as cargas de Soja" })).toBeChecked();
     expect(screen.getByText("2 de 2 cargas incluídas. As que você tirar continuam recusadas pelo estoque.")).toBeInTheDocument();
-    expect(text(screen.getByText("Sobra técnica", { selector: "dt" }).parentElement)).toBe("Sobra técnica346,65 sc (20.799 kg)");
+    expect(text(screen.getByText("Saiu além do estoque", { selector: "dt" }).parentElement)).toBe("Saiu além do estoque346,65 sc (20.799 kg)");
+    const choices = screen.getByRole("group", { name: "O que fazer com o grão de Soja que saiu além do estoque?" });
+    for (const option of within(choices).getAllByRole("radio")) expect(option).not.toBeChecked();
+    expect(screen.queryByLabelText("Preço da sobra")).not.toBeInTheDocument();
+    expect(text(screen.getByRole("heading", { name: "Resultado total" }).parentElement)).toBe(
+      "Resultado total—não calculadoFalta escolher o que fazer com o grão que saiu além do estoque, de Soja.",
+    );
+
+    await chooseBeyondStock();
     expect(screen.getByLabelText("Preço da sobra")).toHaveValue("120,00");
     expect(text(screen.getByText("Valor da sobra").parentElement)).toBe("Valor da sobraR$ 41.598,00");
     const total = screen.getByRole("heading", { name: "Resultado total" }).parentElement;
@@ -84,15 +93,17 @@ describe("HarvestClosingFormPage", () => {
     const close = serveClose(() => aClosing());
     renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
 
-    await user.click(await screen.findByRole("checkbox", { name: "Incluir o ticket 1202" }));
+    await chooseBeyondStock();
+    await user.click(screen.getByRole("checkbox", { name: "Incluir o ticket 1202" }));
     expect(screen.getByRole("checkbox", { name: "Incluir todas as cargas de Soja" })).toHaveAttribute("aria-checked", "mixed");
-    expect(text(screen.getByText("Sobra técnica", { selector: "dt" }).parentElement)).toBe("Sobra técnica250,00 sc (15.000 kg)");
+    expect(text(screen.getByText("Saiu além do estoque", { selector: "dt" }).parentElement)).toBe("Saiu além do estoque250,00 sc (15.000 kg)");
     expect(text(screen.getByText("Valor da sobra").parentElement)).toBe("Valor da sobraR$ 30.000,00");
 
     await user.click(screen.getByRole("button", { name: "Fechar safra" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Fechar a safra Soja 2025/26?" });
     expect(within(dialog).getByText("O estoque da companhia ganha 250,00 sc de Soja (sobra técnica).")).toBeInTheDocument();
     expect(within(dialog).getByText("O ticket 1201 volta para o estoque e vira venda para o comprador.")).toBeInTheDocument();
+    expect(within(dialog).getByText("Deixado de fora, de Soja: o ticket 1202 continua recusado e sem venda.")).toBeInTheDocument();
     expect(within(dialog).getByText(/Um dono pode reabrir a safra depois/)).toHaveTextContent(
       "O ajuste da sobra não tem estorno; se estiver errado, corrija com outro ajuste.",
     );
@@ -102,12 +113,20 @@ describe("HarvestClosingFormPage", () => {
     await waitFor(() => expect(router.push).toHaveBeenCalledWith(`/comercial/fechamentos-de-safra/${CLOSING_ID}`));
     expect(close.bodies[0]).toEqual({
       harvest_id: POSITION_HARVEST_ID,
-      products: [{ product_id: POSITION_PRODUCT_ID, surplus_price_per_sack: 12_000, excluded_ticket_ids: [TICKET_1202] }],
+      products: [
+        {
+          product_id: POSITION_PRODUCT_ID,
+          beyond_stock: "technical_surplus",
+          beyond_stock_quantity: 15_000_000,
+          surplus_price_per_sack: 12_000,
+          excluded_ticket_ids: [TICKET_1202],
+        },
+      ],
     });
     expect(success).toHaveBeenCalledWith("Safra fechada.");
   });
 
-  it("shows what lacks an entry for soybean, asks no price, and closes with the loads refused", async () => {
+  it("covers with an entry: asks no price and closes with the loads refused", async () => {
     const user = userEvent.setup();
     servePreview(() =>
       aPreview({
@@ -121,8 +140,8 @@ describe("HarvestClosingFormPage", () => {
     renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
 
     expect(await screen.findByRole("heading", { name: "Cargas recusadas de Soja" })).toBeInTheDocument();
-    expect(text(screen.getByText("Falta entrada", { selector: "dt" }).parentElement)).toBe("Falta entrada246,65 sc (14.799 kg)");
-    expect(screen.queryByText("Sobra técnica", { selector: "dt" })).not.toBeInTheDocument();
+    expect(text(screen.getByText("Saiu além do estoque", { selector: "dt" }).parentElement)).toBe("Saiu além do estoque246,65 sc (14.799 kg)");
+    await chooseBeyondStock("Cobrir com entrada");
     expect(screen.queryByLabelText("Preço da sobra")).not.toBeInTheDocument();
     expect(text(screen.getByRole("heading", { name: "Resultado total" }).parentElement)).toBe(
       "Resultado totalR$ 19.000,00Resultado bruto R$ 19.000,00",
@@ -132,18 +151,26 @@ describe("HarvestClosingFormPage", () => {
     await user.click(screen.getByRole("button", { name: "Fechar safra" }));
     const dialog = await screen.findByRole("alertdialog");
     expect(
-      within(dialog).getByText("Falta entrada de 246,65 sc de Soja: os tickets 1201 e 1202 continuam recusados, sem venda."),
+      within(dialog).getByText("Falta entrada de 246,65 sc de Soja: os tickets 1201 e 1202 continuam recusados, sem venda, até alguém relançar."),
     ).toBeInTheDocument();
     expect(within(dialog).queryByText(/sobra técnica/)).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Fechar safra" }));
     await waitFor(() => expect(close.bodies).toHaveLength(1));
     expect(close.bodies[0]).toEqual({
       harvest_id: POSITION_HARVEST_ID,
-      products: [{ product_id: POSITION_PRODUCT_ID, surplus_price_per_sack: null, excluded_ticket_ids: [] }],
+      products: [
+        {
+          product_id: POSITION_PRODUCT_ID,
+          beyond_stock: "missing_entry",
+          beyond_stock_quantity: 14_799_000,
+          surplus_price_per_sack: null,
+          excluded_ticket_ids: [],
+        },
+      ],
     });
   });
 
-  it("posts the soybean loads again once those left fit in the stock", async () => {
+  it("posts the loads again, without a choice, once those left fit in the stock", async () => {
     const user = userEvent.setup();
     servePreview(() =>
       aPreview({ products: [aPreviewProduct({ company_stock: 15_000_000, missing_quantity: 5_799_000, surplus_quantity: 0 })] }),
@@ -152,7 +179,8 @@ describe("HarvestClosingFormPage", () => {
     renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
 
     await user.click(await screen.findByRole("checkbox", { name: "Incluir o ticket 1202" }));
-    expect(text(screen.getByText("Falta entrada", { selector: "dt" }).parentElement)).toBe("Falta entrada0,00 sc (0 kg)");
+    expect(text(screen.getByText("Saiu além do estoque", { selector: "dt" }).parentElement)).toBe("Saiu além do estoque0,00 sc (0 kg)");
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
     expect(screen.getByText("Deixadas de fora: continuam recusadas e sem venda.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Fechar safra" }));
     const dialog = await screen.findByRole("alertdialog");
@@ -165,7 +193,7 @@ describe("HarvestClosingFormPage", () => {
     expect(within(dialog).queryByText(/Falta entrada/)).not.toBeInTheDocument();
   });
 
-  it("still says the soybean loads stay refused when every one is left out", async () => {
+  it("still says the loads stay refused when every one is left out", async () => {
     const user = userEvent.setup();
     servePreview(() =>
       aPreview({ products: [aPreviewProduct({ company_stock: 0, missing_quantity: 20_799_000, surplus_quantity: 0 })] }),
@@ -193,6 +221,7 @@ describe("HarvestClosingFormPage", () => {
     serveClosings(() => []);
     renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
 
+    await chooseBeyondStock();
     expect(await screen.findByText(/Não há lousa de Soja em vigor. Digite o preço da sobra./)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Fechar safra" }));
     expect(await screen.findByText("Informe o preço da sobra por saca.")).toBeInTheDocument();
@@ -216,6 +245,7 @@ describe("HarvestClosingFormPage", () => {
     serveClosings(() => []);
     renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
 
+    await chooseBeyondStock();
     const price = await screen.findByLabelText("Preço da sobra");
     const total = screen.getByRole("heading", { name: "Resultado total" }).parentElement;
     const expectMissing = () => {
@@ -258,7 +288,18 @@ describe("HarvestClosingFormPage", () => {
     serveClosings(() => []);
     renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
 
-    expect(await screen.findByText("Falta o preço da sobra de Soja e Milho.")).toBeInTheDocument();
+    const both = "Falta escolher o que fazer com o grão que saiu além do estoque, de Soja e Milho.";
+    expect(await screen.findByText(both)).toBeInTheDocument();
+    const surplusOf = (name: string) =>
+      within(screen.getByRole("group", { name: `O que fazer com o grão de ${name} que saiu além do estoque?` })).getByRole("radio", {
+        name: "Sobra técnica",
+      });
+    await user.click(surplusOf("Soja"));
+    expect(
+      screen.getByText("Falta escolher o que fazer com o grão que saiu além do estoque, de Milho. Falta o preço da sobra de Soja."),
+    ).toBeInTheDocument();
+    await user.click(surplusOf("Milho"));
+    expect(screen.getByText("Falta o preço da sobra de Soja e Milho.")).toBeInTheDocument();
     await user.click(screen.getByRole("checkbox", { name: "Incluir todas as cargas de Soja" }));
     expect(screen.getByText("Falta o preço da sobra de Milho.")).toBeInTheDocument();
     await user.click(screen.getByRole("checkbox", { name: "Incluir todas as cargas de Milho" }));
@@ -275,6 +316,7 @@ describe("HarvestClosingFormPage", () => {
     const close = serveClose(() => aClosing());
     renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
 
+    await chooseBeyondStock();
     await user.type(await screen.findByLabelText("Preço da sobra"), "0");
     await user.click(screen.getByRole("button", { name: "Fechar safra" }));
     expect(await screen.findByText("Informe um valor maior que zero.")).toBeInTheDocument();
@@ -289,6 +331,7 @@ describe("HarvestClosingFormPage", () => {
     serveClosings(() => []);
     serveClose(() => ({ status: 422, body: errorBody("invalid", "O preço é grande demais.", "products.0.surplus_price_per_sack") }));
     renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
+    await chooseBeyondStock();
 
     await user.click(await screen.findByRole("button", { name: "Fechar safra" }));
     const dialog = await screen.findByRole("alertdialog");
@@ -309,7 +352,8 @@ describe("HarvestClosingFormPage", () => {
     serveClose(() => ({ status: 422, body: errorBody("invalid", "Ticket não proposto.", "products.0.excluded_ticket_ids") }));
     renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
 
-    await user.click(await screen.findByRole("checkbox", { name: "Incluir o ticket 1202" }));
+    await chooseBeyondStock();
+    await user.click(screen.getByRole("checkbox", { name: "Incluir o ticket 1202" }));
     await user.click(screen.getByRole("button", { name: "Fechar safra" }));
     const dialog = await screen.findByRole("alertdialog");
     await user.click(within(dialog).getByRole("button", { name: "Fechar safra" }));
@@ -320,12 +364,124 @@ describe("HarvestClosingFormPage", () => {
     expect(within(dialog).getByRole("button", { name: "Fechar safra" })).toBeDisabled();
   });
 
+  it("does not close without a choice, and says so on the field", async () => {
+    const user = userEvent.setup();
+    servePreview(() => aPreview());
+    serveClosings(() => []);
+    const close = serveClose(() => aClosing());
+    renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
+
+    await user.click(await screen.findByRole("button", { name: "Fechar safra" }));
+    expect(await screen.findByText("Escolha «Sobra técnica» ou «Cobrir com entrada».")).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Sobra técnica" })).toHaveFocus();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(close.bodies).toEqual([]);
+    expect(await seriousAxeViolations(document.body)).toEqual([]);
+  });
+
+  it("offers the sobra only to an owner", async () => {
+    servePreview(() => aPreview());
+    renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH, membership: restrictedTo("harvest_closing:create") });
+
+    const surplus = await screen.findByRole("radio", { name: "Sobra técnica" });
+    expect(surplus).toBeDisabled();
+    expect(surplus).toHaveAccessibleDescription(/^Só o dono pode escolher/);
+    expect(screen.getByRole("radio", { name: "Cobrir com entrada" })).toBeEnabled();
+  });
+
+  it.each([
+    ["Sobra técnica", "technical_surplus", 12_000, "O estoque da companhia ganha 100,00 sc de Soja (sobra técnica)."],
+    [
+      "Cobrir com entrada",
+      "missing_entry",
+      null,
+      "Falta entrada de 100,00 sc de Soja: o saldo da companhia continua negativo até você lançá-la.",
+    ],
+  ] as const)("asks the same of the company's own negative stock, without any load: %s", async (choice, sent, price, line) => {
+    const user = userEvent.setup();
+    servePreview(() =>
+      aPreview({ products: [aPreviewProduct({ company_stock: -6_000_000, missing_quantity: 6_000_000, tickets: [] })] }),
+    );
+    serveClosings(() => []);
+    const close = serveClose(() => aClosing());
+    renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
+
+    expect(await screen.findByRole("heading", { name: "Estoque negativo de Soja" })).toBeInTheDocument();
+    await chooseBeyondStock(choice);
+    await user.click(screen.getByRole("button", { name: "Fechar safra" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText(line)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Fechar safra" }));
+    await waitFor(() => expect(close.bodies).toHaveLength(1));
+    expect(close.bodies[0]).toEqual({
+      harvest_id: POSITION_HARVEST_ID,
+      products: [
+        {
+          product_id: POSITION_PRODUCT_ID,
+          beyond_stock: sent,
+          beyond_stock_quantity: 6_000_000,
+          surplus_price_per_sack: price,
+          excluded_ticket_ids: [],
+        },
+      ],
+    });
+  });
+
+  it("refreshes the figures when the stock went beyond what the form knew", async () => {
+    const user = userEvent.setup();
+    let reads = 0;
+    servePreview(() => {
+      reads += 1;
+      return aPreview({ products: [aPreviewProduct({ company_stock: reads === 1 ? 30_000_000 : 0 })] });
+    });
+    serveClosings(() => []);
+    serveClose(() => ({ status: 422, body: errorBody("invalid", "Escolha.", "products.0.beyond_stock") }));
+    renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
+
+    await user.click(await screen.findByRole("button", { name: "Fechar safra" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Fechar safra" }));
+    expect(
+      await within(dialog).findByText("O estoque da safra mudou. Os números foram atualizados: confira e feche de novo."),
+    ).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+    expect(await screen.findByRole("radio", { name: "Sobra técnica" })).not.toBeChecked();
+  });
+
+  it("shows the new quantity and asks again when a load was refused after the preview (AC-35)", async () => {
+    const user = userEvent.setup();
+    let reads = 0;
+    servePreview(() => {
+      reads += 1;
+      return aPreview({ products: [aPreviewProduct({ company_stock: reads === 1 ? 5_799_000 : 0 })] });
+    });
+    serveClosings(() => []);
+    const close = serveClose(() => ({ status: 422, body: errorBody("invalid", "Mudou.", "products.0.beyond_stock") }));
+    renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
+    await chooseBeyondStock();
+    await user.click(screen.getByRole("button", { name: "Fechar safra" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Fechar safra" }));
+
+    expect(
+      await within(dialog).findByText("O estoque da safra mudou. Os números foram atualizados: confira e feche de novo."),
+    ).toBeInTheDocument();
+    expect(close.bodies[0]).toMatchObject({ products: [{ beyond_stock_quantity: 15_000_000 }] });
+    expect(within(dialog).getByRole("button", { name: "Fechar safra" })).toBeDisabled();
+    await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+    expect(text((await screen.findByText("Saiu além do estoque", { selector: "dt" })).parentElement)).toBe(
+      "Saiu além do estoque346,65 sc (20.799 kg)",
+    );
+    expect(screen.getByRole("radio", { name: "Sobra técnica" })).not.toBeChecked();
+  });
+
   it("shows a conflict and a lost connection inside the confirmation (AC-13)", async () => {
     const user = userEvent.setup();
     servePreview(() => aPreview());
     serveClosings(() => []);
     serveClose(() => ({ status: 409, body: errorBody("conflict", "Outra pessoa fechou a safra agora.") }));
     renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
+    await chooseBeyondStock();
 
     await user.click(await screen.findByRole("button", { name: "Fechar safra" }));
     let dialog = await screen.findByRole("alertdialog");
@@ -386,7 +542,7 @@ describe("HarvestClosingFormPage", () => {
     renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
 
     expect(
-      await screen.findByText("Nenhuma carga da companhia foi recusada por falta de saldo. Não há sobra técnica nesta safra."),
+      await screen.findByText("Nenhuma carga da companhia foi recusada por falta de saldo."),
     ).toBeInTheDocument();
     expect(screen.getByText(/Há 300,00 sc vendidas sem preço: o resultado fica parcial./)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Ver vendas sem preço.*abre em outra aba/ })).toHaveAttribute("target", "_blank");
@@ -405,6 +561,22 @@ describe("HarvestClosingFormPage", () => {
     expect(screen.getByRole("link", { name: link })).toHaveAttribute("href", "/balanca/revisao?aba=mes-fechado");
   });
 
+  it.each([
+    [1, "1 ticket manual desta safra espera aprovação.*só pode ser aprovado se um dono reabrir a safra\\.$", /Ver o ticket.*abre em outra aba/],
+    [3, "3 tickets manuais desta safra esperam aprovação.*só podem ser aprovados se um dono reabrir a safra\\.$", /Ver os tickets.*abre em outra aba/],
+  ])("says how many manual tickets wait for approval, without blocking (%i)", async (tickets_awaiting_approval, words, link) => {
+    servePreview(() => aPreview({ tickets_awaiting_approval }));
+    serveClosings(() => []);
+    renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
+
+    expect(await screen.findByText(new RegExp(`^${words}`))).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: link })).toHaveAttribute(
+      "href",
+      "/balanca/tickets?situacao=esperando_aprovacao&periodo=todos",
+    );
+    expect(screen.getByRole("button", { name: "Fechar safra" })).toBeEnabled();
+  });
+
   it("tells a harvest closed and reopened before, with its history", async () => {
     servePreview(() => aPreview({ products: [aPreviewProduct({ carried_surplus_quantity: 20_799_000, carried_surplus_value: 4_159_800 })] }));
     serveClosings(() => [aClosing({ status: "reopened" })]);
@@ -416,9 +588,37 @@ describe("HarvestClosingFormPage", () => {
       `/comercial/fechamentos-de-safra/${CLOSING_ID}`,
     );
     expect(screen.getByText("Sobra já lançada: 346,65 sc (20.799 kg) · R$ 41.598,00")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /inclui as cargas recusadas depois do anterior e as que ficaram sem entrada ou de fora\. Confira a lista\.$/,
+      ),
+    ).toBeInTheDocument();
+
+    await chooseBeyondStock();
+    await userEvent.click(screen.getByRole("button", { name: "Fechar safra" }));
+    expect(
+      within(await screen.findByRole("alertdialog")).getByText(
+        /^Este fechamento inclui as cargas recusadas depois do fechamento .+ e as que ficaram sem entrada ou de fora\./,
+      ),
+    ).toBeInTheDocument();
   });
 
-  it("hides the sobra on a farm", async () => {
+  it("takes every load, on a phone, from a box outside the hidden header", async () => {
+    setViewportWidth(360);
+    servePreview(() => aPreview());
+    serveClosings(() => []);
+    renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
+
+    const all = await screen.findByRole("checkbox", { name: "Incluir todas as cargas de Soja" });
+    expect(screen.getByRole("table", { name: /^Cargas recusadas/ })).not.toContainElement(all);
+    expect(screen.getByText("Incluir todas as cargas")).toHaveAttribute("for", all.id);
+    await userEvent.click(all);
+    expect(all).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Incluir o ticket 1201" })).not.toBeChecked();
+    expect(await seriousAxeViolations(document.body)).toEqual([]);
+  });
+
+  it("hides the choice on a farm with nothing beyond the stock", async () => {
     servePreview(() => aPreview({ products: [aPreviewProduct({ tickets: [] })] }));
     serveClosings(() => []);
     renderInCompany(
@@ -428,7 +628,7 @@ describe("HarvestClosingFormPage", () => {
       { company: aCompany({ kind: "farm" }) },
     );
     expect(await screen.findByRole("heading", { level: 1, name: "Fechar safra Soja 2025/26" })).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Sobra técnica de Soja" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Cargas recusadas de Soja" })).not.toBeInTheDocument();
   });
 
   it("sends a member without the reports to a notice after closing", async () => {
@@ -437,6 +637,7 @@ describe("HarvestClosingFormPage", () => {
     serveClose(() => aClosing());
     renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH, membership: restrictedTo("harvest_closing:create") });
 
+    await chooseBeyondStock("Cobrir com entrada");
     await user.click(await screen.findByRole("button", { name: "Fechar safra" }));
     await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Fechar safra" }));
     expect(await screen.findByText("Peça a quem pode ver os relatórios financeiros para abrir o fechamento.")).toBeInTheDocument();
@@ -460,6 +661,117 @@ describe("HarvestClosingFormPage", () => {
     serveClosings(() => []);
     renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
     expect(await screen.findByRole("heading", { name: "Safra não encontrada" })).toBeInTheDocument();
+  });
+});
+
+describe("the company's grain outside the harvest", () => {
+  const TITLE = "Grão da companhia fora desta safra";
+  const OLDER_ID = "01960000-0000-7000-8000-0000000007h1";
+  const withoutHarvest = { harvest_id: null, harvest_name: null, quantity: 6_000_000, earlier: true };
+  const older = { harvest_id: OLDER_ID, harvest_name: "Soja 2024/25", quantity: 2_400_000, earlier: true };
+  const newer = {
+    harvest_id: "01960000-0000-7000-8000-0000000007h2",
+    harvest_name: "Soja 2026/27",
+    quantity: 1_800_000,
+    earlier: false,
+  };
+
+  async function findNotice() {
+    return within((await screen.findByText(TITLE)).parentElement!);
+  }
+
+  function beyond() {
+    return text(screen.getByText("Saiu além do estoque", { selector: "dt" }).parentElement);
+  }
+
+  it("says where it is and how to bring it, and leaves the account as it was", async () => {
+    servePreview(() => aPreview({ products: [aPreviewProduct({ outside_stock: [withoutHarvest, older, newer] })] }));
+    serveClosings(() => []);
+    renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
+
+    const notice = await findNotice();
+    for (const [name, amount, harvest] of [
+      ["Sem safra", "100,00 sc", "sem-safra"],
+      ["Soja 2024/25", "40,00 sc", OLDER_ID],
+    ]) {
+      expect(notice.getByText(`${name}: ${amount}`)).toBeInTheDocument();
+      expect(notice.getByRole("link", { name: `Registrar correção de safra (${name}, abre em outra aba)` })).toHaveAttribute(
+        "href",
+        `/estoque/movimentos/novo?tipo=transfer&produto=${POSITION_PRODUCT_ID}&dono=companhia&safra=${harvest}`,
+      );
+    }
+    expect(notice.getByText("Soja 2026/27: 30,00 sc")).toBeInTheDocument();
+    expect(notice.getAllByRole("link")).toHaveLength(2);
+    expect(
+      notice.getByText(
+        "No movimento, escolha «Correção de dono ou safra» e, em «Para», a safra Soja 2025/26. Passe no máximo o que saiu além do estoque e volte aqui: a conta se atualiza.",
+      ),
+    ).toBeInTheDocument();
+    expect(notice.getByText(/^Se a safra de origem já foi fechada/)).toBeInTheDocument();
+    expect(notice.getByText(/^De safra que começou depois: não passe para esta/)).toBeInTheDocument();
+    expect(beyond()).toBe("Saiu além do estoque346,65 sc (20.799 kg)");
+    expect(await seriousAxeViolations(document.body)).toEqual([]);
+  });
+
+  it("sends who can't correct the stock to who can", async () => {
+    servePreview(() => aPreview({ products: [aPreviewProduct({ outside_stock: [older] })] }));
+    renderPage(<HarvestClosingFormPage />, {
+      searchParams: SEARCH,
+      membership: restrictedTo(
+        "harvest_closing:create",
+        "stock_balance:read",
+        "stock_entry_exit:create",
+        "product:read",
+        "harvest:read",
+      ),
+    });
+
+    const notice = await findNotice();
+    expect(
+      notice.getByText("Peça a quem pode corrigir o estoque para passar este grão para a safra Soja 2025/26."),
+    ).toBeInTheDocument();
+    expect(notice.queryByRole("link")).not.toBeInTheDocument();
+    expect(notice.queryByText(/Correção de dono ou safra|safra de origem/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["none is outside", { outside_stock: [] }],
+    ["the person can't see the balances", { outside_stock: null }],
+    ["the stock covers the loads", { outside_stock: [withoutHarvest], company_stock: 30_000_000 }],
+  ])("says nothing when %s", async (_, product) => {
+    servePreview(() => aPreview({ products: [aPreviewProduct(product)] }));
+    serveClosings(() => []);
+    renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
+
+    expect(await screen.findByText("Saiu além do estoque", { selector: "dt" })).toBeInTheDocument();
+    expect(screen.queryByText(TITLE)).not.toBeInTheDocument();
+  });
+
+  it("goes away with the loads left out, and speaks of no closed harvest for grain without one", async () => {
+    servePreview(() => aPreview({ products: [aPreviewProduct({ outside_stock: [withoutHarvest] })] }));
+    serveClosings(() => []);
+    renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
+
+    expect((await findNotice()).queryByText(/safra de origem/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Incluir todas as cargas de Soja" }));
+    expect(screen.queryByText(TITLE)).not.toBeInTheDocument();
+  });
+
+  it("updates the account once the grain was brought and the page reads again", async () => {
+    let brought = false;
+    servePreview(() =>
+      aPreview({
+        products: [aPreviewProduct(brought ? { company_stock: 6_000_000 } : { outside_stock: [withoutHarvest] })],
+      }),
+    );
+    serveClosings(() => []);
+    const { queryClient } = renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
+
+    await findNotice();
+    brought = true;
+    await act(() => queryClient.invalidateQueries());
+    await waitFor(() => expect(beyond()).toBe("Saiu além do estoque246,65 sc (14.799 kg)"));
+    expect(screen.queryByText(TITLE)).not.toBeInTheDocument();
   });
 });
 

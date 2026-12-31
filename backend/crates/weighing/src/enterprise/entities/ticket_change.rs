@@ -33,6 +33,28 @@ impl FieldValue {
         }
     }
 
+    /// The scale says the same again, even under another name.
+    pub fn repeats(&self, other: &FieldValue) -> bool {
+        let measures = |discount: &Discount| {
+            (
+                discount.alias_id(),
+                discount.weight_grams(),
+                discount.measured_value(),
+                discount.discount_percentage(),
+            )
+        };
+        match (self, other) {
+            (FieldValue::Product(left), FieldValue::Product(right)) => {
+                left.as_ref().map(TicketProduct::alias_id)
+                    == right.as_ref().map(TicketProduct::alias_id)
+            }
+            (FieldValue::Discounts(left), FieldValue::Discounts(right)) => {
+                left.iter().map(measures).eq(right.iter().map(measures))
+            }
+            (left, right) => left.same_as(right),
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
         match self {
             FieldValue::Plate(plate) => plate.is_none(),
@@ -76,12 +98,16 @@ impl FieldChange {
         name.parse::<PartnerType>().ok()
     }
 
+    pub fn is_driver_or_carrier(&self) -> bool {
+        matches!(
+            self.participant_type(),
+            Some(PartnerType::Driver | PartnerType::Carrier)
+        )
+    }
+
     pub fn is_transport(&self) -> bool {
         matches!(self.field.as_str(), "tractor_plate" | "trailer_plates")
-            || matches!(
-                self.participant_type(),
-                Some(PartnerType::Driver | PartnerType::Carrier)
-            )
+            || self.is_driver_or_carrier()
     }
 }
 
@@ -102,6 +128,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
+    use crate::enterprise::value_objects::discount_values::DiscountWeight;
 
     fn plate(text: &str) -> FieldValue {
         FieldValue::Plate(Plate::parse("tractor_plate", text).unwrap())
@@ -125,6 +152,24 @@ mod tests {
         ];
 
         assert_eq!(source_of_resend(&changes), CorrectionSource::ScaleTransport);
+    }
+
+    #[test]
+    fn the_same_product_and_discounts_under_other_names_repeat_and_another_weight_does_not() {
+        let (soybean, moisture) = (Uuid::now_v7(), Uuid::now_v7());
+        let product =
+            |name| FieldValue::Product(Some(TicketProduct::new(Some(name), soybean).unwrap()));
+        let discounts = |name, grams| {
+            let weight = DiscountWeight::from_grams(grams).unwrap();
+            FieldValue::Discounts(vec![
+                Discount::new(Some(name), moisture, None, None, weight).unwrap(),
+            ])
+        };
+
+        assert!(product("SOJA").repeats(&product("SOJA GRAO")));
+        assert!(!product("SOJA").repeats(&FieldValue::Product(None)));
+        assert!(discounts("Umidade", 540_000).repeats(&discounts("UMID", 540_000)));
+        assert!(!discounts("Umidade", 540_000).repeats(&discounts("Umidade", 540_500)));
     }
 
     #[test]

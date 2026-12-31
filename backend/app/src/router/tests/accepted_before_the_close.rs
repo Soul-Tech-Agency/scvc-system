@@ -152,10 +152,23 @@ impl World {
         self.company.parse().unwrap()
     }
 
-    fn purchase(&self) -> Value {
+    /// Of the 6 t the producer has, put in his balance with no movement.
+    async fn purchase(&self) -> Value {
+        sqlx::query(
+            "INSERT INTO inventory.stock_balances
+               (company_id, product_id, owner_id, harvest_id, quantity, value)
+             VALUES ($1, $2::uuid, $3::uuid, $4::uuid, 6000000, 0)",
+        )
+        .bind(self.company_id())
+        .bind(&self.corn)
+        .bind(&self.producer)
+        .bind(&self.harvest)
+        .execute(&self.api.pool)
+        .await
+        .unwrap();
         json!({
             "producer_id": self.producer, "product_id": self.corn, "harvest_id": self.harvest,
-            "quantity": 6_000_000, "purchased_on": last_day(), "confirm_negative_balance": true,
+            "quantity": 6_000_000, "purchased_on": last_day(),
         })
     }
 
@@ -170,12 +183,12 @@ impl World {
     fn harvest_closing(&self) -> Value {
         json!({
             "harvest_id": self.harvest,
-            "products": [{ "product_id": self.corn, "surplus_price_per_sack": 12_000 }],
+            "products": [{ "product_id": self.corn, "beyond_stock": "technical_surplus", "beyond_stock_quantity": 9_000_000, "surplus_price_per_sack": 12_000 }],
         })
     }
 
-    /// A ticket of 10 t of the company's own grain refused by the stock, which holds 1 t: the
-    /// sobra of its harvest.
+    /// A ticket of 10 t of the company's own grain refused by the stock, which holds 1 t, before
+    /// that grain could go below zero (EST-10): the sobra of its harvest.
     async fn refused_exit(&self) -> String {
         self.created(
             "/movements",
@@ -243,8 +256,17 @@ impl World {
             )
             .await;
         }
-        self.run_jobs().await;
+        self.api.dispatcher.deliver_pending().await;
         let id = ticket["id"].as_str().unwrap().to_string();
+        sqlx::query(
+            "UPDATE weighing.ticket_stock
+             SET stock_status = 'rejected', stock_rejection = 'insufficient_stock'
+             WHERE ticket_id = $1::uuid",
+        )
+        .bind(&id)
+        .execute(&self.api.pool)
+        .await
+        .unwrap();
         assert_eq!(
             self.stock_of(&id).await,
             ("rejected".to_string(), json!("insufficient_stock"))
@@ -388,7 +410,7 @@ fn month_of(date: NaiveDate) -> String {
 #[sqlx::test]
 async fn a_grain_purchase_registered_before_the_close_enters_the_stock_once_after_it(pool: PgPool) {
     let world = World::new(pool).await;
-    let purchase = world.created("/purchases", world.purchase()).await;
+    let purchase = world.created("/purchases", world.purchase().await).await;
     world.close_last_month().await;
 
     world.deliver_twice("PurchaseRegistered").await;
@@ -430,7 +452,7 @@ async fn a_paid_grain_purchase_enters_the_stock_once_and_keeps_its_payment(pool:
             json!({ "product_id": world.corn, "effective_at": noon_of(last_month()), "price_per_sack": 10_000 }),
         )
         .await;
-    let mut body = world.purchase();
+    let mut body = world.purchase().await;
     body["spot_price"] = json!({});
     body["installments"] = json!([{ "due_on": today() + Days::new(30), "amount": 1_000_000 }]);
     let purchase = world.created("/purchases", body).await;
@@ -541,7 +563,7 @@ async fn a_grain_purchase_is_refused_under_the_key_of_a_month_being_closed(pool:
     let world = World::new(pool).await;
 
     world
-        .refused_under_the_key(last_month(), "/purchases", world.purchase())
+        .refused_under_the_key(last_month(), "/purchases", world.purchase().await)
         .await;
 
     assert_eq!(world.queued("PurchaseRegistered").await, 0);

@@ -13,7 +13,6 @@ import { isApiError } from "@/lib/api/api-error";
 import { notify } from "@/lib/notify";
 
 import {
-  candidatesOf,
   changeOf,
   isChangeInReview,
   redosOf,
@@ -27,7 +26,6 @@ import { REFRESH_LABEL, correctionHref, ticketHref } from "../lib/labels";
 import {
   CHANGE_IN_REVIEW,
   changeLines,
-  differenceText,
   lineSummary,
   linksStayText,
   redoMarkText,
@@ -68,7 +66,6 @@ export function orderedRedos(ticket: Ticket): ScaleRedo[] {
 export type RedoActions = {
   onConfirm: (redo: ScaleRedo) => void;
   onReject: (redo: ScaleRedo) => void;
-  onChoose: () => void;
   rejecting?: string | null;
 };
 
@@ -127,52 +124,15 @@ function RedoNotice({
   );
 }
 
-function CandidatesNotice({ ticket, onChoose, canUpdate }: { ticket: Ticket; onChoose: () => void; canUpdate: boolean }) {
-  const candidates = candidatesOf(ticket);
-  return (
-    <Alert variant="info">
-      <Replace aria-hidden="true" />
-      <AlertDescription className="flex flex-col gap-2 text-sm">
-        <p>
-          {"Possíveis substitutos: "}
-          {candidates.map((candidate, index) => (
-            <span key={candidate.ticket_id}>
-              {index > 0 ? ", " : null}
-              <TextLink href={ticketHref(candidate.ticket_id)}>{candidate.scale_code}</TextLink>
-              <span className="text-muted-foreground">{` (${differenceText(candidate.difference_kg)})`}</span>
-            </span>
-          ))}
-          .
-        </p>
-        {canUpdate ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="self-start text-foreground max-sm:h-11 max-sm:w-full"
-            onClick={onChoose}
-          >
-            Escolher
-          </Button>
-        ) : null}
-      </AlertDescription>
-    </Alert>
-  );
-}
-
 export function RedoNotices({ ticket, actions, roles }: { ticket: Ticket; actions: RedoActions; roles?: "old" }) {
   const canUpdate = useCan("ticket:update");
   const redos = orderedRedos(ticket).filter((redo) => !roles || redo.role === roles);
-  const hasOld = redos.some((redo) => redo.role === "old");
-  const removal = ticket.scale_removal;
-  const showCandidates = !hasOld && candidatesOf(ticket).length > 0 && removal !== null && removal.status !== "returned";
-  if (redos.length === 0 && !showCandidates) return null;
+  if (redos.length === 0) return null;
   return (
     <div className="flex flex-col gap-2">
       {redos.map((redo) => (
         <RedoNotice key={redo.id} ticket={ticket} redo={redo} actions={actions} canUpdate={canUpdate} />
       ))}
-      {showCandidates ? <CandidatesNotice ticket={ticket} onChoose={actions.onChoose} canUpdate={canUpdate} /> : null}
     </div>
   );
 }

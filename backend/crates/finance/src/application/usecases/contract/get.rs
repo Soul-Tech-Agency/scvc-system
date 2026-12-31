@@ -215,6 +215,7 @@ mod tests {
                     gross: None,
                     alternate: None,
                     withheld: 0,
+                    load: None,
                 },
             )
             .unwrap()

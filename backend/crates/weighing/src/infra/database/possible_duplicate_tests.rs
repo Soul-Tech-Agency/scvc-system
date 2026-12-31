@@ -497,7 +497,7 @@ async fn a_manual_ticket_of_a_truck_already_weighed_waits_and_is_counted(pool: P
     );
     let summary = pg
         .tickets()
-        .scale_review_summary(pg.company_id())
+        .scale_review_summary(pg.company_id(), &[])
         .await
         .unwrap();
     assert_eq!((summary.possible_duplicates, summary.rejected), (1, 0));
@@ -619,17 +619,21 @@ async fn a_typed_ticket_without_a_plate_of_another_day_or_company_holds_nothing(
     create(&elsewhere, manual(&elsewhere)).await;
     let pg = with_linked_codes(&pool).await;
     let day_later = chrono::Duration::days(1);
-    for request in [
-        RegisterManualTicketRequest {
-            tractor_plate: None,
-            ..manual(&pg)
-        },
+    let typed_before_the_rule = create(&pg, manual(&pg)).await;
+    sqlx::query("UPDATE weighing.tickets SET tractor_plate = NULL WHERE id = $1")
+        .bind(typed_before_the_rule.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let another_day = create(
+        &pg,
         RegisterManualTicketRequest {
             second_weighing_at: manual(&pg).second_weighing_at + day_later,
             ..manual(&pg)
         },
-    ] {
-        let typed = create(&pg, request).await;
+    )
+    .await;
+    for typed in [typed_before_the_rule, another_day] {
         assert_eq!(typed.stock().status(), StockStatus::Requested);
     }
 

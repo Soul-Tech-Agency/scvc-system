@@ -470,6 +470,19 @@ describe("ConfirmDialog, extra lines and notices", () => {
     expect(screen.getByRole("button", { name: "Remover" })).toBeEnabled();
   });
 
+  it("reads the notice with the description only when the host asks for it", async () => {
+    const description = "Ele sai da lista de parceiros. Esta ação não pode ser desfeita.";
+    const notice = <p>Ele tem saldo no estoque.</p>;
+    const { rerender } = render(<Harness onConfirm={vi.fn()} notice={notice} />);
+    await userEvent.click(screen.getByRole("button", { name: "Remover João" }));
+    const dialog = screen.getByRole("alertdialog");
+    expect(dialog).toHaveAccessibleDescription(description);
+    rerender(<Harness onConfirm={vi.fn()} notice={notice} noticeDescribes />);
+    expect(dialog).toHaveAccessibleDescription(`Ele tem saldo no estoque. ${description}`);
+    rerender(<Harness onConfirm={vi.fn()} notice={null} noticeDescribes />);
+    expect(dialog).toHaveAccessibleDescription(description);
+  });
+
   it("shows the host's notice inside the dialog", async () => {
     render(<Harness onConfirm={vi.fn()} notice={<p>A conta a pagar desta compra tem baixa.</p>} />);
     await userEvent.click(screen.getByRole("button", { name: "Remover João" }));
@@ -501,6 +514,16 @@ describe("ConfirmDialog with a reason", () => {
     await userEvent.click(screen.getByRole("button", { name: "Remover" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     expect(onConfirm).toHaveBeenCalledExactlyOnceWith("Cadastro repetido.");
+  });
+
+  it("describes the field with the help, until the message of a refusal takes its place", async () => {
+    render(<Harness onConfirm={vi.fn()} reason={{ ...reason, help: "Pelo menos 10 caracteres." }} />);
+    await userEvent.click(screen.getByRole("button", { name: "Remover João" }));
+    const field = screen.getByRole("textbox", { name: "Motivo" });
+    expect(field).toHaveAccessibleDescription("Pelo menos 10 caracteres.");
+    await userEvent.click(screen.getByRole("button", { name: "Remover" }));
+    expect(field).toHaveAccessibleDescription("Informe o motivo.");
+    expect(screen.queryByText("Pelo menos 10 caracteres.")).not.toBeInTheDocument();
   });
 
   it("shows no field and gives nothing when no reason is asked", async () => {

@@ -9,7 +9,7 @@ use super::{PERSONAL_FIELDS, labels_of, require_sector_of_area, task_state};
 use crate::application::repositories::traits::unit_of_work::{Changes, UnitOfWork};
 use crate::application::usecases::labels::{Labels, Lookups};
 use crate::application::usecases::responsibles;
-use crate::application::usecases::{require_active_area, require_members};
+use crate::application::usecases::{not_an_active_area, require_active_area, require_members};
 use crate::enterprise::entities::task::Task;
 use crate::enterprise::value_objects::brasilia::today;
 use crate::enterprise::value_objects::people::{RESPONSIBLE_IDS, RESPONSIBLES};
@@ -21,7 +21,8 @@ pub struct UpdateTaskRequest {
     pub title: Option<String>,
     pub description: Option<Option<String>>,
     pub notes: Option<Option<String>>,
-    pub area_id: Option<Uuid>,
+    /// `Some(None)` is refused: a task never loses its area.
+    pub area_id: Option<Option<Uuid>>,
     pub sector_id: Option<Option<Uuid>>,
     pub requester_id: Option<Uuid>,
     pub responsibles: Option<Vec<PersonRef>>,
@@ -93,10 +94,12 @@ impl UpdateTaskUseCase {
         if let Some(deadline) = request.deadline {
             task.set_deadline(deadline);
         }
-        task.place(
-            request.area_id.or(task.area_id()),
-            request.sector_id.unwrap_or(task.sector_id()),
-        )?;
+        let area_id = match request.area_id {
+            Some(None) => return Err(not_an_active_area()),
+            Some(area_id) => area_id,
+            None => task.area_id(),
+        };
+        task.place(area_id, request.sector_id.unwrap_or(task.sector_id()))?;
 
         if task != before {
             let kept =
@@ -134,6 +137,9 @@ impl UpdateTaskUseCase {
             )
             .await?;
 
+            let without_login =
+                responsibles::without_login(&self.lookups, company_id, task.responsibles(), today)
+                    .await?;
             let action = ActionPerformed::new(actor, "tasks.task.update", "task", task.id())
                 .before(task_state(&before))
                 .after(task_state(&task))
@@ -141,6 +147,14 @@ impl UpdateTaskUseCase {
             self.unit_of_work
                 .commit(Changes {
                     tasks: vec![task.clone()],
+                    assigned_by: actor.user_id(),
+                    linked: before
+                        .responsibles()
+                        .iter()
+                        .zip(&kept)
+                        .filter_map(|(stored, now)| Some((stored.user_id()?, now.partner_id()?)))
+                        .collect(),
+                    without_login,
                     actions: vec![action],
                     ..Changes::default()
                 })
@@ -196,7 +210,7 @@ mod tests {
                 UpdateTaskRequest {
                     title: Some("Trocar as duas lâmpadas".to_string()),
                     description: Some(Some("Moega 2".to_string())),
-                    area_id: Some(barracao.id()),
+                    area_id: Some(Some(barracao.id())),
                     sector_id: Some(Some(oficina.id())),
                     responsible_ids: Some(vec![world.pedro]),
                     priority: Some(Priority::Low),
@@ -367,7 +381,7 @@ mod tests {
             .handle(
                 &world.owner(),
                 UpdateTaskRequest {
-                    area_id: Some(gone.id()),
+                    area_id: Some(Some(gone.id())),
                     ..change(task.id())
                 },
             )
@@ -420,7 +434,7 @@ mod tests {
             .handle(
                 &world.owner(),
                 UpdateTaskRequest {
-                    area_id: Some(geral.id()),
+                    area_id: Some(Some(geral.id())),
                     ..change(task.id())
                 },
             )
@@ -429,7 +443,7 @@ mod tests {
             .handle(
                 &world.owner(),
                 UpdateTaskRequest {
-                    area_id: Some(geral.id()),
+                    area_id: Some(Some(geral.id())),
                     sector_id: Some(None),
                     ..change(task.id())
                 },

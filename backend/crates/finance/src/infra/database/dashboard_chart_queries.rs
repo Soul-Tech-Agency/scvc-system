@@ -13,7 +13,7 @@ use super::figure_rules::{
     account_balance, counted_accounts, counted_purchases, counted_sales, is_card_with_bills,
     is_charged, is_open, is_outside, is_own_category, is_past_due, is_payroll_title,
     manual_entries_by_category, open_amount, open_titles_by_category, settled_amount,
-    settlements_by_category,
+    settlements_by_category, title_adjustments,
 };
 use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::title_kind::TitleKind;
@@ -342,13 +342,17 @@ pub(super) const TOTALS_OF_PLANTINGS: &str = concat!(
     expense_refunds!(),
     " SELECT expense.planting_id, SUM(expense.amount)::bigint
      FROM (
-       SELECT t.planting_id, i.amount, ",
+       SELECT t.planting_id, SUM(i.amount) - adjusted.taken_off AS amount, ",
     is_payroll_title!(),
     " AS payroll
        FROM finance.titles t
        JOIN finance.installments i ON i.title_id = t.id
        LEFT JOIN finance.categories c ON c.id = t.category_id
+       ",
+    title_adjustments!(),
+    "
        WHERE t.company_id = $1 AND t.planting_id = ANY($2) AND t.deleted_at IS NULL
+       GROUP BY t.planting_id, t.id, c.is_payroll, adjusted.taken_off
        UNION ALL
        SELECT x.planting_id, x.amount, c.is_payroll
        FROM finance.transactions x

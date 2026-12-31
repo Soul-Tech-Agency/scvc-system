@@ -57,6 +57,16 @@ describe("EmployeePaymentsPage QA", () => {
     expect(await seriousAxeViolations(document.body, { modalOpen: true })).toEqual([]);
   });
 
+  it("sends who can't reverse a baixa to who can, before canceling", async () => {
+    serveEmployeePayments(() => [anEmployeePayment()]);
+    renderPage(<EmployeePaymentsPage />, {
+      membership: restrictedTo("employee_payment:read", "employee_payment:delete"),
+    });
+    expect(await openCancelFromList()).toHaveTextContent(
+      "Se a conta já tem baixa, peça a quem pode estornar a baixa antes.",
+    );
+  });
+
   it("returns focus to the row menu when the dialog is dismissed", async () => {
     serveEmployeePayments(() => [anEmployeePayment()]);
     renderPage(<EmployeePaymentsPage />);

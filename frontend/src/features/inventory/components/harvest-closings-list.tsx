@@ -10,7 +10,7 @@ import { StatusBadge } from "@/components/shared/status-badge";
 import { TextLink } from "@/components/shared/text-link";
 import { formatDate } from "@/lib/formatters";
 import { usePaginationParams } from "@/lib/list-params";
-import { harvestClosingPath, type HarvestClosing } from "@/lib/records/harvest-closings";
+import { OUTDATED_CLOSING, harvestClosingPath, type HarvestClosing } from "@/lib/records/harvest-closings";
 
 import { useHarvestClosingPage } from "../api/harvest-closings";
 import { isForbidden } from "../lib/page-errors";
@@ -39,6 +39,14 @@ function ClosingBadges({ closing }: { closing: HarvestClosing }) {
           icon={TriangleAlert}
           label={HARVEST_CLOSING_ENTRY_TEXTS.partial}
           title={HARVEST_CLOSING_ENTRY_TEXTS.partialTitle}
+        />
+      ) : null}
+      {closing.outdated ? (
+        <StatusBadge
+          variant="warning"
+          icon={TriangleAlert}
+          label={OUTDATED_CLOSING.label}
+          title={OUTDATED_CLOSING.title}
         />
       ) : null}
     </span>

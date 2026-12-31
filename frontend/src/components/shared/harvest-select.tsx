@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
-import { useEffect, useRef, type ReactNode, type Ref } from "react";
+import { useEffect, useImperativeHandle, useRef, type ReactNode, type Ref } from "react";
 
 import { narrowedTo, useFilterOnPaper } from "@/components/shared/filter-bar";
 import { NoPermissionText, type PickerOption } from "@/components/shared/record-combobox";
@@ -148,6 +148,8 @@ export function HarvestSelect({
   const fallback =
     required && list.isSuccess && !listed ? (pickDefault?.(choosable) ?? choosable[0]) : undefined;
   const picked = useRef<string | null>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  useImperativeHandle(ref, () => trigger.current as HTMLButtonElement);
 
   useEffect(() => {
     if (!fallback || picked.current === fallback.id) return;
@@ -193,7 +195,10 @@ export function HarvestSelect({
         variant="ghost"
         size="icon-sm"
         aria-label={clearLabel}
-        onClick={() => onChange(null, null)}
+        onClick={() => {
+          trigger.current?.focus();
+          onChange(null, null);
+        }}
         className="absolute top-1/2 right-8 -translate-y-1/2 max-md:right-7 max-md:size-11"
       >
         <X aria-hidden="true" />
@@ -212,7 +217,7 @@ export function HarvestSelect({
       >
         <SelectTrigger
           id={id}
-          ref={ref}
+          ref={trigger}
           aria-label={isFilter ? shown ?? undefined : undefined}
           title={name ?? undefined}
           data-active={isFilter ? (active ?? value !== null) : undefined}

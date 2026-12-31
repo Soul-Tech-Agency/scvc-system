@@ -10,6 +10,7 @@ use super::{
     CONTRACTS_BY_VALUE_OPEN, contract_by_value_unavailable, contract_json, detail_label_ids,
     ensure_number_free,
 };
+use crate::application::ports::harvest_catalog::HarvestInfo;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::barter::{barter_views, check_barter};
 use crate::application::usecases::board_price::register::PRODUCT_NOT_GRAIN;
@@ -78,7 +79,7 @@ pub async fn check_harvest(
     company_id: Uuid,
     harvest_id: Uuid,
     crop: Option<&str>,
-) -> Result<(), UseCaseError> {
+) -> Result<HarvestInfo, UseCaseError> {
     let harvest = ports
         .harvests
         .find(company_id, &[harvest_id])
@@ -92,7 +93,7 @@ pub async fn check_harvest(
             "A safra é de outra cultura, não da cultura do produto.",
         ));
     }
-    Ok(())
+    Ok(harvest)
 }
 
 /// The figures of a contract nothing was delivered, fixed or linked to.
@@ -420,6 +421,7 @@ impl RegisterContractUseCase {
                 .await?
                 .remove(&contract.id()),
             attachments: Vec::new(),
+            advances: None,
             contract,
         };
         self.respond(actor, data, false).await

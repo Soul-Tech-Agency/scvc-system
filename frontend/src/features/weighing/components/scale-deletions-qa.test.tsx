@@ -52,7 +52,7 @@ describe("Scale deletions, QA checks", () => {
     await screen.findByRole("region", { name: "Ticket 48213" });
     expect(await seriousAxeViolations(container)).toEqual([]);
     await userEvent.click(screen.getByRole("button", { name: "Aceitar: ticket 48213" }));
-    await screen.findByRole("dialog", { name: "Estornar o ticket 48213 do estoque?" });
+    await screen.findByRole("dialog", { name: "Aceitar a exclusão e desfazer o lançamento do ticket 48213?" });
     expect(await seriousAxeViolations(document.body, { modalOpen: true })).toEqual([]);
   });
 

@@ -95,6 +95,8 @@ pub struct ReverseOffsetBody {
     /// One of the offset's titles: the one `version` belongs to. Required for an encontro
     #[serde(default)]
     title_id: Option<Uuid>,
+    /// One of the title's `payment_loads`
+    load_sale_id: Option<Uuid>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -392,7 +394,7 @@ pub async fn register(
     params(("id" = Uuid, Path, description = "The offset's id")),
     request_body = ReverseOffsetBody,
     responses(
-        (status = 200, description = "A \"Não cobrar\" (`not_charged` or `creditor_forgave`) or an encontro (`encontro`, with `title_id`; both titles open again) reversed whole: its rows are kept, marked reversed with who and why, and the installments open again. The title as `finance_title_get` answers it", body = NotChargedTitleBody),
+        (status = 200, description = "A \"Não cobrar\" (`not_charged` or `creditor_forgave`) or an encontro (`encontro`, with `title_id`; both titles open again) reversed whole: its rows are kept, marked reversed with who and why, and the installments open again; a broker's bill of undone loads falls with it, or is removed. The title as `finance_title_get` answers it", body = NotChargedTitleBody),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not an owner of the active company, an integration key, or an assistant connection (`forbidden`); checked before the body is validated", body = ErrorBody),
@@ -418,6 +420,7 @@ pub async fn reverse(
     let finance = &state.finance;
     match ReverseOffsetUseCase::new(finance.repositories.clone(), finance.ports.clone())
         .for_title(request.title_id)
+        .of_load(request.load_sale_id)
         .handle(
             &actor,
             ReverseOffsetRequest {

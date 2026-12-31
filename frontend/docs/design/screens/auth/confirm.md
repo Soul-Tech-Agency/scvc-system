@@ -52,7 +52,7 @@ flowchart TD
 |  | [        Entrar        ] |  |
 |  |                          |  |
 |  | Pedir novo código em 0:45|  |
-|  | Usar outro contato       |  |   sign-in flow only
+|  | Usar outro contato       |  |   "Corrigir os dados" in a sign-up
 |  +--------------------------+  |
 +--------------------------------+
 ```
@@ -67,7 +67,7 @@ The code field is the shared `CodeInput` (7.9): six joined slots of 44 × 44 px,
 
 ## State carried between screens
 
-The `(public)` layout keeps a small in-memory flow state (a React context, lost on reload, never in the URL or in `localStorage`): `contact`, `purpose` (`sign_up` or `login`). There is no `alternate` contact: a sign-up is confirmed only through the channel it chose (`accounts-without-email.md`, AC-16), so the screen offers no other one. `retorno` stays in the URL because it is a relative path.
+The `(public)` layout keeps a small in-memory flow state (a React context, lost on reload, never in the URL or in `localStorage`): `contact`, `purpose` (`sign_up` or `login`), and, in a sign-up, what was typed in `/cadastro`, only to fill that form again; it is dropped as soon as the session exists. There is no `alternate` contact: a sign-up is confirmed only through the channel it chose (`accounts-without-email.md`, AC-16), so the screen offers no other one. `retorno` stays in the URL because it is a relative path.
 
 ## Fields
 
@@ -83,6 +83,7 @@ The `(public)` layout keeps a small in-memory flow state (a React context, lost 
 | Entrar (submit; also automatic on the 6th digit) | sends the contact and the code. On 201 the API has set the `session` cookie (`HttpOnly`, 30 days) and answers the session: the client clears the query cache, loads `GET /me` and `GET /companies?per_page=100`, and decides where to go (below). A `SignUp` code also confirms the account in the same call | `POST /auth/sessions` `{ contact, code }` (`auth_session_register`) → 201 |
 | Pedir novo código | asks for another code to the same contact, then starts a 60-second wait before it can be used again. A toast says "Pedimos um novo código. Ele pode levar alguns instantes para chegar." The screen can not tell whether a code was really sent (the API answers 202 even above its limits of 1 per minute and 5 per hour per contact), so it never says "enviado". A new code makes the earlier unused ones stop working | `POST /auth/codes` `{ contact }` → 202 |
 | Usar outro contato (sign-in flow) | goes back to `/entrar` | none |
+| Corrigir os dados (sign-up flow) | goes to `/cadastro`, keeping `retorno`, with what was typed (`screens/party/sign-up.md`, "Coming back to correct"): the way out of a mistyped celular | none |
 
 **Where to go after the session exists:**
 

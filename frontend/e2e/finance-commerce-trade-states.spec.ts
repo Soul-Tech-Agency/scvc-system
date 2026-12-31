@@ -207,29 +207,30 @@ for (const dataset of DATASETS) {
     });
 
     test("puts the refusals of the API inside the screen", { tag: "@visual" }, async ({ page }) => {
+      const refusal = "O produtor tem 600,00 sc (36.000 kg) nesta safra. A compra não pode passar disso.";
       await open(page, "/comercial/compras/nova", dataset, {
-        "POST /purchases": () => ({
-          status: 422,
-          body: errorBody(
-            "insufficient_stock",
-            "O produtor não tem essa quantidade desse grão e dessa safra no armazém.",
-          ),
-        }),
+        "POST /purchases": () => ({ status: 422, body: errorBody("purchase_above_balance", refusal, "quantity") }),
       });
       await page.getByRole("combobox", { name: "Produtor" }).click();
       await page.getByRole("option").first().click();
       await page.getByRole("combobox", { name: "Produto", exact: true }).click();
       await page.getByRole("option").first().click();
-      await page.getByRole("textbox", { name: "Quantidade" }).fill("900");
+      const quantity = page.getByRole("textbox", { name: "Quantidade" });
+      await quantity.fill("900");
       await expect(page.getByText(/^O produtor tem 600,00/)).toBeVisible();
       await expect(page.getByText(/^Lousa usada: R\$/)).toBeVisible();
       await answerNote(page);
       await page.getByRole("button", { name: "Registrar compra", exact: true }).click();
-      await expect(
-        page.getByText("O produtor não tem essa quantidade desse grão e dessa safra no armazém."),
-      ).toBeVisible();
-      await expect(page.getByRole("textbox", { name: "Quantidade" })).toBeFocused();
+      await expect(page.getByText(refusal)).toBeVisible();
+      await expect(quantity).toBeFocused();
+      await expect(page.getByRole("link", { name: /^Ver tickets/ })).toBeVisible();
+      await expect(page.getByRole("link", { name: /^Registre um contrato de compra/ })).toBeVisible();
       await expectAccessible(page);
+
+      await page.getByRole("button", { name: /^Comprar 600,00\ssc$/ }).click();
+      await expect(quantity).toHaveValue("600,00");
+      await expect(quantity).toBeFocused();
+      await expect(page.getByText(refusal)).toHaveCount(0);
     });
   });
 

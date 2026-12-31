@@ -511,7 +511,6 @@ async fn changing_a_purchase_whose_payable_has_a_live_creditor_forgiveness_is_re
             RegisterPurchaseRequest {
                 farm: false,
                 retry: None,
-                confirm_negative_balance: false,
                 producer_id: kit.producer,
                 product_id: kit.soybean.id,
                 harvest_id: Some(kit.harvest.id),
