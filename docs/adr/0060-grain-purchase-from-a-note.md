@@ -28,7 +28,7 @@ A purchase linked by hand is found by `fiscal`'s link. It also stops a second on
 
 ## D4. One lock per note
 
-The register takes the locks of its months and then `nfe-title:<note>`, the lock that the note's link and the bill made from it already take. With it in hand, it reads the note again and refuses one that is already used. Two purchases, a purchase and a bill, or a purchase and a link, asked for at the same moment, wait for each other, and the second is told why. The note is read through connections of their own: a request that held one connection while waiting for another from the same pool could stop the server.
+The register takes the locks of its months and then `nfe-title:<note>`, the lock that the note's link and the bill made from it already take. With it in hand, it reads the note again and refuses one that is already used. Two purchases, a purchase and a bill, or a purchase and a link, asked for at the same moment, wait for each other, and the second is told why. The note is read through connections of their own.
 
 The bill made from a note keeps its order, the note and then the months. The two orders only meet with a third person closing that month at the same instant; the database then ends one of the requests with 409 `contention`, as it already can between that bill and the note's link.
 
