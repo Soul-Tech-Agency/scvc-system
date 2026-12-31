@@ -6,7 +6,7 @@ Rules: `backend/crates/tasks/docs/routines.md` (RoutineRun, Concluding a run, Us
 
 ## Purpose
 
-The one day of one routine: the list of items to check off, and the button that says "feito". The person marks what he did, concludes, and, if something deserves a record, adds an observation with photos (it comes as "Feito" by default). Any item can be left unchecked: the day's report lists it.
+The one day of one routine: the list of items to check off, and the button that says "feito". The person marks what he did and concludes. Any item can be left unchecked: the day's report lists it. What was marked is never lost in silence: not by a tap without signal, not by a tap sent twice, and not when somebody else concludes first.
 
 ## Layout
 
@@ -18,22 +18,22 @@ Phone (360 px), a pending run of today:
 |--------------------------------|
 | < Hoje                         |
 | Tratar as galinhas             |  h1
-| Sábado, 17/10/2026             |
-| Barracão · Galinheiro          |
 | [Pendente]                     |
+| Sábado, 17/10/2026 · Barracão  |
+| · Galinheiro                   |
 |                                |
 | Marque o que você fez          |  h2
+| O que você marcar só fica      |
+| registrado quando concluir a   |
+| rotina.                        |
 | 2 de 3 marcados                |
 | +----------------------------+ |
 | | [x] Ração                  | |
 | | [x] Água                   | |
 | | [ ] Ovos                   | |
 | +----------------------------+ |
-|                                |
-| Observações desta rotina (0)   |  h2
-| Nenhuma ainda.                 |
 |--------------------------------|
-| [ Registrar observação ][Concluir rotina]|
+| [       Concluir rotina      ] |
 +--------------------------------+
 ```
 
@@ -41,59 +41,59 @@ A concluded run:
 
 ```
 | Tratar as galinhas             |
-| Sábado, 17/10/2026             |
 | [Feita]                        |
-| Concluída por João Silva em 17/10/2026 às 08:12. |
-| Itens                          |
-| ✓ Ração          Marcado       |
-| ✓ Água           Marcado       |
-| ✗ Ovos           Não marcado   |
+| Sábado, 17/10/2026 · Barracão  |
+| · Galinheiro                   |
+| Concluída por João Silva em    |
+| 17/10/2026 às 08:12.           |
+| Itens                          |  h2
+| Ração             ✓ Marcado    |
+| Água              ✓ Marcado    |
+| Ovos              ✗ Não marcado|
 ```
 
 A run of a past day not concluded shows the badge **Não feita** (`destructive`) and the line "Esta rotina era de 16/10/2026. Você ainda pode concluir.", and the same checklist and button. A run concluded after its day shows **"Feita em 18/10/2026 (atrasada)"** (`warning`, `Clock`).
 
-Desktop: the same, `max-w-2xl` (the manager reads it from the runs list); the buttons are in the `PageHeader` (the secondary "Registrar observação" `outline` and the primary "Concluir rotina") and there is no sticky bar.
+Desktop: the same column, `max-w-2xl`; the one button is at the end of the list instead of in the bar at the bottom of the screen, where the person finishes marking.
 
 ## Components
 
-`PageHeader` (the title, the day as the description, `Breadcrumb`), `StatusBadge`, `Checkbox` rows (the whole row is the target, 56 px), `Button`, the observation rows of `task.md`, `ConfirmDialog`-style `Dialog`, `Alert`, `Skeleton`, `Empty`, `ForbiddenState`.
+`PageHeader` (the title, the day and the place as the description, `PageBreadcrumb`), `RunStatusBadge`, `Checkbox` rows (the whole row is the target, 56 px), `Button`, `ConfirmDialog`, `Alert`, `Skeleton`, `ForbiddenState`, `NotFoundState`.
 
 ## What the page shows
 
 | Part | Content | API field |
 |---|---|---|
 | Title | the routine's title as it was when the run was made | `title` |
-| Day | "Sábado, 17/10/2026" | `day` |
-| Where | "{área} · {setor}" or the área alone | `area`, `sector` |
+| Day and place | "Sábado, 17/10/2026 · {área} · {setor}", or without the setor | `day`, `area`, `sector` |
 | Badge | Pendente (today), Não feita (a past day), Feita, "Feita em {data} (atrasada)" | `status`, `not_done`, `late`, `concluded_at` |
 | Items | the run's own copy of the items, in order, each with its text and whether it was checked | `items[].item_id`, `text`, `checked` |
 | Concluded line | "Concluída por {nome} em {dd/mm/aaaa} às {hh:mm}." | `concluded_by`, `concluded_at` |
-| Observações desta rotina | the observations recorded on the run (`GET /observations?routine_run_id={id}`), as the rows of `task.md` | |
 
 The items are the copy made with the run: a change to the routine does not touch a run already made (AC-28).
 
 ## Checking and concluding
 
-- **Pending run, a person who may conclude:** each item is a `Checkbox` row (the label is the item's text, up to 200 characters, wrapping). Checking is **local**: nothing is saved until the run is concluded. A line "2 de 3 marcados" (a polite status when it changes) counts them. A run with no items shows "Esta rotina não tem itens. Conclua quando terminar." and the button.
-- **"Concluir rotina"** (`default`; the right button of the sticky bar) opens a `Dialog`: title "Concluir a rotina {título}?"; text, when every item is checked, "Todos os itens foram marcados."; when some are not, "Itens sem marcar: Ovos, Vassoura. O relatório do dia vai listar o que ficou sem marcar." with the unchecked texts in a short list; and always "Depois de concluída, a rotina não muda." Buttons "Cancelar" and "Concluir rotina" (pending "Concluindo…"). Call `POST /routine-runs/{id}/conclude` with `{ checked_item_ids: [...] }` (`tasks_routine_run_conclude`). Success: toast "Rotina concluída."; the page becomes the concluded view and the person goes on to Hoje by the breadcrumb link; no automatic redirect.
-- **Who may not conclude** (a reader with `routine:read` who is not a responsible, without `routine:update`) sees the items as plain lines with their state (no checkboxes) and no button.
-- **A concluded run** shows ✓ "Marcado" and ✗ "Não marcado" with the icon `Check` or `X` and the word; no checkboxes.
-- The checks are lost if the person leaves the page before concluding; there is no draft (a few taps to redo). Closing the tab shows the browser's warning only while at least one item is checked.
+- **Pending run, a person who may conclude:** each item is a `Checkbox` row (the label is the item's text, up to 200 characters, wrapping). Nothing is saved until the run is concluded, and the page says so: "O que você marcar só fica registrado quando concluir a rotina." A line "2 de 3 marcados" (a polite status when it changes) counts them. A run with no items shows "Esta rotina não tem itens. Conclua quando terminar." and the button.
+- **The marks stay in the tab** (`lib/drafts.ts`, `execucao:{id}`, per person and company, 8 hours since the last one): leaving the page, reloading it or signing in again after the session expired brings them back. Closing the tab, "Sair" and changing the company clear them. The browser asks nothing on leaving.
+- **"Concluir rotina"** opens a `ConfirmDialog` (`default`): title "Concluir a rotina {título}?"; text "Todos os itens foram marcados." or "2 itens ficaram sem marcar." (1: "1 item ficou sem marcar."; neither for a run with no items), always followed by "Depois de concluída, a rotina não muda."; and, below, the list of the unmarked items. Buttons "Cancelar" and "Concluir rotina" (pending "Concluindo…"). Call `POST /routine-runs/{id}/conclude` with `{ checked_item_ids: [...] }` (`tasks_routine_run_conclude`). Success: toast "Rotina concluída."; the page becomes the concluded view with the focus on its title; the person goes on to Hoje by the breadcrumb link.
+- **No answer is never a guess.** The call waits 15 seconds. After any error the page reads the run again, for at most 3 seconds: if it is concluded, that is the result (the first tap had arrived, or somebody else concluded it). Otherwise the dialog stays open with everything marked, and the person taps again; a second conclusion of the same run ends in this reading, not in an error.
+- **What was marked and is not in the concluded run** (somebody else concluded with other items, or an earlier tap arrived with fewer) shows in an `Alert` (`warning`) at the top: "Você marcou e não ficou registrado:", the list of those items, and "Entendi", which clears it. It comes back with the page until then. There is no toast in this case.
+- **A new reading** (the person comes back to the tab) that brings the run concluded closes an open dialog by itself.
+- **Who may not conclude** (a reader with `routine:read` who is not a responsible, without `routine:update`) sees the items as plain lines, without a state while the run is pending, and no button.
+- **A concluded run** shows "Marcado" or "Não marcado" with the icon `Check` or `X`; no checkboxes.
 
-**Errors:**
+**Errors, when the new reading does not show the run concluded:**
 
 | Answer | Where it shows |
 |---|---|
-| 422 `run_concluded` ("Esta rotina já foi concluída.") (someone else concluded it first) | the dialog closes, a toast shows the API's message, and the page reads the run again (now concluded) |
-| 422 `invalid` on `checked_item_ids` ("Item da lista não encontrado.") | `Alert` (destructive) inside the dialog with the message and "Atualizar", which reads the run again; should not happen |
-| 403 `forbidden` | toast "Você não tem permissão para esta ação."; the page reads the run again |
-| 404 `not_found` | `Not found` (6.7) |
-| 409 `conflict` | `Alert` inside the dialog with the API's message and "Atualizar" |
-| network failure | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; the dialog stays open and the checks stay |
+| 422 `run_concluded`, 422 `invalid` on `checked_item_ids`, 409 `conflict` | an `Alert` inside the dialog with the API's message |
+| 403 `forbidden` | toast "Você não tem permissão para esta ação."; the permissions and the run are read again |
+| network failure | toast "Sem conexão com o servidor. Confira a internet e tente de novo."; the dialog stays open and the marks stay |
 
 ## Observations on the run
 
-"Registrar observação" (`outline`, left of the primary in the bar; for who may conclude, and for the owner or `observation:create`) opens `/tarefas/observacoes/nova?execucao={id}`: the form comes with the situation **Feito**, the run's sector, and the steps of `observation-form.md`. After saving, the person returns here. An observation about a run is the way to show a photo of the work done ("Feito" + photo).
+Not on the screen yet: the server refuses an observation on a run until its part arrives. The design: a section "Observações desta rotina" (`h2`) with the observations recorded on the run (`GET /observations?routine_run_id={id}`), as the rows of `task.md`, for who may read them; and "Registrar observação" in it, for a responsible of the run, the owner or `observation:create`, which opens `/tarefas/observacoes/nova?execucao={id}`: the form comes with the situation **Feito**, the run's sector, and the steps of `observation-form.md`. After saving, the person returns here. An observation about a run is the way to show a photo of the work done ("Feito" + photo).
 
 ## States and texts
 
@@ -110,14 +110,14 @@ The items are the copy made with the run: a change to the routine does not touch
 
 ## Responsive
 
-360 px is the design: the items full width at 56 px, the sticky bar with two buttons `flex-1 h-11` and the safe-area padding, `scroll-margin-bottom` on the rows. The breadcrumb is the single link "Hoje" (for who reached it from Hoje) or "Execuções" (for who reads the list). From 768 px, `max-w-2xl` and the buttons in the header.
+360 px is the design: the items full width at 56 px, the bar fixed at the bottom with the one button, full width, and the safe-area padding, and `scroll-margin-bottom` on the checkboxes. The breadcrumb is the single link "Hoje". From 768 px, `max-w-2xl` and the button at the end of the list.
 
 ## Accessibility
 
-- The checklist is a `fieldset` with the legend "Marque o que você fez"; each `Checkbox` is labelled by its item; the count is a polite status.
+- The checklist is a group named by its heading, "Marque o que você fez"; each `Checkbox` is labelled by its item; the count is a polite status.
 - The state of a concluded item is a word and an icon ("Marcado", "Não marcado"), not only a color or a tick.
-- The dialog's list of unchecked items is a real list; focus starts on "Cancelar" and returns to "Concluir rotina" on closing.
-- `h1` the title; `h2` "Marque o que você fez" and "Observações desta rotina".
+- The dialog says how many items are unmarked in its description, and the list of them is a real list; focus starts on "Cancelar", returns to "Concluir rotina" on closing, and goes to the title once the run is concluded.
+- `h1` the title; `h2` "Marque o que você fez" or "Itens".
 
 ## Acceptance criteria covered
 

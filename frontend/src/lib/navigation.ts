@@ -54,6 +54,7 @@ import {
   SprayCan,
   Sprout,
   Stamp,
+  Sun,
   Tags,
   Tractor,
   TrendingUp,
@@ -78,6 +79,7 @@ export const EMPLOYEE_ONLY = "employee";
 export const SUMMARY_HREF = "/painel";
 export const EMPLOYEE_HOME_HREF = "/inicio";
 export const MY_TASKS_HREF = "/tarefas/minhas";
+export const TODAY_HREF = "/tarefas/hoje";
 const DASHBOARD_FIGURES = ["account:read", "title:read", "stock_balance:read", "contract:read"];
 
 export const NAV_GROUPS = [
@@ -539,6 +541,13 @@ export const NAV_ITEMS: readonly NavItem[] = [
   },
   {
     group: "tasks",
+    label: "Hoje",
+    href: TODAY_HREF,
+    icon: Sun,
+    kinds: EVERY_KIND,
+  },
+  {
+    group: "tasks",
     label: "Minhas tarefas",
     href: MY_TASKS_HREF,
     icon: ListChecks,
@@ -567,6 +576,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     icon: Repeat,
     kinds: EVERY_KIND,
     requires: "routine:read",
+    alsoActiveFor: ["/tarefas/execucoes"],
   },
   {
     group: "tasks",
