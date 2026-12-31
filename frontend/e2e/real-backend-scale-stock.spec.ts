@@ -208,6 +208,7 @@ test("puts the ticket in the harvest chosen on it, not in the newest one", async
   const older = await api<{ id: string }>(world, "post", "/harvests", {
     name: "Safra Anterior",
     crop: "soybean",
+    season: "second",
     starts_on: dayInBrasilia(-400),
     ends_on: dayInBrasilia(10),
   });
