@@ -367,6 +367,30 @@ pub async fn require_planting(
     }
 }
 
+pub async fn require_machine(
+    plantings: &dyn PlantingDirectory,
+    company_id: Uuid,
+    machine_id: Option<Uuid>,
+) -> Result<(), UseCaseError> {
+    let Some(machine_id) = machine_id else {
+        return Ok(());
+    };
+    let machine = plantings
+        .machines(company_id, &[machine_id])
+        .await?
+        .into_iter()
+        .find(|machine| machine.id == machine_id)
+        .ok_or(UseCaseError::NotFound("machine"))?;
+    if machine.active {
+        Ok(())
+    } else {
+        Err(invalid(
+            "machine_id",
+            "Esta máquina está desativada. Escolha outra.",
+        ))
+    }
+}
+
 pub async fn find_product(
     ports: &Ports,
     company_id: Uuid,
@@ -550,6 +574,7 @@ pub struct Labels {
     allocation_sales: HashMap<Uuid, Uuid>,
     commissions: HashMap<Uuid, Commission>,
     plantings: HashMap<Uuid, PlantingInfo>,
+    machines: HashMap<Uuid, String>,
     purchase_requests: HashMap<Uuid, String>,
     offsets: HashMap<Uuid, Offset>,
     offset_labels: HashMap<Uuid, OffsetLabel>,
@@ -717,6 +742,10 @@ impl Labels {
         Some(format!("{} · {harvest}", planting.field_name))
     }
 
+    pub fn machine(&self, id: Uuid) -> Option<&str> {
+        self.machines.get(&id).map(String::as_str)
+    }
+
     pub fn purchase_request_number(&self, id: Uuid) -> Option<&str> {
         self.purchase_requests.get(&id).map(String::as_str)
     }
@@ -789,6 +818,7 @@ pub struct LabelIds {
     pub allocation_sales: Vec<Uuid>,
     pub commissions: Vec<CommissionOrigin>,
     pub plantings: Vec<Uuid>,
+    pub machines: Vec<Uuid>,
     pub purchase_requests: Vec<Uuid>,
     pub offsets: Vec<Uuid>,
     pub intercompany_payments: Vec<Uuid>,
@@ -889,6 +919,16 @@ pub async fn load_labels(
             harvests.push(planting.harvest_id);
             labels.plantings.insert(planting.id, planting);
         }
+    }
+    let machine_ids = unique(ids.machines);
+    if !machine_ids.is_empty() {
+        labels.machines = ports
+            .plantings
+            .machines(company_id, &machine_ids)
+            .await?
+            .into_iter()
+            .map(|machine| (machine.id, machine.name))
+            .collect();
     }
     let purchase_request_ids = unique(ids.purchase_requests);
     if !purchase_request_ids.is_empty() {

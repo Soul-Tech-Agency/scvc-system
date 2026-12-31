@@ -20,7 +20,7 @@ pub use application::ports::partner_directory::{
     PartnerAccountHolder, PartnerBankAccount, PartnerDirectory, PartnerPaymentAccount, PartnerPix,
     PartnerSummary,
 };
-pub use application::ports::planting_directory::{PlantingDirectory, PlantingInfo};
+pub use application::ports::planting_directory::{MachineInfo, PlantingDirectory, PlantingInfo};
 pub use application::ports::product_catalog::{ProductCatalog, ProductInfo};
 pub use application::ports::purchase_request_directory::{
     PurchaseRequestDirectory, PurchaseRequestInfo,

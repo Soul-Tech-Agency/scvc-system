@@ -216,6 +216,7 @@ async fn changing_the_installments_of_a_title_with_a_live_not_charged_is_refused
                     amount: 300,
                 }]),
                 planting_id: None,
+                machine_id: None,
                 partner_id: None,
             },
         )

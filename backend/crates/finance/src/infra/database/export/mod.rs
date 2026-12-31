@@ -604,6 +604,7 @@ struct TitleRow {
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
     other_company: Option<String>,
+    machine_id: Option<Uuid>,
 }
 
 async fn titles(conn: &mut PgConnection, company_id: Uuid) -> Result<ExportEntry, RepositoryError> {
@@ -620,6 +621,7 @@ async fn titles(conn: &mut PgConnection, company_id: Uuid) -> Result<ExportEntry
         "Criado em",
         "Removido em",
         "Companhia",
+        "Id da máquina",
     ]);
     each_row(
         conn,
@@ -627,7 +629,7 @@ async fn titles(conn: &mut PgConnection, company_id: Uuid) -> Result<ExportEntry
                 t.planting_id, t.purchase_request_id, t.created_at, t.deleted_at,
                 CASE WHEN p.expense_company_id = t.company_id THEN p.account_company_name
                      WHEN p.account_company_id = t.company_id THEN p.expense_company_name
-                END AS other_company
+                END AS other_company, t.machine_id
          FROM finance.titles t
          LEFT JOIN finance.intercompany_refunds r
            ON t.origin IN ('intercompany_refund_receivable', 'intercompany_refund_payable')
@@ -659,6 +661,7 @@ async fn titles(conn: &mut PgConnection, company_id: Uuid) -> Result<ExportEntry
                 CsvField::date_time(row.created_at),
                 removal(row.deleted_at),
                 row.other_company.map(CsvField::text).unwrap_or_default(),
+                row.machine_id.map(CsvField::uuid).unwrap_or_default(),
             ]);
             Ok(())
         },

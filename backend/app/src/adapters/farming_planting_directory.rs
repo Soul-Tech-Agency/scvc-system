@@ -31,6 +31,22 @@ impl finance::PlantingDirectory for FarmingPlantingDirectory {
             })
             .collect())
     }
+
+    async fn machines(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<finance::MachineInfo>, UseCaseError> {
+        Ok(farming::find_machines(&self.pool, company_id, ids)
+            .await?
+            .into_iter()
+            .map(|machine| finance::MachineInfo {
+                id: machine.id,
+                name: machine.name,
+                active: machine.active,
+            })
+            .collect())
+    }
 }
 
 #[cfg(test)]
@@ -85,6 +101,53 @@ mod tests {
         assert_eq!(found[0].harvest_id, harvest_id);
         assert!(!found[0].removed);
         assert!(found[1].removed);
+        assert!(elsewhere.is_empty());
+    }
+
+    #[sqlx::test]
+    async fn finance_gets_the_companys_machines_inactive_ones_included(pool: PgPool) {
+        farming::migrate(&pool).await.unwrap();
+        let (company_id, tractor, truck) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        for (id, name, active) in [(tractor, "Trator azul", true), (truck, "Caminhão", false)] {
+            sqlx::query(
+                "INSERT INTO farming.machines (id, company_id, name, kind, active, created_at)
+                 VALUES ($1, $2, $3, 'other', $4, now())",
+            )
+            .bind(id)
+            .bind(company_id)
+            .bind(name)
+            .bind(active)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        let directory = FarmingPlantingDirectory::new(pool);
+
+        let mut found = directory
+            .machines(company_id, &[tractor, truck])
+            .await
+            .unwrap();
+        found.sort_by_key(|machine| machine.id);
+        let elsewhere = directory
+            .machines(Uuid::now_v7(), &[tractor])
+            .await
+            .unwrap();
+
+        assert_eq!(
+            found,
+            [
+                finance::MachineInfo {
+                    id: tractor,
+                    name: "Trator azul".to_string(),
+                    active: true,
+                },
+                finance::MachineInfo {
+                    id: truck,
+                    name: "Caminhão".to_string(),
+                    active: false,
+                },
+            ]
+        );
         assert!(elsewhere.is_empty());
     }
 }

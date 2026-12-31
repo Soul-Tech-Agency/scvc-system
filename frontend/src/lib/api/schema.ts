@@ -21838,6 +21838,8 @@ export interface components {
             /** @example payable */
             kind: string;
             /** Format: uuid */
+            machine_id?: string | null;
+            /** Format: uuid */
             partner_id?: string | null;
             /** Format: uuid */
             planting_id?: string | null;
@@ -26114,6 +26116,10 @@ export interface components {
             intercompany_payment_id: string | null;
             /** @example payable */
             kind: string;
+            /** Format: uuid */
+            machine_id: string | null;
+            /** @example Trator azul */
+            machine_name: string | null;
             /** Format: date */
             next_due_on: string | null;
             /**
@@ -27775,6 +27781,8 @@ export interface components {
             category_id?: string | null;
             description?: string | null;
             installments?: components["schemas"]["InstallmentBody"][] | null;
+            /** Format: uuid */
+            machine_id?: string | null;
             /** Format: uuid */
             partner_id?: string | null;
             /** Format: uuid */
@@ -64184,6 +64192,7 @@ export interface operations {
                 origin?: string;
                 origin_id?: string;
                 planting_id?: string;
+                machine_id?: string;
                 /**
                  * @description `with`: every active payment has a receipt; `without`: some has none (a title without payments: neither)
                  * @example without
@@ -64215,7 +64224,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The payable titles not removed and the bills that hold something, by the next open due date (settled ones last), then latest first. The filters are the ones of `GET /titles`; a filter by partner, category, origin, plantio, document, payroll or "Não cobrar" leaves the bills out, and `q` searches a bill by its card's name. `meta.totals` sums what is open in the whole filtered set, and the overdue part of it */
+            /** @description The payable titles not removed and the bills that hold something, by the next open due date (settled ones last), then latest first. The filters are the ones of `GET /titles`; a filter by partner, category, origin, plantio, machine, document, payroll or "Não cobrar" leaves the bills out, and `q` searches a bill by its card's name. `meta.totals` sums what is open in the whole filtered set, and the overdue part of it */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -89104,6 +89113,7 @@ export interface operations {
                 origin?: string;
                 origin_id?: string;
                 planting_id?: string;
+                machine_id?: string;
                 /**
                  * @description `with`: every active payment has a receipt; `without`: some has none (a title without payments: neither)
                  * @example without
@@ -89255,7 +89265,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The partner (when sent), the category, the plantio (`planting_id`, removed or of another company), or the purchase request (`purchase_request_id`) doesn't exist in the company (`not_found`) */
+            /** @description The partner (when sent), the category, the plantio (`planting_id`, removed or of another company), the machine (`machine_id`), or the purchase request (`purchase_request_id`) doesn't exist in the company (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -89273,7 +89283,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description An income category on a payable or an expense one on a receivable (`category_kind_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`), changed since the version sent (`purchase_request_changed`), or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`), such as a plantio (`planting_id`) or a purchase request (`purchase_request_id`) on a receivable or a missing partner (`partner_id`; `partner_id` is optional only on a manual payable); the `Idempotency-Key` already saved a title with another body (`idempotency_key_reused`), or that title was removed since (`idempotency_record_removed`) */
+            /** @description An income category on a payable or an expense one on a receivable (`category_kind_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`), changed since the version sent (`purchase_request_changed`), or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`), such as a plantio (`planting_id`), a machine (`machine_id`) or a purchase request (`purchase_request_id`) on a receivable, an inactive machine or a missing partner (`partner_id`; `partner_id` is optional only on a manual payable); the `Idempotency-Key` already saved a title with another body (`idempotency_key_reused`), or that title was removed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -89578,7 +89588,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Only the fields that change: the description, the category, a manual payable's plantio (`planting_id`, `null` clears it), a manual payable's payee (`partner_id`; `null` clears it, and a change replaces it, only while the title has no settlements; any other title keeps its partner), and the whole list of installments (only while none has a settlement; a generated title keeps its total; a broker's payable keeps its installments, whose date comes from the contract's brokerage). `version`, when sent, must be the title's current one */
+        /** @description Only the fields that change: the description, the category, a manual payable's plantio (`planting_id`, `null` clears it) or machine (`machine_id`, the same), a manual payable's payee (`partner_id`; `null` clears it, and a change replaces it, only while the title has no settlements; any other title keeps its partner), and the whole list of installments (only while none has a settlement; a generated title keeps its total; a broker's payable keeps its installments, whose date comes from the contract's brokerage). `version`, when sent, must be the title's current one */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateTitleBody"];
@@ -89621,7 +89631,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such title, category, plantio (removed or of another company), or partner (when sent) in the company (`not_found`) */
+            /** @description No such title, category, plantio (removed or of another company), machine, or partner (when sent) in the company (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -89639,7 +89649,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Installments with a settlement (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it), a generated title's total (`title_total_fixed`), the category of an inter-company title (`title_category_fixed`), a category of the other kind (`category_kind_mismatch`), or invalid data (`invalid`, with `field`), such as other installments for a broker's payable (`installments`) or a plantio on a title that isn't a manual payable (`planting_id`), or a partner change on a title that isn't a manual payable (`partner_id`) */
+            /** @description Installments with a settlement (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it), a generated title's total (`title_total_fixed`), the category of an inter-company title (`title_category_fixed`), a category of the other kind (`category_kind_mismatch`), or invalid data (`invalid`, with `field`), such as other installments for a broker's payable (`installments`) or a plantio or machine on a title that isn't a manual payable (`planting_id`, `machine_id`), an inactive machine (`machine_id`), or a partner change on a title that isn't a manual payable (`partner_id`) */
             422: {
                 headers: {
                     [name: string]: unknown;

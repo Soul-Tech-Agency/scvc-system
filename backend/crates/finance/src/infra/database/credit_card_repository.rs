@@ -343,6 +343,7 @@ pub(super) fn payables_sql(filter: &TitleFilter, tail: &str, q: usize) -> String
         || filter.origin.is_some()
         || filter.origin_id.is_some()
         || filter.planting_id.is_some()
+        || filter.machine_id.is_some()
         || filter.receipt.is_some()
         || filter.invoice.is_some()
         || filter.mismatch
@@ -387,7 +388,7 @@ pub(super) const PAYABLES_PAGE: &str = " SELECT p.title_id, p.card_name, b.id, b
             b.open_amount
      FROM payable p LEFT JOIN bills b ON b.id = p.bill_id
      ORDER BY p.next_due_on ASC NULLS LAST, p.created_at DESC, p.id DESC
-     LIMIT $12 OFFSET $13";
+     LIMIT $13 OFFSET $14";
 
 const PAYABLES_TOTALS: &str = " SELECT count(*), COALESCE(SUM(open_amount), 0)::bigint,
             COALESCE(SUM(overdue_amount), 0)::bigint
@@ -1052,7 +1053,7 @@ impl CreditCardRepository for PgCreditCardRepository {
         let rows = sqlx::query_as::<_, PayableRow>(sqlx::AssertSqlSafe(payables_sql(
             filter,
             PAYABLES_PAGE,
-            14,
+            15,
         )))
         .bind(company_id)
         .bind(TitleKind::Payable.as_str())
@@ -1065,6 +1066,7 @@ impl CreditCardRepository for PgCreditCardRepository {
         .bind(today)
         .bind(status)
         .bind(filter.planting_id)
+        .bind(filter.machine_id)
         .bind(page.limit())
         .bind(page.offset());
         let rows = match &search {
@@ -1076,7 +1078,7 @@ impl CreditCardRepository for PgCreditCardRepository {
         let totals = sqlx::query_as::<_, (i64, i64, i64)>(sqlx::AssertSqlSafe(payables_sql(
             filter,
             PAYABLES_TOTALS,
-            12,
+            13,
         )))
         .bind(company_id)
         .bind(TitleKind::Payable.as_str())
@@ -1088,7 +1090,8 @@ impl CreditCardRepository for PgCreditCardRepository {
         .bind(filter.due.to())
         .bind(today)
         .bind(status)
-        .bind(filter.planting_id);
+        .bind(filter.planting_id)
+        .bind(filter.machine_id);
         let (total, open_amount, overdue_amount) = match &search {
             Some(pattern) => totals.bind(pattern),
             None => totals,

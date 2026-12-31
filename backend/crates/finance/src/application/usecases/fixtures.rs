@@ -810,6 +810,19 @@ impl Kit {
         id
     }
 
+    pub fn machine(&self, name: &str, active: bool) -> Uuid {
+        let id = Uuid::now_v7();
+        self.plantings.set_machine(
+            self.company_id,
+            crate::application::ports::planting_directory::MachineInfo {
+                id,
+                name: name.to_string(),
+                active,
+            },
+        );
+        id
+    }
+
     pub fn purchase_request(&self, number: &str, status: &str) -> Uuid {
         let id = Uuid::now_v7();
         self.purchase_requests.set(

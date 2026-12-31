@@ -1,6 +1,7 @@
 use chrono::NaiveDate;
 
 use super::*;
+use crate::application::ports::planting_directory::MachineInfo;
 use crate::application::usecases::card::register::{
     OpeningDebt, RegisterCardRequest, RegisterCardUseCase, RegisterCredit,
 };
@@ -976,6 +977,21 @@ async fn contas_a_pagar_lists_titles_and_bills_in_one_order_with_one_total(pool:
     api.ok(Method::DELETE, &at("settlements", &gone), reversal())
         .await;
     let open = api.bill_to_pay(1_000).await;
+    let machine = Uuid::now_v7();
+    api.plantings.set_machine(
+        api.company_id,
+        MachineInfo {
+            id: machine,
+            name: "Trator azul".to_string(),
+            active: true,
+        },
+    );
+    api.ok(
+        Method::PATCH,
+        &at("titles", &open),
+        Some(json!({ "machine_id": machine })),
+    )
+    .await;
 
     let all = api.ok(Method::GET, "/payables", None).await;
     let titles = api.ok(Method::GET, "/titles?kind=payable", None).await;
@@ -1033,6 +1049,7 @@ async fn contas_a_pagar_lists_titles_and_bills_in_one_order_with_one_total(pool:
         ("q=energia".to_string(), 0, 3),
         (format!("category_id={category}"), 0, 3),
         (format!("partner_id={category}"), 0, 0),
+        (format!("machine_id={machine}"), 0, 1),
         ("origin=manual".to_string(), 0, 3),
         ("payroll=true".to_string(), 0, 0),
         ("payroll=false".to_string(), 2, 3),

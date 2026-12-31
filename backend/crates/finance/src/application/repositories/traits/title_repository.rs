@@ -81,6 +81,7 @@ pub struct TitleFilter {
     pub origin: Option<TitleOriginKind>,
     pub origin_id: Option<Uuid>,
     pub planting_id: Option<Uuid>,
+    pub machine_id: Option<Uuid>,
     /// Derived from the documents, Folha-restricted ones included (ADR 0016 Decision 9).
     pub receipt: Option<Presence>,
     pub invoice: Option<Presence>,
@@ -88,7 +89,7 @@ pub struct TitleFilter {
     /// `Some(false)` leaves payroll titles out (the "Vincular também a" picker of a member
     /// without Folha); `Some(true)` keeps only them.
     pub payroll: Option<bool>,
-    /// Searches the description, case-insensitively (bound as `$14`).
+    /// Searches the description, case-insensitively (bound as `$15`).
     pub q: Option<String>,
     /// `q` finds a bill of a payroll payment between companies only by `PAYROLL_LINE`, the text
     /// who can't see the payroll reads in it.

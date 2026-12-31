@@ -135,7 +135,7 @@ async fn the_bills_reads_hold_on_a_large_company(pool: PgPool) {
     };
     sqlx::raw_sql(AssertSqlSafe(format!(
         "PREPARE payables AS {}",
-        payables_sql(&filter, PAYABLES_PAGE, 14)
+        payables_sql(&filter, PAYABLES_PAGE, 15)
     )))
     .execute(&mut conn)
     .await
@@ -163,7 +163,7 @@ async fn the_bills_reads_hold_on_a_large_company(pool: PgPool) {
             mode,
             &format!(
                 "EXECUTE payables ('{company_id}', 'payable', NULL, NULL, NULL, NULL, NULL, NULL,
-                                   current_date, NULL, NULL, 20, 0)"
+                                   current_date, NULL, NULL, NULL, 20, 0)"
             ),
         )
         .await;
@@ -604,7 +604,7 @@ async fn what_is_owed_to_a_partner_is_read_by_the_partner_index(pool: PgPool) {
     for statement in [
         format!(
             "PREPARE payables AS {}",
-            payables_sql(&filter, PAYABLES_PAGE, 14)
+            payables_sql(&filter, PAYABLES_PAGE, 15)
         ),
         format!(
             "PREPARE position (uuid, uuid[]) AS {TITLE_LINES}
@@ -621,7 +621,7 @@ async fn what_is_owed_to_a_partner_is_read_by_the_partner_index(pool: PgPool) {
     for execute in [
         format!(
             "EXECUTE payables ('{company_id}', 'payable', '{partner}', NULL, NULL, NULL, NULL, NULL,
-                               current_date, NULL, NULL, 20, 0)"
+                               current_date, NULL, NULL, NULL, 20, 0)"
         ),
         format!("EXECUTE position ('{company_id}', ARRAY['{partner}']::uuid[])"),
     ] {

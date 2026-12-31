@@ -11,8 +11,8 @@ use crate::application::usecases::purchase_request_expense::{
     has_expense_refusal, refuse_payroll, require_bought, title_changed,
 };
 use crate::application::usecases::{
-    Labels, Ports, Repositories, attempt_of, load_labels, record_removed, require_partner,
-    require_planting,
+    Labels, Ports, Repositories, attempt_of, load_labels, record_removed, require_machine,
+    require_partner, require_planting,
 };
 use crate::enterprise::entities::title::{Title, TitleDraft};
 use crate::enterprise::value_objects::title_kind::TitleKind;
@@ -25,6 +25,7 @@ pub struct RegisterTitleRequest {
     pub category_id: Uuid,
     pub installments: Vec<InstallmentInput>,
     pub planting_id: Option<Uuid>,
+    pub machine_id: Option<Uuid>,
     pub retry: Option<RequestKey>,
     pub purchase_request_id: Option<Uuid>,
     pub purchase_request_version: Option<i64>,
@@ -99,6 +100,7 @@ impl RegisterTitleUseCase {
             installments: drafts(&request.installments),
         })?;
         title.plant(request.planting_id)?;
+        title.name_machine(request.machine_id)?;
         title.name_purchase_request(request.purchase_request_id)?;
         if let Some(partner_id) = request.partner_id {
             require_partner(&self.ports, actor.company_id(), partner_id).await?;
@@ -119,6 +121,12 @@ impl RegisterTitleUseCase {
             self.ports.plantings.as_ref(),
             actor.company_id(),
             request.planting_id,
+        )
+        .await?;
+        require_machine(
+            self.ports.plantings.as_ref(),
+            actor.company_id(),
+            request.machine_id,
         )
         .await?;
         let purchase_request = require_bought(
@@ -207,6 +215,7 @@ mod tests {
                 },
             ],
             planting_id: None,
+            machine_id: None,
             retry: None,
             purchase_request_id: None,
             purchase_request_version: None,
@@ -667,6 +676,63 @@ mod tests {
                     )
                     .await,
                 Err(UseCaseError::NotFound("planting"))
+            ));
+        }
+        assert!(kit.store.live_titles().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_manual_payable_names_a_machine() {
+        let kit = Kit::new();
+        let machine = kit.machine("Trator azul", true);
+
+        let response = RegisterTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                RegisterTitleRequest {
+                    machine_id: Some(machine),
+                    ..request("payable", kit.supplier, kit.expense().id())
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.data.title.machine_id(), Some(machine));
+        assert_eq!(response.labels.machine(machine), Some("Trator azul"));
+        assert_eq!(
+            kit.store.actions()[0].after.as_ref().unwrap()["machine_id"],
+            serde_json::json!(machine)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_machine_turned_off_or_of_another_company_is_refused() {
+        let kit = Kit::new();
+        let other = Kit::new();
+        let usecase = RegisterTitleUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let register = async |machine_id| {
+            usecase
+                .handle(
+                    &kit.owner(),
+                    RegisterTitleRequest {
+                        machine_id: Some(machine_id),
+                        ..request("payable", kit.supplier, kit.expense().id())
+                    },
+                )
+                .await
+                .err()
+                .unwrap()
+        };
+
+        assert!(matches!(
+            register(kit.machine("Trator velho", false)).await,
+            UseCaseError::Domain(DomainError::Invalid { field: "machine_id", ref message })
+                if message == "Esta máquina está desativada. Escolha outra."
+        ));
+        for machine in [Uuid::now_v7(), other.machine("Trator azul", true)] {
+            assert!(matches!(
+                register(machine).await,
+                UseCaseError::NotFound("machine")
             ));
         }
         assert!(kit.store.live_titles().is_empty());

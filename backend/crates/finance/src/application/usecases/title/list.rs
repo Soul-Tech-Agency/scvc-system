@@ -28,6 +28,7 @@ pub struct ListTitlesRequest {
     pub origin: Option<String>,
     pub origin_id: Option<Uuid>,
     pub planting_id: Option<Uuid>,
+    pub machine_id: Option<Uuid>,
     pub receipt: Option<String>,
     pub invoice: Option<String>,
     pub mismatch: Option<bool>,
@@ -47,6 +48,7 @@ impl ListTitlesRequest {
             origin: parse(self.origin.as_deref())?,
             origin_id: self.origin_id,
             planting_id: self.planting_id,
+            machine_id: self.machine_id,
             receipt: parse::<Presence>(self.receipt.as_deref())?,
             invoice: parse::<Presence>(self.invoice.as_deref())
                 .map_err(|_| invalid("invoice", "Use with ou without."))?,
@@ -156,6 +158,7 @@ mod tests {
             origin: None,
             origin_id: None,
             planting_id: None,
+            machine_id: None,
             receipt: None,
             invoice: None,
             mismatch: None,
@@ -500,5 +503,29 @@ mod tests {
             response.labels.planting(planting).as_deref(),
             Some("Talhão A · Soja 2025/26")
         );
+    }
+
+    #[tokio::test]
+    async fn filters_by_machine() {
+        let kit = Kit::new();
+        let machine = kit.machine("Trator azul", true);
+        let mut named = seed(&kit, TitleKind::Payable, "2999-01-10", 1_000, 0);
+        named.name_machine(Some(machine)).unwrap();
+        kit.store_title(&named);
+        seed(&kit, TitleKind::Payable, "2999-01-10", 2_000, 0);
+
+        let response = ListTitlesUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                ListTitlesRequest {
+                    machine_id: Some(machine),
+                    ..request()
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.data, std::slice::from_ref(&named));
+        assert_eq!(response.labels.machine(machine), Some("Trator azul"));
     }
 }

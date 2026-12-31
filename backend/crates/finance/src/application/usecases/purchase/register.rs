@@ -3146,6 +3146,7 @@ mod tests {
                 amount,
             }]),
             planting_id: None,
+            machine_id: None,
             partner_id: None,
         };
 
