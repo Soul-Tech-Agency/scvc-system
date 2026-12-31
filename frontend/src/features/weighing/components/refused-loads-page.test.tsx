@@ -44,6 +44,8 @@ vi.mock("../lib/refused-loads", async (importOriginal) => ({
 vi.setConfig({ testTimeout: 30_000 });
 
 const TITLE = "Cargas recusadas pelo estoque";
+const MAY_COME_BACK =
+  "Uma carga recém-relançada só volta aqui se o estoque recusar de novo. As excluídas na balança não aparecem aqui.";
 const REFUSED_AGAIN = { stock_status: "rejected", stock_rejection: "insufficient_stock" } as const;
 const soja = aTicketProduct({ product_id: "01960000-0000-7000-8000-0000000000d9", product_name: "Soja" });
 
@@ -174,8 +176,8 @@ describe("RefusedLoadsPage", () => {
     serveStock([]);
     renderPage(<RefusedLoadsPage />);
 
-    expect(await screen.findByRole("heading", { name: "Nenhuma carga recusada" })).toBeInTheDocument();
-    expect(screen.getByText(/As excluídas na balança não aparecem aqui\.$/)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Nenhuma carga recusada agora" })).toBeInTheDocument();
+    expect(screen.getByText(MAY_COME_BACK)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ver tickets" })).toHaveAttribute(
       "href",
       "/balanca/tickets?situacao=rejected&periodo=todos",
@@ -249,7 +251,7 @@ describe("loads that can't be posted now", () => {
   it.each([
     [
       "insufficient_stock",
-      "Hoje o estoque recusaria de novo: falta saldo. Registre no estoque a entrada que faltou e depois relance.",
+      "Hoje o estoque recusaria de novo: falta saldo. Registre no estoque a entrada que faltou e depois relance. Se a safra estiver fechada, um dono precisa reabrir antes.",
     ],
     ["awaiting_links", "Confira o produto e o produtor, vincule ou corrija, e relance."],
     ["ticket_not_for_stock", "Este ticket não vai ao estoque como está: confira o produto e o peso."],
@@ -409,20 +411,22 @@ describe("posting one load again", () => {
     expect(stock.bodies).toEqual([{}]);
     await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: TITLE })).toHaveFocus());
     expect(await screen.findByText("Esperando a resposta do estoque sobre o ticket 48213.")).toBeInTheDocument();
-    expect(screen.queryByText(/já foram resolvidas/)).not.toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Nenhuma outra carga recusada" })).toBeInTheDocument();
 
     stock.change(TICKET_ID, { stock_status: "posted" });
     await waitFor(() => expect(success).toHaveBeenLastCalledWith("Ticket 48213 foi lançado no estoque."));
-    expect(await screen.findByRole("heading", { name: "Nenhuma carga recusada" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Nenhuma carga recusada agora" })).toBeInTheDocument();
   });
 
-  it("asks nothing about an exit typed by hand when the load is an entry", async () => {
+  it("asks whether an entry was already typed by hand too", async () => {
     serveStock([anEntry()]);
     renderPage(<RefusedLoadsPage />);
 
     const dialog = await askToRepost("48213");
     expect(dialog).toHaveTextContent("Vai para o estoque: a entrada de 17.460 kg de Milho (João da Silva).");
-    expect(dialog).not.toHaveTextContent("Já lançou esta carga à mão");
+    expect(dialog).toHaveTextContent(
+      "Já lançou esta carga à mão como entrada no Estoque? Se sim, não relance, senão ela conta duas vezes.",
+    );
   });
 
   it("names the harvests an exit takes from, in order", async () => {
@@ -494,6 +498,7 @@ describe("posting one load again", () => {
     await waitFor(() =>
       expect(info).toHaveBeenCalledWith("Ticket 48213 ainda sem resposta do estoque. Confira daqui a pouco."),
     );
+    expect(await screen.findByText(MAY_COME_BACK)).toBeInTheDocument();
   });
 
   it("tells at once an answer that isn't the stock's", async () => {
@@ -525,6 +530,30 @@ describe("posting one load again", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Fechar" }));
     expect(await screen.findByRole("button", { name: "Relançar o ticket 48213" })).toBeInTheDocument();
   });
+
+  it.each([
+    ["the connection falls", () => Response.error()],
+    ["the server takes too long", () => new Response(null, { status: 503 })],
+  ])("says that the load may have been sent when %s, and reads the list again", async (_case, lost) => {
+    const stock = serveStock([aLoad()]);
+    server.use(
+      http.post("/tickets/{id}/repost", ({ params, response }) => {
+        stock.change(params.id, stock.reply);
+        return response.untyped(lost());
+      }),
+    );
+    renderPage(<RefusedLoadsPage />);
+
+    const dialog = await askToRepost("48213");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Relançar" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "Não recebemos a resposta. O ticket pode ter sido enviado: confira na lista antes de relançar.",
+    );
+    expect(within(dialog).queryByRole("button", { name: "Relançar" })).not.toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Fechar" }));
+    expect(await screen.findByText(MAY_COME_BACK)).toBeInTheDocument();
+    expect(stock.queries).toHaveLength(2);
+  });
 });
 
 describe("posting several loads again", () => {
@@ -540,7 +569,7 @@ describe("posting several loads again", () => {
     await userEvent.click(screen.getByRole("button", { name: "Relançar 3 marcadas" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Relançar 3 cargas?" });
     expect(dialog).toHaveTextContent(
-      "Alguma já foi lançada à mão como saída no Estoque? Desmarque, senão ela conta duas vezes.",
+      "Alguma já foi lançada à mão no Estoque? Desmarque, senão ela conta duas vezes.",
     );
     await userEvent.click(within(dialog).getByRole("button", { name: "Relançar" }));
     return dialog;
@@ -599,7 +628,7 @@ describe("posting several loads again", () => {
     const bar = screen.getByRole("region", { name: "Cargas marcadas" });
     expect(within(bar).getAllByRole("listitem").map((line) => line.textContent)).toEqual([
       "Ticket 48211: A safra Soja 2024/25 está fechada.",
-      "Ticket 48212: Sem conexão com o servidor. Confira a internet e tente de novo.",
+      "Ticket 48212: Não recebemos a resposta. O ticket pode ter sido enviado: confira na lista antes de relançar.",
       "Ticket 48213 não foi enviado.",
     ]);
     expect(stock.sent).toEqual(["t1", "t2"]);

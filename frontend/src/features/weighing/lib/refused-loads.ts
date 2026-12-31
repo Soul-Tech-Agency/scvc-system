@@ -26,7 +26,7 @@ const UNKNOWN_BLOCKER = "Não dá para relançar agora. Abra o ticket para ver o
 const SAME_AS_THE_CAUSE: readonly string[] = ["product_not_found", "product_unit_not_kilogram", "owner_not_found"];
 const BLOCKERS: Readonly<Record<string, string>> = {
   [NO_BALANCE]:
-    "Hoje o estoque recusaria de novo: falta saldo. Registre no estoque a entrada que faltou e depois relance.",
+    "Hoje o estoque recusaria de novo: falta saldo. Registre no estoque a entrada que faltou e depois relance. Se a safra estiver fechada, um dono precisa reabrir antes.",
   awaiting_links: "Confira o produto e o produtor, vincule ou corrija, e relance.",
   ticket_not_for_stock: "Este ticket não vai ao estoque como está: confira o produto e o peso.",
   application_required:

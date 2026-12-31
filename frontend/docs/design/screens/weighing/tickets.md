@@ -16,7 +16,7 @@ The home of the Balança group. Every truck the scale finishes weighing arrives 
 
 **Manual tickets (#132, S1).** The list also shows the tickets a person typed (number `M-{n}`, mark "Manual" in place of the scale's name), has the filter "Origem", the search by the document number, and the button "Novo ticket manual" for who may create one: all in `ticket-manual.md`, section 1, which wins over the text below for a manual ticket.
 
-**Refused loads (2026-12-30).** With `GET /scale-reviews/summary.rejected` above 0, the header has the `outline` button "Recusados pelo estoque ({n})", and the list filtered by that situation says above the table "Para ver por que o estoque recusou cada carga, abra as cargas recusadas.", with a link: both lead to `refused-loads.md`.
+**Refused loads (2026-12-30).** With `rejected` + `months_closed` of `GET /scale-reviews/summary` above 0, the header has the `outline` button "Recusados pelo estoque ({n})", {n} being the sum, and the list filtered by that situation says above the table "Para ver por que o estoque recusou cada carga, abra as cargas recusadas.", with a link: both lead to `refused-loads.md`.
 
 A scale ticket is not created or edited here. Its data is what the scale sent; a mistake is fixed by a correction with a reason (`ticket-correction.md`). What the screen adds is the ticket's situation in the stock, a strip for the possible duplicates, and the quickest way into each one.
 
