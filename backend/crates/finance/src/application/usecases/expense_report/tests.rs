@@ -635,6 +635,61 @@ async fn without_the_right_no_field_holds_a_payroll_amount_t2() {
 }
 
 #[tokio::test]
+async fn the_assistant_reads_the_payroll_only_over_whole_months_that_ended() {
+    let kit = Kit::new();
+    let books = Books::new(&kit);
+    let payroll = books.category("Folha", true);
+    let maintenance = books.system("Manutenção");
+    books.spend(&payroll, 5_000, "2026-03-05");
+    let wage = books.payable(
+        &maintenance,
+        books.payee("João"),
+        TitleOrigin::EmployeePayment(Uuid::now_v7()),
+        &[("2026-03-05", 700)],
+    );
+    books.pay(&wage, 700, 0, 0, "2026-03-05");
+    books.spend(&maintenance, 300, "2026-03-05");
+    let person = reader(&kit, &["payroll_summary:read"]);
+    let assistant =
+        reader(&kit, &["payroll_summary:read"]).with_assistant_connection(Uuid::now_v7());
+    let read = async |actor: &Actor, (from, to): (&str, &str)| {
+        let expenses = report_on(&kit, actor, (from, to), TODAY).await.unwrap();
+        let categories = CategoryReportUseCase::new(kit.repositories.clone())
+            .handle(
+                actor,
+                CategoryReportRequest {
+                    from: date(from),
+                    to: date(to),
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+        let of = |name: &str| {
+            categories
+                .iter()
+                .find(|line| line.category.name() == name)
+                .map(|line| (line.due, line.done))
+        };
+        (
+            expenses.personnel.map(|amounts| amounts.paid),
+            expenses.total.paid,
+            of("Folha"),
+            of("Manutenção"),
+        )
+    };
+    let day = ("2026-03-05", "2026-03-05");
+    let everything = (Some(5_700), 6_000, Some((0, 5_000)), Some((700, 1_000)));
+
+    assert_eq!(read(&assistant, MARCH).await, everything);
+    assert_eq!(read(&person, day).await, everything);
+    assert_eq!(
+        read(&assistant, day).await,
+        (None, 300, None, Some((0, 300)))
+    );
+}
+
+#[tokio::test]
 async fn a_removed_payroll_category_is_still_payroll_t1() {
     let kit = Kit::new();
     let books = Books::new(&kit);
