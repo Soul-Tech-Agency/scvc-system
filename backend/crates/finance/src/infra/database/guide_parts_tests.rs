@@ -385,6 +385,34 @@ async fn a_split_purchase_changes_month_whole_when_no_guide_of_it_is_paid(pool: 
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_purchase_whole_on_an_older_unpaid_guide_changes_month_like_a_split_one(pool: PgPool) {
+    let case = Case::opening(&pool).await;
+    let moved = case.purchase_withholding("2026-09-05", E).await;
+    case.purchase_withholding("2026-09-06", C).await;
+    let first = case.month("2026-09-01").await.unwrap();
+    let payment = case.docs.settle(&first, E + C, 0, 0).await;
+    let entered = case.purchase_withholding("2026-09-07", C).await;
+    let second = case.guide_kept(&entered).await.unwrap();
+    case.docs.reverse(&payment).await;
+
+    case.move_by_note(&moved, "2026-10-02").await;
+
+    let figures = case.figures().await;
+    let october = figures[2].0;
+    assert_eq!(
+        figures,
+        [
+            (first.id(), 1, [E + C, E, E, 0], "open"),
+            (second, 2, [C, 0, 0, 0], "open"),
+            (october, 1, [E, 0, 0, 0], "open")
+        ]
+    );
+    let stored = case.stored(&moved).await;
+    assert_eq!(stored.competence().month(), month("2026-10-01"));
+    assert_eq!(stored.withholdings()[0].by_guide(), [(None, E)]);
+}
+
+#[sqlx::test(migrations = false)]
 async fn the_recompute_releases_a_split_purchase_undone_while_its_month_was_closed(pool: PgPool) {
     let case = Case::opening(&pool).await;
     let split = case.split().await;
