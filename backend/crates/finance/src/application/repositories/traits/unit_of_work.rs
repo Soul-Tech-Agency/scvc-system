@@ -444,6 +444,9 @@ pub struct Changes {
     /// A new one goes with its contract in `touched_contracts`, which refuses it on a contract
     /// closed, removed or given a broker meanwhile.
     pub contract_advances: Vec<Stored<ContractAdvance>>,
+    /// The entry a new advance links, as the use case read it: it only gets a new version, so of
+    /// linking it and changing it at the same time one is refused.
+    pub linked_entry: Option<Transaction>,
     pub offsets: Vec<Stored<Offset>>,
     pub board_prices: Vec<BoardPrice>,
     pub deleted_board_prices: Vec<BoardPrice>,

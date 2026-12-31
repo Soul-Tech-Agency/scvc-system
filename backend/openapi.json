@@ -13669,6 +13669,288 @@
         ]
       }
     },
+    "/contracts/{id}/advances/link": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_contract_advance_link",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The contract's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional: a UUID per link, sent again with every retry of the same request. For 7 days, the same key and body answer the advance the first request saved, and save nothing",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkContractAdvanceBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The same `Idempotency-Key` and body again: the advance the first request saved; nothing is saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedContractAdvanceBody"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "The advance, of the whole entry. The entry, its account and the reports stay as they were, so a closed month doesn't refuse it; `POST /contract-advances/{id}/reverse` unlinks it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedContractAdvanceBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id, body or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `settlement:create`, `transaction:read`, `contract:read` or `title:read`, or not a person on screen (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such contract or entry in the company, or an entry of payroll the person may not see (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The contract or the entry changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`contract_advance_unavailable`; `contract_closed`; `transaction_not_linkable`: not one of the entries `linkable-transactions` answers; `advance_above_contract`: above what the contract is still worth, sent again with `confirm_above_contract`; `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/contracts/{id}/advances/linkable-transactions": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_contract_advance_linkable",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The contract's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            },
+            "example": 1
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            },
+            "example": 20
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Part of the description, or the exact value as typed on the screen",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "20.000,00"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The entries that may be linked to the contract as its advance, the newest first: typed by hand in a bank or cash account, out for a purchase contract and in for a sale one, and not yet the money of an advance or of its return. An entry of payroll never comes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkableTransactionListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id or query (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `settlement:create`, `transaction:read`, `contract:read` or `title:read`, or not a person on screen (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such contract in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`contract_advance_unavailable`; an invalid page (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/contracts/{id}/attachments": {
       "post": {
         "tags": [
@@ -103320,6 +103602,23 @@
           }
         }
       },
+      "EntryAdvanceData": {
+        "type": "object",
+        "required": [
+          "contract_id",
+          "linked"
+        ],
+        "properties": {
+          "contract_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "linked": {
+            "type": "boolean",
+            "description": "The entry already existed: undoing the advance leaves it in the account"
+          }
+        }
+      },
       "EntryReversalBlockerData": {
         "type": "object",
         "required": [
@@ -110495,6 +110794,24 @@
           }
         }
       },
+      "LinkContractAdvanceBody": {
+        "type": "object",
+        "required": [
+          "transaction_id"
+        ],
+        "properties": {
+          "confirm_above_contract": {
+            "type": "boolean",
+            "description": "It passes what the contract is still worth and the person saw it"
+          },
+          "transaction_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "One of the entries `linkable-transactions` answers"
+          }
+        },
+        "additionalProperties": false
+      },
       "LinkDocumentBody": {
         "type": "object",
         "required": [
@@ -110689,6 +111006,63 @@
           },
           "withdrawal": {
             "$ref": "#/components/schemas/LinkableWithdrawalData"
+          }
+        }
+      },
+      "LinkableTransactionData": {
+        "type": "object",
+        "required": [
+          "id",
+          "occurred_on",
+          "description",
+          "amount"
+        ],
+        "properties": {
+          "account_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Only with `account:read`"
+          },
+          "amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "category_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "occurred_on": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "LinkableTransactionListBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LinkableTransactionData"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
           }
         }
       },
@@ -139936,6 +140310,17 @@
               "null"
             ],
             "example": "Energia"
+          },
+          "contract_advance": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EntryAdvanceData",
+                "description": "The contract it is the live advance of; absent without `contract:read` and `title:read`"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "counterpart_account_id": {
             "type": [

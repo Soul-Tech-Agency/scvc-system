@@ -3471,6 +3471,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                     "/freights",
                     "/contracts",
                     "/contracts/{id}/advances",
+                    "/contracts/{id}/advances/link",
                     "/partner-contracts",
                     "/service-contracts",
                     "/shareholder-reference-prices",

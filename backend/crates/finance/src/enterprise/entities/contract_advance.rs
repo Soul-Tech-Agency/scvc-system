@@ -61,6 +61,18 @@ impl ContractAdvance {
         })
     }
 
+    /// An entry that already moved the money: the whole of it, and nothing of it changes.
+    pub fn link(
+        contract: &Contract,
+        transaction: &Transaction,
+        created_by: Uuid,
+    ) -> Result<Self, DomainError> {
+        Ok(Self {
+            linked: true,
+            ..Self::register(contract, transaction, None, created_by)?
+        })
+    }
+
     pub fn is_live(&self) -> bool {
         self.reversed.is_none()
     }

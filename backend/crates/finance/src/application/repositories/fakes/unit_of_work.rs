@@ -547,6 +547,13 @@ fn check_company_withdrawals(state: &State, changes: &Changes) -> Result<(), Rep
 }
 
 fn check_advances(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
+    if let Some(entry) = &changes.linked_entry
+        && !state.transactions.iter().any(|stored| {
+            stored.id() == entry.id() && !stored.is_removed() && stored.version() == entry.version()
+        })
+    {
+        return Err(conflict("transactions"));
+    }
     for change in &changes.contract_advances {
         let advance = change.entity();
         let fits = match change {
@@ -1570,6 +1577,7 @@ impl UnitOfWork for FakeFinance {
             partner_credits,
             partner_credit_moves,
             contract_advances,
+            linked_entry,
             offsets,
             board_prices,
             deleted_board_prices,
@@ -1783,6 +1791,13 @@ impl UnitOfWork for FakeFinance {
                     {
                         *stored = entry;
                     }
+                }
+            }
+        }
+        if let Some(entry) = linked_entry {
+            for stored in &mut state.transactions {
+                if stored.id() == entry.id() {
+                    *stored = entry.clone().next_version();
                 }
             }
         }

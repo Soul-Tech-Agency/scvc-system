@@ -758,6 +758,7 @@ fn every_catalog_writer_commits_through_the_period_lock() {
     for (file, guard) in [
         ("account/transfer.rs", "period_lock::commit("),
         ("bank_statement/post_line.rs", "period_lock::commit("),
+        ("contract_advance/link.rs", "period_lock::commit("),
         ("contract_advance/register.rs", "period_lock::commit("),
         ("contract_advance/reverse.rs", "period_lock::commit("),
         ("encontro.rs", "period_lock::commit("),

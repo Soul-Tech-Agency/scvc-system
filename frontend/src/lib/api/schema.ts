@@ -1408,6 +1408,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/contracts/{id}/advances/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_contract_advance_link"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/contracts/{id}/advances/linkable-transactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_contract_advance_linkable"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/contracts/{id}/attachments": {
         parameters: {
             query?: never;
@@ -14208,6 +14240,12 @@ export interface components {
         EndedSessionsBody: {
             data: components["schemas"]["SessionData"][];
         };
+        EntryAdvanceData: {
+            /** Format: uuid */
+            contract_id: string;
+            /** @description The entry already existed: undoing the advance leaves it in the account */
+            linked: boolean;
+        };
         EntryReversalBlockerData: {
             /**
              * Format: uuid
@@ -16789,6 +16827,15 @@ export interface components {
             /** @example Cartão SCVC */
             account_name: string;
         };
+        LinkContractAdvanceBody: {
+            /** @description It passes what the contract is still worth and the person saw it */
+            confirm_above_contract?: boolean;
+            /**
+             * Format: uuid
+             * @description One of the entries `linkable-transactions` answers
+             */
+            transaction_id: string;
+        };
         LinkDocumentBody: {
             /** @description `true`: links in spite of `possible_duplicate` */
             confirm_duplicate?: boolean;
@@ -16853,6 +16900,22 @@ export interface components {
             /** @description The load was reversed: nothing can be linked and `contracts` is empty */
             reversed: boolean;
             withdrawal: components["schemas"]["LinkableWithdrawalData"];
+        };
+        LinkableTransactionData: {
+            /** @description Only with `account:read` */
+            account_name?: string | null;
+            /** Format: int64 */
+            amount: number;
+            category_name?: string | null;
+            description: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            occurred_on: string;
+        };
+        LinkableTransactionListBody: {
+            data: components["schemas"]["LinkableTransactionData"][];
+            meta: components["schemas"]["PageMeta"];
         };
         LinkableWithdrawalData: {
             /** Format: uuid */
@@ -27078,6 +27141,7 @@ export interface components {
             category_id: string | null;
             /** @example Energia */
             category_name: string | null;
+            contract_advance?: components["schemas"]["EntryAdvanceData"] | null;
             /** Format: uuid */
             counterpart_account_id: string | null;
             /** @description The other side's account name on a side of a transfer or of a bill's payment, also when that account was removed */
@@ -39082,6 +39146,202 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    finance_contract_advance_link: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional: a UUID per link, sent again with every retry of the same request. For 7 days, the same key and body answer the advance the first request saved, and save nothing */
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                /** @description The contract's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkContractAdvanceBody"];
+            };
+        };
+        responses: {
+            /** @description The same `Idempotency-Key` and body again: the advance the first request saved; nothing is saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedContractAdvanceBody"];
+                };
+            };
+            /** @description The advance, of the whole entry. The entry, its account and the reports stay as they were, so a closed month doesn't refuse it; `POST /contract-advances/{id}/reverse` unlinks it */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedContractAdvanceBody"];
+                };
+            };
+            /** @description Malformed id, body or `Idempotency-Key` (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `settlement:create`, `transaction:read`, `contract:read` or `title:read`, or not a person on screen (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such contract or entry in the company, or an entry of payroll the person may not see (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The contract or the entry changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `contract_advance_unavailable`; `contract_closed`; `transaction_not_linkable`: not one of the entries `linkable-transactions` answers; `advance_above_contract`: above what the contract is still worth, sent again with `confirm_above_contract`; `idempotency_key_reused` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_contract_advance_linkable: {
+        parameters: {
+            query?: {
+                /** @example 1 */
+                page?: number;
+                /** @example 20 */
+                per_page?: number;
+                /**
+                 * @description Part of the description, or the exact value as typed on the screen
+                 * @example 20.000,00
+                 */
+                search?: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The contract's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The entries that may be linked to the contract as its advance, the newest first: typed by hand in a bank or cash account, out for a purchase contract and in for a sale one, and not yet the money of an advance or of its return. An entry of payroll never comes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkableTransactionListBody"];
+                };
+            };
+            /** @description Malformed id or query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `settlement:create`, `transaction:read`, `contract:read` or `title:read`, or not a person on screen (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such contract in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `contract_advance_unavailable`; an invalid page (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     finance_contract_attachment_send: {
         parameters: {
             query?: never;
@@ -43832,80 +44092,6 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
-    finance_employee_payment_summary: {
-        parameters: {
-            query: {
-                /** @example 2026-09 */
-                from_month: string;
-                /** @example 2026-10 */
-                to_month: string;
-            };
-            header?: {
-                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
-                "X-Company-Id"?: components["parameters"]["XCompanyId"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description For the months from `from_month` to `to_month` (`yyyy-mm`, both required), each employee and month with payments not canceled: the `total`, the total per kind (`by_kind`), and the `days` of the month's daily wages (`0` when none), ordered by month, then name */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EmployeePaymentSummaryBody"];
-                };
-            };
-            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Not logged in (`unauthenticated`) */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Missing `employee_payment:read` (`forbidden`) */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description A missing or invalid month (`invalid`, with `field`) */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Unexpected error (`internal`) */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            503: components["responses"]["Timeout"];
-        };
-    };
     finance_employee_payment_advance_split: {
         parameters: {
             query: {
@@ -43961,6 +44147,80 @@ export interface operations {
                 };
             };
             /** @description A missing or invalid month, or an invalid amount (`invalid`, with `field`); or the automatic salaries leave no room to count it (`salary_deductions_exceed`), as recording it would answer */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_employee_payment_summary: {
+        parameters: {
+            query: {
+                /** @example 2026-09 */
+                from_month: string;
+                /** @example 2026-10 */
+                to_month: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description For the months from `from_month` to `to_month` (`yyyy-mm`, both required), each employee and month with payments not canceled: the `total`, the total per kind (`by_kind`), and the `days` of the month's daily wages (`0` when none), ordered by month, then name */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeePaymentSummaryBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `employee_payment:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A missing or invalid month (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;

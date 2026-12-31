@@ -3,9 +3,9 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiJson, ApiPath, ErrorBody, IdempotentJson};
-use shared_kernel::{Actor, UseCaseError};
-use utoipa::ToSchema;
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, IdempotentJson};
+use shared_kernel::{Actor, PageMeta, UseCaseError};
+use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::common::FinanceState;
@@ -14,6 +14,9 @@ use crate::application::repositories::traits::contract_repository::{
 };
 use crate::application::usecases::Labels;
 use crate::application::usecases::contract::figures::ContractView;
+use crate::application::usecases::contract_advance::link::{
+    LinkAdvanceRequest, LinkAdvanceUseCase, ListLinkableEntriesRequest, ListLinkableEntriesUseCase,
+};
 use crate::application::usecases::contract_advance::register::{
     RegisterAdvanceRequest, RegisterAdvanceUseCase,
 };
@@ -21,6 +24,7 @@ use crate::application::usecases::contract_advance::reverse::{
     ReverseAdvanceRequest, ReverseAdvanceUseCase,
 };
 use crate::enterprise::entities::contract_advance::AdvanceReversal;
+use crate::enterprise::entities::transaction::Transaction;
 
 /// The money advanced on the contract, in cents; reversed ones count in no figure
 #[derive(Debug, Serialize, ToSchema)]
@@ -172,6 +176,64 @@ pub struct RegisterContractAdvanceBody {
 
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
+pub struct LinkContractAdvanceBody {
+    /// One of the entries `linkable-transactions` answers
+    transaction_id: Uuid,
+    /// It passes what the contract is still worth and the person saw it
+    #[serde(default)]
+    confirm_above_contract: bool,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct LinkableTransactionsQuery {
+    #[param(minimum = 1, example = 1)]
+    page: Option<u32>,
+    #[param(minimum = 1, maximum = 100, example = 20)]
+    per_page: Option<u32>,
+    /// Part of the description, or the exact value as typed on the screen
+    #[param(example = "20.000,00")]
+    search: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct LinkableTransactionData {
+    id: Uuid,
+    occurred_on: NaiveDate,
+    description: String,
+    amount: i64,
+    /// Only with `account:read`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    account_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    category_name: Option<String>,
+}
+
+impl LinkableTransactionData {
+    fn of(entry: &Transaction, labels: &Labels) -> Self {
+        Self {
+            id: entry.id(),
+            occurred_on: entry.occurred_on(),
+            description: entry.description().to_string(),
+            amount: entry.amount(),
+            account_name: labels.account(entry.account_id()).map(str::to_string),
+            category_name: entry
+                .origin()
+                .category_id()
+                .and_then(|id| labels.category(id))
+                .map(|category| category.name().to_string()),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct LinkableTransactionListBody {
+    data: Vec<LinkableTransactionData>,
+    meta: PageMeta,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ReverseContractAdvanceBody {
     /// Trimmed; 10 to 200 characters
     #[schema(
@@ -249,6 +311,99 @@ pub async fn register(
                 amount: body.amount,
                 paid_on: body.paid_on,
                 notes: body.notes,
+                above_contract_confirmed: body.confirm_above_contract,
+                retry,
+            },
+        )
+        .await?;
+    let status = if response.replayed {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
+    Ok((status, Json(response.data.into())))
+}
+
+#[utoipa::path(
+    get,
+    path = "/contracts/{id}/advances/linkable-transactions",
+    operation_id = "finance_contract_advance_linkable",
+    tag = "finance",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "The contract's id"), LinkableTransactionsQuery),
+    responses(
+        (status = 200, description = "The entries that may be linked to the contract as its advance, the newest first: typed by hand in a bank or cash account, out for a purchase contract and in for a sale one, and not yet the money of an advance or of its return. An entry of payroll never comes", body = LinkableTransactionListBody),
+        (status = 400, description = "Malformed id or query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `settlement:create`, `transaction:read`, `contract:read` or `title:read`, or not a person on screen (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such contract in the company (`not_found`)", body = ErrorBody),
+        (status = 422, description = "`contract_advance_unavailable`; an invalid page (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn linkable(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiQuery(query): ApiQuery<LinkableTransactionsQuery>,
+) -> Result<Json<LinkableTransactionListBody>, UseCaseError> {
+    let response =
+        ListLinkableEntriesUseCase::new(finance.repositories.clone(), finance.ports.clone())
+            .handle(
+                &actor,
+                ListLinkableEntriesRequest {
+                    contract_id: id,
+                    search: query.search,
+                    page: query.page,
+                    per_page: query.per_page,
+                },
+            )
+            .await?;
+    Ok(Json(LinkableTransactionListBody {
+        data: response
+            .data
+            .iter()
+            .map(|entry| LinkableTransactionData::of(entry, &response.labels))
+            .collect(),
+        meta: response.meta,
+    }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/contracts/{id}/advances/link",
+    operation_id = "finance_contract_advance_link",
+    tag = "finance",
+    security(("session" = [])),
+    params(
+        ("id" = Uuid, Path, description = "The contract's id"),
+        ("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per link, sent again with every retry of the same request. For 7 days, the same key and body answer the advance the first request saved, and save nothing"),
+    ),
+    request_body = LinkContractAdvanceBody,
+    responses(
+        (status = 200, description = "The same `Idempotency-Key` and body again: the advance the first request saved; nothing is saved", body = SavedContractAdvanceBody),
+        (status = 201, description = "The advance, of the whole entry. The entry, its account and the reports stay as they were, so a closed month doesn't refuse it; `POST /contract-advances/{id}/reverse` unlinks it", body = SavedContractAdvanceBody),
+        (status = 400, description = "Malformed id, body or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `settlement:create`, `transaction:read`, `contract:read` or `title:read`, or not a person on screen (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such contract or entry in the company, or an entry of payroll the person may not see (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The contract or the entry changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "`contract_advance_unavailable`; `contract_closed`; `transaction_not_linkable`: not one of the entries `linkable-transactions` answers; `advance_above_contract`: above what the contract is still worth, sent again with `confirm_above_contract`; `idempotency_key_reused`", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn link(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    IdempotentJson(body, retry): IdempotentJson<LinkContractAdvanceBody>,
+) -> Result<(StatusCode, Json<SavedContractAdvanceBody>), UseCaseError> {
+    let response = LinkAdvanceUseCase::new(finance.repositories.clone())
+        .handle(
+            &actor,
+            LinkAdvanceRequest {
+                contract_id: id,
+                transaction_id: body.transaction_id,
                 above_contract_confirmed: body.confirm_above_contract,
                 retry,
             },

@@ -9,6 +9,7 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::repositories::traits::transaction_repository::TransactionEntry;
+use crate::application::usecases::contract_advance::sees_advances;
 use crate::application::usecases::document::PAYROLL_LINE;
 use crate::application::usecases::intercompany::hidden_payroll;
 use crate::application::usecases::{LabelIds, Repositories};
@@ -58,6 +59,15 @@ async fn hide_payroll(
         }
     }
     Ok(())
+}
+
+/// Which contract an entry is the advance of, only for who sees the advances.
+fn hide_advances(actor: &Actor, entries: &mut [TransactionEntry]) {
+    if !sees_advances(actor) {
+        for entry in entries {
+            entry.advance = None;
+        }
+    }
 }
 
 pub fn label_ids<'a>(entries: impl Iterator<Item = &'a TransactionEntry>) -> LabelIds {

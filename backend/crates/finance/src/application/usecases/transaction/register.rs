@@ -5,7 +5,7 @@ use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
-use super::{label_ids, transaction_json};
+use super::{hide_advances, label_ids, transaction_json};
 use crate::application::ports::planting_directory::PlantingDirectory;
 use crate::application::repositories::traits::transaction_repository::TransactionEntry;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
@@ -205,8 +205,9 @@ impl RegisterTransactionUseCase {
     async fn respond(
         &self,
         actor: &Actor,
-        entry: TransactionEntry,
+        mut entry: TransactionEntry,
     ) -> Result<RegisterTransactionResponse, UseCaseError> {
+        hide_advances(actor, std::slice::from_mut(&mut entry));
         let labels = load_labels(
             &self.repositories,
             &self.ports,

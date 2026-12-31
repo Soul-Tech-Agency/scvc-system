@@ -18,6 +18,24 @@ pub struct TransactionEntry {
     pub customer_credit: bool,
     /// It shows a person's pay to who may not see it: only with `TransactionFilter::hide_pay`.
     pub payroll_hidden: bool,
+    pub advance: Option<EntryAdvance>,
+}
+
+/// The live advance on a contract an entry is the money of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EntryAdvance {
+    pub contract_id: Uuid,
+    pub linked: bool,
+}
+
+/// An entry that may be linked to a contract as its advance.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdvanceSearch {
+    pub direction: CashDirection,
+    /// In the description, or `amount` in its place.
+    pub text: Option<String>,
+    pub amount: Option<i64>,
+    pub id: Option<Uuid>,
 }
 
 /// An account's balance at the start and at the end of a listed period (#111 AC-8c, F-5).
@@ -63,6 +81,15 @@ pub trait TransactionRepository: Send + Sync {
         filter: &TransactionFilter,
         page: &PageRequest,
     ) -> Result<Page<TransactionEntry>, RepositoryError>;
+
+    /// Typed by hand in a bank or cash account, live, of no person's pay, and not yet the money of an
+    /// advance or of its return; the newest first.
+    async fn linkable_as_advance(
+        &self,
+        company_id: Uuid,
+        search: &AdvanceSearch,
+        page: &PageRequest,
+    ) -> Result<Page<Transaction>, RepositoryError>;
 
     async fn period_balances(
         &self,

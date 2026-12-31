@@ -282,6 +282,14 @@ pub fn router(
         .route("/contracts/{id}/close", post(contract::close))
         .route("/contracts/{id}/advances", post(contract_advance::register))
         .route(
+            "/contracts/{id}/advances/link",
+            post(contract_advance::link),
+        )
+        .route(
+            "/contracts/{id}/advances/linkable-transactions",
+            get(contract_advance::linkable),
+        )
+        .route(
             "/contract-advances/{id}/reverse",
             post(contract_advance::reverse),
         )
@@ -1054,6 +1062,8 @@ pub struct StatementsApiDoc;
         encontro_list::export,
         encontro_list::authors,
         contract_advance::register,
+        contract_advance::linkable,
+        contract_advance::link,
         contract_advance::reverse,
         partner_credit::use_on_bill,
         partner_credit::give_back,

@@ -3918,6 +3918,9 @@ impl PgUnitOfWork {
             super::bank_statement_repository::write_posted_match(&mut tx, statement, new).await?;
         }
         super::partner_credits::write_moves(&mut tx, &changes.partner_credit_moves).await?;
+        if let Some(entry) = &changes.linked_entry {
+            super::contract_advances::hold_linked_entry(&mut tx, entry).await?;
+        }
         super::contract_advances::write(&mut tx, &changes.contract_advances).await?;
         for mark in &changes.card_marks {
             write_mark(&mut tx, mark).await?;
