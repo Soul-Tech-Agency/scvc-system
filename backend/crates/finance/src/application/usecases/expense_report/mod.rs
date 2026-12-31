@@ -248,7 +248,9 @@ impl ExpenseReportUseCase {
             }
         }
 
-        let sees_personnel = actor.has(PAYROLL_SUMMARY_READ) || actor.has(PAYROLL_READ);
+        let by_assistant = actor.caller().assistant_connection_id().is_some();
+        let sees_personnel = (actor.has(PAYROLL_SUMMARY_READ) || actor.has(PAYROLL_READ))
+            && (!by_assistant || periods.covers_whole_months(today));
         let personnel =
             sees_personnel.then(|| buckets.get(&Bucket::Personnel).copied().unwrap_or_default());
         let outside = OutsideLines {

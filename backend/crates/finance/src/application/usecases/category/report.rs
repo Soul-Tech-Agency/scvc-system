@@ -4,6 +4,7 @@ use shared_kernel::{Actor, UseCaseError};
 use crate::application::repositories::traits::category_repository::CategoryTotals;
 use crate::application::usecases::{Repositories, ensure_categories};
 use crate::enterprise::entities::category::Category;
+use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::period::DatePeriod;
 
 pub struct CategoryReportRequest {
@@ -40,14 +41,19 @@ impl CategoryReportUseCase {
         request: CategoryReportRequest,
     ) -> Result<CategoryReportResponse, UseCaseError> {
         actor.require("finance_report:read")?;
-        DatePeriod::new(Some(request.from), Some(request.to))?;
+        let CategoryReportRequest { from, to } = request;
+        let period = DatePeriod::new(Some(from), Some(to))?;
 
         ensure_categories(&self.repositories, actor).await?;
-        let totals = self
-            .repositories
-            .categories
-            .report(actor.company_id(), request.from, request.to)
-            .await?;
+        let by_assistant = actor.caller().assistant_connection_id().is_some();
+        let categories = &self.repositories.categories;
+        let totals = if by_assistant && !period.covers_whole_months(today()) {
+            categories
+                .report_without_payroll(actor.company_id(), from, to)
+                .await?
+        } else {
+            categories.report(actor.company_id(), from, to).await?
+        };
         let ids: Vec<_> = totals.iter().map(|totals| totals.category_id).collect();
         let categories = self
             .repositories

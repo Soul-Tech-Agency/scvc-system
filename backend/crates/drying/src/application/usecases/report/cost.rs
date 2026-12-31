@@ -1,10 +1,12 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use chrono::NaiveDate;
+use chrono::{Datelike, NaiveDate};
+use chrono_tz::America::Sao_Paulo;
 use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
+use crate::application::ports::clock::Clock;
 use crate::application::ports::finance_directory::FinanceDirectory;
 use crate::application::ports::product_catalog::ProductCatalog;
 use crate::application::ports::ticket_directory::TicketDirectory;
@@ -35,6 +37,15 @@ pub struct DryingCostReportUseCase {
     finance_directory: Arc<dyn FinanceDirectory>,
     ticket_directory: Arc<dyn TicketDirectory>,
     product_catalog: Arc<dyn ProductCatalog>,
+    clock: Arc<dyn Clock>,
+}
+
+/// The user's rule for the balances of a period (2026-12-13), as in `finance`'s reports: the
+/// assistant reads the payroll only added up over whole months that ended, as a shorter period could
+/// tell one person's pay.
+fn hides_payroll(actor: &Actor, from: NaiveDate, to: NaiveDate, today: NaiveDate) -> bool {
+    let whole_months = from.day() == 1 && to.succ_opt().is_some_and(|next| next.day() == 1);
+    actor.caller().assistant_connection_id().is_some() && !(whole_months && to < today)
 }
 
 impl DryingCostReportUseCase {
@@ -43,12 +54,14 @@ impl DryingCostReportUseCase {
         finance_directory: Arc<dyn FinanceDirectory>,
         ticket_directory: Arc<dyn TicketDirectory>,
         product_catalog: Arc<dyn ProductCatalog>,
+        clock: Arc<dyn Clock>,
     ) -> Self {
         Self {
             drying_cost_item_repository,
             finance_directory,
             ticket_directory,
             product_catalog,
+            clock,
         }
     }
 
@@ -71,16 +84,23 @@ impl DryingCostReportUseCase {
         let ids = items.category_ids();
         let category_names =
             category_names(self.finance_directory.as_ref(), company_id, &ids).await?;
+        let today = self.clock.now().with_timezone(&Sao_Paulo).date_naive();
+        let without_payroll = hides_payroll(actor, request.from, request.to, today);
         let amounts = if ids.is_empty() {
             HashMap::new()
         } else {
             self.finance_directory
-                .category_expenses(company_id, &ids, request.from, request.to)
+                .category_expenses(company_id, &ids, request.from, request.to, without_payroll)
                 .await?
         };
         let expenses: Vec<(Uuid, i64, i16)> = items
             .items()
             .iter()
+            .filter(|item| {
+                !without_payroll
+                    || amounts.contains_key(&item.category_id)
+                    || !category_names.contains_key(&item.category_id)
+            })
             .map(|item| {
                 let total = if category_names.contains_key(&item.category_id) {
                     amounts.get(&item.category_id).copied().unwrap_or(0)
@@ -151,6 +171,7 @@ mod tests {
             world.finance.clone(),
             world.tickets.clone(),
             world.products.clone(),
+            world.clock.clone(),
         )
     }
 
@@ -290,6 +311,61 @@ mod tests {
         assert_eq!(response.data.lines[0].counted, 0);
         assert_eq!(response.category_names.get(&world.lenha), None);
         assert_eq!(response.data.cost, 5_000_000);
+    }
+
+    #[tokio::test]
+    async fn the_assistant_reads_the_payroll_only_over_whole_months_that_ended() {
+        let world = spec_world();
+        world.finance.payroll.lock().unwrap().push(world.salarios);
+        world.store.replace_for_test(
+            world.company_id,
+            &[
+                (world.lenha, 100),
+                (world.salarios, 100),
+                (Uuid::now_v7(), 100),
+            ],
+        );
+        let person = member(world.company_id, &["drying_cost:read"]);
+        let assistant = member(world.company_id, &["drying_cost:read"])
+            .with_assistant_connection(Uuid::now_v7());
+        let read = async |actor: &Actor, from: &str, to: &str| {
+            let response = usecase(&world)
+                .handle(
+                    actor,
+                    DryingCostReportRequest {
+                        from: date(from),
+                        to: date(to),
+                    },
+                )
+                .await
+                .unwrap();
+            let paid = response
+                .data
+                .lines
+                .iter()
+                .find(|line| line.category_id == world.salarios)
+                .map(|line| line.total);
+            (response.data.lines.len(), paid, response.data.cost)
+        };
+
+        assert_eq!(
+            read(&assistant, "2026-02-01", "2026-03-31").await,
+            (3, Some(2_400_000), 7_400_000)
+        );
+        for (from, to) in [
+            ("2026-02-01", "2026-02-01"),
+            ("2026-02-01", "2026-02-27"),
+            ("2026-01-31", "2026-02-28"),
+            ("2026-02-01", "2026-04-30"),
+        ] {
+            let (lines, paid, cost) = read(&assistant, from, to).await;
+            assert_eq!((lines, paid), (2, None), "{from} to {to}");
+            assert!(cost == 0 || cost == 5_000_000, "{from} to {to}: {cost}");
+        }
+        assert_eq!(
+            read(&person, "2026-02-01", "2026-02-01").await,
+            (3, Some(2_400_000), 2_400_000)
+        );
     }
 
     #[tokio::test]
