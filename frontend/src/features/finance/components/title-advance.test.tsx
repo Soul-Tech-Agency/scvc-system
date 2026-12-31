@@ -87,6 +87,14 @@ describe("the advance on the bill's page", () => {
     expect(await screen.findByRole("dialog", { name: DEDUCT })).toBeInTheDocument();
   });
 
+  it("offers no deduction on a bill nobody owes any more", async () => {
+    show({ ...partly, open_amount: 0, no_longer_owed_amount: 3_300_000 });
+    await heading();
+    expect(valueOf("Abatido do adiantamento")).toHaveTextContent("R$ 10.000,00");
+    expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: DEDUCT })).not.toBeInTheDocument();
+  });
+
   it("undoes a deduction, and puts the focus on Baixas", async () => {
     show(partly);
     server.use(http.post("/offsets/{id}/reverse", ({ response }) => response(200).json({ data: aLoadBill() })));

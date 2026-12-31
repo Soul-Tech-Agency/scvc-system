@@ -4,14 +4,14 @@ import type { Sale } from "../api/sales";
 
 type Load = Purchase | Sale;
 
-export type LoadBill = Pick<Load, "title_id" | "title_advance_available">;
+export type LoadBill = Pick<Load, "title_id" | "title_advance_available" | "title_open_amount">;
 
 export type AdvanceOffer = { bills: readonly string[]; waiting: boolean; byButton?: boolean };
 
 export const NO_OFFER: AdvanceOffer = { bills: [], waiting: false };
 
-export function hasAdvanceToDeduct({ title_id, title_advance_available }: LoadBill): boolean {
-  return title_id !== null && (title_advance_available ?? 0) > 0;
+export function hasAdvanceToDeduct({ title_id, title_advance_available, title_open_amount }: LoadBill): boolean {
+  return title_id !== null && title_open_amount !== 0 && (title_advance_available ?? 0) > 0;
 }
 
 export function fixationToDeduct({ receivable_id, receivable_advance_available }: Fixation): string | null {

@@ -68,6 +68,7 @@ import {
 } from "../lib/contracts-by-value";
 import { REMOVED_PARTNER_LABEL, REMOVED_PRODUCT_LABEL } from "../lib/labels";
 import { brasiliaParts } from "../lib/moment";
+import { takesNothingMore } from "../lib/no-longer-owed";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import {
   COMMERCIAL_PATHS,
@@ -115,6 +116,7 @@ import {
 } from "./finance-badges";
 import { FixationDialog } from "./fixation-dialog";
 import { LinkAdvanceDialog } from "./link-advance-dialog";
+import { NoLongerOwedLine } from "./no-longer-owed-line";
 import { RestoreContractDialog } from "./restore-contract-dialog";
 import { ReturnAdvanceDialog, ReverseReturnDialog } from "./return-advance-dialogs";
 import { RowActions, type RowAction } from "./row-actions";
@@ -455,7 +457,16 @@ function AboutSection({
   );
 }
 
-function OpenAmount({ value }: { value: number }) {
+function OpenAmount({ purchase }: { purchase: BarterPurchase }) {
+  const value = purchase.payable_open_amount;
+  if (takesNothingMore(purchase)) {
+    return (
+      <span className="flex flex-col sm:ml-auto sm:max-w-64 sm:items-end">
+        <span>Nada em aberto</span>
+        <NoLongerOwedLine bill={purchase} className="whitespace-normal" />
+      </span>
+    );
+  }
   return value > 0 ? <Money value={value} /> : <StatusBadge variant="success" icon={CircleCheck} label="Quitada" />;
 }
 
@@ -527,7 +538,7 @@ function BarterSection({ contract, barter }: { contract: Contract; barter: Barte
               </TableRow>
             </TableHeader>
             <TableBody>
-              {barter.input_purchases.map((purchase) => (
+              {barter.input_purchases.map((purchase: BarterPurchase) => (
                 <TableRow key={purchase.id} className="h-10 hover:bg-transparent">
                   <TableCell className="px-3 text-right tabular-nums">{date(purchase)}</TableCell>
                   <TableCell className="px-3">{invoiceText(purchase.invoice_number)}</TableCell>
@@ -535,7 +546,7 @@ function BarterSection({ contract, barter }: { contract: Contract; barter: Barte
                     <Money value={purchase.total} />
                   </TableCell>
                   <TableCell className="px-3 text-right">
-                    <OpenAmount value={purchase.payable_open_amount} />
+                    <OpenAmount purchase={purchase} />
                   </TableCell>
                 </TableRow>
               ))}
@@ -544,7 +555,7 @@ function BarterSection({ contract, barter }: { contract: Contract; barter: Barte
         </div>
       ) : (
         <ul aria-label={CONTRACT_PAGE_TEXTS.barterPurchases} className="flex flex-col gap-3">
-          {barter.input_purchases.map((purchase) => (
+          {barter.input_purchases.map((purchase: BarterPurchase) => (
             <li key={purchase.id} className="flex flex-col gap-1 surface p-3 text-sm">
               <span className="font-medium tabular-nums">
                 {date(purchase)} · {invoiceText(purchase.invoice_number)}
@@ -553,7 +564,8 @@ function BarterSection({ contract, barter }: { contract: Contract; barter: Barte
                 Valor <Money value={purchase.total} />
               </span>
               <span className="flex flex-wrap items-center gap-1">
-                Em aberto <OpenAmount value={purchase.payable_open_amount} />
+                {takesNothingMore(purchase) ? null : "Em aberto "}
+                <OpenAmount purchase={purchase} />
               </span>
             </li>
           ))}

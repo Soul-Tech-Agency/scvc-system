@@ -13,6 +13,7 @@ import { useCan } from "@/lib/account/active-company-context";
 import type { Settlement } from "../api/settlements";
 import type { TitleWithPaymentAccount } from "../api/titles";
 import { ADVANCE_TEXTS, advanceToDeductText, deductionOnBill } from "../lib/contract-advances";
+import { takesNothingMore } from "../lib/no-longer-owed";
 import { contractPath } from "../lib/paths";
 import { useCanAll } from "../lib/use-can-all";
 import { useCanDeductAdvance } from "../lib/use-can-deduct-advance";
@@ -31,7 +32,7 @@ export function useTitleAdvance(
   const [undoOpen, setUndoOpen] = useState(false);
   const done = useRef(false);
   const advance = title.contract_advance;
-  const offered = canDeduct && advance && advance.available > 0 ? advance : null;
+  const offered = canDeduct && !takesNothingMore(title) && advance && advance.available > 0 ? advance : null;
   const deducted = title.advance_amount ?? 0;
 
   const onDone = () => {

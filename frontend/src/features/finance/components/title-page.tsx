@@ -121,6 +121,7 @@ import { BOTH_SIDES_TEXTS, alsoSettledIn } from "../shared-accounts/texts";
 import { BrokerageContractLink, OriginLink, TitleOrigin, useOriginHref } from "./title-origin";
 import { TitleSalaryLines } from "./salary-advances";
 import { ENCONTRO_SETTLED } from "../lib/encontro-texts";
+import { noLongerOwedText, takesNothingMore } from "../lib/no-longer-owed";
 import { useTitleEncontros } from "./title-encontros";
 import { useTitleNotCharged } from "./title-not-charged";
 import { TitleReversals } from "./title-reversals";
@@ -154,6 +155,8 @@ export const TITLE_PAGE_TEXTS = {
   installmentsCaption: "Parcelas da conta",
   settlementsCaption: "Baixas da conta",
   noSettlements: "Nenhuma baixa nesta conta.",
+  seeSettlements: "Ver as baixas",
+  installmentNoLongerOwed: "Não é mais devida",
   history: "Ver o histórico desta conta",
   settle: "Dar baixa",
   edit: "Editar",
@@ -206,9 +209,33 @@ function SectionHeading({
   );
 }
 
-function OperationNotice({ title }: { title: TitleDetail }) {
+function OperationNotice({ title, onSeeSettlements }: { title: TitleDetail; onSeeSettlements: () => void }) {
   const href = useOriginHref(title);
   const advice = useSettlementAdvice();
+  if (title.no_longer_owed_amount) {
+    const words = originWords(title.origin);
+    return (
+      <Alert variant="warning" role="status">
+        <TriangleAlert aria-hidden="true" />
+        <AlertDescription className="flex flex-col items-start gap-1">
+          {title.origin_status === "reverted" ? (
+            <p>{`${capitalizedOrigin(title.origin)} foi desfeita no estoque, mas esta conta já tinha baixa e foi mantida.`}</p>
+          ) : null}
+          <p>{advice(noLongerOwedText(title.no_longer_owed_amount))}</p>
+          {title.settlements.length > 0 ? (
+            <Button type="button" variant="outline" size="sm" className="text-foreground max-md:h-11" onClick={onSeeSettlements}>
+              {TITLE_PAGE_TEXTS.seeSettlements}
+            </Button>
+          ) : null}
+          {href ? (
+            <Link href={href} className="font-medium">
+              {`Ver ${words.definite}`}
+            </Link>
+          ) : null}
+        </AlertDescription>
+      </Alert>
+    );
+  }
   if (title.origin_status === "reverted") {
     const words = originWords(title.origin);
     return (
@@ -325,11 +352,12 @@ function CreatedByNotice({ title }: { title: TitleDetail }) {
 
 const SELF_EXPLAINED_ORIGINS: readonly string[] = ["manual", BROKERAGE_ORIGIN, WITHHELD_TAX_ORIGIN];
 
-function OriginNotices({ title }: { title: TitleWithPaymentAccount }) {
-  const isUndone = title.origin_status === "reverted" || title.origin_status === "canceled";
+function OriginNotices({ title, onSeeSettlements }: { title: TitleWithPaymentAccount; onSeeSettlements: () => void }) {
+  const isUndone =
+    title.origin_status === "reverted" || title.origin_status === "canceled" || takesNothingMore(title);
   return (
     <>
-      <OperationNotice title={title} />
+      <OperationNotice title={title} onSeeSettlements={onSeeSettlements} />
       {title.origin === BROKERAGE_ORIGIN ? <BrokerageNotice brokerageId={title.origin_id} /> : null}
       {title.origin === WITHHELD_TAX_ORIGIN ? <WithheldTaxNotice title={title} /> : null}
       <WaitingForNoteNotice title={title} />
@@ -405,15 +433,21 @@ function InstallmentStatus({
   installment,
   kind,
   origin,
+  undone,
 }: {
   installment: Installment;
   kind: TitleKind;
   origin: string;
+  undone: boolean;
 }) {
+  const status = installmentStatusOf(installment);
+  if (undone && status === "open") {
+    return <StatusBadge variant="secondary" icon={Undo2} label={TITLE_PAGE_TEXTS.installmentNoLongerOwed} />;
+  }
   return (
     <span className="flex flex-wrap items-center gap-1.5">
       <TitleStatusBadge
-        status={installmentStatusOf(installment)}
+        status={status}
         kind={kind}
         origin={origin}
         offsetOnly={installment.encontro === installment.settled_money}
@@ -577,7 +611,7 @@ function InstallmentsSection({
                   </TableCell>
                   <TableCell className="px-3">
                     <span className="flex flex-col gap-1.5 py-1">
-                      <InstallmentStatus installment={installment} kind={kind} origin={title.origin} />
+                      <InstallmentStatus installment={installment} kind={kind} origin={title.origin} undone={takesNothingMore(title)} />
                       <InstallmentReimbursement
                         installment={installment}
                         store={title.partner_name}
@@ -630,7 +664,7 @@ function InstallmentsSection({
                   <Money value={installment.open} />
                 </dd>
               </dl>
-              <InstallmentStatus installment={installment} kind={kind} origin={title.origin} />
+              <InstallmentStatus installment={installment} kind={kind} origin={title.origin} undone={takesNothingMore(title)} />
               <InstallmentReimbursement
                 installment={installment}
                 store={title.partner_name}
@@ -1126,7 +1160,7 @@ function TitleView({
   companyId: string | undefined;
 }) {
   const router = useRouter();
-  const canSettle = useCan("settlement:create");
+  const canSettle = useCan("settlement:create") && !takesNothingMore(title);
   const canReverse = useCan("settlement:delete");
   const canRedo = useCanAll("settlement:delete", "settlement:create", "account:read");
   const advice = useSettlementAdvice();
@@ -1265,7 +1299,7 @@ function TitleView({
           </div>
         }
       />
-      <OriginNotices title={title} />
+      <OriginNotices title={title} onSeeSettlements={() => settlementsHeading.current?.focus()} />
       <CustomerCreditNotice title={title} companyId={companyId} />
       {advance.notice}
       <section aria-labelledby="a-conta" className="flex flex-col gap-3">
@@ -1453,7 +1487,7 @@ function TitleView({
         onOpenChange={(open) => {
           if (!open) setReversing(null);
         }}
-        undone={title.origin_status === "reverted"}
+        undone={title.origin_status === "reverted" || takesNothingMore(title)}
         onReversed={() => {
           if (redoing && reversing) {
             settled.current = true;
