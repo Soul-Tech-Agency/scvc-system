@@ -70,3 +70,6 @@ export const observationKeys = {
   details: () => [...observationKeys.all, "detail"] as const,
   detail: (id: string) => [...observationKeys.details(), id] as const,
 };
+
+export const attachmentPreviewKey = (observationId: string, id: string) =>
+  ["tasks-attachment-preview", observationId, id] as const;

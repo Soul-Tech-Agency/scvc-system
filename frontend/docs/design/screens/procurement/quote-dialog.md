@@ -14,12 +14,12 @@ A quote is fixed or removed only while no store is chosen (Em cotação and Não
 
 ## Layout
 
-`Dialog` (`sm:max-w-lg`, it holds a form), title "Adicionar cotação" (or "Corrigir cotação"), description "Pedido 012/2026: 10 Saco de Cimento CP-II 50 kg."
+`Dialog` (`sm:max-w-lg`, it holds a form), title "Adicionar cotação" (or "Corrigir cotação"), description "Pedido 012/2026: 10 sacos de Cimento CP-II 50 kg."
 
 ```
 +--------------------------------------------------------------+
 | Adicionar cotação                                            |
-| Pedido 012/2026: 10 Saco de Cimento CP-II 50 kg.             |
+| Pedido 012/2026: 10 sacos de Cimento CP-II 50 kg.            |
 |                                                              |
 | Loja                                                         |
 | [ Casa do Construtor                                    ]    |
@@ -32,7 +32,7 @@ A quote is fixed or removed only while no store is chosen (Em cotação and Não
 | menos um dos dois.                                           |
 |                                                              |
 | Total da loja: R$ 430,00                                     |
-| 10 Saco × (R$ 38,00 + R$ 5,00)                               |
+| 10 sacos × (R$ 38,00 + R$ 5,00)                              |
 |                                                              |
 |     [ Voltar ]  [ Salvar e adicionar outra ]  [ Salvar cotação ] |
 +--------------------------------------------------------------+
@@ -59,7 +59,7 @@ Remove: a `simple` `ConfirmDialog` titled "Remover a cotação ({loja})?", text 
 - **A price left blank when correcting:** when the saved price was above zero and its field is empty, the field shows under it, with the warning icon and tied by `aria-describedby`, "Este campo ficou em branco e será salvo como R$ 0,00."; "Salvar" goes on working. The same for "Preço por unidade" and "Mão de obra". A typed R$ 0,00, a price saved as zero, and a new quote show nothing; with both prices empty or R$ 0,00 neither field shows it, because "Salvar" is refused with the message above.
 - **Two stores with the same name are allowed** (a second quote of the same store a day later, a different price): the dialog does not warn.
 - **No limit of stores** (AC-7): a fourth or tenth quote is accepted; the dialog never counts.
-- **Total of the store** (display only, before the API answers): `quantidade × (produto + mão de obra)`, computed with the quantity as a decimal string and the prices in cents by integer math, rounded half up to the cent (AC-6: 2,5 × R$ 33,33 = R$ 83,33). The line "10 Saco × (R$ 38,00 + R$ 5,00)" shows how it was reached. It appears as soon as one price has a value, updates politely at most once per second, and is tied to the price fields by `aria-describedby`. The API's total is the one saved and shown on the page.
+- **Total of the store** (display only, before the API answers): `quantidade × (produto + mão de obra)`, computed with the quantity as a decimal string and the prices in cents by integer math, rounded half up to the cent (AC-6: 2,5 × R$ 33,33 = R$ 83,33). The line "10 sacos × (R$ 38,00 + R$ 5,00)" shows how it was reached. It appears as soon as one price has a value, updates politely at most once per second, and is tied to the price fields by `aria-describedby`. The API's total is the one saved and shown on the page.
 - **The unit** in the addon and in the line is the request's; it cannot be changed here.
 - **The hint "Pode ficar em R$ 0,00 o que a loja não cobra."** is a `FieldDescription` under "Mão de obra"; it is the only place the dialog explains the two prices.
 

@@ -49,7 +49,7 @@ export function FilterChips({ chips, fallbackFocus }: FilterChipsProps) {
       {chips.map((chip, index) => {
         const text = chip.value === undefined ? chip.label : `${chip.label}: ${chip.value}`;
         return (
-          <li key={chip.key} className="min-w-0 max-md:shrink-0">
+          <li key={chip.key} className="max-w-72 min-w-0 max-md:shrink-0">
             <Button
               ref={(node) => {
                 if (node) buttons.current.set(chip.key, node);
@@ -58,7 +58,7 @@ export function FilterChips({ chips, fallbackFocus }: FilterChipsProps) {
               type="button"
               variant="secondary"
               size="sm"
-              className="rounded-full md:max-w-48 max-md:min-h-11 max-md:max-w-56"
+              className="max-w-full rounded-full max-md:min-h-11"
               title={text}
               aria-label={`${text} ${REMOVE_FILTER_SUFFIX}`}
               onClick={() => remove(chip, index)}

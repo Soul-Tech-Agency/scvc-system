@@ -138,7 +138,7 @@ function DayNav({ date, today, onChange }: { date: string; today: string; onChan
   }
   return (
     <div className="flex flex-col gap-2 md:flex-row md:items-center md:gap-3">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Button type="button" variant="outline" size="icon" className="size-11" aria-label="Dia anterior" onClick={() => onChange(addDays(date, -1))}>
           <ChevronLeft aria-hidden="true" />
         </Button>
@@ -149,7 +149,7 @@ function DayNav({ date, today, onChange }: { date: string; today: string; onChan
             setText(next);
             if (isCalendarDate(next) && next <= today) onChange(next);
           }}
-          className="h-11 w-40"
+          className="h-11 w-40 max-md:flex-1"
         />
         <Button
           type="button"
@@ -162,7 +162,7 @@ function DayNav({ date, today, onChange }: { date: string; today: string; onChan
         >
           <ChevronRight aria-hidden="true" />
         </Button>
-        <span className="text-muted-foreground">{weekdayLong(date)}</span>
+        <span className="text-muted-foreground max-md:w-full">{weekdayLong(date)}</span>
       </div>
       <Button type="button" variant="outline" className="max-md:w-full" disabled={date === today} onClick={() => onChange(today)}>
         Hoje

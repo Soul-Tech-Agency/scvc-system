@@ -104,6 +104,17 @@ describe("tasks and staff entries", () => {
     expect(activeNavHref(pathname, NAV_ITEMS)).toBe(href);
   });
 
+  it("marks Hoje on a routine's run for who doesn't see Rotinas", () => {
+    const active = (...permissions: string[]) =>
+      activeNavHref(
+        "/tarefas/execucoes/7f0c",
+        visibleNavigation("farm", restricted(...permissions)).flatMap(({ items }) => items),
+      );
+    expect(active("task:read")).toBe("/tarefas/hoje");
+    expect(active("task:read", "routine:read")).toBe("/tarefas/rotinas");
+    expect(active()).toBeNull();
+  });
+
   it("sends an employee with nothing else to Início, and a member with nothing to Início too", () => {
     expect(homeHref("farm", restricted(), NAV_ITEMS, { isEmployee: true })).toBe("/inicio");
     expect(homeHref("farm", restricted())).toBe("/inicio");

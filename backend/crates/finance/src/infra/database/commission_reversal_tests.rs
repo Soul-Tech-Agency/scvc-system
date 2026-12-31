@@ -1182,6 +1182,30 @@ async fn a_removed_fixation_takes_back_the_percentage_commissions_of_its_loads(p
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_removed_fixation_asks_back_a_commission_already_paid(pool: PgPool) {
+    migrate(&pool).await;
+    let (kind, rate) = (ContractKind::Sale, CommissionRate::Percentage(10));
+    let repositories = Some(pg_repositories(&pool));
+    let scene = Scene::empty(repositories, kind, Pricing::ToBeFixed, rate).await;
+    scene.launch(Uuid::now_v7(), DAYS[0], 500).await;
+    let fixation = scene.fix().await;
+    scene.pay(3_000).await;
+
+    scene.unfix(fixation).await;
+
+    assert_eq!(scene.debits().await, [3_000]);
+    let reversals: Vec<(String, i64, Option<bool>)> =
+        sqlx::query_as("SELECT reason_code, amount, had_payment FROM finance.commission_reversals")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        reversals,
+        [("fixation_released".to_string(), 5_000, Some(true))]
+    );
+}
+
+#[sqlx::test(migrations = false)]
 async fn the_reason_of_a_removed_fixation_goes_back_and_comes_again_while_unused(pool: PgPool) {
     migrate(&pool).await;
     let old = Broker::new(&pool, Uuid::now_v7()).await;

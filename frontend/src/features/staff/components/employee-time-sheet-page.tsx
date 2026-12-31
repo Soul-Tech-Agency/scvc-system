@@ -31,7 +31,7 @@ import { cn } from "@/lib/utils";
 
 import { useTimeSheet, type Absence, type SheetDay, type TimeSheet } from "../api/time-clock";
 import { explanationOf, hasExpectedHours, periodText, spokenTotals } from "../lib/expected-hours";
-import { EMPLOYEES_PATH, employeeHref, printHref } from "../lib/labels";
+import { EMPLOYEES_PATH, dayCountText, employeeHref, printHref } from "../lib/labels";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { dayLabel, daysOfMonth, isClosed, marksOf, monthEnded, pairText, todayIn, type Mark } from "../lib/time";
 import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
@@ -82,9 +82,10 @@ export function daysToCheck(days: readonly SheetDay[]): { date: string; reason: 
     .reverse();
 }
 
-function daysWithPunchesText(sheet: TimeSheet): string {
-  const base = `${sheet.days_with_punches} dias com marcação`;
-  return sheet.employee_kind === "day_laborer" ? `${base} (dias trabalhados)` : base;
+export function daysWithPunchesText(sheet: TimeSheet): string {
+  const base = `${dayCountText(sheet.days_with_punches)} com marcação`;
+  if (sheet.employee_kind !== "day_laborer") return base;
+  return `${base} ${sheet.days_with_punches === 1 ? "(dia trabalhado)" : "(dias trabalhados)"}`;
 }
 
 function MonthBlock({

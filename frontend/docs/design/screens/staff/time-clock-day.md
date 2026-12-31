@@ -42,7 +42,7 @@ Desktop:
 +------------------------------------------------------------------------------+
 ```
 
-Phone (360 px): the strip is collapsed to its title and count ("2 marcações incompletas") with the lines under it; the navigator is one row ("‹", the date button, "›"; "Hoje" below, `outline`, full width); each employee is a list item: the name as the first line and the situation badge at its right; the pairs under it (`tabular-nums`); the hours at the end; the whole item opens the day's sheet.
+Phone (360 px): the strip is collapsed to its title and count ("2 marcações incompletas") with the lines under it; the navigator is one row ("‹", the date, "›", the date taking the free width), the day of the week on its own line under it and "Hoje" below, `outline`, full width; each employee is a list item: the name as the first line and the situation badge at its right; the pairs under it (`tabular-nums`); the hours at the end; the whole item opens the day's sheet.
 
 - **The row** is the employee: name (link to the day's sheet), his pairs counted on that day ("07:58 → 11:30", one per line; an open one is "13:00 → …"), the hours of the closed pairs, and the situation. A night shift appears on the day of its Entrada, with the Saída's date when it falls on another: "22:00 → 06:00 (17/10)".
 - **Who is listed:** the employees whose admission (start, for a diarista) is on or before the day and whose `terminated_on` is empty or on or after the day (read with `status=all`), so a former employee appears on the days he worked; an employee who has a punch on the day appears whatever his dates say. The order is the admission, oldest first, so the rows do not move from day to day. Each name carries its kind as a small `outline` badge (Registrado, Diarista).

@@ -407,7 +407,10 @@ for (const dataset of DATASETS) {
           },
         }),
       });
-      await expect(page.getByRole("button", { name: "Só deste contrato: 004/2026 (remover filtro)" })).toBeVisible();
+      const chip = page.getByRole("button", { name: "Só deste contrato: 004/2026 (remover filtro)" });
+      await expect(chip).toBeVisible();
+      const cut = await chip.locator("span").evaluate((text) => text.scrollWidth - text.clientWidth);
+      expect(cut, "the contract's number is cut").toBeLessThanOrEqual(0);
       await expect.poll(() => queries.at(-1)?.get("status")).toBe("reverted");
       expect(queries.at(-1)?.get("contract_id")).toBe(SALE_CONTRACT_ID);
       expect(queries.at(-1)?.has("from")).toBe(false);

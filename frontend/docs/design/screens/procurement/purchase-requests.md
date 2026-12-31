@@ -40,21 +40,21 @@ Desktop, a buyer who is also the owner, with approval turned on:
 | | Pedido                Item                      Situação                     Valor      Despesa  [..] | |
 | |--------------------------------------------------------------------------------------------------| |
 | | 014/2026              Óleo 15W40                [Aguardando aprovação]       R$ 270,00        —   [..] | |
-| | 14/10/2026 · Zé       2 Galão                                                Loja C, cotação          | |
+| | 14/10/2026 · Zé       2 galões                                               Loja C, cotação          | |
 | | 013/2026              Solda do eixo da carreta  [Em cotação]            a partir de R$ 180,00  —  [..] | |
-| | 13/10/2026 · Marcelino  1 Serviço                                            2 lojas                  | |
+| | 13/10/2026 · Marcelino  1 serviço                                            2 lojas                  | |
 | | 012/2026              Cimento CP-II 50 kg       [Comprado] [Falta lançar]    R$ 410,00        —   [..] | |
-| | 12/10/2026 · Zé       10 Saco                                                Loja B, cotação          | |
+| | 12/10/2026 · Zé       10 sacos                                               Loja B, cotação          | |
 | | 011/2026              Lâmpadas de LED           [Comprado] [Falta lançar]    R$ 85,00         —   [..] | |
-| | 11/10/2026 · Zé       6 Unidade                                              Mercado Z, sem cotação   | |
+| | 11/10/2026 · Zé       6 unidades                                             Mercado Z, sem cotação   | |
 | | 010/2026              Disco de corte 7"         [Cancelado]                       —           —   [..] | |
-| | 10/10/2026 · Zé       5 Peça                                                                          | |
+| | 10/10/2026 · Zé       5 peças                                                                         | |
 | +--------------------------------------------------------------------------------------------------+ |
 | 1–17 de 17                                                                                           |
 +------------------------------------------------------------------------------------------------------+
 ```
 
-The first column carries two lines: the number as the link to the request (`012/2026`), and below it, in `text-muted-foreground`, "{data do pedido} · {quem pediu}". "Item" carries the item and below it the quantity with its unit ("10 Saco", "2,5 Metro"). "Situação" is the badge (6.9 addition below) and, beside it, the mark "Falta lançar" or "Despesa desfeita". "Valor" and "Despesa" are right-aligned money; "Valor" has a second line that says where the value comes from ("Loja B, cotação", "{n} lojas", or "Mercado Z, sem cotação" for a purchase marked without any quote). Between 768 and 1023 px "Valor" and "Despesa" share one cell (Valor on top, Despesa under it).
+The first column carries two lines: the number as the link to the request (`012/2026`), and below it, in `text-muted-foreground`, "{data do pedido} · {quem pediu}". "Item" carries the item and below it the quantity with its unit ("10 sacos", "2,5 metros lineares"). "Situação" is the badge (6.9 addition below) and, beside it, the mark "Falta lançar" or "Despesa desfeita". "Valor" and "Despesa" are right-aligned money; "Valor" has a second line that says where the value comes from ("Loja B, cotação", "{n} lojas", or "Mercado Z, sem cotação" for a purchase marked without any quote). Between 768 and 1023 px "Valor" and "Despesa" share one cell (Valor on top, Despesa under it).
 
 Phone (360 px): the search, the situation, and the period inline; "Solicitado por" and "Produto" inside the "Filtros" sheet. Each request is a list item:
 
@@ -62,7 +62,7 @@ Phone (360 px): the search, the situation, and the period inline; "Solicitado po
 +--------------------------------+
 | 012/2026                    [..]|
 | Cimento CP-II 50 kg            |
-| 10 Saco · Zé · 12/10/2026      |
+| 10 sacos · Zé · 12/10/2026     |
 | Pago: R$ 400,00 · Loja B,      |
 | cotação de R$ 410,00           |
 | [Comprado] [Falta lançar]      |
@@ -145,7 +145,7 @@ Each count is `GET /purchase-requests?status=…&per_page=1` (or `pending_expens
 | Column | Content | Alignment | API field |
 |---|---|---|---|
 | Pedido | `number` (`012/2026`) as the link to `/comercial/compras/pedidos/{id}`; below it "{data} · {quem pediu}" | left | `number`, `requested_on`, `requested_by` |
-| Item | `item`; below it the quantity and the unit ("10 Saco", "2,5 Metro": up to 3 decimals without trailing zeros, decimal comma); a stock product adds the small `Package` icon with the hidden text "Produto do estoque" | left | `item`, `quantity`, `unit`, `product_id` |
+| Item | `item`; below it the quantity and the unit ("10 sacos", "2,5 metros lineares": up to 3 decimals without trailing zeros, decimal comma); a stock product adds the small `Package` icon with the hidden text "Produto do estoque" | left | `item`, `quantity`, `unit`, `product_id` |
 | Situação | the badge, then the mark "Falta lançar" or "Despesa desfeita" | left | `status`, `pending_expense`, `expense.recorded` |
 | Valor | `Money` of the store chosen or bought (`choice.amount`); below it "{loja}, cotação" when the store came from a quote, or "{loja}, sem cotação" when it was typed at the choice or at the purchase (`choice.quote_id` is `null`). While no store is chosen and there are quotes, "a partir de {R$}" in `text-muted-foreground` (the lowest total) with "{n} lojas" ("1 loja") below; "—" without quotes and no choice, and when canceled. Not drawn without `quote:read` | right, `tabular-nums` | `choice.amount`, `choice.store_name`, `choice.quote_id`, `lowest_total`, `quotes_count` |
 | Despesa | "Despesa lançada: {R$}" while `expense.payment` is `open` or `null`, "Pago em parte" when `partial`, "Pago: {R$}" when `paid`; "—" when none; "Despesa desfeita" in `text-muted-foreground` when `recorded` is `false`. Not drawn without `quote:read` | right, `tabular-nums` | `expense.amount`, `expense.recorded`, `expense.payment` |

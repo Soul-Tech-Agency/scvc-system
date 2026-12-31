@@ -127,10 +127,9 @@ describe("AsyncCombobox", () => {
     render(<Picker clearLabel="Limpar produto" />);
     await user().click(screen.getByRole("combobox", { name: "Produto" }));
     await user().click(screen.getByRole("option", { name: /Soja/ }));
-    expect(screen.getByRole("combobox", { name: "Produto" })).toHaveAttribute("data-clearable", "true");
 
     await user().click(screen.getByRole("button", { name: "Limpar produto" }));
-    expect(screen.getByRole("combobox", { name: "Produto" })).not.toHaveAttribute("data-clearable");
+    expect(screen.queryByRole("button", { name: "Limpar produto" })).not.toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Produto" })).toHaveFocus();
 
     expect(screen.getByRole("status")).toHaveTextContent("nenhum");

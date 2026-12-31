@@ -166,6 +166,32 @@ describe("RunImportPage", () => {
     expect(await screen.findByText("Etapa 1 de 3")).toBeInTheDocument();
   });
 
+  it.each([
+    [51, "Mais 1 problema. Baixe a lista para ver todos."],
+    [52, "Mais 2 problemas. Baixe a lista para ver todos."],
+  ])("shows 50 of %i problems and says how many are left", async (count, text) => {
+    serveImport(
+      aValidatedImport(
+        {},
+        Array.from({ length: count }, (_, index) => ({
+          row: index + 2,
+          column: "codigo_rubrica",
+          code: "rubric_not_found",
+          severity: "error" as const,
+          message: "Rubrica 9999 não cadastrada.",
+        })),
+      ),
+    );
+    renderPayrollPage(<RunImportPage />);
+
+    await chooseFile(csvFile(CSV.replace("Mês;Tipo;CPF do funcionário", "competencia;tipo_folha;cpf")));
+    await screen.findByText("Etapa 2 de 3");
+    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(within(screen.getByRole("table", { name: "Problemas do arquivo" })).getAllByRole("row")).toHaveLength(51);
+  });
+
   it("shows the problems found again at commit", async () => {
     serveImport(aValidatedImport(), {
       commitFailure: {

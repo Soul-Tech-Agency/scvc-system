@@ -48,11 +48,14 @@ export const ROUTINE_RUN_TEXTS = {
   final: "Depois de concluída, a rotina não muda.",
   unmarked: "Itens sem marcar",
   unrecorded: "Você marcou e não ficou registrado:",
+  recordUnrecorded: "Registrar em uma observação",
   understood: "Entendi",
   observations: "Observações desta rotina",
   noObservations: "Nenhuma ainda.",
   record: "Registrar observação",
 };
+
+const recordHref = (runId: string) => `${NEW_OBSERVATION_PATH}?execucao=${runId}`;
 
 const TODAY = { label: "Hoje", href: TODAY_PATH };
 const RUNS = { label: "Execuções", href: ROUTINE_RUNS_PATH };
@@ -179,7 +182,7 @@ function RunObservations({ run }: { run: RoutineRun }) {
       ) : null}
       {canRecord ? (
         <Button asChild variant="outline" className="max-md:w-full md:self-start">
-          <Link href={`${NEW_OBSERVATION_PATH}?execucao=${run.id}`}>{ROUTINE_RUN_TEXTS.record}</Link>
+          <Link href={recordHref(run.id)}>{ROUTINE_RUN_TEXTS.record}</Link>
         </Button>
       ) : null}
     </section>
@@ -189,6 +192,7 @@ function RunObservations({ run }: { run: RoutineRun }) {
 function RunView({ run }: { run: RoutineRun }) {
   const canRead = useCan("routine:read");
   const canUpdate = useCan("routine:update");
+  const canRecordAny = useCan("observation:create");
   const conclude = useConcludeRoutineRun(run.id);
   const refreshPermissions = useRefreshPermissionsOnForbidden();
   const { checked, change } = useRunChecks(run.id);
@@ -219,17 +223,30 @@ function RunView({ run }: { run: RoutineRun }) {
                   <li key={item.item_id}>{item.text}</li>
                 ))}
               </ul>
-              <Button
-                type="button"
-                variant="outline"
-                className="text-foreground"
-                onClick={() => {
-                  change([]);
-                  focusPageHeading();
-                }}
-              >
-                {ROUTINE_RUN_TEXTS.understood}
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                {canRecordAny || run.caller_is_responsible ? (
+                  <Button
+                    asChild
+                    variant="outline"
+                    className="max-w-full text-foreground max-md:h-auto max-md:min-h-12 max-md:whitespace-normal"
+                  >
+                    <Link href={`${recordHref(run.id)}&fiz=${unrecorded.map((item) => item.item_id).join(",")}&etapa=1`}>
+                      {ROUTINE_RUN_TEXTS.recordUnrecorded}
+                    </Link>
+                  </Button>
+                ) : null}
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="text-foreground"
+                  onClick={() => {
+                    change([]);
+                    focusPageHeading();
+                  }}
+                >
+                  {ROUTINE_RUN_TEXTS.understood}
+                </Button>
+              </div>
             </AlertDescription>
           </Alert>
         ) : null}

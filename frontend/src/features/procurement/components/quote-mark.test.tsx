@@ -46,7 +46,7 @@ describe("a quote's model, quantity, freight, link and note", () => {
     expect(first.getByText("R$ 2.080,00")).toBeInTheDocument();
     expect(first.getByRole("link", { name: "Link (Loja A): loja-a.example (abre em outra aba)" })).toHaveAttribute("rel", "noopener noreferrer");
     const kit = within(await row("Loja B"));
-    expect(kit.getByText("Quantidade nesta loja: 2 Unidade")).toBeInTheDocument();
+    expect(kit.getByText("Quantidade nesta loja: 2 unidades")).toBeInTheDocument();
     expect(kit.getByText("Anotação: Kit com 4")).toBeInTheDocument();
     expect(within(await row("Loja D")).queryByRole("link")).not.toBeInTheDocument();
     expect(screen.queryByText(/Total de cada loja/)).not.toBeInTheDocument();

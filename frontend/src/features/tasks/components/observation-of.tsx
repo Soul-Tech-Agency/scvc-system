@@ -1,12 +1,16 @@
+import Link from "next/link";
+
 import { LinkedText } from "@/components/shared/external-link";
 import { TextLink } from "@/components/shared/text-link";
 import { formatCalendarDate } from "@/lib/formatters";
 
 import type { TimelineEntry } from "../api/timeline";
 import { observationHref, taskHref } from "../lib/labels";
+import { SmallPreview } from "./attachment-preview";
 import { ObservationSituationBadge } from "./task-badges";
 
 const SEE = "Ver";
+const PREVIEWS = 4;
 
 export function ObservationOf({
   id,
@@ -30,7 +34,16 @@ export function ObservationOf({
       <p className="line-clamp-3">
         <LinkedText text={observation.text} />
       </p>
-      {files > 0 ? <p className="text-sm text-muted-foreground">{`Fotos e vídeos (${files})`}</p> : null}
+      {files > 0 ? (
+        <>
+          <p className="text-sm text-muted-foreground">{`Fotos e vídeos (${files})`}</p>
+          <Link href={observationHref(id)} aria-hidden="true" tabIndex={-1} className="flex gap-2 self-start">
+            {observation.attachments.slice(0, PREVIEWS).map((attachment) => (
+              <SmallPreview key={attachment.id} observationId={id} attachment={attachment} />
+            ))}
+          </Link>
+        </>
+      ) : null}
       {opened && linksTask ? (
         <TextLink href={taskHref(opened.id)} className="self-start text-sm">
           {openedText}

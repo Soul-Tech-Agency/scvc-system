@@ -70,7 +70,7 @@ The last sentence is the one of today until the three are filled with a valid da
 ```
 +--------------------------------------------------------------+
 | Marcar compra (Loja C)?                                     |
-| Pedido 012/2026: 10 Saco de Cimento CP-II 50 kg.             |
+| Pedido 012/2026: 10 sacos de Cimento CP-II 50 kg.            |
 |                                                              |
 | Loja C                                          R$ 445,00    |
 | Produto R$ 36,50 + mão de obra R$ 8,00, por saco             |
@@ -97,7 +97,7 @@ The summary of the store (name, total, the two prices per unit) is plain text, w
 ```
 +--------------------------------------------------------------+
 | Marcar compra sem cotação                                    |
-| Pedido 011/2026: 6 Unidade de Lâmpadas de LED.               |
+| Pedido 011/2026: 6 unidades de Lâmpadas de LED.              |
 |                                                              |
 | Loja                                                         |
 | [ Mercado Z                                             ]    |
@@ -121,7 +121,7 @@ There is no summary of prices, no `Alert` about the cheapest store, and no reaso
 
 ```
 | Escolher Loja C?                                             |
-| Pedido 012/2026: 10 Saco de Cimento CP-II 50 kg.             |
+| Pedido 012/2026: 10 sacos de Cimento CP-II 50 kg.            |
 |                                                              |
 | Loja C                                          R$ 445,00    |
 | Produto R$ 36,50 + mão de obra R$ 8,00, por saco             |

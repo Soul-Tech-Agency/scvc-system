@@ -67,7 +67,7 @@ describe("the expense of a request", () => {
   it("keeps the description within the account's limit", () => {
     const text = expenseDescription(bought({ item: "x".repeat(200) }));
     expect([...text]).toHaveLength(200);
-    expect(text).toMatch(/^Pedido 012\/2026: 10 Saco x+…$/);
+    expect(text).toMatch(/^Pedido 012\/2026: 10 sacos x+…$/);
   });
 
   it("offers the suggested form and the other one", async () => {

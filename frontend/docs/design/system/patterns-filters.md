@@ -44,7 +44,7 @@ Line 2, applied:   [Produto: Soja x] [Parceiro: Cooperativa Agrop… x]  Limpar 
 
 | Width | Default (nothing filtered) | Filtered | Never more than |
 |---|---|---|---|
-| ≥ 1280 px | 1 line: **40 px** | 2 lines: **80 px** (40 + 8 + 32) | 80 px, with chips truncated, not wrapped onto a 3rd line, up to 4 chips; a 5th+ chip may wrap once (120 px) |
+| ≥ 1280 px | 1 line: **40 px** | 2 lines: **80 px** (40 + 8 + 32) | 80 px, with chips truncated, not wrapped onto a 3rd line, up to 4 chips with one of them long; a 2nd long chip or a 5th+ chip may wrap once (120 px) |
 | 1024–1279 px | 1 line (40 px) when it fits, else 2 control lines (88 px): contracts needs 850 px and has about 800 px at 1100 with the sidebar open | up to 128 px (one chip line) | 168 px with up to 4 chips (two chip lines); a 5th+ chip may add a line |
 | 768–1023 px | up to 2 control lines (88 px) | up to 128 px (one chip line) | 168 px with up to 4 chips (two chip lines); a 5th+ chip may add a line |
 | < 768 px (phone) | **44 px** (1 line) or 96 px when the screen has "phone inline" controls | + 1 line of chips (52 px) | **148 px** |
@@ -60,9 +60,9 @@ Line 2, applied:   [Produto: Soja x] [Parceiro: Cooperativa Agrop… x]  Limpar 
 | combobox (partner, product, member, option, field) **and harvest select** | `w-auto`, `min-w-36`, `max-w-64`, the name truncated with `title` | was a fixed `w-56`: "Safra: Todas" took 224 px with 100 px of empty border. The list that opens keeps `min-w-72` (its own width), so long names are readable in the list |
 | period / month | `w-auto` | unchanged |
 | "Mais filtros" | `w-auto` | unchanged |
-| chip | `md:max-w-48` (192 px; phones keep `max-w-56`), one line, `truncate`, the full text in the accessible name (already "{texto} (remover filtro)") and in `title` | was `whitespace-normal` with `wrap-anywhere`: a long partner made a two-line chip |
+| chip | `max-w-72` (288 px) at every width, and never wider than its row, one line, `truncate`, the full text in the accessible name (already "{texto} (remover filtro)") and in `title` | was `whitespace-normal` with `wrap-anywhere`: a long partner made a two-line chip; then `max-w-48` (phones `max-w-56`), which cut the value at the end of the text ("Só deste contrato: 0…", 2026-12-31) |
 
-With these widths the default state of every screen in `filters-rollout.md` fits one line at 1280 px with the sidebar open (976 px of content): contracts is 240 + 154 + 166 + 144 + 114 + 4 × 8 = 850 px. Four long chips and "Limpar filtros" also fit one line there: 4 × 192 + 3 × 8 + 8 + about 110 = 910 px.
+With these widths the default state of every screen in `filters-rollout.md` fits one line at 1280 px with the sidebar open (976 px of content): contracts is 240 + 154 + 166 + 144 + 114 + 4 × 8 = 850 px. A long chip, three ordinary ones and "Limpar filtros" also fit one line there: 288 + about 420 + 3 × 8 + 8 + about 125 = 865 px.
 
 ### Wrapping (768–1279 px)
 
@@ -81,7 +81,7 @@ Line 3: [Produto: Soja x] [Parceiro: Coop… x]  Limpar filtros →     <- appli
 
 - **Line 1 is one row**: the search takes the free width (`flex-1 min-w-0`), the "Filtros (n)"/"Mais filtros (n)" button sits at its right at natural width (44 px tall). On a screen with no search the button is alone, at natural width, not `w-full`.
 - **Phone inline controls** (at most 2, as before) are one row, `flex gap-2 overflow-x-auto` with each control at natural width (`w-auto`, 44 px tall), not one full-width row each. The row has `role="group"` from the bar, no extra name. When the two fit (most screens at 360 px do not), nothing scrolls.
-- **The applied line** is one row that scrolls sideways (`flex flex-nowrap gap-2 overflow-x-auto`, `scroll-padding-inline: 1rem`), chips `max-w-56` truncated, 44 px tall, "Limpar filtros" last. Removing a chip keeps the focus rule of "Active chips" (the focused chip scrolls into view).
+- **The applied line** is one row that scrolls sideways (`flex flex-nowrap gap-2 overflow-x-auto`, `scroll-padding-inline: 1rem`), chips truncated at `max-w-72`, 44 px tall, "Limpar filtros" last. Removing a chip keeps the focus rule of "Active chips" (the focused chip scrolls into view).
 - Nothing in the closed bar is taller than 44 px; the closed bar never exceeds 148 px.
 - Reflow (320 px, 400 % zoom): the side scrolling is inside the component, not the page (`horizontalOverflow` stays 0); every control stays reachable by Tab.
 

@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -204,7 +204,9 @@ describe("HarvestSelect", () => {
     const onPick = vi.fn();
     renderInCompany(<Picker initial={soja2526.id} clearLabel="Limpar usado na safra" onPick={onPick} />);
 
-    await userEvent.click(await screen.findByRole("button", { name: "Limpar usado na safra" }));
+    const field = await screen.findByRole("combobox", { name: "Safra" });
+    expect(await within(field).findByText("Soja 2025/26")).toHaveClass("mr-10", "md:mr-8");
+    await userEvent.click(screen.getByRole("button", { name: "Limpar usado na safra" }));
 
     expect(onPick).toHaveBeenCalledWith(null, null);
     expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Escolha a safra");

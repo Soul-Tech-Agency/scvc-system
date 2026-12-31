@@ -8,6 +8,7 @@ import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
 import { renderInCompany, restrictedTo } from "@/test/render";
+import { failTheReread } from "@/test/reread";
 
 import { JOAO, OBSERVATION_ID, RUN_ID, TASK_ID, aRoutineRun, aTask, anObservation, anOpenedTask } from "../test/factories";
 import { NOT_FOUND, errorJson, serveMe, wire } from "../test/helpers";
@@ -113,6 +114,15 @@ describe("ObservationPage", () => {
     fail = false;
     await user.click(screen.getByRole("button", { name: "Tentar de novo" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Observação de 17/10/2026" })).toBeInTheDocument();
+  });
+
+  it("keeps the observation and its files on the screen when a new reading fails", async () => {
+    serveObservation(severe);
+    const { queryClient } = renderInCompany(<ObservationPage id={OBSERVATION_ID} />);
+    await screen.findByRole("heading", { level: 2, name: "Fotos e vídeos (0)" });
+    await failTheReread(queryClient, "/observations/:id");
+    expect(screen.getByRole("heading", { level: 1, name: "Observação de 17/10/2026" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Fotos e vídeos (0)" })).toHaveTextContent("Nenhuma foto ou vídeo.");
   });
 
   it("names the task it was recorded on", async () => {

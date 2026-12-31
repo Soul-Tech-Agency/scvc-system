@@ -285,10 +285,6 @@
     }
   }
 
-  & button[data-clearable] {
-    padding-right: 3rem;
-  }
-
   &[data-filtered] button[data-active="true"] {
     background-color: var(--accent);
     color: var(--primary);

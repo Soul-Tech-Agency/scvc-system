@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { z } from "zod";
 
-import { useActiveCompany } from "@/lib/account/active-company-context";
+import { useActiveCompany, type ActiveCompany } from "@/lib/account/active-company-context";
 import { draftKey, readDraft, removeDraft, writeDraft } from "@/lib/drafts";
 
 import type { RoutineRun } from "../api/routine-runs";
@@ -10,14 +10,22 @@ const VERSION = 1;
 const STEP = "itens";
 const keptSchema = z.object({ checked: z.array(z.string()) });
 
+function checksKey(active: ActiveCompany | null, runId: string): string | null {
+  return active?.userId ? draftKey(active.userId, active.company.id, `execucao:${runId}`) : null;
+}
+
+export function forgetRunChecks(active: ActiveCompany | null, runId: string): void {
+  const key = checksKey(active, runId);
+  if (key) removeDraft(key);
+}
+
 function keptChecks(key: string | null): string[] {
   const kept = key ? keptSchema.safeParse(readDraft(key, VERSION)?.values) : null;
   return kept?.data?.checked ?? [];
 }
 
 export function useRunChecks(runId: string) {
-  const active = useActiveCompany();
-  const key = active?.userId ? draftKey(active.userId, active.company.id, `execucao:${runId}`) : null;
+  const key = checksKey(useActiveCompany(), runId);
   const [checked, setChecked] = useState(() => keptChecks(key));
   const change = (ids: string[]) => {
     setChecked(ids);

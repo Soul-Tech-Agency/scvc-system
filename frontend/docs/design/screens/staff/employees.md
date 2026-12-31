@@ -108,7 +108,7 @@ The menu button is named "Ações de {nome}".
 ## Accessibility
 
 - Table `caption` "Lista de funcionários"; the first column is the link; the situation and the access are words with icons, never color alone.
-- The count is announced politely after the filter changes ("3 funcionários encontrados").
+- The count is announced politely after the filter changes ("3 funcionários encontrados", "1 funcionário encontrado").
 - After a removal, focus goes to the page heading.
 
 ## Acceptance criteria covered

@@ -79,7 +79,7 @@ describe("changes of payment accounts in the bell", () => {
       screen.getByText("PIX, conta alterada por Ana em 02/05/2026 às 09:00. Confira antes de pagar."),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("Conta bancária (TED), nova conta por você em 02/05/2026 às 09:00. Confira antes de pagar."),
+      screen.getByText("Conta bancária (TED), nova conta cadastrada por você em 02/05/2026 às 09:00. Confira antes de pagar."),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Conta de pagamento alterada: parceiro removido/ })).toHaveAttribute(
       "href",

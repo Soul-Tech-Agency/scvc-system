@@ -1,6 +1,7 @@
 import { focusManager } from "@tanstack/react-query";
 import { act, configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { companyKeys } from "@/lib/account/keys";
@@ -255,6 +256,32 @@ describe("RoutineRunPage never loses what was marked", () => {
     expect(keptMarks()).toEqual([]);
   });
 
+  it("takes what was not recorded to an observation already written, for who may record one", async () => {
+    const concludedByAnother = async (run: RoutineRun, ...permissions: string[]) => {
+      const served = serveRun(run);
+      const view = open({ membership: restrictedTo(...permissions) });
+      await mark("Ovos", "Água");
+      const dialog = await askToConclude();
+      served.run = concludedRun(served.run, [], { concluded_by: MARIA });
+      await confirm(dialog);
+      expect(await screen.findByRole("alert")).toHaveTextContent("Você marcou e não ficou registrado:");
+      return view;
+    };
+    const link = () => screen.queryByRole("link", { name: "Registrar em uma observação" });
+
+    const responsible = await concludedByAnother(aRoutineRun());
+    expect(link()).toHaveAttribute(
+      "href",
+      `/tarefas/observacoes/nova?execucao=${RUN_ID}&fiz=item-agua,item-ovos&etapa=1`,
+    );
+    responsible.unmount();
+    window.sessionStorage.clear();
+
+    await concludedByAnother(aRoutineRun({ caller_is_responsible: false }), "routine:read", "routine:update");
+    expect(link()).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Entendi" })).toBeInTheDocument();
+  });
+
   it("closes the question by itself when a new reading brings the run concluded", async () => {
     const served = serveRun();
     open();
@@ -274,6 +301,15 @@ describe("RoutineRunPage, its observations", () => {
 
   it("shows to its responsible the ones made on it, and takes him to record another", async () => {
     const served = serveRun();
+    const previews: string[] = [];
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:foto");
+    vi.spyOn(URL, "revokeObjectURL").mockReturnValue(undefined);
+    server.use(
+      http.get("/observations/{id}/attachments/{attachment_id}/preview", ({ params, response }) => {
+        previews.push(params.attachment_id);
+        return response.untyped(new HttpResponse("jpeg", { headers: { "Content-Type": "image/jpeg" } }));
+      }),
+    );
     const photo = { id: "a1", kind: "photo" as const, content_type: "image/jpeg", size_bytes: 1, uploaded_at: "2026-10-17T11:32:00Z", uploaded_by: MARIA, removed_at: null, removed_by: null };
     served.observations = [
       anObservation({
@@ -298,6 +334,8 @@ describe("RoutineRunPage, its observations", () => {
       `/tarefas/observacoes/${OBSERVATION_ID}`,
     );
     expect(recordLink()).toHaveAttribute("href", `/tarefas/observacoes/nova?execucao=${RUN_ID}`);
+    await waitFor(() => expect(container.querySelectorAll('img[src="blob:foto"]')).toHaveLength(1));
+    expect(previews).toEqual(["a1"]);
     expect(await seriousAxeViolations(container)).toEqual([]);
   });
 
