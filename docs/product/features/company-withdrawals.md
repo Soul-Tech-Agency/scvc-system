@@ -1,6 +1,6 @@
 # Grain the company takes out without selling it ("Retirada da companhia") (backlog #156, number proposed)
 
-**Status:** specified (2026-12-30); no open question; slice 1 can start · **Track:** Full (stock, migrations) · **Modules:** `finance` (owner), `inventory`, `shared_kernel` (one event field), `weighing` (one query), `app` (adapter), frontend (`finance`, `inventory`) · **Company kinds:** grain merchant and farm · **Input:** user, 2026-12-29 (EST-16, EST-P5, CVR-14, CVR-15) and 2026-12-30 (question 2) · **Rules:** [Applying a movement](../../../backend/crates/finance/docs/stock-and-pricing.md#applying-a-movement), [sales and withdrawals](../../../backend/crates/finance/docs/purchases-sales-withdrawals.md), [movements](../../../backend/crates/inventory/docs/movements.md), [harvest closing](../../../backend/crates/finance/docs/harvest-position.md)
+**Status:** in progress: slice 1 built in code (server, 2026-12-31), not verified; next: slice 2, its screens · **Track:** Full (stock, migrations) · **Modules:** `finance` (owner), `inventory`, `shared_kernel` (one event field), `weighing` (one query), `app` (adapter), frontend (`finance`, `inventory`) · **Company kinds:** grain merchant and farm · **Input:** user, 2026-12-29 (EST-16, EST-P5, CVR-14, CVR-15) and 2026-12-30 (question 2) · **Rules:** [Applying a movement](../../../backend/crates/finance/docs/stock-and-pricing.md#applying-a-movement), [sales and withdrawals](../../../backend/crates/finance/docs/purchases-sales-withdrawals.md), [movements](../../../backend/crates/inventory/docs/movements.md), [harvest closing](../../../backend/crates/finance/docs/harvest-position.md)
 
 All names and figures here are invented.
 
@@ -126,13 +126,13 @@ Each is at most a day and can go live alone, in this order.
 
 | # | What goes live | Module | Migration | Depends on | With the others |
 |---|---|---|---|---|---|
-| 1 | The table, its list, the answer given from a pending sale, its correction, the undo without a sale (AC-14 to AC-16, AC-19, AC-25 to AC-29, but not the CSV). Nothing changes on the screens | `finance` | yes, one new table | nothing | one `finance` migration at a time |
+| 1 | The table, its list, the answer given from a pending sale, its correction, the undo without a sale and the CSV (AC-14 to AC-16, AC-19, AC-25 to AC-29). Nothing changes on the screens | `finance` | yes, one new table | nothing | one `finance` migration at a time |
 | 2 | The tab and the new dialog of "Cancelar venda" (AC-14, AC-17, AC-18) | frontend | no | 1 | yes |
 | 3 | The load without a customer waits, and its two answers (AC-7 to AC-13), behind a switch that is off | `finance`, `weighing`, `app` | no | 1 | yes, except with `finance` |
 | 4 | The screen of the two answers and the notice; turns the switch of slice 3 on (AC-8 to AC-10) | frontend, one line in `finance` | no | 2, 3, and slice 1 already in production | yes |
 | 5 | The answer in `POST /movements` and in the event (AC-4 to AC-6, AC-23) | `shared_kernel`, `inventory`, `finance` | no | 3, 4 | integration task, alone |
 | 6 | The question in the form and the hint of the stored donation (AC-1 to AC-3, AC-24) | frontend | no | 5 | yes |
-| 7 | The line of the harvest closing and the CSV (AC-20 to AC-22, AC-28) | `finance`, frontend | yes, two columns that accept empty | 1 | one `finance` migration at a time |
+| 7 | The line of the harvest closing (AC-20 to AC-22) | `finance`, frontend | yes, two columns that accept empty | 1 | one `finance` migration at a time |
 
 Until slice 5, a typed exit without a buyer still makes a pending sale, answered as in AC-14.
 

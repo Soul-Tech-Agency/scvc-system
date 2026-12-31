@@ -17,6 +17,7 @@ pub mod category;
 pub mod commercial;
 pub mod commission;
 pub mod company;
+pub mod company_withdrawal;
 pub mod contract;
 pub mod contract_advance;
 pub mod contract_attachment;
@@ -104,6 +105,7 @@ use crate::application::repositories::traits::brokerage_repository::BrokerageRep
 use crate::application::repositories::traits::card_repository::{CardLabel, CardRepository};
 use crate::application::repositories::traits::category_repository::CategoryRepository;
 use crate::application::repositories::traits::commission_repository::CommissionRepository;
+use crate::application::repositories::traits::company_withdrawal_repository::CompanyWithdrawalRepository;
 use crate::application::repositories::traits::contract_attachment_repository::ContractAttachmentRepository;
 use crate::application::repositories::traits::contract_link_repository::ContractLinkRepository;
 use crate::application::repositories::traits::contract_repository::{
@@ -178,6 +180,7 @@ pub struct Repositories {
     pub links: Arc<dyn ContractLinkRepository>,
     pub purchases: Arc<dyn PurchaseRepository>,
     pub sales: Arc<dyn SaleRepository>,
+    pub company_withdrawals: Arc<dyn CompanyWithdrawalRepository>,
     pub withdrawals: Arc<dyn WithdrawalRepository>,
     pub input_purchases: Arc<dyn InputPurchaseRepository>,
     pub employee_payments: Arc<dyn EmployeePaymentRepository>,

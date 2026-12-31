@@ -8,6 +8,7 @@ pub mod cash_forecast_reader;
 pub mod category_repository;
 pub mod commission_repository;
 pub mod company_data_repository;
+pub mod company_withdrawal_repository;
 pub mod competence_mover;
 pub mod competence_reader;
 pub mod contract_attachment_repository;

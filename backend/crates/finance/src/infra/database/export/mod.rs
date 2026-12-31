@@ -1,4 +1,5 @@
 mod commission_reversals;
+mod company_withdrawals;
 mod contract_advances;
 mod contract_attachments;
 mod credit_cards;
@@ -139,6 +140,7 @@ async fn export_files(
         sale_allocations::allocations(&mut tx, company_id).await?,
         sale_allocations::legacy_links(&mut tx, company_id).await?,
         withdrawals(&mut tx, company_id, farm).await?,
+        company_withdrawals::withdrawals(&mut tx, company_id).await?,
         input_purchases(&mut tx, company_id).await?,
         input_purchase_items(&mut tx, company_id).await?,
         board_prices(&mut tx, company_id).await?,

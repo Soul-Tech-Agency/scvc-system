@@ -15,6 +15,7 @@ use crate::application::usecases::brokerage::{
 use crate::application::usecases::commercial::{
     UndoneSale, sale_title, sale_title_due_on, title_of, undo_sale, undo_title, withdrawal_title,
 };
+use crate::application::usecases::company_withdrawal;
 use crate::application::usecases::freight::freight_json;
 use crate::application::usecases::input_purchase::input_purchase_json;
 use crate::application::usecases::payment_load::PaidLoad;
@@ -39,6 +40,7 @@ use crate::enterprise::entities::withdrawal::{Withdrawal, WithdrawalDraft};
 use crate::enterprise::value_objects::calendar::date_of;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
+use crate::enterprise::value_objects::company_withdrawal_status::CompanyWithdrawalStatus;
 use crate::enterprise::value_objects::reversal_cause::ReversalCause;
 use crate::enterprise::value_objects::reversal_reason::ReversalReason;
 use crate::enterprise::value_objects::system_category::SystemCategory;
@@ -50,6 +52,7 @@ const ACTION_WITHDRAWAL: &str = "finance.withdrawal.apply_movement";
 const ACTION_PURCHASE: &str = "finance.purchase.apply_movement";
 const ACTION_INPUT_PURCHASE: &str = "finance.input_purchase.apply_movement";
 const ACTION_FREIGHT: &str = "finance.freight.apply_movement";
+const ACTION_COMPANY_WITHDRAWAL: &str = "finance.company_withdrawal.apply_movement";
 
 /// The price a person typed for a sale by transfer: the movement comes from no grain-debt action
 /// and from no other origin.
@@ -139,6 +142,7 @@ pub enum MovementOutcome {
     PurchaseUndone(Uuid),
     SaleUndone(Uuid),
     WithdrawalUndone(Uuid),
+    CompanyWithdrawalUndone(Uuid),
     InputPurchaseUndone(Uuid),
     LinkMeasured(Uuid),
 }
@@ -154,6 +158,7 @@ impl MovementOutcome {
             MovementOutcome::PurchaseUndone(_) => "purchase_undone",
             MovementOutcome::SaleUndone(_) => "sale_undone",
             MovementOutcome::WithdrawalUndone(_) => "withdrawal_undone",
+            MovementOutcome::CompanyWithdrawalUndone(_) => "company_withdrawal_undone",
             MovementOutcome::InputPurchaseUndone(_) => "input_purchase_undone",
             MovementOutcome::LinkMeasured(_) => "link_measured",
         }
@@ -546,14 +551,17 @@ impl ApplyMovementUseCase {
         let Some(reversed_id) = movement.reverses_id else {
             return Ok(MovementOutcome::Ignored);
         };
-        if let Some(stored) = self
+        let sale = self
             .repositories
             .sales
             .by_movement(actor.company_id(), reversed_id)
-            .await?
-        {
+            .await?;
+        let withdrawn = self
+            .undo_company_withdrawal(actor, reversed_id, changes)
+            .await?;
+        if let Some(stored) = sale {
             if stored.is_undone() {
-                return Ok(MovementOutcome::Ignored);
+                return Ok(withdrawn.unwrap_or(MovementOutcome::Ignored));
             }
             let charge = stored.grain_debt_action_id().is_some();
             let mut cause = caused_by_event(
@@ -591,6 +599,9 @@ impl ApplyMovementUseCase {
             retire_undone(&self.repositories, actor, PaidLoad::Unasked, changes).await?;
             write_books(&books, changes);
             return Ok(MovementOutcome::SaleUndone(sale.id()));
+        }
+        if let Some(outcome) = withdrawn {
+            return Ok(outcome);
         }
         if let Some(stored) = self
             .repositories
@@ -701,6 +712,43 @@ impl ApplyMovementUseCase {
             return Err(UseCaseError::NotFound("sale"));
         }
         Ok(MovementOutcome::Ignored)
+    }
+
+    /// `None` when the exit has no row, or one that became a sale: the sale is undone on its own.
+    /// Call it after reading the sale: one commit cancels the sale and writes the row, so who reads
+    /// the sale canceled finds it.
+    async fn undo_company_withdrawal(
+        &self,
+        actor: &Actor,
+        movement_id: Uuid,
+        changes: &mut Changes,
+    ) -> Result<Option<MovementOutcome>, UseCaseError> {
+        let Some(stored) = self
+            .repositories
+            .company_withdrawals
+            .by_movement(actor.company_id(), movement_id)
+            .await?
+        else {
+            return Ok(None);
+        };
+        match stored.status {
+            CompanyWithdrawalStatus::Sold => return Ok(None),
+            CompanyWithdrawalStatus::Undone => return Ok(Some(MovementOutcome::Ignored)),
+            CompanyWithdrawalStatus::Waiting | CompanyWithdrawalStatus::Answered => {}
+        }
+        let mut withdrawal = stored.clone();
+        withdrawal.undo()?;
+        changes.actions.push(company_withdrawal::changed(
+            actor,
+            ACTION_COMPANY_WITHDRAWAL,
+            &stored,
+            &withdrawal,
+        ));
+        let id = withdrawal.id;
+        changes
+            .company_withdrawals
+            .push(Stored::Changed(withdrawal));
+        Ok(Some(MovementOutcome::CompanyWithdrawalUndone(id)))
     }
 
     async fn linked(
@@ -3328,6 +3376,67 @@ mod tests {
             kit.store.state().sales[1].status(),
             CommercialStatus::Canceled
         );
+    }
+
+    #[tokio::test]
+    async fn undoing_an_exit_that_was_no_sale_ends_its_withdrawal_once() {
+        use crate::application::usecases::company_withdrawal::TypedAnswer;
+        use crate::application::usecases::fixtures::assert_typed_text_is_personal;
+        use crate::application::usecases::sale::cancel::{CancelSaleRequest, CancelSaleUseCase};
+
+        for answered in [false, true] {
+            let kit = Kit::new();
+            let exit = movement(
+                &kit,
+                MovementKind::Exit,
+                None,
+                vec![change(&kit, None, -sacks(100))],
+            );
+            apply(&kit, exit.clone()).await.unwrap();
+            let sale = kit.store.state().sales[0].clone();
+            let mut cancel = CancelSaleUseCase::new(kit.repositories.clone());
+            if answered {
+                cancel = cancel.answering(
+                    kit.ports.clone(),
+                    TypedAnswer {
+                        purpose: Some("sample".to_string()),
+                        reason: Some("Prova da carga".to_string()),
+                        recipient_id: Some(kit.buyer),
+                    },
+                );
+            }
+            cancel
+                .handle(&kit.owner(), CancelSaleRequest { id: sale.id() })
+                .await
+                .unwrap();
+            let left = kit.store.state().company_withdrawals[0].clone();
+            assert!(may_undo(&kit, &exit).await);
+
+            let undone = apply(&kit, reversal_of(&exit)).await.unwrap();
+
+            assert_eq!(undone, MovementOutcome::CompanyWithdrawalUndone(left.id));
+            let ended = kit.store.state().company_withdrawals.clone();
+            assert_eq!(ended[0].status, CompanyWithdrawalStatus::Undone);
+            assert_eq!(ended[0].answer, left.answer);
+            let action = kit.store.actions().pop().unwrap();
+            assert_eq!(action.action, "finance.company_withdrawal.apply_movement");
+            if answered {
+                assert_typed_text_is_personal(&action, &["Prova da carga"]);
+                assert!(action.subject_ids.contains(&kit.buyer));
+            }
+            let actions = kit.store.actions().len();
+
+            assert_eq!(
+                apply(&kit, reversal_of(&exit)).await.unwrap(),
+                MovementOutcome::Ignored
+            );
+            assert_eq!(kit.store.state().company_withdrawals, ended);
+            assert_eq!(kit.store.actions().len(), actions);
+            assert_eq!(
+                kit.store.state().sales[0].status(),
+                CommercialStatus::Canceled
+            );
+        }
     }
 
     #[tokio::test]

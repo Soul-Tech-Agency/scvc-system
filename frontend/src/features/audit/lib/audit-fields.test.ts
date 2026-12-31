@@ -39,6 +39,8 @@ describe("audit fields", () => {
     expect(fieldLabelText(["received_tickets"])).toBe("Tickets já recebidos que mudaram");
     expect(fieldLabelText(["received_with_two_moistures"])).toBe("Ficaram com duas umidades");
     expect(fieldLabelText(["brokerage_leftover", "keeps"])).toBe("Fica com o corretor que saiu");
+    expect(fieldLabelText(["company_withdrawal", "purpose"])).toBe("Retirada da companhia · Para quê");
+    expect(fieldDisplay(["purpose"], "own_use")).toEqual({ type: "text", text: "Uso próprio" });
   });
 
   it("flattens nested objects and lists of objects, and keeps lists of plain values whole", () => {

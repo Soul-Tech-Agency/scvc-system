@@ -27,6 +27,7 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Saca (60 kg) | sack |
 | Lousa (o preço em vigor a partir de um momento) | `BoardPrice` |
 | Retirada (o produtor tira o grão dele do armazém) | `Withdrawal` |
+| Retirada da companhia (grão próprio que saiu sem comprador) | `CompanyWithdrawal` |
 | Taxa de secagem e limpeza (cobrada por saca na retirada) | `drying_cleaning_fee_per_sack` |
 | Acréscimo na compra para retirada (R$ 10,00 por saca) | `withdrawal_markup_per_sack` |
 | Contrato de prestação de serviço (limpeza, secagem) | `ServiceContract` (`docs/service-contracts.md`) |

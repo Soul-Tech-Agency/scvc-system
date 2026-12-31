@@ -18,6 +18,7 @@ use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::commission::Commission;
 use crate::enterprise::entities::commission::CommissionMark;
 use crate::enterprise::entities::commission_reversal::{BrokerDebitProposal, CommissionReversal};
+use crate::enterprise::entities::company_withdrawal::CompanyWithdrawal;
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::contract_advance::ContractAdvance;
 use crate::enterprise::entities::contract_attachment::ContractAttachment;
@@ -425,6 +426,8 @@ pub struct Changes {
     /// after the harvest, another count refuses the commit (`PRODUCER_GRAIN_CHANGED`).
     pub grain_bought: Option<(ProducerGrain, i64)>,
     pub sales: Vec<Stored<Sale>>,
+    /// Written right after the sales: a sale's cancel and what stands of its grain are one commit.
+    pub company_withdrawals: Vec<Stored<CompanyWithdrawal>>,
     pub unsettled_titles: Option<UnsettledTitles>,
     pub withdrawals: Vec<Stored<Withdrawal>>,
     pub input_purchases: Vec<Stored<InputPurchase>>,

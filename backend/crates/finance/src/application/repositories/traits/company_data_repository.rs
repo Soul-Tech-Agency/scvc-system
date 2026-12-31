@@ -16,6 +16,7 @@ pub struct CompanyFinanceCounts {
     pub purchases: i64,
     pub sales: i64,
     pub withdrawals: i64,
+    pub company_withdrawals: i64,
     pub input_purchases: i64,
     pub board_prices: i64,
     pub freights: i64,

@@ -9,7 +9,7 @@ import {
   aTicketParticipant,
   aTicketProduct,
 } from "@/features/weighing/test/factories";
-import { aHarvest, aMember, aPartner, aProduct, aUser, errorBody, pageOf } from "@/test/factories";
+import { aHarvest, aMember, aPartner, aProduct, aUser, anInvoice, errorBody, pageOf } from "@/test/factories";
 
 import { wcagViolations } from "./support/axe";
 import {
@@ -52,6 +52,7 @@ const rejected = aTicket({
 const tickets = [posted, awaiting, rejected];
 const magno = aParticipantAlias({ id: "a15" });
 const milho = aProductAlias({ id: "a3" });
+const note = anInvoice({ id: "n1", direction: "received", number: "4821", issuer_name: "João da Silva", total: 3_000_000 });
 
 function weighing(extra: Handlers = {}): Handlers {
   return {
@@ -79,6 +80,10 @@ function weighing(extra: Handlers = {}): Handlers {
         : { status: 404, body: errorBody("not_found", "Registro não encontrado.") };
     },
     "GET /tickets/*/links": () => ({ status: 200, body: { data: [] } }),
+    "GET /invoices": (request) => ({
+      status: 200,
+      body: pageOf(new URL(request.url()).searchParams.get("ticket_id") === posted.id ? [note] : [], 1),
+    }),
     "GET /participant-aliases": () => ({ status: 200, body: pageOf([magno], 20) }),
     "GET /participant-aliases/*": () => ({ status: 200, body: { data: magno } }),
     "GET /product-aliases": () => ({ status: 200, body: pageOf([milho], 20) }),
@@ -163,6 +168,10 @@ test.describe("Tickets", () => {
     await expect(page).toHaveTitle("Ticket 48213 · SCVC Sistemas");
     await expect(page.getByRole("heading", { level: 2, name: "Situação no estoque: No estoque" })).toBeVisible();
     await expect(page.getByRole("heading", { level: 2, name: "Histórico (1)" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Nota 4821 · João da Silva · R$ 30.000,00" })).toHaveAttribute(
+      "href",
+      "/fiscal/notas/n1",
+    );
     await expectAccessible(page);
 
     await page.getByRole("button", { name: "Desfazer lançamento" }).click();

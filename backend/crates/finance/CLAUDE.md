@@ -24,7 +24,7 @@ This file holds the rules every task in `finance` needs. Each file in `docs/` ho
 | `docs/brokerage.md` | `Brokerage`, `Commission` | brokers, commissions, the margin |
 | `docs/quality-standards.md` | `QualityStandard`, `QualityItem` | quality standards |
 | `docs/withholdings.md` | withheld taxes (Funrural), the net payable, the month's payable | withheld taxes, a purchase's value or payable |
-| `docs/purchases-sales-withdrawals.md` | `Purchase`, `Sale`, `Withdrawal`; most list orders and bodies | purchases, sales, withdrawals, a list order or body |
+| `docs/purchases-sales-withdrawals.md` | `Purchase`, `Sale`, `Withdrawal`, `CompanyWithdrawal`; most list orders and bodies | purchases, sales, withdrawals, a list order or body |
 | `docs/stock-and-pricing.md` | registering a purchase, pricing, due dates | purchases, sales, contracts, fixations |
 | `docs/input-purchases.md` | `InputPurchase` | purchases of supplies |
 | `docs/employee-payments.md` | `EmployeePayment` | payments to employees |

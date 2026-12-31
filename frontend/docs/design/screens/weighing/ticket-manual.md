@@ -130,7 +130,7 @@ The reason's text and the plates are personal fields: they are on this page only
 
 | Part | Manual ticket |
 |---|---|
-| O ticket | "Número" (M-12), "Sentido", "1ª pesagem", "2ª pesagem" (when the 1ª was left empty it shows the same time as the 2ª, as the API stores it); the plates are in "Transporte" as in `ticket-scale-status.md` |
+| O ticket | "Número" (M-12), "Sentido", "1ª pesagem", "2ª pesagem" (when the 1ª was left empty it shows the same time as the 2ª, as the API stores it) and, on an entry, "Nota", as in `ticket.md`; the plates are in "Transporte" as in `ticket-scale-status.md` |
 | Pesos | as today (bruto, tara, líquido, descontos "0 kg", final, the badge "Peso do estoque"). The "Sacas" column follows the product's category |
 | Descontos | as today, with the five fixed kinds; "Medido" is always empty |
 | Produto e participantes | columns "Papel" and "No sistema" only: the product's and the partner's names as links (`/estoque/produtos/{id}`, `/parceiros/{id}`, with the read permissions), "Estoque da companhia" for the producer's own stock, "Parceiro removido" / "Produto removido" in `text-muted-foreground` when the record is gone; no "Sem vínculo" and no action column. The hidden `caption` stays "Produto e participantes do ticket" |

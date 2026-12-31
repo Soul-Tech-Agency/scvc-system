@@ -92,6 +92,9 @@ export function serveTicket(initial: TicketData | (() => TicketData)) {
       const ticket = typeof initial === "function" ? initial() : initial;
       return ticket.id === params.id ? response(200).json({ data: ticket }) : response(404).json(NOT_FOUND);
     }),
+    http.get("/invoices", ({ request, response }) =>
+      response(200).json({ data: [], meta: meta(new URL(request.url).searchParams, 0) }),
+    ),
   );
 }
 

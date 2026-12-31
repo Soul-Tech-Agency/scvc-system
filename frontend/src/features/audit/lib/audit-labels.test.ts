@@ -41,6 +41,8 @@ describe("audit labels", () => {
     expect(actionLabel("weighing.ticket.manual_approved")).toBe("Ticket manual aprovado");
     expect(actionLabel("weighing.ticket.manual_refused")).toBe("Ticket manual recusado");
     expect(actionLabel("finance.withdrawal.cancel")).toBe("Não cobrança de retirada");
+    expect(actionLabel("finance.company_withdrawal.update")).toBe("Motivo da retirada da companhia");
+    expect(actionLabel("finance.company_withdrawal.apply_movement")).toBe("Retirada da companhia desfeita");
     expect(actionLabel("audit.records.anonymize")).toBe("Anonimização de dados pessoais");
   });
 

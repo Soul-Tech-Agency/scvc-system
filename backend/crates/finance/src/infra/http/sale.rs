@@ -15,6 +15,7 @@ use super::common::{
 };
 use crate::application::ports::fiscal_note_directory::FiscalNoteDirectory;
 use crate::application::usecases::Labels;
+use crate::application::usecases::company_withdrawal::TypedAnswer;
 use crate::application::usecases::sale::cancel::{CancelSaleRequest, CancelSaleUseCase};
 use crate::application::usecases::sale::get::{GetSaleRequest, GetSaleUseCase};
 use crate::application::usecases::sale::list::{ListSalesRequest, ListSalesUseCase};
@@ -28,6 +29,21 @@ use crate::application::usecases::sale::suggestion::{
 use crate::application::usecases::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
 use crate::enterprise::entities::sale::{Sale, SaleItem};
 use crate::enterprise::value_objects::allocation::AllocationLine;
+
+/// Why the grain left, when it was no sale. With none of the fields, the grain waits for it in
+/// `GET /company-withdrawals`
+#[derive(Debug, Default, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CancelSaleBody {
+    /// `own_use`, `donation`, `sample` or `other`
+    #[schema(example = "donation")]
+    purpose: Option<String>,
+    /// Up to 200 characters
+    #[schema(example = "Festa da comunidade")]
+    reason: Option<String>,
+    /// Who received it, a partner of the company
+    recipient_id: Option<Uuid>,
+}
 
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -698,14 +714,18 @@ pub async fn allocation_suggestion(
     tag = "finance",
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The sale's id")),
+    request_body(
+        content = Option<CancelSaleBody>,
+        description = "Optional: why the grain left. No body, an empty body and `{}` cancel as before; a non-empty body needs `Content-Type: application/json`, otherwise 400 `bad_request`"
+    ),
     responses(
         (status = 200, description = "The sale, canceled: a pending exit that isn't a sale; the names are null", body = SaleBody),
-        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 400, description = "Malformed id or body (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `sale:update` (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "No such sale in the company (`not_found`)", body = ErrorBody),
+        (status = 404, description = "No such sale or recipient in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "It changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Not pending (`sale_not_pending`), or a fixation receivable already settled (`title_has_settlements`, with \"Estorne o Não cobrado antes.\" when a live Não cobrado blocks it)", body = ErrorBody),
+        (status = 422, description = "Not pending (`sale_not_pending`), an answer without `purpose` or `reason`, or on a sale to a producer (`invalid`, with `field`), or a fixation receivable already settled (`title_has_settlements`, with \"Estorne o Não cobrado antes.\" when a live Não cobrado blocks it)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -713,10 +733,25 @@ pub async fn cancel(
     State(finance): FinanceState,
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
+    body: Option<ApiJson<CancelSaleBody>>,
 ) -> Result<Json<SaleBody>, UseCaseError> {
-    let response = CancelSaleUseCase::new(finance.repositories.clone())
-        .handle(&actor, CancelSaleRequest { id })
-        .await?;
+    let CancelSaleBody {
+        purpose,
+        reason,
+        recipient_id,
+    } = body.map(|ApiJson(body)| body).unwrap_or_default();
+    let mut usecase = CancelSaleUseCase::new(finance.repositories.clone());
+    if purpose.is_some() || reason.is_some() || recipient_id.is_some() {
+        usecase = usecase.answering(
+            finance.ports.clone(),
+            TypedAnswer {
+                purpose,
+                reason,
+                recipient_id,
+            },
+        );
+    }
+    let response = usecase.handle(&actor, CancelSaleRequest { id }).await?;
     Ok(Json(SaleBody {
         data: SaleData::new(&response.data, &Labels::default()),
     }))

@@ -505,6 +505,30 @@ fn check_credit_moves(state: &State, changes: &Changes) -> Result<(), Repository
     Ok(())
 }
 
+fn check_company_withdrawals(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
+    for change in &changes.company_withdrawals {
+        let row = change.entity();
+        let mut stored = state.company_withdrawals.iter();
+        match change {
+            Stored::New(_) => {
+                if stored.any(|other| {
+                    (other.company_id, other.movement_id) == (row.company_id, row.movement_id)
+                }) {
+                    return Err(RepositoryError::Conflict(
+                        "company_withdrawals_movement_key".to_string(),
+                    ));
+                }
+            }
+            Stored::Changed(_) => {
+                if !stored.any(|other| (other.id, other.version) == (row.id, row.version)) {
+                    return Err(conflict("company_withdrawals"));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 fn check_advances(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
     for change in &changes.contract_advances {
         let advance = change.entity();
@@ -1397,6 +1421,7 @@ impl UnitOfWork for FakeFinance {
         check_purged_marks(&state, &changes)?;
         check_credit_moves(&state, &changes)?;
         check_advances(&state, &changes)?;
+        check_company_withdrawals(&state, &changes)?;
         let (new_months, month_titles) = plan_months(&state, &changes)?;
         let writes = !changes.sharing_links.is_empty()
             || !changes.account_offers.is_empty()
@@ -1433,6 +1458,7 @@ impl UnitOfWork for FakeFinance {
             || !changes.deleted_links.is_empty()
             || !changes.purchases.is_empty()
             || !changes.sales.is_empty()
+            || !changes.company_withdrawals.is_empty()
             || !changes.withdrawals.is_empty()
             || !changes.input_purchases.is_empty()
             || !changes.employee_payments.is_empty()
@@ -1503,6 +1529,7 @@ impl UnitOfWork for FakeFinance {
             purchases,
             grain_bought: _,
             sales,
+            company_withdrawals,
             unsettled_titles: _,
             withdrawals,
             input_purchases,
@@ -1849,6 +1876,21 @@ impl UnitOfWork for FakeFinance {
             })
             .collect();
         state.allocation_sales.extend(allocated);
+        for change in company_withdrawals {
+            match change {
+                Stored::New(row) => state.company_withdrawals.push(row),
+                Stored::Changed(row) => {
+                    if let Some(stored) = state
+                        .company_withdrawals
+                        .iter_mut()
+                        .find(|stored| stored.id == row.id)
+                    {
+                        *stored = row;
+                        stored.version += 1;
+                    }
+                }
+            }
+        }
         apply_versioned!(state.withdrawals, withdrawals);
         apply_versioned!(state.input_purchases, input_purchases);
         apply_versioned!(state.employee_payments, employee_payments);
@@ -1925,6 +1967,19 @@ impl UnitOfWork for FakeFinance {
                 })
                 .map(|contract| contract.id())
                 .collect();
+            for row in state
+                .company_withdrawals
+                .iter_mut()
+                .filter(|row| row.company_id == company_id)
+            {
+                if let Some(answer) = &mut row.answer
+                    && answer.recipient_id == Some(partner_id)
+                {
+                    answer.reason =
+                        crate::enterprise::entities::offset::FORGOTTEN_REASON.to_string();
+                    row.version += 1;
+                }
+            }
             for advance in &mut state.contract_advances {
                 if contracts.contains(&advance.contract_id) {
                     advance.notes = None;
