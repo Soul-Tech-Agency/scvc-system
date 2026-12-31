@@ -280,8 +280,9 @@ describe("a Salário of a month not launched yet (#183, AC-19 and AC-20)", () =>
   });
 
   it.each<[string, Parameters<typeof fill>[0], Parameters<typeof setup>[0], number]>([
-    ["for the current month", { month: "12/2026" }, {}, 0],
-    ["for a month already past", { month: "11/2026" }, {}, 0],
+    ["for the current month", { month: "12/2026" }, {}, 1],
+    ["for the current month, for a value that covers what is left", { month: "12/2026", amount: "300000" }, {}, 1],
+    ["for a month already past", { month: "11/2026" }, {}, 1],
     ["for a month that won't be launched", {}, { will_launch: false }, 1],
   ])("asks nothing %s", async (_, typed, month, reads) => {
     const world = setup(month);

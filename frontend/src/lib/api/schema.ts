@@ -27341,6 +27341,14 @@ export interface components {
             can_settle_both_sides?: boolean | null;
             /** @description Every "Não cobrar" on the title, live and reversed, oldest first (#140) */
             not_charged: components["schemas"]["NotChargedData"][];
+            /**
+             * @description Only in `GET /titles/{id}`, on an open inter-company title for who may pay it, and absent while
+             *     the server doesn't refuse one side alone. `refused`: `POST /settlements` answers
+             *     `settlement_one_side_only`, except with interest, a discount or a credit card. `alone`: it goes
+             *     through, and the other company's side doesn't change
+             * @example refused
+             */
+            one_side_settlement?: string | null;
             settlements: components["schemas"]["TitleSettlementData"][];
         };
         TitleDocumentGroupsData: {
@@ -84149,7 +84157,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description More than the installment still owes (`settlement_exceeds_installment`); on a credit card, a date before it started (`card_before_start`), or its account sent without `card_id` (`card_has_bills`); the month closed, or the month of a bill already checked (`period_closed`); a date before the account's opening, or invalid data (`invalid`, with `field`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the settlement was removed since (`idempotency_record_removed`) */
+            /** @description More than the installment still owes (`settlement_exceeds_installment`); on a credit card, a date before it started (`card_before_start`), or its account sent without `card_id` (`card_has_bills`); the month closed, or the month of a bill already checked (`period_closed`); a date before the account's opening, or invalid data (`invalid`, with `field`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the settlement was removed since (`idempotency_record_removed`); an open balance between two companies, off in this version (`settlement_one_side_only`): who can pay it in both does (`POST /intercompany-settlements/both-sides`), except with interest, a discount or a credit card, and a key or the assistant can't pay it */
             422: {
                 headers: {
                     [name: string]: unknown;

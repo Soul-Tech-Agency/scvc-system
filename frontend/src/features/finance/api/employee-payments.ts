@@ -13,6 +13,7 @@ import type { components } from "@/lib/api/schema";
 import { isYearMonth } from "@/lib/month";
 
 import { staysOnSalary } from "../lib/employee-payments";
+import { salaryParts } from "../lib/salary-lines";
 import {
   advanceSplitKeys,
   cardBillKeys,
@@ -185,11 +186,27 @@ export function scheduledSalaryOutcome(items: readonly Pick<EmployeePayment, "am
   return items.some((item) => item.open_amount === null || item.open_amount >= item.amount) ? "canceled" : "warning";
 }
 
-export type OpenSalary = { title_id: string; amount: number; open_amount: number; installments: number | null };
+export type OpenSalary = {
+  title_id: string;
+  amount: number;
+  open_amount: number;
+  installments: number | null;
+  advances: number;
+};
 
 export function openSalaryOf(items: readonly EmployeePayment[]): OpenSalary | null {
-  const open = items.flatMap(({ title_id, amount, open_amount, title_installments_count: installments }) =>
-    title_id && open_amount ? [{ title_id, amount, open_amount, installments }] : [],
+  const open = items.flatMap((salary) =>
+    salary.title_id && salary.open_amount
+      ? [
+          {
+            title_id: salary.title_id,
+            amount: salary.amount,
+            open_amount: salary.open_amount,
+            installments: salary.title_installments_count,
+            advances: salaryParts(salary).advances,
+          },
+        ]
+      : [],
   );
   return open.length === 1 ? open[0] : null;
 }

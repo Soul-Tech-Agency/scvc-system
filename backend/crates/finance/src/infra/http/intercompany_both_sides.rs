@@ -15,8 +15,8 @@ use super::intercompany_not_charged::PairState;
 use crate::application::repositories::traits::sharing_repository::DifferingBalance;
 use crate::application::usecases::intercompany::both_sides::{
     BOTH_SIDES_PAYMENT_ACTIVE, BothSidesTerms, GetBothSidesTermsUseCase,
-    ListDifferingBalancesUseCase, SettleBothSidesRequest, SettleBothSidesUseCase,
-    both_sides_payment_off,
+    ListDifferingBalancesUseCase, ONE_SIDE_REFUSED_ACTIVE, SettleBothSidesRequest,
+    SettleBothSidesUseCase, both_sides_payment_off,
 };
 use crate::application::usecases::intercompany::reverse_both_sides::{
     ReverseBothSidesRequest, ReverseBothSidesUseCase,
@@ -34,6 +34,20 @@ pub(super) fn payment_on(switch: Switch) -> bool {
     switch.map_or(
         BOTH_SIDES_PAYMENT_ACTIVE,
         |Extension(BothSidesSwitch(on))| on,
+    )
+}
+
+/// Lets the tests refuse the payment of one side alone while a release lets it through.
+#[derive(Debug, Clone, Copy)]
+#[cfg_attr(not(test), allow(dead_code))]
+pub struct OneSideSwitch(pub bool);
+
+pub(super) type OneSide = Option<Extension<OneSideSwitch>>;
+
+pub(super) fn one_side_refused(switch: OneSide) -> bool {
+    switch.map_or(
+        ONE_SIDE_REFUSED_ACTIVE && BOTH_SIDES_PAYMENT_ACTIVE,
+        |Extension(OneSideSwitch(on))| on,
     )
 }
 

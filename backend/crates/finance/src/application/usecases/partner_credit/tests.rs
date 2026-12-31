@@ -13,6 +13,7 @@ use crate::application::usecases::receiving_capacity::{
     ReceivingCapacityRequest, ReceivingCapacityUseCase,
 };
 use crate::application::usecases::reversal::asked_by;
+use crate::application::usecases::reversal_tests::{delivered, to_be_fixed};
 use crate::application::usecases::settlement::register::{
     RegisterSettlementRequest, RegisterSettlementUseCase,
 };
@@ -659,6 +660,36 @@ async fn the_bill_of_an_undone_sale_takes_no_credit() {
     assert_eq!(code_of(result), "customer_credit_bill_undone");
     let shown = read(&kit, &kit.owner(), &waiting).await.customer_credits;
     assert!(!shown[0].can_use && shown[0].can_return);
+}
+
+#[tokio::test]
+async fn a_fixations_bill_with_every_load_undone_takes_no_credit_only_with_the_switch_on() {
+    let kit = Kit::new();
+    let (credit_id, _) = credited(&kit, 100).await;
+    let contract = to_be_fixed(&kit);
+    let fixation = kit.fixation(&contract, 100, 13_000, "2026-03-10");
+    let sale = delivered(&kit, &contract, 100).await;
+    let origin = TitleOrigin::Fixation(fixation.id());
+    let live = kit.store.live_titles();
+    let waiting = live.iter().find(|title| title.origin() == origin).unwrap();
+    let waiting = kit.pay(waiting, 400);
+    kit.store.seed(|state| {
+        let mut sales = state.sales.iter_mut();
+        sales
+            .find(|load| load.id() == sale.id())
+            .unwrap()
+            .undo(true);
+    });
+    use_credit(&kit, &kit.owner(), credit_id, &waiting, 100)
+        .await
+        .unwrap();
+
+    kit.store.seed(|state| state.undone_left_zero = true);
+
+    let refused = use_credit(&kit, &kit.owner(), credit_id, &waiting, 100).await;
+    assert_eq!(code_of(refused), "customer_credit_bill_undone");
+    let shown = read(&kit, &kit.owner(), &waiting).await.customer_credits;
+    assert!(!shown[0].can_use);
 }
 
 #[tokio::test]

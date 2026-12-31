@@ -1,6 +1,6 @@
-use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
+use axum::{Extension, Json};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, IdempotentJson};
@@ -9,6 +9,8 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::common::{FinanceState, PaymentCardData};
+use super::intercompany_both_sides::{OneSide, one_side_refused};
+use super::intercompany_not_charged::{OwnerDirectoryHandle, Owners};
 use crate::application::repositories::traits::credit_card_repository::SettlementBill;
 use crate::application::usecases::Labels;
 use crate::application::usecases::settlement::get::{GetSettlementRequest, GetSettlementUseCase};
@@ -327,16 +329,18 @@ pub struct SettlementListQuery {
         (status = 403, description = "Missing `settlement:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The title, the account or the card doesn't exist in the company, or was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The title changed since `version`, or at the same time (`conflict`); `card_id` debits another account than `account_id`, or has another account of its own (`card_account_changed`)", body = ErrorBody),
-        (status = 422, description = "More than the installment still owes (`settlement_exceeds_installment`); on a credit card, a date before it started (`card_before_start`), or its account sent without `card_id` (`card_has_bills`); the month closed, or the month of a bill already checked (`period_closed`); a date before the account's opening, or invalid data (`invalid`, with `field`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the settlement was removed since (`idempotency_record_removed`)", body = ErrorBody),
+        (status = 422, description = "More than the installment still owes (`settlement_exceeds_installment`); on a credit card, a date before it started (`card_before_start`), or its account sent without `card_id` (`card_has_bills`); the month closed, or the month of a bill already checked (`period_closed`); a date before the account's opening, or invalid data (`invalid`, with `field`); the `Idempotency-Key` already saved a record with another body (`idempotency_key_reused`), or the settlement was removed since (`idempotency_record_removed`); an open balance between two companies, off in this version (`settlement_one_side_only`): who can pay it in both does (`POST /intercompany-settlements/both-sides`), except with interest, a discount or a credit card, and a key or the assistant can't pay it", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn register(
     State(finance): FinanceState,
+    owners: Owners,
+    one_side: OneSide,
     actor: Actor,
     IdempotentJson(body, retry): IdempotentJson<RegisterSettlementBody>,
 ) -> Result<(StatusCode, Json<SettlementBody>), UseCaseError> {
-    let response =
+    let mut register =
         RegisterSettlementUseCase::new(finance.repositories.clone(), finance.ports.clone())
             .with_adjustment_reason(body.adjustment_reason)
             .with_commissions(
@@ -344,24 +348,30 @@ pub async fn register(
                     .iter()
                     .map(|mark| (mark.commission_id, mark.amount))
                     .collect(),
-            )
-            .handle(
-                &actor,
-                RegisterSettlementRequest {
-                    retry,
-                    title_id: body.title_id,
-                    version: body.version,
-                    installment_number: body.installment_number,
-                    account_id: body.account_id,
-                    card_id: body.card_id,
-                    installments: body.installments,
-                    amount: body.amount,
-                    interest: body.interest,
-                    discount: body.discount,
-                    settled_on: body.settled_on,
-                },
-            )
-            .await?;
+            );
+    if let Some(Extension(OwnerDirectoryHandle(owners))) =
+        owners.filter(|_| one_side_refused(one_side))
+    {
+        register = register.refusing_one_side(owners);
+    }
+    let response = register
+        .handle(
+            &actor,
+            RegisterSettlementRequest {
+                retry,
+                title_id: body.title_id,
+                version: body.version,
+                installment_number: body.installment_number,
+                account_id: body.account_id,
+                card_id: body.card_id,
+                installments: body.installments,
+                amount: body.amount,
+                interest: body.interest,
+                discount: body.discount,
+                settled_on: body.settled_on,
+            },
+        )
+        .await?;
     let status = if response.replayed {
         StatusCode::OK
     } else {
