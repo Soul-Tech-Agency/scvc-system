@@ -1,0 +1,149 @@
+import { configure, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { aPartner, errorBody } from "@/test/factories";
+import { http } from "@/test/msw/http";
+import { server } from "@/test/msw/server";
+import { resetNavigation } from "@/test/navigation";
+import { choose } from "@/test/register-retries";
+import { restrictedTo } from "@/test/render";
+
+import type { AdvanceSplit } from "../api/employee-payments";
+import { EMPLOYEE_ID, anEmployeePayment, serveEmployeePayments, serveEmploymentKind } from "../test/employee-payments";
+import { aCategory, anAccount } from "../test/factories";
+import { renderPage, serveAccounts, serveCategories, servePartners } from "../test/helpers";
+import { EmployeePaymentFormPage, advanceSplitNotice } from "./employee-payment-form";
+
+vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
+
+vi.setConfig({ testTimeout: 60_000 });
+configure({ asyncUtilTimeout: 5_000 });
+
+const TODAY = "Este vale será descontado do salário de 12/2026, que ainda não foi pago.";
+const SPLIT =
+  "Este vale será descontado em mais de um mês: R$ 2.999,99 do salário de 12/2026 e R$ 800,01 do próximo salário.";
+const NEXT = "Este vale será descontado a partir do próximo salário lançado automaticamente.";
+
+const december = { month: "2026-12", amount: 299_999 };
+
+const plain = (text: string) => text.replace(/\u00a0/g, " ");
+
+function serveSplit(read: (amount: number) => AdvanceSplit | null) {
+  const asked: URLSearchParams[] = [];
+  server.use(
+    http.get("/employee-payments/advance-split", ({ request, response }) => {
+      const query = new URL(request.url).searchParams;
+      asked.push(query);
+      return response(200).json({ data: read(Number(query.get("amount"))) });
+    }),
+  );
+  return asked;
+}
+
+async function fill(kind: string, amount: string) {
+  await userEvent.click(await screen.findByRole("combobox", { name: "Funcionário" }));
+  await userEvent.click(await screen.findByRole("option", { name: /^José da Silva/ }));
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "Tipo" })).toHaveTextContent("Salário"));
+  await choose("Tipo", kind);
+  const month = screen.getByRole("textbox", { name: /^Mês de referência/ });
+  await userEvent.clear(month);
+  await userEvent.type(month, "12/2026");
+  await userEvent.type(screen.getByRole("textbox", { name: "Valor" }), amount);
+}
+
+describe("how a vale will be split, before saving it (#183)", () => {
+  beforeEach(() => {
+    resetNavigation();
+    sessionStorage.clear();
+    servePartners([aPartner({ id: EMPLOYEE_ID, name: "José da Silva", types: ["employee"] })]);
+    serveCategories([aCategory({ name: "Salários" })]);
+    serveAccounts([anAccount()]);
+    serveEmploymentKind(() => "registered");
+    serveEmployeePayments((query) =>
+      query.get("from_month") === "2026-12"
+        ? [anEmployeePayment({ reference_month: "2026-12", origin: "scheduled_salary" })]
+        : [],
+    );
+  });
+
+  it("says what each salary takes and what waits, for the amount typed (AC-1)", async () => {
+    const asked = serveSplit((amount) => ({ deductions: [december], waiting_amount: amount - 299_999 }));
+    renderPage(<EmployeePaymentFormPage />);
+    await fill("Adiantamento (vale)", "380000");
+    expect(await screen.findByText(SPLIT)).toBeInTheDocument();
+    expect(screen.queryByText(TODAY)).not.toBeInTheDocument();
+    expect(Object.fromEntries(asked[asked.length - 1])).toEqual({
+      employee_id: EMPLOYEE_ID,
+      reference_month: "2026-12",
+      amount: "380000",
+    });
+  });
+
+  it("says it starts on the next salary when none launched takes it, never to settle it by hand (AC-4)", async () => {
+    serveEmployeePayments(() => [
+      anEmployeePayment({ reference_month: "2026-12", origin: "scheduled_salary", open_amount: 0 }),
+    ]);
+    serveSplit((amount) => ({ deductions: [], waiting_amount: amount }));
+    renderPage(<EmployeePaymentFormPage />);
+    await fill("Adiantamento (vale)", "50000");
+    expect(await screen.findByText(NEXT)).toBeInTheDocument();
+    expect(screen.queryByText(/à mão/)).not.toBeInTheDocument();
+  });
+
+  it("keeps today's text while the vale stays in its month", async () => {
+    const asked = serveSplit(() => null);
+    renderPage(<EmployeePaymentFormPage />);
+    await fill("Adiantamento (vale)", "380000");
+    await waitFor(() => expect(asked.some((query) => query.get("amount") === "380000")).toBe(true));
+    expect(await screen.findByText(TODAY)).toBeInTheDocument();
+    expect(screen.queryByText(/em mais de um mês/)).not.toBeInTheDocument();
+  });
+
+  it("keeps today's text when the split can't be read", async () => {
+    let refused = 0;
+    server.use(
+      http.get("/employee-payments/advance-split", ({ response }) => {
+        refused += 1;
+        return response(500).json(errorBody("internal", "Erro inesperado."));
+      }),
+    );
+    renderPage(<EmployeePaymentFormPage />);
+    await fill("Adiantamento (vale)", "380000");
+    await waitFor(() => expect(refused).toBeGreaterThan(0));
+    expect(await screen.findByText(TODAY)).toBeInTheDocument();
+    expect(screen.queryByText("Erro inesperado.")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["another type of payment", "Prêmio", undefined],
+    [
+      "who can't read the payments",
+      "Adiantamento (vale)",
+      restrictedTo("employee_payment:create", "partner:read", "category:read", "account:read", "employee:read"),
+    ],
+  ])("asks nothing for %s", async (_, kind, membership) => {
+    const asked = serveSplit(() => ({ deductions: [december], waiting_amount: 80_001 }));
+    renderPage(<EmployeePaymentFormPage />, { membership });
+    await fill(kind, "380000");
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    expect(asked).toHaveLength(0);
+    expect(screen.queryByText(SPLIT)).not.toBeInTheDocument();
+  });
+
+  it.each<[string, AdvanceSplit, string]>([
+    ["one salary takes it whole", { deductions: [december], waiting_amount: 0 }, TODAY],
+    [
+      "two salaries already launched",
+      { deductions: [december, { month: "2027-01", amount: 80_001 }], waiting_amount: 0 },
+      "Este vale será descontado em mais de um mês: R$ 2.999,99 do salário de 12/2026 e R$ 800,01 do salário de 01/2027.",
+    ],
+    [
+      "more than the next salary holds",
+      { deductions: [december], waiting_amount: 400_001 },
+      "Este vale será descontado em mais de um mês: R$ 2.999,99 do salário de 12/2026 e R$ 4.000,01 dos próximos salários.",
+    ],
+  ])("words it when %s", (_, split, text) => {
+    expect(plain(advanceSplitNotice(split))).toBe(text);
+  });
+});

@@ -15,11 +15,15 @@ export const GUIDES_TEXTS = {
   emptied: "Todas as compras desta guia saíram dela. Uma compra nova do mês abre outra guia.",
 };
 
+const GUIDE_LIST = new Intl.ListFormat("pt-BR", { type: "conjunction" });
+
+type GuideName = { tax_name: string; title_number?: number | null };
+
 export const SPLIT_GUIDE_TEXTS = {
   title: "Imposto em mais de uma guia",
   why: "Uma guia que já tem pagamento, ou que foi estornada, não muda. Por isso, quando o imposto desta compra aumentou, só a diferença foi para outra guia do mês.",
-  waits: (month: string) =>
-    `O imposto muda de mês inteiro, nunca só uma parte. Como uma destas guias já tinha pagamento, ele continua em ${month}.`,
+  waits: (month: string, noteMonth: string, holding: readonly GuideName[]) =>
+    `O imposto desta compra continua em ${month}, porque ${GUIDE_LIST.format(holding.map((row) => `a guia ${row.title_number ?? 1} de ${row.tax_name}`))} já ${holding.length > 1 ? "tinham" : "tinha"} pagamento. O imposto muda de mês inteiro, nunca só uma parte. Pela nota, o mês seria ${noteMonth}.`,
 };
 
 type GuideAmount = { purchase_id: string; tax_id: string; title_id?: string | null };

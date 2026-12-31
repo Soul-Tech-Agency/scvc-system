@@ -61,8 +61,8 @@ const onTwoGuides = [
 const SPLIT_TITLE = "Imposto em mais de uma guia";
 const SPLIT_WHY =
   "Uma guia que já tem pagamento, ou que foi estornada, não muda. Por isso, quando o imposto desta compra aumentou, só a diferença foi para outra guia do mês.";
-const SPLIT_WAITS =
-  "O imposto muda de mês inteiro, nunca só uma parte. Como uma destas guias já tinha pagamento, ele continua em 03/2026.";
+const splitWaits = (guides: string) =>
+  `O imposto desta compra continua em 03/2026, porque ${guides} pagamento. O imposto muda de mês inteiro, nunca só uma parte. Pela nota, o mês seria 04/2026.`;
 
 describe("PurchasePage: a tax on two guides of the month (#155, FIN-P7)", () => {
   it("says on which guides the tax is, how much is on each, and why", async () => {
@@ -87,7 +87,7 @@ describe("PurchasePage: a tax on two guides of the month (#155, FIN-P7)", () => 
       `/financeiro/contas-a-pagar/${SECOND_GUIDE_ID}`,
     );
     expect(screen.getByText(SPLIT_WHY)).toBeInTheDocument();
-    expect(screen.queryByText(SPLIT_WAITS)).not.toBeInTheDocument();
+    expect(screen.queryByText(/O imposto muda de mês inteiro/)).not.toBeInTheDocument();
     expect(Object.fromEntries(asked.queries[0])).toEqual({
       page: "1",
       per_page: "100",
@@ -98,7 +98,33 @@ describe("PurchasePage: a tax on two guides of the month (#155, FIN-P7)", () => 
     });
   });
 
-  it("says why it waits to change month, and has no link without the permission to read the contas", async () => {
+  const otherTax = (status: string) =>
+    aWithheldAmount({
+      purchase_id: PURCHASE_ID,
+      tax_id: PIS_ID,
+      tax_name: "PIS",
+      title_id: "01960000-0000-7000-8000-0000000004b5",
+      title_status: status,
+    });
+
+  it.each([
+    ["the split tax's first guide", [...onTwoGuides, otherTax("open")], splitWaits("a guia 1 de Funrural já tinha")],
+    [
+      "another tax's guide",
+      [{ ...onTwoGuides[0], title_status: "reversed" }, onTwoGuides[1], otherTax("partial")],
+      splitWaits("a guia 1 de PIS já tinha"),
+    ],
+    [
+      "both guides",
+      [onTwoGuides[0], { ...onTwoGuides[1], title_status: "partial" }],
+      splitWaits("a guia 1 de Funrural e a guia 2 de Funrural já tinham"),
+    ],
+    [
+      "none any more",
+      [{ ...onTwoGuides[0], title_status: "open" }, onTwoGuides[1]],
+      "O imposto desta compra continua em 03/2026, porque a guia desse mês já tinha pagamento. Pela nota, o mês seria 04/2026.",
+    ],
+  ])("says in one notice why it waits to change month: held by %s", async (_, rows, sentence) => {
     servePurchase(() => ({
       ...withheld,
       competence: "2026-03-01",
@@ -106,11 +132,12 @@ describe("PurchasePage: a tax on two guides of the month (#155, FIN-P7)", () => 
       competence_pending_reason: "held_leaving_settled",
     }));
     serveNoInvoices();
-    servePurchaseWithholdings(() => onTwoGuides);
+    servePurchaseWithholdings(() => rows);
     renderPage(<PurchasePage id={PURCHASE_ID} />, { membership: restrictedTo("purchase:read") });
-    expect(await screen.findByText(SPLIT_WAITS)).toBeInTheDocument();
-    expect(screen.getByText("Mantida no mês já pago")).toBeInTheDocument();
-    const list = screen.getByRole("list", { name: SPLIT_TITLE });
+    const list = await screen.findByRole("list", { name: SPLIT_TITLE });
+    expect(screen.getByText(sentence)).toBeInTheDocument();
+    expect(list.closest("[role=status]")).toBe(screen.getByText("Mantida no mês já pago").closest("[role=status]"));
+    expect(screen.queryByText(SPLIT_TITLE)).not.toBeInTheDocument();
     expect(within(list).getByText("Funrural, guia 1")).toBeInTheDocument();
     expect(within(list).queryByRole("link")).not.toBeInTheDocument();
   });

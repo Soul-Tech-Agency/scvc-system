@@ -14,6 +14,7 @@ export const handlers = [
   http.get("/permissions", ({ response }) =>
     response(200).json({ data: [], implied: {}, not_configured: [] }),
   ),
+  http.get("/employee-payments/advance-split", ({ response }) => response(200).json({ data: null })),
   http.get("/payroll/cost-centers", ({ response }) => response(200).json({ data: [] })),
   http.get("/health", ({ response }) =>
     response(200).json({ data: { status: "ok" } }),

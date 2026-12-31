@@ -37,6 +37,7 @@ export type RepeatingSalaryLines = components["schemas"]["RepeatingSalaryLinesDa
 export type SetRepeatingSalaryLinesBody = components["schemas"]["SetRepeatingSalaryLinesBody"];
 export type SetSalaryLinesBody = components["schemas"]["SetSalaryLinesBody"];
 export type EmploymentKind = components["schemas"]["EmploymentKindData"];
+export type AdvanceSplit = components["schemas"]["AdvanceSplitData"];
 
 export async function fetchEmployeePayments(
   params: EmployeePaymentListParams,
@@ -229,6 +230,30 @@ export function useScheduledSalaryLaunched(employeeId: string | null, month: str
 
 export function useOpenScheduledSalary(employeeId: string | null, month: string | null, { enabled }: { enabled: boolean }) {
   return useScheduledSalary(employeeId, month, enabled, (page) => openSalaryOf(page.data));
+}
+
+const TYPING_PAUSE_MS = 400;
+
+export function useAdvanceSplit(
+  employeeId: string | null,
+  month: string | null,
+  amount: number | null,
+  { enabled }: { enabled: boolean },
+) {
+  return useQuery({
+    queryKey: [...employeePaymentKeys.all, "advance-split", employeeId, month, amount] as const,
+    queryFn: async ({ signal }) => {
+      await new Promise((resolve) => setTimeout(resolve, TYPING_PAUSE_MS));
+      signal.throwIfAborted();
+      const query = { employee_id: employeeId ?? "", reference_month: month ?? "", amount: amount ?? 0 };
+      return dataOf(await api.GET("/employee-payments/advance-split", { params: { query }, signal })).data;
+    },
+    enabled: enabled && Boolean(employeeId) && isYearMonth(month) && amount !== null && amount > 0,
+    placeholderData: keepPreviousData,
+    staleTime: 0,
+    retry: false,
+    networkMode: "always",
+  });
 }
 
 function refreshAfterChange(queryClient: ReturnType<typeof useQueryClient>) {

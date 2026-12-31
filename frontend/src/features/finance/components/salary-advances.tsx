@@ -26,8 +26,8 @@ export const SALARY_ADVANCE_TEXTS = {
 export function undeductedText(payment: Pick<EmployeePayment, "undeducted_advances" | "title_has_settlements">): string {
   const amount = formatMoney(payment.undeducted_advances);
   return payment.title_has_settlements
-    ? `Há ${amount} de vale deste mês não descontado. O salário já tem pagamento e não muda: acerte esse valor à mão.`
-    : `Há vale deste mês não descontado: ${amount}.`;
+    ? `Há ${amount} de vale não descontado. O salário já tem pagamento e não muda: acerte esse valor à mão.`
+    : `Há vale não descontado: ${amount}.`;
 }
 
 export function excessText(excess: number): string {

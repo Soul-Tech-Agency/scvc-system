@@ -43,7 +43,7 @@ Under the table of "Impostos retidos" (and under the month's notice, when there 
 
 - "Imposto em mais de uma guia": "Uma guia que já tem pagamento, ou que foi estornada, não muda. Por isso, quando o imposto desta compra aumentou, só a diferença foi para outra guia do mês."
 - One line per guide: "Funrural, guia 1" (link to the conta with `title:read`), the amount on it, "vence {dd/mm/aaaa}", and the conta's badges.
-- While it waits to change month because of a payment (`held_leaving_settled`, `emptying_settled_month`): "O imposto muda de mês inteiro, nunca só uma parte. Como uma destas guias já tinha pagamento, ele continua em {mm/aaaa}."
+- While it waits to change month because of a payment (`held_leaving_settled`, `emptying_settled_month`) there is one notice, not two: the month's, "Mantida no mês já pago", with the reason and the lines above inside it. Its sentence names only the guides that have a payment, whichever tax they are of: "O imposto desta compra continua em {mm/aaaa}, porque a guia 1 de Funrural já tinha pagamento. O imposto muda de mês inteiro, nunca só uma parte. Pela nota, o mês seria {mm/aaaa}." When none has a payment any more, the month's own sentence stands.
 
 A purchase doesn't say its guides, so they are read from `GET /purchase-withholdings` with the purchase's date (`period=purchased_on`) and producer, once the purchase has a price and a tax that isn't Cancelado. While it loads, or if it fails, nothing is drawn: the table above already has the whole amount.
 
