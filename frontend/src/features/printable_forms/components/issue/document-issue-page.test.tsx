@@ -316,6 +316,65 @@ describe("DocumentIssuePage, when the server asks to wait", () => {
   });
 });
 
+describe("DocumentIssuePage, refused from the phone's Prévia", () => {
+  const dataTab = () => screen.getByRole("tab", { name: "Dados" });
+  const place = () => screen.findByRole("textbox", { name: /Local de entrega/ });
+
+  async function issueFromThePreview(location: string) {
+    setViewportWidth(360);
+    setLocation("/formularios/modelos/x/emitir", location);
+    serveTemplate(aPublishedTemplate({ published: { number: 1, layout_revision: 1, definition: TWO_FIELDS } }));
+    servePreview();
+    renderForms(<DocumentIssuePage id={TEMPLATE_ID} />, { membership: ISSUER });
+    return async (typed: string | null) => {
+      if (typed) await userEvent.type(await place(), typed);
+      await userEvent.click(await screen.findByRole("tab", { name: "Prévia" }));
+      expect(dataTab()).toHaveAttribute("aria-selected", "false");
+      await userEvent.click(screen.getByRole("button", { name: "Emitir" }));
+    };
+  }
+
+  it.each([
+    ["the contract is gone", 422, errorJson("record_unavailable", "Este contrato não está mais disponível. Escolha outro."), "Este contrato não está mais disponível. Escolha outro."],
+    ["the template was updated", 409, errorJson("template_version_changed", "Mudou."), "O modelo foi atualizado. Confira a prévia e emita de novo."],
+    ["the document is too long", 422, errorJson("document_too_long", "O documento passa de 10 páginas."), "O documento passa de 10 páginas."],
+    [
+      "a field is refused",
+      422,
+      errorJson("invalid", "Corrija os campos marcados.", { details: [{ path: "free_values.f_localent", message: "Use só letras e números." }] }),
+      "Corrija os campos marcados.",
+    ],
+  ])("opens Dados with the focus on the notice when %s", async (_why, status, body, message) => {
+    server.use(http.post(url("/printable-forms/issued"), () => HttpResponse.json(body, { status })));
+    const issue = await issueFromThePreview(`contrato=${CONTRACT_ID}`);
+    await issue("Armazém 3");
+
+    const notice = (await screen.findByText(message)).closest('[role="alert"]');
+    await waitFor(() => expect(notice).toHaveFocus());
+    expect(dataTab()).toHaveAttribute("aria-selected", "true");
+    expect(notice?.closest('[role="tabpanel"]')).toHaveAttribute("data-state", "active");
+    expect(await place()).toHaveValue("Armazém 3");
+  });
+
+  it("opens Dados on the field left empty, without sending", async () => {
+    const issue = await issueFromThePreview(`contrato=${CONTRACT_ID}`);
+    await issue(null);
+
+    expect(await screen.findByText("Preencha Local de entrega.")).toBeInTheDocument();
+    expect(dataTab()).toHaveAttribute("aria-selected", "true");
+    const field = await place();
+    await waitFor(() => expect(field).toHaveFocus());
+  });
+
+  it("opens Dados when no contract was chosen, without sending", async () => {
+    const issue = await issueFromThePreview("");
+    await issue("Armazém 3");
+
+    expect(await screen.findByText("Escolha o contrato.")).toBeInTheDocument();
+    expect(dataTab()).toHaveAttribute("aria-selected", "true");
+  });
+});
+
 describe("DocumentIssuePage, sending again", () => {
   const REUSED = "O registro anterior já foi salvo. Confira na lista antes de registrar outro.";
   const BUSY = "O sistema está ocupado. Tente de novo em instantes.";
