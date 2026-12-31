@@ -101,6 +101,9 @@ pub struct SystemRowData {
     category_name: Option<String>,
     #[schema(required = true)]
     title_id: Option<Uuid>,
+    /// Only `true`: a payroll line, for who may not see it; the description is "Pagamento de pessoal", without the partner, the category and the title
+    #[serde(skip_serializing_if = "Option::is_none")]
+    payroll_hidden: Option<bool>,
 }
 
 impl SystemRowData {
@@ -117,6 +120,7 @@ impl SystemRowData {
             counterpart_account_name: row.entry.counterpart_account_name.clone(),
             category_name: row.entry.category_name.clone(),
             title_id: row.entry.title_id,
+            payroll_hidden: row.payroll_hidden.then_some(true),
         }
     }
 }
@@ -706,6 +710,7 @@ mod tests {
                 partner_id: Some(partner_id),
             },
             partner_name: Some("Cooperativa".to_string()),
+            payroll_hidden: false,
         };
         assert_eq!(SystemRowData::of(&row).partner_id, Some(partner_id));
         row.partner_name = None;

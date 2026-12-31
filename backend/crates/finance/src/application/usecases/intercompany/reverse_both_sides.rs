@@ -17,7 +17,7 @@ use crate::application::usecases::period_lock::check_undone_accounts;
 use crate::application::usecases::settlement::settlement_json;
 use crate::application::usecases::sharing::both_companies;
 use crate::application::usecases::title::check_version;
-use crate::application::usecases::{Repositories, rule};
+use crate::application::usecases::{Repositories, refuse_hidden_pay, rule};
 use crate::enterprise::entities::intercompany_settlement::{
     IntercompanySettlement, PairKind, PairReversal,
 };
@@ -77,6 +77,13 @@ impl ReverseBothSidesUseCase {
             .filter(|pair| !pair.is_reversed())
             .ok_or_else(not_found)?;
         let own_settlement = pair.record_of(company_id).ok_or_else(not_found)?;
+        refuse_hidden_pay(
+            &self.repositories,
+            actor,
+            own_settlement,
+            "intercompany_settlement",
+        )
+        .await?;
         let there = pair
             .other_side(company_id)
             .cloned()

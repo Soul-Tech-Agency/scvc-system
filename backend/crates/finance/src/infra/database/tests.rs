@@ -3417,6 +3417,7 @@ mod lists {
                         title_id: title,
                         account_id,
                         period: window,
+                        hide_pay: false,
                     };
                     let (a, b) = (
                         real.settlements

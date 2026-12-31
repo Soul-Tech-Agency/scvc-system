@@ -13,6 +13,8 @@ pub struct SettlementFilter {
     pub title_id: Option<Uuid>,
     pub account_id: Option<Uuid>,
     pub period: DatePeriod,
+    /// Without what pays a payroll bill, nor one between companies of a payroll payment (#158).
+    pub hide_pay: bool,
 }
 
 /// #140 A16.7: a category's live payables with a live `creditor_forgave` amount above 0 (`count`)

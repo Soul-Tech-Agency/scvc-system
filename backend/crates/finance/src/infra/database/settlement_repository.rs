@@ -5,6 +5,8 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::corrupt;
+use super::document_repository::is_payroll_payment;
+use super::payroll_records::payroll_record_titles;
 use crate::application::repositories::traits::settlement_repository::{
     EncontroFilter, EncontroLine, EncontroLineSide, EncontroStatus, ForgivenPayables,
     NotChargedOfTitles, NotChargedShare, PartnerCreditLine, SettlementFilter, SettlementRepository,
@@ -117,11 +119,17 @@ macro_rules! select_settlements {
 
 macro_rules! filter_settlements {
     () => {
-        " WHERE company_id = $1 AND deleted_at IS NULL
+        concat!(
+            " WHERE company_id = $1 AND deleted_at IS NULL
             AND ($2::uuid IS NULL OR title_id = $2)
             AND ($3::uuid IS NULL OR account_id = $3)
             AND ($4::date IS NULL OR settled_on >= $4)
-            AND ($5::date IS NULL OR settled_on <= $5)"
+            AND ($5::date IS NULL OR settled_on <= $5)
+            AND (NOT $6::boolean OR title_id NOT IN (
+                  WITH ",
+            payroll_record_titles!(),
+            " SELECT p.title_id FROM payroll_record_titles p WHERE p.title_id IS NOT NULL))"
+        )
     };
 }
 
@@ -289,13 +297,14 @@ impl SettlementRepository for PgSettlementRepository {
         let items = sqlx::query_as::<_, SettlementRow>(concat!(
             select_settlements!(),
             filter_settlements!(),
-            " ORDER BY settled_on DESC, created_at DESC, id DESC LIMIT $6 OFFSET $7"
+            " ORDER BY settled_on DESC, created_at DESC, id DESC LIMIT $7 OFFSET $8"
         ))
         .bind(company_id)
         .bind(filter.title_id)
         .bind(filter.account_id)
         .bind(filter.period.from())
         .bind(filter.period.to())
+        .bind(filter.hide_pay)
         .bind(page.limit())
         .bind(page.offset())
         .fetch_all(&self.pool)
@@ -312,6 +321,7 @@ impl SettlementRepository for PgSettlementRepository {
         .bind(filter.account_id)
         .bind(filter.period.from())
         .bind(filter.period.to())
+        .bind(filter.hide_pay)
         .fetch_one(&self.pool)
         .await?;
         Ok(Page { items, total })

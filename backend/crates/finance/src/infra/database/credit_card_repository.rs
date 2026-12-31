@@ -428,6 +428,8 @@ macro_rules! payroll_joins {
     };
 }
 
+pub(super) use {is_payroll_entry, payroll_joins};
+
 macro_rules! select_bill_lines {
     () => {
         concat!(

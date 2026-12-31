@@ -14,9 +14,10 @@ use crate::application::repositories::traits::bank_statement_repository::{
     BankStatementRepository, CloseRecord, PeriodRecord, StatementAccount, SystemEntry,
 };
 use crate::application::repositories::traits::sharing_repository::SharingRepository;
+use crate::application::repositories::traits::title_repository::TitleRepository;
 use crate::application::usecases::document::PAYROLL_LINE;
 use crate::application::usecases::intercompany::hidden_payroll;
-use crate::application::usecases::rule;
+use crate::application::usecases::{hidden_pay, rule};
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::bank_statement::{
     BalanceSource, BankStatement, StatementLine, first_day, last_day,
@@ -41,6 +42,8 @@ pub struct LineRow {
 pub struct SystemRow {
     pub entry: SystemEntry,
     pub partner_name: Option<String>,
+    /// Of a person's pay, for who may not see it.
+    pub payroll_hidden: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -246,6 +249,7 @@ pub struct ReconciliationReader {
     members: Arc<dyn MemberDirectory>,
     owners: Arc<dyn OwnerCount>,
     sharing: Arc<dyn SharingRepository>,
+    titles: Arc<dyn TitleRepository>,
     gate: Arc<ReadGate>,
 }
 
@@ -256,6 +260,7 @@ impl ReconciliationReader {
         members: Arc<dyn MemberDirectory>,
         owners: Arc<dyn OwnerCount>,
         sharing: Arc<dyn SharingRepository>,
+        titles: Arc<dyn TitleRepository>,
     ) -> Self {
         Self {
             statements,
@@ -263,6 +268,7 @@ impl ReconciliationReader {
             members,
             owners,
             sharing,
+            titles,
             gate: Arc::new(ReadGate::default()),
         }
     }
@@ -567,6 +573,7 @@ impl ReconciliationReader {
         let owner_count = self.owners.owner_count(company_id).await?.max(1);
         let entry_ids: Vec<Uuid> = loaded.entries.iter().map(|entry| entry.id).collect();
         let hidden = hidden_payroll(self.sharing.as_ref(), actor, &entry_ids).await?;
+        let pay = hidden_pay(self.titles.as_ref(), actor, &entry_ids).await?;
 
         let lines: HashMap<Uuid, &StatementLine> = loaded
             .statement
@@ -593,8 +600,15 @@ impl ReconciliationReader {
                     partner_name: entry
                         .partner_id
                         .and_then(|partner_id| partners.get(&partner_id).cloned()),
+                    payroll_hidden: pay.contains(id),
                 };
-                if hidden.contains(id) {
+                if row.payroll_hidden {
+                    row.partner_name = None;
+                    row.entry.partner_id = None;
+                    row.entry.category_name = None;
+                    row.entry.title_id = None;
+                }
+                if row.payroll_hidden || hidden.contains(id) {
                     row.entry.description = PAYROLL_LINE.to_string();
                 }
                 row

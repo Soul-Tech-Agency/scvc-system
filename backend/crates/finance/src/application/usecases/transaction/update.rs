@@ -13,7 +13,8 @@ use crate::application::usecases::intercompany::transaction_from_payment;
 use crate::application::usecases::partner_credit::transaction_of_credit;
 use crate::application::usecases::period_lock;
 use crate::application::usecases::{
-    Labels, Ports, Repositories, load_labels, named_category, require_planting, rule,
+    Labels, Ports, Repositories, load_labels, named_category, refuse_hidden_pay, require_planting,
+    rule,
 };
 use crate::enterprise::entities::transaction::{Transaction, TransactionCorrection, other_shape};
 use crate::enterprise::value_objects::cash_direction::CashDirection;
@@ -67,6 +68,7 @@ impl UpdateTransactionUseCase {
         request: UpdateTransactionRequest,
     ) -> Result<UpdateTransactionResponse, UseCaseError> {
         actor.require("transaction:update")?;
+        refuse_hidden_pay(&self.repositories, actor, request.id, "transaction").await?;
 
         let stored = self
             .repositories

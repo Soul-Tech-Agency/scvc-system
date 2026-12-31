@@ -14,6 +14,7 @@ use crate::enterprise::entities::title::{Title, title_status};
 use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 use crate::enterprise::value_objects::title_origin::{TitleOrigin, TitleOriginKind};
+use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 
 fn matches(
     title: &Title,
@@ -292,10 +293,19 @@ impl TitleRepository for FakeFinance {
             let state = self.state();
             ids.iter()
                 .map(|id| {
+                    let paid_by = state
+                        .transactions
+                        .iter()
+                        .find(|transaction| transaction.id() == *id)
+                        .and_then(|transaction| match transaction.origin() {
+                            TransactionOrigin::Settlement(settlement_id) => Some(settlement_id),
+                            _ => None,
+                        })
+                        .unwrap_or(*id);
                     let settled = state
                         .settlements
                         .iter()
-                        .find(|settlement| settlement.id() == *id)
+                        .find(|settlement| settlement.id() == paid_by)
                         .map(|settlement| settlement.title_id());
                     (*id, settled.unwrap_or(*id))
                 })
@@ -317,6 +327,14 @@ impl TitleRepository for FakeFinance {
                         .employee_payments
                         .iter()
                         .any(|payment| payment.company_id() == company_id && payment.id() == *id)
+                    || state.transactions.iter().any(|transaction| {
+                        transaction.company_id() == company_id
+                            && transaction.id() == *id
+                            && state.categories.iter().any(|category| {
+                                category.is_payroll()
+                                    && transaction.origin().category_id() == Some(category.id())
+                            })
+                    })
             })
             .map(|(id, _)| id)
             .collect())

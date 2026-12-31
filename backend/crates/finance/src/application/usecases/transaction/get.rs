@@ -3,7 +3,7 @@ use uuid::Uuid;
 
 use super::{hide_payroll, label_ids};
 use crate::application::repositories::traits::transaction_repository::TransactionEntry;
-use crate::application::usecases::{Labels, Ports, Repositories, load_labels};
+use crate::application::usecases::{Labels, Ports, Repositories, load_labels, refuse_hidden_pay};
 
 pub struct GetTransactionRequest {
     pub id: Uuid,
@@ -33,6 +33,7 @@ impl GetTransactionUseCase {
         request: GetTransactionRequest,
     ) -> Result<GetTransactionResponse, UseCaseError> {
         actor.require("transaction:read")?;
+        refuse_hidden_pay(&self.repositories, actor, request.id, "transaction").await?;
 
         let mut entry = self
             .repositories

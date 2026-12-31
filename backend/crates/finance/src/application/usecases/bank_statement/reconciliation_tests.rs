@@ -7,7 +7,7 @@ use super::matches::{
     RemoveMatchResponse, RemoveMatchUseCase,
 };
 use super::reconciliation::{
-    GetReconciliationRequest, GetReconciliationResponse, GetReconciliationUseCase,
+    GetReconciliationRequest, GetReconciliationResponse, GetReconciliationUseCase, SystemRow,
 };
 use super::upload::tests::Bench;
 use super::{ACCOUNT_READ, RECONCILE, TRANSACTION_READ, UPLOAD};
@@ -15,7 +15,8 @@ use crate::application::repositories::fakes::bank_statement_repository::{FakeEnt
 use crate::application::repositories::traits::bank_statement_repository::{
     CloseRecord, SystemEntry, SystemOrigin,
 };
-use crate::application::usecases::fixtures::{assert_text_is_absent, date, owner};
+use crate::application::usecases::fixtures::{WITHOUT_PAY, assert_text_is_absent, date, owner};
+use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::intercompany_payment::{
     AccountSide, IntercompanyPayment, IntercompanyPaymentData, PaymentSnapshots,
 };
@@ -23,6 +24,7 @@ use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
 use crate::enterprise::statement::close_check::{AccountState, CloseBlock};
 use crate::enterprise::statement::reconcile::{Exclusion, MAX_SYSTEM_ROWS, MatchKind};
 use crate::enterprise::value_objects::cash_direction::CashDirection;
+use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 
 const JULY: &str = "2026-07-01";
@@ -302,6 +304,64 @@ async fn names_a_payroll_payment_for_another_company_only_to_who_sees_the_payrol
             .collect();
         assert_eq!(missing, [text, "Tarifa"]);
     }
+}
+
+#[tokio::test]
+async fn a_line_of_pay_keeps_its_date_and_amount_and_says_nothing_else_to_who_may_not_see_it() {
+    let bench = with_sample().await;
+    let mut payroll = Category::new(bench.company_id, "Salários", CategoryKind::Expense).unwrap();
+    payroll.mark_payroll(true).unwrap();
+    let partner_id = Uuid::now_v7();
+    bench.partners.set(bench.company_id, partner_id, "Ana");
+    for (day, amount) in [("2026-07-25", 4_700), ("2026-07-10", 900)] {
+        let transaction = Transaction::new(TransactionDraft {
+            company_id: bench.company_id,
+            account_id: bench.account.id(),
+            direction: CashDirection::Out,
+            amount,
+            occurred_on: date(day),
+            description: "Ana, salário",
+            origin: TransactionOrigin::Manual(payroll.id()),
+        })
+        .unwrap();
+        bench.add_entry(SystemEntry {
+            id: transaction.id(),
+            description: transaction.description().to_string(),
+            category_name: Some("Salários".to_string()),
+            title_id: Some(Uuid::now_v7()),
+            partner_id: Some(partner_id),
+            ..entry(day, -amount)
+        });
+        bench
+            .sharing
+            .seed(|state| state.transactions.push(transaction));
+    }
+    bench.sharing.seed(|state| state.categories.push(payroll));
+    bench.add_entry(entry("2026-07-11", -300));
+
+    let read = async |extra: &[&str]| bench.read(&bench.reconciler(extra)).await.unwrap().data;
+    let whole = read(&["title:read"]).await;
+    let seen = read(&["title:read", WITHOUT_PAY]).await;
+
+    let hide = |row: &SystemRow| SystemRow {
+        entry: SystemEntry {
+            description: "Pagamento de pessoal".to_string(),
+            category_name: None,
+            title_id: None,
+            partner_id: None,
+            ..row.entry.clone()
+        },
+        partner_name: None,
+        payroll_hidden: true,
+    };
+    let paid = &whole.matched[0].transactions[0];
+    assert_eq!(paid.partner_name.as_deref(), Some("Ana"));
+    assert_eq!(seen.matched[0].transactions, [hide(paid)]);
+    let [salary, fee] = &whole.missing_in_statement[..] else {
+        panic!("two entries are not in the statement");
+    };
+    assert_eq!(seen.missing_in_statement, [hide(salary), fee.clone()]);
+    assert_eq!(seen.balances, whole.balances);
 }
 
 #[tokio::test]

@@ -1,5 +1,5 @@
-//! #158, slice 2: who sees the bills and not each person's pay finds no payroll bill, no bill between
-//! companies of a payroll payment, and no payroll category.
+//! #158, slices 2 and 3: who sees the bills and not each person's pay finds no payroll bill, no bill
+//! between companies of a payroll payment, no payroll category, and no payment of one of them.
 use std::collections::HashSet;
 
 use super::*;
@@ -20,6 +20,11 @@ const CARLA: Who<'static> = Who::Member(&[
     "category:delete",
     "transaction:create",
     "transaction:update",
+    "transaction:read",
+    "transaction:delete",
+    "settlement:read",
+    "settlement:update",
+    "settlement:delete",
     WITHOUT_PAY,
 ]);
 const BOTH_SIDES: &str = "/intercompany-settlements/both-sides";
@@ -407,4 +412,100 @@ async fn the_records_that_show_a_persons_pay_are_found_by_their_ids(pool: PgPool
             .unwrap()
             .is_empty()
     );
+}
+
+#[sqlx::test(migrations = false)]
+async fn what_pays_a_payroll_bill_answers_as_one_that_does_not_exist(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    let account = api.account(api.grain, "Caixa", "2026-01-01").await;
+    let mut paid = Vec::new();
+    for amount in [300_000, 80_000] {
+        let title = api.payable(amount).await;
+        let (status, body) = api
+            .finance(
+                api.grain,
+                Method::POST,
+                "/settlements",
+                Some(json!({
+                    "title_id": title, "installment_number": 1, "account_id": account,
+                    "amount": 100, "settled_on": "2026-11-12",
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let settlement = id(&body["data"]["id"]);
+        let entry: Uuid =
+            sqlx::query_scalar("SELECT id FROM finance.transactions WHERE origin_id = $1")
+                .bind(settlement)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        paid.push((title, settlement, entry));
+    }
+    let [(salary, settlement, entry), (_, ordinary, _)] = paid[..] else {
+        panic!("two bills were paid");
+    };
+    make_payroll(&api, salary).await;
+    let of_settlement = |settlement: Uuid| -> Vec<Ask<'_>> {
+        let uri = format!("/settlements/{settlement}");
+        vec![
+            (&api.finance, Method::GET, uri.clone(), None),
+            (&api.finance, Method::PATCH, uri.clone(), Some(json!({}))),
+            (&api.finance, Method::DELETE, uri.clone(), reversal()),
+            (
+                &api.finance,
+                Method::DELETE,
+                uri.clone(),
+                Some(json!({ "reason": "" })),
+            ),
+            (&api.docs, Method::GET, format!("{uri}/documents"), None),
+        ]
+    };
+    let of_entry = |entry: Uuid| -> Vec<Ask<'_>> {
+        let uri = format!("/transactions/{entry}");
+        vec![
+            (&api.finance, Method::GET, uri.clone(), None),
+            (
+                &api.finance,
+                Method::PATCH,
+                uri.clone(),
+                Some(json!({ "version": 999, "description": "Outra conta" })),
+            ),
+            (&api.finance, Method::DELETE, uri, reversal()),
+        ]
+    };
+
+    let unknown = Uuid::now_v7();
+    let mut hidden = of_settlement(settlement);
+    let mut absent = of_settlement(unknown);
+    let without_a_reason = [hidden.remove(3), absent.remove(3)];
+    hidden.extend(of_entry(entry));
+    absent.extend(of_entry(unknown));
+    same_as_unknown(&api, hidden, absent).await;
+    let mut refused = Vec::new();
+    for (router, method, uri, body) in without_a_reason {
+        refused.push(api.send(router, api.grain, CARLA, method, &uri, body).await);
+    }
+    assert_eq!(refused[0], refused[1]);
+
+    let (ids, meta) = listed(&api, api.grain, CARLA, "/settlements").await;
+    assert_eq!((ids, &meta["total"]), (vec![ordinary], &json!(1)));
+    let of_the_bill = format!("/settlements?title_id={salary}");
+    assert!(
+        listed(&api, api.grain, CARLA, &of_the_bill)
+            .await
+            .0
+            .is_empty()
+    );
+    for who in [Who::Owner, Who::Member(&["settlement:read"])] {
+        assert_eq!(
+            listed(&api, api.grain, who, "/settlements").await.0.len(),
+            2
+        );
+        let uri = format!("/settlements/{settlement}");
+        let (status, body) = api
+            .send(&api.finance, api.grain, who, Method::GET, &uri, None)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
 }
