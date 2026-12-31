@@ -126,6 +126,7 @@ Today is 17/10/2026 in the examples.
 - **AC-26** Given a routine weekly on Monday and Thursday from Saturday 17/10, then it is due on 19/10 and 22/10, and not on 17/10; given one every 3 days from 17/10, then on 17/10, 20/10, 23/10 ([Routine](../../../backend/crates/tasks/docs/routines.md#routine)).
 - **AC-27** Given a run of 17/10 not concluded, then the report of 17/10 shows it "Não feita"; concluding it on 18/10 shows "Feita em 18/10/2026 (atrasada)"; concluding it again gets 422 `run_concluded` ([RoutineRun](../../../backend/crates/tasks/docs/routines.md#routinerun)).
 - **AC-28** Given a routine changed on 17/10, then 17/10's run keeps the old title and items, and the runs from 18/10 follow the change ([How runs are made](../../../backend/crates/tasks/docs/routines.md#how-runs-are-made)).
+- **AC-28a** Given a company with 200 active routines, then registering one more gets 422 `routine_limit` ("Esta companhia já tem 200 rotinas ativas. Remova uma que não usa mais para cadastrar outra."); after removing one, it is registered ([Errors](../../../backend/crates/tasks/docs/routines.md#errors)).
 
 **Slice 5: the report by message**
 

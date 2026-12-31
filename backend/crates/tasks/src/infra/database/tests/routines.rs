@@ -1,13 +1,15 @@
 use std::collections::HashSet;
 
 use super::*;
+use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
 use crate::application::repositories::traits::routine_repository::{
     RoutineFilter, RoutineRepository,
 };
 use crate::application::repositories::traits::routine_run_repository::{
     RoutineRunFilter, RoutineRunRepository,
 };
-use crate::enterprise::entities::routine::{ItemInput, NewRoutine, Routine};
+use crate::application::repositories::traits::unit_of_work::ROUTINE_LIMIT_CONFLICT;
+use crate::enterprise::entities::routine::{ItemInput, MAX_ACTIVE_ROUTINES, NewRoutine, Routine};
 use crate::enterprise::entities::routine_run::{Conclusion, RoutineRun};
 use crate::enterprise::value_objects::recurrence::{Recurrence, RecurrenceKind};
 use crate::enterprise::value_objects::run_situation::RunSituation;
@@ -115,6 +117,11 @@ fn every_run() -> RoutineRunFilter {
         situation: None,
         responsible_of: None,
     }
+}
+
+async fn run_the_job(pool: &PgPool) -> Result<usize, shared_kernel::UseCaseError> {
+    let companies = std::sync::Arc::new(FakeCompanyDirectory::default());
+    create_routine_runs(pool.clone(), companies, None).await
 }
 
 fn now_by_someone() -> Conclusion {
@@ -464,6 +471,10 @@ async fn the_export_writes_the_routines_their_runs_and_who_is_responsible(pool: 
         ObservationSituation::Done,
     )
     .await;
+    let yard = db.area("Pátio").await;
+    let mut moved = feed.clone();
+    moved.place(yard.id(), None);
+    db.save(Stored::Changed(moved)).await.unwrap();
     let other = db.other();
     let theirs = other.area("Geral").await;
     let theirs = other.routine(&theirs, "Alheia", &joao, &["Alheio"]).await;
@@ -472,18 +483,20 @@ async fn the_export_writes_the_routines_their_runs_and_who_is_responsible(pool: 
     let (entries, _) = export_company_page(&pool, db.company_id, 1).await.unwrap();
 
     let routines = text_of(&entries, "tarefas/rotinas.csv");
-    assert!(routines.contains(";;;Todo dia;"), "{routines}");
+    assert!(routines.contains(";Pátio;;;Todo dia;"), "{routines}");
     assert!(routines.contains(";Ração | Água | Ovos;"), "{routines}");
     assert!(routines.contains(&format!("{};Galinheiro;Semanal: seg, qui;", sector.id())));
     assert!(routines.contains(";A cada 3 dias;"), "{routines}");
     let runs = text_of(&entries, "tarefas/execucoes_das_rotinas.csv");
-    assert!(runs.contains(";Tratar;Feita;"), "{runs}");
-    assert!(runs.contains(";Ração | Água;Ovos"), "{runs}");
-    assert!(runs.contains(";Limpar;Não feita;;;;"), "{runs}");
-    assert!(
-        runs.contains(";Tratar;Pendente;;;;Ração | Água | Ovos"),
-        "{runs}"
-    );
+    let (in_area, in_sector) = (area.id(), sector.id());
+    for expected in [
+        format!(";Tratar;{in_area};Criações;;;Feita;"),
+        ";Ração | Água;Ovos".to_string(),
+        format!(";Limpar;{in_area};Criações;{in_sector};Galinheiro;Não feita;;;;"),
+        format!(";Tratar;{in_area};Criações;;;Pendente;;;;Ração | Água | Ovos"),
+    ] {
+        assert!(runs.contains(&expected), "{expected}: {runs}");
+    }
     let responsibles = text_of(&entries, "tarefas/responsaveis.csv");
     let user_id = joao[0].id();
     assert!(responsibles.contains(&format!("Rotina;{};{user_id};membro;", feed.id())));
@@ -680,8 +693,8 @@ async fn the_job_makes_the_runs_of_every_company_once_with_one_record_each(pool:
         db.routine(&area, "Varrer", &someone(), &[]).await;
     }
 
-    let first = create_routine_runs(pool.clone(), None).await.unwrap();
-    let second = create_routine_runs(pool.clone(), None).await.unwrap();
+    let first = run_the_job(&pool).await.unwrap();
+    let second = run_the_job(&pool).await.unwrap();
 
     assert_eq!((first, second), (4, 0));
     assert_eq!(db.days(every_run()).await.len(), 2);
@@ -695,6 +708,64 @@ async fn the_job_makes_the_runs_of_every_company_once_with_one_record_each(pool:
     for company_id in [db.company_id, other.company_id] {
         assert!(records.contains(&(Some(company_id), serde_json::json!(2))));
     }
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_companies_whose_newest_run_is_the_oldest_come_first(pool: PgPool) {
+    let db = Db::new(&pool).await;
+    let mut companies = Vec::new();
+    for newest in [Some(0), Some(-1), None, Some(-1)] {
+        let db = db.other();
+        let area = db.area("Geral").await;
+        let routine = db.routine(&area, "Limpar", &someone(), &[]).await;
+        if let Some(newest) = newest {
+            let of = |offset| RoutineRun::of(&routine, day(offset));
+            db.make(&[of(newest), of(-3)]).await;
+        }
+        companies.push(db.company_id);
+    }
+    let removed = db.other();
+    let area = removed.area("Geral").await;
+    let mut routine = removed.routine(&area, "Limpar", &someone(), &[]).await;
+    routine.remove(shared_kernel::now());
+    removed.save(Stored::Changed(routine)).await.unwrap();
+
+    let order = db.routines().companies().await.unwrap();
+
+    assert_eq!(
+        order,
+        [companies[2], companies[1], companies[3], companies[0]]
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn two_registered_at_once_do_not_take_the_same_last_place(pool: PgPool) {
+    let db = Db::new(&pool).await;
+    let area = db.area("Criações").await;
+    let draft = |title: &str| Stored::New(db.draft(&area, title, &someone(), &[]));
+    db.commit(Changes {
+        routines: (1..MAX_ACTIVE_ROUTINES)
+            .map(|number| draft(&format!("Rotina {number}")))
+            .collect(),
+        ..Changes::default()
+    })
+    .await
+    .unwrap();
+
+    let (one, two) = tokio::join!(db.save(draft("Limpar")), db.save(draft("Varrer")));
+
+    let refused: Vec<_> = [one, two].into_iter().filter_map(Result::err).collect();
+    assert!(
+        matches!(refused.as_slice(), [RepositoryError::Conflict(what)] if what == ROUTINE_LIMIT_CONFLICT),
+        "{refused:?}"
+    );
+    let mut removed = db.routines().active(db.company_id).await.unwrap().remove(0);
+    removed.remove(shared_kernel::now());
+    db.save(Stored::Changed(removed)).await.unwrap();
+    db.save(draft("Pintar")).await.unwrap();
+    let other = db.other();
+    let theirs = other.area("Criações").await;
+    other.routine(&theirs, "Limpar", &someone(), &[]).await;
 }
 
 #[sqlx::test(migrations = false)]
@@ -716,7 +787,7 @@ async fn a_company_whose_runs_fail_does_not_hold_the_others(pool: PgPool) {
     .await
     .unwrap();
 
-    let result = create_routine_runs(pool.clone(), None).await;
+    let result = run_the_job(&pool).await;
 
     assert!(result.is_err());
     assert!(db.days(every_run()).await.is_empty());

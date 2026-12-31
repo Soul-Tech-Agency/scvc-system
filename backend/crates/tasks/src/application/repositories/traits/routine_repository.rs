@@ -24,7 +24,8 @@ pub trait RoutineRepository: Send + Sync {
         page: &PageRequest,
     ) -> Result<Page<Routine>, RepositoryError>;
 
-    /// The companies with a routine not removed.
+    /// The companies with a routine not removed. The ones whose newest run is the oldest come
+    /// first, so a run of the job that was cut goes on from where it stopped.
     async fn companies(&self) -> Result<Vec<Uuid>, RepositoryError>;
 
     /// The company's routines not removed.
