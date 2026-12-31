@@ -26,6 +26,7 @@ type ContractNotice = {
   quantity?: number | null;
   on?: string | null;
   removed_by_name?: string | null;
+  removal_reason?: string | null;
 };
 
 function detailOf(notice: ContractNotice): string {
@@ -33,7 +34,8 @@ function detailOf(notice: ContractNotice): string {
   const contract = [side, notice.number, notice.partner_name].filter(Boolean).join(" · ");
   if (notice.kind === "removed") {
     const by = notice.removed_by_name ? `, por ${notice.removed_by_name}` : ",";
-    return `${contract}${by} em ${formatDate(notice.on)}`;
+    const reason = notice.removal_reason ? `. Motivo: ${notice.removal_reason}` : "";
+    return `${contract}${by} em ${formatDate(notice.on)}${reason}`;
   }
   return `${contract}: ${formatQuantity(notice.quantity ?? 0, "sc")}, última carga em ${formatDate(notice.on)}`;
 }
@@ -44,7 +46,8 @@ function toNotice(notice: ContractNotice, dismiss: AppNotice["dismiss"]): AppNot
     category: "contracts",
     title: TITLES[notice.kind] ?? "Aviso de contrato",
     detail: detailOf(notice),
-    href: notice.kind === "removed" ? CONTRACTS_PATH : `${CONTRACTS_PATH}/${notice.contract_id}`,
+    isLong: Boolean(notice.removal_reason),
+    href: `${CONTRACTS_PATH}/${notice.contract_id}`,
     dismiss,
   };
 }

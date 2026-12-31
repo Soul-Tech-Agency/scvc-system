@@ -89,6 +89,7 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
   reopened_at: "Reaberto em",
   reopened_by: "Reaberto por",
   reopen_reason: "Motivo da reabertura",
+  removal_reason: "Motivo da remoção",
   long_nights: "Jornadas com mais de 12 horas",
   roles_to_check: "Entradas e saídas por conferir",
   punch_id: "Marcação",

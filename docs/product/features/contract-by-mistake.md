@@ -1,6 +1,6 @@
 # A contract typed by mistake is removed with a reason and can come back (backlog #162, number proposed)
 
-**Status:** specified (2026-12-30), no open question · **Track:** Full (contracts; a migration that only adds) · **Modules:** `finance` (owner), frontend (`finance`, bell) · **Company kinds:** both · **Input:** user, 2026-12-29 (CON-26, "Em andamento" 5, CON-24) and 2026-12-28 (R1) · **Replaces:** the deletion of the signed copies when a contract is removed ([contract-attachments](../../../backend/crates/finance/docs/contract-attachments.md), Removal) and "not built" in [contracts](../../../backend/crates/finance/docs/contracts.md) (A contract whose sales were all undone) · **Rules:** those two files and [brokerage](../../../backend/crates/finance/docs/brokerage.md)
+**Status:** screens built (slices 2 and 4, 2026-12-31), to go live together with the server's slices 1 and 3 · **Track:** Full (contracts; a migration that only adds) · **Modules:** `finance` (owner), frontend (`finance`, bell) · **Company kinds:** both · **Input:** user, 2026-12-29 (CON-26, "Em andamento" 5, CON-24) and 2026-12-28 (R1) · **Replaces:** the deletion of the signed copies when a contract is removed ([contract-attachments](../../../backend/crates/finance/docs/contract-attachments.md), Removal) and "not built" in [contracts](../../../backend/crates/finance/docs/contracts.md) (A contract whose sales were all undone) · **Rules:** those two files and [brokerage](../../../backend/crates/finance/docs/brokerage.md)
 
 All names and figures here are invented.
 

@@ -252,12 +252,15 @@ describe("the block Adiantamentos", () => {
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
-  it("stops Remover and says why", async () => {
+  it("asks to undo the advance before removing, and leads to it", async () => {
     show(aContract(withAdvances(anAdvance())));
     await userEvent.click(await screen.findByRole("button", { name: "Mais ações" }));
-    const remove = await screen.findByRole("menuitem", { name: /^Remover/ });
-    expect(remove).toHaveAttribute("aria-disabled", "true");
-    expect(remove).toHaveAccessibleDescription("Tem adiantamento.");
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Remover" }));
+    const steps = await screen.findByRole("alertdialog", { name: "Ainda não dá para remover" });
+    expect(within(steps).getAllByRole("listitem")[1]).toHaveTextContent("Estorne o adiantamento.");
+    await userEvent.click(within(steps).getByRole("button", { name: "Ir para Adiantamentos" }));
+    await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: "Adiantamentos" })).toHaveFocus());
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
   it("shows the server's refusal to remove a contract with an advance", async () => {
@@ -269,8 +272,9 @@ describe("the block Adiantamentos", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Mais ações" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Remover" }));
     const dialog = await screen.findByRole("alertdialog");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo" }), "Digitado duas vezes.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent(message);
+    expect(await screen.findByRole("alertdialog", { name: "Ainda não dá para remover" })).toHaveTextContent(message);
   });
 
   it("has no serious axe violation, on a computer and on a phone", async () => {
