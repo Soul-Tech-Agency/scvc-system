@@ -822,7 +822,12 @@ mod tests {
             },
             "InputReceiptRejected",
             false,
-            &["company_id", "input_purchase_id", "input_receipt_id", "code"],
+            &[
+                "company_id",
+                "input_purchase_id",
+                "input_receipt_id",
+                "code",
+            ],
         );
         assert_event(
             &InputPurchaseRegistered {
