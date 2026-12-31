@@ -227,7 +227,8 @@ export function ImportBatchPage({ batchId }: { batchId: string }) {
     plural(counts.needs, "precisa de você", "precisam de você"),
     plural(counts.refused, "recusado", "recusados"),
   ].join(", ")}.`;
-  const reading = rows.some(isReading) || search.waiting;
+  const expanding = rows.some(isReading);
+  const reading = expanding || search.waiting;
   const busy = confirm.isPending || notice === "in-progress" || batch?.status === "confirming";
   const count = importCount(rows, decisions);
   const pending = pendingRows(rows, decisions);
@@ -237,6 +238,7 @@ export function ImportBatchPage({ batchId }: { batchId: string }) {
   const quarter = useRef<number | null>(null);
   useEffect(() => {
     if (sending > 0 || reading) {
+      if (quarter.current === null && sending === 0 && !expanding) return;
       const now = Math.floor((4 * analysed) / expected);
       if (quarter.current !== null && now > quarter.current && now < 4) announce(`${progressText}.`);
       quarter.current = now;
@@ -246,7 +248,7 @@ export function ImportBatchPage({ batchId }: { batchId: string }) {
     if (queryClient.isFetching({ queryKey: importKeys.batch(batchId) }) > 0) return;
     quarter.current = null;
     announce(doneText);
-  }, [sending, reading, analysed, expected, progressText, doneText, batchQuery.isFetching, queryClient, batchId, announce]);
+  }, [sending, reading, expanding, analysed, expected, progressText, doneText, batchQuery.isFetching, queryClient, batchId, announce]);
 
   const handleFiles = (files: File[]) => {
     const room = MAX_BATCH_FILES - total - snapshot.items.filter((item) => item.status !== "refused").length;
