@@ -169,12 +169,8 @@ impl RoutineRepository for PgRoutineRepository {
 
     async fn companies(&self) -> Result<Vec<Uuid>, RepositoryError> {
         let companies = sqlx::query_scalar(
-            "SELECT r.company_id FROM tasks.routines r
-             WHERE r.deleted_at IS NULL
-             GROUP BY r.company_id
-             ORDER BY (SELECT max(run.day) FROM tasks.routine_runs run
-                       WHERE run.company_id = r.company_id) NULLS FIRST,
-                      r.company_id",
+            "SELECT DISTINCT company_id FROM tasks.routines WHERE deleted_at IS NULL
+             ORDER BY company_id",
         )
         .fetch_all(&self.pool)
         .await?;

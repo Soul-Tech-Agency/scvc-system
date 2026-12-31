@@ -9,11 +9,11 @@ use uuid::Uuid;
 use super::conflict;
 use super::write_idempotency::{self, WRITE_IDEMPOTENCY};
 use crate::application::repositories::traits::unit_of_work::{
-    Changes, ROUTINE_LIMIT_CONFLICT, Stored, TaskToNumber, UnitOfWork,
+    Changes, Stored, TaskToNumber, UnitOfWork,
 };
 use crate::enterprise::entities::area::Area;
 use crate::enterprise::entities::observation::Observation;
-use crate::enterprise::entities::routine::{MAX_ACTIVE_ROUTINES, Routine};
+use crate::enterprise::entities::routine::Routine;
 use crate::enterprise::entities::routine_run::{RoutineRun, RunItem};
 use crate::enterprise::entities::sector::Sector;
 use crate::enterprise::entities::task::Task;
@@ -503,28 +503,6 @@ async fn require_active_place(
     active.map(|_| ()).ok_or_else(|| conflict("sectors_active"))
 }
 
-/// The company's registrations wait for one another until the end of the transaction, so two at
-/// once don't both take the last place.
-async fn require_place_for_one(
-    conn: &mut PgConnection,
-    company_id: Uuid,
-) -> Result<(), RepositoryError> {
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
-        .bind(format!("tasks.routines.company:{company_id}"))
-        .execute(&mut *conn)
-        .await?;
-    let active: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM tasks.routines WHERE company_id = $1 AND deleted_at IS NULL",
-    )
-    .bind(company_id)
-    .fetch_one(conn)
-    .await?;
-    if active >= MAX_ACTIVE_ROUTINES {
-        return Err(conflict(ROUTINE_LIMIT_CONFLICT));
-    }
-    Ok(())
-}
-
 /// A place is checked when it is chosen: a routine keeps an area or a sector removed since. Its
 /// removal is written by `remove_routine`.
 async fn write_routine(
@@ -536,7 +514,6 @@ async fn write_routine(
     let weekdays = Some(recurrence.weekdays()).filter(|weekdays| !weekdays.is_empty());
     match change {
         Stored::New(_) => {
-            require_place_for_one(conn, routine.company_id()).await?;
             require_active_place(conn, routine).await?;
             sqlx::query(
                 "INSERT INTO tasks.routines

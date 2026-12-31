@@ -79,13 +79,6 @@ impl staff::CompanyDirectory for PartyCompanyDirectory {
 }
 
 #[async_trait]
-impl tasks::CompanyDirectory for PartyCompanyDirectory {
-    async fn name(&self, company_id: Uuid) -> Result<Option<String>, UseCaseError> {
-        inventory::CompanyDirectory::name(self, company_id).await
-    }
-}
-
-#[async_trait]
 impl payroll::CompanyDirectory for PartyCompanyDirectory {
     async fn kind(
         &self,
@@ -236,25 +229,6 @@ mod tests {
             Some("Cerealista")
         );
         assert_eq!(directory.name(removed).await.unwrap(), None);
-    }
-
-    #[sqlx::test]
-    async fn tasks_gets_the_name_of_the_company_not_removed(pool: PgPool) {
-        party::migrate(&pool).await.unwrap();
-        let ana = sign_up(&pool, "ana@example.com", "+5514999999999", "52998224725").await;
-        let company_id = company_of(&pool, ana, "11.222.333/0001-81").await;
-        let directory = PartyCompanyDirectory::new(pool.clone());
-
-        let name = tasks::CompanyDirectory::name(&directory, company_id).await;
-        sqlx::query("UPDATE party.companies SET deleted_at = now() WHERE id = $1")
-            .bind(company_id)
-            .execute(&pool)
-            .await
-            .unwrap();
-        let removed = tasks::CompanyDirectory::name(&directory, company_id).await;
-
-        assert_eq!(name.unwrap().as_deref(), Some("Cerealista"));
-        assert_eq!(removed.unwrap(), None);
     }
 
     #[sqlx::test]

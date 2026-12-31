@@ -27,13 +27,11 @@ use crate::application::repositories::traits::task_repository::{
     TaskFilter, TaskNotice, TaskRepository,
 };
 use crate::application::repositories::traits::task_step_repository::TaskStepRepository;
-use crate::application::repositories::traits::unit_of_work::{
-    Changes, ROUTINE_LIMIT_CONFLICT, Stored, UnitOfWork,
-};
+use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
 use crate::enterprise::entities::area::Area;
 use crate::enterprise::entities::attachment::Attachment;
 use crate::enterprise::entities::observation::Observation;
-use crate::enterprise::entities::routine::{MAX_ACTIVE_ROUTINES, Routine};
+use crate::enterprise::entities::routine::Routine;
 use crate::enterprise::entities::routine_run::RoutineRun;
 use crate::enterprise::entities::sector::Sector;
 use crate::enterprise::entities::task::Task;
@@ -410,26 +408,11 @@ impl FakeStore {
             if stored.as_ref().map(place) != Some(place(routine)) {
                 self.check_place(routine)?;
             }
-            if matches!(change, Stored::New(_)) {
-                self.check_limit(routine.company_id())?;
-            }
         }
         for run in &changes.runs {
             if self.run(run.id).map(|stored| stored.version) != Some(run.version) {
                 return Err(conflict("routine_runs"));
             }
-        }
-        Ok(())
-    }
-
-    fn check_limit(&self, company_id: Uuid) -> Result<(), RepositoryError> {
-        let active = self
-            .routines()
-            .iter()
-            .filter(|routine| routine.company_id() == company_id && !routine.is_removed())
-            .count();
-        if active as i64 >= MAX_ACTIVE_ROUTINES {
-            return Err(conflict(ROUTINE_LIMIT_CONFLICT));
         }
         Ok(())
     }
@@ -1219,16 +1202,7 @@ impl RoutineRepository for FakeStore {
             .filter(|routine| !routine.is_removed())
             .map(Routine::company_id)
             .collect();
-        let runs = self.runs();
-        let newest = |company_id: Uuid| {
-            runs.iter()
-                .filter(|run| run.company_id == company_id)
-                .map(|run| run.day)
-                .max()
-        };
-        let mut companies: Vec<Uuid> = companies.into_iter().collect();
-        companies.sort_by_key(|company_id| (newest(*company_id), *company_id));
-        Ok(companies)
+        Ok(companies.into_iter().collect())
     }
 
     async fn active(&self, company_id: Uuid) -> Result<Vec<Routine>, RepositoryError> {

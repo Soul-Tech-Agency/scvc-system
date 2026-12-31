@@ -45,8 +45,8 @@ configure({ asyncUtilTimeout: 5_000 });
 
 const TWIN_ID = "0c000000-0000-4000-8000-000000000003";
 const READS = ["bank_statement:reconcile", "transaction:read", "account:read"];
-const FEE_LINE = nb("Lançar 27/07/2026, −R$ 47,00, CESTA DE RELACIONAMENTO");
-const INCOME_LINE = nb("Lançar 12/07/2026, R$ 1.200,00, LINHA SINTETICA");
+const FEE_LINE = nb("Lançar 27/07/2026, −R$ 47,00");
+const INCOME_LINE = nb("Lançar 12/07/2026, R$ 1.200,00");
 const MORE = "Mais detalhes (opcional)";
 
 const page = <ReconciliationPage accountId={ACCOUNT_ID} month={MONTH} />;
@@ -109,20 +109,6 @@ describe('"Lançar" on a line missing in the system', () => {
     expect(screen.queryByRole("button", { name: FEE_LINE })).not.toBeInTheDocument();
   });
 
-  it("names the button by the bank's text, so two lines of the same day and value are told apart", async () => {
-    serve(() => missing([aSampleLine(), aSampleLine({ id: TWIN_ID, memo_display: "TARIFA TED" })]));
-    const sent = servePosts(() => null);
-    renderPage(page);
-
-    expect(await screen.findAllByRole("button", { name: FEE_LINE })).toHaveLength(1);
-    await openWindow(nb("Lançar 27/07/2026, −R$ 47,00, TARIFA TED"));
-    await choose("Categoria", "Tarifas bancárias");
-    await press("Lançar saída");
-
-    await windowClosed();
-    expect(sent.map(({ line }) => line)).toEqual([TWIN_ID]);
-  });
-
   it("isn't on a closed account (AC-9)", async () => {
     serve(() => missing([aSampleLine()], { state: "closed" }));
     renderPage(page);
@@ -134,7 +120,7 @@ describe('"Lançar" on a line missing in the system', () => {
   it("opens with what the bank says, the despesas, and the text without the CPF (AC-2, AC-3)", async () => {
     serve(() => missing([aSampleLine({ memo_display: "PIX ENVIADO 123.456.789-09 JOSE" })]));
     renderPage(page);
-    const dialog = await openWindow(nb("Lançar 27/07/2026, −R$ 47,00, PIX ENVIADO 123.456.789-09 JOSE"));
+    const dialog = await openWindow();
 
     expect(dialog).toHaveAccessibleDescription(nb("Sicredi Principal · 27/07/2026 · Saída de R$ 47,00"));
     const category = within(dialog).getByRole("combobox", { name: "Categoria" });
@@ -420,7 +406,7 @@ describe("a refused entry", () => {
   it("says that the line already has an entry apart from it, and doesn't let it be sent again", async () => {
     serve(() => missing([aSampleLine({ suggestions: ["t1"] })]));
     const message =
-      "Já existe um lançamento de R$ 47,00 em 26/07/2026 que foi separado desta linha. Concilie ou estorne esse lançamento antes de lançar de novo. Se for outro pagamento, use “Novo lançamento”.";
+      "Já existe um lançamento de R$ 47,00 em 27/07/2026 que foi separado desta linha. Concilie, corrija ou remova esse lançamento antes de lançar de novo.";
     failWith("post", POST_LINE_PATH, 409, apiError("line_already_posted", message));
     renderPage(page);
     const dialog = await openWindow();

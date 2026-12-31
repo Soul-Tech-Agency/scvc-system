@@ -164,7 +164,7 @@ describe("ChecklistItemsField", () => {
   });
 
   it("asks for the text of an empty item, on it", async () => {
-    render(<Harness items={["Ração", "", "Ovos"]} />);
+    render(<Harness items={["Ração", ""]} />);
     saved.mockClear();
     await userEvent.click(button("Salvar"));
     const empty = screen.getByRole("textbox", { name: "Item 2" });

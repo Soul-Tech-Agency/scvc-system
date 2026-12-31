@@ -76,7 +76,7 @@ The items are the copy made with the run: a change to the routine does not touch
 
 - **Pending run, a person who may conclude:** each item is a `Checkbox` row (the label is the item's text, up to 200 characters, wrapping). Nothing is saved until the run is concluded, and the page says so: "O que você marcar só fica registrado quando concluir a rotina." A line "2 de 3 marcados" (a polite status when it changes) counts them. A run with no items shows "Esta rotina não tem itens. Conclua quando terminar." and the button.
 - **The marks stay in the tab** (`lib/drafts.ts`, `execucao:{id}`, per person and company, 8 hours since the last one): leaving the page, reloading it or signing in again after the session expired brings them back. Closing the tab, "Sair" and changing the company clear them. The browser asks nothing on leaving.
-- **"Concluir rotina"** opens a `ConfirmDialog` (`default`): title "Concluir a rotina {título}?"; text "Todos os itens foram marcados." or "2 itens ficaram sem marcar." (1: "1 item ficou sem marcar."; neither for a run with no items), always followed by "Depois de concluída, a rotina não muda."; and, below, the list of the unmarked items. Buttons "Cancelar" and "Concluir rotina" (pending "Concluindo…"). Call `POST /routine-runs/{id}/conclude` with `{ checked_item_ids: [...] }` (`tasks_routine_run_conclude`). Success: toast "Rotina concluída."; the page becomes the concluded view with the focus on its title; the person goes back by the breadcrumb link.
+- **"Concluir rotina"** opens a `ConfirmDialog` (`default`): title "Concluir a rotina {título}?"; text "Todos os itens foram marcados." or "2 itens ficaram sem marcar." (1: "1 item ficou sem marcar."; neither for a run with no items), always followed by "Depois de concluída, a rotina não muda."; and, below, the list of the unmarked items. Buttons "Cancelar" and "Concluir rotina" (pending "Concluindo…"). Call `POST /routine-runs/{id}/conclude` with `{ checked_item_ids: [...] }` (`tasks_routine_run_conclude`). Success: toast "Rotina concluída."; the page becomes the concluded view with the focus on its title; the person goes on to Hoje by the breadcrumb link.
 - **No answer is never a guess.** The call waits 15 seconds. After any error the page reads the run again, for at most 3 seconds: if it is concluded, that is the result (the first tap had arrived, or somebody else concluded it). Otherwise the dialog stays open with everything marked, and the person taps again; a second conclusion of the same run ends in this reading, not in an error.
 - **What was marked and is not in the concluded run** (somebody else concluded with other items, or an earlier tap arrived with fewer) shows in an `Alert` (`warning`) at the top: "Você marcou e não ficou registrado:", the list of those items, and "Entendi", which clears it. It comes back with the page until then. There is no toast in this case.
 - **A new reading** (the person comes back to the tab) that brings the run concluded closes an open dialog by itself.
@@ -104,13 +104,13 @@ Not on the screen yet: the server refuses an observation on a run until its part
 | Pending, past | the badge "Não feita" and the line of the past day |
 | Concluded | the concluded view |
 | 403 | `ForbiddenState` |
-| 404 | `Not found` with "Voltar para Execuções", or "Voltar para Hoje" for who has no `routine:read` |
+| 404 | `Not found` with "Voltar para Hoje" |
 | Error | `Alert` (destructive) with the API's message and "Tentar de novo" |
 | Offline | the shell's banner; concluding needs the signal |
 
 ## Responsive
 
-360 px is the design: the items full width at 56 px, the bar fixed at the bottom with the one button, full width, and the safe-area padding, and `scroll-margin-bottom` on the checkboxes. The breadcrumb is a single link: "Hoje" for the person's own run of today and for who has no `routine:read`, "Execuções" for the others. From 768 px, `max-w-2xl` and the button at the end of the list.
+360 px is the design: the items full width at 56 px, the bar fixed at the bottom with the one button, full width, and the safe-area padding, and `scroll-margin-bottom` on the checkboxes. The breadcrumb is the single link "Hoje". From 768 px, `max-w-2xl` and the button at the end of the list.
 
 ## Accessibility
 

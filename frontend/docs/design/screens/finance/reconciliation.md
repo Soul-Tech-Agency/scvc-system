@@ -115,7 +115,7 @@ A card account is the same mode; its text says "fatura" nowhere: a card closes b
 
 ## "Lançar"
 
-On each line of "No extrato, falta no sistema", under the description: `Button` `outline` `sm` (44 px on phones), named "Lançar 12/11/2026, −R$ 35,00, TARIFA PACOTE" (the bank's text tells two lines of the same day and value apart). Only for who has `bank_statement:reconcile` **and** `transaction:create`, while the account is open. It doesn't tick the line. The window (`period-close/components/statement-post-dialog.tsx`, the finance `FormDialog`):
+On each line of "No extrato, falta no sistema", under the description: `Button` `outline` `sm` (44 px on phones), named "Lançar 12/11/2026, −R$ 35,00". Only for who has `bank_statement:reconcile` **and** `transaction:create`, while the account is open. It doesn't tick the line. The window (`period-close/components/statement-post-dialog.tsx`, the finance `FormDialog`):
 
 ```
 Lançar do extrato
@@ -136,19 +136,19 @@ Contas a pagar   Fazer uma transferência
 |---|---|---|---|---|
 | account, date, direction, value | fixed text, wraps on phones | the line's | | read by the server from the line |
 | "Categoria" | `CategorySelect`: only despesas for a saída, receitas for an entrada | yes, empty | "Escolha a categoria." | `category_id` |
-| "Descrição" | `Input`, 200 letters | yes, the memo without CPF and CNPJ (11 or 14 digits, with or without punctuation; a CNPJ with letters only with its punctuation), cut at 200 | "Escreva a descrição." | `description` |
+| "Descrição" | `Input`, 200 letters | yes, the memo without CPF and CNPJ (11 or 14 digits, with or without punctuation), cut at 200 | "Escreva a descrição." | `description` |
 | "Safra", "Talhão (opcional)" | `PlantingDetails`, the closed details of "Novo lançamento"; only a farm's saída | no | | `planting_id` |
 
 - **Similar entries** (the line has suggestions): a warning, part of the window's description, that never blocks. Two or more: "O sistema já tem 2 lançamentos de R$ 500,00 perto desta data. Se um deles for este dinheiro, feche e use Conciliar."; `suggestions_truncated`: "O sistema já tem mais de 10 lançamentos…".
 - An entrada has "Contas a receber" and "Lançar entrada". The links to the bills need `title:read`; the transfer form opens with this account as "Sai da conta" for a saída. The links leave the page, nothing is saved.
 - **Saved:** the entry and its match together. The window closes, the figures update, and the line is in "Conciliados" with "Manual", "por {nome} em {dd/mm}". Toast and polite status: "Lançado e conciliado. Diferença {valor}.". The focus goes to the "Lançar" now in that position; with none, to the list's heading, or to the page's title when everything is matched.
-- **Undone** with "Desfazer conciliação", the line and the entry go back to their lists and stay apart, also when a person had matched them: the system doesn't join them again by itself, a person can. While an entry taken off the line that way is in "No sistema, falta no extrato", "Lançar" on the line is refused (`line_already_posted`), whatever the entry is (typed by hand, the payment of a bill, a transfer) and whatever its day and value.
+- **Undone** with "Desfazer conciliação", the line and the entry go back to their lists and stay apart. While that entry keeps the line's date and value, "Lançar" on the line is refused (`line_already_posted`).
 
 | Answer | What the user sees |
 |---|---|
 | 409 `already_matched`, 404 `statement_line_gone` | the window closes, toast with the server's sentence, the page reads again |
 | 422 `period_closed` | the window closes, the page's `Alert` with the server's sentence |
-| 409 `line_already_posted` | alert in the window: "Já existe um lançamento de R$ 35,00 em 12/11/2026 que foi separado desta linha. Concilie ou estorne esse lançamento antes de lançar de novo. Se for outro pagamento, use “Novo lançamento”." The date and the value are the entry's, not the line's (of a group, one of its entries); the button is off |
+| 409 `line_already_posted` | alert in the window: "Já existe um lançamento de R$ 35,00 em 12/11/2026 que foi separado desta linha. Concilie, corrija ou remova esse lançamento antes de lançar de novo."; the button is off |
 | 422 `category_kind_mismatch`; `invalid` on the description or the plantio | on the field |
 | 422 `invalid` on the date (before the account's opening), 403, any other 404 or 409 | alert in the window, which keeps what was typed; the categories and the plantios are read again when one of them may be gone |
 | No answer | the window stays; sending again uses the same key: "Este registro já tinha sido salvo. Nada foi duplicado." |
@@ -179,7 +179,7 @@ The selection lives in the page's state, not in the URL; changing the month, the
 | Salvar saldo | stores the typed statement balance. The 200 `data` is the reconciliation, or `null` for a caller without both reads (`transaction:read` and `account:read`; ADR 0045 R7.2): then the toast "Saldo informado." only (approved by the Maestro under the user's delegation of 2026-12-19), with no reconciliation refresh and no navigation (the page is not readable by that caller anyway); with `data`, the page refreshes from it | `PUT /accounts/{id}/statements/{yyyy-MM}/balance` `{ balance_cents }` |
 | Conciliar | matches the selection | `POST /accounts/{id}/reconciliations/{yyyy-MM}/matches` `{ line_ids, transaction_ids }`; 422 on unequal totals |
 | Lançar | registers the entry of a line and its match, together; 201, or 200 when it was already saved | `POST /accounts/{id}/reconciliations/{yyyy-MM}/lines/{line_id}/transaction` `{ category_id, description, planting_id? }` with `Idempotency-Key` (`finance_statement_line_post`) |
-| Desfazer conciliação | removes a match, by hand or automatic, and the system never makes that pair again by itself; no confirmation (it only moves rows back to the lists, and a person can match them again); toast "Conciliação desfeita." with no undo | `DELETE /accounts/{id}/reconciliations/{yyyy-MM}/matches/{match_id}` |
+| Desfazer conciliação | removes a match; no confirmation (it only moves rows back to the lists and can be redone); toast "Conciliação desfeita." with no undo | `DELETE /accounts/{id}/reconciliations/{yyyy-MM}/matches/{match_id}` |
 | Fechar {conta} em {mm/aaaa} | `CloseAccountDialog` | `POST /accounts/{id}/period-closes` |
 | Reabrir | `ReopenAccountDialog` | `POST /accounts/{id}/period-closes/{yyyy-MM}/reopen` |
 

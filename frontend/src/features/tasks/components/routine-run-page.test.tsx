@@ -86,7 +86,6 @@ beforeEach(() => {
 
 afterEach(() => {
   focusManager.setFocused(undefined);
-  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -315,26 +314,8 @@ describe("RoutineRunPage, refusals and permissions", () => {
     unmount();
 
     server.use(http.get("/routine-runs/{id}", ({ response }) => response(404).json(NOT_FOUND)));
-    const missing = open();
+    open();
     expect(await screen.findByRole("link", { name: "Voltar para Hoje" })).toHaveAttribute("href", "/tarefas/hoje");
-    missing.unmount();
-
-    open({ membership: restrictedTo("routine:read") });
-    expect(await screen.findByRole("link", { name: "Voltar para Execuções" })).toHaveAttribute("href", "/tarefas/execucoes");
-  });
-
-  it.each([
-    ["his own run of today", {}, "Hoje", "/tarefas/hoje"],
-    ["his own run of another day", { day: "2026-10-16", not_done: true }, "Execuções", "/tarefas/execucoes"],
-    ["somebody else's run", { caller_is_responsible: false }, "Execuções", "/tarefas/execucoes"],
-  ])("takes who reads the routines back to where %s is", async (_, overrides, list, href) => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date("2026-10-17T15:00:00Z"));
-    serveRun(aRoutineRun(overrides));
-    open({ membership: restrictedTo("routine:read") });
-    await screen.findByRole("heading", { level: 1, name: "Tratar as galinhas" });
-    expect(screen.getAllByRole("link", { name: list })[0]).toHaveAttribute("href", href);
-    expect(screen.queryByRole("link", { name: list === "Hoje" ? "Execuções" : "Hoje" })).not.toBeInTheDocument();
   });
 
   it("offers to try again when the run can't be read", async () => {

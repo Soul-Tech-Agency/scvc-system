@@ -1,14 +1,11 @@
 use std::sync::Arc;
-use std::time::Duration;
 
 use chrono::NaiveDate;
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::{Actor, Caller, RepositoryError, UseCaseError};
-use tokio::time::timeout;
+use shared_kernel::{Actor, Caller, UseCaseError};
 
 use super::missing_runs;
-use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::repositories::traits::routine_repository::RoutineRepository;
 use crate::application::repositories::traits::routine_run_repository::RoutineRunRepository;
 use crate::application::repositories::traits::unit_of_work::{Changes, UnitOfWork};
@@ -16,9 +13,6 @@ use crate::application::usecases::require_system;
 use crate::enterprise::entities::routine::first_day;
 use crate::enterprise::entities::routine_run::RoutineRun;
 use crate::enterprise::value_objects::brasilia::today;
-
-/// A company that takes longer than this waits for the next run, and the others go on.
-const COMPANY_AT_MOST: Duration = Duration::from_secs(30);
 
 pub struct CreateRoutineRunsRequest;
 
@@ -29,12 +23,9 @@ pub struct CreateRoutineRunsResponse {
     pub failures: Vec<UseCaseError>,
 }
 
-/// The job of every 15 minutes. A removed company gets no new runs; the days it missed follow the
-/// same rule when it is brought back.
 pub struct CreateRoutineRunsUseCase {
     routines: Arc<dyn RoutineRepository>,
     runs: Arc<dyn RoutineRunRepository>,
-    companies: Arc<dyn CompanyDirectory>,
     unit_of_work: Arc<dyn UnitOfWork>,
 }
 
@@ -42,13 +33,11 @@ impl CreateRoutineRunsUseCase {
     pub fn new(
         routines: Arc<dyn RoutineRepository>,
         runs: Arc<dyn RoutineRunRepository>,
-        companies: Arc<dyn CompanyDirectory>,
         unit_of_work: Arc<dyn UnitOfWork>,
     ) -> Self {
         Self {
             routines,
             runs,
-            companies,
             unit_of_work,
         }
     }
@@ -65,10 +54,7 @@ impl CreateRoutineRunsUseCase {
         let mut failures = Vec::new();
         for company_id in self.routines.companies().await? {
             let actor = Actor::system(caller.request_id(), company_id);
-            let created = timeout(COMPANY_AT_MOST, self.create(&actor, today))
-                .await
-                .unwrap_or_else(|late| Err(RepositoryError::Unexpected(Box::new(late)).into()));
-            match created {
+            match self.create(&actor, today).await {
                 Ok(runs) => made += runs,
                 Err(error) => {
                     tracing::error!(
@@ -88,9 +74,6 @@ impl CreateRoutineRunsUseCase {
 
     async fn create(&self, actor: &Actor, today: NaiveDate) -> Result<usize, UseCaseError> {
         let company_id = actor.company_id();
-        if self.companies.name(company_id).await?.is_none() {
-            return Ok(0);
-        }
         let routines = self.routines.active(company_id).await?;
         let made = self.runs.made(company_id, first_day(today)).await?;
         let runs: Vec<RoutineRun> = routines
@@ -118,7 +101,6 @@ impl CreateRoutineRunsUseCase {
 
 #[cfg(test)]
 mod tests {
-    use async_trait::async_trait;
     use uuid::Uuid;
 
     use super::*;
@@ -129,7 +111,6 @@ mod tests {
         CreateRoutineRunsUseCase::new(
             world.store.clone(),
             world.store.clone(),
-            world.companies.clone(),
             world.store.clone(),
         )
     }
@@ -209,67 +190,6 @@ mod tests {
             .collect();
         recorded.sort();
         assert_eq!(recorded, expected);
-    }
-
-    #[tokio::test]
-    async fn a_removed_company_gets_no_runs_and_brought_back_the_ones_of_the_last_days() {
-        let world = World::new();
-        let area = world.area("Animais");
-        let joao = [PersonRef::Member(world.joao)];
-        let routine = world.routine_since(&area, &joao, days_from_today(-20));
-        world.companies.remove(world.company_id);
-
-        let removed = run(&world).await;
-        let recorded = world.store.actions().len();
-        world.companies.bring_back(world.company_id);
-        let back = run(&world).await;
-
-        assert_eq!((removed, recorded, back), (0, 0, 7));
-        assert_eq!(
-            days(&world, routine.id()),
-            (-6..=0).map(days_from_today).collect::<Vec<_>>()
-        );
-    }
-
-    /// Never answers for one company.
-    struct Stuck(Uuid);
-
-    #[async_trait]
-    impl CompanyDirectory for Stuck {
-        async fn name(&self, company_id: Uuid) -> Result<Option<String>, UseCaseError> {
-            if company_id == self.0 {
-                std::future::pending::<()>().await;
-            }
-            Ok(Some("Fazenda Exemplo".to_string()))
-        }
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_company_that_takes_too_long_does_not_hold_the_ones_after_it() {
-        let world = World::new();
-        let area = world.area("Animais");
-        world.routine(&area, &[PersonRef::Member(world.joao)], &[]);
-        let next = World {
-            store: world.store.clone(),
-            ..World::new()
-        };
-        let next_area = next.area("Pátio");
-        next.routine(&next_area, &[PersonRef::Member(next.joao)], &[]);
-        let usecase = CreateRoutineRunsUseCase::new(
-            world.store.clone(),
-            world.store.clone(),
-            Arc::new(Stuck(world.company_id)),
-            world.store.clone(),
-        );
-
-        let response = usecase
-            .handle(&Caller::system(None), CreateRoutineRunsRequest)
-            .await
-            .unwrap();
-
-        assert_eq!((response.data, response.failures.len()), (1, 1));
-        let companies: Vec<Uuid> = world.store.runs().iter().map(|r| r.company_id).collect();
-        assert_eq!(companies, [next.company_id]);
     }
 
     #[tokio::test]

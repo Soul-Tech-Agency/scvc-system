@@ -4,19 +4,17 @@ use std::sync::Arc;
 use chrono::NaiveDate;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, key_reused, once, record_removed};
-use shared_kernel::{Actor, RepositoryError, UseCaseError};
+use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{SentRecurrence, labels_of, routine_state};
-use crate::application::repositories::traits::unit_of_work::{
-    Changes, ROUTINE_LIMIT_CONFLICT, Stored, UnitOfWork,
-};
+use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
 use crate::application::usecases::labels::{Labels, Lookups};
 use crate::application::usecases::require_active_area;
 use crate::application::usecases::responsibles::{self, Choice};
 use crate::application::usecases::routine_run::missing_runs;
 use crate::application::usecases::task::require_sector_of_area;
-use crate::enterprise::entities::routine::{ItemInput, NewRoutine, Routine, routine_limit};
+use crate::enterprise::entities::routine::{ItemInput, NewRoutine, Routine};
 use crate::enterprise::value_objects::brasilia::today;
 use crate::enterprise::value_objects::people::RESPONSIBLES;
 use crate::enterprise::value_objects::person_ref::PersonRef;
@@ -42,13 +40,6 @@ pub struct RegisterRoutineResponse {
 pub struct RegisterRoutineUseCase {
     lookups: Lookups,
     unit_of_work: Arc<dyn UnitOfWork>,
-}
-
-fn not_saved(error: RepositoryError) -> UseCaseError {
-    match error {
-        RepositoryError::Conflict(what) if what == ROUTINE_LIMIT_CONFLICT => routine_limit().into(),
-        error => error.into(),
-    }
 }
 
 impl RegisterRoutineUseCase {
@@ -154,8 +145,7 @@ impl RegisterRoutineUseCase {
                 attempt: attempt.map(|attempt| (attempt.clone(), id)),
                 ..Changes::default()
             })
-            .await
-            .map_err(not_saved)?;
+            .await?;
         Ok(id)
     }
 }
@@ -168,7 +158,6 @@ mod tests {
     use super::*;
     use crate::application::usecases::fixtures::{World, days_from_today, integration};
     use crate::enterprise::entities::area::Area;
-    use crate::enterprise::entities::routine::MAX_ACTIVE_ROUTINES;
     use crate::enterprise::value_objects::recurrence::RecurrenceKind;
 
     fn usecase(world: &World) -> RegisterRoutineUseCase {
@@ -244,38 +233,6 @@ mod tests {
         assert_eq!(after["items"], json!(["Ração", "Água", "Ovos"]));
         assert_eq!(after["recurrence"]["kind"], "daily");
         assert!(action.personal_fields.is_empty());
-    }
-
-    #[tokio::test]
-    async fn a_company_has_up_to_200_active_routines() {
-        let world = World::new();
-        let area = world.area("Animais");
-        let joao = vec![PersonRef::Member(world.joao)];
-        world.removed_routine(&area, &joao);
-        for _ in 1..MAX_ACTIVE_ROUTINES {
-            world.routine(&area, &joao, &[]);
-        }
-        let usecase = usecase(&world);
-
-        let last = usecase
-            .handle(&world.owner(), request(&area, joao.clone()))
-            .await;
-        let one_more = usecase.handle(&world.owner(), request(&area, joao)).await;
-
-        assert!(last.is_ok());
-        match one_more {
-            Err(UseCaseError::Domain(DomainError::Rule { code, message })) => {
-                assert_eq!(code, "routine_limit");
-                assert_eq!(
-                    message,
-                    "Esta companhia já tem 200 rotinas ativas. Remova uma que não usa mais para cadastrar outra."
-                );
-            }
-            Err(other) => panic!("expected routine_limit, got {other:?}"),
-            Ok(_) => panic!("expected routine_limit, got a routine"),
-        }
-        assert_eq!(world.store.routines().len(), 201);
-        assert_eq!(world.store.runs().len(), 1);
     }
 
     #[tokio::test]

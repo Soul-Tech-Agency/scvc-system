@@ -12,7 +12,7 @@ use super::matches::{NOT_IN_MONTH, Scope, already_matched, authorize, picked_sta
 use super::reconciliation::{ReconciliationReader, ReconciliationView};
 use crate::application::ports::planting_directory::PlantingDirectory;
 use crate::application::repositories::traits::bank_statement_repository::{
-    NewMatch, Pick, StatementAccount, SystemEntry,
+    NewMatch, Pick, StatementAccount, SystemOrigin,
 };
 use crate::application::repositories::traits::unit_of_work::{
     STATEMENT_LINE_GONE, STATEMENT_LINE_MATCHED,
@@ -22,6 +22,7 @@ use crate::application::usecases::{
     Repositories, attempt_of, brl, conflict, period_lock, record_removed,
 };
 use crate::enterprise::entities::bank_statement::StatementLine;
+use crate::enterprise::statement::reconcile::Exclusion;
 use crate::enterprise::value_objects::calendar::format_date;
 use crate::enterprise::value_objects::cash_direction::CashDirection;
 
@@ -132,8 +133,8 @@ impl PostStatementLineUseCase {
         if matched {
             return Err(already_matched());
         }
-        if let Some(entry) = taken_off(&scope, line) {
-            return Err(line_already_posted(entry));
+        if already_posted(&scope, line) {
+            return Err(line_already_posted(line));
         }
 
         let direction = if line.amount < 0 {
@@ -178,7 +179,7 @@ impl PostStatementLineUseCase {
             }],
             transactions: vec![Pick {
                 id: transaction.id(),
-                amount: line.amount,
+                amount: transaction.signed_amount(),
             }],
         };
         changes.actions.push(
@@ -198,17 +199,23 @@ impl PostStatementLineUseCase {
     }
 }
 
-/// The lançamento "Desfazer" took off this line, of any kind, day or value, while nothing matches it:
-/// another one would repeat the same money.
-fn taken_off<'a>(scope: &'a Scope, line: &StatementLine) -> Option<&'a SystemEntry> {
-    let loaded = &scope.loaded;
-    loaded
-        .exclusions
-        .iter()
-        .filter(|pair| pair.line_id == line.id)
-        .map(|pair| pair.transaction_id)
-        .filter(|id| loaded.reconciliation.missing_in_statement.contains(id))
-        .find_map(|id| loaded.entries.iter().find(|entry| entry.id == id))
+/// Whether "Desfazer" took off this line a lançamento of its date and value that nothing matches
+/// since: another one would repeat the same money.
+fn already_posted(scope: &Scope, line: &StatementLine) -> bool {
+    scope.loaded.entries.iter().any(|entry| {
+        entry.origin == SystemOrigin::Manual
+            && entry.occurred_on == line.posted_on
+            && entry.amount == line.amount
+            && scope.loaded.exclusions.contains(&Exclusion {
+                line_id: line.id,
+                transaction_id: entry.id,
+            })
+            && scope
+                .loaded
+                .reconciliation
+                .missing_in_statement
+                .contains(&entry.id)
+    })
 }
 
 fn line_gone() -> UseCaseError {
@@ -220,13 +227,13 @@ fn line_gone() -> UseCaseError {
     .into()
 }
 
-fn line_already_posted(entry: &SystemEntry) -> UseCaseError {
+fn line_already_posted(line: &StatementLine) -> UseCaseError {
     conflict(
         "line_already_posted",
         &format!(
-            "Já existe um lançamento de {} em {} que foi separado desta linha. Concilie ou estorne esse lançamento antes de lançar de novo. Se for outro pagamento, use “Novo lançamento”.",
-            brl(entry.amount.abs()),
-            format_date(entry.occurred_on)
+            "Já existe um lançamento de {} em {} que foi separado desta linha. Concilie ou estorne esse lançamento antes de lançar de novo.",
+            brl(line.amount.abs()),
+            format_date(line.posted_on)
         ),
     )
 }

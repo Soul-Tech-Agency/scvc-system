@@ -19,7 +19,7 @@ pub mod outbox {
     pub async fn delete(conn: &mut PgConnection, id: Uuid) -> Result<(), RepositoryError>;
     pub async fn retry(conn: &mut PgConnection, id: Uuid, error: &str) -> Result<(), RepositoryError>;
     pub async fn requeue(conn: &mut PgConnection, id: Option<Uuid>, event_type: Option<&str>) -> Result<u64, RepositoryError>;
-    pub async fn purge_company(conn: &mut PgConnection, company_id: Uuid, delivered_types: &[String], kept_types: &[&str]) -> Result<Vec<(String, i64)>, RepositoryError>;
+    pub async fn purge_company(conn: &mut PgConnection, company_id: Uuid, delivered_types: &[String]) -> Result<u64, RepositoryError>;
 }
 
 pub mod inbox {
@@ -61,7 +61,7 @@ WHERE failed_at IS NOT NULL AND NOT sensitive
   AND ($2::text IS NULL OR event_type = $2);
 ```
 
-- `purge_company` is used only by `app`'s `CompanyPurged` subscriber. It puts the company's failed events of `kept_types` back in the queue, as `requeue` does, a change record without its `before` and `after`, then deletes the ones that failed for good and the ones of a type outside `delivered_types` (the types with a subscriber), and returns how many of each type:
+- `purge_company` is used only by `app`'s `CompanyPurged` subscriber. It puts the company's failed events of `kept_types` back in the queue, as `requeue` does, then deletes the ones that failed for good and the ones of a type outside `delivered_types` (the types with a subscriber), and returns how many of each type:
 
 ```sql
 DELETE FROM outbox.events

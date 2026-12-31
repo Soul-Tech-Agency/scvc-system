@@ -217,7 +217,7 @@ export function LinesPane({
                               size="sm"
                               data-post-line=""
                               className="max-md:h-11"
-                              aria-label={POST_TEXTS.openLine(date, line.amount_cents, memo)}
+                              aria-label={POST_TEXTS.openLine(date, line.amount_cents)}
                               onClick={() => onPost(line, index)}
                             >
                               {POST_TEXTS.open}

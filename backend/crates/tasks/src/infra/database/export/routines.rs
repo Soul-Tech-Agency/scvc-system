@@ -99,10 +99,6 @@ struct RunRow {
     routine_id: Uuid,
     day: NaiveDate,
     title: String,
-    area_id: Uuid,
-    area_name: String,
-    sector_id: Option<Uuid>,
-    sector_name: Option<String>,
     concluded_by: Option<Uuid>,
     concluded_at: Option<DateTime<Utc>>,
     checked: Option<String>,
@@ -124,12 +120,9 @@ pub async fn runs(
     company_id: Uuid,
 ) -> Result<ExportEntry, RepositoryError> {
     let rows: Vec<RunRow> = sqlx::query_as(
-        "SELECT run.id, run.routine_id, run.day, run.title, run.area_id, a.name AS area_name,
-                run.sector_id, s.name AS sector_name, run.concluded_by, run.concluded_at,
+        "SELECT run.id, run.routine_id, run.day, run.title, run.concluded_by, run.concluded_at,
                 items.checked, items.unchecked
          FROM tasks.routine_runs run
-         JOIN tasks.areas a ON a.id = run.area_id
-         LEFT JOIN tasks.sectors s ON s.id = run.sector_id
          CROSS JOIN LATERAL (
            SELECT string_agg(i.text, ' | ' ORDER BY i.position) FILTER (WHERE i.checked)
                     AS checked,
@@ -149,10 +142,6 @@ pub async fn runs(
         "Id da rotina",
         "Dia",
         "Rotina",
-        "Id da área",
-        "Área",
-        "Id do setor",
-        "Setor",
         "Status",
         "Id de quem concluiu",
         "Concluída em",
@@ -166,10 +155,6 @@ pub async fn runs(
             CsvField::uuid(row.routine_id),
             CsvField::date(row.day),
             CsvField::text(row.title),
-            CsvField::uuid(row.area_id),
-            CsvField::text(row.area_name),
-            row.sector_id.map(CsvField::uuid).unwrap_or_default(),
-            row.sector_name.map(CsvField::text).unwrap_or_default(),
             CsvField::text(status),
             row.concluded_by.map(CsvField::uuid).unwrap_or_default(),
             row.concluded_at

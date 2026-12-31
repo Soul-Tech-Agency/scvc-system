@@ -67,7 +67,7 @@ The three filters are remembered as on the other lists (`lib/remembered-screens.
 | Ver histórico | owner or `change_record:read` | `/auditoria/alteracoes?entidade=routine&registro={id}` |
 | Remover | owner or `routine:delete`; after a `Separator`, `text-destructive` | the confirmation below |
 
-**Remover (`simple`):** title "Remover a rotina {título}?"; text "Ela deixa de gerar execuções a partir de agora. As execuções que já existem continuam em Execuções. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Remover" (pending "Removendo…"). Success: toast "Rotina removida." and the list reloads. Call `DELETE /routines/{id}` (`tasks_routine_remove`). 404 (somebody removed it first) closes the dialog and reloads, without a toast; the other errors show in the dialog.
+**Remover (`simple`):** title "Remover a rotina {título}?"; text "Ela deixa de gerar execuções a partir de agora. As execuções que já existem continuam no histórico e no relatório. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Remover" (pending "Removendo…"). Success: toast "Rotina removida." and the list reloads. Call `DELETE /routines/{id}` (`tasks_routine_remove`). 404 (somebody removed it first) closes the dialog and reloads, without a toast; the other errors show in the dialog.
 
 ## Actions
 

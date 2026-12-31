@@ -1,7 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { randomMobile } from "./support/documents";
-import { company } from "./support/every-page";
 import { waitForHydration } from "./support/hydration";
 import { API_URL } from "./support/mock-api";
 import { BACKEND_LOG } from "./support/real-backend";
@@ -10,7 +9,6 @@ import {
   checkAccessible,
   dayInBrasilia,
   grain,
-  monthsAgo,
   newMember,
   newPartner,
   newWorld,
@@ -381,143 +379,4 @@ test("keeps a member's typed ticket out of the stock until the owner approves it
   expect((await ticket(wrong.id)).stock_status).not.toBe("posted");
   expect(await stock()).toBe(20_000_000);
   await picture(page, "g9-04-ticket-recusado");
-});
-
-type Entry = {
-  account_id: string;
-  direction: string;
-  amount: number;
-  occurred_on: string;
-  description: string;
-  origin: string;
-  planting_id: string | null;
-};
-
-const MONTH = monthsAgo(1);
-const FEE_DAY = `${MONTH}-15`;
-
-async function statementWithFees(world: World, memos: string[]) {
-  const account = await api<{ id: string }>(world, "post", "/accounts", {
-    name: "Banco Exemplo",
-    kind: "bank",
-    bank: { bank_code: "748", branch: "0101", number: "23456-7" },
-    opening_balance: 100_000,
-    opening_on: `${monthsAgo(2)}-01`,
-  });
-  await api(world, "post", "/categories", { name: "Tarifa E2E", kind: "expense" });
-  const [year, month] = MONTH.split("-").map(Number);
-  const day = (of: number) => `${MONTH.replace("-", "")}${String(of).padStart(2, "0")}000000[-3:GMT]`;
-  const lastDay = new Date(Date.UTC(year!, month!, 0)).getUTCDate();
-  const fees = memos.map(
-    (memo, index) =>
-      `<STMTTRN>\n<TRNTYPE>DEBIT</TRNTYPE>\n<DTPOSTED>${day(15)}</DTPOSTED>\n<TRNAMT>-35.00</TRNAMT>\n` +
-      `<FITID>9000000000${index}</FITID>\n<MEMO>${memo}</MEMO>\n</STMTTRN>\n`,
-  );
-  const balance = 1000 - 35 * memos.length;
-  const ofx =
-    "OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\nSECURITY:NONE\nENCODING:USASCII\nCHARSET:1252\nCOMPRESSION:NONE\n" +
-    "OLDFILEUID:NONE\nNEWFILEUID:NONE\n\n<OFX>\n<BANKMSGSRSV1>\n<STMTTRNRS>\n<TRNUID>1</TRNUID>\n<STMTRS>\n" +
-    "<CURDEF>BRL</CURDEF>\n<BANKACCTFROM>\n<BANKID>748</BANKID>\n<ACCTID>0000000101234567</ACCTID>\n" +
-    "<ACCTTYPE>CHECKING</ACCTTYPE>\n</BANKACCTFROM>\n<BANKTRANLIST>\n" +
-    `<DTSTART>${day(1)}</DTSTART>\n<DTEND>${day(lastDay)}</DTEND>\n${fees.join("")}</BANKTRANLIST>\n` +
-    `<LEDGERBAL>\n<BALAMT>${balance}.00</BALAMT>\n<DTASOF>${day(lastDay)}</DTASOF>\n</LEDGERBAL>\n` +
-    "</STMTRS>\n</STMTTRNRS>\n</BANKMSGSRSV1>\n</OFX>\n";
-  const sent = await world.request.post(`${API_URL}/accounts/${account.id}/statements/${MONTH}`, {
-    headers: { Origin: ORIGIN, "X-Company-Id": world.companyId },
-    multipart: { file: { name: "extrato.ofx", mimeType: "application/octet-stream", buffer: Buffer.from(ofx) } },
-  });
-  expect(sent.status(), await sent.text()).toBe(201);
-  return {
-    path: `/financeiro/fechamento/${MONTH}/${account.id}`,
-    accountId: account.id,
-    entries: () => api<Entry[]>(world, "get", `/transactions?account_id=${account.id}&per_page=100`),
-  };
-}
-
-const lineOf = (page: Page, memo: string) =>
-  page.getByRole("row").filter({ hasText: memo }).getByRole("button", { name: /^Lançar \d/ });
-
-test("posts each of two equal fees of the statement once, and refuses one already posted and separated", async ({
-  page,
-}) => {
-  test.setTimeout(150_000);
-  const world = await newWorld(page, "extrato");
-  const statement = await statementWithFees(world, ["TARIFA PACOTE", "TARIFA TED"]);
-  const dialog = page.getByRole("dialog", { name: "Lançar do extrato" });
-  const submit = dialog.getByRole("button", { name: "Lançar saída", exact: true });
-  const post = async (memo: string) => {
-    await lineOf(page, memo).click();
-    await choose(page, /^Categoria/, /^Tarifa E2E/);
-    await submit.click();
-  };
-
-  await open(page, statement.path);
-  await post("TARIFA PACOTE");
-  await expect(page.getByText(/Lançado e conciliado\. Diferença [−-]R\$\s35,00\./).first()).toBeVisible();
-  await expect(dialog).toBeHidden();
-  expect(await statement.entries()).toHaveLength(1);
-  await page.getByRole("button", { name: /^Conciliados/ }).click();
-  await expect(page.getByText("Manual", { exact: true })).toHaveCount(1);
-  await checkAccessible(page);
-  await picture(page, "g15-05-extrato-1280");
-  await page.setViewportSize({ width: 390, height: 800 });
-  expect(
-    await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
-    "page wider than the window at 390 px",
-  ).toBeLessThanOrEqual(1);
-  await picture(page, "g15-06-extrato-390");
-  await page.setViewportSize({ width: 1280, height: 800 });
-
-  await page.getByRole("button", { name: "Desfazer conciliação" }).click();
-  await expect(page.getByText("Conciliação desfeita.").first()).toBeVisible();
-  await post("TARIFA PACOTE");
-  await expect(
-    dialog.getByText(/^Já existe um lançamento de R\$\s35,00 em .+ que foi separado desta linha\./),
-  ).toBeVisible();
-  await expect(submit).toBeDisabled();
-  await checkAccessible(page);
-  await dialog.getByRole("button", { name: "Cancelar", exact: true }).click();
-
-  await post("TARIFA TED");
-  await expect(page.getByText(/Lançado e conciliado\. Diferença R\$\s0,00\./).first()).toBeVisible();
-  const entries = await statement.entries();
-  expect(entries.map((entry) => entry.description).sort()).toEqual(["TARIFA PACOTE", "TARIFA TED"]);
-  for (const entry of entries) {
-    expect(entry).toMatchObject({
-      account_id: statement.accountId,
-      direction: "out",
-      amount: 3_500,
-      occurred_on: FEE_DAY,
-      origin: "manual",
-    });
-  }
-});
-
-test("posts a fee of a farm's statement on a field of the harvest", async ({ page }) => {
-  test.setTimeout(120_000);
-  const farm = await company(page, "farm");
-  const { harvestId } = await grain(farm);
-  const property = await api<{ id: string }>(farm, "post", "/properties", { name: "Sítio E2E" });
-  const field = await api<{ id: string }>(farm, "post", "/fields", {
-    name: "Talhão E2E",
-    property_id: property.id,
-    area_m2: 242_000,
-  });
-  const planting = await api<{ id: string }>(farm, "post", "/plantings", {
-    field_id: field.id,
-    harvest_id: harvestId,
-    planted_area_m2: 242_000,
-  });
-  const statement = await statementWithFees(farm, ["TARIFA PACOTE"]);
-
-  await open(page, statement.path);
-  await lineOf(page, "TARIFA PACOTE").click();
-  await choose(page, /^Categoria/, /^Tarifa E2E/);
-  await page.getByRole("button", { name: "Mais detalhes (opcional)" }).click();
-  await choose(page, /^Talhão/, /Talhão E2E/);
-  await page.getByRole("button", { name: "Lançar saída", exact: true }).click();
-  await expect(page.getByText(/Lançado e conciliado\. Diferença R\$\s0,00\./).first()).toBeVisible();
-  expect(await statement.entries()).toMatchObject([
-    { amount: 3_500, occurred_on: FEE_DAY, planting_id: planting.id },
-  ]);
 });

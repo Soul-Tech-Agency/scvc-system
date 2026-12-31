@@ -155,7 +155,7 @@ describe("RoutineCreatePage", () => {
     expect(notify.success).toHaveBeenCalledWith("Rotina cadastrada.");
   });
 
-  it("types the list with Enter after each item, and registers only by the button, without the last empty line", async () => {
+  it("types the list with Enter between the items, and registers only by the button", async () => {
     const bodies = captureRegister();
     open(<RoutineCreatePage />, restrictedTo("routine:create", "routine:read"));
     await fillFirstStep();
@@ -163,14 +163,14 @@ describe("RoutineCreatePage", () => {
     await press("Continuar");
     await screen.findByRole("button", { name: "Adicionar item" });
     await press("Adicionar item");
-    for (const typed of ["Ração{Enter}", "Água{Enter}", "Ovos{Enter}"]) {
+    for (const typed of ["Ração{Enter}", "Água{Enter}", "Ovos"]) {
       await waitFor(() => expect(screen.getAllByRole("textbox").at(-1)).toHaveFocus());
       await userEvent.keyboard(typed);
     }
 
-    const list = () => screen.getAllByRole<HTMLInputElement>("textbox");
-    await waitFor(() => expect(list().map((input) => input.value)).toEqual(["Ração", "Água", "Ovos", ""]));
-    expect(list()[0]).toHaveAttribute("enterkeyhint", "next");
+    const list = screen.getAllByRole<HTMLInputElement>("textbox");
+    expect(list.map((input) => input.value)).toEqual(["Ração", "Água", "Ovos"]);
+    expect(list[0]).toHaveAttribute("enterkeyhint", "next");
     expect(bodies).toEqual([]);
 
     await press("Cadastrar rotina");

@@ -15,17 +15,6 @@ const TOO_MANY_ITEMS: &str = "A lista pode ter no máximo 30 itens.";
 const MAX_ITEMS: usize = 30;
 /// How far back a run not made yet is still made, for a server that was down.
 const DAYS_BACK: u64 = 6;
-/// How many routines not removed a company may have.
-pub const MAX_ACTIVE_ROUTINES: i64 = 200;
-
-pub fn routine_limit() -> DomainError {
-    DomainError::Rule {
-        code: "routine_limit",
-        message: format!(
-            "Esta companhia já tem {MAX_ACTIVE_ROUTINES} rotinas ativas. Remova uma que não usa mais para cadastrar outra."
-        ),
-    }
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChecklistItem {

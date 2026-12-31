@@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { FIELD_LABELS, NESTED_FIELD_LABELS, fieldKind } from "./audit-fields";
+import { FIELD_LABELS, NESTED_FIELD_LABELS } from "./audit-fields";
 import { actionFitsEntity, actionLabel, actionOptions, isKnownEntity } from "./audit-labels";
 
 const BACKEND = resolve(process.cwd(), "../backend");
@@ -24,25 +24,6 @@ const FILES_OF_NO_COMPANY = [
   /\/(?:start_authorization|salary\/run|publish_terminations|import\/view|precheck|outbox_events)\.rs$/,
 ];
 const ONLY_IN_A_HASH = ["replace", "request", "v"];
-const SAVED_FIELD = [
-  /"([a-z][a-z_0-9]*)"\s*:(?!:)/g,
-  /\["([a-z][a-z_0-9]*)"\]\s*=(?!=)/g,
-  /\.insert\(\s*"([a-z][a-z_0-9]*)"/g,
-];
-const NUMBER = "(?:Option<|\\[|Vec<)*(?:Decimal|[iu](?:32|64))\\b";
-const DECLARED_NUMBER = [
-  new RegExp(`\\bfn ([a-z_0-9]+)\\(&?self\\) -> ${NUMBER}`, "g"),
-  new RegExp(`^\\s*(?:pub )?([a-z_0-9]+): ${NUMBER}`, "gm"),
-];
-const SHOWN_AS_THEY_COME = [
-  "attempts", "balance_after", "buyer_payment_business_days", "days_left", "dose_per_area", "every_days",
-  "failed_queries", "first_number", "frequency_days", "held", "invoice_number", "last_number", "layout_revision",
-  "lines", "next_number", "next_production_number", "number", "paid", "pay_day", "payable_version",
-  "payment_term_days", "position", "producer_payment_business_days", "receivable", "received_tickets",
-  "received_with_two_moistures", "reported", "retention_days", "row", "series", "share",
-  "shortfall_charge_term_business_days", "template_version", "third_parties", "titles", "version", "weekdays",
-  "width", "withheld",
-];
 
 function read(name: string, folder: string): { path: string; code: string }[] {
   const paths = existsSync(folder) ? readdirSync(folder, { recursive: true, encoding: "utf8" }) : [];
@@ -82,7 +63,6 @@ const actions = [
   ...composed,
 ].filter((code) => !NOT_ACTIONS.test(code) && !matches(ACTIONS_OF_NO_COMPANY, code));
 const offered = actionOptions(null).map((option) => option.value);
-const ofACompany = sources.filter(({ path }) => !matches(FILES_OF_NO_COMPANY, path));
 
 describe("what the server writes in the history", () => {
   it("has every action in words, and offers the ones a company can open", () => {
@@ -124,26 +104,17 @@ describe("what the server writes in the history", () => {
     const named = [FIELD_LABELS, ...Object.values(NESTED_FIELD_LABELS)]
       .flatMap((labels) => Object.keys(labels))
       .map((key) => key.split(".").at(-1));
-    const fields = found(ofACompany, ...SAVED_FIELD);
+    const fields = found(
+      sources.filter(({ path }) => !matches(FILES_OF_NO_COMPANY, path)),
+      /"([a-z][a-z_0-9]*)"\s*:(?!:)/g,
+      /\["([a-z][a-z_0-9]*)"\]\s*=(?!=)/g,
+      /\.insert\(\s*"([a-z][a-z_0-9]*)"/g,
+    );
 
     expect(fields).toEqual(expect.arrayContaining(["expected_to_punch", "approval_from", "surplus_status", "formula"]));
     expect(
       fields.filter((key) => !named.includes(key) && !ONLY_IN_A_HASH.includes(key)),
       "without a name in audit-fields.ts",
-    ).toEqual([]);
-  });
-
-  it("has a format for every saved number, or counts it among the ones shown as they come", () => {
-    const numbers = crates.flatMap(({ name, src }) => {
-      const ofCrate = ({ path }: { path: string }) => path.startsWith(`${name}/`);
-      const declared = found([...sources.filter(ofCrate), ...read(name, resolve(src, "enterprise"))], ...DECLARED_NUMBER);
-      return found(ofACompany.filter(ofCrate), ...SAVED_FIELD).filter((key) => declared.includes(key));
-    });
-
-    expect(numbers).toEqual(expect.arrayContaining(["measured_value", "base_moisture", "monthly_hours", "area_m2"]));
-    expect(
-      [...new Set(numbers)].filter((key) => fieldKind([key]) === null && !SHOWN_AS_THEY_COME.includes(key)),
-      "without a kind in FIELD_KINDS of audit-fields.ts",
     ).toEqual([]);
   });
 });

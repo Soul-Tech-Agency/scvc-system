@@ -12,9 +12,6 @@ use crate::enterprise::entities::sector::Sector;
 use crate::enterprise::entities::task::{Task, UnnumberedTask};
 use crate::enterprise::entities::task_event::TaskEvent;
 
-/// The `Conflict` of a new routine in a company that already has `MAX_ACTIVE_ROUTINES`.
-pub const ROUTINE_LIMIT_CONFLICT: &str = "routine_limit";
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Stored<T> {
     New(T),

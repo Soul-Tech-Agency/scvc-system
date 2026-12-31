@@ -114,8 +114,7 @@ pub async fn requeue(
 
 /// Deletes the events of a purged company that nobody will deliver: the ones that failed for good
 /// and the ones of a type outside `delivered_types`, the types that have a subscriber. The failed
-/// ones of `kept_types` go back to the queue instead, a change record without its `before` and
-/// `after`. Answers how many it deleted of each type.
+/// ones of `kept_types` go back to the queue instead. Answers how many it deleted of each type.
 pub async fn purge_company(
     conn: &mut PgConnection,
     company_id: Uuid,
@@ -127,8 +126,7 @@ pub async fn purge_company(
            attempts        = 0,
            last_error      = NULL,
            failed_at       = NULL,
-           next_attempt_at = now(),
-           payload         = payload #- '{payload,before}' #- '{payload,after}'
+           next_attempt_at = now()
          WHERE payload -> 'payload' ->> 'company_id' = $1::text
            AND failed_at IS NOT NULL AND event_type = ANY($2)",
     )
@@ -203,7 +201,7 @@ mod tests {
     use sqlx::{Acquire, PgPool};
 
     use super::*;
-    use crate::actor::{Actor, Caller};
+    use crate::actor::Caller;
     use crate::events::{LoginCodeRequested, PartnerPurged, UserPurged, UserRegistered};
     use crate::postgres::create_outbox;
     use crate::value_objects::{Channel, LoginCodePurpose};
@@ -979,46 +977,30 @@ mod tests {
     ) {
         create_outbox(&pool).await;
         let company_id = Uuid::now_v7();
-        let [own, other] = [company_id, Uuid::now_v7()].map(|company_id| {
-            let action = ActionPerformed::new(
-                &Actor::system(None, company_id),
-                "party.partner.update",
-                "partner",
-                Uuid::now_v7(),
+        let [own, other] = [company_id, Uuid::now_v7()].map(|company_id| EventEnvelope {
+            event_type: "Kept".to_string(),
+            ..EventEnvelope::new(
+                &Caller::system(None),
+                &PartnerPurged {
+                    partner_id: Uuid::now_v7(),
+                    company_id,
+                },
             )
-            .before(serde_json::json!({ "name": "João" }))
-            .after(serde_json::json!({ "name": "José" }));
-            EventEnvelope::new(&Caller::system(None), &action)
         });
         store(&pool, &[own.clone(), other.clone()]).await;
         fail(&pool, own.id).await;
         fail(&pool, other.id).await;
 
         let mut conn = pool.acquire().await.unwrap();
-        let kept = "ActionPerformed";
-        let deleted = purge_company(&mut conn, company_id, &types(&[kept]), &[kept])
+        let deleted = purge_company(&mut conn, company_id, &types(&["Kept"]), &["Kept"])
             .await
             .unwrap();
 
         assert!(deleted.is_empty());
-        let queued = row(&pool, own.id).await.unwrap();
-        assert_eq!(
-            (queued.failed, queued.attempts, queued.last_error),
-            (false, 0, None)
-        );
-        assert!(queued.delay_seconds <= 0.0);
-        let queued: EventEnvelope = serde_json::from_value(queued.payload).unwrap();
-        assert_eq!(
-            queued.decode::<ActionPerformed>().unwrap(),
-            ActionPerformed {
-                before: None,
-                after: None,
-                ..own.decode().unwrap()
-            }
-        );
-        let other = row(&pool, other.id).await.unwrap();
-        assert!(other.failed);
-        assert_eq!(other.payload["payload"]["after"]["name"], "José");
+        let own = row(&pool, own.id).await.unwrap();
+        assert_eq!((own.failed, own.attempts, own.last_error), (false, 0, None));
+        assert!(own.delay_seconds <= 0.0);
+        assert!(row(&pool, other.id).await.unwrap().failed);
     }
 
     #[sqlx::test(migrations = false)]
