@@ -184,7 +184,7 @@ A reversed row, shown only with "Mostrar estornados", keeps its values struck th
 | Lançamento | `RadioGroup`, 20 per page, newest first, "Carregar mais" | yes | none | "Escolha o lançamento." | `transaction_id` |
 
 - List: `GET /contracts/{id}/advances/linkable-transactions`: only hand-typed, not removed, not linked, going out (sale: coming in). The screen filters nothing itself.
-- Each option: "10/01/2027 · R$ 20.000,00 · Adiantamento safra", with the account (only with `account:read`) and the category under it. The list scrolls by itself, so the chosen one is repeated above the buttons: "Lançamento escolhido: 10/01/2027, R$ 20.000,00". A new search clears the choice; without a list "Ligar ao contrato" is disabled.
+- Each option: "10/01/2027 · R$ 20.000,00 · Adiantamento safra", with the account (only with `account:read`) and the category under it. The list scrolls by itself, so the chosen one is repeated above the buttons: "Lançamento escolhido: 10/01/2027, R$ 20.000,00". It stays there when the list, read again, no longer brings the chosen one. The count for screen readers is "20 de 45 lançamentos carregados". When "Carregar mais" fails, the focus goes to "Tentar de novo". A new search clears the choice; without a list "Ligar ao contrato" is disabled.
 - Submit: `POST /contracts/{id}/advances/link` `{ transaction_id }` with `Idempotency-Key`. Above the contract: the same confirmation as in section 2, with "Ligar assim". Success: toast "Lançamento ligado ao contrato."
 - Sale text: "O dinheiro já entrou na conta…" and "…é deste comprador".
 - A closed month is accepted (AC-56); nothing about it is said.
@@ -199,7 +199,7 @@ A reversed row, shown only with "Mostrar estornados", keeps its values struck th
 | `contract_closed`, or 404 of the contract | as in section 2: the message and "Fechar" |
 | 403, `contract_advance_unavailable`, no answer | as in section 2; the choice stays |
 
-**Desligar do contrato** (only for a linked advance, replaces "Estornar"): `ConfirmDialog` with required reason "Motivo". Title "Desligar o lançamento deste contrato?", text "O lançamento continua na conta e pode ser ligado de novo. O banco não muda." Confirm "Desligar do contrato"; pending "Desligando…"; success "Lançamento desligado do contrato." Same refusal as section 3 with a live deduction or devolução. `POST /contract-advances/{id}/reverse`.
+**Desligar do contrato** (only for a linked advance, replaces "Estornar"): `ConfirmDialog` with required reason "Motivo". Title "Desligar o lançamento de R$ 20.000,00 deste contrato?", text "O lançamento de 10/01/2027 continua na conta Banco Exemplo e pode ser ligado de novo. O banco não muda." (the account only with `account:read`). Confirm "Desligar do contrato"; pending "Desligando…"; success "Lançamento desligado do contrato." Same refusal as section 3 with a live deduction or devolução. `POST /contract-advances/{id}/reverse`.
 
 ## 5. Abater adiantamento (slices 6 and 9)
 

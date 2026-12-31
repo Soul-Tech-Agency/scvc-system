@@ -3,7 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { useForm, useWatch } from "react-hook-form";
+import { useForm } from "react-hook-form";
 
 import { EarlierRecordActions } from "@/components/shared/earlier-record-actions";
 import { ErrorAlert } from "@/components/shared/error-state";
@@ -14,10 +14,14 @@ import { SearchInput } from "@/components/shared/search-input";
 import { isApiError } from "@/lib/api/api-error";
 import { REGISTER_KEY_ERRORS, isFirstAnswerLost, isLostAnswer, useRegisterKey } from "@/lib/api/register-key";
 import type { ApiErrorOptions } from "@/lib/form-errors";
-import { formatCount } from "@/lib/formatters";
 import { useRegisterOutcome } from "@/lib/use-register-outcome";
 
-import { LINK_ADVANCE_PATH, useLinkContractAdvance, useLinkableTransactions } from "../api/contract-advances";
+import {
+  LINK_ADVANCE_PATH,
+  useLinkContractAdvance,
+  useLinkableTransactions,
+  type LinkableTransaction,
+} from "../api/contract-advances";
 import type { Contract } from "../api/contracts";
 import { contractKeys } from "../api/keys";
 import {
@@ -26,6 +30,7 @@ import {
   LINK_ABOVE_TEXTS,
   chosenEntryText,
   linkableOption,
+  loadedEntriesText,
 } from "../lib/contract-advances";
 import { contractTitle, kindOfContract } from "../lib/contracts";
 import { isNotFound } from "../lib/page-errors";
@@ -69,8 +74,10 @@ function LinkForm({
   const answerLost = useRef(false);
   const confirmed = useRef<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const moreRef = useRef<HTMLDivElement>(null);
   const firstNew = useRef<number | null>(null);
   const [search, setSearch] = useState("");
+  const [chosen, setChosen] = useState<LinkableTransaction | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
   const linkable = useLinkableTransactions(contract.id, search);
   const failed = linkable.isError && !linkable.isFetchNextPageError;
@@ -81,8 +88,10 @@ function LinkForm({
     mode: "onTouched",
     defaultValues: { entry: null },
   });
-  const entry = useWatch({ control: form.control, name: "entry" });
-  const chosen = rows.find((row) => row.id === entry);
+  const clearChoice = () => {
+    form.setValue("entry", null);
+    setChosen(null);
+  };
 
   useEffect(() => {
     const index = firstNew.current;
@@ -90,6 +99,10 @@ function LinkForm({
     firstNew.current = null;
     listRef.current?.querySelectorAll<HTMLElement>("[role='radio']")[index]?.focus();
   }, [rows.length]);
+
+  useEffect(() => {
+    if (linkable.isFetchNextPageError && firstNew.current !== null) moreRef.current?.querySelector("button")?.focus();
+  }, [linkable.isFetchNextPageError]);
 
   const onSubmit = async ({ entry: transactionId }: LinkAdvanceValues) => {
     const send = () =>
@@ -116,7 +129,7 @@ function LinkForm({
         setRefused(error.message);
         void queryClient.invalidateQueries({ queryKey: contractKeys.all });
       } else if (isNotFound(error) || error.code === "conflict" || error.code === "transaction_not_linkable") {
-        form.setValue("entry", null);
+        clearChoice();
         void queryClient.invalidateQueries({ queryKey: contractKeys.all });
         await linkable.refetch();
       }
@@ -144,7 +157,7 @@ function LinkForm({
           value={search}
           onSearch={(next) => {
             if (next === search) return;
-            form.setValue("entry", null);
+            clearChoice();
             firstNew.current = null;
             setSearch(next);
           }}
@@ -158,7 +171,7 @@ function LinkForm({
               ? ADVANCE_TEXTS.noEntriesFound
               : ADVANCE_TEXTS.noEntries
             : rows.length > 0
-              ? `${formatCount(rows.length)} ${rows.length === 1 ? "lançamento" : "lançamentos"}`
+              ? loadedEntriesText(rows.length, linkable.data?.pages.at(-1)?.meta.total ?? rows.length)
               : null}
         </p>
         {linkable.isPending ? <BlocksSkeleton blocks={4} /> : null}
@@ -171,25 +184,28 @@ function LinkForm({
               legend={ADVANCE_TEXTS.entries}
               options={rows.map(linkableOption)}
               note={texts.check}
+              onValueChange={(id) => setChosen(rows.find((row) => row.id === id) ?? null)}
               className="max-h-72 overflow-y-auto p-1 tabular-nums"
             />
-            {linkable.isFetchNextPageError ? (
-              <ErrorAlert message={ADVANCE_TEXTS.entriesError} onRetry={() => void linkable.fetchNextPage()} />
-            ) : linkable.hasNextPage ? (
-              <PendingButton
-                type="button"
-                variant="outline"
-                pending={linkable.isFetchingNextPage}
-                pendingLabel={ADVANCE_TEXTS.loadingMore}
-                onClick={() => {
-                  firstNew.current = rows.length;
-                  void linkable.fetchNextPage();
-                }}
-                className="max-md:h-11"
-              >
-                {ADVANCE_TEXTS.loadMore}
-              </PendingButton>
-            ) : null}
+            <div ref={moreRef} className="flex flex-col empty:hidden">
+              {linkable.isFetchNextPageError ? (
+                <ErrorAlert message={ADVANCE_TEXTS.entriesError} onRetry={() => void linkable.fetchNextPage()} />
+              ) : linkable.hasNextPage ? (
+                <PendingButton
+                  type="button"
+                  variant="outline"
+                  pending={linkable.isFetchingNextPage}
+                  pendingLabel={ADVANCE_TEXTS.loadingMore}
+                  onClick={() => {
+                    firstNew.current = rows.length;
+                    void linkable.fetchNextPage();
+                  }}
+                  className="max-md:h-11"
+                >
+                  {ADVANCE_TEXTS.loadMore}
+                </PendingButton>
+              ) : null}
+            </div>
           </div>
         ) : null}
         <EffectLine text={chosen ? chosenEntryText(chosen) : ""} />
@@ -197,7 +213,7 @@ function LinkForm({
           onCancel={onCancel}
           submit={ADVANCE_TEXTS.linkConfirm}
           pending={ADVANCE_TEXTS.linking}
-          disabled={rows.length === 0}
+          disabled={rows.length === 0 && chosen === null}
         />
       </Form>
       {above.dialog}

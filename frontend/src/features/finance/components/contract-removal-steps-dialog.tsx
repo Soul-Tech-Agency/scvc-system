@@ -37,6 +37,7 @@ export const REMOVAL_STEPS_TEXTS = {
   fixations: "Remova as fixações.",
   askFixations: "Peça a quem pode remover as fixações.",
   advance: "Estorne o adiantamento.",
+  linkedAdvance: "Desligue do contrato o lançamento ligado como adiantamento.",
   splitLoad: "Uma carga dividida e já desfeita ainda conta enquanto o pagamento da parte dela existir.",
   toFixations: "Ir para Fixações",
   toAdvances: "Ir para Adiantamentos",
@@ -77,6 +78,12 @@ export function ContractRemovalStepsDialog({
     kind === "sale"
       ? [REMOVAL_STEPS_TEXTS.sales, REMOVAL_STEPS_TEXTS.askSales]
       : [REMOVAL_STEPS_TEXTS.purchases, REMOVAL_STEPS_TEXTS.askPurchases];
+
+  const live = (contract.advances?.items ?? []).filter((advance) => !advance.reversal);
+  const undoAdvances = [
+    live.length === 0 || live.some((advance) => !advance.linked) ? REMOVAL_STEPS_TEXTS.advance : null,
+    live.some((advance) => advance.linked) ? REMOVAL_STEPS_TEXTS.linkedAdvance : null,
+  ].filter((text) => text !== null);
 
   const jump = (label: string, section: RemovalSection) =>
     onGoTo ? (
@@ -121,7 +128,7 @@ export function ContractRemovalStepsDialog({
     ),
     advance: (
       <>
-        <span className="block">{advice(REMOVAL_STEPS_TEXTS.advance)}</span>{" "}
+        <span className="block">{undoAdvances.map(advice).join(" ")}</span>{" "}
         {jump(REMOVAL_STEPS_TEXTS.toAdvances, "advances")}
       </>
     ),
