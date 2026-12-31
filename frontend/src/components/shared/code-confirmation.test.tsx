@@ -1,7 +1,8 @@
 import { act, render, renderHook, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useEffect } from "react";
 import { useForm } from "react-hook-form";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError, networkError } from "@/lib/api/api-error";
 import { apiErrorTarget } from "@/lib/form-errors";
@@ -14,20 +15,24 @@ import {
   formatWait,
 } from "./code-confirmation";
 
-function Field({ wrongAttempts = 0, resent = false, onComplete = vi.fn(), error }: {
+function Field({ checking = false, wrongAttempts = 0, resent = false, onComplete = vi.fn(), error }: {
+  checking?: boolean;
   wrongAttempts?: number;
   resent?: boolean;
   onComplete?: (code: string) => void;
   error?: string;
 }) {
-  const form = useForm<{ code: string }>({ defaultValues: { code: "" } });
-  if (error && !form.formState.errors.code) form.setError("code", { type: "invalid_code", message: error });
+  const { control, setError } = useForm<{ code: string }>({ defaultValues: { code: "" } });
+  useEffect(() => {
+    if (error) setError("code", { type: "invalid_code", message: error });
+  }, [error, setError]);
   return (
     <CodeField
-      control={form.control}
+      control={control}
       name="code"
       verb="entramos"
       onComplete={onComplete}
+      checking={checking}
       wrongAttempts={wrongAttempts}
       resent={resent}
     />
@@ -71,6 +76,58 @@ describe("CodeField", () => {
     render(<Field resent />);
 
     expect(screen.getByText(CODE_MESSAGES.hourlyLimit)).toBeInTheDocument();
+  });
+});
+
+describe("CodeField while the answer takes long", () => {
+  const input = () => screen.getByRole("textbox", { name: "Código de 6 dígitos" });
+  const advance = (seconds: number) => act(() => vi.advanceTimersByTimeAsync(seconds * 1000));
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("says after 3 seconds, in place of the helper, that the code is being checked, until the answer", async () => {
+    const { rerender } = render(<Field checking />);
+    await advance(2.9);
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+
+    await advance(0.1);
+    expect(screen.getByRole("status")).toHaveTextContent(CODE_MESSAGES.checking);
+    expect(input()).toHaveAccessibleDescription(CODE_MESSAGES.checking);
+    await advance(27);
+    expect(screen.getByRole("status")).toHaveTextContent(CODE_MESSAGES.checking);
+
+    rerender(<Field />);
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    expect(input()).toHaveAccessibleDescription("Ao digitar o último número, entramos sozinhos.");
+  });
+
+  it.each([
+    { seconds: 9.9, expected: CODE_MESSAGES.wrong },
+    { seconds: 10, expected: `${CODE_MESSAGES.wrong} ${CODE_MESSAGES.slowRefusal}` },
+  ])("explains the wait only from 10 seconds on: a refusal after $seconds", async ({ seconds, expected }) => {
+    const { rerender } = render(<Field checking />);
+    await advance(seconds);
+
+    rerender(<Field error={CODE_MESSAGES.wrong} />);
+
+    expect(input()).toHaveAccessibleDescription(expected);
+  });
+
+  it("keeps the five-errors line beside the reason of the wait", async () => {
+    const { rerender } = render(<Field checking wrongAttempts={2} />);
+    await advance(30);
+
+    rerender(<Field wrongAttempts={3} error={CODE_MESSAGES.wrong} />);
+
+    expect(input()).toHaveAccessibleDescription(
+      `${CODE_MESSAGES.wrong} ${CODE_MESSAGES.manyWrong} ${CODE_MESSAGES.slowRefusal}`,
+    );
   });
 });
 

@@ -174,7 +174,7 @@ export function RemoveTicketDialog({
               ? `${REMOVE_TEXT} ${DUPLICATE_REMOVE_TEXT}`
               : REMOVE_TEXT}
             {tied ? (
-              <span className="mt-3 block">{`A nota ${tied.number} de ${tied.issuer_name} só fica sem o ticket.`}</span>
+              <span className="mt-3 block">{`A nota ${tied.number} de ${tied.issuer_name} continua ligada a este ticket. Para ligá-la a outro, troque o ticket na página da nota.`}</span>
             ) : null}
           </>
         }

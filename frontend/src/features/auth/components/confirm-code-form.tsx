@@ -214,6 +214,7 @@ export function ConfirmCodeForm({ returnPath }: { returnPath: string | null }) {
           name="code"
           verb="entramos"
           onComplete={submit}
+          checking={createSession.isPending}
           wrongAttempts={wrongAttempts}
           resent={resent}
           autoFocus={knownFlow !== null}

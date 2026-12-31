@@ -199,7 +199,7 @@ describe("SalePage", () => {
     );
     expect(screen.getAllByRole("link", { name: "Ticket 48230" })[0]).toHaveAttribute("href", `/balanca/tickets/${TICKET_ID}`);
     expect(screen.getByRole("link", { name: "Ver o ticket 48230" })).toBeInTheDocument();
-    expect(await screen.findByText("Só uma venda precificada recebe nota fiscal.")).toBeInTheDocument();
+    expect(await screen.findByText("A nota só é emitida para uma venda precificada.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Emitir nota fiscal" })).toBeDisabled();
   });
 

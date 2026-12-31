@@ -297,7 +297,7 @@ describe("ConfirmCodeForm", () => {
       ),
     );
     expect(sent).toEqual({ contact: "+5514999991111" });
-    expect(screen.getByText("Por segurança, enviamos no máximo 5 códigos por hora para o mesmo contato.")).toBeInTheDocument();
+    expect(screen.getByText("Por segurança, enviamos no máximo 5 códigos por hora para o mesmo contato e 20 por dia no mesmo aparelho ou na mesma internet.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Pedir novo código" })).not.toBeInTheDocument();
   });
 

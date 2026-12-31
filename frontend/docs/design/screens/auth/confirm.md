@@ -63,7 +63,7 @@ The code field is the shared `CodeInput` (7.9): six joined slots of 44 × 44 px,
 
 ## Components
 
-`Card`, `Field`, `FieldLabel`, `FieldDescription`, `FieldError`, `ContactInput` (only when the contact is unknown), `CodeConfirmation` (6.11: the code field, its errors, the resend countdown, and the hourly-limit helper after a resend; the behavior below is the one it implements), `CodeInput` (`InputOTP`, 7.9), `Button` (`lg`), `Button` variant `link` for the secondary actions, `Alert`, `Spinner`.
+`Card`, `Field`, `FieldLabel`, `FieldDescription`, `FieldError`, `ContactInput` (only when the contact is unknown), `CodeConfirmation` (6.11: the code field, its errors, the texts of a slow answer, the resend countdown, and the helper with the sending limits after a resend; the behavior below is the one it implements), `CodeInput` (`InputOTP`, 7.9), `Button` (`lg`), `Button` variant `link` for the secondary actions, `Alert`, `Spinner`.
 
 ## State carried between screens
 
@@ -80,8 +80,8 @@ The `(public)` layout keeps a small in-memory flow state (a React context, lost 
 
 | Action | What it does | Call |
 |---|---|---|
-| Entrar (submit; also automatic on the 6th digit) | sends the contact and the code. On 201 the API has set the `session` cookie (`HttpOnly`, 30 days) and answers the session: the client clears the query cache, loads `GET /me` and `GET /companies?per_page=100`, and decides where to go (below). A `SignUp` code also confirms the account in the same call | `POST /auth/sessions` `{ contact, code }` (`auth_session_register`) → 201 |
-| Pedir novo código | asks for another code to the same contact, then starts a 60-second wait before it can be used again. A toast says "Pedimos um novo código. Ele pode levar alguns instantes para chegar." The screen can not tell whether a code was really sent (the API answers 202 even above its limits of 1 per minute and 5 per hour per contact), so it never says "enviado". A new code makes the earlier unused ones stop working | `POST /auth/codes` `{ contact }` → 202 |
+| Entrar (submit; also automatic on the 6th digit) | sends the contact and the code. On 201 the API has set the `session` cookie (`HttpOnly`, 30 days) and the `device` one (`HttpOnly`, 60 days, sent only to `/auth`: it tells this browser apart and opens nothing) and answers the session: the client clears the query cache, loads `GET /me` and `GET /companies?per_page=100`, and decides where to go (below). A `SignUp` code also confirms the account in the same call | `POST /auth/sessions` `{ contact, code }` (`auth_session_register`) → 201 |
+| Pedir novo código | asks for another code to the same contact, then starts a 60-second wait before it can be used again. A toast says "Pedimos um novo código. Ele pode levar alguns instantes para chegar." The screen can not tell whether a code was really sent (the API answers 202 even above its limits: 1 per minute and 5 per hour per contact, and 20 a day), so it never says "enviado". A new code makes the earlier unused ones stop working | `POST /auth/codes` `{ contact }` → 202 |
 | Usar outro contato (sign-in flow) | goes back to `/entrar` | none |
 | Corrigir os dados (sign-up flow) | goes to `/cadastro`, keeping `retorno`, with what was typed (`screens/party/sign-up.md`, "Coming back to correct"): the way out of a mistyped celular | none |
 
@@ -96,8 +96,8 @@ The `(public)` layout keeps a small in-memory flow state (a React context, lost 
 | State | What the user sees |
 |---|---|
 | Default | as in the layout; the 6 slots focused |
-| Verifying | the slots disabled, the button "Entrando…" with `Spinner` |
-| Wrong, expired, or unknown | the slots clear, focus goes back to the first slot, `FieldError` under them with the message above. After the third wrong attempt in a row, an extra line under the error: "Depois de 5 erros o código deixa de valer. Peça um novo código." |
+| Verifying | the slots disabled, the button "Entrando…" with `Spinner`. After 3 seconds without an answer, "Conferindo o código. Isso pode levar até 30 segundos." takes the helper's place. It goes by the request alone: while the account and the companies load after a right code, it is not shown |
+| Wrong, expired, or unknown | the slots clear, focus goes back to the first slot, `FieldError` under them with the message above. After the third wrong attempt in a row, an extra line under the error: "Depois de 5 erros o código deixa de valer. Peça um novo código." When the refusal took 10 seconds or more, one more: "A resposta demora quando há muitas tentativas com código errado. Se o seu código está certo, espere 1 hora ou tente por outra internet, como a do celular." |
 | 429 | `Alert` destructive: "Muitas tentativas. Aguarde um minuto." |
 | Network failure | `Alert` destructive: "Sem conexão com o servidor. Confira a internet e tente de novo." The code stays typed |
 | Waiting to resend | "Pedir novo código em 0:45" as plain text (not a link) during the 60 seconds; then the link "Pedir novo código" |
@@ -122,7 +122,8 @@ The sign-in description is conditional on purpose: the screen never confirms tha
 
 - The helper text under the code field says "Ao digitar o último número, entramos sozinhos." so the automatic submit is announced beforehand (WCAG 3.2.2).
 - Label "Código de 6 dígitos" tied to the `InputOTP`; `autocomplete="one-time-code"`, `inputMode="numeric"`; paste works, as does the suggestion offered by phones and password managers.
-- The error is tied with `aria-describedby`, shown with an icon and text, and the group has `aria-invalid`.
+- The error and its extra lines are tied with `aria-describedby`, so they are read when the focus returns to the code; the error is shown with an icon and text, and the group has `aria-invalid`.
+- "Conferindo o código…" is a polite status that already exists, empty, when the wait starts.
 - The countdown is visual (`aria-hidden`); a visually hidden status says "Você já pode pedir um novo código." when the wait ends.
 - Focus after a wrong code returns to the first slot; after "Pedir novo código", it stays on the link.
 - No time limit shorter than the code's own 10 minutes is imposed by the screen.

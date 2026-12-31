@@ -67,7 +67,7 @@ Today is 07/11/2026 in the examples. The cerealista has the members Ana (`task:c
   - Given a task whose only responsible is Pedro, then the task still shows, with one "funcionário (oculto)" responsible (never "sem responsável").
   - In the month's summary, Pedro's line shows as "funcionário (oculto)" with its counts, and the lines still add up to the total.
   - The list of people to pick shows members only (this access does not register tasks).
-  - A full-access connection sees employees by name, as the member does.
+  - A full-access connection sees employees by name, as the member does. *Superseded (2026-12-10, #111 AC-8c, user decision P-016):* it sees "funcionário (oculto)", as above ([AC-8c](mcp-assistant.md)).
   - The detail and the tests are [ADR 0021](../../adr/0021-tasks-employee-responsibles.md) Decision 8 and Delta 2, M1.
 - **AC-12. The same person [decided: [ADR 0021](../../adr/0021-tasks-employee-responsibles.md) Decision 1, Delta 2 M2].** The Architect decides how a responsible is identified (the employee, the partner, or the account) so that AC-7 to AC-9 hold, and how existing tasks (user ids) migrate, if at all. The outcome required: one person shows once, before and after a login is linked or removed, and a rehired employee (#34) is the same person.
 

@@ -6,7 +6,7 @@ Rules this proposal keeps: [authorization](../../backend/docs/authorization.md),
 
 ## Context
 
-ADR 0001 built the assistant as a narrow client: reads from an allow-list (`backend/assistant-reads.txt`), four writes (`auth::is_assistant_write`), `owner` always `false`, employees' data filtered out (A5). The user's decision of 2026-10-28 widens it to **every operation the connecting member can do, except a hard delete**, with the preview and confirmation token on **every** write (removals and settlements included), HR and the time clock in (R-1 accepted), NF-e issuing through the preview, administration and security in (R-2 accepted). P-1 (same usecases), P-2 (never more than the member), audit "via assistente" and limits A4 stay.
+ADR 0001 built the assistant as a narrow client: reads from an allow-list (`backend/assistant-reads.txt`), four writes (`auth::is_assistant_write`), `owner` always `false`, employees' data filtered out (A5). The user's decision of 2026-10-28 widens it to **every operation the connecting member can do, except a hard delete**, with the preview and confirmation token on **every** write (removals and settlements included), HR and the time clock in (R-1 accepted; *amendment, 2026-12-10, #111 AC-8c, user decision P-016:* out again, in every scope: [AC-8c](../product/features/mcp-assistant.md)), NF-e issuing through the preview, administration and security in (R-2 accepted). P-1 (same usecases), P-2 (never more than the member), audit "via assistente" and limits A4 stay.
 
 Facts that shape the design (from `backend/openapi.json` at 228c050):
 
@@ -29,6 +29,8 @@ finance_settlement_register          write_s      -         Dar baixa
 farming_field_purge                  purge        physical  Excluir talhão de vez
 auth_assistant_authorization_consent closed       -         -
 ```
+
+*Amendment (2026-12-10, #111 AC-8c, user decision P-016):* the `staff_*` operations are `closed`, reads included ([AC-8c](../product/features/mcp-assistant.md)).
 
 | Class | Methods | Reached by scope | Gate |
 |---|---|---|---|
@@ -57,7 +59,7 @@ The `delete` column is `soft`, `physical`, or `-`, filled for every `DELETE` and
 
 - New scope **`full`**, consent label **"Acesso completo"** (title and text: AC-31; the designer's wording in `assistant-consent.md`). `read` stays ("Somente consultar", default, Q-13 (a), provisional, Maestro); `partners_titles` is **not offered to new connections** but stays valid for the connections that hold it.
 - **Permissions of a `full` connection = the member's permissions now**, the whole catalog (no `NEVER_GRANTED` filter), and **`owner` = the member's owner flag now**. An owner's connection can therefore run owner-only usecases (P-3 now covers only purges). `read` and `partners_titles` keep their mapping and `owner = false`: **existing connections never gain powers** (AC-32); widening is a new consent.
-- `full` implies every `read` and `full_read` operation; the MCP's employees filter (A5: `GET /assistant/employees`, the name and document scrubbing) and the gate's employee checks apply **only to `read` and `partners_titles` connections**, which consented without HR.
+- `full` implies every `read` and `full_read` operation; the MCP's employees filter (A5: `GET /assistant/employees`, the name and document scrubbing) and the gate's employee checks apply **only to `read` and `partners_titles` connections**, which consented without HR. *Amendment (2026-12-10, #111 AC-8c, user decision P-016):* they apply to `full` too ([AC-8c](../product/features/mcp-assistant.md)).
 - Defense in depth for purges: besides the gate, the purge usecases refuse an assistant caller. A `shared_kernel` helper `Actor::require_owner_in_person()` (owner and no `assistant_connection_id`) replaces `require_owner()` in every `purge` usecase; a test in each module checks it. This is a cross-module integration task (one line per usecase), sequenced after the gate (it is the second guard, not the first).
 
 ## Decision 3: the hard-delete deny rule

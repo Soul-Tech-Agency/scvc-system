@@ -363,13 +363,17 @@ for (const dataset of DATASETS) {
       expect(await wcagViolations(page)).toEqual([]);
     });
 
-    test("keeps the notes block of a priced sale readable and the issue button enabled", { tag: "@visual" }, async ({ page }) => {
+    test("keeps the notes block of a priced sale readable, with its two ways to a note", { tag: "@visual" }, async ({ page }) => {
       await open(page, `/comercial/vendas/${id(22)}`, dataset, {
         "GET /invoices": () => ({ status: 200, body: pageOf([]) }),
       });
       await expect(page.getByRole("heading", { level: 2, name: "Notas fiscais" })).toBeVisible();
       await expect(page.getByText("Esta venda ainda não tem nota fiscal.")).toBeVisible();
       await expect(page.getByRole("button", { name: "Emitir nota fiscal" })).toBeEnabled();
+      await expect(page.getByRole("link", { name: "Anexar nota" })).toHaveAttribute(
+        "href",
+        `/fiscal/notas/anexar?operacao=sale&operacao_id=${id(22)}&retorno=${encodeURIComponent(`/comercial/vendas/${id(22)}`)}`,
+      );
       await expectAccessible(page);
     });
 
@@ -377,8 +381,8 @@ for (const dataset of DATASETS) {
       await open(page, `/comercial/vendas/${id(20)}`, dataset);
       const button = page.getByRole("button", { name: "Emitir nota fiscal" });
       await expect(button).toBeDisabled();
-      await expect(page.getByText("Só uma venda precificada recebe nota fiscal.")).toBeVisible();
-      await expect(button).toHaveAccessibleDescription("Só uma venda precificada recebe nota fiscal.");
+      await expect(page.getByText("A nota só é emitida para uma venda precificada.")).toBeVisible();
+      await expect(button).toHaveAccessibleDescription("A nota só é emitida para uma venda precificada.");
       await expectAccessible(page);
     });
 

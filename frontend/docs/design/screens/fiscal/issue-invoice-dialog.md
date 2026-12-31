@@ -6,7 +6,7 @@ Rules: `backend/crates/fiscal/docs/tax-rules.md` (Choosing a note's tax rule), `
 
 ## Purpose
 
-Issuing a note is something the clerk does **from the sale**: the sale already knows the buyer, the product, the quantity, the price, the freight, and the installments, so the note takes everything from it and the clerk types nothing but, optionally, an extra line of text. The same block, on the other operations, lists the notes received about it and attaches one.
+Issuing a note is something the clerk does **from the sale**: the sale already knows the buyer, the product, the quantity, the price, the freight, and the installments, so the note takes everything from it and the clerk types nothing but, optionally, an extra line of text. The same block lists the notes received about any operation and attaches one, on a sale too: its note may have been issued outside the system.
 
 Two parts, both in `components/shared` because finance pages and the fiscal module meet here (as `ReverseMovementDialog` does):
 
@@ -40,7 +40,7 @@ Notas fiscais
 | Nota        Situação                  Data        Total            [..]  |
 | 12          [Autorizada] [Homologação] 14/10/2026 R$ 78.000,00      [..]  |
 +--------------------------------------------------------------------------+
-Nenhuma outra nota.                              [ Emitir nota fiscal ]
+                                                          [ Anexar nota ]
 ```
 
 The block is an `h2` "Notas fiscais" with a small table of the sale's notes, the ones issued here and the ones issued outside the system and linked to it (`GET /invoices?operation=sale&operation_id={id}`), newest first. Columns: Nota (the number as a link to `/fiscal/notas/{id}`), Situação (badge, plus "Homologação"; a note issued outside the system has no badge: "Emitida fora do sistema", with who issued it under it), Data, Total, and the row menu ("Ver nota", "Baixar DANFE (PDF)" on an Autorizada one). The menu button is named "Ações da nota {número}" (hidden header "Ações"). On a phone each note is a list item (the link "Nota {número}", the situation badges, "{data} · {total}", and the menu button at its right).
@@ -49,16 +49,18 @@ When a note that was Processando settles, or the dialog's answer is Autorizada, 
 
 | The sale and its notes | What the block shows |
 |---|---|
-| Not Precificada | the text "Só uma venda precificada recebe nota fiscal." and the button "Emitir nota fiscal" disabled, with that reason as visible text |
+| Not Precificada | the text "A nota só é emitida para uma venda precificada." and the button "Emitir nota fiscal" disabled, with that reason as visible text |
 | Precificada, no note | "Esta venda ainda não tem nota fiscal." and the button "Emitir nota fiscal" (`default` when the sale has no other primary action; `outline` otherwise) |
 | A note Processando or Autorizada | the table; the button is not shown (the module refuses a second one: `sale_already_invoiced`) |
 | A note Rejeitada | the table and an `Alert` (warning): "A nota {n} foi rejeitada pela SEFAZ. Corrija o que ela apontou e reenvie a mesma nota." with the button "Abrir a nota". The button "Emitir nota fiscal" is not shown: a new note would take a new number and leave the rejected one as a hole in the numbering (Q50) |
 | Only Denegada or Cancelada notes | the table and the button "Emitir nota fiscal" ("Emitir nova nota" is not used: it is the same action) |
 | A note issued outside the system (imported, or attached, and linked to the sale), and none of the three rows above | the table and the button "Emitir nota fiscal", always `outline`, which asks first |
 
+**"Anexar nota"** (owner or `invoice:create`, `outline`, after "Emitir nota fiscal") is on every sale, whatever its situation and its notes, and goes to `/fiscal/notas/anexar?operacao=sale&operacao_id={id}&retorno={path}`: a note issued outside the system reaches its sale from here, also when the sale is not among the 50 newest of the attach form. It shows once the list was read, together with the other button.
+
 **The question before a second note.** The module only refuses a second note when the first was issued by it, so the screen asks: a `ConfirmDialog` (`default`), "Emitir outra nota para esta venda?", with "Esta venda já tem a nota 1203, emitida fora do sistema por {emitente}. Se emitir outra, a venda fica com duas notas." or, with several, "Esta venda já tem as notas 1203 e 1204, emitidas fora do sistema. Se emitir outra, a venda fica com mais uma nota." "Voltar" changes nothing; "Emitir outra nota" opens the dialog below. A member who can't read the notes isn't asked, because the screen doesn't know about them.
 
-A member with `invoice:create` and no `invoice:read` sees only the button, without the table.
+A member with `invoice:create` and no `invoice:read` sees only the buttons, without the table; one with only `invoice:read` sees the table, or "Esta venda ainda não tem nota fiscal.", without the buttons.
 
 ### The block on a purchase, a purchase of supplies, and a freight
 

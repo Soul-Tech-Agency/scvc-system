@@ -126,7 +126,7 @@ describe("the note tied to an entry ticket, in the windows of the ticket", () =>
   });
 
   it.each([
-    ["only loses its ticket", 1, 1],
+    ["stays tied, and the window says how to move it,", 1, 1],
     ["isn't mentioned, for there is none,", 0, 0],
   ])("%s when the ticket is removed, and nothing is read for that", async (_what, total, sentences) => {
     const ticket = aTicket({ stock_status: "skipped", product: null });
@@ -138,7 +138,11 @@ describe("the note tied to an entry ticket, in the windows of the ticket", () =>
     await userEvent.click(await screen.findByRole("menuitem", { name: "Remover" }));
     const dialog = within(await screen.findByRole("alertdialog"));
 
-    expect(dialog.queryAllByText("A nota 4821 de João da Silva só fica sem o ticket.")).toHaveLength(sentences);
+    expect(
+      dialog.queryAllByText(
+        "A nota 4821 de João da Silva continua ligada a este ticket. Para ligá-la a outro, troque o ticket na página da nota.",
+      ),
+    ).toHaveLength(sentences);
     expect(queries).toHaveLength(1);
   });
 });

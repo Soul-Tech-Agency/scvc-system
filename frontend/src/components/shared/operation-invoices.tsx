@@ -61,8 +61,7 @@ export const OPERATION_INVOICES_PAGE_SIZE = 100;
 export const OPERATION_INVOICES_TEXTS = {
   issue: "Emitir nota fiscal",
   attach: "Anexar nota",
-  notPriced: "Só uma venda precificada recebe nota fiscal.",
-  noSaleNote: "Esta venda ainda não tem nota fiscal.",
+  notPriced: "A nota só é emitida para uma venda precificada.",
   openNote: "Abrir a nota",
   seeNote: "Ver nota",
   danfe: "Baixar DANFE (PDF)",
@@ -73,9 +72,11 @@ export const OPERATION_INVOICES_TEXTS = {
   back: "Voltar",
 } as const;
 
-const RECEIVED_TEXTS: Readonly<
-  Record<Exclude<InvoiceOperation, "sale">, { empty: string; caption: string }>
-> = {
+const LIST_TEXTS: Readonly<Record<InvoiceOperation, { empty: string; caption: string }>> = {
+  sale: {
+    empty: "Esta venda ainda não tem nota fiscal.",
+    caption: "Notas fiscais desta venda",
+  },
   purchase: {
     empty: "Nenhuma nota anexada a esta compra.",
     caption: "Notas fiscais desta compra",
@@ -89,8 +90,6 @@ const RECEIVED_TEXTS: Readonly<
     caption: "Notas fiscais deste frete",
   },
 };
-
-const SALE_CAPTION = "Notas fiscais desta venda";
 
 export type OperationInvoicesSale = Omit<IssueInvoiceSale, "id"> & {
   priced: boolean;
@@ -324,11 +323,14 @@ export function OperationInvoices(props: OperationInvoicesProps) {
   const rejected = invoices?.find((invoice) => issueStatusOf(invoice) === "rejected");
   const outside = invoices?.filter((invoice) => invoice.direction === "received") ?? [];
   const sale = props.operation === "sale" ? props.sale : null;
-  const receivedTexts = props.operation === "sale" ? null : RECEIVED_TEXTS[props.operation];
-  const empty = props.operation === "sale" || props.empty === undefined ? receivedTexts?.empty : props.empty;
+  const texts = LIST_TEXTS[operation];
+  const empty = props.operation === "sale" || props.empty === undefined ? texts.empty : props.empty;
   const showIssue =
     sale !== null && canCreate && (!canRead || (invoices !== undefined && !blocking && !rejected));
   const issueDisabled = sale !== null && !sale.priced;
+  const showAttach = canCreate && (!isSale || !canRead || !list.isPending);
+  const noNotes = canRead && invoices?.length === 0;
+  const hint = showIssue && issueDisabled ? OPERATION_INVOICES_TEXTS.notPriced : noNotes ? empty : null;
 
   const focusHeading = (event: Event) => {
     if (issueButton.current?.isConnected) return;
@@ -353,8 +355,8 @@ export function OperationInvoices(props: OperationInvoicesProps) {
         ) : invoices && invoices.length > 0 ? (
           <InvoiceRows
             invoices={invoices}
-            caption={receivedTexts?.caption ?? SALE_CAPTION}
-            received={receivedTexts !== null}
+            caption={texts.caption}
+            received={!isSale}
           />
         ) : null
       ) : null}
@@ -382,38 +384,27 @@ export function OperationInvoices(props: OperationInvoicesProps) {
           </AlertDescription>
         </Alert>
       ) : null}
-      {sale && showIssue ? (
-        <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
-          {issueDisabled ? (
-            <p id={reasonId} className="text-sm text-muted-foreground">
-              {OPERATION_INVOICES_TEXTS.notPriced}
+      {showIssue || showAttach || hint ? (
+        <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-end">
+          {hint ? (
+            <p id={reasonId} className="text-sm text-muted-foreground md:mr-auto">
+              {hint}
             </p>
-          ) : canRead && invoices?.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{OPERATION_INVOICES_TEXTS.noSaleNote}</p>
-          ) : (
-            <span />
-          )}
-          <Button
-            ref={issueButton}
-            type="button"
-            variant={sale.primary && outside.length === 0 ? "default" : "outline"}
-            disabled={issueDisabled}
-            aria-describedby={issueDisabled ? reasonId : undefined}
-            onClick={() => (outside.length > 0 ? setAsking(true) : setIssuing(true))}
-            className="max-md:w-full"
-          >
-            {OPERATION_INVOICES_TEXTS.issue}
-          </Button>
-        </div>
-      ) : null}
-      {receivedTexts && (canCreate || (canRead && invoices?.length === 0)) ? (
-        <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
-          {canRead && invoices?.length === 0 && empty ? (
-            <p className="text-sm text-muted-foreground">{empty}</p>
-          ) : (
-            <span />
-          )}
-          {canCreate ? (
+          ) : null}
+          {sale && showIssue ? (
+            <Button
+              ref={issueButton}
+              type="button"
+              variant={sale.primary && outside.length === 0 ? "default" : "outline"}
+              disabled={issueDisabled}
+              aria-describedby={issueDisabled ? reasonId : undefined}
+              onClick={() => (outside.length > 0 ? setAsking(true) : setIssuing(true))}
+              className="max-md:w-full"
+            >
+              {OPERATION_INVOICES_TEXTS.issue}
+            </Button>
+          ) : null}
+          {showAttach ? (
             <Button asChild variant="outline" className="max-md:w-full">
               <Link href={attachHref(operation, operationId, pathname)}>
                 {OPERATION_INVOICES_TEXTS.attach}

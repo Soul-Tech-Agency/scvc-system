@@ -134,6 +134,9 @@ pub async fn permissions(
 #[derive(Serialize, ToSchema)]
 pub struct AssistantEmployeesBody {
     data: Vec<AssistantEmployee>,
+    /// The names of the company's other partners that hold the full name of one in `data`, so a
+    /// homonym is not taken for the employee
+    namesakes: Vec<String>,
     /// The company's payroll titles (an employee's pay or a payroll category) and their
     /// settlements, removed ones included (#111, AC-8c)
     payroll_record_ids: Vec<uuid::Uuid>,
@@ -171,9 +174,11 @@ pub async fn assistant_employees(
         return Err(UseCaseError::NotFound("route"));
     }
     let company_id = actor.company_id();
+    let employees = middleware::employee_partner_ids(&pool, company_id).await?;
+    let ids: Vec<uuid::Uuid> = employees.iter().map(|partner| partner.id).collect();
     Ok(Json(AssistantEmployeesBody {
-        data: middleware::employee_partner_ids(&pool, company_id)
-            .await?
+        namesakes: party::find_partner_namesakes(&pool, company_id, &ids).await?,
+        data: employees
             .into_iter()
             .map(|partner| AssistantEmployee {
                 id: partner.id,
@@ -11670,6 +11675,42 @@ mod tests {
         assert_eq!(report["data"]["total"]["paid"], 5_000);
     }
 
+    #[sqlx::test]
+    async fn the_three_reports_tell_the_assistant_when_the_payroll_is_left_out(pool: PgPool) {
+        let Connected {
+            api,
+            session,
+            company,
+            access,
+        } = connect_assistant_with(pool, "read").await;
+        payroll_expense_in_march(&api, &session, &company).await;
+
+        for (report, mark) in [
+            ("/finance/reports/expenses", "/data/period/payroll_left_out"),
+            ("/finance/reports/categories", "/payroll_left_out"),
+            ("/drying/reports/cost", "/data/payroll_left_out"),
+        ] {
+            for (range, left_out) in [
+                ("from=2026-03-05&to=2026-03-05", true),
+                ("from=2026-03-01&to=2026-03-31", false),
+            ] {
+                let path = format!("{report}?{range}");
+                let (status, answer) = mcp_get(&api.router, &path, &access, Some(MCP_SECRET)).await;
+                assert_eq!(status, StatusCode::OK, "{path}: {answer}");
+                assert_eq!(
+                    answer.pointer(mark).cloned(),
+                    left_out.then_some(json!(true)),
+                    "{path}"
+                );
+                let (status, _, on_screen) = api
+                    .call("GET", &path, Some(&session), Some(&company), None)
+                    .await;
+                assert_eq!(status, StatusCode::OK, "{path}: {on_screen}");
+                assert_eq!(on_screen.pointer(mark), None, "{path}");
+            }
+        }
+    }
+
     #[test]
     fn no_scope_narrowed_from_the_member_carries_the_payroll_permission() {
         for (scope, permissions) in auth::assistant_scope_permissions() {
@@ -11818,6 +11859,21 @@ mod tests {
             )
             .await;
         assert!(status.is_success(), "{status}");
+        let (status, _, _) = api
+            .call(
+                "POST",
+                "/partners",
+                Some(&session),
+                Some(&company),
+                Some(json!({
+                    "name": "José da Silva Filho",
+                    "document": "529.982.247-25",
+                    "phone": "(14) 95555-5555",
+                    "types": ["producer"]
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED);
 
         let (status, employees) = mcp_get(
             &api.router,
@@ -11831,6 +11887,7 @@ mod tests {
             employees["data"],
             json!([{ "id": id, "name": "José da Silva", "document": "11144477735" }])
         );
+        assert_eq!(employees["namesakes"], json!(["José da Silva Filho"]));
         assert_eq!(employees["payroll_record_ids"], json!([]));
         let (status, _, _) = api
             .call(

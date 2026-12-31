@@ -411,7 +411,7 @@ describe("AssistantConsentPage", { timeout: 30_000 }, () => {
 
   it("pins the literal texts of the full-access consent, and what both say about employees", async () => {
     const employees =
-      "O cadastro, os pagamentos, a folha e o ponto dos funcionários ficam de fora: o assistente não lê nem altera. O nome de um funcionário escrito à mão num texto, ou de quem também é membro, ainda pode ir ao provedor de IA.";
+      "O cadastro, os pagamentos, a folha e o ponto dos funcionários ficam de fora: o assistente não lê nem altera. Os relatórios de gastos de meses já terminados incluem o total dos salários, sem dizer de quem. O nome de um funcionário escrito à mão num texto, ou de quem também é membro, ainda pode ir ao provedor de IA.";
     serve(anAuthorization());
     renderPage();
     await tick("Cerealista Boa Safra");
