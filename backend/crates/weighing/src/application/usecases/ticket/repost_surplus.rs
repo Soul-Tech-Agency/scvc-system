@@ -63,7 +63,10 @@ impl RepostSurplusTicketsUseCase {
             .ticket_repository
             .old_ones_in_review(actor.company_id(), &ids)
             .await?;
-        tickets.retain(|ticket| held.iter().all(|held| held.ticket_id != ticket.id()));
+        tickets.retain(|ticket| {
+            ticket.ensure_repostable().is_ok()
+                && held.iter().all(|held| held.ticket_id != ticket.id())
+        });
         let aliases = TicketAliasMap::load(
             &self.aliases,
             actor.company_id(),
