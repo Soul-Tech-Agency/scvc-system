@@ -77,7 +77,7 @@ async function receivedSale(world: World) {
 
 async function reverseReceipt(page: Page, titleId: string, choice: string): Promise<void> {
   await open(page, `/financeiro/contas-a-receber/${titleId}`);
-  await page.getByRole("button", { name: /^Estornar( a baixa)?$/ }).first().click();
+  await page.getByRole("button", { name: /^Estornar a baixa de / }).first().click();
   const dialog = page.getByRole("alertdialog", { name: /^Estornar a baixa de / });
   await expect(dialog.getByRole("radio", { name: "Devolver o dinheiro" })).toBeChecked();
   await dialog.getByRole("radio", { name: choice }).check();
@@ -283,7 +283,7 @@ test("lists a purchase waiting for its note until the note is attached", async (
   const waiting = page.getByRole("table", { name: /^Compras à espera de nota da guia / });
   await expect(waiting).toContainText("Produtor E2E");
   await expect(waiting).toContainText("391,20");
-  await expect(waiting.getByRole("link", { name: /Lançar nota/ })).toBeVisible();
+  await expect(waiting.getByRole("link", { name: /Anexar nota/ })).toBeVisible();
   await checkAccessible(page);
   await picture(page, "g7-03-compra-a-espera");
 
@@ -320,18 +320,14 @@ test("refuses a payment to an employee in a closed month and saves it in the cur
   const written = (month: string) => `${month.slice(5)}/${month.slice(0, 4)}`;
   const account = await cashAccount(world, 1_000_000, `${last}-01`);
   const employee = await newPartner(world, "Ajudante Inventado", "employee");
-  const categories = await api<{ id: string; kind: string; is_payroll: boolean }[]>(
-    world,
-    "get",
-    "/categories?per_page=100",
-  );
+  const categories = await api<{ id: string; name: string }[]>(world, "get", "/categories?per_page=100");
   await api(world, "post", "/employees", {
     partner_id: employee.id,
     kind: "registered",
     job_title: "Operador",
     admitted_on: `${monthsAgo(2)}-01`,
     salary: 300_000,
-    salary_category_id: categories.find((each) => each.is_payroll && each.kind === "expense")?.id,
+    salary_category_id: categories.find((each) => each.name === "Salários")?.id,
     previous_month_paid: false,
   });
   const closed = await world.request.post(`${API_URL}/accounts/${account}/period-closes`, {

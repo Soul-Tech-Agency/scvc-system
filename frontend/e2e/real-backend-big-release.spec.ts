@@ -106,9 +106,8 @@ test("creates one bill together with the purchase, and none when the three field
   expect(await api<Title[]>(world, "get", "/titles?kind=payable&per_page=100")).toHaveLength(1);
 });
 
-test("pays a part of the automatic salary as a settlement of its bill, then the rest", async ({ page }) => {
-  test.setTimeout(180_000);
-  const world = await newWorld(page, "parte");
+async function salaryWorld(page: Page, label: string) {
+  const world = await newWorld(page, label);
   const month = monthsAgo(1);
   const written = `${month.slice(5)}/${month.slice(0, 4)}`;
   await api(world, "post", "/accounts", {
@@ -118,18 +117,14 @@ test("pays a part of the automatic salary as a settlement of its bill, then the 
     opening_on: `${monthsAgo(2)}-01`,
   });
   const employee = await newPartner(world, "Ajudante Inventado", "employee");
-  const categories = await api<{ id: string; kind: string; is_payroll: boolean }[]>(
-    world,
-    "get",
-    "/categories?per_page=100",
-  );
+  const categories = await api<{ id: string; name: string }[]>(world, "get", "/categories?per_page=100");
   await api(world, "post", "/employees", {
     partner_id: employee.id,
     kind: "registered",
     job_title: "Operador",
     admitted_on: `${monthsAgo(2)}-01`,
     salary: 300_000,
-    salary_category_id: categories.find((each) => each.is_payroll && each.kind === "expense")?.id,
+    salary_category_id: categories.find((each) => each.name === "Salários")?.id,
     previous_month_paid: false,
   });
   const salaries = () =>
@@ -154,23 +149,57 @@ test("pays a part of the automatic salary as a settlement of its bill, then the 
     await page.getByRole("radio", { name: "Já foi pago" }).check();
     await expect(page.getByRole("combobox", { name: "Pago com a conta" })).toContainText("Caixa E2E");
     await page.getByRole("button", { name: "Registrar pagamento", exact: true }).click();
-    return page.getByRole("alertdialog", { name: new RegExp(`O salário de ${written} tem R\\$`) });
   };
+  return { world, written, title_id, salaries, pay };
+}
+
+test("pays a part of the automatic salary as a settlement of its bill, then the rest", async ({ page }) => {
+  test.setTimeout(180_000);
+  const { world, written, title_id, salaries, pay } = await salaryWorld(page, "parte");
+  const question = page.getByRole("alertdialog", { name: new RegExp(`O salário de ${written} tem R\\$`) });
   const openBill = async () => (await api<Title>(world, "get", `/titles/${title_id}`)).open_amount;
 
-  const first = await pay("1000,00");
-  await expect(first).toContainText(/3\.000,00 em aberto/);
+  await pay("1000,00");
+  await expect(question).toContainText(/3\.000,00 em aberto/);
   await checkAccessible(page);
   await picture(page, "g10-02-pergunta-da-parte");
-  await first.getByRole("button", { name: "É uma parte", exact: true }).click();
+  await question.getByRole("button", { name: "É uma parte", exact: true }).click();
   await expect(page.getByText(new RegExp(`Faltam R\\$\\s2\\.000,00 do salário de ${written}`)).first()).toBeVisible();
   await expect.poll(openBill).toBe(200_000);
   expect(await salaries()).toHaveLength(1);
 
-  const rest = await pay("2000,00");
-  await rest.getByRole("button", { name: "É uma parte", exact: true }).click();
+  await pay("2000,00");
+  await question.getByRole("button", { name: "É uma parte", exact: true }).click();
   await expect.poll(openBill).toBe(0);
   expect(await salaries()).toHaveLength(1);
+});
+
+test("saves one more salary of a month already paid in part only after the second answer", async ({ page }) => {
+  test.setTimeout(180_000);
+  const { written, salaries, pay } = await salaryWorld(page, "japago");
+  await pay("1000,00");
+  await page
+    .getByRole("alertdialog", { name: new RegExp(`O salário de ${written} tem R\\$`) })
+    .getByRole("button", { name: "É uma parte", exact: true })
+    .click();
+  await expect(page.getByText(new RegExp(`Faltam R\\$\\s2\\.000,00 do salário de ${written}`)).first()).toBeVisible();
+
+  await pay("2500,00");
+  const again = page.getByRole("alertdialog", { name: `Registrar outro salário de ${written}?` });
+  await expect(again).toContainText(/1\.000,00 pagos e R\$\s2\.000,00 em aberto/);
+  const back = again.getByRole("button", { name: "Voltar", exact: true });
+  await expect(back).toBeFocused();
+  await checkAccessible(page);
+  await picture(page, "g11-01-mes-ja-pago");
+  await back.click();
+  await expect(again).toHaveCount(0);
+  await expect(page.getByRole("main").getByText(/seria mais um salário do mesmo mês/)).toBeVisible();
+  await expect(page.getByRole("radio", { name: "Já foi pago" })).toBeChecked();
+  expect(await salaries()).toHaveLength(1);
+
+  await page.getByRole("button", { name: "Registrar pagamento", exact: true }).click();
+  await again.getByRole("button", { name: "Registrar assim mesmo", exact: true }).click();
+  await expect.poll(async () => (await salaries()).map((row) => row.amount).sort()).toEqual([250_000, 300_000]);
 });
 
 test("cancels a sale that waits for its exit and keeps the company's withdrawal", async ({ page }) => {
