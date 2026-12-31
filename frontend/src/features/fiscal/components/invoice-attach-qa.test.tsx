@@ -9,6 +9,7 @@ import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
 
+import { duplicateNote } from "../test/duplicate-note";
 import { aPurchase } from "../test/factories";
 import { activeCompany, meQueryClient, renderPage } from "../test/helpers";
 import { InvoiceAttachPage, InvoiceEditPage } from "./invoice-attach-form";
@@ -208,9 +209,7 @@ describe("InvoiceAttachPage accessibility", () => {
   it("has no serious violation on the link step with a preset operation and with the repeated key alert", async () => {
     server.use(
       http.get("/purchases/{id}", ({ response }) => response(200).json({ data: purchase })),
-      http.post("/invoices", ({ response }) =>
-        response(409).json(errorBody("conflict", "Já existe uma nota com esta chave de acesso.")),
-      ),
+      http.post("/invoices", ({ response }) => response.untyped(duplicateNote())),
     );
     renderPage(<InvoiceAttachPage operation="purchase" operationId={purchase.id} />);
 

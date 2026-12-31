@@ -103,7 +103,7 @@ describe("WithholdingsPage: overdue mark on Brasília time", () => {
     expect(screen.queryByText(/Passa para/)).not.toBeInTheDocument();
   });
 
-  it("offers Ver a conta do mês in the row menu when the month has a payable", async () => {
+  it("offers Ver a guia do mês in the row menu when the month has a payable", async () => {
     vi.useRealTimers();
     servePurchaseWithholdings(() => [due], [aTotal()]);
     renderPage(<WithholdingsPage />);
@@ -116,7 +116,7 @@ describe("WithholdingsPage: overdue mark on Brasília time", () => {
       }),
     );
     expect(
-      await screen.findByRole("menuitem", { name: "Ver a conta do mês" }),
+      await screen.findByRole("menuitem", { name: "Ver a guia do mês" }),
     ).toBeInTheDocument();
   });
 });

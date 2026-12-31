@@ -121,7 +121,7 @@ Backlog #61 slice 2, accepted in `docs/adr/0002-company-links.md` (at the reposi
 
 Proposals, built this way until the user answers:
 
-- The partner's document is compared with the farm's on every read (`CompanyLinkDirectory.partner_is_the_farm`), after the two checks above and before any harvest or balance of the cerealista is read. When they differ, or the partner has no document, the line has only the status `document_mismatch`.
+- The partner's document is compared with the farm's on every read (`CompanyLinkDirectory.partner_is_the_farm`), after the two checks above and before any harvest or balance of the cerealista is read. When they differ, or the partner has no document, the line has only the status `document_mismatch`, and the screen says "O cadastro da fazenda nesta cerealista está com outro documento." (default, told to the user on 2026-12-31).
 - A balance below zero (what the farm owes the cerealista) is shown and summed as negative.
 - A matching harvest counts whole, even when the dates overlap in part; `starts_on` and `ends_on` let the reader see it.
 - The operation is `closed` to the assistant (`backend/assistant-operations.txt`), because a connection may cover the farm and not the cerealista.

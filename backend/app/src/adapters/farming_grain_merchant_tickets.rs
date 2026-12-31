@@ -55,20 +55,19 @@ impl FarmingGrainMerchantTickets {
 
 #[async_trait]
 impl farming::GrainMerchantTickets for FarmingGrainMerchantTickets {
-    /// A link whose partner no longer has the farm's document is left out: its tickets are no
-    /// longer the farm's.
     async fn linked_to(&self, farm_id: Uuid) -> Result<Vec<farming::LinkedMerchant>, UseCaseError> {
         let links = PartyCompanyLinkDirectory::new(self.pool.clone());
         let mut merchants = Vec::new();
         for link in links.links_of_farm(farm_id).await? {
-            if link.partner_removed || links.partner_is_the_farm(farm_id, &link).await? {
-                merchants.push(farming::LinkedMerchant {
-                    company_id: link.grain_merchant_company_id,
-                    name: link.grain_merchant_name,
-                    partner_id: link.partner_id,
-                    partner_removed: link.partner_removed,
-                });
-            }
+            let document_mismatch =
+                !link.partner_removed && !links.partner_is_the_farm(farm_id, &link).await?;
+            merchants.push(farming::LinkedMerchant {
+                company_id: link.grain_merchant_company_id,
+                name: link.grain_merchant_name,
+                partner_id: link.partner_id,
+                partner_removed: link.partner_removed,
+                document_mismatch,
+            });
         }
         Ok(merchants)
     }
@@ -212,6 +211,7 @@ mod tests {
             (merchant.company_id, merchant.partner_id),
             (merchant_id, farmer)
         );
+        assert!(!merchant.document_mismatch);
         assert!(directory.linked_to(merchant_id).await.unwrap().is_empty());
 
         let listed = directory.search(merchant, day, day, 10).await.unwrap();
@@ -237,8 +237,8 @@ mod tests {
         };
         let another_document =
             change("UPDATE party.partners SET document = '11144477735' WHERE id = $1").await;
-        assert!(another_document.is_empty());
+        assert!(another_document[0].document_mismatch);
         let removed = change("UPDATE party.partners SET deleted_at = now() WHERE id = $1").await;
-        assert!(removed[0].partner_removed);
+        assert!(removed[0].partner_removed && !removed[0].document_mismatch);
     }
 }

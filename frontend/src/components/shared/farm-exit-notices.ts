@@ -27,8 +27,7 @@ export function useFarmExitNotices(kind: CompanyKind, membership: Membership): N
               href: "/estoque/saidas-na-cerealista",
             },
           ],
-    ({ recent, standing }, readAt) => [
-      { id: ID, count: recent === 0 ? 0 : standing, tone: "notice", readAt, toastFor: ID },
-    ],
+    ({ standing }, readAt) =>
+      standing.map(([name, count]) => ({ id: `${ID}:${name}`, count, tone: "notice", readAt, toastFor: ID })),
   );
 }

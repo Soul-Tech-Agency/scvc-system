@@ -86,7 +86,7 @@ export const WITHDRAWAL_TEXTS = {
   defineDefault: "Definir a taxa padrão",
   askOwner: "Peça a um dono da companhia para definir a taxa padrão.",
   zeroText: "A taxa é R$ 0,00, então não há cobrança.",
-  canceledText: "Esta retirada não é cobrada. A conta a receber foi desfeita.",
+  canceledText: "Esta retirada não é cobrada. A conta a receber foi estornada.",
   revertedText:
     "O estoque desfez o movimento desta retirada, mas a conta a receber já tinha baixa e foi mantida. Estorne as baixas da conta para fechá-la.",
   farmRegistered: "Registrada",
@@ -106,7 +106,7 @@ export const WITHDRAWAL_TEXTS = {
   fixPriced: "Você pode mudar a taxa ou deixar de cobrar enquanto a conta não tem baixa.",
   fixSettled: "A conta a receber já tem baixa. Para mudar a taxa, estorne a baixa antes.",
   fixTicket:
-    "Esta retirada veio de um ticket da balança. Para desfazer, desfaça o lançamento no ticket: o financeiro cancela a retirada e estorna a conta a receber.",
+    "Esta retirada veio de um ticket. Para desfazer, desfaça o lançamento no ticket: o financeiro cancela a retirada e estorna a conta a receber.",
   fixManual: "Esta saída foi registrada à mão. Para desfazer, abra o movimento e use Estornar.",
   fixCanceled: "Nada a corrigir.",
   fixReverted: "Estorne as baixas da conta a receber.",

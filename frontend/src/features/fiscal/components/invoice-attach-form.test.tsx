@@ -10,6 +10,7 @@ import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
 
+import { ALREADY_IN_SYSTEM, SERVER_CONFLICT_MESSAGE, duplicateNote } from "../test/duplicate-note";
 import { aPurchase } from "../test/factories";
 import { renderPage } from "../test/helpers";
 import { InvoiceAttachPage, InvoiceEditPage } from "./invoice-attach-form";
@@ -238,10 +239,8 @@ describe("InvoiceAttachPage", () => {
     expect(await screen.findByText("O XML não é uma NF-e nem um CT-e.")).toBeInTheDocument();
   });
 
-  it("says when the access key read from the XML is already attached", async () => {
-    serveAttach(() =>
-      Response.json(errorBody("conflict", "Já existe uma nota com esta chave de acesso."), { status: 409 }),
-    );
+  it("says how to link a note that is already in the system, not the server's general text", async () => {
+    serveAttach(duplicateNote);
     renderPage(<InvoiceAttachPage />);
 
     await chooseXml();
@@ -249,7 +248,8 @@ describe("InvoiceAttachPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Anexar nota" }));
 
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("Já existe uma nota com esta chave de acesso.");
+    expect(alert).toHaveTextContent(ALREADY_IN_SYSTEM);
+    expect(screen.queryByText(SERVER_CONFLICT_MESSAGE)).not.toBeInTheDocument();
     expect(within(alert).getByRole("link", { name: "Procurar na lista de notas" })).toHaveAttribute(
       "href",
       "/fiscal/notas",

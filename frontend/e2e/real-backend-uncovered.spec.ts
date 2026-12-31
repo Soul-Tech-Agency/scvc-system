@@ -361,7 +361,7 @@ test("withholds nothing without the producer's note and makes the guide when the
   expect(await purchase()).toMatchObject({ withheld_value: 39_120, net_value: 2_360_880 });
   await open(page, `/comercial/compras/${id}`);
   await expect(page.getByText("Mês do imposto", { exact: true })).toBeVisible();
-  await expect(page.getByText("O imposto vai para a conta do governo do mês. A companhia retém e paga.")).toBeVisible();
+  await expect(page.getByText("O imposto vai para a guia do mês. A companhia retém e paga.")).toBeVisible();
   const month = monthsAgo(0);
   const [year, number] = month.split("-").map(Number);
   const lastDay = new Date(Date.UTC(year, number, 0)).getUTCDate();

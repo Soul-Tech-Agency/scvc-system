@@ -1,4 +1,4 @@
-import { configure, screen, waitFor } from "@testing-library/react";
+import { act, configure, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -631,6 +631,82 @@ describe("the ticket of the cerealista", () => {
     expect(screen.queryByText(/^A cerealista corrigiu/)).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
     await waitFor(() => expect(patches).toEqual([{ ticket: null }]));
+  });
+
+  it("says that the farm's record there has another document, not that nothing is linked", async () => {
+    server.use(
+      http.get("/harvest-records/grain-merchant-tickets", ({ response }) =>
+        response(200).json({
+          data: [
+            {
+              grain_merchant_id: MERCHANT_ID,
+              grain_merchant_name: "Cerealista Boa Safra",
+              access: "document_mismatch",
+              more: false,
+              tickets: [],
+            },
+          ],
+        }),
+      ),
+    );
+    renderPage(<HarvestRecordCreatePage />, { searchParams: `?plantio=${PLANTING_ID}` });
+    await screen.findByRole("heading", { name: "A carga" });
+    await userEvent.click(screen.getByRole("button", OPEN));
+
+    expect(await screen.findByRole("region", { name: "Cerealista Boa Safra" })).toHaveTextContent(
+      "O cadastro da fazenda nesta cerealista está com outro documento.",
+    );
+    expect(screen.queryByText("Nenhuma cerealista está vinculada a esta fazenda.")).not.toBeInTheDocument();
+  });
+
+  it("keeps the ticket that someone else chose after this person opened the page", async () => {
+    const opened = aHarvestRecord({
+      ticket: { ...CHOSEN, state: "same" },
+      ticket_code: "4521",
+      harvested_on: "2026-03-10",
+      net_grams: 30_000_000,
+      final_grams: 29_000_000,
+    });
+    serveRecord(opened);
+    const { queryClient } = renderPage(<HarvestRecordPage id={HARVEST_RECORD_ID} />);
+    await screen.findByRole("heading", { name: "Colheita de 10/03/2026" });
+
+    const other = { code: "4522", weighed_on: "2026-03-11", net_grams: 31_000_000, final_grams: 30_000_000 };
+    const patches = serveRecord({
+      ...opened,
+      ticket: { ...CHOSEN, ...other, state: "same" },
+      ticket_code: other.code,
+      harvested_on: other.weighed_on,
+      net_grams: other.net_grams,
+      final_grams: other.final_grams,
+    });
+    await act(() => queryClient.refetchQueries());
+    await screen.findByRole("heading", { name: "Colheita de 11/03/2026" });
+    await userEvent.type(screen.getByRole("textbox", { name: "Observações (opcional)" }), "Conferida");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+
+    await waitFor(() => expect(patches).toEqual([{ notes: "Conferida" }]));
+  });
+
+  it("sends a ticket that was redone there with the same code, day and weights", async () => {
+    const patches = serveRecord(
+      aHarvestRecord({
+        ticket: { ...CHOSEN, state: "gone" },
+        ticket_code: "4521",
+        harvested_on: "2026-03-10",
+        net_grams: 30_000_000,
+        final_grams: 29_000_000,
+      }),
+    );
+    serveTickets();
+    renderPage(<HarvestRecordPage id={HARVEST_RECORD_ID} />);
+    expect(await screen.findByText(/^Este ticket não está mais entre os da fazenda/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", OPEN));
+    await userEvent.click(await screen.findByRole("button", { name: /^Ticket 4521/ }));
+    expect(screen.queryByText(/^Este ticket não está mais/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+
+    await waitFor(() => expect(patches).toEqual([{ ticket: { grain_merchant_id: MERCHANT_ID, id: TICKET_ID } }]));
   });
 
   it("sends the same ticket again when it is chosen with the corrected weights", async () => {

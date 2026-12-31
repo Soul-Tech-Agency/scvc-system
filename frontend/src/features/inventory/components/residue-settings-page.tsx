@@ -27,7 +27,7 @@ import { focusPageHeading } from "@/lib/focus-page-heading";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
 import { GRAIN_CATEGORY } from "@/lib/product-categories";
-import { useLeaveGuard } from "@/lib/use-leave-guard";
+import { LEAVE_WHILE_SAVING, useLeaveGuard } from "@/lib/use-leave-guard";
 
 import {
   residueSettingsQueryOptions,
@@ -87,6 +87,7 @@ function ResidueSettingsForm({
   });
   const { isDirty } = useFormState({ control: form.control });
   const guard = useLeaveGuard(isDirty);
+  const question = update.isPending ? LEAVE_WHILE_SAVING : DISCARD_CHANGES;
   const products = useWatch({ control: form.control, name: "products" });
 
   const load = (saved: ResidueSetting[]) => {
@@ -99,6 +100,7 @@ function ResidueSettingsForm({
     const sent = changedResidueSettings(loaded, values);
     try {
       load(await update.mutateAsync(sent));
+      guard.stay();
       notify.success(TEXTS.saved);
     } catch (error) {
       if (!isApiError(error) || ![404, 409, 422].includes(error.status)) throw error;
@@ -160,10 +162,10 @@ function ResidueSettingsForm({
         onOpenChange={(open) => {
           if (!open) guard.stay();
         }}
-        title={DISCARD_CHANGES.title}
-        description={DISCARD_CHANGES.description}
-        confirmLabel={DISCARD_CHANGES.confirm}
-        cancelLabel={DISCARD_CHANGES.cancel}
+        title={question.title}
+        description={question.description}
+        confirmLabel={question.confirm}
+        cancelLabel={question.cancel}
         onConfirm={guard.leave}
       />
     </Form>

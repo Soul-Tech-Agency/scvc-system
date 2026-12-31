@@ -116,7 +116,7 @@ describe("TitlePage: a month's withheld tax (AC-19, AC-24)", () => {
     renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
     expect(
       await screen.findByText(
-        "Esta conta soma o imposto retido nas compras do mês. Ela cresce a cada compra e diminui se uma compra for desfeita antes de o mês ser pago. Se ela já foi paga e cresceu, o que falta é o que ainda se deve.",
+        "Esta é a guia do mês: ela soma o imposto retido nas compras do mês. Cresce a cada compra e diminui se uma compra for desfeita antes de o mês ser pago. Se ela já foi paga e cresceu, o que falta é o que ainda se deve.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ver os impostos retidos" })).toHaveAttribute(
@@ -137,7 +137,7 @@ describe("TitlePage: a month's withheld tax (AC-19, AC-24)", () => {
   it("leaves the link out for a member who cannot read purchases", async () => {
     serveTitle(() => monthly);
     renderPage(<TitlePage id={TITLE_ID} kind="payable" />, { membership: restrictedTo("title:read") });
-    expect(await screen.findByText(/^Esta conta soma o imposto retido/)).toBeInTheDocument();
+    expect(await screen.findByText(/^Esta é a guia do mês: ela soma o imposto retido/)).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Ver os impostos retidos" })).not.toBeInTheDocument();
   });
 
@@ -173,7 +173,7 @@ describe("TitlePage: a month's withheld tax (AC-19, AC-24)", () => {
 
     serveTitle(() => monthly);
     renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
-    expect(await screen.findByText(/^Esta conta soma o imposto retido/)).toBeInTheDocument();
+    expect(await screen.findByText(/^Esta é a guia do mês: ela soma o imposto retido/)).toBeInTheDocument();
     expect(screen.queryByText(/à espera de nota/)).not.toBeInTheDocument();
   });
 });
@@ -186,7 +186,7 @@ describe("TitleEditPage: a month's withheld tax", () => {
     renderPage(<TitleEditPage id={TITLE_ID} kind="payable" />);
     expect(
       await screen.findByText(
-        "Esta conta soma os impostos retidos nas compras do mês. O valor muda quando uma compra do mês muda. Você pode mudar a descrição, a categoria e a divisão em parcelas.",
+        "Esta é a guia do mês: ela soma os impostos retidos nas compras do mês. O valor muda quando uma compra do mês muda. Você pode mudar a descrição, a categoria e a divisão em parcelas.",
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(/O valor total é o da operação/)).not.toBeInTheDocument();

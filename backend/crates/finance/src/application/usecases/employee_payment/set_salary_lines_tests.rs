@@ -162,6 +162,23 @@ async fn the_salary_of_a_closed_month_keeps_its_lines_and_its_advances() {
     pay_part(&kit, id).await;
 }
 
+/// The bill of November's salary is due on 05/12.
+#[tokio::test]
+async fn the_lines_of_a_salary_due_in_a_closed_month_are_not_changed() {
+    let kit = Kit::new();
+    let (_, id) = launch(&kit, kit.employee("José")).await;
+    let december = date("2026-12-01");
+    kit.store.close_month(kit.company_id, december);
+
+    let refused = set(&kit, &WRITER, id, vec![line("Bônus", "add", 10_000)]).await;
+
+    assert!(matches!(
+        refused,
+        Err(UseCaseError::PeriodClosed { month, .. }) if month == december
+    ));
+    assert_eq!(salary(&kit, id), (300_000, 300_000, 300_000));
+}
+
 #[tokio::test]
 async fn a_salary_of_a_closed_month_is_not_registered_nor_canceled() {
     let kit = Kit::new();

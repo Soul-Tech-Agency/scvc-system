@@ -174,6 +174,32 @@ impl inventory::TicketCodes for WeighingTicketDirectory {
 }
 
 #[async_trait]
+impl inventory::ExitTicketDirectory for WeighingTicketDirectory {
+    async fn exit_tickets(
+        &self,
+        company_id: Uuid,
+        ticket_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, inventory::ExitTicket>, UseCaseError> {
+        Ok(
+            weighing::find_exit_tickets(&self.pool, company_id, ticket_ids)
+                .await?
+                .into_iter()
+                .map(|ticket| {
+                    (
+                        ticket.id,
+                        inventory::ExitTicket {
+                            code: ticket.scale_code,
+                            harvest_chosen: ticket.harvest_chosen,
+                            stock_working: !ticket.posted,
+                        },
+                    )
+                })
+                .collect(),
+        )
+    }
+}
+
+#[async_trait]
 impl fiscal::TicketDirectory for WeighingTicketDirectory {
     async fn find(
         &self,
@@ -337,6 +363,58 @@ mod tests {
                 .unwrap();
 
         assert_eq!(codes, HashMap::from([(kept.id, "T-1".to_string())]));
+    }
+
+    #[sqlx::test]
+    async fn inventory_gets_what_its_list_of_old_exits_needs_of_each_ticket(pool: PgPool) {
+        weighing::migrate(&pool).await.unwrap();
+        let company_id = Uuid::now_v7();
+        let mut ids = Vec::new();
+        for (company, status, harvest_id) in [
+            (company_id, "posted", None),
+            (company_id, "posted", Some(Uuid::now_v7())),
+            (company_id, "reversal_requested", None),
+            (company_id, "posted", None),
+            (Uuid::now_v7(), "posted", None),
+        ] {
+            let ticket = ticket(&pool, company, "outbound", None, &[]).await;
+            sqlx::query(
+                "INSERT INTO weighing.ticket_stock
+                   (ticket_id, stock_status, stock_movement_id, harvest_id)
+                 VALUES ($1, $2, gen_random_uuid(), $3)",
+            )
+            .bind(ticket.id)
+            .bind(status)
+            .bind(harvest_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+            ids.push(ticket.id);
+        }
+        sqlx::query("UPDATE weighing.tickets SET deleted_at = now() WHERE id = $1")
+            .bind(ids[3])
+            .execute(&pool)
+            .await
+            .unwrap();
+        let directory = WeighingTicketDirectory::new(pool);
+
+        let tickets = inventory::ExitTicketDirectory::exit_tickets(&directory, company_id, &ids)
+            .await
+            .unwrap();
+
+        let ticket = |harvest_chosen, stock_working| inventory::ExitTicket {
+            code: "T-1".to_string(),
+            harvest_chosen,
+            stock_working,
+        };
+        assert_eq!(
+            tickets,
+            HashMap::from([
+                (ids[0], ticket(false, false)),
+                (ids[1], ticket(true, false)),
+                (ids[2], ticket(false, true)),
+            ])
+        );
     }
 
     #[sqlx::test]

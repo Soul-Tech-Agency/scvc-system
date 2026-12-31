@@ -8,6 +8,7 @@ mod movement;
 #[cfg(test)]
 mod movement_retry_tests;
 mod movements_at_grain_merchants;
+mod old_exits;
 mod product;
 mod residue_report;
 mod residue_setting;
@@ -58,6 +59,7 @@ use crate::application::usecases::movement::at_grain_merchants::ExitsAtGrainMerc
 use crate::application::usecases::movement::changes::ListStockChangesUseCase;
 use crate::application::usecases::movement::get::GetMovementUseCase;
 use crate::application::usecases::movement::list::ListMovementsUseCase;
+use crate::application::usecases::movement::old_exits::{ListOldExitsUseCase, OldExitDirectories};
 use crate::application::usecases::movement::register::{BatchLimits, RegisterMovementUseCase};
 use crate::application::usecases::movement::reverse::ReverseMovementUseCase;
 use crate::application::usecases::product::get::GetProductUseCase;
@@ -76,6 +78,7 @@ use crate::infra::database::covered_tickets::CoveredTickets;
 use crate::infra::database::grain_debt_repository::PgGrainDebtRepository;
 use crate::infra::database::harvest_repository::PgHarvestRepository;
 use crate::infra::database::movement_repository::PgMovementRepository;
+use crate::infra::database::old_exit_repository::PgOldExitRepository;
 use crate::infra::database::owner_exit_repository::PgOwnerExitRepository;
 use crate::infra::database::product_repository::PgProductRepository;
 use crate::infra::database::residue_setting_repository::PgResidueSettingRepository;
@@ -341,6 +344,18 @@ pub fn residue_settings_router(pool: PgPool) -> Router {
         }))
 }
 
+/// #175. Apart from `router` because only a grain merchant has it.
+pub fn old_exits_router(pool: PgPool, directories: OldExitDirectories) -> Router {
+    Router::new()
+        .route("/movements/old-exits", get(old_exits::list))
+        .with_state(Arc::new(ListOldExitsUseCase::new(
+            Arc::new(PgOldExitRepository::new(pool.clone())),
+            Arc::new(PgProductRepository::new(pool.clone())),
+            Arc::new(PgHarvestRepository::new(pool)),
+            directories,
+        )))
+}
+
 /// Apart from `router` because they are the only routes that read another company through a link.
 pub fn grain_merchant_balances_router(
     pool: PgPool,
@@ -395,6 +410,7 @@ pub fn grain_merchant_balances_router(
         movement::list,
         movement::changes,
         movements_at_grain_merchants::list,
+        old_exits::list,
         movement::get,
         movement::reverse,
         entry_reversal::preview,
@@ -454,6 +470,14 @@ pub fn grain_merchant_balances_router(
         movements_at_grain_merchants::GrainMerchantExitTotalData,
         movements_at_grain_merchants::GrainMerchantExitsData,
         movements_at_grain_merchants::GrainMerchantExitsBody,
+        old_exits::OldExitPortionData,
+        old_exits::OldExitData,
+        old_exits::OldExitKeptReasonData,
+        old_exits::OldExitContractData,
+        old_exits::KeptOldExitData,
+        old_exits::OldExitBalanceData,
+        old_exits::OldExitsData,
+        old_exits::OldExitsBody,
         entry_reversal::EntryReversalUseKindData,
         entry_reversal::EntryReversalUseData,
         entry_reversal::EntryReversalBlockerKindData,
@@ -542,6 +566,7 @@ mod tests {
     use crate::application::ports::fakes::board_price_directory::FakeBoardPriceDirectory;
     use crate::application::ports::fakes::closed_months::FakeClosedMonths;
     use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
+    use crate::application::ports::fakes::exit_ticket_directory::FakeExitTicketDirectory;
     use crate::application::ports::fakes::harvest_closing_directory::FakeHarvestClosingDirectory;
     use crate::application::ports::fakes::membership_directory::FakeMembershipDirectory;
     use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
@@ -3955,5 +3980,173 @@ mod tests {
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
         assert_eq!(body["error"]["code"], "harvest_closing_in_force");
         assert_eq!(body["error"]["harvest_id"], harvest);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_owner_reads_the_old_exits_that_would_leave_the_oldest_harvest(pool: PgPool) {
+        let api = api(&pool).await;
+        let corn = api
+            .created("/products", json!({ "name": "Milho", "category": "grain", "subcategory": "corn", "unit": "kilogram" }))
+            .await;
+        let mut harvests = Vec::new();
+        for (name, year) in [("Milho 2025", 2025), ("Milho 2026", 2026)] {
+            let body = json!({ "name": name, "crop": "corn", "starts_on": format!("{year}-01-01"), "ends_on": format!("{year}-12-31") });
+            harvests.push(api.created("/harvests", body).await["id"].clone());
+        }
+        let (old, current) = (&harvests[0], &harvests[1]);
+        let (joao, company) = (json!(api.joao), Value::Null);
+        let moved = async |kind: &str, on: &str, owner: &Value, harvest: &Value, sacks: i64| {
+            let line = json!({ "product_id": corn["id"], "owner_id": owner, "harvest_id": harvest, "quantity": sacks * 60_000 });
+            let body = json!({ "kind": kind, "occurred_at": format!("{on}T12:00:00-03:00"), "lines": [line] });
+            api.created("/movements", body).await["id"].clone()
+        };
+        for (owner, before, now) in [(&joao, 300, 600), (&company, 1_000, 1_700)] {
+            moved("entry", "2025-03-01", owner, old, before).await;
+            moved("entry", "2026-03-01", owner, current, now).await;
+        }
+        let mut tickets = FakeExitTicketDirectory::default();
+        let mut exits = Vec::new();
+        for (code, owner, on, sacks) in [
+            ("48101", &joao, "2026-10-02", 500),
+            ("48115", &company, "2026-10-03", 600),
+            ("48120", &company, "2026-10-04", 500),
+            ("48130", &company, "2026-10-05", 400),
+        ] {
+            let id = moved("exit", on, owner, current, sacks).await;
+            let movement_id: Uuid = id.as_str().unwrap().parse().unwrap();
+            sqlx::query(
+                "UPDATE inventory.movements SET origin = 'ticket', origin_id = $1 WHERE id = $1",
+            )
+            .bind(movement_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+            tickets = tickets.posted(api.company_id, movement_id, code);
+            exits.push((code, id, owner, on, sacks));
+        }
+        let contracted: Uuid = exits[3].1.as_str().unwrap().parse().unwrap();
+        let sales = FakeSaleDirectory::default().in_contract(
+            api.company_id,
+            contracted,
+            "901/2026",
+            current.as_str().unwrap().parse().unwrap(),
+        );
+        let partners = FakePartnerDirectory::default().with(api.company_id, api.joao, "João");
+        let events = outbox_types(&pool).await;
+        let old_exits = Api {
+            router: old_exits_router(
+                pool.clone(),
+                OldExitDirectories {
+                    partners: Arc::new(partners),
+                    tickets: Arc::new(tickets),
+                    sales: Arc::new(sales),
+                    harvest_closings: Arc::new(FakeHarvestClosingDirectory::default()),
+                    closed_months: Arc::new(FakeClosedMonths::default()),
+                },
+            ),
+            ..api
+        };
+
+        let (status, body) = old_exits
+            .owner(Method::GET, "/movements/old-exits", None)
+            .await;
+        let (refused, _) = old_exits
+            .call(
+                Some(crate::PERMISSIONS),
+                Method::GET,
+                "/movements/old-exits",
+                None,
+            )
+            .await;
+
+        let place = |harvest: &Value| {
+            let name = if harvest == old {
+                "Milho 2025"
+            } else {
+                "Milho 2026"
+            };
+            (harvest.clone(), name)
+        };
+        let owner_name = |owner: &Value| {
+            if owner.is_null() {
+                Value::Null
+            } else {
+                json!("João")
+            }
+        };
+        let exit = |position: usize, would_leave: &[(&Value, i64)]| {
+            let (code, id, owner, on, sacks) = &exits[position];
+            let portions: Vec<Value> = would_leave
+                .iter()
+                .map(|(harvest, sacks)| {
+                    let (id, name) = place(harvest);
+                    json!({ "harvest_id": id, "harvest_name": name, "quantity": sacks * 60_000 })
+                })
+                .collect();
+            json!({
+                "ticket_id": id,
+                "ticket_code": code,
+                "movement_id": id,
+                "day": on,
+                "product_id": corn["id"],
+                "product_name": "Milho",
+                "owner_id": owner,
+                "owner_name": owner_name(owner),
+                "quantity": sacks * 60_000,
+                "harvest_id": current,
+                "harvest_name": "Milho 2026",
+                "would_leave": portions,
+            })
+        };
+        let balance = |owner: &Value, harvest: &Value, before: i64, after: i64| {
+            let (id, name) = place(harvest);
+            json!({
+                "product_id": corn["id"],
+                "product_name": "Milho",
+                "owner_id": owner,
+                "owner_name": owner_name(owner),
+                "harvest_id": id,
+                "harvest_name": name,
+                "before": before * 60_000,
+                "after": after * 60_000,
+            })
+        };
+        let kept = |exit: Value, reason: &str, fits: Value, contracts: Value| {
+            json!({
+                "exit": exit,
+                "reason": reason,
+                "fits": fits,
+                "closed_harvest_id": null,
+                "closed_harvest_name": null,
+                "closed_month": null,
+                "contracts": contracts,
+            })
+        };
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(
+            body,
+            json!({ "data": {
+                "change_count": 2,
+                "changes": [exit(0, &[(old, 300), (current, 200)]), exit(1, &[(old, 600)])],
+                "balances": [
+                    balance(&company, old, 1_000, 400),
+                    balance(&company, current, 200, 800),
+                    balance(&joao, old, 300, 0),
+                    balance(&joao, current, 100, 400),
+                ],
+                "kept_count": 2,
+                "kept": [
+                    kept(exit(2, &[]), "partial", json!(400 * 60_000), json!([])),
+                    kept(
+                        exit(3, &[(old, 400)]),
+                        "contract",
+                        Value::Null,
+                        json!([{ "number": "901/2026", "harvest_id": current, "harvest_name": "Milho 2026" }]),
+                    ),
+                ],
+            } })
+        );
+        assert_eq!(refused, StatusCode::FORBIDDEN);
+        assert_eq!(outbox_types(&pool).await, events, "it only reads");
     }
 }

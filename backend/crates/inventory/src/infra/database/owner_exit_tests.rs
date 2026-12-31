@@ -7,7 +7,7 @@ use uuid::Uuid;
 use super::company_negative_tests::{settled, stored};
 use super::harvest_repository::PgHarvestRepository;
 use super::movement_repository::PgMovementRepository;
-use super::owner_exit_repository::PgOwnerExitRepository;
+use super::owner_exit_repository::{COUNT, PgOwnerExitRepository};
 use super::testing::{action, migrate};
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
 use crate::application::repositories::traits::owner_exit_repository::{
@@ -23,8 +23,8 @@ use crate::enterprise::value_objects::period::Period;
 use crate::enterprise::value_objects::product::category::ProductCategory;
 use crate::enterprise::value_objects::product::measurement_unit::MeasurementUnit;
 
-const SACK: i64 = 60_000;
-const DAY: &str = "2026-01-10T14:00:00-03:00";
+pub(super) const SACK: i64 = 60_000;
+pub(super) const DAY: &str = "2026-01-10T14:00:00-03:00";
 
 fn moment(text: &str) -> DateTime<Utc> {
     text.parse().unwrap()
@@ -32,14 +32,14 @@ fn moment(text: &str) -> DateTime<Utc> {
 
 /// A cerealista that keeps 10.000 sacks of soybean of a farm.
 #[derive(Clone)]
-struct World {
-    pool: PgPool,
-    soybean: Product,
-    farm: Uuid,
+pub(super) struct World {
+    pub(super) pool: PgPool,
+    pub(super) soybean: Product,
+    pub(super) farm: Uuid,
 }
 
 impl World {
-    async fn new(pool: &PgPool) -> Self {
+    pub(super) async fn new(pool: &PgPool) -> Self {
         migrate(pool).await;
         let world = Self {
             pool: pool.clone(),
@@ -53,7 +53,7 @@ impl World {
         world
     }
 
-    async fn harvest(&self, name: &str, starts_on: &str, ends_on: &str) -> Uuid {
+    pub(super) async fn harvest(&self, name: &str, starts_on: &str, ends_on: &str) -> Uuid {
         let harvest = harvest(
             self.soybean.company_id(),
             name,
@@ -68,7 +68,12 @@ impl World {
         harvest.id()
     }
 
-    fn draft(&self, kind: MovementKind, origin: MovementOrigin, on: &str) -> MovementDraft {
+    pub(super) fn draft(
+        &self,
+        kind: MovementKind,
+        origin: MovementOrigin,
+        on: &str,
+    ) -> MovementDraft {
         MovementDraft {
             company_id: self.soybean.company_id(),
             kind,
@@ -83,13 +88,13 @@ impl World {
         }
     }
 
-    async fn save(&self, movement: Movement) -> Movement {
+    pub(super) async fn save(&self, movement: Movement) -> Movement {
         let repository = PgMovementRepository::with_open_months(self.pool.clone());
         settled(&repository, &movement.confirming_negative_balance(true)).await
     }
 
     /// Sacks typed by hand into this owner's stock, or out of it, below zero.
-    async fn moved(
+    pub(super) async fn moved(
         &self,
         kind: MovementKind,
         owner_id: Option<Uuid>,
@@ -104,7 +109,12 @@ impl World {
     }
 
     /// One posting of a ticket: these sacks of the farm out of each harvest.
-    async fn posted(&self, ticket: Uuid, taken: &[(Option<Uuid>, i64)], on: &str) -> Vec<Movement> {
+    pub(super) async fn posted(
+        &self,
+        ticket: Uuid,
+        taken: &[(Option<Uuid>, i64)],
+        on: &str,
+    ) -> Vec<Movement> {
         let exits = taken
             .iter()
             .map(|(harvest_id, sacks)| {
@@ -122,10 +132,55 @@ impl World {
         saved
     }
 
-    async fn undo(&self, movements: &[Movement]) {
+    pub(super) async fn undo(&self, movements: &[Movement]) {
         for movement in movements {
             let reversal = Movement::reversal(movement, shared_kernel::now()).unwrap();
             self.save(reversal).await;
+        }
+    }
+
+    /// 80.000 loads out of this harvest in 500 days, half of them the farm's and the others the
+    /// company's, one in a hundred undone. Only the movements: no balance changes.
+    pub(super) async fn loaded(&self, harvest_id: Option<Uuid>) {
+        sqlx::query(
+            "WITH loads AS (
+               INSERT INTO inventory.movements
+                 (id, company_id, kind, origin, origin_id, occurred_at, created_at)
+               SELECT gen_random_uuid(), $1, 'exit', 'ticket', gen_random_uuid(), moment, moment
+               FROM generate_series(now() - interval '500 days', now(), interval '9 minutes')
+                 AS moment
+               RETURNING id
+             )
+             INSERT INTO inventory.movement_lines
+               (movement_id, line, company_id, product_id, owner_id, harvest_id, quantity, cost)
+             SELECT id, 1, $1, $2, CASE WHEN row_number() OVER () % 2 = 0 THEN $3::uuid END, $4,
+                    -30000000, 0
+             FROM loads",
+        )
+        .bind(self.soybean.company_id())
+        .bind(self.soybean.id())
+        .bind(self.farm)
+        .bind(harvest_id)
+        .execute(&self.pool)
+        .await
+        .unwrap();
+        for statement in [
+            "WITH undone AS (
+               INSERT INTO inventory.movements
+                 (id, company_id, kind, origin, origin_id, occurred_at, created_at)
+               SELECT gen_random_uuid(), company_id, 'reversal', 'reversal', id, occurred_at, now()
+               FROM inventory.movements WHERE origin = 'ticket' LIMIT 800
+               RETURNING id, origin_id
+             )
+             INSERT INTO inventory.movement_lines
+               (movement_id, line, company_id, product_id, owner_id, harvest_id, quantity, cost)
+             SELECT undone.id, l.line, l.company_id, l.product_id, l.owner_id, l.harvest_id,
+                    -l.quantity, 0
+             FROM undone JOIN inventory.movement_lines l ON l.movement_id = undone.origin_id",
+            "ANALYZE inventory.movements",
+            "ANALYZE inventory.movement_lines",
+        ] {
+            sqlx::query(statement).execute(&self.pool).await.unwrap();
         }
     }
 
@@ -156,7 +211,7 @@ impl World {
     }
 }
 
-fn line(
+pub(super) fn line(
     product: &Product,
     owner_id: Option<Uuid>,
     harvest_id: Option<Uuid>,
@@ -438,4 +493,24 @@ async fn only_grain_is_read(pool: PgPool) {
 
     assert!(world.exits().await.is_empty());
     assert_eq!(world.count_since(moment(DAY)).await, 0);
+}
+
+/// To read the plan: `cargo test -p inventory the_count_of_a_farm_with -- --ignored --nocapture`.
+#[sqlx::test(migrations = false)]
+#[ignore = "a measurement, not a check"]
+async fn the_count_of_a_farm_with_40_000_lines(pool: PgPool) {
+    let world = World::new(&pool).await;
+    world.loaded(None).await;
+
+    let plan: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "EXPLAIN (ANALYZE, BUFFERS) {COUNT}"
+    )))
+    .bind(world.soybean.company_id())
+    .bind(world.farm)
+    .bind(shared_kernel::now() - chrono::TimeDelta::days(7))
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+
+    println!("{}", plan.join("\n"));
 }

@@ -17,6 +17,7 @@ pub use application::ports::scale_program_source::{
     MAX_MANIFEST_BYTES, SCALE_PROGRAM_SERVICE, ScaleProgramManifest, ScaleProgramSource,
 };
 pub use application::ports::ticket_link_directory::TicketLinkDirectory;
+pub use application::queries::ticket::ExitTicketSummary;
 pub use application::queries::ticket::InboundTotal;
 pub use application::queries::ticket::RefusedExitSummary;
 pub use application::queries::ticket::TicketSummary;
@@ -32,9 +33,9 @@ pub use infra::database::export::export_company;
 pub use infra::database::manual_exits::{ManualExit, ManualExits};
 pub use infra::database::open_ticket_repository::sweep_open_tickets;
 pub use infra::database::queries::{
-    count_manual_tickets_awaiting_approval, find_inbound_totals, find_owner_tickets,
-    find_refused_own_stock_exits, find_service_tickets, find_ticket_covered_by_movement,
-    find_tickets, find_weighed_by_month, search_service_tickets,
+    count_manual_tickets_awaiting_approval, find_exit_tickets, find_inbound_totals,
+    find_owner_tickets, find_refused_own_stock_exits, find_service_tickets,
+    find_ticket_covered_by_movement, find_tickets, find_weighed_by_month, search_service_tickets,
 };
 pub use infra::database::write_idempotency::sweep_write_idempotency;
 pub use infra::events::subscribers;

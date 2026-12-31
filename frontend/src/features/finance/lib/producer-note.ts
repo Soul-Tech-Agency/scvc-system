@@ -19,7 +19,8 @@ export const PRODUCER_NOTE_TEXTS = {
   without: "Não tem nota",
   withNote: "Sim, tem nota",
   confirm: "Confirmar que não haverá retenção de Funrural",
-  nothingToGuide: "Nada vai para a guia do governo.",
+  nothingToGuide: "Nada vai para a guia do mês.",
+  arrived: "A nota já chegou",
 };
 
 const PRODUCER_NOTE_LABELS: Record<ProducerNote, string> = {
@@ -28,7 +29,8 @@ const PRODUCER_NOTE_LABELS: Record<ProducerNote, string> = {
   without_note: "Não tem nota",
 };
 
-export function producerNoteLabel(note: ProducerNote | null | undefined): string {
+export function producerNoteLabel(note: ProducerNote | null | undefined, arrived = false): string {
+  if (note === "note_to_come" && arrived) return PRODUCER_NOTE_TEXTS.arrived;
   return note ? PRODUCER_NOTE_LABELS[note] : "Não informado";
 }
 
@@ -51,5 +53,5 @@ export function withoutNoteText(gross: number | null): string {
 }
 
 export function guideText(withheld: number): string {
-  return withheld > 0 ? `Vai para a guia do governo: ${formatMoney(withheld)}.` : PRODUCER_NOTE_TEXTS.nothingToGuide;
+  return withheld > 0 ? `Vai para a guia do mês: ${formatMoney(withheld)}.` : PRODUCER_NOTE_TEXTS.nothingToGuide;
 }

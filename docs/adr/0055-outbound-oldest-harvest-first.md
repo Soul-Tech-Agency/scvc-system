@@ -36,7 +36,7 @@ They share `created_at`, which tells them from the ticket's other postings (a ti
 
 ## D4. No migration, no stored movement changes
 
-The rule applies to the tickets posted after it is turned on. Reposting earlier ones is a separate step, after a dry run and the user's "pode aplicar" (AC-8).
+The rule applies to the tickets posted after it is turned on. Reposting earlier ones is a separate step, after a dry run and the user's "pode aplicar" (AC-8). The dry run is a list inside the system, `GET /movements/old-exits` ([old-exits-harvest](../product/features/old-exits-harvest.md), #175).
 
 ## D5. Turned on (user, 2026-12-29)
 

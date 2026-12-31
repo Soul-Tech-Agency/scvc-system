@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { MoreHorizontal, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useId, useRef, useState } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 
 import { useFileDownload } from "@/components/shared/download-button";
 import { ErrorAlert } from "@/components/shared/error-state";
@@ -102,6 +102,7 @@ export type OperationInvoicesProps =
   | {
       operation: Exclude<InvoiceOperation, "sale">;
       operationId: string;
+      empty?: ReactNode;
     };
 
 export function settledStatusText(invoice: Invoice): string | null {
@@ -300,6 +301,7 @@ export function OperationInvoices(props: OperationInvoicesProps) {
   const rejected = invoices?.find((invoice) => issueStatusOf(invoice) === "rejected");
   const sale = props.operation === "sale" ? props.sale : null;
   const receivedTexts = props.operation === "sale" ? null : RECEIVED_TEXTS[props.operation];
+  const empty = props.operation === "sale" || props.empty === undefined ? receivedTexts?.empty : props.empty;
   const showIssue =
     sale !== null && canCreate && (!canRead || (invoices !== undefined && !blocking && !rejected));
   const issueDisabled = sale !== null && !sale.priced;
@@ -382,8 +384,8 @@ export function OperationInvoices(props: OperationInvoicesProps) {
       ) : null}
       {receivedTexts && (canCreate || (canRead && invoices?.length === 0)) ? (
         <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
-          {canRead && invoices?.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{receivedTexts.empty}</p>
+          {canRead && invoices?.length === 0 && empty ? (
+            <p className="text-sm text-muted-foreground">{empty}</p>
           ) : (
             <span />
           )}

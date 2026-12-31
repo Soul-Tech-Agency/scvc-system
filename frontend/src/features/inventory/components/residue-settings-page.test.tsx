@@ -519,6 +519,34 @@ describe("ResidueSettingsPage", () => {
     await waitFor(() => expect(router.push).toHaveBeenCalledExactlyOnceWith(GRAIN_DEBTS_PATH));
   });
 
+  it("says that it is still saving, not that the choice will be lost, and stops asking once it is saved", async () => {
+    serve();
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    server.use(
+      http.put("/residue-settings", async ({ response }) => {
+        await held;
+        return response(200).json({
+          data: [corn, { ...soybean, residue_product_id: "farelo", residue_product_name: "Farelo" }],
+        });
+      }),
+    );
+    const saved = vi.spyOn(notify, "success");
+    await open();
+    await choose("Soja", "Farelo");
+    await userEvent.click(save());
+    await userEvent.click(screen.getByRole("link", { name: "Ver Dívidas de grão" }));
+
+    const dialog = await screen.findByRole("alertdialog", { name: "Sair antes de terminar de salvar?" });
+    expect(dialog).toHaveTextContent("O que você mudou ainda está sendo salvo.");
+    expect(dialog).not.toHaveTextContent("perdido");
+    answer();
+
+    await waitFor(() => expect(saved).toHaveBeenCalledWith("Produto do resíduo salvo."));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
   it("clears, chooses and saves with the keyboard alone", async () => {
     const served = serve();
     const user = userEvent.setup();

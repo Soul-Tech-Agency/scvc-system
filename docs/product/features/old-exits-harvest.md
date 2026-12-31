@@ -1,6 +1,6 @@
 # Old exits that would leave the oldest harvest: the list, and the order to change them (backlog #175, number proposed)
 
-**Status:** specified (2026-12-30); slices 1 to 3 (the list, which only reads) can start; the order waits for A4 (`estoque-safra-direta-1`); one question, which doesn't hold the list · **Track:** Full (stock, sales) · **Modules:** `inventory` (owner), `finance`, `weighing`, frontend (`inventory`) · **Company kinds:** grain merchant · **Input:** user, 2026-12-29 (BAL-P3 and EST-P1, "Faça o trabalho completo"; BAL-25; EST-05) and 2026-12-30 ("Preparo a lista dentro do sistema. Nada muda sem a sua ordem.") · **Completes:** [outbound-fifo-by-harvest](outbound-fifo-by-harvest.md) (#99, AC-8) · **Rules:** [Tickets](../../../backend/crates/inventory/docs/tickets-and-purchases.md#tickets), [ADR 0055](../../adr/0055-outbound-oldest-harvest-first.md)
+**Status:** specified (2026-12-30); slice 1 (the list, in the API) built on 2026-12-31; slices 2 and 3 can start; the order waits for A4 (`estoque-safra-direta-1`); one question, which doesn't hold the list · **Track:** Full (stock, sales) · **Modules:** `inventory` (owner), `finance`, `weighing`, frontend (`inventory`) · **Company kinds:** grain merchant · **Input:** user, 2026-12-29 (BAL-P3 and EST-P1, "Faça o trabalho completo"; BAL-25; EST-05) and 2026-12-30 ("Preparo a lista dentro do sistema. Nada muda sem a sua ordem.") · **Completes:** [outbound-fifo-by-harvest](outbound-fifo-by-harvest.md) (#99, AC-8) · **Rules:** [Tickets](../../../backend/crates/inventory/docs/tickets-and-purchases.md#tickets), [ADR 0055](../../adr/0055-outbound-oldest-harvest-first.md)
 
 All names and figures here are invented. 1 sc = 60 kg.
 
@@ -22,6 +22,7 @@ New exits already take the grain sem safra first, then the oldest harvest. The o
 
 - A partner's load takes from the older harvest what it still has, and may end in two harvests, as the new exits do. A load of the company changes only when it fits whole: its sale has one price, one bill and one nota, and isn't divided.
 - Only the owner, in person, sees the list and gives the order: it shows balances and results.
+- The list has no cut-off date: it doesn't know which exits came before the rule. One posted after it is there only when older grain was registered later, with an earlier day.
 
 ## What goes in the list
 

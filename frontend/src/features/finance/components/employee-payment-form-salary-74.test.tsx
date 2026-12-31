@@ -43,7 +43,11 @@ function setup(duplicate: SalaryDuplicate | null = null, launches = anEmployeePa
   const bodies: unknown[] = [];
   server.use(
     http.post("/employee-payments", async ({ request, response }) => {
-      bodies.push(await request.json());
+      const sent = await request.json();
+      bodies.push(sent);
+      if (duplicate?.outcome === "warning" && !sent.confirm_smaller_salary) {
+        return response(422).json(errorBody("salary_month_already_paid", `O salário de ${PREVIOUS_TEXT} já tem pagamento.`));
+      }
       const body: RegisteredEmployeePayment = { data: anEmployeePayment(), salary_duplicate: duplicate };
       return response(201).json(body);
     }),
@@ -356,6 +360,7 @@ describe("S1b: a salary already launched for the month (AC-35)", () => {
     await chooseJose();
     await toStepTwo();
     await userEvent.click(screen.getByRole("button", { name: "Registrar pagamento" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Registrar assim mesmo" }));
     await waitFor(() => expect(router.push).toHaveBeenCalled());
     expect(info).toHaveBeenCalledWith(
       `Pagamento registrado. Já existe um salário lançado para ${PREVIOUS_TEXT}. Ele já tem baixa e não foi cancelado. Confira se o pagamento não ficou repetido.`,

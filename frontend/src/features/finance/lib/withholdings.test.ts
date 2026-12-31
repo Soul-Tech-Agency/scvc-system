@@ -85,7 +85,7 @@ describe("withholdings lib", () => {
     [
       "held_installments",
       "Não mudou de mês",
-      "as parcelas da conta desse mês não deixam tirar o valor. Acerte as parcelas e simule de novo.",
+      "as parcelas da guia desse mês não deixam tirar o valor. Acerte as parcelas e simule de novo.",
     ],
     [
       "held_period_closed",
@@ -148,7 +148,7 @@ describe("withholdings lib", () => {
     ],
     [
       "held_installments",
-      "Esta compra foi desfeita, mas as parcelas da conta de 12/2026 não permitem tirar o valor. Acerte as parcelas e simule de novo.",
+      "Esta compra foi desfeita, mas as parcelas da guia de 12/2026 não permitem tirar o valor. Acerte as parcelas e simule de novo.",
     ],
   ])("says why an undone purchase still counts in the month: %s", (reason, sentence) => {
     expect(
@@ -176,7 +176,7 @@ describe("withholdings lib", () => {
       ),
     ).toEqual({
       mark: "Compra desfeita",
-      sentence: `Esta compra foi desfeita depois que o mês 12/2026 fechou, e o valor continua na conta do mês. ${next}`,
+      sentence: `Esta compra foi desfeita depois que o mês 12/2026 fechou, e o valor continua na guia do mês. ${next}`,
       movesTo: null,
     });
   });

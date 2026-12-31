@@ -4,6 +4,7 @@ import {
   useMutation,
   useQuery,
   useQueryClient,
+  type QueryClient,
 } from "@tanstack/react-query";
 
 import { useCan } from "@/lib/account/active-company-context";
@@ -11,6 +12,7 @@ import { api, companyHeaders, dataOf } from "@/lib/api/client";
 import { refuseUnexpectedRepeat, useRegisterKey } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
 import { fileNameFromDisposition } from "@/lib/files";
+import { FINANCE_SCOPE } from "@/lib/records/finance-keys";
 import {
   fetchInvoices,
   invoiceKeys,
@@ -158,6 +160,11 @@ export function useInvoice(id: string) {
   return { query, timedOut: wait.timedOut, restartWait: wait.restart };
 }
 
+function refreshNotes(queryClient: QueryClient) {
+  void queryClient.invalidateQueries({ queryKey: [FINANCE_SCOPE] });
+  return queryClient.invalidateQueries({ queryKey: invoiceKeys.lists() });
+}
+
 function useInvoiceMutation<TVariables>(mutationFn: (variables: TVariables) => Promise<Invoice>) {
   const queryClient = useQueryClient();
   return useMutation({
@@ -167,7 +174,7 @@ function useInvoiceMutation<TVariables>(mutationFn: (variables: TVariables) => P
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: importKeys.all });
-      return queryClient.invalidateQueries({ queryKey: invoiceKeys.lists() });
+      return refreshNotes(queryClient);
     },
   });
 }
@@ -203,7 +210,7 @@ export function useAttachInvoice() {
     onSuccess: ({ invoice, alreadySaved }) => {
       if (!alreadySaved) queryClient.setQueryData(invoiceKeys.detail(invoice.id), invoice);
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: invoiceKeys.lists() }),
+    onSettled: () => refreshNotes(queryClient),
   });
 }
 
@@ -214,6 +221,6 @@ export function useRemoveInvoice() {
     onSuccess: (invoice) => {
       queryClient.removeQueries({ queryKey: invoiceKeys.detail(invoice.id) });
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: invoiceKeys.lists() }),
+    onSettled: () => refreshNotes(queryClient),
   });
 }

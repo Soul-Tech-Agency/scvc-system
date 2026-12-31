@@ -21,6 +21,8 @@ pub enum MerchantAccess {
     Forbidden,
     /// The farm's partner record in the grain merchant was removed.
     PartnerRemoved,
+    /// That record has another document, so its tickets aren't the farm's.
+    DocumentMismatch,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,10 +79,12 @@ impl ListMerchantTicketsUseCase {
         for merchant in self.deps.tickets.linked_to(actor.company_id()).await? {
             let access = if merchant.partner_removed {
                 MerchantAccess::PartnerRemoved
-            } else if self.deps.reads_tickets(actor, &merchant).await? {
-                MerchantAccess::Ok
-            } else {
+            } else if !self.deps.reads_tickets(actor, &merchant).await? {
                 MerchantAccess::Forbidden
+            } else if merchant.document_mismatch {
+                MerchantAccess::DocumentMismatch
+            } else {
+                MerchantAccess::Ok
             };
             let mut found = if access == MerchantAccess::Ok {
                 self.deps
@@ -134,6 +138,7 @@ impl ListMerchantTicketsUseCase {
 #[cfg(test)]
 mod tests {
     use super::super::TicketChoice;
+    use super::super::get::{GetHarvestRecordRequest, GetHarvestRecordUseCase};
     use super::super::register::{RegisterHarvestRecordRequest, RegisterHarvestRecordUseCase};
     use super::*;
     use crate::application::usecases::fixtures::World;
@@ -184,6 +189,65 @@ mod tests {
         assert_eq!(found[1].merchant, closed);
         assert_eq!(found[1].access, MerchantAccess::Forbidden);
         assert!(found[1].tickets.is_empty());
+    }
+
+    #[tokio::test]
+    async fn with_another_document_there_it_says_so_to_who_reads_and_no_ticket_is_the_farms() {
+        let world = World::new();
+        let planting = world.planting(&world.field(None, "Talhão A", 10_000), &world.soybean());
+        let open = world.tickets.link(world.company_id, "Cerealista A", true);
+        let closed = world.tickets.link(world.company_id, "Cerealista B", false);
+        let at = "2026-03-10T12:00:00Z";
+        let id = world.tickets.ticket(&open, "4521", at, 30_000_000);
+        let choose = |ticket_code: &str| RegisterHarvestRecordRequest {
+            retry: None,
+            planting_id: planting.id(),
+            harvested_on: "2026-03-10".parse().unwrap(),
+            net_grams: 1_000,
+            final_grams: 900,
+            destination_id: None,
+            ticket_code: Some(ticket_code.to_string()),
+            ticket: Some(TicketChoice {
+                grain_merchant_id: open.company_id,
+                id,
+            }),
+            notes: None,
+            weight_confirmed: false,
+            ticket_code_confirmed: true,
+        };
+        let register = RegisterHarvestRecordUseCase::new(world.harvest_record_deps());
+        let saved = register.handle(&world.owner(), choose("4521")).await;
+        let saved = saved.unwrap().data.record.id();
+        for merchant in [&open, &closed] {
+            world.tickets.change_document(merchant);
+        }
+
+        let found = ListMerchantTicketsUseCase::new(world.harvest_record_deps())
+            .handle(&world.owner(), march())
+            .await
+            .unwrap()
+            .data;
+        let chosen_now = register.handle(&world.owner(), choose("4522")).await;
+        let kept = GetHarvestRecordUseCase::new(world.harvest_record_deps())
+            .handle(&world.owner(), GetHarvestRecordRequest { id: saved })
+            .await
+            .unwrap()
+            .data
+            .ticket
+            .unwrap();
+
+        let access: Vec<MerchantAccess> = found.iter().map(|merchant| merchant.access).collect();
+        assert_eq!(
+            access,
+            [MerchantAccess::DocumentMismatch, MerchantAccess::Forbidden]
+        );
+        assert!(found[0].tickets.is_empty());
+        assert!(matches!(
+            chosen_now.err(),
+            Some(UseCaseError::NotFound("ticket"))
+        ));
+        assert_eq!(kept.grain_merchant_name.as_deref(), Some("Cerealista A"));
+        assert_eq!(kept.state, None);
     }
 
     #[tokio::test]

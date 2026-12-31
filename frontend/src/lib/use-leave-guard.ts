@@ -6,6 +6,13 @@ import { askBeforeLeaving } from "@/lib/leaving";
 
 import { useLeaveWarning } from "./use-leave-warning";
 
+export const LEAVE_WHILE_SAVING = {
+  title: "Sair antes de terminar de salvar?",
+  description: "O que você mudou ainda está sendo salvo. Se der erro depois que você sair, talvez você não veja o aviso.",
+  confirm: "Sair",
+  cancel: "Esperar",
+};
+
 function leavingAddress(event: MouseEvent): string | null {
   if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return null;
   const link = event.target instanceof Element ? event.target.closest("a") : null;
@@ -26,7 +33,6 @@ export function useLeaveGuard(active: boolean) {
       const next = leavingAddress(event);
       if (!next) return;
       event.preventDefault();
-      event.stopPropagation();
       setAsked({ leave: () => router.push(next) });
     };
     document.addEventListener("click", ask, true);

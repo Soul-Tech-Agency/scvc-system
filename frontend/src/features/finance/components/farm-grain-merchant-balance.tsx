@@ -39,6 +39,7 @@ function Sacks({ grams }: { grams: number }) {
 function Detail({ line }: { line: GrainMerchantBalance }) {
   if (line.status === "forbidden") return <p>{noAccessText(line.grain_merchant.name)}</p>;
   if (line.status === "partner_removed") return <p>{FARM_BALANCE_TEXTS.partnerRemoved}</p>;
+  if (line.status === "document_mismatch") return <p>{FARM_BALANCE_TEXTS.documentMismatch}</p>;
   if (line.status === "no_matching_harvest") return <p>{noMatchingHarvestText(line.grain_merchant.name)}</p>;
   const [first, ...others] = line.harvests;
   if (!first) return null;
@@ -127,12 +128,10 @@ export function FarmGrainMerchantBalance({
       </div>
     );
   } else {
-    const lines = balance.data.lines.filter((line) => line.status !== "document_mismatch");
-    if (lines.length === 0) return null;
     content = (
       <>
         {description}
-        <BalanceLines lines={lines} total={balance.data.quantity} />
+        <BalanceLines lines={balance.data.lines} total={balance.data.quantity} />
       </>
     );
   }

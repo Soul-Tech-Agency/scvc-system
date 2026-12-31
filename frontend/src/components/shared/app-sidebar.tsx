@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useEffect } from "react";
 
 import { Brand } from "@/components/shared/brand-mark";
 import { useShellNavigation } from "@/components/shared/use-shell-navigation";
@@ -36,7 +38,10 @@ export function AppSidebar({
   items?: readonly NavItem[];
 }) {
   const { isMobile, setOpenMobile } = useSidebar();
+  const pathname = usePathname();
   const { sections, activeHref, reviewCount, taskCount } = useShellNavigation(kind, membership, items);
+
+  useEffect(() => setOpenMobile(false), [pathname, setOpenMobile]);
 
   const closeOnMobile = () => {
     if (isMobile) setOpenMobile(false);

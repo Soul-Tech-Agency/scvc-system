@@ -320,7 +320,9 @@ async fn the_read_writes_no_audit_in_either_company(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn the_harvest_record_stops_reading_tickets_when_the_document_changes(pool: PgPool) {
+async fn the_harvest_record_stops_reading_tickets_when_the_document_changes_and_says_so(
+    pool: PgPool,
+) {
     let api = Running::start(pool).await;
     let world = FarmWorld::new(&api).await;
     let path = format!(
@@ -337,5 +339,6 @@ async fn the_harvest_record_stops_reading_tickets_when_the_document_changes(pool
 
     let (status, offered) = world.read(&path).await;
     assert_eq!(status, StatusCode::OK, "{offered}");
-    assert_eq!(offered["data"], json!([]));
+    assert_eq!(offered["data"][0]["access"], "document_mismatch");
+    assert_eq!(offered["data"][0]["tickets"], json!([]));
 }

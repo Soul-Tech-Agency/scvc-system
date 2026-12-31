@@ -51,8 +51,8 @@ export const WITHHOLDING_TEXTS = {
   noPermission: "Você não tem permissão para ver os impostos.",
   noActive: "Nenhum imposto ativo.",
   revertedExplained:
-    "A compra foi desfeita, ou deixou de reter o imposto, depois de a guia do mês ser paga, mesmo em parte. O valor continua na conta do governo daquele mês, para o contador compensar.",
-  canceledTitle: "Saiu da conta do governo do mês.",
+    "A compra foi desfeita, ou deixou de reter o imposto, depois de a guia do mês ser paga, mesmo em parte. O valor continua nessa guia, para o contador compensar.",
+  canceledTitle: "Saiu da guia do mês.",
 };
 
 const SOURCE_LINES = {
@@ -135,7 +135,7 @@ export function taxMonthNotice(source: TaxMonth, closedNow?: boolean): TaxMonthN
     if (reason === "held_installments") {
       return held(
         "Compra desfeita",
-        `Esta compra foi desfeita, mas as parcelas da conta de ${month} não permitem tirar o valor. Acerte as parcelas e simule de novo.`,
+        `Esta compra foi desfeita, mas as parcelas da guia de ${month} não permitem tirar o valor. Acerte as parcelas e simule de novo.`,
       );
     }
     let next = "Com o mês aberto, o dono simula a mudança.";
@@ -143,7 +143,7 @@ export function taxMonthNotice(source: TaxMonth, closedNow?: boolean): TaxMonthN
     if (closedNow === false) next = "O mês já foi reaberto: falta o dono confirmar a mudança.";
     return held(
       "Compra desfeita",
-      `Esta compra foi desfeita depois que o mês ${month} fechou, e o valor continua na conta do mês. ${next}`,
+      `Esta compra foi desfeita depois que o mês ${month} fechou, e o valor continua na guia do mês. ${next}`,
     );
   }
 
@@ -163,7 +163,7 @@ export function taxMonthNotice(source: TaxMonth, closedNow?: boolean): TaxMonthN
   if (reason === "held_installments") {
     return held(
       "Não mudou de mês",
-      `${stays} as parcelas da conta desse mês não deixam tirar o valor. Acerte as parcelas e simule de novo.`,
+      `${stays} as parcelas da guia desse mês não deixam tirar o valor. Acerte as parcelas e simule de novo.`,
     );
   }
   const months = `um dos dois meses, ${month} ou ${noteMonth},`;

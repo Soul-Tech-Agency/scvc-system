@@ -25,14 +25,14 @@ use crate::application::usecases::grain_debt::waive::WaiveGrainDebtRequest;
 use crate::enterprise::entities::grain_debt_action::GrainDebtAction;
 use crate::enterprise::value_objects::grain_debt_action_kind::GrainDebtActionKind;
 
-fn product_name(labels: &Labels, id: Uuid) -> String {
+pub(super) fn product_name(labels: &Labels, id: Uuid) -> String {
     labels
         .product(id)
         .map(|product| product.name().to_string())
         .unwrap_or_default()
 }
 
-fn harvest_name(labels: &Labels, id: Option<Uuid>) -> Option<String> {
+pub(super) fn harvest_name(labels: &Labels, id: Option<Uuid>) -> Option<String> {
     id.and_then(|id| labels.harvest(id))
         .map(|harvest| harvest.name().to_string())
 }

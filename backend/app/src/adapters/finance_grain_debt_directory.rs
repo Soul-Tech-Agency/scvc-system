@@ -59,6 +59,26 @@ impl inventory::SaleDirectory for FinanceGrainDebtDirectory {
     ) -> Result<HashMap<Uuid, Uuid>, UseCaseError> {
         Ok(finance::find_sale_titles_by_movement(&self.pool, company_id, movement_ids).await?)
     }
+
+    async fn contracts_by_movement(
+        &self,
+        company_id: Uuid,
+        movement_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, Vec<inventory::SaleContract>>, UseCaseError> {
+        let mut contracts: HashMap<Uuid, Vec<inventory::SaleContract>> = HashMap::new();
+        for contract in
+            finance::find_sale_contracts_by_movement(&self.pool, company_id, movement_ids).await?
+        {
+            contracts
+                .entry(contract.movement_id)
+                .or_default()
+                .push(inventory::SaleContract {
+                    number: contract.number,
+                    harvest_id: contract.harvest_id,
+                });
+        }
+        Ok(contracts)
+    }
 }
 
 #[cfg(test)]
@@ -205,6 +225,100 @@ mod tests {
                 .await
                 .unwrap()
                 .is_empty()
+        );
+    }
+
+    async fn sale(pool: &PgPool, company_id: Uuid, status: &str) -> (Uuid, Uuid) {
+        let (sale_id, movement_id) = (Uuid::now_v7(), Uuid::now_v7());
+        sqlx::query(
+            "INSERT INTO finance.sales
+               (id, company_id, movement_id, movement_kind, buyer_id, product_id, quantity,
+                sold_on, occurred_at, status, created_at)
+             VALUES ($1, $2, $3, 'exit', $1, $1, 60000, CURRENT_DATE, now(), $4, now())",
+        )
+        .bind(sale_id)
+        .bind(company_id)
+        .bind(movement_id)
+        .bind(status)
+        .execute(pool)
+        .await
+        .unwrap();
+        (sale_id, movement_id)
+    }
+
+    /// The harvest of a new contract the sale delivers 30 kg to, or delivered until a correction.
+    async fn in_contract(
+        pool: &PgPool,
+        (company_id, sale_id): (Uuid, Uuid),
+        (position, number): (i16, Option<&str>),
+        ended: bool,
+    ) -> Uuid {
+        let (contract_id, harvest_id) = (Uuid::now_v7(), Uuid::now_v7());
+        sqlx::query(
+            "INSERT INTO finance.contracts
+               (id, company_id, kind, partner_id, product_id, harvest_id, quantity, pricing,
+                payment_modality, delivery_from, delivery_until, created_at, number)
+             VALUES ($1, $2, 'sale', $1, $1, $3, 60000, 'to_be_fixed', 'on_delivery',
+                     '2026-01-01', '2026-12-31', now(), $4)",
+        )
+        .bind(contract_id)
+        .bind(company_id)
+        .bind(harvest_id)
+        .bind(number)
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO finance.sale_allocations
+               (id, company_id, sale_id, contract_id, quantity, position, created_at, ended_at,
+                end_reason)
+             VALUES ($1, $2, $3, $4, 30000, $5, now(), CASE WHEN $6 THEN now() END,
+                     CASE WHEN $6 THEN 'corrected' END)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(company_id)
+        .bind(sale_id)
+        .bind(contract_id)
+        .bind(position)
+        .bind(ended)
+        .execute(pool)
+        .await
+        .unwrap();
+        harvest_id
+    }
+
+    #[sqlx::test]
+    async fn the_contracts_are_the_ones_the_sale_in_force_delivers_to_in_their_order(pool: PgPool) {
+        finance::migrate(&pool).await.unwrap();
+        let (company_id, other_company) = (Uuid::now_v7(), Uuid::now_v7());
+        let (sold, movement) = sale(&pool, company_id, "pending").await;
+        let (canceled, of_canceled) = sale(&pool, company_id, "canceled").await;
+        let (_, without_any) = sale(&pool, company_id, "pending").await;
+        let (foreign, of_foreign) = sale(&pool, other_company, "pending").await;
+        let second = in_contract(&pool, (company_id, sold), (2, None), false).await;
+        let first = in_contract(&pool, (company_id, sold), (1, Some("901/2026")), false).await;
+        in_contract(&pool, (company_id, sold), (1, Some("800/2026")), true).await;
+        in_contract(&pool, (company_id, canceled), (1, Some("902/2026")), false).await;
+        in_contract(&pool, (other_company, foreign), (1, None), false).await;
+
+        let contracts = FinanceGrainDebtDirectory::new(pool)
+            .contracts_by_movement(
+                company_id,
+                &[movement, of_canceled, without_any, of_foreign],
+            )
+            .await
+            .unwrap();
+
+        let contract = |number: Option<&str>, harvest_id| inventory::SaleContract {
+            number: number.map(str::to_string),
+            harvest_id,
+        };
+        assert_eq!(
+            contracts,
+            HashMap::from([(
+                movement,
+                vec![contract(Some("901/2026"), first), contract(None, second)]
+            )])
         );
     }
 }

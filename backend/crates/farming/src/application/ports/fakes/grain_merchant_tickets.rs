@@ -24,6 +24,7 @@ impl FakeGrainMerchantTickets {
             name: name.to_string(),
             partner_id: Uuid::now_v7(),
             partner_removed: false,
+            document_mismatch: false,
         };
         self.links.lock().unwrap().push((farm_id, merchant.clone()));
         if readable {
@@ -34,6 +35,14 @@ impl FakeGrainMerchantTickets {
 
     pub fn hide(&self, merchant: &LinkedMerchant) {
         self.readable.lock().unwrap().remove(&merchant.company_id);
+    }
+
+    pub fn change_document(&self, merchant: &LinkedMerchant) {
+        for (_, link) in self.links.lock().unwrap().iter_mut() {
+            if link.company_id == merchant.company_id {
+                link.document_mismatch = true;
+            }
+        }
     }
 
     pub fn ticket(&self, merchant: &LinkedMerchant, code: &str, at: &str, net: i64) -> Uuid {

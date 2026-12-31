@@ -364,7 +364,7 @@ pub async fn get(
     params(("id" = Uuid, Path, description = "The colheita's id")),
     request_body(
         content = UpdateHarvestRecordBody,
-        description = "Only the fields that change (`null` clears the destination, the ticket code, the linked ticket, and the notes); the plantio cannot change, and any other field answers 400"
+        description = "Only the fields that change (`null` clears the destination, the ticket code, the linked ticket, and the notes); the plantio cannot change, and any other field answers 400. An integration key always reads `ticket` `null`, so its `null` changes nothing: only a person unlinks the ticket"
     ),
     responses(
         (status = 200, description = "The colheita with the changes", body = HarvestRecordBody),
@@ -477,6 +477,7 @@ pub enum GrainMerchantAccessData {
     Ok,
     Forbidden,
     PartnerRemoved,
+    DocumentMismatch,
 }
 
 impl From<MerchantAccess> for GrainMerchantAccessData {
@@ -485,6 +486,7 @@ impl From<MerchantAccess> for GrainMerchantAccessData {
             MerchantAccess::Ok => Self::Ok,
             MerchantAccess::Forbidden => Self::Forbidden,
             MerchantAccess::PartnerRemoved => Self::PartnerRemoved,
+            MerchantAccess::DocumentMismatch => Self::DocumentMismatch,
         }
     }
 }
@@ -586,7 +588,7 @@ pub struct GrainMerchantTicketListBody {
     security(("session" = [])),
     params(GrainMerchantTicketListQuery),
     responses(
-        (status = 200, description = "Per grain merchant linked to the farm, the farm's own inbound tickets in its stock weighed in the period, newest first, at most 100; none for who has no `ticket:read` there (`access` `forbidden`)", body = GrainMerchantTicketListBody),
+        (status = 200, description = "Per grain merchant linked to the farm, the farm's own inbound tickets in its stock weighed in the period, newest first, at most 100. `access` is the first that applies: `partner_removed`, `forbidden` (no `ticket:read` there), `document_mismatch` (the farm's record there no longer has its document), or `ok`, the only one with tickets", body = GrainMerchantTicketListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `field_harvest:create` and `field_harvest:update`, or not a person: an integration key or the assistant (`forbidden`)", body = ErrorBody),

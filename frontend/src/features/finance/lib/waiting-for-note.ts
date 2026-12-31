@@ -7,8 +7,8 @@ export const WAITING_FOR_NOTE_ID = "compras-a-espera-de-nota";
 
 export const WAITING_FOR_NOTE_TEXTS = {
   title: "Compras à espera de nota",
-  lead: "Confira se a nota do produtor já existe e não foi lançada. Uma compra respondida «Tem nota» fica aqui até a nota ser lançada no sistema.",
-  paidLead: "Estas guias já foram pagas. Lançar a nota não muda o valor pago.",
+  lead: "Confira se a nota do produtor já existe e ainda não foi anexada. Uma compra respondida «Tem nota» fica aqui até a nota ser anexada.",
+  paidLead: "Estas guias já foram pagas. Anexar a nota não muda o valor pago.",
   guides: "Guias",
   toPay: "A pagar",
   paid: "Já pagas",
@@ -16,7 +16,7 @@ export const WAITING_FOR_NOTE_TEXTS = {
   allMonths: "Todos os meses",
   openGuide: "Abrir a guia",
   guidePaid: "Guia paga",
-  attach: "Lançar nota",
+  attach: "Anexar nota",
   seePaid: "Ver essas compras",
   seeToPay: "Ver guias a pagar",
   seeAllMonths: "Ver todos os meses",

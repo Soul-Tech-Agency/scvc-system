@@ -6,8 +6,8 @@ use uuid::Uuid;
 
 use super::ticket_repository::covered_ticket;
 use crate::application::queries::ticket::{
-    InboundTotal, MAX_SERVICE_TICKET_PAGE, RefusedExitSummary, ServiceTicketSearch,
-    ServiceTicketSummary, TicketSummary, WeighedMonth,
+    ExitTicketSummary, InboundTotal, MAX_SERVICE_TICKET_PAGE, RefusedExitSummary,
+    ServiceTicketSearch, ServiceTicketSummary, TicketSummary, WeighedMonth,
 };
 
 #[derive(sqlx::FromRow)]
@@ -53,6 +53,38 @@ pub async fn find_tickets(
             trailer_plates: row.trailer_plates,
             second_weighing_at: row.second_weighing_at,
         })
+        .collect())
+}
+
+/// For `inventory`'s list of old exits (#175). One removed is absent.
+pub async fn find_exit_tickets(
+    pool: &PgPool,
+    company_id: Uuid,
+    ids: &[Uuid],
+) -> Result<Vec<ExitTicketSummary>, RepositoryError> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows: Vec<(Uuid, String, bool, bool)> = sqlx::query_as(
+        "SELECT t.id, t.scale_code, s.harvest_id IS NOT NULL, s.stock_status = 'posted'
+         FROM weighing.tickets t
+         JOIN weighing.ticket_stock s ON s.ticket_id = t.id
+         WHERE t.company_id = $1 AND t.id = ANY($2) AND t.deleted_at IS NULL",
+    )
+    .bind(company_id)
+    .bind(ids)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(
+            |(id, scale_code, harvest_chosen, posted)| ExitTicketSummary {
+                id,
+                scale_code,
+                harvest_chosen,
+                posted,
+            },
+        )
         .collect())
 }
 

@@ -48,6 +48,9 @@ const FINANCE_SENTENCE: Record<ReversibleRecord, string> = {
     "Todas as entradas desta compra de insumos são estornadas juntas. O financeiro cancela a compra e estorna a conta a pagar dela. Se a conta já tem baixa, o estorno é recusado: estorne antes as baixas da conta.",
 };
 
+const LINKED_NOTE_SENTENCE =
+  "A nota ligada a esta compra, se houver, continua nela. Para usar a nota em outra compra, a ligação é trocada na própria nota, em «Editar».";
+
 const SUCCESS_MESSAGE: Record<ReversibleRecord, string> = {
   purchase: "Compra estornada.",
   sale: "Venda estornada.",
@@ -108,6 +111,7 @@ export function ReverseMovementDialog({
         <>
           <span className="block">{REVERSE_STOCK_SENTENCE}</span>
           <span className="mt-2 block">{FINANCE_SENTENCE[record]}</span>
+          {record === "sale" ? null : <span className="mt-2 block">{LINKED_NOTE_SENTENCE}</span>}
           {extra ? <span className="mt-2 block">{extra}</span> : null}
         </>
       }

@@ -6,6 +6,7 @@ export const FARM_BALANCE_TEXTS = {
     'Grão desta fazenda que está guardado na cerealista, pelo saldo de hoje no estoque dela. Não muda o "A vender".',
   harvestsOf: "Safras na cerealista:",
   partnerRemoved: "O cadastro da fazenda na cerealista foi removido.",
+  documentMismatch: "O cadastro da fazenda nesta cerealista está com outro documento.",
   total: "Total",
   partialTotal: "Total parcial",
   partialTotalNote: "Não inclui as cerealistas sem saldo à mostra.",

@@ -6,6 +6,7 @@ use super::label_ids;
 use super::salary_advances::{Recompute, amount_due, deducted_from, recompute, undeducted};
 use super::salary_month::{ROUNDS, contention, month_changed};
 use crate::application::repositories::traits::unit_of_work::{Changes, SalaryMonthGuard};
+use crate::application::usecases::period_lock;
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels, rule};
 use crate::enterprise::entities::employee_payment::EmployeePayment;
 use crate::enterprise::value_objects::period_touch::PeriodTouch;
@@ -98,6 +99,7 @@ impl DeductAdvancesUseCase {
             periods: vec![PeriodTouch::month(company_id, salary.reference_month())],
             ..Changes::default()
         };
+        changes.periods.extend(period_lock::due_months(&title));
         recompute(
             actor,
             Recompute {

@@ -1079,27 +1079,40 @@ async fn qa_s1b_e2e_a_manual_salario_replaces_the_automatic_launch(pool: PgPool)
     );
 }
 
-/// AC-35 control: when the automatic launch already has a settlement, the manual Salário
-/// cancels nothing (`warning`) and staff's row stays `launched`.
+/// AC-35 control: when the automatic launch already has a settlement, the manual Salário is asked
+/// about (#183, AC-18); confirmed, it cancels nothing (`warning`) and staff's row stays `launched`.
 #[sqlx::test]
 async fn qa_s1b_e2e_a_settled_launch_is_not_replaced(pool: PgPool) {
     let api = Running::start(pool).await;
     let hired = hire(&api, "registered", json!({})).await;
     let c = launch(&api, &hired, month(0)).await;
     pay(&api, &hired, c.title_id, 1_000).await;
+    let mut body = json!({
+        "employee_id": hired.partner_id,
+        "kind": "salary",
+        "reference_month": ym(month(-1)),
+        "amount": 300_000,
+        "due_on": today().to_string(),
+        "category_id": hired.category_id
+    });
 
+    let (status, _, asked) = api
+        .call(
+            "POST",
+            "/employee-payments",
+            Some(&hired.token),
+            Some(&hired.company),
+            Some(body.clone()),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{asked}");
+    assert_eq!(asked["error"]["code"], "salary_month_already_paid");
+    body["confirm_smaller_salary"] = json!(true);
     let manual = post(
         &api,
         (&hired.token, &hired.company),
         "/employee-payments",
-        json!({
-            "employee_id": hired.partner_id,
-            "kind": "salary",
-            "reference_month": ym(month(-1)),
-            "amount": 300_000,
-            "due_on": today().to_string(),
-            "category_id": hired.category_id
-        }),
+        body,
     )
     .await;
     deliver_pending(&api).await;

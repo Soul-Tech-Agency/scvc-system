@@ -389,7 +389,7 @@ fn api_routes(
                     shareholders: grain_debt_finance.clone(),
                     sales: grain_debt_finance.clone(),
                     users: Arc::new(PartyMemberDirectory::new(pool.clone())),
-                    board_prices: grain_debt_finance,
+                    board_prices: grain_debt_finance.clone(),
                 },
                 Arc::new(AuditStockChanges::new(pool.clone())),
             ),
@@ -405,7 +405,16 @@ fn api_routes(
             inventory::COMPANY_KINDS,
         ))
         .merge(company_kind::serving(
-            inventory::residue_settings_router(pool.clone()),
+            inventory::residue_settings_router(pool.clone()).merge(inventory::old_exits_router(
+                pool.clone(),
+                inventory::OldExitDirectories {
+                    partners: partners.clone(),
+                    tickets: Arc::new(WeighingTicketDirectory::new(pool.clone())),
+                    sales: grain_debt_finance,
+                    harvest_closings: Arc::new(FinanceHarvestClosingDirectory::new(pool.clone())),
+                    closed_months: closed_months.clone(),
+                },
+            )),
             inventory::RESIDUE_SETTINGS_COMPANY_KINDS,
         ))
         .merge(company_kind::serving(
@@ -831,6 +840,7 @@ mod tests {
     mod linked_ticket_permission;
     mod login_device;
     mod note_tickets;
+    mod old_exits;
     mod partner_incomplete;
     mod partner_purge_blocks;
     mod printable_forms_qa;

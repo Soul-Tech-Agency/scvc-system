@@ -28,14 +28,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useActiveCompany, useCan, useCanAny } from "@/lib/account/active-company-context";
 import { getActiveCompanyId } from "@/lib/active-company";
-import { errorMessage, isApiError } from "@/lib/api/api-error";
+import { ApiError, errorMessage, isApiError } from "@/lib/api/api-error";
 import { REGISTER_KEY_ERRORS, isFirstAnswerLost, useRegisterKey } from "@/lib/api/register-key";
 import { sayReadError } from "@/lib/api/say-read-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { isInvalidNumber } from "@/lib/form-schemas";
 import { formatCalendarDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
-import { downloadInvoiceFile, type Invoice } from "@/lib/records/invoices";
+import { downloadInvoiceFile, type Invoice, type InvoiceOperation } from "@/lib/records/invoices";
 import { safeReturnPath } from "@/lib/return-path";
 import { useFormRouter } from "@/lib/use-form-router";
 import { useRegisterOutcome } from "@/lib/use-register-outcome";
@@ -100,7 +100,6 @@ export const ATTACH_TEXTS = {
   saving: "Salvando…",
   attached: "Nota anexada.",
   saved: "Alterações salvas.",
-  duplicate: "Já existe uma nota com esta chave de acesso.",
   searchList: "Procurar na lista de notas",
   seeList: "Ver notas",
   filesFixed: "Os arquivos não mudam. Para trocar um arquivo, remova a nota e anexe de novo.",
@@ -112,6 +111,20 @@ export const ATTACH_TEXTS = {
 } as const;
 
 const KIND_OPTIONS = INVOICE_KINDS.map((value) => ({ value, label: INVOICE_KIND_LABELS[value] }));
+
+const LINK_TARGETS: Readonly<Record<InvoiceOperation, string>> = {
+  purchase: "à compra",
+  input_purchase: "à compra",
+  freight: "ao frete",
+  sale: "à venda",
+};
+
+function duplicateText(operation: InvoiceOperation | null, canEdit: boolean): string {
+  const target = LINK_TARGETS[operation ?? "purchase"];
+  return canEdit
+    ? `Esta nota já está no sistema. Abra a nota na lista e use «Editar» para ligar ${target}.`
+    : `Esta nota já está no sistema. Peça a quem pode editar notas para ligar ${target}.`;
+}
 
 const HANDLED_CODES = ["conflict", "not_found", "invoice_read_from_xml", "invoice_issued", "gateway_error"];
 
@@ -155,6 +168,7 @@ function typedParts(typed: TypedInvoiceFields | null): Record<string, string> {
 }
 
 function NoteFields({ control }: { control: InvoiceControl }) {
+  const canReadNotes = useCan("invoice:read");
   const kind = useWatch({ control, name: "kind" });
   return (
     <div className="flex flex-col gap-4">
@@ -165,7 +179,7 @@ function NoteFields({ control }: { control: InvoiceControl }) {
         label={ATTACH_TEXTS.accessKey}
         optional={kind === "other"}
         errorHint={(type) =>
-          type === "conflict" ? <TextLink href={LIST_PATH}>{ATTACH_TEXTS.searchList}</TextLink> : null
+          type === "conflict" && canReadNotes ? <TextLink href={LIST_PATH}>{ATTACH_TEXTS.searchList}</TextLink> : null
         }
         render={({ field, controlProps }) => (
           <AccessKeyInput
@@ -317,8 +331,7 @@ function useTopAlert(editing: boolean) {
   const handle = (error: unknown, typed: boolean) => {
     if (!isApiError(error)) return;
     if (error.code === "conflict") {
-      const message = error.message || ATTACH_TEXTS.duplicate;
-      if (!typed || editing) setAlert({ message, search: !editing, refresh: editing });
+      if (!typed || editing) setAlert({ message: error.message, search: !editing, refresh: editing });
     } else if (error.code === "not_found") {
       setAlert({ message: error.message, search: false, refresh: false });
       void queryClient.invalidateQueries({ queryKey: operationKeys.all });
@@ -346,6 +359,7 @@ function AttachForm({ operation, operationId, returnPath }: { operation: string 
   const outcome = useRegisterOutcome();
   const answerLost = useRef(false);
   const canReadNotes = useCan("invoice:read");
+  const canUpdateNotes = useCan("invoice:update");
   const filesHelpId = useId();
   const canLink = useCan("invoice:create");
   const presetOperation = canLink ? asInvoiceOperation(operation) : null;
@@ -386,16 +400,24 @@ function AttachForm({ operation, operationId, returnPath }: { operation: string 
       router.push(returnPath ?? invoiceHref(invoice));
     } catch (error) {
       if (isFirstAnswerLost(error)) answerLost.current = true;
-      if (isApiError(error) && error.code === "conflict" && values.typed === null) {
-        setDuplicate(error.message || ATTACH_TEXTS.duplicate);
-      } else if (isApiError(error) && error.code === "not_found") {
+      if (isApiError(error) && error.code === "not_found") {
         void queryClient.invalidateQueries({ queryKey: operationKeys.all });
       }
-      throw error;
+      if (!isApiError(error) || error.code !== "conflict") throw error;
+      const message = duplicateText(values.operation, canReadNotes && canUpdateNotes);
+      if (values.typed === null) setDuplicate(message);
+      throw new ApiError({ status: error.status, code: error.code, message });
     }
   };
 
   const describe = (base: string | undefined) => [base, filesHelpId].filter(Boolean).join(" ");
+
+  const duplicateAlert = duplicate ? (
+    <TopAlertView
+      alert={{ message: duplicate, search: canReadNotes, refresh: false }}
+      onRefresh={() => setDuplicate(null)}
+    />
+  ) : null;
 
   const steps: StepDefinition<InvoiceNoteInput>[] = [
     {
@@ -408,6 +430,7 @@ function AttachForm({ operation, operationId, returnPath }: { operation: string 
       ],
       render: () => (
         <>
+          {canLink ? null : duplicateAlert}
           <p id={filesHelpId} className="text-sm text-muted-foreground">
             {ATTACH_TEXTS.filesHelp}
           </p>
@@ -467,9 +490,7 @@ function AttachForm({ operation, operationId, returnPath }: { operation: string 
             fields: ["operation", "operation_id"] as ("operation" | "operation_id")[],
             render: () => (
               <>
-                {duplicate ? (
-                  <TopAlertView alert={{ message: duplicate, search: true, refresh: false }} onRefresh={() => setDuplicate(null)} />
-                ) : null}
+                {duplicateAlert}
                 <OperationPicker preset={preset} />
               </>
             ),

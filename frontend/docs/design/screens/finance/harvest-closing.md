@@ -125,8 +125,10 @@ flowchart TD
 |   então. A sobra já lançada entra no resultado do novo       |
 |   fechamento; só o que mais tiver saído além do estoque da   |
 |   companhia pode virar sobra nova.                           |
-| • Compras e retiradas digitadas à mão voltam a ser aceitas.  |
-|   Vendas e tickets da balança continuam como antes.          |
+| • Compras, retiradas e tickets digitados à mão, e o estorno  |
+|   de uma compra ou de um movimento digitado à mão, voltam a  |
+|   ser aceitos. Vendas e tickets da balança continuam como    |
+|   antes.                                                     |
 |                                                              |
 | Motivo da reabertura                                         |
 | [__________________________________________________]        |
