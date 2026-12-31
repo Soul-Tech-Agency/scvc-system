@@ -148,7 +148,7 @@ Rules: [Registering a purchase](../../../backend/crates/finance/docs/stock-and-p
 
 - **AC-29** Given N imported, tied to T, opened as a purchase, registered, and linked, then all of it makes exactly one stock movement: the purchase's transfer of the registered quantity from João's balance to the company's own stock. Importing, tying, opening the form, and linking make none.
 - **AC-30** Then there is exactly one account payable, the purchase's, for the net value (R$ 29.511,00 in AC-8). The duplicatas of the note, if any, create nothing.
-- **AC-31** Given João has less grain in that harvest than the purchase, then the existing confirmation is asked: "O produtor não tem essa quantidade nesta safra. Se lançar assim, o saldo dele fica negativo.".
+- **AC-31** Given João has less grain in that harvest than the purchase, then it is refused, as every purchase is ([purchase-above-balance](purchase-above-balance.md), AC-1 and AC-12): "O produtor tem 100,00 sc (6.000 kg) nesta safra. A compra não pode passar disso.".
 
 ### Funrural
 

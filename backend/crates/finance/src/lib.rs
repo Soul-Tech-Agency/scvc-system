@@ -56,6 +56,7 @@ pub use application::queries::ticket_link::{
 pub use application::usecases::bank_statement::retention::StatementsPurgeReport;
 pub use application::usecases::document::purge::PurgeReport as DocumentsPurgeReport;
 pub use application::usecases::undo_check::{UndoAccounts, UndoTargets};
+pub use enterprise::value_objects::producer_grain::ProducerGrain;
 pub use enterprise::value_objects::ticket_direction::TicketDirection;
 pub use infra::database::contract_print::{find_contract_for_print, search_contracts_for_print};
 pub use infra::database::export::{

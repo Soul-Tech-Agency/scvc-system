@@ -1515,10 +1515,7 @@ async fn a_purchase_fixation_takes_the_lousa_of_its_moment_and_keeps_it(pool: Pg
     );
     assert_eq!(
         (too_much, too_much_code.as_str()),
-        (
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "negative_balance_unconfirmed"
-        )
+        (StatusCode::UNPROCESSABLE_ENTITY, "purchase_above_balance")
     );
     assert_eq!(earlier["items"][0]["price_per_sack"], 13_000);
     assert!(
@@ -1651,9 +1648,7 @@ async fn a_purchase_takes_its_moment_and_its_price_never_follows_a_later_entry(p
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_purchase_below_the_balance_needs_the_confirmation_and_answers_the_negative_balance(
-    pool: PgPool,
-) {
+async fn a_purchase_above_what_the_producer_has_is_refused_confirmed_or_not(pool: PgPool) {
     let api = api(&pool).await;
     api.stock.set(
         api.company_id,
@@ -1667,67 +1662,47 @@ async fn a_purchase_below_the_balance_needs_the_confirmation_and_answers_the_neg
         json!({ "product_id": api.soybean, "effective_at": "2026-03-10T08:00:00-03:00", "price_per_sack": 12_000 }),
     )
     .await;
-    let body = |confirm: Option<bool>| {
-        let mut body = json!({
+    let body = |sacks: i64, confirm: bool| {
+        json!({
             "producer_id": api.producer, "product_id": api.soybean, "harvest_id": api.harvest,
-            "quantity": 130 * SACK, "purchased_on": "2026-03-10", "spot_price": {}
-        });
-        if let Some(confirm) = confirm {
-            body["confirm_negative_balance"] = json!(confirm);
-        }
-        body
+            "quantity": sacks * SACK, "purchased_on": "2026-03-10", "spot_price": {},
+            "confirm_negative_balance": confirm
+        })
     };
 
-    let (unconfirmed, unconfirmed_code) = api
-        .error(Method::POST, "/purchases", Some(body(None)))
-        .await;
-    let (denied, denied_code) = api
-        .error(Method::POST, "/purchases", Some(body(Some(false))))
-        .await;
-    let listed = api.ok(Method::GET, "/purchases", None).await;
-    let (created_status, created) = api
-        .owner(Method::POST, "/purchases", Some(body(Some(true))))
-        .await;
-    let (within_status, within) = api
-        .owner(
-            Method::POST,
-            "/purchases",
-            Some(json!({
-                "producer_id": api.producer, "product_id": api.soybean, "harvest_id": api.harvest,
-                "quantity": SACK, "purchased_on": "2026-03-10", "spot_price": {}
-            })),
-        )
-        .await;
-    assert_eq!(created_status, StatusCode::CREATED, "{created}");
-    assert_eq!(within_status, StatusCode::CREATED, "{within}");
+    for confirm in [false, true] {
+        for (granted, message) in [
+            (
+                None,
+                "O produtor tem 100,00 sc (6.000 kg) nesta safra. A compra não pode passar disso.",
+            ),
+            (
+                Some(["purchase:create"].as_slice()),
+                "O produtor não tem essa quantidade nesta safra. Confira o saldo dele com quem cuida do estoque.",
+            ),
+        ] {
+            let (status, refused) = api
+                .call(
+                    granted,
+                    Method::POST,
+                    "/purchases",
+                    Some(body(130, confirm)),
+                )
+                .await;
 
-    assert_eq!(
-        (unconfirmed, unconfirmed_code.as_str()),
-        (
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "negative_balance_unconfirmed"
-        )
-    );
-    assert_eq!(
-        (denied, denied_code.as_str()),
-        (
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "negative_balance_unconfirmed"
-        )
-    );
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+            assert_eq!(refused["error"]["code"], "purchase_above_balance");
+            assert_eq!(refused["error"]["field"], "quantity");
+            assert_eq!(refused["error"]["message"], message);
+        }
+    }
+    let listed = api.ok(Method::GET, "/purchases", None).await;
     assert_eq!(listed["meta"]["total"], 0);
-    assert_eq!(created["negative_balances"].as_array().unwrap().len(), 1);
-    assert_eq!(created["negative_balances"][0]["quantity"], -30 * SACK);
-    assert_eq!(
-        created["negative_balances"][0]["owner_id"],
-        json!(api.producer)
-    );
-    assert_eq!(
-        created["negative_balances"][0]["harvest_id"],
-        json!(api.harvest)
-    );
-    assert_eq!(created["data"]["quantity"], 130 * SACK);
-    assert_eq!(within["negative_balances"], json!([]));
+    let (status, whole) = api
+        .owner(Method::POST, "/purchases", Some(body(100, true)))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{whole}");
+    assert_eq!(whole["negative_balances"], json!([]));
 }
 
 #[sqlx::test(migrations = false)]
@@ -1819,63 +1794,6 @@ async fn the_answer_about_the_producers_note_is_saved_changed_and_read(pool: PgP
     let read = api.ok(Method::GET, &uri, None).await;
     assert_eq!(read["data"]["producer_note"], "with_note");
     assert_eq!(read["data"]["title_amount"], 590_220);
-}
-
-#[sqlx::test(migrations = false)]
-async fn a_purchases_negative_balance_hides_the_quantity_without_stock_balance_read(pool: PgPool) {
-    let api = api(&pool).await;
-    api.stock.set(
-        api.company_id,
-        api.soybean,
-        Some(api.producer),
-        Some(api.harvest),
-        10 * SACK,
-    );
-    api.created(
-        "/board-prices",
-        json!({ "product_id": api.soybean, "effective_at": "2026-03-10T08:00:00-03:00", "price_per_sack": 12_000 }),
-    )
-    .await;
-    let body = |quantity: i64| {
-        json!({
-            "producer_id": api.producer, "product_id": api.soybean, "harvest_id": api.harvest,
-            "quantity": quantity, "purchased_on": "2026-03-10", "spot_price": {},
-            "confirm_negative_balance": true
-        })
-    };
-
-    let (hidden_status, hidden) = api
-        .call(
-            Some(&["purchase:create"]),
-            Method::POST,
-            "/purchases",
-            Some(body(15 * SACK)),
-        )
-        .await;
-    let (shown_status, shown) = api
-        .call(
-            Some(&["purchase:create", "stock_balance:read"]),
-            Method::POST,
-            "/purchases",
-            Some(body(12 * SACK)),
-        )
-        .await;
-
-    assert_eq!(hidden_status, StatusCode::CREATED, "{hidden}");
-    assert_eq!(shown_status, StatusCode::CREATED, "{shown}");
-    assert_eq!(hidden["negative_balances"].as_array().unwrap().len(), 1);
-    assert_eq!(
-        hidden["negative_balances"][0]["owner_id"],
-        json!(api.producer)
-    );
-    assert!(
-        hidden["negative_balances"][0]
-            .as_object()
-            .unwrap()
-            .contains_key("quantity")
-    );
-    assert_eq!(hidden["negative_balances"][0]["quantity"], Value::Null);
-    assert_eq!(shown["negative_balances"][0]["quantity"], -2 * SACK);
 }
 
 #[sqlx::test(migrations = false)]
@@ -7429,8 +7347,7 @@ async fn a_harvest_closes_records_its_sobra_and_reopens_through_the_routes(pool:
                 "harvest_id": api.corn_harvest,
                 "quantity": 60_000,
                 "purchased_on": "2026-04-23",
-                "producer_note": "with_note",
-                "confirm_negative_balance": true
+                "producer_note": "with_note"
             })),
         )
         .await;

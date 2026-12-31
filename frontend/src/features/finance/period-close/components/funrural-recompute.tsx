@@ -130,12 +130,18 @@ export function SimulationResult({
   simulate,
   month,
   focusAfter,
-}: RecomputeProps & { month: string; focusAfter?: RefObject<HTMLElement | null> }) {
+  corrected = false,
+}: RecomputeProps & { month: string; focusAfter?: RefObject<HTMLElement | null>; corrected?: boolean }) {
   const apply = useApplyFunrural();
   const applied = useRef(false);
   const [confirming, setConfirming] = useState(false);
   const preview = simulate.data;
   const canApply = preview != null && preview.planDigest !== null;
+
+  const finish = () => {
+    simulate.reset();
+    applied.current = true;
+  };
 
   const focusOnce = (event: Event) => {
     if (!applied.current) return;
@@ -150,7 +156,7 @@ export function SimulationResult({
       {simulate.isError ? (
         <ErrorAlert message={errorMessage(simulate.error)} onRetry={() => simulate.mutate(target)} />
       ) : null}
-      <div role="status" className="flex flex-col gap-3 empty:hidden">
+      <div role="status" className="flex flex-col gap-3 empty:sr-only">
         {preview && preview.changed.length === 0 && (canApply || preview.kept.length === 0) ? (
           <p className="text-sm">{canApply ? texts.onlyPurchases : texts.nothing}</p>
         ) : null}
@@ -187,7 +193,10 @@ export function SimulationResult({
       ) : null}
       <ConfirmDialog
         open={confirming}
-        onOpenChange={setConfirming}
+        onOpenChange={(open) => {
+          setConfirming(open);
+          if (!open && corrected) finish();
+        }}
         variant="default"
         title={texts.confirmTitle}
         description={texts.confirmBody(preview?.changed ?? [], month)}
@@ -198,8 +207,7 @@ export function SimulationResult({
           if (!preview) return;
           await apply.mutateAsync(preview);
           notify.success(texts.applied);
-          simulate.reset();
-          applied.current = true;
+          finish();
         }}
         onCloseAutoFocus={focusOnce}
       />

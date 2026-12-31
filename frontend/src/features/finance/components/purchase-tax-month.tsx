@@ -37,7 +37,12 @@ export function PurchaseTaxMonth({
         </Alert>
       ) : null}
       {isOwner ? (
-        <SimulationResult {...recompute} month={purchase.competence.slice(0, 7)} focusAfter={heading} />
+        <SimulationResult
+          {...recompute}
+          month={purchase.competence.slice(0, 7)}
+          focusAfter={heading}
+          corrected={notice === null}
+        />
       ) : null}
     </>
   );

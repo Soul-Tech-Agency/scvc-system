@@ -573,40 +573,30 @@ async fn qa_negative_filters_and_quantities_follow_stock_balance_read(pool: PgPo
     assert_eq!(out["negative_balances"][0]["owner_id"], maria.as_str());
     assert!(out["negative_balances"][0]["quantity"].is_null(), "{out}");
     let buyer = world.key(&["purchase:create"]).await;
-    let (status, refused) = world
-        .with_key(
-            &buyer,
-            "POST",
-            "/purchases",
-            Some(world.purchase_of(&joao, 1_000_000, false)),
-        )
-        .await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
-    assert_eq!(refused["error"]["code"], "negative_balance_unconfirmed");
-    let (status, bought) = world
-        .with_key(
-            &buyer,
-            "POST",
-            "/purchases",
-            Some(world.purchase_of(&joao, 1_000_000, true)),
-        )
-        .await;
-    assert_eq!(status, StatusCode::CREATED, "{bought}");
-    assert_eq!(bought["negative_balances"][0]["owner_id"], joao.as_str());
-    assert!(
-        bought["negative_balances"][0]["quantity"].is_null(),
-        "{bought}"
-    );
+    for confirm in [false, true] {
+        let (status, refused) = world
+            .with_key(
+                &buyer,
+                "POST",
+                "/purchases",
+                Some(world.purchase_of(&joao, 1_000_000, confirm)),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+        assert_eq!(refused["error"]["code"], "purchase_above_balance");
+        assert_eq!(
+            refused["error"]["message"],
+            "O produtor não tem essa quantidade nesta safra. Confira o saldo dele com quem cuida do estoque."
+        );
+    }
     api.dispatcher.deliver_pending().await;
-    assert_eq!(world.balance_of(Some(&joao)).await, -11_000_000);
+    assert_eq!(world.balance_of(Some(&joao)).await, -10_000_000);
     assert_eq!(world.balance_of(Some(&maria)).await, -5_000_000);
     assert_eq!(world.total("/stock-balances?negative=true").await, 2);
 }
 
 #[sqlx::test]
-async fn qa_a_purchase_needs_the_confirmation_only_when_it_would_leave_the_producer_below_zero(
-    pool: PgPool,
-) {
+async fn qa_a_purchase_takes_at_most_what_the_producer_has(pool: PgPool) {
     let api = Running::start(pool).await;
     let world = NegativeStockWorld::new(&api).await;
     let joao = world
@@ -620,7 +610,7 @@ async fn qa_a_purchase_needs_the_confirmation_only_when_it_would_leave_the_produ
         .await;
     world.to_stock().await;
 
-    // Exactly the balance: no confirmation, no negative.
+    // Exactly the balance is accepted.
     let (status, exact) = world
         .call(
             "POST",
@@ -634,44 +624,29 @@ async fn qa_a_purchase_needs_the_confirmation_only_when_it_would_leave_the_produ
     assert_eq!(world.balance_of(Some(&joao)).await, 0);
     // Zero balance, and a producer with no balance row at all.
     for producer in [&joao, &ana] {
-        let (status, refused) = world
-            .call(
-                "POST",
-                "/purchases",
-                Some(world.purchase_of(producer, 2_000_000, false)),
-            )
-            .await;
-        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
-        assert_eq!(refused["error"]["code"], "negative_balance_unconfirmed");
-        let (status, bought) = world
-            .call(
-                "POST",
-                "/purchases",
-                Some(world.purchase_of(producer, 2_000_000, true)),
-            )
-            .await;
-        assert_eq!(status, StatusCode::CREATED, "{bought}");
-        assert_eq!(
-            bought["negative_balances"][0]["quantity"], -2_000_000,
-            "{bought}"
-        );
+        for confirm in [false, true] {
+            let (status, refused) = world
+                .call(
+                    "POST",
+                    "/purchases",
+                    Some(world.purchase_of(producer, 2_000_000, confirm)),
+                )
+                .await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+            assert_eq!(refused["error"]["code"], "purchase_above_balance");
+            assert_eq!(
+                refused["error"]["message"],
+                "O produtor tem 0,00 sc (0 kg) nesta safra. A compra não pode passar disso."
+            );
+        }
     }
     api.dispatcher.deliver_pending().await;
-    assert_eq!(world.balance_of(Some(&joao)).await, -2_000_000);
-    assert_eq!(world.balance_of(Some(&ana)).await, -2_000_000);
-    assert_eq!(world.balance_of(None).await, 14_000_000);
-    let canceled: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM finance.purchases WHERE status = 'canceled' OR rejection_code IS NOT NULL",
-    )
-    .fetch_one(&api.pool)
-    .await
-    .unwrap();
-    assert_eq!(canceled, 0);
+    assert_eq!(world.balance_of(Some(&joao)).await, 0);
+    assert_eq!(world.balance_of(Some(&ana)).await, 0);
+    assert_eq!(world.balance_of(None).await, 10_000_000);
     let (_, list) = world.call("GET", "/purchases", None).await;
-    assert_eq!(list["meta"]["total"], 3, "{list}");
-    for purchase in list["data"].as_array().unwrap() {
-        assert_ne!(purchase["status"], "canceled", "{purchase}");
-    }
+    assert_eq!(list["meta"]["total"], 1, "{list}");
+    assert_ne!(list["data"][0]["status"], "canceled", "{list}");
 }
 
 #[sqlx::test]
@@ -899,10 +874,7 @@ async fn qa_two_companies_never_see_each_others_negatives_and_the_rollout_keeps_
         status == StatusCode::NOT_FOUND || status == StatusCode::UNPROCESSABLE_ENTITY,
         "{status} {cross}"
     );
-    assert_ne!(
-        cross["error"]["code"], "negative_balance_unconfirmed",
-        "{cross}"
-    );
+    assert_ne!(cross["error"]["code"], "purchase_above_balance", "{cross}");
     let mut foreign = a.purchase_of(&joao_b, 1_000_000, true);
     foreign["product_id"] = json!(b.soy);
     foreign["harvest_id"] = json!(b.harvest);
@@ -988,7 +960,7 @@ async fn qa_parallel_purchases_exits_and_tickets_on_one_producer_add_up(pool: Pg
     world.to_stock().await;
     assert_eq!(world.balance_of(Some(&joao)).await, 10_000_000);
 
-    // Eight confirmed purchases at once.
+    // Eight purchases of 3 t at once: the 10 t are enough for three.
     let purchases = join_all((0..8).map(|_| {
         world.call(
             "POST",
@@ -997,13 +969,21 @@ async fn qa_parallel_purchases_exits_and_tickets_on_one_producer_add_up(pool: Pg
         )
     }))
     .await;
-    for (status, answer) in &purchases {
-        assert_eq!(*status, StatusCode::CREATED, "{answer}");
+    let (saved, refused): (Vec<_>, Vec<_>) = purchases
+        .iter()
+        .partition(|(status, _)| *status == StatusCode::CREATED);
+    assert_eq!(saved.len(), 3, "{purchases:?}");
+    for (_, answer) in refused {
+        let code = answer["error"]["code"].as_str().unwrap();
+        assert!(
+            ["purchase_above_balance", "conflict"].contains(&code),
+            "{answer}"
+        );
     }
     join_all((0..4).map(|_| api.dispatcher.deliver_pending())).await;
     api.dispatcher.deliver_pending().await;
-    assert_eq!(world.balance_of(Some(&joao)).await, -14_000_000);
-    assert_eq!(world.balance_of(None).await, 24_000_000);
+    assert_eq!(world.balance_of(Some(&joao)).await, 1_000_000);
+    assert_eq!(world.balance_of(None).await, 9_000_000);
     let canceled: i64 =
         sqlx::query_scalar("SELECT count(*) FROM finance.purchases WHERE status = 'canceled'")
             .fetch_one(&api.pool)
@@ -1023,7 +1003,7 @@ async fn qa_parallel_purchases_exits_and_tickets_on_one_producer_add_up(pool: Pg
     for (status, answer) in &exits {
         assert_eq!(*status, StatusCode::CREATED, "{answer}");
     }
-    assert_eq!(world.balance_of(Some(&joao)).await, -19_000_000);
+    assert_eq!(world.balance_of(Some(&joao)).await, -4_000_000);
 
     // Six outbound tickets delivered by parallel dispatchers.
     let mut tickets = Vec::new();
@@ -1053,7 +1033,7 @@ async fn qa_parallel_purchases_exits_and_tickets_on_one_producer_add_up(pool: Pg
         );
         assert_eq!(movements_of(&api, ticket).await, 1);
     }
-    assert_eq!(world.balance_of(Some(&joao)).await, -25_000_000);
+    assert_eq!(world.balance_of(Some(&joao)).await, -10_000_000);
     let rows: i64 =
         sqlx::query_scalar("SELECT count(*) FROM inventory.stock_balances WHERE owner_id = $1")
             .bind(joao.parse::<Uuid>().unwrap())
@@ -1830,18 +1810,22 @@ async fn qa_grain_reversals_crossing_zero_restore_the_quantity_and_keep_value_ze
     world.to_stock().await;
     assert_eq!(world.balance_of(Some(&joao)).await, 10_000_000);
 
-    // A confirmed purchase of 16 t leaves João at −6 t.
+    // A purchase of 8 t, then a ticket of 5 t, leave João at −3 t.
     let (status, bought) = world
         .call(
             "POST",
             "/purchases",
-            Some(world.purchase_of(&joao, 16_000_000, true)),
+            Some(world.purchase_of(&joao, 8_000_000, false)),
         )
         .await;
     assert_eq!(status, StatusCode::CREATED, "{bought}");
     api.dispatcher.deliver_pending().await;
-    assert_eq!(world.balance_of(Some(&joao)).await, -6_000_000);
-    assert_eq!(world.balance_of(None).await, 16_000_000);
+    world
+        .ticket("9703", "outbound", 20_000, ("15", "João", &joao))
+        .await;
+    world.to_stock().await;
+    assert_eq!(world.balance_of(Some(&joao)).await, -3_000_000);
+    assert_eq!(world.balance_of(None).await, 8_000_000);
     let purchase: Uuid = sqlx::query_scalar(
         "SELECT id FROM inventory.movements WHERE origin = 'purchase' AND kind = 'transfer'",
     )
@@ -1854,7 +1838,7 @@ async fn qa_grain_reversals_crossing_zero_restore_the_quantity_and_keep_value_ze
         .ticket("9702", "outbound", 25_000, ("15", "João", &joao))
         .await;
     world.to_stock().await;
-    assert_eq!(world.balance_of(Some(&joao)).await, -16_000_000);
+    assert_eq!(world.balance_of(Some(&joao)).await, -13_000_000);
     let (status, reverting) = world
         .call(
             "POST",
@@ -1866,15 +1850,15 @@ async fn qa_grain_reversals_crossing_zero_restore_the_quantity_and_keep_value_ze
     api.dispatcher.deliver_pending().await;
     let reverted = world.get(&format!("/tickets/{out}")).await;
     assert_eq!(reverted["data"]["stock_status"], "reverted", "{reverted}");
-    assert_eq!(world.balance_of(Some(&joao)).await, -6_000_000);
+    assert_eq!(world.balance_of(Some(&joao)).await, -3_000_000);
     no_negative_row_has_value(&api).await;
 
-    // Reversing the purchase crosses zero: João back at 10 t, company at 0.
+    // Reversing the purchase crosses zero: João back at 5 t, company at 0.
     let (status, back) = world
         .call("POST", &format!("/movements/{purchase}/reverse"), None)
         .await;
     assert_eq!(status, StatusCode::OK, "{back}");
-    assert_eq!(world.balance_of(Some(&joao)).await, 10_000_000);
+    assert_eq!(world.balance_of(Some(&joao)).await, 5_000_000);
     assert_eq!(world.balance_of(None).await, 0);
     let values: Vec<i64> =
         sqlx::query_scalar("SELECT value FROM inventory.stock_balances WHERE product_id = $1")
@@ -1905,10 +1889,6 @@ async fn each_refused_load_is_posted_or_refused_again_as_its_line_promised(pool:
             json!({ "name": "Quirera", "category": "other", "unit": "kilogram" }),
         )
         .await;
-    sqlx::query("UPDATE party.companies SET kind = 'farm'")
-        .execute(&api.pool)
-        .await
-        .unwrap();
     let urea = world
         .created(
             "/products",
@@ -1926,10 +1906,6 @@ async fn each_refused_load_is_posted_or_refused_again_as_its_line_promised(pool:
             .posted(json!({ "kind": "entry", "lines": [line] }))
             .await;
     }
-    sqlx::query("UPDATE party.companies SET kind = 'grain_merchant'")
-        .execute(&api.pool)
-        .await
-        .unwrap();
     let beyond = world
         .refused_before_the_rule("9701", 25_000, ("15", "João", &joao))
         .await;
@@ -1985,7 +1961,7 @@ async fn each_refused_load_is_posted_or_refused_again_as_its_line_promised(pool:
         line(&own[0])["can_repost"],
         inventory::grain_ticket_may_go_negative(None)
     );
-    assert_eq!(line(&own[2])["repost_blocker"], "application_required");
+    assert_eq!(line(&own[2])["can_repost"], true);
 
     for (ticket, product, owner) in [
         (&beyond, &world.soy, Some(&joao)),

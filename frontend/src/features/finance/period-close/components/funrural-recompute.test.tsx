@@ -148,8 +148,8 @@ describe("the Funrural recompute of a reopened month", () => {
     expect(bodies).toEqual([{ mode: "dry_run" }]);
   });
 
-  it("shows the refusal when the data changed since the simulation", async () => {
-    serveMonth(() => aMonthDetail({ state: "reopened" }));
+  it("shows the refusal when the data changed since the simulation, and reads the month again", async () => {
+    const month = serveMonth(() => aMonthDetail({ state: "reopened" }));
     serveRecompute(planFor);
     const user = userEvent.setup();
     renderPage(<MonthPage month={MONTH} />);
@@ -162,8 +162,10 @@ describe("the Funrural recompute of a reopened month", () => {
       ),
     );
     const dialog = await screen.findByRole("alertdialog");
+    const before = month.requests;
     await user.click(within(dialog).getByRole("button", { name: "Aplicar recálculo" }));
     expect(await within(dialog).findByText(message)).toBeInTheDocument();
+    await waitFor(() => expect(month.requests).toBeGreaterThan(before));
   });
 
   it.each([

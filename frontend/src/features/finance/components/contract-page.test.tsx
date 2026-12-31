@@ -216,7 +216,7 @@ describe("ContractPage", () => {
     renderPage(<ContractPage id={CONTRACT_ID} />);
     const table = await screen.findByRole("table", { name: "Entregas do contrato" });
     const row = plain(within(table).getAllByRole("row")[1]);
-    expect(row).toContain("300,00 sc a R$ 110,00100,00 sc a R$ 120,00R$ 45.000,00");
+    expect(row).toContain("300,00 sc a R$ 110,00 (preço do contrato)100,00 sc a R$ 120,00 (acima do contrato)R$ 45.000,00");
     expect(row).not.toContain("112,50");
   });
 

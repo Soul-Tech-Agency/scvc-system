@@ -142,6 +142,21 @@ async function openForm(quantity: string, membership?: ReturnType<typeof restric
   return result;
 }
 
+async function choose(field: string, option: string) {
+  await userEvent.click(screen.getByRole("combobox", { name: field }));
+  await userEvent.click(await screen.findByRole("option", { name: new RegExp(`^${option}`) }));
+}
+
+async function openFreeForm() {
+  renderPage(<PurchaseFormPage />);
+  await choose("Produtor", "João da Silva");
+  await choose("Produto", "Soja");
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2025/26"));
+  await userEvent.type(quantityBox(), "400");
+  await userEvent.click(screen.getByRole("radio", { name: "Por um contrato" }));
+  await choose("Contrato", "Contrato de compra 015");
+}
+
 async function question(message: string): Promise<string> {
   const text = await screen.findByText(message, { selector: "[role=alertdialog] *" });
   return plain(within(text.closest<HTMLElement>("[role=alertdialog]")!).getByText(/^Ficam /));
@@ -262,6 +277,70 @@ describe("Registrar compra: the sacks above a fixed-price contract", () => {
     expect(bodies).toHaveLength(2);
   });
 
+  it("shows the field with the message, without asking, when the purchase still fitted on the screen", async () => {
+    const error = vi.spyOn(notify, "error").mockImplementation(() => 1);
+    const { bodies } = setup({ contracts: [leaving(400)], refusals: [{ ...over, contracts: [leaving(300)] }, over] });
+    await openForm("400");
+    await screen.findByText(/^Preço do contrato: /);
+    await register();
+
+    await waitFor(() => expect(priceAbove()).toHaveFocus());
+    expect(priceAbove()).toHaveValue("110,00");
+    expect(error).toHaveBeenCalledWith(ABOVE);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(bodies).toHaveLength(1);
+
+    await typePriceAbove("12000");
+    await register();
+    expect(await question(ABOVE)).toBe(`Ficam ${TWO_PARTS}: total R$ 45.000,00.`);
+    await confirm();
+    await waitFor(() => expect(bodies).toHaveLength(3));
+    expect(bodies[2]).toMatchObject({
+      price_per_sack: 12_000,
+      over_contract_quantity: sacks(100),
+      confirm_over_contract: true,
+    });
+  });
+
+  it("doesn't ask with parcelas that no longer add up to the new total, and says so in them", async () => {
+    const error = vi.spyOn(notify, "error").mockImplementation(() => 1);
+    const { bodies } = setup({ refusals: [over, { ...changed, contracts: [leaving(0)] }] });
+    await openForm("400");
+    await typePriceAbove("12000");
+    await userEvent.click(screen.getByRole("radio", { name: "Parcelar" }));
+    const amount = await screen.findByRole("textbox", { name: "Valor da parcela 1" });
+    await waitFor(() => expect(amount).toHaveValue("45.000,00"));
+    await userEvent.clear(amount);
+    await userEvent.type(amount, "4500000");
+    await register();
+    await question(ABOVE);
+    await confirm();
+
+    expect(await screen.findByText(/^A soma das parcelas deve ser igual a R\$\s48\.000,00\.$/)).toBeInTheDocument();
+    expect(error).toHaveBeenCalledWith(CHANGED);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(bodies).toHaveLength(2);
+  });
+
+  it("asks with the message alone when the contract was never read", async () => {
+    const other = leaving(50, { id: OTHER_CONTRACT, number: "016" });
+    const { bodies } = setup({ contracts: [leaving(300), other], refusals: [over] });
+    server.use(
+      http.get("/contracts/{id}", ({ response }) =>
+        response.untyped(Response.json(errorBody("internal", "Erro interno."), { status: 500 })),
+      ),
+    );
+    await openFreeForm();
+    await answerNote();
+    await register();
+
+    const message = await screen.findByText(ABOVE, { selector: "[role=alertdialog] *" });
+    expect(message.closest("[role=alertdialog]")).not.toHaveTextContent("Ficam");
+    await confirm();
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[1]).toEqual({ ...bodies[0], confirm_over_contract: true });
+  });
+
   it("sends the same purchase after a lost answer, even with the contract already counting it", async () => {
     const world = setup({ refusals: [over, { ...lost, contracts: [leaving(0)] }] });
     const { queryClient } = await openForm("400");
@@ -321,17 +400,7 @@ describe("Registrar compra: the sacks above a fixed-price contract", () => {
   it("starts from the other contract's price when another one is chosen", async () => {
     const other = leaving(50, { id: OTHER_CONTRACT, number: "016", price_per_sack: 10_000 });
     setup({ contracts: [leaving(300), other] });
-    renderPage(<PurchaseFormPage />);
-    const choose = async (field: string, option: string) => {
-      await userEvent.click(screen.getByRole("combobox", { name: field }));
-      await userEvent.click(await screen.findByRole("option", { name: new RegExp(`^${option}`) }));
-    };
-    await choose("Produtor", "João da Silva");
-    await choose("Produto", "Soja");
-    await waitFor(() => expect(screen.getByRole("combobox", { name: "Safra" })).toHaveTextContent("Soja 2025/26"));
-    await userEvent.type(quantityBox(), "400");
-    await userEvent.click(screen.getByRole("radio", { name: "Por um contrato" }));
-    await choose("Contrato", "Contrato de compra 015");
+    await openFreeForm();
     await typePriceAbove("12000");
     await choose("Contrato", "Contrato de compra 016");
     await waitFor(() => expect(priceAbove()).toHaveValue("100,00"));
@@ -383,6 +452,21 @@ describe("Definir preço: the sacks above a fixed-price contract", () => {
 
   const submit = (dialog: HTMLElement) =>
     userEvent.click(within(dialog).getByRole("button", { name: "Definir preço" }));
+
+  it("shows the field with the message, without asking, when the purchase still fitted on the screen", async () => {
+    const error = vi.spyOn(notify, "error").mockImplementation(() => 1);
+    const { bodies } = setup({ contracts: [leaving(400)], refusals: [{ ...over, contracts: [leaving(300)] }] });
+    renderPage(<PurchasePriceDialog open onOpenChange={() => undefined} purchase={pending} />);
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Por um contrato" }));
+    await within(dialog).findByText(/^Preço do contrato: /);
+    await submit(dialog);
+
+    await waitFor(() => expect(priceAbove()).toHaveFocus());
+    expect(error).toHaveBeenCalledWith(ABOVE);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(bodies).toHaveLength(1);
+  });
 
   it("shows both parts, asks with the total, and asks again with the new figures", async () => {
     const success = vi.spyOn(notify, "success").mockImplementation(() => 1);

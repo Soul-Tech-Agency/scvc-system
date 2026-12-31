@@ -33,6 +33,36 @@ impl finance::StockDirectory for InventoryStockDirectory {
         Ok(balances.get(&key).copied().unwrap_or(0))
     }
 
+    /// The balance and the purchases' movements are read at once: a purchase that moves meanwhile
+    /// is never taken twice.
+    async fn left_to_sell(
+        &self,
+        grain: &finance::ProducerGrain,
+        waiting: &[(Uuid, i64)],
+    ) -> Result<i64, UseCaseError> {
+        let (purchase_ids, quantities): (Vec<Uuid>, Vec<i64>) = waiting.iter().copied().unzip();
+        let left = sqlx::query_scalar(
+            "SELECT (COALESCE((SELECT b.quantity FROM inventory.stock_balances b
+                               WHERE b.company_id = $1 AND b.product_id = $2 AND b.owner_id = $3
+                                 AND b.harvest_id IS NOT DISTINCT FROM $4), 0)
+                   - COALESCE((SELECT sum(p.quantity)
+                               FROM unnest($5::uuid[], $6::bigint[]) AS p (id, quantity)
+                               WHERE NOT EXISTS (SELECT 1 FROM inventory.movements m
+                                                 WHERE m.origin = 'purchase'
+                                                   AND m.origin_id = p.id)), 0))::bigint",
+        )
+        .bind(grain.company_id)
+        .bind(grain.product_id)
+        .bind(grain.producer_id)
+        .bind(grain.harvest_id)
+        .bind(purchase_ids)
+        .bind(quantities)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(shared_kernel::RepositoryError::from)?;
+        Ok(left)
+    }
+
     async fn grain_balances(
         &self,
         company_id: Uuid,
@@ -222,9 +252,11 @@ mod tests {
         let id = Uuid::now_v7();
         sqlx::query(
             "INSERT INTO inventory.movements
-               (id, company_id, kind, origin, origin_id, reason, occurred_at, created_at)
+               (id, company_id, kind, origin, origin_id, reason, transfer_purpose, occurred_at,
+                created_at)
              VALUES ($1, $2, $3, $4, $5,
-                     CASE WHEN $3 IN ('adjustment', 'loss') THEN 'Sobra técnica' END, now(), now())",
+                     CASE WHEN $3 IN ('adjustment', 'loss') THEN 'Sobra técnica' END,
+                     CASE WHEN $4 = 'purchase' THEN 'purchase' END, now(), now())",
         )
         .bind(id)
         .bind(company_id)
@@ -386,6 +418,49 @@ mod tests {
                 .unwrap(),
             0
         );
+    }
+
+    #[sqlx::test]
+    async fn a_purchase_is_taken_off_the_balance_until_its_grain_moves(pool: PgPool) {
+        inventory::migrate(&pool).await.unwrap();
+        let (company_id, product_id, producer_id) =
+            (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let (waiting, moved) = (Uuid::now_v7(), Uuid::now_v7());
+        balance(&pool, company_id, product_id, Some(producer_id), 10_000).await;
+        movement(&pool, company_id, "transfer", "purchase", Some(moved)).await;
+        let directory = InventoryStockDirectory::new(pool);
+        let grain = finance::ProducerGrain {
+            company_id,
+            producer_id,
+            product_id,
+            harvest_id: None,
+        };
+
+        for (grain, purchases, left) in [
+            (grain, vec![], 10_000),
+            (grain, vec![(waiting, 4_000), (moved, 3_000)], 6_000),
+            (
+                finance::ProducerGrain {
+                    company_id: Uuid::now_v7(),
+                    ..grain
+                },
+                vec![],
+                0,
+            ),
+            (
+                finance::ProducerGrain {
+                    harvest_id: Some(Uuid::now_v7()),
+                    ..grain
+                },
+                vec![(waiting, 4_000)],
+                -4_000,
+            ),
+        ] {
+            assert_eq!(
+                directory.left_to_sell(&grain, &purchases).await.unwrap(),
+                left
+            );
+        }
     }
 
     #[sqlx::test]

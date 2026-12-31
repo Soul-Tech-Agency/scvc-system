@@ -51,6 +51,7 @@ use crate::enterprise::entities::withholding_notice::WithholdingNotice;
 use crate::enterprise::entities::withholding_tax::WithholdingTax;
 use crate::enterprise::value_objects::employee_payment_kind::EmployeePaymentKind;
 use crate::enterprise::value_objects::period_touch::{ClosedPeriod, PeriodTouch};
+use crate::enterprise::value_objects::producer_grain::ProducerGrain;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MonthPayable {
@@ -125,6 +126,10 @@ pub const PURCHASE_REQUEST_HAS_EXPENSE: &str = "finance.purchase_request_has_exp
 /// The conflict a commit answers when, under the harvest's lock, a new purchase names a harvest
 /// with a closing in force.
 pub const HARVEST_CLOSED: &str = "finance.harvest_closed";
+
+/// The conflict a commit answers when, under the lock of one producer's grain, another purchase of
+/// it was saved after the use case read them. Not an HTTP code: the use case decides again.
+pub const PRODUCER_GRAIN_CHANGED: &str = "finance.producer_grain_changed";
 
 /// ADR 0045 D3: inside the unit of work, a refused period travels as this conflict, followed by
 /// the trigger's detail (`:account:<account id>:<yyyy-mm>` or `:month:<yyyy-mm>`). `commit` turns
@@ -416,6 +421,9 @@ pub struct Changes {
     pub links: Vec<Stored<ContractLink>>,
     pub deleted_links: Vec<ContractLink>,
     pub purchases: Vec<Stored<Purchase>>,
+    /// The grain a new purchase buys from and how many purchases of it the use case read: locked
+    /// after the harvest, another count refuses the commit (`PRODUCER_GRAIN_CHANGED`).
+    pub grain_bought: Option<(ProducerGrain, i64)>,
     pub sales: Vec<Stored<Sale>>,
     pub unsettled_titles: Option<UnsettledTitles>,
     pub withdrawals: Vec<Stored<Withdrawal>>,

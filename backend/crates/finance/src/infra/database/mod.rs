@@ -262,6 +262,8 @@ mod payable_payment_tests;
 #[cfg(test)]
 mod period_lock_tests;
 #[cfg(test)]
+mod purchase_balance_tests;
+#[cfg(test)]
 mod purchase_request_expense_tests;
 #[cfg(test)]
 mod qa_74_s2_settled_tests;

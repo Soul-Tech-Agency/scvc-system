@@ -363,5 +363,8 @@ Wins over the text above, on the form and on "Definir preço". Rule: `backend/cr
 |---|---|
 | 422 `allocation_over_contract` | the dialog "Lançar acima do contrato?" with the API's message and, for a fixed-price contract, "Ficam 300,00 sc a R$ 110,00 (preço do contrato) e 100,00 sc a R$ 120,00 (acima do contrato): total R$ 45.000,00." ("Ficam 400,00 sc a R$ 110,00 (preço do contrato): total R$ 44.000,00." with one price). "Lançar assim mesmo" sends the same request with `confirm_over_contract: true`; "Cancelar" saves nothing |
 | 409 `over_contract_changed` (another purchase entered, or was undone, meanwhile) | the contract is read again and the same dialog comes back with the API's message and the new parts and total; confirming sends the new grams. "Cancelar" saves nothing and leaves the new figures on the screen. When the contract can't be read, only the message, in a toast |
+| The refusal came and the field was not on the screen (another purchase entered first) | no question: the API's message in a toast, and the field, now on the screen, takes the focus |
+| The total changed and the purchase has parcelas | no question: the API's message in a toast, and "A soma das parcelas deve ser igual a R$ 48.000,00." in the parcelas |
+| 422, and the contract was never read (it can't be read now either) | the question with the API's message alone |
 | 422 `invalid` on `price_per_sack` with a fixed-price contract (nothing passes it any more) | the API's message in the `Alert` at the top; the contract is read again and the field goes away |
 | Lost answer | the figures that were sent stay on the screen, although the contract read again may already count the purchase, so the same request goes again |
