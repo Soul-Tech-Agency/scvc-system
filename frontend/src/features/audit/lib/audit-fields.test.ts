@@ -36,7 +36,6 @@ describe("audit fields", () => {
     expect(fieldLabelText(["residue_product_id"])).toBe("Produto do resíduo");
     expect(fieldLabelText(["received_tickets"])).toBe("Tickets já recebidos que mudaram");
     expect(fieldLabelText(["received_with_two_moistures"])).toBe("Ficaram com duas umidades");
-=======
     expect(fieldLabelText(["brokerage_leftover", "keeps"])).toBe("Fica com o corretor que saiu");
   });
 

@@ -3,7 +3,7 @@ import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient }
 import { useActiveCompany } from "@/lib/account/active-company-context";
 import { TIMEOUT_CODE, TIMEOUT_MESSAGE, ApiError } from "@/lib/api/api-error";
 import { api, companyHeaders, dataOf } from "@/lib/api/client";
-import { mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKey, useRegisterKeys } from "@/lib/api/register-key";
+import { isLostAnswer, mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKey, useRegisterKeys } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
 
 import { addDays, type PunchRole } from "../lib/time";
@@ -24,6 +24,8 @@ export type TimePunch = components["schemas"]["TimePunchData"];
 export type TimePunchList = components["schemas"]["TimePunchListBody"];
 export type Adjustment = components["schemas"]["AdjustmentData"];
 export type RegisteredPunch = components["schemas"]["RegisteredPunchData"];
+export type WorkSchedule = components["schemas"]["WorkScheduleData"];
+export type AbsenceKind = components["schemas"]["AbsenceKindData"];
 
 function useCompanyId(): string {
   return useActiveCompany()?.company.id ?? "";
@@ -243,4 +245,45 @@ export function useReopenTimeSheet(employeeId: string, month: string) {
         }),
       ).data,
   );
+}
+
+export function useWorkSchedules(employeeId: string) {
+  return useQuery({
+    queryKey: timeKeys.schedules(employeeId),
+    queryFn: async ({ signal }) =>
+      dataOf(await api.GET("/employees/{id}/work-schedules", { params: { path: { id: employeeId } }, signal })).data,
+  });
+}
+
+export function useSetWorkSchedule(employeeId: string) {
+  return useTimeMutation(
+    async ({ startsOn, minutes }: { startsOn: string; minutes: number[] }) =>
+      dataOf(
+        await api.PUT("/employees/{id}/work-schedules/{starts_on}", {
+          params: { path: { id: employeeId, starts_on: startsOn } },
+          body: { minutes },
+        }),
+      ).data,
+  );
+}
+
+export function useRemoveWorkSchedule(employeeId: string) {
+  return useTimeMutation(async (startsOn: string) => {
+    await api.DELETE("/employees/{id}/work-schedules/{starts_on}", {
+      params: { path: { id: employeeId, starts_on: startsOn } },
+    });
+  });
+}
+
+export function useRegisterAbsence(employeeId: string) {
+  const queryClient = useQueryClient();
+  const refresh = () => queryClient.invalidateQueries({ queryKey: staffKeys.all });
+  return useMutation({
+    mutationFn: async (body: { kind: AbsenceKind; starts_on: string; ends_on: string }) =>
+      dataOf(await api.POST("/employees/{id}/absences", { params: { path: { id: employeeId } }, body })).data,
+    onSuccess: refresh,
+    onError: (error) => {
+      if (isLostAnswer(error)) void refresh();
+    },
+  });
 }

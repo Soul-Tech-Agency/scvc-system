@@ -192,7 +192,7 @@ Not user decisions (ADR 0042 defaults): in one company, the reversal is the owne
 | `customer_credit_bill_undone` | 422 | A operação desta conta foi desfeita, então ela não recebe mais pagamentos. | use |
 | `customer_credit_exceeded` | 422 | the balance in the text | use and return above what is left |
 | `customer_credit_move_undone` | 422 | the use or the return was already undone | undo |
-| `settlement_of_customer_credit` | 422 | Esta baixa usou o crédito do cliente. Desfaça o uso em Crédito do cliente. | settlement `remove` and `update` |
+| `settlement_of_customer_credit` | 422 | Esta baixa usou o crédito do cliente. Estorne o uso em Crédito do cliente. | settlement `remove` and `update` |
 | `transaction_of_customer_credit` | 422 | Este lançamento é a devolução do crédito de um cliente. Desfaça a devolução em Crédito do cliente. | transaction `remove` and `update` |
 | `offset_title_intercompany` | 422 | Contas de acerto entre companhias só deixam de ser cobradas pelas duas companhias juntas. | "Não cobrar" on an inter-company title |
 | `not_charged_origin_excluded` | 422 | Esta conta não pode deixar de ser cobrada (folha de pagamento ou guia de impostos). | "Não cobrar" on an employee's pay, a month's withheld tax, a payroll title, or any title in the withheld-taxes category |

@@ -63,7 +63,7 @@ Phone (360 px): the pairs stack; each parcela is a block (number and due date as
 
 - **Usar nesta conta** (`can_use`): a dialog with "Valor", filled with the smaller of the credit and what is open. "A baixa é feita com a data de hoje, e nenhum dinheiro entra na conta."
 - **Devolver** (`can_return`, which also asks for `transaction:read`: who returns must see the return, to undo it): "Conta de onde o dinheiro saiu", "Valor", "Data da devolução" and the required "Comprovante da devolução", the same field as in the estorno, sent before the return. When the credit's payment already has proofs no return in force used, a radio group "Comprovante da devolução" lists them ("Anexado em {dia}.", and "Já usado em uma devolução desfeita." when so) with "Anexar outro arquivo", which starts selected: an attached proof is taken only when the person picks it.
-- **Desfazer** (`settlement:delete`), on each live use or return: `ConfirmDialog` with "Motivo".
+- **Estornar** on each live use, and **Desfazer** on each live return (`settlement:delete`): `ConfirmDialog` with "Motivo", which says before sending that it takes 10 characters. A use is a baixa, so it says the same word as the others and stays in the list as "Estornado em {dia}"; the undone return leaves the account and reads "Desfeito em {dia}".
 
 The baixa made with a credit reads "Crédito do cliente" in "Conta", with "—" in the last column, no "Comprovante", "Corrigir" or "Estornar".
 

@@ -90,7 +90,7 @@ Archived rows are `text-muted-foreground` apart from the badge. The API's order 
 | separator | | |
 | Remover modelo… | `manage`, **never published** and `issued_count` 0 | the delete confirmation; `text-destructive` |
 
-"Descartar rascunho" is **not offered** for a template that was never published (D-33): there the item is "Remover modelo". If a stale screen still calls it, the API's 422 message shows in a toast: "Este modelo ainda não foi publicado. Para descartá-lo, use Excluir modelo." and the list reloads.
+"Descartar rascunho" is **not offered** for a template that was never published (D-33): there the item is "Remover modelo". If a stale screen still calls it, the API's 422 message shows in a toast: "Este modelo ainda não foi publicado. Para descartá-lo, use Remover modelo." and the list reloads.
 
 An archived template shows no "Preencher", no "Editar", no "Imprimir em branco" (AC-30: refused with `template_archived`; the screens do not offer them).
 

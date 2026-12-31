@@ -63,7 +63,10 @@ impl RepostSurplusTicketsUseCase {
             .ticket_repository
             .old_ones_in_review(actor.company_id(), &ids)
             .await?;
-        tickets.retain(|ticket| held.iter().all(|held| held.ticket_id != ticket.id()));
+        tickets.retain(|ticket| {
+            ticket.ensure_repostable().is_ok()
+                && held.iter().all(|held| held.ticket_id != ticket.id())
+        });
         let aliases = TicketAliasMap::load(
             &self.aliases,
             actor.company_id(),
@@ -257,6 +260,31 @@ mod tests {
         );
         assert!(world.store.published::<TicketStockRequested>().is_empty());
         assert!(world.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_load_deleted_at_the_scale_does_not_hold_back_the_others() {
+        let world = World::new().linked();
+        let deleted = ticket(&world, "1", StockStatus::Rejected).await;
+        let kept = ticket(&world, "2", StockStatus::Rejected).await;
+        world.detect_removal(deleted.id());
+        world.store.forget_writes();
+
+        let reposted = usecase(&world)
+            .handle(
+                &system(world.company_id),
+                request(
+                    &world,
+                    vec![deleted.id(), kept.id()],
+                    inbox("weighing.HarvestSurplusRecorded"),
+                ),
+            )
+            .await
+            .unwrap()
+            .data;
+
+        let ids: Vec<Uuid> = reposted.iter().map(Ticket::id).collect();
+        assert_eq!(ids, [kept.id()]);
     }
 
     #[tokio::test]

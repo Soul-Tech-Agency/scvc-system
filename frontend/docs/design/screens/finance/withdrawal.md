@@ -182,13 +182,16 @@ Errors: `title_has_settlements` ("A conta já tem baixas. Estorne as baixas ante
 +--------------------------------------------------------------+
 | Não cobrar esta retirada?                                    |
 | A retirada fica marcada como não cobrada e a conta a receber |
-| dela é removida. O estoque não muda. Só é possível enquanto  |
+| dela é estornada. O estoque não muda. Só é possível enquanto |
 | a conta não tem baixa.                                       |
+| Esta ação não pode ser desfeita. Se você pode precisar       |
+| cobrar depois, use Definir taxa com R$ 0,00.                 |
 |                                                              |
 |                     [ Cancelar ] [ Não cobrar ]              |
 +--------------------------------------------------------------+
 ```
 
+- **No way back** (2026-12-30): the API refuses any later change of a retirada marked so (`withdrawal_undone`), while a fee of R$ 0,00 can still be changed, so the window points to it. The conta is not deleted: it stays in the list as Estornada.
 - The confirm is `destructive`: "Não cobrar"; pending "Salvando…", both buttons disabled.
 - **Success:** toast "Retirada não cobrada."; the badge becomes Não cobrada. The answer of a cancel carries every name as `null`, so the page reads the retirada again. **Error:** `title_has_settlements` and `withdrawal_undone` as an `Alert` inside the dialog, as above; the rest as in section 9.
 - Call: `POST /withdrawals/{id}/cancel` (`finance_withdrawal_cancel`; needs `withdrawal:update`).

@@ -27,6 +27,7 @@ export const timeKeys = {
   day: (date: string) => [...timeKeys.all, "day", date] as const,
   punches: (employeeId: string, date: string) => [...timeKeys.all, "punches", employeeId, date] as const,
   ownPunches: (companyId: string, date: string) => [...timeKeys.all, "punches", "own", companyId, date] as const,
+  schedules: (employeeId: string) => [...timeKeys.all, "schedules", employeeId] as const,
 };
 
 export const salaryKeys = {

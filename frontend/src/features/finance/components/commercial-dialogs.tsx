@@ -34,7 +34,8 @@ export const CANCEL_SALE_TEXTS = {
 export const NOT_CHARGE_TEXTS = {
   title: "Não cobrar esta retirada?",
   description:
-    "A retirada fica marcada como não cobrada e a conta a receber dela é removida. O estoque não muda. Só é possível enquanto a conta não tem baixa.",
+    "A retirada fica marcada como não cobrada e a conta a receber dela é estornada. O estoque não muda. Só é possível enquanto a conta não tem baixa.",
+  final: "Esta ação não pode ser desfeita. Se você pode precisar cobrar depois, use Definir taxa com R$ 0,00.",
   confirm: "Não cobrar",
   pending: "Salvando…",
   done: "Retirada não cobrada.",
@@ -149,6 +150,7 @@ export function NotChargeDialog({
       description={
         <span className="flex flex-col gap-2">
           <span>{NOT_CHARGE_TEXTS.description}</span>
+          <span>{NOT_CHARGE_TEXTS.final}</span>
           <WarningNote>{NOT_CHARGE_GRAIN_TEXT}</WarningNote>
           <StockExitLink exit={withdrawal} />
         </span>

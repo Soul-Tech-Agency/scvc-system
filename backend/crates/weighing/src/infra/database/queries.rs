@@ -211,6 +211,9 @@ pub async fn find_refused_own_stock_exits(
            AND k.stock_rejection IN ('insufficient_stock', 'period_closed')
            AND (k.harvest_id = $3 OR k.harvest_id IS NULL) AND NOT k.without_harvest
            AND t.second_weighing_at BETWEEN $4 AND $5
+           AND NOT EXISTS (SELECT 1 FROM weighing.ticket_scale_removals r
+                           WHERE r.ticket_id = t.id
+                             AND r.status IN ('open', 'reverting', 'in_review', 'excluded'))
          ORDER BY t.second_weighing_at, t.id"
     ))
     .bind(company_id)

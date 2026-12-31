@@ -110,7 +110,7 @@ export const NOT_CHARGED_REVERSE_TEXTS: Readonly<Record<ReverseKind, ReverseText
     forbidden: "Só o dono da companhia pode estornar a dívida perdoada.",
   },
   pair: {
-    title: "Estornar o Não cobrar nas duas companhias?",
+    title: "Estornar o Não cobrado nas duas companhias?",
     summary: (description, settledOn, amount) =>
       `${description} · ${formatMoney(amount)} · ${formatCalendarDate(settledOn)}`,
     effect: (amount, company) =>

@@ -2,6 +2,7 @@ import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import { todayInBrasilia } from "@/lib/period";
 
 import type { CustomerCredit, CustomerCreditMove } from "../api/customer-credits";
+import { EXPLAINED_REVERSAL_REASON } from "./reversal-reason";
 
 export const CREDIT_USE = "credit_use";
 export const ADVANCE_USE = "contract_advance";
@@ -33,11 +34,24 @@ export const CUSTOMER_CREDIT_TEXTS = {
   notReturned: "A devolução não foi registrada.",
   duplicate:
     "Este arquivo já está anexado em outro lugar. Se é mesmo o comprovante da devolução, confirme de novo.",
-  undo: "Desfazer",
-  undoing: "Desfazendo…",
-  undone: "Desfeito. O valor voltou para o crédito do cliente.",
-  undoReason: { label: "Motivo", required: "Informe o motivo." },
+  undoReason: { ...EXPLAINED_REVERSAL_REASON, label: "Motivo" },
 } as const;
+
+const REVERSE_USE_TEXTS = {
+  title: "Estornar o uso do crédito?",
+  submit: "Estornar",
+  pending: "Estornando…",
+  done: "Uso estornado. O valor voltou para o crédito do cliente.",
+  mark: "Estornado",
+};
+
+const UNDO_RETURN_TEXTS = {
+  title: "Desfazer a devolução do crédito?",
+  submit: "Desfazer",
+  pending: "Desfazendo…",
+  done: "Desfeito. O valor voltou para o crédito do cliente.",
+  mark: "Desfeito",
+};
 
 export function creditTotalText(total: number): string {
   return `Este cliente tem crédito de ${formatMoney(total)}. O valor não é descontado sozinho de nenhuma conta.`;
@@ -63,8 +77,8 @@ export function moveText(move: CustomerCreditMove): string {
   return `${formatMoney(move.amount)} ${move.kind === "use" ? "usado" : "devolvido"} em ${formatCalendarDate(move.moved_on)}`;
 }
 
-export function undoMoveTitle(move: CustomerCreditMove): string {
-  return move.kind === "use" ? "Desfazer o uso do crédito?" : "Desfazer a devolução do crédito?";
+export function undoMoveTexts(move: CustomerCreditMove | undefined) {
+  return move?.kind === "use" ? REVERSE_USE_TEXTS : UNDO_RETURN_TEXTS;
 }
 
 export function undoMoveDescription(move: CustomerCreditMove): string {

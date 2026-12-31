@@ -54,7 +54,7 @@ describe("ServiceContractPage", () => {
     });
     renderPage(<ServiceContractPage id={CONTRACT_ID} />);
 
-    expect(await screen.findByRole("heading", { name: "Isenção da taxa de retirada" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Isenção da taxa de secagem e limpeza" })).toBeInTheDocument();
     expect(screen.getByText(/até as sacas medidas neste contrato\. O que passar paga a taxa\.$/)).toBeInTheDocument();
     expect(screen.queryByText("Isenção vale até")).not.toBeInTheDocument();
   });
@@ -67,7 +67,7 @@ describe("ServiceContractPage", () => {
     expect(screen.getByText("Limpeza · R$ 1,50 por saca")).toBeInTheDocument();
     expect(screen.getByText("Secagem · R$ 1,00 por saca por ponto acima de 14%")).toBeInTheDocument();
     expect(screen.getByText("Cada medição é cobrada 30 dias depois dela.")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Isenção da taxa de retirada" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Isenção da taxa de secagem e limpeza" })).toBeInTheDocument();
     expect(screen.queryByText("Mudar a isenção")).not.toBeInTheDocument();
     expect(screen.getByText("24% da estimativa")).toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "Tickets vinculados (4)" })).toBeInTheDocument();

@@ -62,6 +62,7 @@ import { useReadAfterRelease } from "../api/time-clock-access";
 import { useReadAfterTermination } from "../lib/read-after-termination";
 import { todayIn } from "../lib/time";
 import { stillHasAccess, stillHasAccessText, undoText } from "../lib/termination";
+import { AbsenceDialog } from "./absence-dialog";
 import { REMOVED_SECTOR } from "./cost-center-field";
 import { EmployeeAccessDialog, type AccessMode } from "./employee-access-dialog";
 import { EmployeeChangeKindDialog, kindsToChange } from "./employee-change-kind-dialog";
@@ -70,6 +71,7 @@ import { RemoveEmployeeDialog } from "./remove-employee-dialog";
 import { SalaryLaunchesSection } from "./salary-launches-section";
 import { KindBadge, SituationBadge } from "./staff-badges";
 import { TimeClockAccessSection, readyText } from "./time-clock-access-section";
+import { WorkScheduleDialog } from "./work-schedule-dialog";
 import { hasFixedSalary } from "../lib/salary";
 import { useSalaryAccess } from "../lib/salary-access";
 import { TextLink } from "@/components/shared/text-link";
@@ -78,6 +80,8 @@ const TRAIL = [{ label: "Funcionários", href: EMPLOYEES_PATH }] as const;
 
 type Open =
   | { kind: "access"; mode: AccessMode }
+  | { kind: "schedule" }
+  | { kind: "absence" }
   | { kind: "change-kind" }
   | { kind: "terminate" }
   | { kind: "undo" }
@@ -110,6 +114,7 @@ function usePermissions() {
     canLinkAccount,
     canReadMembers,
     canReadTime: useCan("time_punch:read"),
+    canUpdatePunches,
     canReadPayments: useCan("employee_payment:read"),
     canSeeHistory: useCan("change_record:read"),
     canReadPartner: useCan("partner:read"),
@@ -254,7 +259,18 @@ function MoreActions({ employee, open }: { employee: Employee; open: (next: Open
   const item = "max-md:min-h-11";
   const canChangeKind =
     permissions.canChangeKind && employee.terminated_on === null && kindsToChange(employee.kind, canSet).length > 0;
+  const canRegisterTime = permissions.canUpdatePunches && employee.kind === "registered";
   const entries = [
+    canRegisterTime && permissions.canReadTime ? (
+      <DropdownMenuItem key="schedule" className={item} onSelect={() => open({ kind: "schedule" })}>
+        Horário previsto
+      </DropdownMenuItem>
+    ) : null,
+    canRegisterTime ? (
+      <DropdownMenuItem key="absence" className={item} onSelect={() => open({ kind: "absence" })}>
+        Registrar ausência
+      </DropdownMenuItem>
+    ) : null,
     canChangeKind ? (
       <DropdownMenuItem key="change-kind" className={item} onSelect={() => open({ kind: "change-kind" })}>
         Mudar tipo
@@ -472,6 +488,12 @@ function EmployeeDetails({ employee, onRefetch }: { employee: Employee; onRefetc
         onOpenChange={closeDialog}
         onRefresh={onRefetch}
       />
+      {dialog?.kind === "schedule" ? (
+        <WorkScheduleDialog employeeId={employee.id} employeeName={name} onClose={() => setDialog(null)} />
+      ) : null}
+      {dialog?.kind === "absence" ? (
+        <AbsenceDialog employeeId={employee.id} employeeName={name} date={todayIn()} onClose={() => setDialog(null)} />
+      ) : null}
       {dialog?.kind === "change-kind" ? (
         <EmployeeChangeKindDialog
           employee={employee}

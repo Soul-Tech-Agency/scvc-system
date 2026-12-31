@@ -160,6 +160,7 @@ The menu button is named "Ações do contrato de serviço {número}". Each item 
 | Action | What it does | Call |
 |---|---|---|
 | Novo contrato de serviço (`service_contract:create`) | goes to `/comercial/contratos/servico/novo` | none |
+| Contratos de sócios | as in `contracts.md` | none |
 | Open the list; filter; page | changes the URL, then the query | `GET /service-contracts?page=&per_page=&status=&partner_id=&product_id=&harvest_id=&number=&signed=` (`finance_service_contract_list`) |
 | Encerrar contrato | the confirmation above | `POST /service-contracts/{id}/close` (`finance_service_contract_close`) |
 | Reabrir contrato | the confirmation above | `POST /service-contracts/{id}/reopen` with `{ version }` (the list item's `version`; ADR 0034 D13.7) |

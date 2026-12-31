@@ -162,12 +162,12 @@ export function unlinkWaiverText(remaining: number, ticket: number): { warning: 
     const fresh = Math.min(ticket, -after);
     return {
       warning: true,
-      text: `${head} Será criada uma cobrança pendente da taxa de retirada sobre a parte nova, ${sacks(fresh)}, para o financeiro aprovar ou dispensar.`,
+      text: `${head} Será criada uma cobrança pendente da taxa de secagem e limpeza sobre a parte nova, ${sacks(fresh)}, para o financeiro aprovar ou dispensar.`,
     };
   }
   return {
     warning: true,
-    text: `${head} Será criada uma cobrança pendente da taxa de retirada sobre essa diferença, para o financeiro aprovar ou dispensar.`,
+    text: `${head} Será criada uma cobrança pendente da taxa de secagem e limpeza sobre essa diferença, para o financeiro aprovar ou dispensar.`,
   };
 }
 

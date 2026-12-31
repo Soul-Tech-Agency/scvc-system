@@ -138,6 +138,7 @@ Then "Adiantamentos já pagos não são descontados aqui." "Encerrar contrato" w
 | Action | What it does | Call |
 |---|---|---|
 | Novo contrato (`contract:create`) | goes to `/comercial/contratos/novo` | none |
+| Contratos de sócios (`partner_contract:read`, grain merchant only) | goes to `/comercial/contratos-de-socios`; an `outline` button beside "Novo contrato", inside "Mais ações" below 640 px | none |
 | Open the list; filter; page | changes the URL, then the query | `GET /contracts?page=&per_page=&kind=&partner_id=&product_id=&harvest_id=&payment_modality=&status=&broker_id=&number=` (`finance_contract_list`; `number` is the whole number, trimmed and without case) |
 | Encerrar contrato | the confirmation above | `POST /contracts/{id}/close` (`finance_contract_close`; closing a closed contract changes nothing) |
 | Remover | the confirmation above | `DELETE /contracts/{id}` (`finance_contract_remove`; the contract's links go with it) |
