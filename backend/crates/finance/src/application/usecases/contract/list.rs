@@ -19,6 +19,7 @@ pub struct ListContractsRequest {
     pub broker_id: Option<Uuid>,
     pub signed: Option<String>,
     pub complete: Option<String>,
+    pub advance_balance: Option<String>,
 }
 
 pub struct ListContractsResponse {
@@ -68,6 +69,18 @@ fn complete_filter(complete: Option<&str>) -> Result<Option<bool>, DomainError> 
     }
 }
 
+fn balance_filter(left: Option<&str>) -> Result<Option<bool>, DomainError> {
+    match left.filter(|left| !left.is_empty()) {
+        None => Ok(None),
+        Some("true") => Ok(Some(true)),
+        Some("false") => Ok(Some(false)),
+        Some(_) => Err(DomainError::Invalid {
+            field: "advance_balance",
+            message: "Filtro de saldo de adiantamento inválido: use true ou false.".to_string(),
+        }),
+    }
+}
+
 pub struct ContractFilterInput {
     pub kind: Option<String>,
     pub partner_id: Option<Uuid>,
@@ -99,6 +112,7 @@ impl ContractFilterInput {
             broker_id: self.broker_id,
             signed: signed_filter(self.signed.as_deref())?,
             complete: complete_filter(self.complete.as_deref())?,
+            advance_balance: None,
             removed: self.status.as_deref() == Some("removed"),
         })
     }
@@ -119,7 +133,7 @@ impl ListContractsUseCase {
     ) -> Result<ListContractsResponse, UseCaseError> {
         actor.require("contract:read")?;
         let page = page(request.page, request.per_page)?;
-        let filter = ContractFilterInput {
+        let mut filter = ContractFilterInput {
             kind: request.kind,
             partner_id: request.partner_id,
             product_id: request.product_id,
@@ -132,6 +146,10 @@ impl ListContractsUseCase {
             complete: request.complete,
         }
         .into_filter()?;
+        filter.advance_balance = balance_filter(request.advance_balance.as_deref())?;
+        if filter.advance_balance.is_some() {
+            actor.require("title:read")?;
+        }
 
         let contracts = self
             .repositories
@@ -186,6 +204,7 @@ mod tests {
             broker_id: None,
             signed: None,
             complete: None,
+            advance_balance: None,
         }
     }
 

@@ -93,7 +93,15 @@ macro_rules! filter_contracts {
                     AND a.contract_id = finance.contracts.id
                     AND a.ended_at IS NULL AND s.status <> 'canceled'
                     AND (s.status <> 'reverted' OR a.quantity < s.quantity))
-              END >= finance.contracts.quantity END)"
+              END >= finance.contracts.quantity END)
+            AND ($13::boolean IS NULL OR EXISTS (
+              SELECT 1 FROM finance.contract_advances v
+              WHERE v.company_id = $1 AND v.contract_id = finance.contracts.id
+                AND v.reversed_at IS NULL
+                AND v.amount > (SELECT COALESCE(SUM(m.amount), 0)
+                                FROM finance.contract_advance_moves m
+                                WHERE m.company_id = $1 AND m.contract_advance_id = v.id
+                                  AND m.reversed_at IS NULL)) = $13)"
     };
 }
 
@@ -396,7 +404,7 @@ impl ContractRepository for PgContractRepository {
         let items = sqlx::query_as::<_, ContractRow>(concat!(
             select_contracts!(),
             filter_contracts!(),
-            " ORDER BY deleted_at DESC, created_at DESC, id DESC LIMIT $13 OFFSET $14"
+            " ORDER BY deleted_at DESC, created_at DESC, id DESC LIMIT $14 OFFSET $15"
         ))
         .bind(company_id)
         .bind(kind)
@@ -410,6 +418,7 @@ impl ContractRepository for PgContractRepository {
         .bind(filter.signed)
         .bind(filter.complete)
         .bind(filter.removed)
+        .bind(filter.advance_balance)
         .bind(page.limit())
         .bind(page.offset())
         .fetch_all(&self.pool)
@@ -433,6 +442,7 @@ impl ContractRepository for PgContractRepository {
         .bind(filter.signed)
         .bind(filter.complete)
         .bind(filter.removed)
+        .bind(filter.advance_balance)
         .fetch_one(&self.pool)
         .await?;
         Ok(Page { items, total })
@@ -581,6 +591,7 @@ impl ContractRepository for PgContractRepository {
             .bind(filter.signed)
             .bind(filter.complete)
             .bind(false)
+            .bind(filter.advance_balance)
             .fetch_all(&self.pool)
             .await?
             .into_iter()
@@ -662,11 +673,30 @@ impl ContractRepository for PgContractRepository {
         }
     }
 
+    async fn advance_of_return(
+        &self,
+        company_id: Uuid,
+        return_id: Uuid,
+    ) -> Result<Option<ContractAdvanceLine>, RepositoryError> {
+        let id: Option<Uuid> = sqlx::query_scalar(
+            "SELECT contract_advance_id FROM finance.contract_advance_moves
+             WHERE company_id = $1 AND id = $2 AND transaction_id IS NOT NULL",
+        )
+        .bind(company_id)
+        .bind(return_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        match id {
+            Some(id) => self.advance(company_id, id).await,
+            None => Ok(None),
+        }
+    }
+
     async fn advance_of_transaction(
         &self,
         company_id: Uuid,
         transaction_id: Uuid,
-    ) -> Result<Option<bool>, RepositoryError> {
+    ) -> Result<Option<AdvanceEntry>, RepositoryError> {
         super::contract_advances::of_transaction(&self.pool, company_id, transaction_id).await
     }
 

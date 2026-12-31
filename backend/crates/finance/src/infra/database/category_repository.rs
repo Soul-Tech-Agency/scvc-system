@@ -7,7 +7,9 @@ use uuid::Uuid;
 
 use super::corrupt;
 use super::expense_refunds::{expense_refunds, refunded_by_category};
-use super::figure_rules::{is_charged, is_own_category, reversed_shares, settled_amount};
+use super::figure_rules::{
+    entry_amount, is_advance_return, is_charged, is_own_category, reversed_shares, settled_amount,
+};
 use crate::application::repositories::traits::category_repository::{
     CategoryRepository, CategoryTotals,
 };
@@ -372,7 +374,9 @@ impl PgCategoryRepository {
                  AND s.company_id = $1 AND s.deleted_at IS NULL AND s.settled_on BETWEEN $2 AND $3
                GROUP BY t.category_id
              ), manual AS MATERIALIZED (
-               SELECT x.category_id, SUM(x.amount) AS amount
+               SELECT x.category_id, SUM(",
+            entry_amount!(),
+            ") AS amount
                FROM finance.transactions x
                WHERE x.company_id = $1 AND x.category_id IS NOT NULL AND x.deleted_at IS NULL
                  AND x.occurred_on BETWEEN $2 AND $3

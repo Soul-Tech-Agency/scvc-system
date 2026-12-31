@@ -115,6 +115,8 @@ describe("audit labels", () => {
       "finance.contract_advance.reverse",
       "finance.contract_advance.deduct",
       "finance.contract_advance.undo_deduction",
+      "finance.contract_advance.give_back",
+      "finance.contract_advance.undo_return",
     ]);
   });
 

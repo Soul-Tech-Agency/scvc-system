@@ -10,10 +10,10 @@ use super::credit_card_repository::company_bills;
 use super::dashboard_queries::{AccountProblem, HarvestTradeTotals, TradedTotals};
 use super::expense_refunds::{expense_refunds, is_payroll_refund, refunds_by_category};
 use super::figure_rules::{
-    account_balance, counted_accounts, counted_purchases, counted_sales, is_card_with_bills,
-    is_charged, is_open, is_outside, is_own_category, is_past_due, is_payroll_title,
-    manual_entries_by_category, open_amount, open_titles_by_category, settled_amount,
-    settlements_by_category, title_adjustments,
+    account_balance, counted_accounts, counted_purchases, counted_sales, entry_amount,
+    is_advance_return, is_card_with_bills, is_charged, is_open, is_outside, is_own_category,
+    is_past_due, is_payroll_title, manual_entries_by_category, open_amount,
+    open_titles_by_category, settled_amount, settlements_by_category, title_adjustments,
 };
 use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::title_kind::TitleKind;
@@ -190,12 +190,16 @@ pub(super) const CATEGORIES_BY_MONTH: &str = concat!(
     "
        GROUP BY 1, 2, 3
        UNION ALL
-       SELECT date_trunc('month', x.occurred_on)::date, x.category_id, c.is_payroll, SUM(x.amount), 0
+       SELECT date_trunc('month', x.occurred_on)::date, x.category_id, c.is_payroll, SUM(",
+    entry_amount!(),
+    "), 0
        ",
     manual_entries_by_category!(),
     " AND x.occurred_on >= $2 AND x.occurred_on < $3
          AND ($4::text IS NULL OR c.kind = $4) AND ($5::uuid IS NULL OR c.id = $5)
-         AND x.direction = CASE c.kind WHEN 'expense' THEN 'out' ELSE 'in' END
+         AND (x.direction = CASE c.kind WHEN 'expense' THEN 'out' ELSE 'in' END OR ",
+    is_advance_return!(),
+    ")
        GROUP BY 1, 2, 3
        UNION ALL
        SELECT date_trunc('month', r.refunded_on)::date, r.category_id, ",
@@ -251,11 +255,15 @@ pub(super) const PAID_BY_PARTNER: &str = concat!(
     "
        GROUP BY 1
        UNION ALL
-       SELECT NULL::uuid, SUM(x.amount), 0
+       SELECT NULL::uuid, SUM(",
+    entry_amount!(),
+    "), 0
        ",
     manual_entries_by_category!(),
     " AND x.occurred_on >= $2 AND x.occurred_on < $3
-         AND x.direction = 'out' AND c.kind = 'expense' AND NOT c.is_payroll
+         AND (x.direction = 'out' OR ",
+    is_advance_return!(),
+    ") AND c.kind = 'expense' AND NOT c.is_payroll
          AND NOT ",
     is_outside!(),
     " AND ",

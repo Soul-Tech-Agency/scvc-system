@@ -7,8 +7,8 @@ use uuid::Uuid;
 
 use super::expense_refunds::{expense_refunds, is_payroll_refund, refunds_by_category};
 use super::figure_rules::{
-    is_charged, is_payroll_title, manual_entries_by_category, settled_amount,
-    settlements_by_category,
+    entry_amount, is_advance_return, is_charged, is_payroll_title, manual_entries_by_category,
+    settled_amount, settlements_by_category,
 };
 use crate::application::repositories::traits::expense_report_repository::{
     ExpenseLine, ExpenseRange, ExpenseReportRepository,
@@ -48,10 +48,14 @@ const SETTLEMENTS: &str = concat!(
 );
 
 const TRANSACTIONS: &str = concat!(
-    "SELECT x.category_id, c.is_payroll, SUM(x.amount)::bigint
+    "SELECT x.category_id, c.is_payroll, SUM(",
+    entry_amount!(),
+    ")::bigint
      ",
     manual_entries_by_category!(),
-    " AND x.occurred_on BETWEEN $2 AND $3 AND x.direction = 'out' AND c.kind = 'expense'
+    " AND x.occurred_on BETWEEN $2 AND $3 AND (x.direction = 'out' OR ",
+    is_advance_return!(),
+    ") AND c.kind = 'expense'
      GROUP BY 1, 2"
 );
 

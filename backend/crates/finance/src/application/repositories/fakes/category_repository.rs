@@ -292,7 +292,12 @@ impl FakeFinance {
                 && within(transaction.occurred_on())
         }) {
             if let TransactionOrigin::Manual(category_id) = transaction.origin() {
-                totals.entry(category_id).or_default().1 += transaction.amount();
+                totals.entry(category_id).or_default().1 +=
+                    if super::gives_an_advance_back(&state, transaction.id()) {
+                        -transaction.amount()
+                    } else {
+                        transaction.amount()
+                    };
             }
         }
         let mut categories: Vec<&Category> = state

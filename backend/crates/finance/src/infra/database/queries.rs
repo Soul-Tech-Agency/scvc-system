@@ -9,7 +9,8 @@ use uuid::Uuid;
 use super::document_repository::{bill_has_payroll, is_payroll_payment};
 use super::expense_refunds::{expense_refunds, is_payroll_refund, refunded_by_category};
 use super::figure_rules::{
-    is_charged, is_outside, is_own_category, is_payroll_title, reversed_shares, title_adjustments,
+    entry_amount, is_advance_return, is_charged, is_outside, is_own_category, is_payroll_title,
+    reversed_shares, title_adjustments,
 };
 use super::payroll_records::{payroll_record_titles, restricted_documents};
 use super::sale_repository::{SaleRow, assemble};
@@ -344,10 +345,14 @@ async fn category_expenses(
              AND t.reversed_by_offset_id IS NULL AND i.due_on BETWEEN $3 AND $4
            GROUP BY t.category_id
          ), manual AS MATERIALIZED (
-           SELECT x.category_id, SUM(x.amount) AS amount
+           SELECT x.category_id, SUM(",
+        entry_amount!(),
+        ") AS amount
            FROM finance.transactions x
            WHERE x.company_id = $1 AND x.category_id = ANY($2) AND x.deleted_at IS NULL
-             AND x.origin = 'manual' AND x.direction = 'out'
+             AND x.origin = 'manual' AND (x.direction = 'out' OR ",
+        is_advance_return!(),
+        ")
              AND x.occurred_on BETWEEN $3 AND $4
            GROUP BY x.category_id
          )
@@ -521,9 +526,13 @@ pub async fn find_general_expenses(
              AND i.due_on BETWEEN $2 AND $3
              AND NOT EXISTS (SELECT 1 FROM left_out l WHERE l.id = t.id)
            UNION ALL
-           SELECT x.category_id, x.amount
+           SELECT x.category_id, ",
+        entry_amount!(),
+        "
            FROM finance.transactions x
-           WHERE x.company_id = $1 AND x.origin = 'manual' AND x.direction = 'out'
+           WHERE x.company_id = $1 AND x.origin = 'manual' AND (x.direction = 'out' OR ",
+        is_advance_return!(),
+        ")
              AND x.planting_id IS NULL AND x.deleted_at IS NULL
              AND x.occurred_on BETWEEN $2 AND $3
            UNION ALL
