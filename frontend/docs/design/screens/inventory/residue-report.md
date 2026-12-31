@@ -66,7 +66,7 @@ The note of a movement shows only when its line isn't zero; the one of "Saldo no
 |---|---|
 | Loading | the heading and the period at once; skeleton rows |
 | Changing the period | the last tables at `opacity-60`, `aria-busy` |
-| Nothing recorded yet (`ever_produced` false, every figure zero) | "Nenhum resíduo registrado ainda. Quando o resíduo da limpeza for lançado no estoque, aparece aqui.", no table; to the owner, when no grain has a product, also "Escolha acima o produto que recebe o resíduo." |
+| Nothing in the period and nothing ever posted by the cleaning (`ever_produced` false, every figure zero) | "Nenhum movimento de resíduo neste período. Escolha outro período. O resíduo da limpeza aparece aqui quando for lançado no estoque.", no table; to the owner, when no grain has a product, also "Escolha acima o produto que recebe o resíduo." |
 | Never produced, with other figures | "Nenhum resíduo da limpeza foi lançado ainda." above the tables |
 | No movement in the period | "Nenhum movimento de resíduo neste período. Escolha outro período."; the tables below only when some balance isn't zero |
 | One product without movement, another with | "Sem movimento neste período." above its table |

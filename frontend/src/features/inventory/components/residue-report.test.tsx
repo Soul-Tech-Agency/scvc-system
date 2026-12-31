@@ -21,7 +21,7 @@ vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 5_000 });
 
 const DECEMBER = "de 01/12/2026 a 31/12/2026";
-const NOTHING_YET = "Nenhum resíduo registrado ainda. Quando o resíduo da limpeza for lançado no estoque, aparece aqui.";
+const NOTHING_YET = "Nenhum movimento de resíduo neste período. Escolha outro período. O resíduo da limpeza aparece aqui quando for lançado no estoque.";
 const NEVER_PRODUCED = "Nenhum resíduo da limpeza foi lançado ainda.";
 const NOTHING_MOVED = "Nenhum movimento de resíduo neste período. Escolha outro período.";
 const PRODUCT_STILL = "Sem movimento neste período.";
