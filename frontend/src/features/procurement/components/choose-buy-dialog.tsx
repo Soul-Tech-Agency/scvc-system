@@ -109,7 +109,9 @@ function schemaFor(faceOf: (amount: NumberFieldValue) => BuyFace, reason: boolea
 const API_ERRORS: ApiErrorOptions<Values> = { fallback: "toast" };
 
 export function noticeSentence(canApprove: boolean): string {
-  return canApprove ? "Os outros que aprovam vão receber um aviso." : "Quem aprova vai receber um aviso.";
+  return canApprove
+    ? "Se outra pessoa também aprova e pode ver os pedidos, o aviso aparece no sininho dela."
+    : "O aviso aparece no sininho do sistema, para quem aprova e pode ver os pedidos.";
 }
 
 function storeOf(request: PurchaseRequest, quote: Quote | null, face: BuyFace): string {
@@ -291,7 +293,7 @@ function BuyForm({
         return;
       }
       const saved = await choose.mutateAsync({ ...target, ...why, version: request.version });
-      notify.success(request.task ? "Enviado para aprovação." : `Loja escolhida. ${noticeSentence(canApprove)}`);
+      notify.success(request.task ? "Enviado para aprovação." : "Loja escolhida.");
       onDone(saved, null);
     });
   };

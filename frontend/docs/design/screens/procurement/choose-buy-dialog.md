@@ -129,7 +129,8 @@ There is no summary of prices, no `Alert` about the cheapest store, and no reaso
 | Por que não escolheu o menor preço?   [ ... ]                |
 |                                                              |
 | O pedido vai para a aprovação. A compra só pode ser marcada  |
-| depois de aprovada. Quem aprova vai receber um aviso.        |
+| depois de aprovada. O aviso aparece no sininho do sistema,   |
+| para quem aprova e pode ver os pedidos.                      |
 |                                           [ Voltar ] [ Escolher loja ] |
 ```
 
@@ -139,7 +140,7 @@ There is no summary of prices, no `Alert` about the cheapest store, and no reaso
 
 **With an amount in the settings** ("Exigir a partir de"), what is needed depends on the purchase. A quote opens "Marcar compra" or "Escolher loja" by its own total. Without a quote the value is not known yet, so the button and the title are "Compra sem cotação": the dialog opens as "Marcar compra sem cotação", with the line "A compra de R$ 500,00 ou mais espera a aprovação."; once the value typed reaches the amount, the date and who bought leave, and the last sentence and the confirm become those of "Escolher loja sem cotação". What was typed stays, and so does the focus.
 
-**The notice sentence.** The system tells the approvers by WhatsApp, and by e-mail to whoever has one, when a store is chosen: the owners and the members with `purchase_approval:create`, **except whoever chose** (and nothing when nobody is left). The dialog says it will be sent and never that it arrived, and it does not promise what the screen cannot know: for a member who cannot approve (`useCan('purchase_approval:create')` is false) the sentence is "Quem aprova vai receber um aviso."; for a member who can, "Os outros que aprovam vão receber um aviso." The toast follows the same two forms ("Loja escolhida. Quem aprova vai receber um aviso." / "Loja escolhida. Os outros que aprovam vão receber um aviso.").
+**The notice sentence.** A request that waits shows in the bell of who has `purchase_approval:create` and `purchase_request:read` (the owners have both), **except whoever chose** (`system/app-shell.md` 3.3, row 8a; user, 2026-12-29, BAL-52). For a member who cannot approve (`useCan('purchase_approval:create')` is false) the sentence is "O aviso aparece no sininho do sistema, para quem aprova e pode ver os pedidos."; for one who can, who may be the only one, "Se outra pessoa também aprova e pode ver os pedidos, o aviso aparece no sininho dela." The toast is only "Loja escolhida.": the window has just said the rest.
 
 "Marcar compra, loja aprovada": the title is "Marcar compra (Loja C)?", the summary line adds "Aprovada por {nome} em {data}.", there is no alert and no reason, and the fields are the date and who bought. For an approved store that came without a quote the summary shows the store and the value only.
 
@@ -174,7 +175,7 @@ Phone: full width at the bottom, with rounded top corners, fields at 44 px, "Dat
 | Marcar compra (submit; Enter, not inside the reason) | closes; toast "Compra marcada."; the page shows the request answered by the API (Comprado) and moves focus to the status block | `POST /purchase-requests/{id}/buy` with `quote_id` (or, without a quote, `store_name` and `amount`), `reason` (when asked), `bought_on`, `bought_by`, and `version` (`procurement_purchase_request_buy`) |
 | Marcar compra, with the three filled | the same, and the bill; toast "Compra marcada e conta criada."; the page shows "Despesa lançada" with "Ver a conta a pagar" | the same, then `POST /titles` with `purchase_request_id`, `purchase_request_version` (the one `buy` answered) and an `Idempotency-Key` (`finance_title_register`) |
 | Deixar os três em branco | empties the supplier, the category and the due date, and moves focus to "Fornecedor" | none |
-| Escolher loja | closes; toast "Loja escolhida." with the notice sentence above; the page shows Aguardando aprovação | `POST /purchase-requests/{id}/choose` with `quote_id` (or `store_name` and `amount`), `reason` (when asked), and `version` (`procurement_purchase_request_choose`) |
+| Escolher loja | closes; toast "Loja escolhida."; the page shows Aguardando aprovação | `POST /purchase-requests/{id}/choose` with `quote_id` (or `store_name` and `amount`), `reason` (when asked), and `version` (`procurement_purchase_request_choose`) |
 | Voltar / Esc | closes; what was typed is lost without asking | none |
 
 ## States and texts

@@ -16,7 +16,7 @@ The reader is a clerk, a scale operator, an owner, or a farm manager. They know 
 - **Placeholders** are examples ("nome@empresa.com.br", "(14) 99999-9999"), never instructions.
 - **Time words:** "agora há pouco" is not used; show dates.
 - **Two alarm texts are written in capitals, exactly as the owners asked (Q149):** "SEM CAIXA — NÃO RECEBA" and "RISCO — você paga antes de receber" (the receiving-capacity panel, 6.25). They are the only strings of the system in capitals; every other label, title, and button keeps sentence case (2.2). They are typed in capitals in the source, not made capital by CSS, and each stands for an action to stop or a risk to avoid.
-- **A message that a screen starts is promised, not delivered.** A screen that starts a message says it **will be sent** ("Quem aprova vai receber um aviso.") and never that it arrived; it names the recipient only when the response says who it is.
+- **A message that a screen starts is promised, not delivered.** A screen that starts a message says it **will be sent** ("O código será enviado por WhatsApp.") and never that it arrived; it names the recipient only when the response says who it is. A notice of the bell says where it shows and what a person needs to see it ("O aviso aparece no sininho do sistema, para quem aprova e pode ver os pedidos."), never the name of who gets it.
 
 ### Rules from the screen-text review of 2026-12-15 (user)
 

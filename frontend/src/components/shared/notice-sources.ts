@@ -4,6 +4,7 @@ import { useNegativeStockNotices } from "@/components/shared/count-notices";
 import { useFarmExitNotices } from "@/components/shared/farm-exit-notices";
 import type { NoticeSource } from "@/components/shared/notice-source";
 import { usePaymentAccountNotices } from "@/components/shared/payment-account-notices";
+import { usePurchaseApprovalNotices } from "@/components/shared/purchase-approval-notices";
 import { usePurchaseNotices } from "@/components/shared/purchase-notices";
 import { useChangedMonthNotices } from "@/components/shared/changed-month-notices";
 import { useReopenNotices } from "@/components/shared/reopen-notices";
@@ -20,6 +21,7 @@ export function useNoticeSources(kind: CompanyKind, membership: Membership): Not
     useWeighingNotices(kind, membership),
     useNegativeStockNotices(membership),
     useCertificateNotices(membership.role === "owner"),
+    usePurchaseApprovalNotices(membership),
     usePurchaseNotices(membership),
     useWithholdingNotices(kind, membership),
     useReopenNotices(membership),

@@ -49,6 +49,9 @@ export const handlers = [
   http.get("/printable-forms/templates", ({ response }) =>
     response(200).json({ data: [], meta: { page: 1, per_page: 20, total: 0 } }),
   ),
+  http.get("/procurement/settings", ({ response }) =>
+    response(200).json({ data: { approval_required: false, approval_from: null } }),
+  ),
   http.get("/purchase-requests", ({ response }) =>
     response(200).json({ data: [], meta: { page: 1, per_page: 1, total: 0 } }),
   ),
