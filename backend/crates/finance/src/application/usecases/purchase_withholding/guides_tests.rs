@@ -13,6 +13,7 @@ use crate::application::repositories::traits::purchase_withholding_repository::G
 use crate::application::repositories::traits::title_repository::{TitleFilter, TitleStatusFilter};
 use crate::application::repositories::traits::unit_of_work::Changes;
 use crate::application::usecases::fixtures::{Kit, date, owner};
+use crate::application::usecases::reversal::asked_by;
 use crate::application::usecases::title::get::{
     GetTitleRequest, GetTitleUseCase, ReversedPurchase,
 };
@@ -520,12 +521,16 @@ async fn an_amount_leaves_only_its_own_guide_and_a_reversal_there_is_no_payment(
 
         let mut without_tax = stored.clone();
         without_tax.withhold(&[]).unwrap();
-        let deltas = changed(repositories, &stored, &mut without_tax).await;
+        let deltas = changed(repositories, &stored, &mut without_tax, false)
+            .await
+            .map(|(deltas, _)| deltas);
         let mut undone = stored.clone();
         let months = cancel(
             repositories,
             &november.kit.system(),
             &mut undone,
+            asked_by(&november.kit.system(), ReversalReason::WithholdingLeftMonth),
+            false,
             &mut Changes::default(),
         )
         .await
