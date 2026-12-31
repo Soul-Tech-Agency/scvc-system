@@ -339,6 +339,7 @@ finance_sharing_link_list                  full_read  -        Listar vínculos 
 finance_sharing_link_register              closed     -        -
 finance_sharing_link_remove                closed     soft     -
 finance_statement_balance_set              closed     -        -
+finance_statement_line_post                closed     -        -
 finance_statement_match_create             closed     -        -
 finance_statement_match_remove             closed     soft     -
 finance_statement_upload                   closed     -        -

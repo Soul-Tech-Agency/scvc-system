@@ -464,6 +464,40 @@ async fn a_forgotten_partner_loses_the_texts_of_his_own_advances_only(pool: PgPo
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_forgotten_additional_buyer_takes_the_texts_of_the_advances_with_him(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let contract = purchase(&docs).await;
+    let saved = advance(&docs, &contract, 5_000).await.unwrap();
+    undo(&docs, &saved).await.unwrap();
+    sqlx::query(
+        "INSERT INTO finance.contract_buyers (contract_id, partner_id, company_id, added_at)
+         VALUES ($1, $2, $3, now())",
+    )
+    .bind(contract.id())
+    .bind(docs.kit.buyer)
+    .bind(docs.company_id())
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    ForgetEncontroReasonsUseCase::new(docs.repositories.clone())
+        .handle(
+            &docs.system(),
+            docs.kit.buyer,
+            inbox("finance.PartnerPurged"),
+        )
+        .await
+        .unwrap();
+
+    let line = read(&docs, &contract).await.remove(0);
+    assert_eq!(line.advance.notes, None);
+    assert_eq!(
+        line.advance.reversed.unwrap().reason,
+        "Removido a pedido do titular"
+    );
+}
+
+#[sqlx::test(migrations = false)]
 async fn the_migration_is_taken_back_only_while_no_advance_exists(pool: PgPool) {
     let docs = Docs::new(&pool).await;
     super::testing::revert_after(&pool, "20270219110000").await;

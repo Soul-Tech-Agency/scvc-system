@@ -19,7 +19,7 @@ import { usePoliteText } from "@/features/finance/lib/use-polite-text";
 import type { ListTotal, StatementLine, StatementMatch, SystemRow } from "../api/types";
 import { systemRowPath } from "../lib/paths";
 import { memoOf, originLine, rowTitle, type Selection, type SelectionSums } from "../lib/reconciliation";
-import { RECONCILIATION_TEXTS, formatShortDate, formatShortInstant } from "../lib/texts";
+import { POST_TEXTS, RECONCILIATION_TEXTS, formatShortDate, formatShortInstant } from "../lib/texts";
 import { useVirtualRows, type VirtualRow, type VirtualRows } from "../lib/use-virtual-rows";
 
 export function Signed({ value, className }: { value: number | null; className?: string }) {
@@ -94,7 +94,7 @@ function virtualRowProps(virtual: VirtualRows, index: number) {
 
 export type PaneScroll = { scrollToRow: (id: string) => void };
 
-export type PaneFocus = { focusFirst: () => boolean };
+export type PaneFocus = { focusFirst: () => boolean; focusPost: (index: number) => boolean };
 
 export function LinesPane({
   lines,
@@ -103,6 +103,7 @@ export function LinesPane({
   editable,
   onToggle,
   onSuggestions,
+  onPost,
   headingRef,
   paneRef,
 }: {
@@ -112,13 +113,22 @@ export function LinesPane({
   editable: boolean;
   onToggle: (id: string) => void;
   onSuggestions: (line: StatementLine) => void;
+  onPost?: (line: StatementLine, index: number) => void;
   headingRef?: Ref<HTMLHeadingElement>;
   paneRef?: Ref<PaneFocus>;
 }) {
   const keys = useMemo(() => lines.map((line) => line.id), [lines]);
   const virtual = useVirtualRows(keys);
   const { focusIndex } = virtual;
-  useImperativeHandle(paneRef, () => ({ focusFirst: () => focusIndex(0) }), [focusIndex]);
+  const canPost = onPost !== undefined;
+  useImperativeHandle(
+    paneRef,
+    () => ({
+      focusFirst: () => focusIndex(0),
+      focusPost: (index: number) => canPost && focusIndex(index, "[data-post-line]"),
+    }),
+    [focusIndex, canPost],
+  );
   return (
     <section aria-labelledby="pane-lines" data-pane="lines" className="flex min-w-0 flex-col gap-3">
       <PaneHeading id="pane-lines" title={RECONCILIATION_TEXTS.missingInSystem} total={total} headingRef={headingRef} />
@@ -197,6 +207,21 @@ export function LinesPane({
                                 {RECONCILIATION_TEXTS.seeSuggestions}
                               </Button>
                             ) : null}
+                          </span>
+                        ) : null}
+                        {onPost ? (
+                          <span className="mt-2 block">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              data-post-line=""
+                              className="max-md:h-11"
+                              aria-label={POST_TEXTS.openLine(date, line.amount_cents)}
+                              onClick={() => onPost(line, index)}
+                            >
+                              {POST_TEXTS.open}
+                            </Button>
                           </span>
                         ) : null}
                       </TableCell>

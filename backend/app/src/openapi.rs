@@ -547,6 +547,11 @@ mod tests {
                 ["200", "404", "422", "503"],
             ),
             (
+                "/accounts/{id}/reconciliations/{month}/lines/{line_id}/transaction",
+                "post",
+                ["201", "409", "422", "503"],
+            ),
+            (
                 "/accounts/{id}/reconciliations/{month}/matches",
                 "post",
                 ["201", "409", "422", "503"],
