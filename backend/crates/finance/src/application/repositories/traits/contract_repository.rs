@@ -231,6 +231,13 @@ pub trait ContractRepository: Send + Sync {
         id: Uuid,
     ) -> Result<Option<ContractAdvanceLine>, RepositoryError>;
 
+    /// The advance this offset took a part of, the deduction undone or not.
+    async fn advance_of_offset(
+        &self,
+        company_id: Uuid,
+        offset_id: Uuid,
+    ) -> Result<Option<ContractAdvanceLine>, RepositoryError>;
+
     /// Whether this entry is of a live advance or of a live return of one, and if it was linked.
     async fn advance_of_transaction(
         &self,

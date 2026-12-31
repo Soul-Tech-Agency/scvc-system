@@ -111,7 +111,10 @@ describe("audit labels", () => {
       "finance.contract.tolerance_remove",
       "finance.contract.notice_seen",
       "finance.contract_advance.register",
+      "finance.contract_advance.link",
       "finance.contract_advance.reverse",
+      "finance.contract_advance.deduct",
+      "finance.contract_advance.undo_deduction",
     ]);
   });
 

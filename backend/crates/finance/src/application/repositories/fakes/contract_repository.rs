@@ -411,6 +411,23 @@ impl ContractRepository for FakeFinance {
             .and_then(|advance| advance_line(&state, advance)))
     }
 
+    async fn advance_of_offset(
+        &self,
+        company_id: Uuid,
+        offset_id: Uuid,
+    ) -> Result<Option<ContractAdvanceLine>, RepositoryError> {
+        let id = self
+            .state()
+            .contract_advance_moves
+            .iter()
+            .find(|entry| entry.company_id == company_id && entry.takes(offset_id))
+            .map(|entry| entry.advance_id);
+        match id {
+            Some(id) => self.advance(company_id, id).await,
+            None => Ok(None),
+        }
+    }
+
     async fn advance_of_transaction(
         &self,
         company_id: Uuid,

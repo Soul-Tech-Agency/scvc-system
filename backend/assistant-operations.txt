@@ -165,6 +165,9 @@ finance_commission_get                     read       -        Consultar comiss�
 finance_commission_list                    read       -        Listar comissões
 finance_company_withdrawal_list            read       -        Listar retiradas da companhia
 finance_company_withdrawal_update          closed     -        -
+finance_contract_advance_deduct            closed     -        Abater adiantamento da conta
+finance_contract_advance_link              closed     -        Ligar lançamento ao contrato
+finance_contract_advance_linkable          closed     -        -
 finance_contract_advance_register          closed     -        Registrar adiantamento no contrato
 finance_contract_advance_reverse           closed     soft     Estornar adiantamento do contrato
 finance_contract_attachment_file           closed     -        -

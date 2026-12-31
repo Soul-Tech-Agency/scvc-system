@@ -3,7 +3,7 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::commercial::sale_bill_origins;
-use super::{Repositories, require_on_screen, rule};
+use super::{Repositories, brl, require_on_screen, rule};
 use crate::application::repositories::traits::contract_repository::ContractAdvanceLine;
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::purchase::Purchase;
@@ -13,8 +13,11 @@ use crate::enterprise::value_objects::money::value_of;
 use crate::enterprise::value_objects::pricing::Pricing;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
+pub mod deduct;
+pub mod link;
 pub mod register;
 pub mod reverse;
+pub mod undo_deduction;
 
 /// On only in a release after the one that first reads the advances and their offsets: the version
 /// before that one can't read them, and there would be no way back.
@@ -82,6 +85,28 @@ pub async fn has_live_advance(
         .await?
         .iter()
         .any(|line| line.advance.is_live()))
+}
+
+/// A question, never a refusal: the person sees by how much it passes and confirms.
+async fn ask_above_contract(
+    repositories: &Repositories,
+    contract: &Contract,
+    amount: i64,
+    confirmed: bool,
+) -> Result<(), UseCaseError> {
+    if !confirmed
+        && let Some(left) = left_to_advance(repositories, contract).await?
+        && amount > left
+    {
+        return Err(rule(
+            "advance_above_contract",
+            &format!(
+                "Este adiantamento passa em {} o que falta do contrato. Confirme para registrar assim.",
+                brl(amount - left)
+            ),
+        ));
+    }
+    Ok(())
 }
 
 /// What the contract may still take in advance: its open bills, plus what is missing at the

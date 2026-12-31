@@ -4,7 +4,7 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
-use super::{label_ids, transaction_json};
+use super::{hide_advances, label_ids, transaction_json};
 use crate::application::repositories::traits::transaction_repository::TransactionEntry;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::card::{transaction_of_bill, transaction_on_card};
@@ -117,12 +117,13 @@ impl UpdateTransactionUseCase {
             period_lock::commit(&self.repositories, changes).await?;
         }
 
-        let entry = self
+        let mut entry = self
             .repositories
             .transactions
             .entry(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("transaction"))?;
+        hide_advances(actor, std::slice::from_mut(&mut entry));
         let labels = load_labels(
             &self.repositories,
             &self.ports,

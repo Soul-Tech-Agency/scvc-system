@@ -8,8 +8,10 @@ use super::corrupt;
 use super::credit_card_repository::{is_payroll_entry, payroll_joins};
 use super::document_repository::is_payroll_payment;
 use super::payroll_records::is_intercompany_payroll_title;
+use super::title_repository::like_pattern;
 use crate::application::repositories::traits::transaction_repository::{
-    PeriodBalance, TransactionEntry, TransactionFilter, TransactionRepository,
+    AdvanceSearch, EntryAdvance, PeriodBalance, TransactionEntry, TransactionFilter,
+    TransactionRepository,
 };
 use crate::enterprise::entities::transaction::{Transaction, TransactionRecord};
 use crate::enterprise::value_objects::cash_direction::CashDirection;
@@ -42,6 +44,7 @@ macro_rules! entries {
                     AS effective_category_id,
                   pc.id IS NOT NULL AS customer_credit,
                   other.account_id AS counterpart_account_id,
+                  ca.contract_id AS advance_contract_id, ca.linked AS advance_linked,
                   CASE WHEN $10::boolean THEN (SELECT ",
             is_payroll_entry!(),
             " FROM (VALUES (1)) one (line)",
@@ -51,6 +54,9 @@ macro_rules! entries {
            LEFT JOIN finance.settlements s ON t.origin = 'settlement' AND s.id = t.origin_id
            LEFT JOIN finance.partner_credits pc ON pc.settlement_id = s.id
            LEFT JOIN finance.titles ti ON ti.id = s.title_id
+           LEFT JOIN finance.contract_advances ca
+             ON t.origin = 'manual' AND ca.transaction_id = t.id AND ca.company_id = t.company_id
+            AND ca.reversed_at IS NULL
            LEFT JOIN finance.transactions other
              ON t.origin IN ('transfer', 'card_bill') AND other.origin IN ('transfer', 'card_bill')
             AND other.origin = t.origin
@@ -69,6 +75,29 @@ macro_rules! filter_entries {
             AND ($7::uuid IS NULL OR id = $7)
             AND ($8::uuid IS NULL OR planting_id = $8)
             AND (($6::uuid IS NULL AND $8::uuid IS NULL) OR NOT payroll_hidden)"
+    };
+}
+
+macro_rules! linkable_entries {
+    () => {
+        " FROM finance.transactions t
+          JOIN finance.accounts a ON a.id = t.account_id AND a.company_id = t.company_id
+          WHERE t.company_id = $1 AND t.deleted_at IS NULL AND t.origin = 'manual'
+            AND a.kind <> 'card' AND t.direction = $2
+            AND ($3::text IS NULL OR t.description ILIKE $3 ESCAPE '\\' OR t.amount = $4::bigint)
+            AND ($5::uuid IS NULL OR t.id = $5)
+            AND NOT EXISTS (SELECT 1 FROM finance.categories c
+                            WHERE c.company_id = t.company_id AND c.id = t.category_id
+                              AND c.is_payroll)
+            AND NOT EXISTS (SELECT 1 FROM finance.card_bill_payments b
+                            WHERE b.company_id = t.company_id
+                              AND b.interest_transaction_id = t.id AND b.reversed_at IS NULL)
+            AND NOT EXISTS (SELECT 1 FROM finance.contract_advances ca
+                            WHERE ca.company_id = t.company_id AND ca.transaction_id = t.id
+                              AND ca.reversed_at IS NULL)
+            AND NOT EXISTS (SELECT 1 FROM finance.contract_advance_moves m
+                            WHERE m.company_id = t.company_id AND m.transaction_id = t.id
+                              AND m.reversed_at IS NULL)"
     };
 }
 
@@ -123,6 +152,8 @@ struct EntryRow {
     counterpart_account_id: Option<Uuid>,
     customer_credit: bool,
     payroll_hidden: bool,
+    advance_contract_id: Option<Uuid>,
+    advance_linked: Option<bool>,
 }
 
 impl EntryRow {
@@ -135,6 +166,12 @@ impl EntryRow {
             counterpart_account_id: self.counterpart_account_id,
             customer_credit: self.customer_credit,
             payroll_hidden: self.payroll_hidden,
+            advance: self.advance_contract_id.zip(self.advance_linked).map(
+                |(contract_id, linked)| EntryAdvance {
+                    contract_id,
+                    linked,
+                },
+            ),
         })
     }
 }
@@ -267,6 +304,43 @@ impl TransactionRepository for PgTransactionRepository {
         page: &PageRequest,
     ) -> Result<Page<TransactionEntry>, RepositoryError> {
         self.entries(company_id, filter, None, page).await
+    }
+
+    async fn linkable_as_advance(
+        &self,
+        company_id: Uuid,
+        search: &AdvanceSearch,
+        page: &PageRequest,
+    ) -> Result<Page<Transaction>, RepositoryError> {
+        let text = like_pattern(search.text.as_deref());
+        let items = sqlx::query_as::<_, TransactionRow>(concat!(
+            "SELECT t.id, t.company_id, t.account_id, t.direction, t.amount, t.occurred_on,
+                    t.description, t.origin, t.origin_id, t.category_id, t.planting_id, t.version,
+                    t.created_at, t.deleted_at, t.reversal_reason",
+            linkable_entries!(),
+            " ORDER BY t.occurred_on DESC, t.created_at DESC, t.id DESC LIMIT $6 OFFSET $7"
+        ))
+        .bind(company_id)
+        .bind(search.direction.as_str())
+        .bind(&text)
+        .bind(search.amount)
+        .bind(search.id)
+        .bind(page.limit())
+        .bind(page.offset())
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(TransactionRow::into_transaction)
+        .collect::<Result<_, _>>()?;
+        let total: i64 = sqlx::query_scalar(concat!("SELECT count(*)", linkable_entries!()))
+            .bind(company_id)
+            .bind(search.direction.as_str())
+            .bind(&text)
+            .bind(search.amount)
+            .bind(search.id)
+            .fetch_one(&self.pool)
+            .await?;
+        Ok(Page { items, total })
     }
 
     async fn period_balances(

@@ -61,6 +61,18 @@ impl ContractAdvance {
         })
     }
 
+    /// An entry that already moved the money: the whole of it, and nothing of it changes.
+    pub fn link(
+        contract: &Contract,
+        transaction: &Transaction,
+        created_by: Uuid,
+    ) -> Result<Self, DomainError> {
+        Ok(Self {
+            linked: true,
+            ..Self::register(contract, transaction, None, created_by)?
+        })
+    }
+
     pub fn is_live(&self) -> bool {
         self.reversed.is_none()
     }
@@ -99,6 +111,20 @@ pub enum AdvanceMoveTarget {
 impl ContractAdvanceMove {
     pub fn is_live(&self) -> bool {
         self.reversed.is_none()
+    }
+
+    pub fn reverse(&mut self, by: Uuid, reason: &str) {
+        if self.is_live() {
+            self.reversed = Some(AdvanceReversal {
+                by,
+                at: shared_kernel::now(),
+                reason: reason.to_string(),
+            });
+        }
+    }
+
+    pub fn takes(&self, offset: Uuid) -> bool {
+        matches!(self.target, AdvanceMoveTarget::Deduction { offset_id } if offset_id == offset)
     }
 
     pub fn is_return(&self) -> bool {
