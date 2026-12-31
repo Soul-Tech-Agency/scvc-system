@@ -5,9 +5,10 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use super::linked_undo::LinkedUndo;
 use super::{
     TicketAliasMap, TicketLabels, TicketSources, ensure_covers_no_ticket, reversal_requested,
-    stock_json,
+    stock_json, undone_json,
 };
 use crate::application::repositories::traits::ticket_repository::TicketRepository;
 use crate::enterprise::entities::ticket::Ticket;
@@ -26,13 +27,19 @@ pub struct RevertTicketResponse {
 pub struct RevertTicketUseCase {
     ticket_repository: Arc<dyn TicketRepository>,
     sources: TicketSources,
+    linked_undo: LinkedUndo,
 }
 
 impl RevertTicketUseCase {
-    pub fn new(ticket_repository: Arc<dyn TicketRepository>, sources: TicketSources) -> Self {
+    pub fn new(
+        ticket_repository: Arc<dyn TicketRepository>,
+        sources: TicketSources,
+        linked_undo: LinkedUndo,
+    ) -> Self {
         Self {
             ticket_repository,
             sources,
+            linked_undo,
         }
     }
 
@@ -53,8 +60,9 @@ impl RevertTicketUseCase {
         ensure_covers_no_ticket(self.ticket_repository.as_ref(), &ticket).await?;
         let before = stock_json(&ticket);
         let movement_id = ticket.revert()?;
+        let links = self.linked_undo.check(actor, ticket.id()).await?;
         let event = reversal_requested(actor, &ticket, movement_id);
-        let mut after = stock_json(&ticket);
+        let mut after = undone_json(&ticket, &links);
         after["undo_reason"] = json!(reason.as_str());
         let aliases =
             TicketAliasMap::load(&self.sources.aliases, actor.company_id(), &[&ticket]).await?;
@@ -81,12 +89,14 @@ mod tests {
     use shared_kernel::events::TicketStockReversalRequested;
 
     use super::*;
-    use crate::application::usecases::fixtures::{World, member, owner};
+    use crate::application::usecases::fixtures::{
+        World, linked_to, member, nota, nothing_linked, owner,
+    };
     use crate::enterprise::value_objects::residue::{ResidueAnswer, TicketResidue};
     use crate::enterprise::value_objects::stock_status::StockStatus;
 
     fn usecase(world: &World) -> RevertTicketUseCase {
-        RevertTicketUseCase::new(world.store.clone(), world.sources())
+        RevertTicketUseCase::new(world.store.clone(), world.sources(), nothing_linked())
     }
 
     #[tokio::test]
@@ -123,6 +133,50 @@ mod tests {
         assert_eq!(action.after.as_ref().unwrap()["undo_reason"], "Peso errado");
         assert_eq!(action.personal_fields, ["/undo_reason"]);
         assert_eq!(action.subject_ids, [world.magno]);
+    }
+
+    #[tokio::test]
+    async fn a_linked_ticket_is_undone_only_by_who_may_and_the_history_says_what_was_linked() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Posted).await;
+        let usecase = RevertTicketUseCase::new(
+            world.store.clone(),
+            world.sources(),
+            linked_to(&ticket, nota("1234")),
+        );
+        let request = || RevertTicketRequest {
+            id: ticket.id(),
+            reason: "Peso errado".to_string(),
+        };
+
+        assert!(matches!(
+            usecase
+                .handle(&member(world.company_id, &["ticket:update"]), request())
+                .await,
+            Err(UseCaseError::ForbiddenBecause { .. })
+        ));
+        assert_eq!(world.store.ticket(ticket.id()).unwrap(), ticket);
+        assert!(world.store.events().is_empty());
+        assert!(world.store.actions().is_empty());
+
+        usecase
+            .handle(
+                &member(world.company_id, &["ticket:update", "linked_ticket:manage"]),
+                request(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            world
+                .store
+                .published::<TicketStockReversalRequested>()
+                .len(),
+            1
+        );
+        let after = world.store.actions()[0].after.clone().unwrap();
+        assert_eq!(after["links"], json!([{ "kind": "nfe", "number": "1234" }]));
+        assert_eq!(after["undo_reason"], "Peso errado");
     }
 
     #[tokio::test]

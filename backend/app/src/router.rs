@@ -31,8 +31,8 @@ use crate::adapters::{
     PartyCompanyLinkDirectory, PartyMemberDirectory, PartyMembershipDirectory, PartyOwnerCount,
     PartyOwnerDirectory, PartyPartnerDirectory, PartyUserDirectory, PayrollCostCenterDirectory,
     ProcurementPurchaseRequestDirectory, StaffEmployeeDirectory, StaffPayrollEmployeeDirectory,
-    TasksTaskDirectory, WeighingCoveredTickets, WeighingTicketDirectory, fiscal_ports,
-    partner_purge_guard, printable_forms_ports,
+    TasksTaskDirectory, WeighingCoveredTickets, WeighingTicketDirectory, WeighingTicketUndo,
+    fiscal_ports, partner_purge_guard, printable_forms_ports,
 };
 use crate::config::{Config, Environment, MediaConfig};
 use crate::gateways::Gateways;
@@ -343,6 +343,8 @@ fn api_routes(
     let closed_months_of_writes = Arc::new(FinanceClosedMonths::apart(&pool));
     let closed_harvests = Arc::new(InventoryFinanceClosedHarvests::new(pool.clone()));
     let grain_debt_finance = Arc::new(FinanceGrainDebtDirectory::new(pool.clone()));
+    let linked_undo =
+        weighing::LinkedUndo::new(Arc::new(FinanceTicketLinkDirectory::new(pool.clone())));
 
     let staged_uploads = PgStagedUploads::new(pool.clone(), gateways.file_storage.clone());
     let staged: Arc<dyn StagedUploads> = Arc::new(staged_uploads.clone());
@@ -425,6 +427,7 @@ fn api_routes(
                     board_prices: grain_debt_finance.clone(),
                 },
                 Arc::new(AuditStockChanges::new(pool.clone())),
+                Arc::new(WeighingTicketUndo(linked_undo.clone())),
             ),
             inventory::COMPANY_KINDS,
         ))
@@ -462,6 +465,7 @@ fn api_routes(
                 closed_harvests.clone(),
                 Arc::new(InventoryManualExits::new(pool.clone())),
                 closed_months.clone(),
+                linked_undo.clone(),
             ),
             weighing::COMPANY_KINDS,
         ))
@@ -478,10 +482,7 @@ fn api_routes(
             weighing::COMPANY_KINDS,
         ))
         .merge(company_kind::serving(
-            weighing::ticket_links_router(
-                pool.clone(),
-                Arc::new(FinanceTicketLinkDirectory::new(pool.clone())),
-            ),
+            weighing::ticket_links_router(pool.clone(), linked_undo),
             weighing::COMPANY_KINDS,
         ))
         .merge(company_kind::serving(

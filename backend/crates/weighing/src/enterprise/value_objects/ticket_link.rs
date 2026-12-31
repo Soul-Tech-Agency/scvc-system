@@ -63,6 +63,27 @@ pub struct TicketLink {
 }
 
 impl TicketLink {
+    /// A nota, a contract or a bill: undoing the ticket takes a permission of its own (#173). The
+    /// sale every exit creates by itself isn't one while it has none of them.
+    pub fn restricts_undo(&self) -> bool {
+        matches!(
+            self.kind,
+            TicketLinkKind::Nfe | TicketLinkKind::ServiceContract | TicketLinkKind::Title
+        ) || self.detail.as_ref().is_some_and(|detail| {
+            detail.contract_id.is_some()
+                || detail.title_id.is_some()
+                || !detail.fixation_ids.is_empty()
+        })
+    }
+
+    /// The number people know it by; a closing's `reference` is its harvest's name.
+    pub fn number(&self) -> Option<&str> {
+        match self.kind {
+            TicketLinkKind::HarvestClosing | TicketLinkKind::ClosedHarvest => None,
+            _ => self.reference.as_deref(),
+        }
+    }
+
     pub fn without_amounts(&self) -> Self {
         let mut link = self.clone();
         if let Some(detail) = link.detail.as_mut() {
@@ -103,6 +124,52 @@ mod tests {
         }
         for role in TitleRole::ALL {
             assert_eq!(role.as_str().parse::<TitleRole>().unwrap(), *role);
+        }
+    }
+
+    #[test]
+    fn only_a_nota_a_contract_or_a_bill_restricts_the_undo() {
+        use TicketLinkKind::*;
+        let with = |change: fn(&mut TicketLinkDetail)| {
+            let mut detail = TicketLinkDetail::default();
+            change(&mut detail);
+            Some(detail)
+        };
+        let contract = with(|detail| detail.contract_id = Some(Uuid::now_v7()));
+        let fixation = with(|detail| detail.fixation_ids = vec![Uuid::now_v7()]);
+        let bill = with(|detail| detail.title_id = Some(Uuid::now_v7()));
+
+        for (kind, detail) in [
+            (Nfe, None),
+            (ServiceContract, None),
+            (Title, None),
+            (Sale, contract),
+            (Sale, fixation),
+            (Sale, bill.clone()),
+            (Withdrawal, bill.clone()),
+            (Freight, bill),
+        ] {
+            assert!(link(kind, detail).restricts_undo(), "{kind:?}");
+        }
+        for kind in [Sale, Withdrawal, Freight, HarvestClosing, ClosedHarvest] {
+            assert!(!link(kind, None).restricts_undo(), "{kind:?}");
+            assert!(!link(kind, with(|_| {})).restricts_undo(), "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn the_name_of_a_closed_harvest_is_not_a_number() {
+        for (kind, number) in [
+            (TicketLinkKind::Nfe, Some("1234")),
+            (TicketLinkKind::Sale, Some("1234")),
+            (TicketLinkKind::HarvestClosing, None),
+            (TicketLinkKind::ClosedHarvest, None),
+        ] {
+            let link = TicketLink {
+                reference: Some("1234".to_string()),
+                ..link(kind, None)
+            };
+            assert_eq!(link.number(), number, "{kind:?}");
         }
     }
 

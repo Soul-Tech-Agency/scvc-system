@@ -240,7 +240,8 @@ mod tests {
 
     use super::*;
     use crate::application::usecases::fixtures::{
-        World, inbox, integration, moment, owner, suggested_before, system, system_caller,
+        World, inbox, integration, moment, nothing_linked, owner, suggested_before, system,
+        system_caller,
     };
     use crate::application::usecases::ticket::decide_scale_change::{
         DecideScaleChangeRequest, DecideScaleChangeUseCase, ScaleChangeDecision,
@@ -598,6 +599,7 @@ mod tests {
             let usecase = DecideScaleChangeUseCase::new(
                 world.store.clone(),
                 world.sources(),
+                nothing_linked(),
                 ScaleChangeDecision::Apply,
             );
             let actor = owner(world.company_id);

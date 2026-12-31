@@ -2796,11 +2796,12 @@ pub async fn choose_without_harvest(
         (status = 200, description = "The ticket, `reversal_requested`: the stock is asked to reverse its movement on the movement's own date, and answers by making it `reverted` or back `posted` with the refusal in `stock_rejection` (`period_closed` while that month is closed)", body = TicketBody),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `ticket:update` (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `ticket:update` (`forbidden`); or the ticket to undo is linked to a nota, a contract or a bill, and the caller has no `linked_ticket:manage` or is an assistant connection (`forbidden`, its `message` says who may)", body = ErrorBody),
         (status = 404, description = "No such ticket in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The ticket was changed at the same time (`conflict`)", body = ErrorBody),
         (status = 422, description = "`reason` missing or invalid (`invalid`, field `reason`); the ticket is not `posted` (`ticket_not_posted`), or it is deleted at the scale and not kept (`ticket_removed_at_scale`): use `POST /tickets/{id}/scale-removal/revert`; a manual ticket that covers one marked \"Não lançar\" (`exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+        (status = 503, description = "What is linked to the ticket could not be read and nothing was undone: try again (`links_unavailable`)", body = ErrorBody),
     )
 )]
 pub async fn revert(
@@ -2826,6 +2827,10 @@ pub async fn revert(
 #[derive(Debug, Serialize, ToSchema)]
 pub struct TicketLinkListBody {
     data: Vec<TicketLinkData>,
+    /// Why the caller may not undo the posting, to show as it is; `null` when they may, or when
+    /// nothing is `posted`
+    #[schema(required = true)]
+    undo_refused: Option<&'static str>,
 }
 
 #[utoipa::path(
@@ -2836,7 +2841,7 @@ pub struct TicketLinkListBody {
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The ticket's id")),
     responses(
-        (status = 200, description = "What is linked to the ticket now: its NF-e, the received note tied to it, its sale or withdrawal, contract, freight and bills, to show before its posting is undone. `title_amount_cents` and `title_settled_cents` are `null` without `title:read`, and the received note's `reference` (its number) without `invoice:read`", body = TicketLinkListBody),
+        (status = 200, description = "What is linked to the ticket now: its NF-e, the received note tied to it, its sale or withdrawal, contract, freight and bills, to show before its posting is undone, and in `undo_refused` why the caller may not undo it. `title_amount_cents` and `title_settled_cents` are `null` without `title:read`, and the received note's `reference` (its number) without `invoice:read`", body = TicketLinkListBody),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `ticket:read` (`forbidden`)", body = ErrorBody),
@@ -2865,6 +2870,7 @@ pub async fn links(
                 }
             })
             .collect(),
+        undo_refused: response.undo_refused,
     }))
 }
 
@@ -3020,11 +3026,12 @@ pub struct ScaleChangeDecisionBody {
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 200, description = "\"Aceitar\": a `posted` ticket is reverted by the user and its change is `reverting` (the server applies the stored `changes` as \"Corrigido pela balança\" and reposts it with its pinned harvest when the stock answers); a ticket out of the stock has the change applied at once and sent to the stock again; the change becomes `applied` and its version becomes the scale's last sent version", body = TicketBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `ticket:update`, or an integration key (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `ticket:update`, or an integration key (`forbidden`); or the ticket to undo is linked to a nota, a contract or a bill, and the caller has no `linked_ticket:manage` or is an assistant connection (`forbidden`, its `message` says who may)", body = ErrorBody),
         (status = 404, description = "No such ticket in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The ticket was changed at the same time (`conflict`)", body = ErrorBody),
         (status = 422, description = "The ticket has no change in review (`scale_change_not_in_review`); it is `requested` (`ticket_not_posted`); it is \"Excluído na balança\" (`ticket_removed_at_scale`); it waits for its month and may redo a ticket deleted at the scale and not reviewed yet (`old_ticket_in_review`); or `reason` or the stored version is invalid (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+        (status = 503, description = "What is linked to the ticket could not be read and nothing was undone: try again (`links_unavailable`)", body = ErrorBody),
     )
 )]
 pub async fn apply_scale_change(
@@ -3191,11 +3198,12 @@ pub async fn keep_scale_removal(
         (status = 200, description = "\"Estornar do estoque\": a `posted` ticket asks the stock to reverse its movement and its episode is `reverting` (`excluded` once the stock answers, back to `in_review` with the reason `insufficient_stock` or `stock_rejected` if it refuses); a ticket not in the stock (`skipped`, `awaiting_links`, `rejected`, `reverted`) is `excluded` at once and never enters the stock while excluded", body = TicketBody),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `ticket:update`, or an integration key (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `ticket:update`, or an integration key (`forbidden`); or the ticket to undo is linked to a nota, a contract or a bill, and the caller has no `linked_ticket:manage` or is an assistant connection (`forbidden`, its `message` says who may)", body = ErrorBody),
         (status = 404, description = "No such ticket in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The ticket was changed at the same time, or it came back at the scale meanwhile (`conflict`)", body = ErrorBody),
         (status = 422, description = "`reason` or `note` invalid (`invalid`, with `field`); no deletion reason (`scale_removal_reason_required`); the episode is not `in_review` (`scale_removal_not_in_review`); or the stock has not answered the ticket yet (`ticket_not_posted`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+        (status = 503, description = "What is linked to the ticket could not be read and nothing was undone: try again (`links_unavailable`)", body = ErrorBody),
     )
 )]
 pub async fn revert_scale_removal(

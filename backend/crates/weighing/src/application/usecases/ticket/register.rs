@@ -1010,7 +1010,7 @@ mod tests {
 
     use super::*;
     use crate::application::usecases::fixtures::{
-        World, decimal, integration, member, moment, owner,
+        World, decimal, integration, member, moment, nothing_linked, owner,
     };
     use crate::application::usecases::ticket::decide_manual::APPROVE_MANUAL_PERMISSION;
     use crate::application::usecases::ticket::decide_scale_change::{
@@ -1924,6 +1924,7 @@ mod tests {
         DecideScaleChangeUseCase::new(
             world.store.clone(),
             world.sources(),
+            nothing_linked(),
             ScaleChangeDecision::Apply,
         )
         .handle(

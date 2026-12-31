@@ -40173,7 +40173,7 @@
             }
           },
           "403": {
-            "description": "Missing `ticket:update`, `movement:create` or `stock_balance:read`, an integration key or an assistant connection (`forbidden`)",
+            "description": "Missing `ticket:update`, `movement:create` or `stock_balance:read`, an integration key or an assistant connection (`forbidden`); or the ticket is linked to a nota, a contract or a bill, and the caller has no `linked_ticket:manage` (`forbidden`, its `message` says who may)",
             "content": {
               "application/json": {
                 "schema": {
@@ -40223,7 +40223,14 @@
             }
           },
           "503": {
-            "$ref": "#/components/responses/Timeout"
+            "description": "What is linked to the ticket could not be read and nothing was accepted: try again (`links_unavailable`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -78999,7 +79006,7 @@
         ],
         "responses": {
           "200": {
-            "description": "What is linked to the ticket now: its NF-e, the received note tied to it, its sale or withdrawal, contract, freight and bills, to show before its posting is undone. `title_amount_cents` and `title_settled_cents` are `null` without `title:read`, and the received note's `reference` (its number) without `invoice:read`",
+            "description": "What is linked to the ticket now: its NF-e, the received note tied to it, its sale or withdrawal, contract, freight and bills, to show before its posting is undone, and in `undo_refused` why the caller may not undo it. `title_amount_cents` and `title_settled_cents` are `null` without `title:read`, and the received note's `reference` (its number) without `invoice:read`",
             "content": {
               "application/json": {
                 "schema": {
@@ -79336,7 +79343,7 @@
             }
           },
           "403": {
-            "description": "Missing `ticket:update` (`forbidden`)",
+            "description": "Missing `ticket:update` (`forbidden`); or the ticket to undo is linked to a nota, a contract or a bill, and the caller has no `linked_ticket:manage` or is an assistant connection (`forbidden`, its `message` says who may)",
             "content": {
               "application/json": {
                 "schema": {
@@ -79386,7 +79393,14 @@
             }
           },
           "503": {
-            "$ref": "#/components/responses/Timeout"
+            "description": "What is linked to the ticket could not be read and nothing was undone: try again (`links_unavailable`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -79463,7 +79477,7 @@
             }
           },
           "403": {
-            "description": "Missing `ticket:update`, or an integration key (`forbidden`)",
+            "description": "Missing `ticket:update`, or an integration key (`forbidden`); or the ticket to undo is linked to a nota, a contract or a bill, and the caller has no `linked_ticket:manage` or is an assistant connection (`forbidden`, its `message` says who may)",
             "content": {
               "application/json": {
                 "schema": {
@@ -79513,7 +79527,14 @@
             }
           },
           "503": {
-            "$ref": "#/components/responses/Timeout"
+            "description": "What is linked to the ticket could not be read and nothing was undone: try again (`links_unavailable`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -79959,7 +79980,7 @@
             }
           },
           "403": {
-            "description": "Missing `ticket:update`, or an integration key (`forbidden`)",
+            "description": "Missing `ticket:update`, or an integration key (`forbidden`); or the ticket to undo is linked to a nota, a contract or a bill, and the caller has no `linked_ticket:manage` or is an assistant connection (`forbidden`, its `message` says who may)",
             "content": {
               "application/json": {
                 "schema": {
@@ -80009,7 +80030,14 @@
             }
           },
           "503": {
-            "$ref": "#/components/responses/Timeout"
+            "description": "What is linked to the ticket could not be read and nothing was undone: try again (`links_unavailable`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -132951,7 +132979,8 @@
       "TicketLinkListBody": {
         "type": "object",
         "required": [
-          "data"
+          "data",
+          "undo_refused"
         ],
         "properties": {
           "data": {
@@ -132959,6 +132988,13 @@
             "items": {
               "$ref": "#/components/schemas/TicketLinkData"
             }
+          },
+          "undo_refused": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the caller may not undo the posting, to show as it is; `null` when they may, or when\nnothing is `posted`"
           }
         }
       },

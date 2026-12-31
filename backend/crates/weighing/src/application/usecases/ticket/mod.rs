@@ -12,6 +12,7 @@ pub mod dispatch_awaiting_alerts;
 mod do_not_post_tests;
 pub mod get;
 pub mod keep_scale_removal;
+pub mod linked_undo;
 pub mod links;
 pub mod list;
 pub mod list_refused;
@@ -90,6 +91,7 @@ use crate::enterprise::value_objects::manual_ticket::{
 use crate::enterprise::value_objects::participant_link::ParticipantLink;
 use crate::enterprise::value_objects::plate::Plate;
 use crate::enterprise::value_objects::residue::{ResidueAnswer, skipped_code};
+use crate::enterprise::value_objects::ticket_link::TicketLink;
 use crate::enterprise::value_objects::weights::kilograms;
 use shared_kernel::events::{ScaleReviewKind, TicketScaleRemovalToReview};
 
@@ -1127,6 +1129,19 @@ pub fn stock_json(ticket: &Ticket) -> Value {
     value
 }
 
+/// The stock of a ticket just undone, with what was linked to it: the kind and the number, never
+/// an amount or a name.
+fn undone_json(ticket: &Ticket, links: &[TicketLink]) -> Value {
+    let mut value = stock_json(ticket);
+    if !links.is_empty() {
+        value["links"] = links
+            .iter()
+            .map(|link| json!({ "kind": link.kind.as_str(), "number": link.number() }))
+            .collect();
+    }
+    value
+}
+
 pub const MARK_REASON: &str = "/do_not_post/reason";
 pub const REMOVAL_REASON: &str = "/removal_reason";
 
@@ -1234,7 +1249,40 @@ pub fn reversal_requested(actor: &Actor, ticket: &Ticket, movement_id: Uuid) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::application::usecases::fixtures::{World, owner};
+    use crate::application::usecases::fixtures::{World, nothing_linked, owner};
+    use crate::enterprise::value_objects::ticket_link::{TicketLinkDetail, TicketLinkKind};
+
+    #[tokio::test]
+    async fn an_undo_records_the_kind_and_the_number_of_each_link_and_no_amount_or_name() {
+        let world = World::new();
+        let ticket = world.import(&owner(world.company_id)).await;
+        let link = |kind, reference: &str| TicketLink {
+            kind,
+            reference: Some(reference.to_string()),
+            record_id: Some(Uuid::now_v7()),
+            detail: Some(TicketLinkDetail {
+                title_amount_cents: Some(150_000),
+                ..TicketLinkDetail::default()
+            }),
+        };
+
+        let undone = undone_json(
+            &ticket,
+            &[
+                link(TicketLinkKind::Sale, "31"),
+                link(TicketLinkKind::HarvestClosing, "Soja 2025/26"),
+            ],
+        );
+
+        assert_eq!(
+            undone["links"],
+            json!([
+                { "kind": "sale", "number": "31" },
+                { "kind": "harvest_closing", "number": null },
+            ])
+        );
+        assert_eq!(undone_json(&ticket, &[]), stock_json(&ticket));
+    }
 
     #[tokio::test]
     async fn the_audited_ticket_marks_plates_and_participant_names_as_personal() {
@@ -2117,7 +2165,7 @@ mod tests {
             .unwrap();
         let posted = World::new().linked();
         let ticket = posted.ticket_in(StockStatus::Posted).await;
-        revert::RevertTicketUseCase::new(posted.store.clone(), posted.sources())
+        revert::RevertTicketUseCase::new(posted.store.clone(), posted.sources(), nothing_linked())
             .handle(
                 &clerk(&posted),
                 revert::RevertTicketRequest {
