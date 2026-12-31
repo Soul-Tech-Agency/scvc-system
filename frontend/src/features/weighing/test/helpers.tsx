@@ -95,6 +95,9 @@ export function serveTicket(initial: TicketData | (() => TicketData)) {
     http.get("/invoices", ({ request, response }) =>
       response(200).json({ data: [], meta: meta(new URL(request.url).searchParams, 0) }),
     ),
+    http.get("/sales", ({ request, response }) =>
+      response(200).json({ data: [], meta: meta(new URL(request.url).searchParams, 0) }),
+    ),
   );
 }
 
