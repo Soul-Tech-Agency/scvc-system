@@ -22,6 +22,7 @@ import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
 import { formatCalendarDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
+import { harvestText } from "@/lib/records/harvests";
 
 import { useLinkable, useLinkWithdrawal, useRefreshAfterLink, useUnlinkWithdrawal } from "../api/withdrawal-link";
 import type { Linkable, LinkableContract } from "../api/types";
@@ -80,8 +81,8 @@ function overText(grams: number): string {
   return `Com esta carga, o contrato fica ${sacks(grams)} acima do combinado.`;
 }
 
-function harvestText(load: string | null, contract: string | null): string {
-  return `Esta carga foi lançada na safra ${load ?? "(sem safra)"}. O contrato é da safra ${contract ?? "(sem safra)"}: a carga conta no contrato, e o estoque não muda.`;
+function harvestsDifferText(load: string | null, contract: string | null): string {
+  return `Esta carga foi lançada na ${harvestText(load ?? "(sem safra)")}. O contrato é da ${harvestText(contract ?? "(sem safra)")}: a carga conta no contrato, e o estoque não muda.`;
 }
 
 export type CreatePrefill = { socio?: string | null; produto?: string | null; sellerName?: string | null; productName?: string | null };
@@ -206,7 +207,7 @@ function LinkBody({
       {differs && chosen ? (
         <Alert variant="info" role="status">
           <Info aria-hidden="true" />
-          <AlertDescription>{harvestText(withdrawal.harvest_name, chosen.harvest_name)}</AlertDescription>
+          <AlertDescription>{harvestsDifferText(withdrawal.harvest_name, chosen.harvest_name)}</AlertDescription>
         </Alert>
       ) : null}
       {over > 0 ? (

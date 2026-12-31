@@ -255,6 +255,7 @@ async fn the_retry_preview_of_a_rejected_note_is_refused_once_the_carrier_lost_h
             PreviewInvoiceRequest::Retry {
                 id: rejected.id(),
                 additional_info: None,
+                confirm_second_note: false,
             },
         )
         .await;

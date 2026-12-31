@@ -5,6 +5,7 @@ import { TriangleAlert } from "lucide-react";
 import { ClosedHarvestHint } from "@/components/shared/closed-harvest-hint";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { useCan } from "@/lib/account/active-company-context";
+import { harvestText } from "@/lib/records/harvests";
 
 import { useHarvestClosings } from "../api/harvest-closings";
 
@@ -26,7 +27,7 @@ export function ClosedHarvestNotice({
     );
   }
   if (latest?.status !== "closed") return null;
-  const harvest = latest.harvest_name ? `A safra ${latest.harvest_name}` : "Esta safra";
+  const harvest = latest.harvest_name ? `A ${harvestText(latest.harvest_name)}` : "Esta safra";
   return (
     <Alert variant="warning" role="status">
       <TriangleAlert aria-hidden="true" />

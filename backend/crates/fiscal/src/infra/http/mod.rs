@@ -3262,16 +3262,20 @@ mod tests {
         assert_eq!(again["error"]["code"], "sale_already_invoiced");
     }
 
-    #[sqlx::test(migrations = false)]
-    async fn a_sale_with_an_outside_note_takes_another_only_when_confirmed(pool: PgPool) {
-        let api = api(&pool).await;
-        ready_to_issue(&api).await;
+    async fn link_outside_note(api: &Api) {
         let sale_id = api.sale_id.to_string();
         let mut parts = typed_note(b"%PDF-1.4 nota", b"1203");
         parts.push(("operation", b"sale"));
         parts.push(("operation_id", sale_id.as_bytes()));
         let (status, linked) = api.attach(None, &Uuid::now_v7().to_string(), &parts).await;
         assert_eq!(status, StatusCode::CREATED, "{linked}");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_sale_with_an_outside_note_takes_another_only_when_confirmed(pool: PgPool) {
+        let api = api(&pool).await;
+        ready_to_issue(&api).await;
+        link_outside_note(&api).await;
 
         for uri in ["/invoices/issue/preview", "/invoices/issue"] {
             let mut body = json!({ "sale_id": api.sale_id });
@@ -3287,6 +3291,30 @@ mod tests {
             let (status, answer) = api.owner(Method::POST, uri, Some(body)).await;
             assert!(status.is_success(), "{uri}: {answer}");
         }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_rejected_note_goes_again_beside_an_outside_one_only_when_confirmed(pool: PgPool) {
+        let gateway = FakeNfeGateway::default()
+            .transmitting(reply(IssueStatus::Rejected, "539", None))
+            .transmitting(authorized());
+        let api = api_with(&pool, Arc::new(gateway)).await;
+        ready_to_issue(&api).await;
+        let id = issued_id(&api).await;
+        reaches(&pool, &id, "rejected").await;
+        link_outside_note(&api).await;
+
+        for route in ["retry/preview", "retry"] {
+            let uri = format!("/invoices/{id}/{route}");
+            let (status, refused) = api.owner(Method::POST, &uri, None).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{uri}: {refused}");
+            assert_eq!(refused["error"]["code"], "sale_has_outside_note");
+
+            let yes = json!({ "confirm_second_note": true });
+            let (status, answer) = api.owner(Method::POST, &uri, Some(yes)).await;
+            assert_eq!(status, StatusCode::OK, "{uri}: {answer}");
+        }
+        reaches(&pool, &id, "authorized").await;
     }
 
     #[sqlx::test(migrations = false)]

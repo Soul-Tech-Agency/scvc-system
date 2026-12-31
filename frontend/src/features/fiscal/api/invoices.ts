@@ -52,8 +52,9 @@ export async function fetchInvoice(id: string, signal?: AbortSignal): Promise<De
   return dataOf(await api.GET("/invoices/{id}", { params: { path: { id } }, signal })).data;
 }
 
-export async function retryInvoice(id: string): Promise<Invoice> {
-  return dataOf(await api.POST("/invoices/{id}/retry", { params: { path: { id } } })).data;
+export async function retryInvoice(id: string, secondNote: boolean): Promise<Invoice> {
+  const body = secondNote ? { confirm_second_note: true } : undefined;
+  return dataOf(await api.POST("/invoices/{id}/retry", { params: { path: { id } }, body })).data;
 }
 
 export async function cancelInvoice(id: string, reason: string): Promise<Invoice> {
@@ -195,8 +196,8 @@ function useInvoiceMutation<TVariables>(mutationFn: (variables: TVariables) => P
   });
 }
 
-export function useRetryInvoice() {
-  return useInvoiceMutation(retryInvoice);
+export function useRetryInvoice(id: string) {
+  return useInvoiceMutation((secondNote: boolean) => retryInvoice(id, secondNote));
 }
 
 export function useCancelInvoice(id: string) {

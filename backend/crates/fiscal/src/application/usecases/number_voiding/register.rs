@@ -415,6 +415,7 @@ pub(crate) mod tests {
                     id: note.id(),
                     additional_info: None,
                     document_sha256: None,
+                    confirm_second_note: false,
                 },
             )
             .await;

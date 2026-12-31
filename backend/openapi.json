@@ -36972,7 +36972,7 @@
             }
           },
           "422": {
-            "description": "Not a rejected note (`invoice_not_rejected`), the codes of the issue (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `production_issuing_closed`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`)",
+            "description": "Not a rejected note (`invoice_not_rejected`), the codes of the issue (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `sale_has_outside_note` (a note issued outside the system is linked to the sale, and `confirm_second_note` isn't `true`), `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `production_issuing_closed`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -37105,7 +37105,7 @@
             }
           },
           "422": {
-            "description": "Not a rejected note (`invoice_not_rejected`), the codes of the retry (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `production_issuing_closed`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`)",
+            "description": "Not a rejected note (`invoice_not_rejected`), the codes of the retry (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `sale_has_outside_note` (without `confirm_second_note`), `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `production_issuing_closed`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -112599,7 +112599,11 @@
           "harvest_id",
           "harvest_name",
           "before",
-          "after"
+          "after",
+          "sold_before",
+          "sold_after",
+          "gross_result_before",
+          "gross_result_after"
         ],
         "properties": {
           "after": {
@@ -112611,6 +112615,22 @@
             "type": "integer",
             "format": "int64",
             "example": 18000000
+          },
+          "gross_result_after": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 600000
+          },
+          "gross_result_before": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Of the harvest's position; `null` too without a priced purchase and a priced sale"
           },
           "harvest_id": {
             "type": [
@@ -112641,6 +112661,67 @@
               "null"
             ],
             "example": "João"
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_name": {
+            "type": "string",
+            "example": "Milho"
+          },
+          "sold_after": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 36000000
+          },
+          "sold_before": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "What the company sold in the harvest; it and the three below are `null` for a partner's grain, for the grain sem safra, and when not known",
+            "example": 0
+          }
+        }
+      },
+      "OldExitClosingData": {
+        "type": "object",
+        "required": [
+          "harvest_id",
+          "harvest_name",
+          "product_id",
+          "product_name",
+          "before",
+          "after"
+        ],
+        "properties": {
+          "after": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What it would show if closed again now, with the exits it holds changed",
+            "example": 0
+          },
+          "before": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What the closing keeps of the company's own grain; it never changes",
+            "example": 15000000
+          },
+          "harvest_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "harvest_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Milho 2024"
           },
           "product_id": {
             "type": "string",
@@ -112818,11 +112899,12 @@
       },
       "OldExitsData": {
         "type": "object",
-        "description": "Every quantity is in grams",
+        "description": "Every quantity is in grams, and every result in cents",
         "required": [
           "change_count",
           "changes",
           "balances",
+          "closings",
           "kept_count",
           "kept"
         ],
@@ -112845,6 +112927,13 @@
             "items": {
               "$ref": "#/components/schemas/OldExitData"
             }
+          },
+          "closings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OldExitClosingData"
+            },
+            "description": "The closings in force that hold some of the exits, by product, then from the oldest harvest; one whose stock is not known is absent"
           },
           "kept": {
             "type": "array",
@@ -126306,6 +126395,10 @@
               "null"
             ]
           },
+          "confirm_second_note": {
+            "type": "boolean",
+            "description": "`true`: the person saw the notes of `sale_has_outside_note` and wants another one"
+          },
           "document_sha256": {
             "type": [
               "string",
@@ -126325,6 +126418,10 @@
               "string",
               "null"
             ]
+          },
+          "confirm_second_note": {
+            "type": "boolean",
+            "description": "`true`: the person saw the notes of `sale_has_outside_note` and wants another one"
           }
         },
         "additionalProperties": false

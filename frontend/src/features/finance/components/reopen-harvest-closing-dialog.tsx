@@ -23,6 +23,7 @@ import { isApiError, isNetworkError, NETWORK_ERROR_CODE } from "@/lib/api/api-er
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
+import { harvestText } from "@/lib/records/harvests";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
 import { useReopenHarvestClosing, type HarvestClosing } from "../api/harvest-closings";
@@ -132,7 +133,7 @@ export function ReopenHarvestClosingDialog({
         }}
       >
         <DialogHeader>
-          <DialogTitle>{`Reabrir a safra ${closing.harvest_name ?? ""}?`}</DialogTitle>
+          <DialogTitle>{`Reabrir a ${harvestText(closing.harvest_name ?? "").trim()}?`}</DialogTitle>
           <DialogDescription>
             {`O fechamento de ${formatDate(closing.closed_at)} sai de vigor e fica no histórico.`}
           </DialogDescription>

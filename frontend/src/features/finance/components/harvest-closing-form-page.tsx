@@ -39,6 +39,7 @@ import { useActiveCompany, useCan, useIsOwner } from "@/lib/account/active-compa
 import { errorMessage, isApiError, isHandledByTheShell, isNetworkError } from "@/lib/api/api-error";
 import { EMPTY_VALUE, formatCalendarDate, formatDate, formatMoney, toCalendarDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
+import { harvestText } from "@/lib/records/harvests";
 import { SCALE_REVIEW_HREF } from "@/lib/records/scale-review-summary";
 import { TICKETS_PATH } from "@/lib/routes";
 import { showAboveBar } from "@/lib/show-above-bar";
@@ -378,8 +379,8 @@ function GrainOutside({ product, harvestName }: { product: PreviewProduct; harve
             <p>{HARVEST_CLOSING_FORM_TEXTS.outsideEarlier}</p>
             <p>
               {canCorrect
-                ? `No movimento, escolha «Correção de dono ou safra» e, em «Para», a safra ${harvestName}. Passe no máximo o que saiu além do estoque e volte aqui: a conta se atualiza.`
-                : `Peça a quem pode corrigir o estoque para passar este grão para a safra ${harvestName}.`}
+                ? `No movimento, escolha «Correção de dono ou safra» e, em «Para», a ${harvestText(harvestName)}. Passe no máximo o que saiu além do estoque e volte aqui: a conta se atualiza.`
+                : `Peça a quem pode corrigir o estoque para passar este grão para a ${harvestText(harvestName)}.`}
             </p>
             {canCorrect && earlier.some((place) => place.harvest_id !== null) ? (
               <p>{HARVEST_CLOSING_FORM_TEXTS.outsideClosed}</p>
@@ -701,7 +702,7 @@ function ConfirmClosing({
           <AlertDialogTitle>
             {early && preview.harvest_ends_on
               ? `A safra termina em ${formatCalendarDate(preview.harvest_ends_on)}. Fechar mesmo assim?`
-              : `Fechar a safra ${name}?`}
+              : `Fechar a ${harvestText(name)}?`}
           </AlertDialogTitle>
           <AlertDialogDescription className="max-w-prose">
             {early ? HARVEST_CLOSING_FORM_TEXTS.early : HARVEST_CLOSING_FORM_TEXTS.kept}

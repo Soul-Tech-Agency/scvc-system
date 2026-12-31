@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 use axum::Router;
 use axum::extract::Path;
 use axum::http::{HeaderMap, StatusCode};
-use axum::response::{IntoResponse, Json};
+use axum::response::{IntoResponse, Json, Response};
 use axum::routing::{get, post};
 use reqwest::Method;
 use serde_json::{Value, json};
@@ -26,6 +26,7 @@ const APPROVAL_URL: &str =
     "https://app.example.com/assistente/aprovar?c=0190a8a8-7b1c-7c3e-8f00-000000000099";
 const AUTHORIZED: &str = "0190a8a8-7b1c-7c3e-8f00-000000000050";
 const REJECTED: &str = "0190a8a8-7b1c-7c3e-8f00-000000000051";
+const NOTED_REJECTED: &str = "0190a8a8-7b1c-7c3e-8f00-000000000052";
 const HASH: &str = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
 
 type Asked = Arc<Mutex<Vec<Value>>>;
@@ -69,6 +70,14 @@ fn note(id: &str, status: &str) -> Value {
     } })
 }
 
+fn second_note() -> Response {
+    (
+        StatusCode::UNPROCESSABLE_ENTITY,
+        Json(json!({ "error": { "code": "sale_has_outside_note", "message": SECOND_NOTE } })),
+    )
+        .into_response()
+}
+
 fn invoices(
     ledger: Shared,
     asked: Asked,
@@ -95,11 +104,7 @@ fn invoices(
                                 .into_response();
                         }
                         if sale == NOTED_SALE && body["confirm_second_note"] != true {
-                            return (
-                                StatusCode::UNPROCESSABLE_ENTITY,
-                                Json(json!({ "error": { "code": "sale_has_outside_note", "message": SECOND_NOTE } })),
-                            )
-                                .into_response();
+                            return second_note();
                         }
                         let environment = match sale.as_str() {
                             PRODUCTION_SALE => "production",
@@ -112,9 +117,14 @@ fn invoices(
             )
             .route(
                 "/invoices/{id}/retry/preview",
-                post(move |Path(_id): Path<String>, Json(body): Json<Value>| {
-                    retry_previews.lock().unwrap().push(body);
-                    async move { Json(json!({ "data": preview_data("retry", SALE, "homologation") })) }
+                post(move |Path(id): Path<String>, Json(body): Json<Value>| {
+                    retry_previews.lock().unwrap().push(body.clone());
+                    async move {
+                        if id == NOTED_REJECTED && body["confirm_second_note"] != true {
+                            return second_note();
+                        }
+                        Json(json!({ "data": preview_data("retry", SALE, "homologation") })).into_response()
+                    }
                 }),
             )
             .route(
@@ -177,7 +187,7 @@ fn invoices(
                 get(move |Path(id): Path<String>| async move {
                     let status = match id.as_str() {
                         AUTHORIZED => "authorized",
-                        REJECTED => "rejected",
+                        REJECTED | NOTED_REJECTED => "rejected",
                         _ => issued_status,
                     };
                     Json(note(&id, status))
@@ -207,6 +217,10 @@ async fn preview(server: &super::Server, items: Value) -> (bool, Value) {
 
 fn issue(sale: &str) -> Value {
     json!({ "operation_id": "fiscal_invoice_issue", "body": { "sale_id": sale, "additional_info": "Pedido 123" } })
+}
+
+fn retry(id: &str) -> Value {
+    json!({ "operation_id": "fiscal_invoice_retry", "path_params": { "id": id }, "body": {} })
 }
 
 fn lines(answer: &Value) -> Vec<String> {
@@ -333,8 +347,14 @@ async fn a_hash_sent_by_the_model_is_replaced_by_the_preview_s() {
 async fn a_second_note_is_confirmed_only_beside_the_warning_the_preview_shows() {
     let (server, _, asked) = server("authorized").await;
 
-    for (sale, warned) in [(SALE, false), (NOTED_SALE, true)] {
-        let mut item = issue(sale);
+    let issued = "Ao confirmar, a nota é enviada à SEFAZ.";
+    let resent = "Ao confirmar, a nota é reenviada à SEFAZ.";
+    for (mut item, warned, last) in [
+        (issue(SALE), false, issued),
+        (issue(NOTED_SALE), true, issued),
+        (retry(REJECTED), false, resent),
+        (retry(NOTED_REJECTED), true, resent),
+    ] {
         item["body"]["confirm_second_note"] = json!(true);
 
         let (error, answer) = preview(&server, json!([item])).await;
@@ -342,10 +362,7 @@ async fn a_second_note_is_confirmed_only_beside_the_warning_the_preview_shows() 
         assert!(!error, "{answer}");
         let lines = lines(&answer);
         assert_eq!(lines[lines.len() - 2] == SECOND_NOTE, warned, "{lines:?}");
-        assert_eq!(
-            lines.last().unwrap(),
-            "Ao confirmar, a nota é enviada à SEFAZ."
-        );
+        assert_eq!(lines.last().unwrap(), last);
         let body = &answer["apply"]["items"][0]["body"];
         assert_eq!(body["document_sha256"], HASH);
         assert_eq!(body["confirm_second_note"] == true, warned, "{body}");
@@ -356,7 +373,8 @@ async fn a_second_note_is_confirmed_only_beside_the_warning_the_preview_shows() 
         .iter()
         .map(|body| body["confirm_second_note"].clone())
         .collect();
-    assert_eq!(flags, [Value::Null, Value::Null, json!(true)]);
+    let once = [Value::Null, Value::Null, json!(true)];
+    assert_eq!(flags, [once.clone(), once].concat());
 }
 
 #[tokio::test]

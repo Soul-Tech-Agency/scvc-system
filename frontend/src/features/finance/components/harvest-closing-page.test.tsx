@@ -255,6 +255,19 @@ describe("HarvestClosingPage", () => {
     expect(await screen.findAllByText(/sem preço quando a safra foi fechada: o resultado é parcial/)).toHaveLength(2);
   });
 
+  it.each([
+    ["Safra 2025/26", "Fechamento da Safra 2025/26", "Reabrir a Safra 2025/26?"],
+    [null, "Fechamento da safra", "Reabrir a safra?"],
+  ])("says the word safra once with the harvest %s", async (harvest_name, heading, question) => {
+    serveClosing(() => aClosing({ harvest_name }));
+    serveClosings(() => [aClosing({ harvest_name })]);
+    renderPage(<HarvestClosingPage id={CLOSING_ID} />);
+    expect(await screen.findByRole("heading", { level: 1, name: heading })).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Mais ações do fechamento" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Reabrir safra" }));
+    expect(await screen.findByRole("dialog", { name: question })).toBeInTheDocument();
+  });
+
   it("lets the owner reopen the harvest with a reason", async () => {
     const user = userEvent.setup();
     const success = vi.spyOn(notify, "success");

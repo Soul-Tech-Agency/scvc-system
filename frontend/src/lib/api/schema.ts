@@ -17577,6 +17577,16 @@ export interface components {
              */
             before: number;
             /**
+             * Format: int64
+             * @example 600000
+             */
+            gross_result_after: number | null;
+            /**
+             * Format: int64
+             * @description Of the harvest's position; `null` too without a priced purchase and a priced sale
+             */
+            gross_result_before: number | null;
+            /**
              * Format: uuid
              * @description `null` for the grain sem safra
              */
@@ -17590,6 +17600,39 @@ export interface components {
             owner_id: string | null;
             /** @example João */
             owner_name: string | null;
+            /** Format: uuid */
+            product_id: string;
+            /** @example Milho */
+            product_name: string;
+            /**
+             * Format: int64
+             * @example 36000000
+             */
+            sold_after: number | null;
+            /**
+             * Format: int64
+             * @description What the company sold in the harvest; it and the three below are `null` for a partner's grain, for the grain sem safra, and when not known
+             * @example 0
+             */
+            sold_before: number | null;
+        };
+        OldExitClosingData: {
+            /**
+             * Format: int64
+             * @description What it would show if closed again now, with the exits it holds changed
+             * @example 0
+             */
+            after: number;
+            /**
+             * Format: int64
+             * @description What the closing keeps of the company's own grain; it never changes
+             * @example 15000000
+             */
+            before: number;
+            /** Format: uuid */
+            harvest_id: string;
+            /** @example Milho 2024 */
+            harvest_name: string | null;
             /** Format: uuid */
             product_id: string;
             /** @example Milho */
@@ -17661,7 +17704,7 @@ export interface components {
         OldExitsBody: {
             data: components["schemas"]["OldExitsData"];
         };
-        /** @description Every quantity is in grams */
+        /** @description Every quantity is in grams, and every result in cents */
         OldExitsData: {
             /** @description Every balance that would differ with all of them changed, by product, the company's first, then each owner's from the oldest harvest */
             balances: components["schemas"]["OldExitBalanceData"][];
@@ -17672,6 +17715,8 @@ export interface components {
              */
             change_count: number;
             changes: components["schemas"]["OldExitData"][];
+            /** @description The closings in force that hold some of the exits, by product, then from the oldest harvest; one whose stock is not known is absent */
+            closings: components["schemas"]["OldExitClosingData"][];
             kept: components["schemas"]["KeptOldExitData"][];
             /**
              * Format: int64
@@ -22513,11 +22558,15 @@ export interface components {
         };
         RetryInvoiceBody: {
             additional_info?: string | null;
+            /** @description `true`: the person saw the notes of `sale_has_outside_note` and wants another one */
+            confirm_second_note?: boolean;
             /** @example 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 */
             document_sha256?: string | null;
         };
         RetryPreviewBody: {
             additional_info?: string | null;
+            /** @description `true`: the person saw the notes of `sale_has_outside_note` and wants another one */
+            confirm_second_note?: boolean;
         };
         ReturnCustomerCreditBody: {
             /**
@@ -55814,7 +55863,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not a rejected note (`invoice_not_rejected`), the codes of the issue (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `production_issuing_closed`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`) */
+            /** @description Not a rejected note (`invoice_not_rejected`), the codes of the issue (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `sale_has_outside_note` (a note issued outside the system is linked to the sale, and `confirm_second_note` isn't `true`), `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `production_issuing_closed`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -55909,7 +55958,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not a rejected note (`invoice_not_rejected`), the codes of the retry (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `production_issuing_closed`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`) */
+            /** @description Not a rejected note (`invoice_not_rejected`), the codes of the retry (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `sale_has_outside_note` (without `confirm_second_note`), `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `production_issuing_closed`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;

@@ -139,7 +139,7 @@ describe("invoice hooks", () => {
     );
     const { wrapper, queryClient } = setup();
     const invalidate = vi.spyOn(queryClient, "invalidateQueries");
-    const retry = renderHook(() => useRetryInvoice(), { wrapper });
+    const retry = renderHook(() => useRetryInvoice("n1"), { wrapper });
     const cancel = renderHook(() => useCancelInvoice("n1"), { wrapper });
     const update = renderHook(() => useUpdateInvoice("n1"), { wrapper });
     const remove = renderHook(() => useRemoveInvoice(), { wrapper });
@@ -150,7 +150,7 @@ describe("invoice hooks", () => {
       invalidate.mockClear();
     };
 
-    await act(() => retry.result.current.mutateAsync("n1"));
+    await act(() => retry.result.current.mutateAsync(false));
     expect(queryClient.getQueryData(invoiceKeys.detail("n1"))).toEqual(note);
     expectReadAgain();
     await act(() => cancel.result.current.mutateAsync("Venda desfeita a pedido do comprador"));
