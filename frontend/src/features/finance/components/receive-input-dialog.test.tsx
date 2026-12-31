@@ -203,6 +203,7 @@ describe("Receber", () => {
     expect(
       await within(dialog).findByText("Esta compra mudou desde que você abriu. Atualize e tente de novo."),
     ).toBeInTheDocument();
+    await waitFor(() => expect(within(dialog).getByRole("alert")).toHaveFocus());
     serveInputPurchase(() =>
       waiting({ version: 4, items: [adubo, { ...oleo, received_quantity: 5_000, missing_quantity: 15_000 }] }),
     );
