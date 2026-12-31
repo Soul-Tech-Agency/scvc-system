@@ -84,8 +84,13 @@ impl Dispatcher {
             )
             .execute(&self.pool)
             .await;
-            if !matches!(self.dispatch_batch().await, Ok(claimed) if claimed > 0) {
-                break;
+            match self.dispatch_batch().await {
+                Ok(0) => break,
+                Ok(claimed) => eprintln!("DELIVERED {claimed}"),
+                Err(error) => {
+                    eprintln!("DISPATCH FAILED {error:?}");
+                    break;
+                }
             }
         }
     }

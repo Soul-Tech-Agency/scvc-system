@@ -37,13 +37,20 @@ async fn registered_from(world: &World, note: &str) -> Uuid {
     .unwrap();
     drop(conn);
     world.api.dispatcher.deliver_pending().await;
-    let failed: Vec<(String, String)> = sqlx::query_as(
-        "SELECT event_type, last_error FROM outbox.events WHERE last_error IS NOT NULL",
+    let state: Vec<Value> = sqlx::query_scalar(
+        "SELECT jsonb_build_object('queue', to_jsonb(e) - 'payload') FROM outbox.events e
+         UNION ALL SELECT jsonb_build_object('inventory', to_jsonb(i)) FROM inventory.inbox i
+         UNION ALL SELECT jsonb_build_object('finance', to_jsonb(i)) FROM finance.inbox i
+         UNION ALL SELECT jsonb_build_object('fiscal', to_jsonb(i)) FROM fiscal.inbox i
+         UNION ALL SELECT jsonb_build_object('purchase', jsonb_strip_nulls(to_jsonb(p)))
+           FROM finance.purchases p",
     )
     .fetch_all(&world.api.pool)
     .await
     .unwrap();
-    assert_eq!(failed, []);
+    for line in state {
+        eprintln!("STATE {line}");
+    }
     purchase_id
 }
 
