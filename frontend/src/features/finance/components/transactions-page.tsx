@@ -89,6 +89,7 @@ export const TRANSACTIONS_TEXTS = {
   filteredDescription:
     "Nenhum lançamento corresponde ao período e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.",
   fromSettlement: "Vem de uma baixa: estorne a baixa na conta.",
+  fromSettlementAsk: "Vem de uma baixa: peça a quem pode estornar a baixa.",
   edit: "Editar",
   editFromSettlement: "Vem de uma baixa: peça a quem pode corrigir a baixa.",
   payableSettlement: "Baixa de conta a pagar",
@@ -269,6 +270,7 @@ function useTransactionActions(selectAccount: (id: string) => void) {
   const canSeeContracts = useCan("contract:read");
   const canSeeHistory = useCan("change_record:read");
   const canDelete = useCan("transaction:delete");
+  const canReverseSettlement = useCanAll("settlement:delete", "title:read");
   const canRedo = useCanAll("settlement:delete", "settlement:create", "account:read");
   const canEditTransactions = useCan("transaction:update");
   const isOwner = useIsOwner();
@@ -347,8 +349,10 @@ function useTransactionActions(selectAccount: (id: string) => void) {
                 ? isOwner
                   ? (directionOf(transaction) === "in" ? REFUND_TEXTS : REVERSE_TEXTS).removeHintOwner(intercompany.company_name)
                   : REVERSE_TEXTS.removeHintOthers(intercompany.company_name)
-                : transaction.origin === "settlement"
-                  ? TRANSACTIONS_TEXTS.fromSettlement
+                : fromSettlement
+                  ? canReverseSettlement
+                    ? TRANSACTIONS_TEXTS.fromSettlement
+                    : TRANSACTIONS_TEXTS.fromSettlementAsk
                   : fromCard
                     ? CARD_BILL_TEXTS.changedInBill
                     : fromCredit

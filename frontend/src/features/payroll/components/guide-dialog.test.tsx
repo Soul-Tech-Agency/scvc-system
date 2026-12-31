@@ -125,6 +125,24 @@ describe("the guides of the month", () => {
     expect(await screen.findByText(text)).toBeInTheDocument();
   });
 
+  it.each([
+    ["is told to ask for a guide that isn't there, without every bill", ACCOUNTANT, 1],
+    ["isn't, with every bill", restrictedTo("payroll_guide:manage", "title:read", "payroll:read"), 0],
+  ])("with other bills to link, the person %s", async (_, membership, times) => {
+    serveCharges(aCharges());
+    serveGuides({ codes: [CODE], payables: [PAYABLE] });
+    renderPayrollPage(<ChargesPage />, { membership });
+
+    await userEvent.click(await screen.findByRole("button", { name: "Registrar guia" }));
+
+    expect(await screen.findByRole("checkbox", { name: /^Receita Fictícia/ })).toBeInTheDocument();
+    expect(
+      screen.queryAllByText(
+        "A guia não está na lista? Peça a quem lança contas que a ponha em Contas a pagar, numa categoria de folha, com um favorecido que tenha CNPJ.",
+      ),
+    ).toHaveLength(times);
+  });
+
   it("offers the 13º only on a DARF of December", async () => {
     serveCharges(aCharges({ competence: "2026-12-01" }));
     const served = serveGuides({ payables: [PAYABLE] });

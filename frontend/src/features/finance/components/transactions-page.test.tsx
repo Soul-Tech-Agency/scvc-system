@@ -370,6 +370,18 @@ describe("TransactionsPage", () => {
     expect(remove).toHaveAttribute("aria-disabled", "true");
   });
 
+  it.each([
+    ["reverse a baixa", restrictedTo("transaction:read", "transaction:delete", "title:read")],
+    ["open the conta", restrictedTo("transaction:read", "transaction:delete", "settlement:delete")],
+  ])("sends who can't %s to who can, on a baixa's lançamento", async (_, membership) => {
+    setup([settlement]);
+    renderPage(<TransactionsPage />, { membership });
+    const menu = await openMenu("Pagamento Compra de Soja");
+    expect(within(menu).getByRole("menuitem", { name: /^Estornar/ })).toHaveTextContent(
+      "EstornarVem de uma baixa: peça a quem pode estornar a baixa.",
+    );
+  });
+
   describe("a lançamento of a contract's advance", () => {
     const entryOf = (linked: boolean) => ({
       ...aTransaction({ description: "Adiantamento ao produtor" }),

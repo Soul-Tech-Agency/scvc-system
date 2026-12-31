@@ -92,7 +92,7 @@ The API gives no total of the period (no `meta.totals` on this list): the header
 | Corrigir a baixa | the origin is a baixa, owner or `settlement:delete` with `settlement:create` and `account:read`, and the item gives the baixa's id | goes to the conta's page with `?baixa={settlement_id}`, which starts `settlement-edit-dialog.md` |
 | Ver o extrato de {conta} | the origin is a transfer | sets `conta` to the other account |
 | Ver histórico | owner or `change_record:read` | goes to `/auditoria/alteracoes?entidade=transaction&registro={id}` |
-| Estornar | owner or `transaction:delete`, never on a reversed lançamento; separated by a `Separator`, `text-destructive`. Disabled with the second line "Vem de uma baixa: estorne a baixa na conta." for a baixa's lançamento, and with the sentence of `contract-advances.md`, section 10, for one of an advance | the confirmation below |
+| Estornar | owner or `transaction:delete`, never on a reversed lançamento; separated by a `Separator`, `text-destructive`. Disabled with the second line "Vem de uma baixa: estorne a baixa na conta." for a baixa's lançamento (without `settlement:delete` and `title:read`: "Vem de uma baixa: peça a quem pode estornar a baixa."), and with the sentence of `contract-advances.md`, section 10, for one of an advance | the confirmation below |
 
 The menu button is named "Ações do lançamento {descrição}".
 

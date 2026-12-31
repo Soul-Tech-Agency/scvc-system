@@ -46,6 +46,8 @@ export const GUIDE_DIALOG_TEXTS = {
   noTitles: "Nenhuma conta a pagar para vincular. Lance a guia em Contas a pagar, numa categoria de folha, e volte aqui.",
   noTitlesAsk:
     "Nenhuma conta a pagar para vincular. Peça a quem lança contas que ponha a guia em Contas a pagar, numa categoria de folha, com um favorecido que tenha CNPJ.",
+  notListed:
+    "A guia não está na lista? Peça a quem lança contas que a ponha em Contas a pagar, numa categoria de folha, com um favorecido que tenha CNPJ.",
   linked: "Já vinculada a esta guia",
   noPayee: "Sem favorecido",
   loadError: "Não foi possível carregar as contas e os códigos.",
@@ -105,7 +107,8 @@ function GuideForm({
   const save = useSaveGuide();
   const canSeeTitles = useCan("title:read");
   const canReadPayroll = useCan(PAYROLL_READ);
-  const noTitles = canSeeTitles && canReadPayroll ? GUIDE_DIALOG_TEXTS.noTitles : GUIDE_DIALOG_TEXTS.noTitlesAsk;
+  const getsEveryBill = canSeeTitles && canReadPayroll;
+  const noTitles = getsEveryBill ? GUIDE_DIALOG_TEXTS.noTitles : GUIDE_DIALOG_TEXTS.noTitlesAsk;
   const id = useId();
   const [conflict, setConflict] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -237,6 +240,9 @@ function GuideForm({
                   <span className="tabular-nums">{bill.text}</span>
                 </label>
               ))}
+              {bills.length > 0 && !getsEveryBill ? (
+                <FieldDescription>{GUIDE_DIALOG_TEXTS.notListed}</FieldDescription>
+              ) : null}
               {fieldState.error?.message ? (
                 <FieldErrorMessage id={`${id}-titles`} message={fieldState.error.message} />
               ) : null}
