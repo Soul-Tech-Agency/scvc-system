@@ -29,6 +29,7 @@ import { usePageError } from "@/lib/page-hold";
 import { isGrain } from "@/lib/product-categories";
 import { harvestText as harvestInSentence } from "@/lib/records/harvests";
 import {
+  INPUT_PURCHASE_UNDO_ASKS_REASON,
   manualReversal,
   movementKeys,
   reversibleRecord,
@@ -364,6 +365,7 @@ function MovementDetail({ id }: { id: string }) {
   const title = movementTitle(data, companyId);
   const record = isGrainDebtCharge(data) ? null : reversibleRecord(data);
   const manual = manualReversal(data);
+  const receiptOn = INPUT_PURCHASE_UNDO_ASKS_REASON && data.input_receipt_id ? data.occurred_at : null;
   const main = primaryLine(data, companyId);
   const reverseButton =
     (record || manual) && canReverse ? (
@@ -438,7 +440,8 @@ function MovementDetail({ id }: { id: string }) {
           movementId={data.id}
           record={dialogRecord}
           productName={main?.product_name ?? null}
-          notice={<SettledTitleWarning movement={data} record={dialogRecord} />}
+          receiptOn={receiptOn}
+          notice={receiptOn === null ? <SettledTitleWarning movement={data} record={dialogRecord} /> : undefined}
           onReversed={(next) => {
             queryClient.setQueryData(movementKeys.detail(data.id), next);
             setReversed(true);

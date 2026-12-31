@@ -578,6 +578,26 @@ describe("SaleSplitPage", () => {
     expect((await screen.findAllByText(asked)).length).toBeGreaterThan(1);
   });
 
+  it("says to undo the deduction, not a baixa, on a line paid only by an advance", async () => {
+    serveSplit(() =>
+      aTicketToSplit({
+        allocations: [
+          aSaleAllocation({
+            title_id: TITLE_ID,
+            title_has_settlements: true,
+            title_settled_amount: 1_000_000,
+            title_advance_amount: 1_000_000,
+          }),
+        ],
+        unallocated_quantity: 57_280_200,
+      }),
+    );
+    renderPage(<SaleSplitPage id={SALE_ID} />);
+    const text = "Esta venda tem abatimento de adiantamento. Desfaça o abatimento para mudar a divisão.";
+    expect((await screen.findAllByText(text)).length).toBeGreaterThan(1);
+    expect(screen.queryByText(/Estorne as baixas/)).not.toBeInTheDocument();
+  });
+
   it("asks for the reason when the server says the sale has a note, and sends it", async () => {
     const message = "Esta venda já tem nota ou recebimento: corrija a alocação informando o motivo.";
     const success = vi.spyOn(notify, "success");

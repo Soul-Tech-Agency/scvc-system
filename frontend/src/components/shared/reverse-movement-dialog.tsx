@@ -15,11 +15,14 @@ import {
   SALE_INVOICED,
   TITLE_HAS_SETTLEMENTS,
 } from "@/components/shared/settled-title-notice";
-import { isApiError } from "@/lib/api/api-error";
+import { Button } from "@/components/ui/button";
+import { ApiError, isApiError } from "@/lib/api/api-error";
+import { formatDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { harvestClosingKeys } from "@/lib/records/finance-keys";
 import { invoiceKeys } from "@/lib/records/invoices";
 import {
+  INPUT_PURCHASE_UNDO_ASKS_REASON,
   movementKeys,
   reverseMovement,
   type Movement,
@@ -67,15 +70,36 @@ const SUCCESS_MESSAGE: Record<ReversibleRecord, string> = {
   input_purchase: "Compra de insumos estornada.",
 };
 
+const APPLIED_HINT = "Se parte já foi aplicada, cancele a aplicação em Lavoura antes.";
+
+export const INPUT_UNDO_TEXTS = {
+  whole: "Tudo o que esta compra trouxe sai do estoque, e a conta a pagar fica “Estornada”.",
+  receiptTitle: (day: string) => `Estornar o recebimento de ${formatDate(day)}?`,
+  receipt:
+    "Só o que chegou neste recebimento sai do estoque. A compra e a conta a pagar continuam, e a quantidade volta para “Falta receber”.",
+  receiptDone: "Recebimento estornado.",
+  wholeInsufficient: `${INPUT_PURCHASE_INSUFFICIENT_STOCK_HINT} ${APPLIED_HINT}`,
+  receiptInsufficient: `O estoque já não tem tudo o que chegou neste recebimento. ${APPLIED_HINT}`,
+  changed: "Esta compra mudou desde que você abriu. Atualize e tente de novo.",
+  refresh: "Atualizar",
+};
+
+const INPUT_UNDO_CODES = ["conflict", "period_closed", "input_purchase_awaiting_stock", "input_purchase_not_waiting"];
+
 const PURCHASE_REASON = { label: "Motivo do estorno", required: "Informe o motivo do estorno." };
 
 const CLOSING_IN_FORCE = "harvest_closing_in_force";
-const REREAD_CODES = ["movement_not_reversible", "conflict"];
+const REREAD_CODES = ["movement_not_reversible", "conflict", "input_purchase_awaiting_stock"];
 
 export function reverseMovementTitle(record: ReversibleRecord, productName: string | null): string {
   if (record === "input_purchase") return "Estornar a compra de insumos?";
   const noun = record === "purchase" ? "a compra" : "a venda";
   return productName ? `Estornar ${noun} de ${productName}?` : `Estornar ${noun}?`;
+}
+
+function withChangedText(error: unknown): unknown {
+  if (!isApiError(error) || error.code !== "conflict") return error;
+  return new ApiError({ status: error.status, code: error.code, message: INPUT_UNDO_TEXTS.changed });
 }
 
 export type ReverseMovementDialogProps = {
@@ -84,6 +108,7 @@ export type ReverseMovementDialogProps = {
   movementId: string;
   record: ReversibleRecord;
   productName: string | null;
+  receiptOn?: string | null;
   notice?: ReactNode;
   extra?: ReactNode;
   onReversed?: (movement: Movement) => void;
@@ -96,17 +121,24 @@ export function ReverseMovementDialog({
   movementId,
   record,
   productName,
+  receiptOn = null,
   notice,
   extra,
   onReversed,
   onCloseAutoFocus,
 }: ReverseMovementDialogProps) {
   const queryClient = useQueryClient();
-  const asksReason = record === "purchase";
+  const undoesInput = record === "input_purchase" && INPUT_PURCHASE_UNDO_ASKS_REASON;
+  const asksReason = record === "purchase" || undoesInput;
+  const linkedNote = receiptOn === null ? LINKED_NOTE_SENTENCE[record] : null;
+  const wholeOrReceipt = receiptOn === null ? "purchase" : "receipt";
+  const inputInsufficient =
+    receiptOn === null ? INPUT_UNDO_TEXTS.wholeInsufficient : INPUT_UNDO_TEXTS.receiptInsufficient;
   const [goesNegative, setGoesNegative] = useState(false);
   if (!open && goesNegative) setGoesNegative(false);
   const reverse = useMutation({
-    mutationFn: (reason: string | null) => reverseMovement(movementId, goesNegative, reason),
+    mutationFn: (reason: string | null) =>
+      reverseMovement(movementId, goesNegative, reason, undoesInput ? wholeOrReceipt : undefined),
     onSuccess: () =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: movementKeys.all }),
@@ -120,12 +152,20 @@ export function ReverseMovementDialog({
     <ConfirmDialog
       open={open}
       onOpenChange={onOpenChange}
-      title={reverseMovementTitle(record, productName)}
+      title={
+        receiptOn === null ? reverseMovementTitle(record, productName) : INPUT_UNDO_TEXTS.receiptTitle(receiptOn)
+      }
       description={
         <>
-          <span className="block">{REVERSE_STOCK_SENTENCE}</span>
-          <span className="mt-2 block">{FINANCE_SENTENCE[record]}</span>
-          {LINKED_NOTE_SENTENCE[record] ? <span className="mt-2 block">{LINKED_NOTE_SENTENCE[record]}</span> : null}
+          {undoesInput ? (
+            <span className="block">{receiptOn === null ? INPUT_UNDO_TEXTS.whole : INPUT_UNDO_TEXTS.receipt}</span>
+          ) : (
+            <>
+              <span className="block">{REVERSE_STOCK_SENTENCE}</span>
+              <span className="mt-2 block">{FINANCE_SENTENCE[record]}</span>
+            </>
+          )}
+          {linkedNote ? <span className="mt-2 block">{linkedNote}</span> : null}
           {extra ? <span className="mt-2 block">{extra}</span> : null}
         </>
       }
@@ -133,8 +173,14 @@ export function ReverseMovementDialog({
       pendingLabel={REVERSE_PENDING_LABEL}
       reason={asksReason ? PURCHASE_REASON : undefined}
       onConfirm={async (reason) => {
-        const movement = await reverse.mutateAsync(asksReason ? reason.replace(/\s+/g, " ") : null);
-        notify.success(SUCCESS_MESSAGE[record]);
+        const sent = undoesInput || !asksReason ? reason : reason.replace(/\s+/g, " ");
+        let movement: Movement;
+        try {
+          movement = await reverse.mutateAsync(asksReason ? sent : null);
+        } catch (error) {
+          throw undoesInput ? withChangedText(error) : error;
+        }
+        notify.success(receiptOn === null ? SUCCESS_MESSAGE[record] : INPUT_UNDO_TEXTS.receiptDone);
         onReversed?.(movement);
       }}
       codes={[
@@ -144,9 +190,21 @@ export function ReverseMovementDialog({
         TITLE_HAS_SETTLEMENTS,
         SALE_INVOICED,
         NEGATIVE_BALANCE_UNCONFIRMED,
+        ...(undoesInput ? INPUT_UNDO_CODES : []),
       ]}
       codeHints={{
-        insufficient_stock: INSUFFICIENT_STOCK_HINTS[record],
+        insufficient_stock: undoesInput ? inputInsufficient : INSUFFICIENT_STOCK_HINTS[record],
+        conflict: (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="mt-1 text-foreground max-md:h-11"
+            onClick={() => void queryClient.invalidateQueries({ queryKey: movementKeys.all })}
+          >
+            {INPUT_UNDO_TEXTS.refresh}
+          </Button>
+        ),
         [NEGATIVE_BALANCE_UNCONFIRMED]: REVERSE_NEGATIVE_QUESTION,
         [TITLE_HAS_SETTLEMENTS]: (error) => RefusedTitleLink({ error }),
         [SALE_INVOICED]: (error) => RefusedNoteLinks({ error }),

@@ -96,6 +96,8 @@ describe("Contracts list, the closed ones with something left", () => {
     expect(asked?.get("status")).toBe("closed");
     expect(asked?.get("kind")).toBeNull();
     expect(screen.queryByRole("button", { name: /Ver totais/ })).not.toBeInTheDocument();
+    expect(screen.getByText(/^Os totais não aparecem com o filtro “Adiantamento”/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Contratos" })).toHaveFocus();
   });
 
   it.each([
@@ -108,5 +110,6 @@ describe("Contracts list, the closed ones with something left", () => {
     expect(await screen.findByRole("link", { name: "Produtor aberto" })).toBeInTheDocument();
     expect(queries.some((query) => query.has("advance_balance"))).toBe(false);
     expect(screen.queryByText(STRIP)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Os totais não aparecem/)).not.toBeInTheDocument();
   });
 });

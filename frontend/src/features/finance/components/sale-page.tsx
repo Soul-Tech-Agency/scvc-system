@@ -162,6 +162,9 @@ export const SALE_TEXTS = {
     "A divisão entre contratos ainda pode mudar. Se a venda já tiver nota fiscal, só como correção, com o motivo.",
   fixSplitPartly: "Uma parte desta venda já tem recebimento. Estorne as baixas para mudar essa parte.",
   fixSplitSettled: "Esta venda já tem recebimento. Estorne as baixas para mudar a divisão.",
+  fixSplitPartlyDeducted:
+    "Uma parte desta venda tem abatimento de adiantamento. Desfaça o abatimento para mudar essa parte.",
+  fixSplitDeducted: "Esta venda tem abatimento de adiantamento. Desfaça o abatimento para mudar a divisão.",
   fixCanceled: "Nada a corrigir: esta venda não vale.",
   fixReverted: "Estorne as baixas da conta a receber.",
   seeTicket: "Ver o ticket",
@@ -170,6 +173,13 @@ export const SALE_TEXTS = {
   reverse: "Estornar venda",
   history: "Ver o histórico desta venda",
 };
+
+function splitSettledText(sale: Sale): string {
+  if (returnedAdvance(sale) > 0) {
+    return isSplitLocked(sale) ? SALE_TEXTS.fixSplitDeducted : SALE_TEXTS.fixSplitPartlyDeducted;
+  }
+  return isSplitLocked(sale) ? SALE_TEXTS.fixSplitSettled : SALE_TEXTS.fixSplitPartly;
+}
 
 export function partlyUnpricedSentence(grams: number): string {
   return `A venda ainda não tem preço em ${sacksText(grams)}, então essa parte não gerou conta a receber.`;
@@ -706,7 +716,7 @@ function FixSection({
             {hasSettledPart(sale) ? (
               <>
                 <p className="max-w-prose">
-                  {advice(isSplitLocked(sale) ? SALE_TEXTS.fixSplitSettled : SALE_TEXTS.fixSplitPartly)}
+                  {advice(splitSettledText(sale))}
                 </p>
                 <StatusLinks links={receivableLinks(sale, canSeeTitles)} />
               </>
