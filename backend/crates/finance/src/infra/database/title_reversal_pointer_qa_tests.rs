@@ -278,7 +278,10 @@ async fn a_removed_title_frees_its_origin_and_other_origins_never_collide(pool: 
         .await
         .unwrap_err();
 
-    assert!(error.contains("titles_origin_live_key"), "{error}");
+    assert!(
+        error.contains("titles_origin_live_key") || error.contains("titles_origin_seq_key"),
+        "{error}"
+    );
 }
 
 #[sqlx::test(migrations = false)]

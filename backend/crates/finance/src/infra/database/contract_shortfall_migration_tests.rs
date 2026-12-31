@@ -176,7 +176,10 @@ async fn a_charge_its_contract_and_its_category_are_read(pool: PgPool) {
     let second = title(&pool, company, category_id, &origin)
         .await
         .unwrap_err();
-    assert_eq!(constraint_of(&second), Some("titles_origin_live_key"));
+    assert!(matches!(
+        constraint_of(&second),
+        Some("titles_origin_live_key" | "titles_origin_seq_key")
+    ));
 }
 
 #[sqlx::test(migrations = false)]

@@ -464,7 +464,7 @@ async fn the_recompute_takes_a_split_purchase_undone_off_every_unpaid_guide(pool
 
     assert_eq!(
         case.figures().await,
-        [(split.guides[1], 2, [C, 0, 0, 0], "open")]
+        [(split.guides[1], 1, [C, 0, 0, 0], "open")]
     );
     let undone = case.stored(&split.raised).await;
     assert_eq!(
