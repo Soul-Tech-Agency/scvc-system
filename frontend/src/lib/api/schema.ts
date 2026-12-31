@@ -8456,10 +8456,13 @@ export interface components {
         };
         AreaFiguresData: {
             figures: components["schemas"]["FiguresData"];
-            /** Format: uuid */
-            id: string;
+            /**
+             * Format: uuid
+             * @description `null`, as the name, on the line of the tasks without an area.
+             */
+            id: string | null;
             /** @example Silos e Armazenagem */
-            name: string;
+            name: string | null;
         };
         AreaListBody: {
             data: components["schemas"]["AreaData"][];
@@ -17976,6 +17979,11 @@ export interface components {
              * @example 24200000
              */
             contracts_to_deliver: number;
+            /**
+             * Format: int64
+             * @description What is left of the customers' credits: in `cash`, but theirs to use or get back
+             */
+            customer_credits: number;
             missing_board_prices: components["schemas"]["MissingBoardPriceData"][];
             no_cash: boolean | null;
             /** Format: int64 */
@@ -22358,7 +22366,7 @@ export interface components {
             text: string;
         };
         TaskData: {
-            area: components["schemas"]["RefData"];
+            area: components["schemas"]["RefData"] | null;
             caller_is_responsible: boolean;
             cancel_reason: string | null;
             /** Format: date */
@@ -36507,7 +36515,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description `{ moisture: true }` marks the code as moisture (umidade), `{ moisture: false }` unmarks it; `drying` counts a ticket with a moisture discount above 0 kg as grain that went through the dryer. `{ impurity: true }` and `{ impurity: false }` do the same for impurity (impureza); a code is never both. Nothing else changes */
+        /** @description `{ moisture: true }` marks the code as moisture (umidade), `{ moisture: false }` unmarks it, only for the tickets received afterwards; `drying` counts a ticket with a moisture discount above 0 kg as grain that went through the dryer. `{ impurity: true }` and `{ impurity: false }` do the same for impurity (impureza); a code is never both. Nothing else changes */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateDiscountAliasBody"];
@@ -43064,7 +43072,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description How much grain the company can still receive from third parties, computed now: `cash` (every account not removed, each in `accounts`) + `receivable` (`receivable_titles`, the open amount of the receivables of sales and fixations, plus `contracts_to_deliver`, the open sale contracts' priced quantity still to deliver and what is left of the value of those by value) − `producer_payables` (`producer_payable_titles`, the open payables of purchases, plus `pending_purchases_value`, the purchases without a price at the lousa in effect) − the value of `third_party` (per grain product, the balances of every harvest and sem safra whose owner is neither the company, nor a sócio, nor the client of an open service contract of that product, at the lousa in effect). `service_clients` lists, per client and product, the grams left out of `third_party` because of an open service contract (balances above 0 of every harvest and sem safra, never valued), by product name, then client name; empty when there is none. `per_product` is the `capacity` in grams at each lousa in effect; `no_cash` is true when `capacity` is below 0. While `missing_board_prices` lists a product with third-party grain or a purchase without a price and no lousa in effect, `capacity`, `per_product`, and `no_cash` are `null` (and `pending_purchases_value` and `producer_payables` when that product has a purchase without a price). `terms` is `null` while either payment term isn't set; dates are business days (Monday to Friday) from today in Brasília. Money in cents, quantities in grams */
+            /** @description How much grain the company can still receive from third parties, computed now: `cash` (every account not removed, each in `accounts`) − `customer_credits` (what is left of the customers' credits) + `receivable` (`receivable_titles`, the open amount of the receivables of sales and fixations, plus `contracts_to_deliver`, the open sale contracts' priced quantity still to deliver and what is left of the value of those by value) − `producer_payables` (`producer_payable_titles`, the open payables of purchases, plus `pending_purchases_value`, the purchases without a price at the lousa in effect) − the value of `third_party` (per grain product, the balances of every harvest and sem safra whose owner is neither the company, nor a sócio, nor the client of an open service contract of that product, at the lousa in effect). `service_clients` lists, per client and product, the grams left out of `third_party` because of an open service contract (balances above 0 of every harvest and sem safra, never valued), by product name, then client name; empty when there is none. `per_product` is the `capacity` in grams at each lousa in effect; `no_cash` is true when `capacity` is below 0. While `missing_board_prices` lists a product with third-party grain or a purchase without a price and no lousa in effect, `capacity`, `per_product`, and `no_cash` are `null` (and `pending_purchases_value` and `producer_payables` when that product has a purchase without a price). `terms` is `null` while either payment term isn't set; dates are business days (Monday to Friday) from today in Brasília. Money in cents, quantities in grams */
             200: {
                 headers: {
                     [name: string]: unknown;

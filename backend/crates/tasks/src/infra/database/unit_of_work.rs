@@ -143,16 +143,38 @@ const CARETAKERS: PeopleTable = PeopleTable {
                   AS person(user_id, partner_id, ordinal)",
 };
 
-const RESPONSIBLES: PeopleTable = PeopleTable {
-    delete: "DELETE FROM tasks.task_responsibles WHERE task_id = $1",
-    insert: "INSERT INTO tasks.task_responsibles (task_id, user_id, partner_id, position)
-             SELECT $1, person.user_id, person.partner_id, person.ordinal - 1
-             FROM unnest($2::uuid[], $3::uuid[]) WITH ORDINALITY
-                  AS person(user_id, partner_id, ordinal)",
-};
-
+/// Who stays keeps his row, and in it the notice of a new task that only the next version writes.
 async fn write_responsibles(conn: &mut PgConnection, task: &Task) -> Result<(), RepositoryError> {
-    write_people(conn, &RESPONSIBLES, task.id(), task.responsibles()).await
+    let people = task.responsibles();
+    let user_ids: Vec<Option<Uuid>> = people.iter().map(|p| p.user_id()).collect();
+    let partner_ids: Vec<Option<Uuid>> = people.iter().map(|p| p.partner_id()).collect();
+    for statement in [
+        "DELETE FROM tasks.task_responsibles r
+         WHERE r.task_id = $1
+           AND (r.user_id = ANY($2::uuid[]) OR r.partner_id = ANY($3::uuid[])) IS NOT TRUE",
+        "UPDATE tasks.task_responsibles r
+         SET position = person.ordinal - 1
+         FROM unnest($2::uuid[], $3::uuid[]) WITH ORDINALITY
+              AS person(user_id, partner_id, ordinal)
+         WHERE r.task_id = $1
+           AND (r.user_id = person.user_id OR r.partner_id = person.partner_id)",
+        "INSERT INTO tasks.task_responsibles (task_id, user_id, partner_id, position)
+         SELECT $1, person.user_id, person.partner_id, person.ordinal - 1
+         FROM unnest($2::uuid[], $3::uuid[]) WITH ORDINALITY
+              AS person(user_id, partner_id, ordinal)
+         WHERE NOT EXISTS (
+           SELECT 1 FROM tasks.task_responsibles r
+           WHERE r.task_id = $1
+             AND (r.user_id = person.user_id OR r.partner_id = person.partner_id))",
+    ] {
+        sqlx::query(statement)
+            .bind(task.id())
+            .bind(&user_ids)
+            .bind(&partner_ids)
+            .execute(&mut *conn)
+            .await?;
+    }
+    Ok(())
 }
 
 async fn write_sector(

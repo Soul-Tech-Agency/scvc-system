@@ -18,7 +18,8 @@ pub struct TaskSummary {
     pub month: Month,
     pub total: Figures,
     pub responsibles: Vec<(PersonRef, Figures)>,
-    pub areas: Vec<(Uuid, Figures)>,
+    /// `None` is the line of the tasks without an area.
+    pub areas: Vec<(Option<Uuid>, Figures)>,
 }
 
 pub struct SummarizeTasksResponse {
@@ -30,7 +31,7 @@ pub struct SummarizeTasksUseCase {
     lookups: Lookups,
 }
 
-fn lines(figures: BTreeMap<Uuid, Figures>) -> Vec<(Uuid, Figures)> {
+fn lines(figures: BTreeMap<Option<Uuid>, Figures>) -> Vec<(Option<Uuid>, Figures)> {
     figures
         .into_iter()
         .filter(|(_, figures)| !figures.is_empty())
@@ -75,7 +76,7 @@ impl SummarizeTasksUseCase {
 
         let mut total = Figures::default();
         let mut responsibles: BTreeMap<PersonRef, Figures> = BTreeMap::new();
-        let mut areas: BTreeMap<Uuid, Figures> = BTreeMap::new();
+        let mut areas: BTreeMap<Option<Uuid>, Figures> = BTreeMap::new();
         for task in &tasks {
             let facts = TaskFacts {
                 status: task.status(),
@@ -109,7 +110,14 @@ impl SummarizeTasksUseCase {
             )
         });
         let mut areas = lines(areas);
-        areas.sort_by_key(|(id, _)| (labels.area(*id).map(|area| area.name().to_lowercase()), *id));
+        areas.sort_by_key(|(id, _)| {
+            let area = id.and_then(|id| labels.area(id));
+            (
+                id.is_none(),
+                area.map(|area| area.name().to_lowercase()),
+                *id,
+            )
+        });
 
         Ok(SummarizeTasksResponse {
             data: TaskSummary {
@@ -180,7 +188,7 @@ mod tests {
             .filter_map(|(person, figures)| Some((person.user_id()?, figures.open)))
             .collect();
         assert_eq!(lines, [(world.joao, 2), (world.pedro, 1)]);
-        assert_eq!(summary.areas, [(area.id(), summary.total)]);
+        assert_eq!(summary.areas, [(Some(area.id()), summary.total)]);
     }
 
     #[tokio::test]
@@ -259,7 +267,7 @@ mod tests {
             title: "Trocar lâmpada".to_string(),
             description: None,
             notes: None,
-            area_id: area.id(),
+            area_id: Some(area.id()),
             sector_id: None,
             requester_id: world.ana,
             responsibles: PersonRef::members(responsibles),
@@ -356,7 +364,7 @@ mod tests {
         assert_eq!(line(world.pedro).created_in_month, 4);
         assert_eq!(line(world.pedro).concluded_in_month, 2);
         assert_eq!(line(world.pedro).on_time_percent(), Some(50));
-        assert_eq!(summary.areas, [(area.id(), summary.total)]);
+        assert_eq!(summary.areas, [(Some(area.id()), summary.total)]);
     }
 
     #[tokio::test]
@@ -495,9 +503,9 @@ mod tests {
             .iter()
             .filter_map(|(person, _)| person.user_id())
             .collect();
-        let areas: Vec<Uuid> = response.data.areas.iter().map(|(id, _)| *id).collect();
+        let areas: Vec<Option<Uuid>> = response.data.areas.iter().map(|(id, _)| *id).collect();
         assert_eq!(people, [world.joao, world.pedro]);
-        assert_eq!(areas, [balanca.id(), silos.id()]);
+        assert_eq!(areas, [Some(balanca.id()), Some(silos.id())]);
         assert_eq!(response.data.total.open, 2);
     }
 
