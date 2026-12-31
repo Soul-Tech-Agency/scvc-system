@@ -1797,6 +1797,7 @@ impl TicketData {
     }
 }
 
+/// Without `ticket:read`, the answer to a write leaves out what the 201 of `POST /tickets` lists
 #[derive(Debug, Serialize, ToSchema)]
 pub struct TicketBody {
     data: TicketData,
@@ -1824,32 +1825,33 @@ impl TicketBody {
     }
 
     pub(super) fn new(ticket: &Ticket, labels: &TicketLabels, actor: &Actor) -> Self {
-        Self {
-            data: TicketData::new(
+        let reads = actor.has("ticket:read");
+        let built = |labels: &TicketLabels| {
+            TicketData::new(
                 ticket,
                 labels,
                 sees_balance_quantity(actor),
                 sees_title_amounts(actor),
-                true,
+                reads,
                 actor,
-            ),
+            )
+        };
+        if reads {
+            return Self {
+                data: built(labels),
+            };
         }
-    }
-
-    /// The answer to who sends tickets and can't read them, as the scale's key: the ticket and its
-    /// situation, without a name the sender didn't send and without what people wrote or decided.
-    fn to_a_sender(ticket: &Ticket, labels: &TicketLabels, actor: &Actor) -> Self {
-        let mut body = Self::new(ticket, &labels.without_names(), actor);
-        let data = &mut body.data;
+        let mut data = built(&labels.without_names());
         data.corrections.clear();
         data.do_not_post = None;
         data.scale_change = None;
-        data.scale_changes = None;
         data.scale_removal = None;
-        data.scale_removals = None;
         data.single_discount = None;
         data.weight_check = None;
-        body
+        for participant in &mut data.participants {
+            participant.name = None;
+        }
+        Self { data }
     }
 }
 
@@ -1972,7 +1974,7 @@ fn catch_up_id(actor: &Actor, headers: &HeaderMap) -> Result<Option<String>, Reg
         description = "A finished ticket, as the scale automation sends it. `changed_at_scale_at` is optional: the time of the scale log's mark that announced a change, kept on the change it opens. Only `scale_id`, `external_id`, `scale_code`, `direction`, the two weights (whole kilograms), and the two weighing times (ISO 8601 with offset) are required. A plate keeps only its letters and digits, and one left empty is ignored. A product, participant, or discount without a code is ignored; one with a code and no name keeps its code, with `name` `null`. `third_party` absent is `false`. `event_id` is optional: the scale's unique id of this send (up to 200 characters, trimmed, no control characters), the same on every retry of the send and a new one for each new send; without it, a resend is told from a change by its content. Decimals (`measured_value`, `discount_percentage`, and a discount's `weight_kg`) may be numbers or strings; a discount's `weight_kg` has up to 3 decimal places (grams), sent exactly as the scale computed it"
     ),
     responses(
-        (status = 201, description = "The ticket, created; its codes became aliases of the scale, and it went to the stock (`requested`), waits for links (`awaiting_links`), or never goes (`skipped`). Without `ticket:read`, as the scale's key, this answer and the 200 leave out what the sender didn't send: the names of the scale, the registry and people, who answers for the scale, and the linked product's category and unit come empty, so does the list of corrections of a corrected ticket, and no mark, decision, or change or deletion at the scale is shown", body = TicketBody),
+        (status = 201, description = "The ticket, created; its codes became aliases of the scale, and it went to the stock (`requested`), waits for links (`awaiting_links`), or never goes (`skipped`). Without `ticket:read`, as the scale's key, this answer and the 200 have no name of the scale, a participant, the linked product or a person, nor who answers for the scale or the linked product's category and unit; the list of corrections of a corrected ticket is empty, and no mark, decision, or change or deletion at the scale is shown", body = TicketBody),
         (status = 200, description = "The scale already sent this ticket. The ticket as it is now, unchanged, with an `event_id` already applied and the same data; with a new `event_id` and the data the scale sent last or the ticket's current data; or without `event_id` and the data as first sent, as last sent, or as it is now after a correction. With other data, the ticket updated with them, with a correction without a user (\"Corrigido pela balança\"), and checked for the stock again", body = TicketBody),
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
@@ -2044,12 +2046,10 @@ pub async fn register(
     } else {
         StatusCode::OK
     };
-    let answer = if actor.has("ticket:read") {
-        TicketBody::new(&response.data, &response.labels, &actor)
-    } else {
-        TicketBody::to_a_sender(&response.data, &response.labels, &actor)
-    };
-    Ok((status, Json(answer)))
+    Ok((
+        status,
+        Json(TicketBody::new(&response.data, &response.labels, &actor)),
+    ))
 }
 
 #[utoipa::path(
@@ -2303,7 +2303,7 @@ pub async fn get(
         description = "A correction: `reason` (3 to 10,000 characters) and only the fields that change. `product`, each role in `participants`, and each discount take an alias id of the ticket's scale (`null` removes the product or the participant); `discounts` is the whole new list, each `weight_kg` with up to 3 decimal places, as a number or a string. `tractor_plate` `null` clears it, except on a manual ticket that has one, where a new plate has at least one digit (`invalid`); `trailer_plates` is the whole new list. A manual ticket takes registry ids instead: `product_id`, `partners` (each role a partner id or `null`; the producer or `own_stock: true`, never both), `source_document` (`null` clears it), at most 5 trailer plates, and `manual_discounts`: the whole new list by percentage, the kilograms worked out by the system, as they are again when the weights change. On any ticket, `weight_confirmed: true` when the gross weight changes to 60.000 kg or more (above 100.000 kg it is refused); on a manual ticket `scale_code`, `third_party`, `product`, `participants`, and `discounts` are `invalid`, and on a scale ticket the manual fields are `invalid`. Any other field answers 400"
     ),
     responses(
-        (status = 200, description = "The corrected ticket, with the new correction. After a change to a field that moves the stock, a ticket marked `third_party` is `skipped`; a `skipped` or `awaiting_links` one goes through the stock check again (it may become `requested`); a `rejected` or `reverted` one keeps its status", body = TicketBody),
+        (status = 200, description = "The corrected ticket, with the new correction (without `ticket:read`, not shown). After a change to a field that moves the stock, a ticket marked `third_party` is `skipped`; a `skipped` or `awaiting_links` one goes through the stock check again (it may become `requested`); a `rejected` or `reverted` one keeps its status", body = TicketBody),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `ticket:update`, or not a user: an integration key never corrects a ticket (`forbidden`)", body = ErrorBody),
