@@ -8,7 +8,7 @@ use uuid::Uuid;
 use super::expense_refunds::{expense_refunds, is_payroll_refund, refunds_by_category};
 use super::figure_rules::{
     due_amount, entry_amount, is_advance_return, is_charged, is_payroll_title,
-    manual_entries_by_category, settled_amount, settlements_by_category, still_owed,
+    manual_entries_by_category, retired_mark, settled_amount, settlements_by_category, still_owed,
 };
 use crate::application::repositories::traits::expense_report_repository::{
     ExpenseLine, ExpenseRange, ExpenseReportRepository,
@@ -86,7 +86,9 @@ pub(super) const INSTALLMENTS: &str = concat!(
      JOIN finance.categories c ON c.id = t.category_id
      WHERE i.due_on BETWEEN $2 AND $3
        AND t.company_id = $1 AND t.deleted_at IS NULL AND t.kind = 'payable'
-       AND c.kind = 'expense'
+       AND c.kind = 'expense'",
+    retired_mark!(),
+    "
      GROUP BY 1, 2, 3"
 );
 

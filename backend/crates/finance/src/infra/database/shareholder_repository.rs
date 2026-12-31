@@ -107,7 +107,8 @@ const ADVANCES: &str = "WITH advances AS (
  WHERE position <= GREATEST($3, 1)
  ORDER BY partner_id, position";
 
-/// The money paid on the bills of undone operations, less its refunds; as in `ADVANCES`, the first
+/// The money paid on the bills of undone operations, less its refunds, and what an advance paid of
+/// them, as it is money too; as in `ADVANCES`, the first
 /// line of a partner and kind always comes.
 pub(super) const RETURNS: &str = concat!(
     "WITH returns AS (
@@ -118,8 +119,9 @@ pub(super) const RETURNS: &str = concat!(
                           AND r.reversed_at IS NULL), 0)) AS amount
    FROM finance.titles t
    JOIN finance.settlements s ON s.title_id = t.id AND s.deleted_at IS NULL
-                             AND s.kind IN ('payment', 'intercompany')
+   LEFT JOIN finance.offsets o ON o.id = s.offset_id AND o.company_id = s.company_id
    WHERE t.company_id = $1 AND t.partner_id = ANY($2) AND t.origin <> 'withdrawal'
+     AND (s.kind IN ('payment', 'intercompany') OR o.purpose = 'contract_advance')
      AND t.id IN (",
     undone_bills!(),
     ")

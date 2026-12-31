@@ -109,18 +109,17 @@ async fn payables_of(
 }
 
 /// What the grain of the contract pays: the purchases whole and, of an undone one nobody owes any
-/// more, only what grain already paid.
+/// more, only what grain already paid; nothing of one whose bill was closed by its reversal.
 async fn traded_value(
     repositories: &Repositories,
     contract: &Contract,
     purchases: &[InputPurchase],
-    undone: &[Title],
+    Payables { owed, undone }: &Payables,
 ) -> Result<i64, UseCaseError> {
-    let standing = value_of(
-        purchases
-            .iter()
-            .filter(|purchase| bill_of(undone, purchase.id()).is_none()),
-    )?;
+    let left_zero = repositories.titles.undone_left_zero();
+    let standing = value_of(purchases.iter().filter(|purchase| {
+        !(left_zero && purchase.is_undone()) || bill_of(owed, purchase.id()).is_some()
+    }))?;
     if undone.is_empty() {
         return Ok(standing);
     }
@@ -188,8 +187,11 @@ pub async fn barter_value(
 ) -> Result<i64, UseCaseError> {
     let (company_id, ids) = (contract.company_id(), contract.barter_purchase_ids());
     let purchases = purchases_of(repositories, company_id, ids).await?;
-    let undone = payables_of(repositories, company_id, ids).await?.undone;
-    traded_value(repositories, contract, &purchases, &undone).await
+    if !repositories.titles.undone_left_zero() {
+        return Ok(value_of(&purchases)?);
+    }
+    let payables = payables_of(repositories, company_id, ids).await?;
+    traded_value(repositories, contract, &purchases, &payables).await
 }
 
 pub async fn barter_views(
@@ -212,7 +214,7 @@ pub async fn barter_views(
             .iter()
             .map(Offset::amount)
             .sum();
-        let value = traded_value(repositories, contract, &purchases, &payables.undone).await?;
+        let value = traded_value(repositories, contract, &purchases, &payables).await?;
         let remaining_value = (value - offset_value).max(0);
         views.insert(
             contract.id(),
@@ -539,6 +541,9 @@ mod tests {
     };
     use crate::application::usecases::fixtures::{Kit, date, sacks};
     use crate::application::usecases::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
+    use crate::application::usecases::settlement::register::{
+        RegisterSettlementRequest, RegisterSettlementUseCase,
+    };
     use crate::application::usecases::settlement::remove::{
         RemoveSettlementRequest, RemoveSettlementUseCase,
     };
@@ -1220,6 +1225,56 @@ mod tests {
 
             assert_eq!(receivable_of(&kit, sale.id()).open_amount(), received);
             assert_eq!(kit.store.state().offsets.is_empty(), undone_left_zero);
+        }
+    }
+
+    #[tokio::test]
+    async fn undone_inputs_whose_payment_was_reversed_have_nothing_to_deliver_with_the_switch_on() {
+        for (undone_left_zero, value) in [(false, 12_000_000), (true, 0)] {
+            let kit = Kit::new();
+            let (contract, purchase) = with_barter(&kit).await;
+            let bill = title_of(&kit, TitleOrigin::InputPurchase(purchase.id()));
+            let paid = RegisterSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &kit.owner(),
+                    RegisterSettlementRequest {
+                        card_id: None,
+                        installments: None,
+                        retry: None,
+                        title_id: bill.id(),
+                        version: None,
+                        installment_number: 1,
+                        account_id: kit.account("Caixa", 10_000_000).id(),
+                        amount: 5_000_000,
+                        interest: 0,
+                        discount: 0,
+                        settled_on: date("2026-04-10"),
+                    },
+                )
+                .await
+                .unwrap()
+                .data;
+            kit.store.seed(|state| {
+                state.undone_left_zero = undone_left_zero;
+                state.input_purchases[0].undo(true);
+            });
+            RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .stating_correction(Some(false))
+                .handle(
+                    &kit.owner(),
+                    RemoveSettlementRequest {
+                        id: paid.id(),
+                        reason: "Lançada em duplicidade.".to_string(),
+                    },
+                )
+                .await
+                .unwrap();
+
+            let view = view_of(&kit, &contract).await;
+
+            assert_eq!((view.value, view.remaining_value), (value, value));
+            assert_eq!(view.purchases[0].payable_open_amount, 0);
+            assert_eq!(view.purchases[0].no_longer_owed_amount, None);
         }
     }
 

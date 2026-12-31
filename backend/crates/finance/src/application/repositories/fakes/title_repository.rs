@@ -10,6 +10,7 @@ use super::{FakeFinance, paginate};
 use crate::application::repositories::traits::title_repository::{
     TitleAuthor, TitleFilter, TitlePage, TitleRepository, TitleStatusFilter,
 };
+use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::entities::title::{Title, title_status};
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
@@ -341,6 +342,10 @@ impl TitleRepository for FakeFinance {
             .collect())
     }
 
+    fn undone_left_zero(&self) -> bool {
+        self.state().undone_left_zero
+    }
+
     async fn undone_bills(
         &self,
         company_id: Uuid,
@@ -356,7 +361,20 @@ impl TitleRepository for FakeFinance {
                 .iter()
                 .filter(|title| title.company_id() == company_id && ids.contains(&title.id()))
                 .filter(|title| !title.is_removed() && !title.is_reversed())
-                .filter(|title| title.settled() > 0 && !title.is_reimbursed())
+                .filter(|title| {
+                    let reversed: i64 = state
+                        .settlements
+                        .iter()
+                        .filter(|share| share.title_id() == title.id() && !share.is_removed())
+                        .filter(|share| {
+                            state.offsets.iter().any(|offset| {
+                                Some(offset.id()) == share.offset_id() && offset.is_reversal()
+                            })
+                        })
+                        .map(Settlement::amount)
+                        .sum();
+                    title.settled() > reversed && !title.is_reimbursed()
+                })
                 .cloned()
                 .collect()
         };

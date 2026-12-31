@@ -15,6 +15,7 @@ use crate::enterprise::entities::shareholder_bill_mark::ShareholderBillMark;
 use crate::enterprise::entities::shareholder_reference_price::ShareholderReferencePrice;
 use crate::enterprise::entities::title::{Installment, Title};
 use crate::enterprise::value_objects::contract_kind::ContractKind;
+use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::{TitleOrigin, TitleOriginKind};
 use crate::enterprise::value_objects::withholding_status::WithholdingStatus;
@@ -201,10 +202,12 @@ fn return_lines(
             let paid = state.settlements.iter().filter(|settlement| {
                 settlement.title_id() == title.id()
                     && !settlement.is_removed()
-                    && matches!(
-                        settlement.kind(),
-                        SettlementKind::Payment { .. } | SettlementKind::Intercompany { .. }
-                    )
+                    && match settlement.offset_id() {
+                        None => true,
+                        Some(id) => state.offsets.iter().any(|offset| {
+                            offset.id() == id && offset.purpose() == OffsetPurpose::ContractAdvance
+                        }),
+                    }
             });
             Some(ReturnLine {
                 title_id: title.id(),

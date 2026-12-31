@@ -48,7 +48,7 @@ impl ExpenseReportRepository for FakeFinance {
             let payroll =
                 matches!(title.origin(), TitleOrigin::EmployeePayment(_)) || category.is_payroll();
             let key = (category.id(), payroll, title.partner_id());
-            if with_due {
+            if with_due && !(state.undone_left_zero && title.is_reversed()) {
                 let due: i64 = title
                     .installments()
                     .iter()
