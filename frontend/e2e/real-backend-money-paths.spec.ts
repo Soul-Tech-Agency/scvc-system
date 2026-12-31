@@ -41,9 +41,10 @@ async function refusedCode(world: World, path: string, data: unknown): Promise<s
 }
 
 async function bought(world: World, purchase: Record<string, unknown>) {
+  const { producer_id: owner_id, product_id, harvest_id, quantity } = purchase;
+  await api(world, "post", "/movements", { kind: "entry", lines: [{ product_id, harvest_id, owner_id, quantity }] });
   const { id } = await api<{ id: string }>(world, "post", "/purchases", {
     purchased_on: dayInBrasilia(),
-    confirm_negative_balance: true,
     ...purchase,
   });
   await expect
@@ -266,7 +267,7 @@ test("closes a harvest, refuses a purchase of it, and accepts it after reopening
   await expect(page).toHaveURL(/\/comercial\/fechamentos-de-safra\/[0-9a-f-]{36}$/);
   await expect(page.getByRole("heading", { level: 1, name: "Fechamento da safra Safra E2E" })).toBeVisible();
 
-  const typedAfter = { ...purchase, quantity: sacks(10), purchased_on: dayInBrasilia(), confirm_negative_balance: true };
+  const typedAfter = { ...purchase, quantity: sacks(10), purchased_on: dayInBrasilia() };
   expect(await refusedCode(world, "/purchases", typedAfter)).toBe("harvest_closing_in_force");
 
   await page.getByRole("button", { name: "Mais ações do fechamento" }).click();
@@ -333,4 +334,36 @@ test("buys 400 sc on a contract with 300 sc left at two prices, R$ 45.000,00 in 
     )
     .toEqual([4_500_000]);
   await expect(page.getByText(/R\$\s45\.000,00/).first()).toBeVisible();
+});
+
+test("refuses a purchase above what the producer has and accepts what he has", async ({ page }) => {
+  test.setTimeout(150_000);
+  const world = await newWorld(page, "saldo");
+  const soy = await grain(world);
+  const producer = await newPartner(world, "Produtor E2E", "producer");
+  await api(world, "post", "/movements", {
+    kind: "entry",
+    lines: [{ product_id: soy.productId, harvest_id: soy.harvestId, owner_id: producer.id, quantity: sacks(100) }],
+  });
+  const purchases = () => api<{ quantity: number }[]>(world, "get", "/purchases");
+
+  await open(page, `/comercial/compras/nova?produtor=${producer.id}&produto=${soy.productId}&safra=${soy.harvestId}`);
+  const quantity = page.getByRole("textbox", { name: "Quantidade", exact: true });
+  await quantity.fill("150");
+  await page.getByRole("radio", { name: "Definir depois" }).check();
+  await page.getByRole("radio", { name: "Sim, a nota já está aqui" }).check();
+  const submit = page.getByRole("button", { name: "Registrar compra", exact: true });
+  await submit.click();
+  await expect(
+    page.getByText("O produtor tem 100,00 sc (6.000 kg) nesta safra. A compra não pode passar disso.").first(),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Lançar assim" })).toHaveCount(0);
+  expect(await purchases()).toHaveLength(0);
+  await checkAccessible(page);
+  await picture(page, "compra-acima-do-saldo");
+
+  await quantity.fill("100");
+  await submit.click();
+  await expect(page).toHaveURL(/\/comercial\/compras\/[0-9a-f-]{36}$/);
+  expect(await purchases()).toEqual([expect.objectContaining({ quantity: sacks(100) })]);
 });
