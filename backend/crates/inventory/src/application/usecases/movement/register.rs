@@ -3740,7 +3740,7 @@ mod tests {
                     vec![RegisterMovementRequest {
                         direction: Some(AdjustmentDirection::Decrease),
                         reason: Some("Inventário".to_string()),
-                        ..request(MovementKind::Adjustment, vec![line(&world.soybean, 600)])
+                        ..request(MovementKind::Adjustment, vec![line(&world.diesel, 600)])
                     }],
                 )
                 .await
