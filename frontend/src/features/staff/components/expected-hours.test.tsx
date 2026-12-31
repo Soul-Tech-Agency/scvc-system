@@ -346,7 +346,7 @@ describe("the coming months", () => {
     const november = await screen.findByRole("table", { name: "Ponto de novembro de 2026" });
     await waitFor(() => expect(within(november).getByRole("row", { name: /^03 ter/ })).toHaveTextContent("Férias"));
     expect(
-      screen.getByRole("heading", { name: /Folha de novembro: o mês ainda não começou$/ }),
+      screen.getByRole("heading", { name: /^Situação:\s*Folha de novembro: o mês ainda não começou$/ }),
     ).toBeInTheDocument();
     expect(screen.getByText("Você já pode ver aqui as ausências registradas para este mês.")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /folha/i })).not.toBeInTheDocument();

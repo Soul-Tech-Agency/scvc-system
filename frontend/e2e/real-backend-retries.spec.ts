@@ -784,8 +784,9 @@ test("a confirmed movement whose answer was lost leaves the partner's balance on
 });
 
 async function approveWaiting(page: Page, world: World): Promise<void> {
-  type Waiting = { id: string; manual: { approval: { version: number } } };
-  for (const { id, manual } of await world.read<Waiting[]>("/tickets?manual_approval=waiting&per_page=100")) {
+  type Waiting = { manual: { approval: { version: number } } };
+  for (const { id } of await world.read<Row[]>("/tickets?manual_approval=waiting&per_page=100")) {
+    const { manual } = await world.read<Waiting>(`/tickets/${id}`);
     const approved = await page.context().request.post(`${API_URL}/manual-tickets/${id}/approve`, {
       headers: { Origin: ORIGIN, "X-Company-Id": world.companyId },
       data: { version: manual.approval.version },
