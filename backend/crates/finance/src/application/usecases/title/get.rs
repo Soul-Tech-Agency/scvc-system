@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use std::collections::HashMap;
 
-use super::{TitleView, label_ids};
+use super::{TitleView, hide_payroll, label_ids};
 use crate::application::ports::partner_directory::PartnerPaymentAccount;
 use crate::application::repositories::traits::document_repository::RefundProof;
 use crate::application::repositories::traits::purchase_withholding_repository::WaitingGuide;
@@ -122,12 +122,13 @@ impl GetTitleUseCase {
     ) -> Result<GetTitleResponse, UseCaseError> {
         actor.require("title:read")?;
 
-        let title = self
+        let mut title = self
             .repositories
             .titles
             .find(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("title"))?;
+        hide_payroll(&self.repositories, actor, vec![&mut title]).await?;
         let settlements = self
             .repositories
             .settlements
@@ -420,6 +421,7 @@ impl GetTitleUseCase {
 mod tests {
     use super::*;
     use crate::application::ports::partner_directory::PartnerPix;
+    use crate::application::usecases::document::PAYROLL_LINE;
     use crate::application::usecases::fixtures::{Kit, date};
     use crate::application::usecases::settlement::register::{
         RegisterSettlementRequest, RegisterSettlementUseCase,
@@ -431,6 +433,7 @@ mod tests {
     use crate::enterprise::entities::intercompany_payment::{
         ExpenseSide, IntercompanyPayment, IntercompanyPaymentData, PaymentSnapshots,
     };
+    use crate::enterprise::entities::settlement::IntercompanySettlementDraft;
     use crate::enterprise::entities::title::{InstallmentDraft, TitleDraft};
     use crate::enterprise::value_objects::commission_rate::CommissionRate;
     use crate::enterprise::value_objects::payment_modality::PaymentModality;
@@ -738,6 +741,17 @@ mod tests {
     /// Owed between companies since a payment that is, may be or isn't of payroll.
     fn between_companies(kit: &Kit, payroll: Option<bool>) -> Title {
         let payment_id = Uuid::now_v7();
+        let settlement = Settlement::intercompany(IntercompanySettlementDraft {
+            company_id: kit.company_id,
+            payment_id,
+            title_id: title(kit).id(),
+            installment_number: 1,
+            amount: 1_000,
+            interest: 0,
+            discount: 0,
+            settled_on: date("2026-04-10"),
+        })
+        .unwrap();
         let title = seeded(
             kit,
             TitleKind::Payable,
@@ -749,7 +763,7 @@ mod tests {
             link_id: None,
             expense: Some(ExpenseSide {
                 company_id: kit.company_id,
-                settlement_id: Uuid::now_v7(),
+                settlement_id: settlement.id(),
                 payable_title_id: title.id(),
             }),
             account: None,
@@ -766,8 +780,10 @@ mod tests {
             created_at: chrono::Utc::now(),
             reversal: None,
         });
-        kit.store
-            .seed(|state| state.intercompany_payments.push(payment.clone()));
+        kit.store.seed(|state| {
+            state.settlements.push(settlement.clone());
+            state.intercompany_payments.push(payment.clone());
+        });
         title
     }
 
@@ -782,6 +798,24 @@ mod tests {
 
             assert_eq!(author.is_none(), hidden, "{payroll:?}");
             assert!(get_as(&kit, &kit.owner(), &title).await.author.is_some());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_bill_between_companies_of_a_payroll_payment_is_named_only_to_who_sees_the_payroll() {
+        let kit = Kit::new();
+        let clerk = kit.member(&["title:read"]);
+        let assistant = kit.owner().with_assistant_connection(Uuid::now_v7());
+        for (payroll, hidden) in [(Some(true), true), (None, true), (Some(false), false)] {
+            let bill = between_companies(&kit, payroll);
+            for actor in [&clerk, &assistant] {
+                let read = get_as(&kit, actor, &bill).await.data.title;
+
+                let text = if hidden { PAYROLL_LINE } else { "Contrato" };
+                assert_eq!(read.description(), text, "{payroll:?}");
+            }
+            let read = get_as(&kit, &kit.owner(), &bill).await.data.title;
+            assert_eq!(read.description(), "Contrato");
         }
     }
 

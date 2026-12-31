@@ -2,8 +2,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { ApiError } from "@/lib/api/api-error";
 import { dataOf } from "@/lib/api/client";
+import { EMPLOYEE_PAYMENTS_PER_PAGE, fetchEmployeePayments, type EmployeePayment } from "@/lib/records/employee-payments";
 
-import { linesForNet, type ReconciliationRow } from "../lib/reconciliation";
+import { advancesTakenFrom, linesForNet, sumOf, type ReconciliationRow } from "../lib/reconciliation";
 import { payrollApi } from "./client";
 import { reconciliationKeys } from "./keys";
 
@@ -22,11 +23,32 @@ export function useReconciliation(competence: string) {
   });
 }
 
-async function applyNet({ net, payments }: ReconciliationRow): Promise<void> {
+async function fetchMonthSalaries(month: string, signal?: AbortSignal): Promise<EmployeePayment[]> {
+  const salaries: EmployeePayment[] = [];
+  for (let page = 1; ; page += 1) {
+    const { data, meta } = await fetchEmployeePayments(
+      { kind: "salary", status: "registered", from_month: month, to_month: month, page, per_page: EMPLOYEE_PAYMENTS_PER_PAGE },
+      signal,
+    );
+    salaries.push(...data);
+    if (data.length === 0 || page * EMPLOYEE_PAYMENTS_PER_PAGE >= meta.total) return salaries;
+  }
+}
+
+export function useMonthSalaries(month: string, { enabled }: { enabled: boolean }) {
+  return useQuery({
+    queryKey: reconciliationKeys.salaries(month),
+    queryFn: ({ signal }) => fetchMonthSalaries(month, signal),
+    enabled,
+  });
+}
+
+async function applyNet({ row, advances }: { row: ReconciliationRow; advances: number }): Promise<void> {
+  const { net, payments } = row;
   const [shown] = payments;
   const params = { path: { id: shown.id } };
   const salary = dataOf(await payrollApi.GET("/employee-payments/{id}", { params })).data;
-  if (salary.amount !== shown.amount) {
+  if (salary.amount !== shown.amount || sumOf(advancesTakenFrom(row, [salary])) !== advances) {
     throw new ApiError({
       status: 409,
       code: SALARY_CHANGED_CODE,

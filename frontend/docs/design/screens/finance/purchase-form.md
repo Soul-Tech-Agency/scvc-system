@@ -76,13 +76,17 @@ A spot purchase, desktop:
 |                                                                  |
 | O pagamento                                                      |
 | (•) Uma conta no vencimento    ( ) Parcelar                      |
-| A conta a pagar vence em 09/03/2026.                             |
+| Vencimento                                                       |
+| [ 16/03/2026 ]                                                   |
+| A conta a pagar vence em 16/03/2026: 5 dias úteis depois da      |
+| compra, o prazo padrão da companhia.                             |
 |                                                                  |
 | Resumo                                                           |
 |   Preço                 R$ 61,00 / sc  (lousa R$ 59,00 + adicional R$ 2,00) |
 |   Valor da compra       R$ 21.960,00                             |
 |   Funrural (1,63%)      − R$ 357,95                              |
 |   A pagar ao produtor   R$ 21.602,05                             |
+|   Vencimento            16/03/2026                               |
 | Vai para a guia do mês: R$ 357,95.                               |
 |                                                                  |
 |     [ Cancelar ] [ Registrar e adicionar outra ] [ Registrar compra ] |
@@ -143,6 +147,7 @@ Phone (360 px): one column; the three price options stack as 44 px rows; the qua
 | Impostos retidos | `WithholdingTaxesField` (`purchase-withholding-form.md`): one `Checkbox` per active tax, each with the percentage and where its starting choice came from. Shown only after the producer is chosen, only when the company has an active tax, and (to be read) only with `withholding_tax:read` | no (none is valid) | the producer's own setting for each tax (`GET /producer-withholdings/{producer_id}`: "retido na nota" or "na folha"), else the tax's default | "Os impostos retidos somam 100% ou mais do valor da compra." (the sum of the checked rates reaching 100%) · from the API: `withholding_tax_inactive` | `withholding_tax_ids` (the whole list shown, empty when none) |
 | Por que esta compra fica sem o imposto? | `WithholdingReasonField`: one line, no limit shown, right under the taxes, with "Pelo menos 10 caracteres. Os donos da companhia recebem um aviso com este motivo." Shown only while a tax the producer would have withheld is unchecked; never with "Não tem nota", which is its own reason (user, 2026-12-29) | while shown | empty | "Diga por que esta compra fica sem o imposto." · "Escreva o motivo com pelo menos 10 caracteres." | `withholding_reason` (sent only while shown) |
 | Como pagar | `RadioGroup`: "Uma conta, no vencimento" and "Parcelar" | yes (when priced) | "Uma conta, no vencimento" | — | `installments` present or absent |
+| Vencimento | `DateInput` (`default-term.md`), only with "Pela lousa do dia" and a single conta | yes | the company's term for producers, from the day of the purchase; that day without a term | "Informe uma data." · "Data inválida. Use dd/mm/aaaa." · "O vencimento não pode ser antes da data da compra." | `due_on`: the date shown, typed or not |
 | Parcelas | `InstallmentsField` (6.14), expected total = the purchase's **net value** (the value of the purchase minus the taxes checked; the value itself when none is) | when "Parcelar" | one parcela | the messages of 6.14 · from the API: `installments_total_mismatch` ("O total das parcelas deve ser igual ao valor a pagar ao produtor (o valor da compra menos os impostos retidos).") | `installments[]` |
 
 **Rules the screen follows (the API enforces them):**
@@ -193,7 +198,7 @@ A purchase without a time (registered before the field existed), only in the "De
 
 ### The summary and the due date
 
-"Resumo" is computed on the screen as the backend does (7.1, `valueOf`): the price per saca is the entry's price plus the adicional; the value is `quantity × price ÷ 60.000` rounded half up. It is a `dl` with two rows, **Preço** and **Valor**, and a third, **Vencimento**, only for "Definir depois". **With taxes checked** (and a price), "Valor" is called **Valor da compra** and is followed by one row per checked tax ("{nome} ({percentual}%)", the amount with the minus sign, `text-destructive` not used: the sign and the word carry it) and a last row, **A pagar ao produtor**, the net value. A company or a purchase with no tax checked keeps the two-row summary of before. The price row carries its detail in `text-muted-foreground` beside the figure:
+"Resumo" is computed on the screen as the backend does (7.1, `valueOf`): the price per saca is the entry's price plus the adicional; the value is `quantity × price ÷ 60.000` rounded half up. It is a `dl` with two rows, **Preço** and **Valor**, and a last one, **Vencimento**: the date of the field above, or the sentence of the due line for "Definir depois" (absent with a contract or parcelas, whose line is right above). **With taxes checked** (and a price), "Valor" is called **Valor da compra** and is followed by one row per checked tax ("{nome} ({percentual}%)", the amount with the minus sign, `text-destructive` not used: the sign and the word carry it) and a last row, **A pagar ao produtor**, the net value. A company or a purchase with no tax checked keeps the two-row summary of before. The price row carries its detail in `text-muted-foreground` beside the figure:
 
 | Priced by | Detail beside "Preço" |
 |---|---|
@@ -205,11 +210,11 @@ A purchase without a time (registered before the field existed), only in the "De
 
 With no price yet the row is "—", and so is "Valor" until the quantity is typed. A hidden polite status repeats the summary in one sentence, at most once per second ("Preço R$ 61,00 / sc (lousa R$ 59,00 + adicional R$ 2,00). Valor da compra R$ 21.960,00. Funrural R$ 357,95. A pagar ao produtor R$ 21.602,05. Vai para a guia do mês: R$ 357,95. A conta a pagar vence em 09/03/2026.").
 
-The **due line** says when the conta falls due, from the table of "Titles". It sits in "O pagamento", under the options of "Como pagar" and tied to them by `aria-describedby`; the block is absent for "Definir depois", where "Vencimento" in the Resumo says it instead. A sale's dialog (`sale.md`) writes the same lines with "A conta a receber" and "venda".
+The **due line** says when the conta falls due, from the table of "Titles". It sits in "O pagamento", under the options of "Como pagar" and tied to them by `aria-describedby` (with the lousa and a single conta, under the field "Vencimento" and tied to it); the block is absent for "Definir depois", where "Vencimento" in the Resumo says it instead. A sale's dialog (`sale.md`) writes the same lines with "A conta a receber" and "venda".
 
 | Priced by | Due line |
 |---|---|
-| The lousa of the day | "A conta a pagar vence em {data da compra}." |
+| The lousa of the day | the lines of `default-term.md`; without a term, "A conta a pagar vence em {data da compra}." |
 | A fixed contract, a prazo with days | "…vence em {data + dias}, {N} dias depois da compra." (1 day: "1 dia depois da compra"; 0 days: "…vence em {data da compra}." with no tail) |
 | A contract with a fixed date | "…vence em {data do contrato}." (when it has passed: "…vence em {data da compra}: a data do contrato já passou.", Q40) |
 | A contract sobre rodas | "…vence em {data da compra}." |
@@ -222,12 +227,12 @@ The **due line** says when the conta falls due, from the table of "Titles". It s
 | Action | What it does | Call |
 |---|---|---|
 | Registrar compra (a contract a fixar: "Registrar fixação"; submit; Enter) | on 201: toast "Compra registrada." ("Fixação registrada."), goes to `/comercial/compras/{id}`, where the page waits for the stock (6.13) | `POST /purchases` (`finance_purchase_register`) |
-| Registrar e adicionar outra | registers, shows the toast, keeps the product, the harvest, the date, and the way of pricing; the time is not carried; clears the producer, the quantity, the contract, the adicional, the answer about the note and the parcelas; focus on "Produtor" | `POST /purchases` |
+| Registrar e adicionar outra | registers, shows the toast, keeps the product, the harvest, the date, and the way of pricing; the time is not carried; clears the producer, the quantity, the contract, the adicional, the answer about the note, the due date typed and the parcelas; focus on "Produtor" | `POST /purchases` |
 | Usar tudo | fills the quantity with the producer's exact balance in the chosen harvest | none |
 | Lançar lousa | opens the dialog of `board-prices.md` | `POST /board-prices` |
 | Cancelar | back to `/comercial/compras` (or to the contract, when it came from one); with unsaved changes, asks "Descartar as alterações?"; a new one without `purchase:read` goes to `/`, and the list in the breadcrumb is not a link | none |
 
-**The request** is `producer_id`, `product_id`, `harvest_id` (`null` for sem safra), `quantity` (grams), `purchased_on` (`yyyy-MM-dd`, not in the future), `purchased_at` (the moment, with the Brasília offset), and **one** of `spot_price: { board_price_id, premium }`, `contract: { contract_id, board_price_id }` (`board_price_id` only for a contract a fixar), or neither; `withholding_tax_ids` (the checked taxes, possibly empty; absent when the member cannot read the taxes); and `installments` (`[{ due_on, amount }]`) when the person chose to split, only with a price and adding up to the purchase's **net value** (the purchase's value minus the taxes withheld). The answer (201) is the purchase, with `stock_movement_id` still `null`. When it came from a contract, the producer, product, and harvest are the contract's and are shown as `LabeledValue`s with the link "Esta compra não é deste contrato? Registrar uma compra comum" (which drops `contrato` and unlocks the three).
+**The request** is `producer_id`, `product_id`, `harvest_id` (`null` for sem safra), `quantity` (grams), `purchased_on` (`yyyy-MM-dd`, not in the future), `purchased_at` (the moment, with the Brasília offset), and **one** of `spot_price: { board_price_id, premium }`, `contract: { contract_id, board_price_id }` (`board_price_id` only for a contract a fixar), or neither; `due_on` with `spot_price` and no `installments` (the date shown; absent while the default isn't known); `withholding_tax_ids` (the checked taxes, possibly empty; absent when the member cannot read the taxes); and `installments` (`[{ due_on, amount }]`) when the person chose to split, only with a price and adding up to the purchase's **net value** (the purchase's value minus the taxes withheld). The answer (201) is the purchase, with `stock_movement_id` still `null`. When it came from a contract, the producer, product, and harvest are the contract's and are shown as `LabeledValue`s with the link "Esta compra não é deste contrato? Registrar uma compra comum" (which drops `contrato` and unlocks the three).
 
 ## States and texts
 
@@ -267,7 +272,7 @@ The same rules as in `title-form.md`, "Sending again". What is particular here:
 - **The quantity** goes again in the same grams, also when it was typed as the balance shown and that balance is now zero.
 - After a lost answer or an earlier record the purchases, the contas a pagar, the contracts, the commissions and the stock balances are read again. "Disponível:" shows the new balance, but the harvest already in the form stays, also when it was the suggested one, so what goes again is the same purchase.
 - The stock and what is left in the contract are the API's to check: a purchase already saved is answered as such, also when its grain no longer fits.
-- **Lost answer:** the clock stops. Date and time keep the instant that was sent, and the resend carries the same `purchased_on`, `purchased_at` and lousa, so the same key finds the same request. Released when the person edits the date or the time, or on any other answer. A confirmation above the contract resends the same instant.
+- **Lost answer:** the clock stops. Date and time keep the instant that was sent, and the resend carries the same `purchased_on`, `purchased_at`, `due_on` and lousa, so the same key finds the same request. Released when the person edits the date or the time, or on any other answer. A confirmation above the contract resends the same instant.
 - A date the person never typed follows the day after midnight. A form opened again after a lost answer has a new instant (unless the same date and time are typed), so the API answers `idempotency_key_reused` when the purchase was saved.
 
 ## Responsive

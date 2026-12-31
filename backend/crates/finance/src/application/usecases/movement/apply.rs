@@ -19,6 +19,7 @@ use crate::application::usecases::company_withdrawal;
 use crate::application::usecases::freight::freight_json;
 use crate::application::usecases::input_purchase::input_purchase_json;
 use crate::application::usecases::payment_load::PaidLoad;
+use crate::application::usecases::period_lock::closed_months;
 use crate::application::usecases::purchase::purchase_json;
 use crate::application::usecases::purchase_request_expense::input_purchase_changed;
 use crate::application::usecases::reversal::{caused_by_event, retire_undone, reversals_json};
@@ -37,7 +38,7 @@ use crate::enterprise::entities::waiver_shortfall_charge::{
     LevelingSubject, WaiverChange, WaiverContract,
 };
 use crate::enterprise::entities::withdrawal::{Withdrawal, WithdrawalDraft};
-use crate::enterprise::value_objects::calendar::date_of;
+use crate::enterprise::value_objects::calendar::{date_of, first_of_month};
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::company_withdrawal_status::CompanyWithdrawalStatus;
@@ -382,6 +383,7 @@ impl ApplyMovementUseCase {
         }
     }
 
+    /// An event can't be refused: a bill whose term ends in a closed month is due on the sale's day.
     async fn sale_to_producer(
         &self,
         actor: &Actor,
@@ -456,10 +458,21 @@ impl ApplyMovementUseCase {
                     system_category(&self.repositories, actor, SystemCategory::GrainSale).await?;
                 let name =
                     product_name(&self.ports, actor.company_id(), movement.product_id).await?;
+                let due_on = settings.sale_due(sale.sold_on(), sale.sold_on());
+                let closed = closed_months(
+                    &self.repositories,
+                    actor.company_id(),
+                    &[first_of_month(due_on)],
+                )
+                .await?;
                 title = sale_title_due_on(
                     &sale,
                     None,
-                    settings.sale_due(sale.sold_on()),
+                    if closed.is_empty() {
+                        due_on
+                    } else {
+                        sale.sold_on()
+                    },
                     name.as_deref(),
                     category.id(),
                 )?;
@@ -2449,6 +2462,20 @@ mod tests {
         assert_eq!(
             kit.store.live_titles()[0].installments()[0].due_on(),
             date("2026-03-12")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_sale_to_a_producer_whose_term_ends_in_a_closed_month_is_due_on_its_day() {
+        let kit = Kit::new();
+        kit.payment_terms(Some(30), None);
+        kit.store.close_month(kit.company_id, date("2026-04-01"));
+
+        apply(&kit, typed_sale(&kit, 6_500)).await.unwrap();
+
+        assert_eq!(
+            kit.store.live_titles()[0].installments()[0].due_on(),
+            date("2026-03-10")
         );
     }
 

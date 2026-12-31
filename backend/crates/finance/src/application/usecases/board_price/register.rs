@@ -15,7 +15,7 @@ use crate::application::usecases::{
     Labels, Ports, Repositories, conflict, find_product, load_labels, rule, system_category,
 };
 use crate::enterprise::entities::board_price::BoardPrice;
-use crate::enterprise::value_objects::calendar::{date_of, first_of_month};
+use crate::enterprise::value_objects::calendar::{date_of, first_of_month, today};
 use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 
@@ -118,7 +118,7 @@ impl RegisterBoardPriceUseCase {
                 let title = sale_title_due_on(
                     &sale,
                     None,
-                    settings.sale_due(sale.sold_on()),
+                    settings.sale_due(sale.sold_on(), today()),
                     Some(&product.name),
                     category.id(),
                 )?;
@@ -195,6 +195,7 @@ mod tests {
     use crate::application::usecases::fixtures::{Kit, date, moment, sacks};
     use crate::enterprise::entities::sale::{Sale, SaleDraft};
     use crate::enterprise::value_objects::commercial_status::CommercialStatus;
+    use crate::enterprise::value_objects::payment_terms::add_business_days;
     use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
     fn request(product_id: Uuid, effective_at: Option<&str>) -> RegisterBoardPriceRequest {
@@ -379,7 +380,10 @@ mod tests {
             .unwrap();
         assert_eq!(title.amount(), 130_000);
         assert_eq!(title.partner_id(), Some(kit.producer));
-        assert_eq!(title.installments()[0].due_on(), date("2026-03-12"));
+        assert_eq!(
+            title.installments()[0].due_on(),
+            add_business_days(today(), 2)
+        );
         assert!(
             state
                 .actions

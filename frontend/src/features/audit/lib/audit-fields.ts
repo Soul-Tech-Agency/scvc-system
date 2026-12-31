@@ -117,6 +117,7 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
   due_month: "Mês do vencimento",
   reference_month: "Mês de referência",
   due_on: "Vencimento",
+  remainder_due_on: "Vencimento da parte sem contrato",
   settled_due_month: "Mês que foi pago",
   launched_due_months: "Meses lançados",
   launched_months: "Meses lançados",

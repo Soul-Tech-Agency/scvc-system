@@ -22,7 +22,7 @@ use crate::application::usecases::commercial::{
 };
 use crate::application::usecases::contract::register::check_harvest;
 use crate::application::usecases::employee_payment::salary_month::{ROUNDS, contention};
-use crate::application::usecases::period_lock;
+use crate::application::usecases::period_lock::{self, due_months};
 use crate::application::usecases::sale::reallocation::{grams_text, sacks_text};
 use crate::application::usecases::title::{InstallmentInput, capped_installments, drafts};
 use crate::application::usecases::withholding::{
@@ -393,6 +393,7 @@ impl RegisterPurchaseUseCase {
                 &purchase,
                 contract.as_ref(),
                 self.due_on,
+                purchase.purchased_on(),
             )
             .await?;
             purchase_title(
@@ -481,6 +482,7 @@ impl RegisterPurchaseUseCase {
         changes.purchases.push(Stored::New(purchase.clone()));
         changes.grain_bought = Some((grain, purchases.count));
         if let Some(title) = title {
+            changes.periods.extend(due_months(&title));
             changes.titles.push(Stored::New(title));
         }
         if let Some(contract) = contract {
@@ -943,6 +945,64 @@ mod tests {
             let after = kit.store.actions().pop().unwrap().after.unwrap();
             assert_eq!(after["due_on"], due);
         }
+    }
+
+    #[tokio::test]
+    async fn a_purchase_whose_bill_is_due_in_a_closed_month_is_not_registered() {
+        let kit = Kit::new();
+        with_stock(&kit, 1_000);
+        kit.board_price(kit.soybean.id, "2026-02-27T11:00:00Z", 6_000);
+        kit.payment_terms(None, Some(5));
+        let contract = kit.contract(
+            ContractKind::Purchase,
+            500,
+            Pricing::Fixed(6_000),
+            PaymentModality::Term,
+            Some(10),
+            None,
+        );
+        kit.store.close_month(kit.company_id, date("2026-03-01"));
+        let bought = || request(&kit, 100, "2026-02-27");
+        let by_term = || RegisterPurchaseRequest {
+            spot_price: Some(SpotPriceInput {
+                board_price_id: None,
+                premium: None,
+            }),
+            ..bought()
+        };
+        let register = async |bought: RegisterPurchaseRequest, due_on: Option<&str>| {
+            RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .choosing_due_on(due_on.map(date))
+                .handle(&kit.owner(), bought)
+                .await
+        };
+
+        for bought in [
+            by_term(),
+            RegisterPurchaseRequest {
+                contract: Some(ContractInput {
+                    contract_id: contract.id(),
+                    board_price_id: None,
+                }),
+                ..bought()
+            },
+            RegisterPurchaseRequest {
+                installments: Some(vec![InstallmentInput {
+                    due_on: date("2026-03-30"),
+                    amount: 600_000,
+                }]),
+                ..by_term()
+            },
+        ] {
+            assert!(matches!(
+                register(bought, None).await,
+                Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-03-01")
+            ));
+        }
+        assert!(kit.store.state().purchases.is_empty());
+
+        register(by_term(), Some("2026-04-10")).await.unwrap();
+        assert_eq!(kit.store.state().purchases.len(), 1);
     }
 
     #[tokio::test]

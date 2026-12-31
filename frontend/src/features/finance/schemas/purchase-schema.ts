@@ -32,6 +32,7 @@ import {
 } from "../lib/withholdings";
 import { BOARD_PRICE_MESSAGES } from "./board-price-schema";
 import type { ContractQuantityUnit } from "./contract-schema";
+import { dueDateIssue } from "./due-date";
 import { installmentIssues, installmentValues } from "./installments-schema";
 
 export const PURCHASE_MESSAGES = {
@@ -50,6 +51,7 @@ export const PURCHASE_MESSAGES = {
   premium: "Informe o adicional. Use R$ 0,00 se não houver.",
   price: "Informe o preço por saca.",
   contract: "Escolha o contrato.",
+  due: "O vencimento não pode ser antes da data da compra.",
 };
 
 export const WITHOUT_HARVEST = "sem-safra";
@@ -68,6 +70,7 @@ export type PurchasePriceInput = {
   boardPriceUnread?: boolean;
   premium: NumberFieldValue;
   price?: NumberFieldValue;
+  due?: string | null;
   contract: string | null;
   contractPricing: Pricing | null;
   contractPrice: number | null;
@@ -106,6 +109,7 @@ export const EMPTY_PRICE: PurchasePriceInput = {
   boardPricePrice: null,
   boardPriceSince: null,
   premium: 0,
+  due: null,
   contract: null,
   contractPricing: null,
   contractPrice: null,
@@ -223,9 +227,10 @@ export function priceIssues(input: PurchasePriceInput, missingBoardPrice = PURCH
 }
 
 export function priceBodyOf(input: PurchasePriceInput): UpdatePurchaseBody {
+  const due = input.due == null ? {} : { due_on: input.due };
   if (needsBoardPrice(input) && typeof input.price === "number") {
     if (input.pricing === "spot") {
-      return { spot_price: { board_price_id: input.boardPrice }, price_per_sack: input.price };
+      return { spot_price: { board_price_id: input.boardPrice }, price_per_sack: input.price, ...due };
     }
     if (input.contract !== null) {
       return { contract: { contract_id: input.contract, board_price_id: input.boardPrice }, price_per_sack: input.price };
@@ -237,6 +242,7 @@ export function priceBodyOf(input: PurchasePriceInput): UpdatePurchaseBody {
         board_price_id: input.boardPrice,
         premium: typeof input.premium === "number" ? input.premium : 0,
       },
+      ...due,
     };
   }
   if (input.pricing === "contract" && input.contract !== null) {
@@ -261,16 +267,28 @@ const priceShape = {
   boardPriceUnread: z.boolean().optional(),
   premium: z.custom<NumberFieldValue>(),
   price: z.custom<NumberFieldValue>().optional(),
+  due: z.string().nullish(),
   contract: z.string().nullable(),
   contractPricing: z.custom<Pricing | null>(),
   contractPrice: z.number().nullable(),
   contractPremium: z.number().nullable(),
 };
 
-export function purchasePriceSchema(quantity: number, remainingOf: RemainingOf, missingBoardPrice?: string) {
+export function purchasePriceSchema(
+  quantity: number,
+  remainingOf: RemainingOf,
+  missingBoardPrice?: string,
+  purchasedOn?: string,
+) {
   return z.object(priceShape).transform((values, context): PurchasePriceValues => {
-    const price = { ...values, above: aboveContractOf(values, quantity, remainingOf(values.contract)) };
+    const price = {
+      ...values,
+      due: values.pricing === "spot" ? values.due : null,
+      above: aboveContractOf(values, quantity, remainingOf(values.contract)),
+    };
     const issues = priceIssues(price, missingBoardPrice);
+    const dueIssue = dueDateIssue(price.due, purchasedOn, PURCHASE_MESSAGES.due);
+    if (dueIssue) issues.push({ path: ["due"], message: dueIssue });
     for (const issue of issues) context.addIssue({ code: "custom", message: issue.message, path: issue.path, input: values });
     if (issues.length > 0) return z.NEVER;
     return priceBodyOf(price);
@@ -341,10 +359,16 @@ export function purchaseFormSchema(
       else if (isInvalidNumber(quantity)) add(["quantity"], quantity.invalid);
       else if (quantity <= 0) add(["quantity"], QUANTITY_MESSAGES.positive);
       const moment = held ?? sentMoment(values, now(), add);
-      const price = { ...values, above: aboveContractOf(values, quantity, remaining) };
+      const price = {
+        ...values,
+        due: values.pricing === "spot" && values.payment === "single" ? values.due : null,
+        above: aboveContractOf(values, quantity, remaining),
+      };
       for (const issue of priceIssues(price, PURCHASE_MESSAGES.noBoardPrice)) {
         if (moment || issue.path[0] !== "boardPrice") add(issue.path, issue.message);
       }
+      const dueIssue = dueDateIssue(price.due, moment?.purchased_on, PURCHASE_MESSAGES.due);
+      if (dueIssue) add(["due"], dueIssue);
       const note = values.producerNote;
       if (note === null) add(["producerNote"], PRODUCER_NOTE_MESSAGES.required);
       if (note === "without" && !values.noWithholdingConfirmed) {

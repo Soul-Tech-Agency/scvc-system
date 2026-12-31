@@ -167,15 +167,19 @@ describe("a pending sale changed by someone else", () => {
     return within(await screen.findByRole("dialog")).getByRole("textbox", { name: "Preço por saca" });
   }
 
-  it("sends only the price when the buyer was not changed", async () => {
+  const dueShown = () =>
+    waitFor(() => expect(screen.getByRole("textbox", { name: "Vencimento" })).toHaveValue("12/03/2026"));
+
+  it("sends the price with its due date, and not the buyer, when the buyer was not changed", async () => {
     const success = vi.spyOn(notify, "success");
     const bodies = serve(["ok"]);
     const onOpenChange = show();
     const dialog = await screen.findByRole("dialog");
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Preço por saca" }), "5000");
+    await dueShown();
     await userEvent.click(within(dialog).getByRole("button", { name: "Definir comprador e preço" }));
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
-    expect(bodies).toEqual([{ price_per_sack: 5_000 }]);
+    expect(bodies).toEqual([{ price_per_sack: 5_000, due_on: "2026-03-12" }]);
     expect(success).toHaveBeenLastCalledWith("Venda precificada.");
   });
 
@@ -189,9 +193,10 @@ describe("a pending sale changed by someone else", () => {
     expect(boards.queries.map((query) => Object.fromEntries(query))).toEqual([
       { product_id: opened.product_id, per_page: "1" },
     ]);
+    await dueShown();
     await userEvent.click(screen.getByRole("button", { name: "Definir comprador e preço" }));
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
-    expect(bodies).toEqual([{ price_per_sack: 12_000 }]);
+    expect(bodies).toEqual([{ price_per_sack: 12_000, due_on: "2026-03-12" }]);
   });
 
   it("lets the person type over the lousa, and leaves empty what was emptied", async () => {
@@ -265,11 +270,12 @@ describe("a pending sale changed by someone else", () => {
     const dialog = await screen.findByRole("dialog");
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Preço por saca" }), "1200");
     expect((await within(dialog).findAllByText(/90% abaixo da lousa/))[0]).toBeInTheDocument();
+    await dueShown();
     await userEvent.click(within(dialog).getByRole("button", { name: "Definir comprador e preço" }));
     expect(bodies).toEqual([]);
     await userEvent.click(await within(dialog).findByRole("button", { name: "Salvar mesmo assim" }));
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
-    expect(bodies).toEqual([{ price_per_sack: 1_200 }]);
+    expect(bodies).toEqual([{ price_per_sack: 1_200, due_on: "2026-03-12" }]);
   });
 
   describe("in a sale to a producer, by transfer", () => {
@@ -292,9 +298,10 @@ describe("a pending sale changed by someone else", () => {
         /^Lousa de 10\/03\/2026 \(R\$\s60,00\) mais o acréscimo da retirada \(R\$\s10,00\): R\$\s70,00 por saca\.$/,
       );
       expect(screen.queryByText(/Confira antes de salvar/)).not.toBeInTheDocument();
+      await dueShown();
       await userEvent.click(screen.getByRole("button", { name: "Definir comprador e preço" }));
       await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
-      expect(bodies).toEqual([{ price_per_sack: 7_000 }]);
+      expect(bodies).toEqual([{ price_per_sack: 7_000, due_on: "2026-03-12" }]);
     });
 
     it("warns about the lousa without the markup", async () => {
@@ -360,9 +367,10 @@ describe("a pending sale changed by someone else", () => {
     show();
     const dialog = await screen.findByRole("dialog");
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Preço por saca" }), "5000");
+    await dueShown();
     await userEvent.click(within(dialog).getByRole("button", { name: "Definir comprador e preço" }));
     await waitFor(() => expect(success).toHaveBeenLastCalledWith("Venda precificada para Empresa C."));
-    expect(bodies).toEqual([{ price_per_sack: 5_000 }]);
+    expect(bodies).toEqual([{ price_per_sack: 5_000, due_on: "2026-03-12" }]);
   });
 
   it("takes the reread buyer after Atualizar, keeps the typed price and shows the current contract", async () => {
@@ -372,6 +380,7 @@ describe("a pending sale changed by someone else", () => {
     const dialog = await screen.findByRole("dialog");
     const price = within(dialog).getByRole("textbox", { name: "Preço por saca" });
     await userEvent.type(price, "5000");
+    await dueShown();
     await userEvent.click(within(dialog).getByRole("button", { name: "Definir comprador e preço" }));
     await userEvent.click(await within(dialog).findByRole("button", { name: "Atualizar" }));
 
@@ -380,7 +389,8 @@ describe("a pending sale changed by someone else", () => {
     expect(price).toHaveValue("50,00");
     await userEvent.click(within(dialog).getByRole("button", { name: "Definir comprador e preço" }));
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
-    expect(bodies).toEqual([{ price_per_sack: 5_000 }, { price_per_sack: 5_000 }]);
+    const sent = { price_per_sack: 5_000, due_on: "2026-03-12" };
+    expect(bodies).toEqual([sent, sent]);
   });
 
   it("takes everything from a reread behind when the person changed nothing", async () => {

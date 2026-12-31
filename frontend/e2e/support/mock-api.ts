@@ -45,6 +45,10 @@ const noticeLists: Handlers = {
   "GET /time-sheets/notices": () => notFound,
 };
 
+const noDefaultTerm: Handlers = {
+  "GET /finance/default-due": () => ({ status: 200, body: { data: { sale: null, purchase: null } } }),
+};
+
 export async function mockApi(page: Page, handlers: Handlers): Promise<string[]> {
   const calls: string[] = [];
   await page.route(`${API_URL}/**`, async (route) => {
@@ -63,7 +67,8 @@ export async function mockApi(page: Page, handlers: Handlers): Promise<string[]>
     const path = new URL(request.url()).pathname;
     calls.push(`${request.method()} ${path}`);
     let reply = notFound;
-    for (const [key, handler] of Object.entries({ ...noticeLists, ...payablesFrom(handlers["GET /titles"]), ...handlers })) {
+    const answers = { ...noticeLists, ...noDefaultTerm, ...payablesFrom(handlers["GET /titles"]), ...handlers };
+    for (const [key, handler] of Object.entries(answers)) {
       const [method, pattern] = key.split(" ");
       const params = method === request.method() ? matches(pattern, path) : null;
       if (params) {

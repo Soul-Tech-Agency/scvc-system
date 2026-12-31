@@ -1,5 +1,6 @@
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import { formatYearMonth } from "@/lib/month";
+import type { EmployeePayment } from "@/lib/records/employee-payments";
 
 import type { Employee, EmploymentKind } from "../api/employees";
 import type { SalaryLaunch } from "../api/salary";
@@ -77,6 +78,15 @@ export function editedText(launch: SalaryLaunch): string | null {
   if (!launch.scheduled_amount || launch.scheduled_amount === amount) return null;
   const difference = amount - launch.scheduled_amount;
   return `Valor editado. Pelo salário: ${formatMoney(launch.scheduled_amount)} (${formatMoney(Math.abs(difference))} a ${difference > 0 ? "mais" : "menos"}).`;
+}
+
+export function salariesWithAdvance(payments: readonly EmployeePayment[]): Set<string> {
+  return new Set(
+    payments.flatMap((payment) => [
+      ...(payment.advance_carry?.deductions ?? []).map((deduction) => deduction.salary_id),
+      ...(payment.advances_from_other_months?.length ? [payment.id] : []),
+    ]),
+  );
 }
 
 export function amountCanChange(launch: SalaryLaunch): boolean {

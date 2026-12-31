@@ -1,6 +1,7 @@
 import { server } from "@/test/msw/server";
 import { http } from "@/test/msw/http";
 import type { components } from "@/lib/api/schema";
+import type { EmployeePayment } from "@/lib/records/employee-payments";
 
 import type { SalaryLaunch, SalaryStop } from "../api/salary";
 
@@ -35,7 +36,20 @@ export function aLaunch(overrides: Partial<SalaryLaunch> = {}): SalaryLaunch {
   };
 }
 
+export function serveEmployeePayments(payments: EmployeePayment[], waiting_advances = 0) {
+  const queries: URLSearchParams[] = [];
+  const totals = { amount: 0, waiting_advances };
+  server.use(
+    http.get("/employee-payments", ({ request, response }) => {
+      queries.push(new URL(request.url).searchParams);
+      return response(200).json({ data: payments, meta: { page: 1, per_page: 100, total: payments.length, totals } });
+    }),
+  );
+  return queries;
+}
+
 export function serveSalaryLaunches(launches: SalaryLaunch[], stops: SalaryStop[] = []) {
+  serveEmployeePayments([]);
   server.use(
     http.get("/employees/{id}/salary-launches", ({ response }) =>
       response(200).json({ data: launches, stops, meta: { page: 1, per_page: 12, total: launches.length } }),

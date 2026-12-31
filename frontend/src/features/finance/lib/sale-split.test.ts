@@ -264,14 +264,17 @@ describe("what a split sends and says", () => {
 
   it("lists what ending the split reverses and creates", () => {
     const sale = aTicketToSplit({ allocations: [partA], unallocated_quantity: 57_280_200 });
-    const ended = splitEndingQuestion(sale, { buyer: "Empresa B", seesCommissions: true, price: 12_000 });
+    const ended = splitEndingQuestion(sale, { buyer: "Empresa B", seesCommissions: true, price: 12_000, due: "2026-03-17" });
     expect(ended.title).toBe("Desfazer a divisão desta venda?");
     expect(ended.lines.map(plain)).toEqual([
       "Contrato 037/2026, 19.219,8 kg (320,33 sc); a conta de R$ 38.439,60 é estornada.",
-      "Depois: uma conta a receber de R$ 153.000,00 para Empresa B, com o preço digitado para o ticket todo, em 05/03/2026.",
+      "Depois: uma conta a receber de R$ 153.000,00 para Empresa B, com o preço digitado para o ticket todo, vencendo em 17/03/2026.",
     ]);
     const blind = splitEndingQuestion(sale, { buyer: "Empresa B", seesCommissions: false, price: 12_000 });
     expect(blind.lines).toContain("As comissões do corretor dessas partes, quando existem, também são estornadas.");
+    expect(plain(blind.lines.at(-1) ?? "")).toBe(
+      "Depois: uma conta a receber de R$ 153.000,00 para Empresa B, com o preço digitado para o ticket todo.",
+    );
     const buyer = splitEndingQuestion(sale, { buyer: "Empresa C", seesCommissions: true });
     expect(buyer.lines[0]).toBe(
       "Trocar o comprador refaz as contas e as comissões das partes desta venda. Confirme para continuar.",

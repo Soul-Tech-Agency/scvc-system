@@ -33,6 +33,7 @@ describe("audit fields", () => {
     expect(fieldLabelText(["last_digits"])).toBe("4 últimos dígitos");
     expect(fieldLabelText(["bank_account_id"])).toBe("Conta do débito");
     expect(fieldLabelText(["purchased_at"])).toBe("Hora da compra");
+    expect(fieldLabelText(["remainder_due_on"])).toBe("Vencimento da parte sem contrato");
     expect(fieldLabelText(["card_id"])).toBe("Cartão");
     expect(fieldLabelText(["residue_product_id"])).toBe("Produto do resíduo");
     expect(fieldLabelText(["package_grams"])).toBe("Quilos por embalagem");

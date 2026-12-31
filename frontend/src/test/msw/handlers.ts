@@ -70,6 +70,7 @@ export const handlers = [
   http.get("/payment-account-changes", ({ response }) => response(200).json({ data: [], total: 0 })),
   http.get("/payment-account-changes/companies", ({ response }) => response(200).json({ data: [] })),
   http.get("/withholding-notices", ({ response }) => response(200).json({ data: [] })),
+  http.get("/finance/default-due", ({ response }) => response(200).json({ data: { sale: null, purchase: null } })),
   http.get("/tickets", ({ response }) =>
     response(200).json({ data: [], meta: { page: 1, per_page: 20, total: 0 } }),
   ),

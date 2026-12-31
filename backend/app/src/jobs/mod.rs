@@ -67,8 +67,8 @@ const QUICK_RUN_AT_MOST: Duration = Duration::from_secs(2 * 60);
 const EXTERNAL_RUN_EXPECTED_WITHIN: Duration = Duration::from_secs(15 * 60);
 const LONG_RUN_EXPECTED_WITHIN: Duration = Duration::from_secs(2 * 60 * 60);
 /// How many jobs of one lane run at once. A run holds the connection of its lock while its usecase
-/// takes others from the same pool, so what all the lanes hold, plus the outbox dispatcher, must
-/// stay below `MIN_DATABASE_MAX_CONNECTIONS`.
+/// takes others from the same pool, so what all the lanes hold, plus the two outbox dispatchers,
+/// must stay below `MIN_DATABASE_MAX_CONNECTIONS`.
 const RUNS_PER_LANE: usize = 1;
 
 type RunFuture = Pin<Box<dyn Future<Output = Result<usize, UseCaseError>> + Send>>;
@@ -1019,10 +1019,9 @@ mod tests {
     #[sqlx::test]
     async fn every_job_at_once_never_makes_a_request_wait_a_second(pool: PgPool) {
         let pool = small_pool(&pool).await;
-        let listener = pool.acquire().await.unwrap();
-        let dispatcher = tokio::spawn({
-            let pool = pool.clone();
-            async move {
+        let listeners = [pool.acquire().await.unwrap(), pool.acquire().await.unwrap()];
+        let dispatchers = [pool.clone(), pool.clone()].map(|pool| {
+            tokio::spawn(async move {
                 for _ in 0..40 {
                     let tx = pool.begin().await.unwrap();
                     sqlx::query("SELECT pg_sleep(0.02)")
@@ -1031,7 +1030,7 @@ mod tests {
                         .unwrap();
                     tx.commit().await.unwrap();
                 }
-            }
+            })
         });
         let stop = CancellationToken::new();
         let requests: Vec<JoinHandle<Duration>> = (0..8)
@@ -1079,8 +1078,10 @@ mod tests {
         for request in requests {
             slowest = slowest.max(request.await.unwrap());
         }
-        dispatcher.await.unwrap();
-        drop(listener);
+        for dispatcher in dispatchers {
+            dispatcher.await.unwrap();
+        }
+        drop(listeners);
         shutdown.cancel();
         for handle in handles {
             handle.await.unwrap();

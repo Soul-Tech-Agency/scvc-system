@@ -139,6 +139,7 @@ export const producerWithholdingKeys = {
 export const financeSettingsKeys = {
   all: [FINANCE_SCOPE, "settings"] as const,
   detail: () => [FINANCE_SCOPE, "settings", "detail"] as const,
+  defaultDue: () => [FINANCE_SCOPE, "settings", "default-due"] as const,
 };
 
 export const financeTicketKeys = {

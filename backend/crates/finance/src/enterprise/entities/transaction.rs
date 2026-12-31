@@ -163,6 +163,12 @@ impl Transaction {
         &self.description
     }
 
+    /// Only for what is answered: `correct` changes what is saved.
+    pub fn describe(&mut self, description: &str) -> Result<(), DomainError> {
+        self.description = DESCRIPTION.required(description)?;
+        Ok(())
+    }
+
     pub fn origin(&self) -> TransactionOrigin {
         self.origin
     }

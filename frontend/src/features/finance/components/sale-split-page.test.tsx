@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
+import { todayInBrasilia } from "@/lib/period";
 import { anInvoice, errorBody, pageOf } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
@@ -21,7 +22,7 @@ import {
   aTicketToSplit,
   sacks,
 } from "../test/factories";
-import { renderPage, serveNoInvoices, serveSale } from "../test/helpers";
+import { lastQuery, renderPage, serveDefaultDue, serveNoInvoices, serveSale } from "../test/helpers";
 import { SaleSplitPage } from "./sale-split-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -131,11 +132,78 @@ describe("SaleSplitPage", () => {
       screen.getByText("Parte do ticket está sem contrato e sem preço: a nota só sai com todo o peso precificado."),
     ).toBeInTheDocument();
     await userEvent.type(screen.getByRole("textbox", { name: /^Preço por saca da parte sem contrato/ }), "12000");
-    expect(screen.getByText(/^Venda avulsa: R\$\s114\.560,40\. A conta a receber vence em 05\/03\/2026\.$/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/^Venda avulsa: R\$\s114\.560,40\. A conta a receber vence em 05\/03\/2026\.$/),
+    ).toBeInTheDocument();
     await userEvent.click(await save());
     await waitFor(() =>
       expect(bodies).toEqual([{ version: 3, allocations: [bothLines[0]], remainder_price_per_sack: 12_000 }]),
     );
+  });
+
+  it("shows the due date the bill already has, and otherwise the company's term", async () => {
+    const asked = serveDefaultDue(() => ({ sale: { business_days: 5, due_on: "2030-01-15" } }));
+    let bill: Partial<Sale> = { title_id: TITLE_ID, title_amount: 15_300_000, title_next_due_on: "2026-03-31" };
+    serveSplit(() => aTicketToSplit({ status: "priced", price_per_sack: 12_000, value: 15_300_000, ...bill }));
+    const first = renderPage(<SaleSplitPage id={SALE_ID} />);
+    await userEvent.click(await screen.findByRole("button", { name: /^Remover a linha 2/ }));
+    expect(
+      screen.getByText(/^Venda avulsa: R\$\s114\.560,40\. A conta a receber vence em 31\/03\/2026\.$/),
+    ).toBeInTheDocument();
+    expect(asked.queries).toEqual([]);
+    first.unmount();
+
+    bill = {};
+    renderPage(<SaleSplitPage id={SALE_ID} />);
+    await userEvent.click(await screen.findByRole("button", { name: /^Remover a linha 2/ }));
+    expect(
+      await screen.findByText(
+        /^Venda avulsa: R\$\s114\.560,40\. A conta a receber vence em 15\/01\/2030: 5 dias úteis depois de hoje, o prazo padrão da companhia\.$/,
+      ),
+    ).toBeInTheDocument();
+    expect(lastQuery(asked).get("on")).toBe(todayInBrasilia());
+  });
+
+  it("never shows the contract's due date for the weight that leaves the contract", async () => {
+    serveDefaultDue(() => ({ sale: { business_days: 5, due_on: "2030-01-15" } }));
+    const bill = { title_id: TITLE_ID, title_amount: 15_300_000, title_next_due_on: "2026-04-04" };
+    serveSplit(() =>
+      aTicketToSplit({
+        ...bill,
+        status: "priced",
+        contract_id: SPLIT_CONTRACT_A,
+        value: 15_300_000,
+        unallocated_quantity: 0,
+        allocations: [aSaleAllocation({ ...bill, quantity: 76_500_000, value: 15_300_000 })],
+      }),
+    );
+    renderPage(<SaleSplitPage id={SALE_ID} />);
+    const line = await quantity(1);
+    await userEvent.clear(line);
+    await userEvent.type(line, "16500");
+    await userEvent.type(screen.getByRole("textbox", { name: /^Preço por saca da parte sem contrato/ }), "12000");
+    expect(
+      await screen.findByText(
+        /^Venda avulsa: R\$\s120\.000,00\. A conta a receber vence em 15\/01\/2030: 5 dias úteis depois de hoje, o prazo padrão da companhia\.$/,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("says when the due date can't be read, and still saves", async () => {
+    server.use(
+      http.get("/finance/default-due", ({ response }) => response.untyped(new Response(null, { status: 500 }))),
+    );
+    const bodies = serveSplit(() => aTicketToSplit());
+    renderPage(<SaleSplitPage id={SALE_ID} />);
+    await userEvent.click(await screen.findByRole("button", { name: /^Remover a linha 2/ }));
+    await userEvent.type(screen.getByRole("textbox", { name: /^Preço por saca da parte sem contrato/ }), "12000");
+    expect(
+      await screen.findByText(
+        /^Venda avulsa: R\$\s114\.560,40\. Não foi possível ver o vencimento: ele é calculado ao salvar\.$/,
+      ),
+    ).toBeInTheDocument();
+    await userEvent.click(await save());
+    await waitFor(() => expect(bodies).toHaveLength(1));
   });
 
   it("does not offer a contract twice and points the server's refusal at its line", async () => {

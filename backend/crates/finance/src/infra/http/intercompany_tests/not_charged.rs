@@ -641,6 +641,36 @@ async fn ac34_each_company_audits_its_own_side_and_only_the_other_s_name(pool: P
 }
 
 #[sqlx::test(migrations = false)]
+async fn the_history_of_a_payroll_payment_s_pair_is_read_only_by_who_sees_the_payroll(
+    pool: PgPool,
+) {
+    let world = World::new(&pool).await;
+    let api = &world.api;
+    for (mark, readers) in [
+        (Some(false), "title:read"),
+        (Some(true), "payroll:read"),
+        (None, "payroll:read"),
+    ] {
+        sqlx::query("UPDATE finance.intercompany_payments SET payroll = $1")
+            .bind(mark)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let pair = world.register(api.farm, 100).await;
+        let (status, body) = world.reverse(api.grain, &pair).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+
+        for action in ["create", "reverse"] {
+            let action = format!("finance.intercompany_settlement.{action}");
+            let copies = api.audits(&action).await;
+            for copy in &copies[copies.len() - 2..] {
+                assert_eq!(copy["read_permission"], readers, "{action} {mark:?}");
+            }
+        }
+    }
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_removed_company_refuses_it_as_a_non_owner(pool: PgPool) {
     let world = World::new(&pool).await;
     let api = &world.api;

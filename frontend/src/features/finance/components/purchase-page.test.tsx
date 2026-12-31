@@ -200,13 +200,12 @@ describe("PurchasePage", () => {
     expect(dialog).toHaveAccessibleDescription(expect.stringMatching(/Magno · 100,00\ssc · 08\/03\/2026/));
     expect(await within(dialog).findByText(/^Lousa usada: R\$/)).toBeInTheDocument();
     await waitFor(() => expect(plain(within(dialog).getByText(/^Preço:.*00$/))).toBe("Preço: R$ 120,00 / sc · Valor: R$ 12.000,00"));
-    expect(
-      within(dialog).getByText("A conta a pagar vence em 08/03/2026. Para dividi-la em parcelas, edite a conta depois."),
-    ).toBeInTheDocument();
+    expect(await within(dialog).findByText("A conta a pagar vence em 08/03/2026.")).toBeInTheDocument();
+    expect(within(dialog).getByText("Para dividir a conta a pagar em parcelas, edite a conta depois.")).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Definir preço" }));
 
     await waitFor(() => expect(success).toHaveBeenCalledWith("Preço definido."));
-    expect(bodies).toEqual([{ spot_price: { board_price_id: BOARD_PRICE_ID, premium: 0 } }]);
+    expect(bodies).toEqual([{ spot_price: { board_price_id: BOARD_PRICE_ID, premium: 0 }, due_on: "2026-03-08" }]);
     expect(await screen.findByRole("heading", { level: 2, name: "Situação: Precificada" })).toHaveFocus();
   });
 
@@ -242,8 +241,11 @@ describe("PurchasePage", () => {
       "Lousa usada: R$ 121,50 · desde 14:00 de 08/03/2026",
     );
     expect(within(dialog).queryByRole("combobox", { name: "Lousa usada" })).not.toBeInTheDocument();
+    await within(dialog).findByText("A conta a pagar vence em 08/03/2026.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Definir preço" }));
-    await waitFor(() => expect(bodies).toEqual([{ spot_price: { board_price_id: "bp3", premium: 0 } }]));
+    await waitFor(() =>
+      expect(bodies).toEqual([{ spot_price: { board_price_id: "bp3", premium: 0 }, due_on: "2026-03-08" }]),
+    );
   });
 
   it("keeps the dialog open with the reason when the purchase was priced meanwhile", async () => {
