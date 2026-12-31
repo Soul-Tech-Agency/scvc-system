@@ -7,6 +7,7 @@ use super::purchase_json;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::brokerage::{self, books_json, brokers, write_books};
 use crate::application::usecases::commercial::{title_of, undo_title};
+use crate::application::usecases::contract_advance::undo_deduction::give_back_deductions;
 use crate::application::usecases::reversal::{caused_by_event, reversals_json};
 use crate::application::usecases::{Repositories, require_system, withholding};
 use crate::enterprise::entities::purchase::Purchase;
@@ -67,7 +68,7 @@ impl RejectPurchaseUseCase {
         };
 
         let mut changes = Changes::received(request.inbox);
-        let title = title_of(
+        let mut title = title_of(
             &self.repositories,
             actor.company_id(),
             TitleOrigin::Purchase(stored.id()),
@@ -81,6 +82,16 @@ impl RejectPurchaseUseCase {
             today(),
         )
         .await?;
+        if let Some(title) = &mut title {
+            give_back_deductions(
+                &self.repositories,
+                actor,
+                cause.created_by,
+                title,
+                &mut changes,
+            )
+            .await?;
+        }
         let kept = undo_title(title, cause, &mut changes)?;
         let mut purchase = stored.clone();
         purchase.undo(kept, Some(&request.code));

@@ -421,7 +421,12 @@ pub async fn reverse(
     }
     let request = match request {
         Ok(ApiJson(request)) => request,
-        Err(rejection) => return rejection,
+        Err(rejection) => {
+            return match require_owner(&actor) {
+                Ok(_) => rejection,
+                Err(error) => error.into_response(),
+            };
+        }
     };
     let finance = &state.finance;
     match ReverseOffsetUseCase::new(finance.repositories.clone(), finance.ports.clone())

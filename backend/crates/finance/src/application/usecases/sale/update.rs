@@ -13,7 +13,8 @@ use crate::application::usecases::brokerage::{books_json, brokers, write_books};
 use crate::application::usecases::commercial::{
     NEGOTIATION_ENFORCED, allocation_title_origins, fixation_titles, reversed_amounts,
 };
-use crate::application::usecases::not_charged::origin_guard::NOT_CHARGED_LIVE;
+use crate::application::usecases::contract_advance::undo_deduction::only_deducted;
+use crate::application::usecases::not_charged::origin_guard::{DEDUCTION_LIVE, NOT_CHARGED_LIVE};
 use crate::application::usecases::period_lock;
 use crate::application::usecases::reversal::reversals_json;
 use crate::application::usecases::{
@@ -298,6 +299,8 @@ impl UpdateSaleUseCase {
                 .await?
             {
                 NOT_CHARGED_LIVE.to_string()
+            } else if only_deducted(&self.repositories, company_id, &[title_id]).await? {
+                DEDUCTION_LIVE.to_string()
             } else {
                 format!(
                     "Não é possível mudar {what}: a parte do contrato {number} já tem recebimento ou nota autorizada. Estorne as baixas ou cancele a nota antes."

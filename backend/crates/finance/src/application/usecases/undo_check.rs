@@ -9,8 +9,9 @@ use uuid::Uuid;
 use super::barter;
 use super::brokerage::{refuse_closed_bills, sale_commission_origins};
 use super::commercial::{fixation_titles, release_fixation_items, sale_title_origins, title_of};
+use super::contract_advance::undo_deduction::give_back_deductions;
 use super::not_charged::origin_guard::settled_refusal;
-use super::period_lock::{closed_months, refusal_of};
+use super::period_lock::{closed_months, refusal_of, refuse_closed};
 use super::reversal::asked_by;
 use super::sale::invoiced::refuse_undo;
 use crate::application::ports::fiscal_note_directory::FiscalNoteDirectory;
@@ -43,7 +44,9 @@ pub type UndoAccounts = BTreeMap<Uuid, i64>;
 /// the system, which reverses a ticket's stock and answers with the id only. Before it, 422
 /// `period_closed` when the Funrural of a purchase is in a closed month: its competence, which may
 /// not be the month of the movement (Q-11); or when a broker's bill the undo would lower is due in
-/// one. Then 422 `sale_invoiced` while a sale has a live NF-e, which names the account with money too.
+/// one, or when a contract's advance was deducted from the bill in one: what was only deducted goes
+/// back with the load, and is no money. Then 422 `sale_invoiced` while a sale has a live NF-e, which
+/// names the account with money too.
 pub async fn check_undo(
     repositories: &Repositories,
     notes: &dyn FiscalNoteDirectory,
@@ -85,11 +88,12 @@ pub async fn check_undo(
     }
     let mut accounts = UndoAccounts::new();
     if !origins.is_empty() {
-        let titles = repositories.titles.by_origins(company_id, &origins).await?;
+        let mut titles = repositories.titles.by_origins(company_id, &origins).await?;
+        accounts.extend(versions(&titles));
+        give_back(repositories, actor, &mut titles).await?;
         if let Some(title) = titles.iter().find(|title| title.has_settlements()) {
             return Err(refusal(repositories, actor, title).await);
         }
-        accounts.extend(versions(&titles));
     }
     for movement_id in &targets.movement_ids {
         match of_movement(repositories, notes, actor, *movement_id).await? {
@@ -98,6 +102,22 @@ pub async fn check_undo(
         }
     }
     Ok(accounts)
+}
+
+/// On copies, as the undo will do it, but refused when a deduction is of a closed month.
+async fn give_back(
+    repositories: &Repositories,
+    actor: &Actor,
+    titles: &mut [Title],
+) -> Result<(), UseCaseError> {
+    let mut months = Vec::new();
+    for title in titles {
+        let nothing = &mut Changes::default();
+        months.extend(
+            give_back_deductions(repositories, actor, actor.user_id(), title, nothing).await?,
+        );
+    }
+    refuse_closed(repositories, &months).await
 }
 
 async fn refuse_closed_competence(
@@ -234,6 +254,7 @@ async fn free_accounts(
             &mut Changes::default(),
         )
         .await?;
+        give_back(repositories, actor, &mut titles).await?;
     }
     Ok(
         match titles.into_iter().find(|title| title.has_settlements()) {

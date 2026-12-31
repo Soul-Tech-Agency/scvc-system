@@ -46,6 +46,8 @@ pub struct NotChargedShare {
     pub reversed: i64,
     /// The live `encontro` share; never part of `amount`.
     pub encontro: i64,
+    /// The live share a contract's advance settled; never part of `amount`.
+    pub advance: i64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

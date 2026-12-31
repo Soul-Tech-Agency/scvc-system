@@ -26,7 +26,8 @@ use crate::application::usecases::contract_advance::register::{
 use crate::application::usecases::contract_advance::reverse::{
     ReverseAdvanceRequest, ReverseAdvanceUseCase,
 };
-use crate::enterprise::entities::contract_advance::AdvanceReversal;
+use crate::application::usecases::contract_advance::{BillAdvance, balance};
+use crate::enterprise::entities::contract_advance::{AdvanceMoveTarget, AdvanceReversal};
 use crate::enterprise::entities::transaction::Transaction;
 
 /// The money advanced on the contract, in cents; reversed ones count in no figure
@@ -38,6 +39,65 @@ pub struct ContractAdvancesData {
     balance: i64,
     /// Oldest money first, reversed ones included
     items: Vec<ContractAdvanceData>,
+    /// The bills of the contract's loads the balance can be deducted from, the first due first, at
+    /// most 50; empty without a balance, absent while deducting is off
+    #[serde(skip_serializing_if = "Option::is_none")]
+    open_titles: Option<Vec<AdvanceOpenTitleData>>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AdvanceOpenTitleData {
+    title_id: Uuid,
+    /// The day of the load
+    load_on: NaiveDate,
+    /// The first open installment's
+    due_on: NaiveDate,
+    open_amount: i64,
+}
+
+/// What can be deducted from the bill
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TitleContractAdvanceData {
+    contract_id: Uuid,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    contract_number: Option<String>,
+    /// What the contract has in advance
+    balance: i64,
+    /// The balance, up to what the bill still owes
+    available: i64,
+    /// The taxes withheld on the purchase, already out of the bill; 0 on a sale
+    tax_withheld: i64,
+    /// The advances with something left, the oldest money first
+    items: Vec<TitleContractAdvanceItemData>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TitleContractAdvanceItemData {
+    paid_on: NaiveDate,
+    balance: i64,
+}
+
+impl From<&BillAdvance> for TitleContractAdvanceData {
+    fn from(advance: &BillAdvance) -> Self {
+        Self {
+            contract_id: advance.contract.id(),
+            contract_number: advance
+                .contract
+                .number()
+                .map(|number| number.as_str().to_string()),
+            balance: balance(&advance.lines),
+            available: advance.available,
+            tax_withheld: advance.tax_withheld,
+            items: advance
+                .lines
+                .iter()
+                .map(|line| TitleContractAdvanceItemData {
+                    paid_on: line.paid_on,
+                    balance: line.balance(),
+                })
+                .collect(),
+        }
+    }
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -72,6 +132,12 @@ pub struct ContractAdvanceMoveData {
     /// The bill of a deduction
     #[serde(skip_serializing_if = "Option::is_none")]
     title_id: Option<Uuid>,
+    /// The day of the load that bill is of
+    #[serde(skip_serializing_if = "Option::is_none")]
+    load_on: Option<NaiveDate>,
+    /// Of a deduction, what `POST /offsets/{id}/reverse` undoes
+    #[serde(skip_serializing_if = "Option::is_none")]
+    offset_id: Option<Uuid>,
     /// Of a return, only with `account:read`
     #[serde(skip_serializing_if = "Option::is_none")]
     account_name: Option<String>,
@@ -110,6 +176,11 @@ impl ContractAdvanceMoveData {
             moved_on: entry.moved_on,
             amount: entry.amount,
             title_id: line.title_id,
+            load_on: line.load_on,
+            offset_id: match entry.target {
+                AdvanceMoveTarget::Deduction { offset_id } => Some(offset_id),
+                AdvanceMoveTarget::Return { .. } => None,
+            },
             account_name: line
                 .account_id
                 .and_then(|id| labels.account(id))
@@ -155,6 +226,17 @@ impl ContractAdvancesData {
                 .iter()
                 .map(|line| ContractAdvanceData::of(line, labels))
                 .collect(),
+            open_titles: view.open_bills.as_ref().map(|bills| {
+                bills
+                    .iter()
+                    .map(|bill| AdvanceOpenTitleData {
+                        title_id: bill.title_id,
+                        load_on: bill.load_on,
+                        due_on: bill.due_on,
+                        open_amount: bill.open_amount,
+                    })
+                    .collect()
+            }),
         })
     }
 }

@@ -27,6 +27,8 @@ pub struct AdvanceMoveLine {
     pub entry: ContractAdvanceMove,
     /// The bill a deduction was taken off.
     pub title_id: Option<Uuid>,
+    /// The day of that bill's load.
+    pub load_on: Option<NaiveDate>,
     /// The account the returned money moved in.
     pub account_id: Option<Uuid>,
 }

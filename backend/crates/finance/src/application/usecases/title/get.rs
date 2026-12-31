@@ -10,6 +10,9 @@ use crate::application::repositories::traits::document_repository::RefundProof;
 use crate::application::repositories::traits::purchase_withholding_repository::WaitingGuide;
 use crate::application::repositories::traits::title_repository::TitleAuthor;
 use crate::application::usecases::commercial::sale_bill_origins;
+use crate::application::usecases::contract_advance::{
+    BillAdvance, CONTRACT_ADVANCE_ACTIVE, bill_advance, sees_advances,
+};
 use crate::application::usecases::document::sees_payroll;
 use crate::application::usecases::document::summary::{
     SettlementBlock, TitleDocumentsSummary, settlement_blocks, title_summaries,
@@ -70,6 +73,8 @@ pub struct GetTitleResponse {
     pub contract_sales_open_amount: Option<i64>,
     /// On a month's withheld-tax payable, its purchases still without the producer's note.
     pub waiting_for_note: Option<WaitingGuide>,
+    /// On the bill of a contract's load, for who reads contracts: what can be deducted from it.
+    pub contract_advance: Option<BillAdvance>,
 }
 
 /// One reversal of the bill, whatever the installments it moved.
@@ -105,6 +110,7 @@ pub struct GetTitleUseCase {
     ports: Ports,
     refund_proof: bool,
     credit_active: bool,
+    advances: bool,
 }
 
 impl GetTitleUseCase {
@@ -114,7 +120,15 @@ impl GetTitleUseCase {
             ports,
             refund_proof: REFUND_PROOF_ACTIVE,
             credit_active: CUSTOMER_CREDIT_ACTIVE,
+            advances: CONTRACT_ADVANCE_ACTIVE,
         }
+    }
+
+    /// Answers what can be deducted while a release has the advances off.
+    #[cfg(test)]
+    pub fn allowing_advances(mut self) -> Self {
+        self.advances = true;
+        self
     }
 
     pub async fn handle(
@@ -281,12 +295,19 @@ impl GetTitleUseCase {
             _ => None,
         };
 
+        let contract_advance = if self.advances && sees_advances(actor) {
+            bill_advance(&self.repositories, &title).await?
+        } else {
+            None
+        };
+
         let reversals = self.reversals(actor.company_id(), &labels).await?;
 
         Ok(GetTitleResponse {
             reversals,
             contract_sales_open_amount,
             waiting_for_note,
+            contract_advance,
             can_not_charge,
             can_encontro,
             encontros,

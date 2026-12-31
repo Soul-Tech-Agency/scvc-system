@@ -16,6 +16,7 @@ use crate::application::usecases::commercial::{
     UndoneSale, sale_title_due_on, title_of, undo_sale, undo_title, withdrawal_title,
 };
 use crate::application::usecases::company_withdrawal;
+use crate::application::usecases::contract_advance::undo_deduction::give_back_deductions;
 use crate::application::usecases::freight::freight_json;
 use crate::application::usecases::input_purchase::input_purchase_json;
 use crate::application::usecases::payment_load::PaidLoad;
@@ -544,7 +545,7 @@ impl ApplyMovementUseCase {
             if stored.is_undone() {
                 return Ok(MovementOutcome::Ignored);
             }
-            let title = title_of(
+            let mut title = title_of(
                 &self.repositories,
                 actor.company_id(),
                 TitleOrigin::Purchase(stored.id()),
@@ -557,6 +558,10 @@ impl ApplyMovementUseCase {
                 date_of(movement.occurred_at),
             )
             .await?;
+            if let Some(title) = &mut title {
+                give_back_deductions(&self.repositories, actor, cause.created_by, title, changes)
+                    .await?;
+            }
             let kept = undo_title(title, cause, changes)?;
             let mut purchase = stored.clone();
             purchase.undo(kept, None);

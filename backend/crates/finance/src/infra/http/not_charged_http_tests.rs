@@ -225,9 +225,13 @@ async fn the_owner_previews_registers_and_reverses_over_http(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn a_non_owner_gets_403_on_every_route_even_with_an_unreadable_body(pool: PgPool) {
     let http = Http::new(&pool, &[9_000]).await;
-    let member = http
-        .kit
-        .member(&["title:read", "title:update", "settlement:create"]);
+    let member = http.kit.member(&[
+        "title:read",
+        "title:update",
+        "settlement:create",
+        "settlement:delete",
+        "contract:read",
+    ]);
     let reverse_uri = format!("/offsets/{}/reverse", Uuid::now_v7());
 
     for (uri, body) in [

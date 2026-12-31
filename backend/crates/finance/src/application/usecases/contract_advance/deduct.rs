@@ -5,8 +5,7 @@ use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{CONTRACT_ADVANCE_ACTIVE, require_person, unavailable};
-use crate::application::repositories::traits::contract_repository::ContractAdvanceLine;
+use super::{CONTRACT_ADVANCE_ACTIVE, balance, contract_of, require_person, unavailable};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::not_charged::{offset_summary, title_summary};
 use crate::application::usecases::reversal::waits_only_for_its_payments;
@@ -19,7 +18,6 @@ use crate::enterprise::entities::offset::Offset;
 use crate::enterprise::entities::title::{Title, title_has_reimbursement, title_reversed};
 use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::period_touch::PeriodTouch;
-use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 pub struct DeductAdvanceRequest {
     pub title_id: Uuid,
@@ -43,48 +41,6 @@ pub struct DeductAdvanceResponse {
 pub struct DeductAdvanceUseCase {
     repositories: Repositories,
     active: bool,
-}
-
-/// The contract whose load the bill is of; `None` for any other bill, a fixation's too.
-async fn contract_of(
-    repositories: &Repositories,
-    title: &Title,
-) -> Result<Option<Uuid>, UseCaseError> {
-    let company_id = title.company_id();
-    Ok(match title.origin() {
-        TitleOrigin::Purchase(id) => repositories
-            .purchases
-            .find(company_id, id)
-            .await?
-            .and_then(|purchase| purchase.contract_id()),
-        TitleOrigin::Sale(id) => repositories
-            .sales
-            .find(company_id, id)
-            .await?
-            .and_then(|sale| sale.contract_id()),
-        TitleOrigin::SaleAllocation(id) => {
-            let sales = repositories
-                .sales
-                .sales_of_allocations(company_id, &[id])
-                .await?;
-            let sale = match sales.get(&id) {
-                Some(sale_id) => repositories.sales.find(company_id, *sale_id).await?,
-                None => None,
-            };
-            sale.and_then(|sale| {
-                sale.allocations()
-                    .active()
-                    .iter()
-                    .find(|allocation| allocation.id() == id)
-                    .map(|allocation| allocation.target_id())
-            })
-        }
-        _ => None,
-    })
-}
-
-fn balance(lines: &[ContractAdvanceLine]) -> i64 {
-    lines.iter().map(ContractAdvanceLine::balance).sum()
 }
 
 impl DeductAdvanceUseCase {
