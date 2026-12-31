@@ -18,7 +18,9 @@ vi.setConfig({ testTimeout: 40_000 });
 configure({ asyncUtilTimeout: 5_000 });
 
 const CLEARED = "Quantidade apagada. Digite de novo.";
+const WHOLE = "Use um número inteiro.";
 const PACKAGES = /^Embalagens de/;
+const STATUS = { selector: "[role=status]" };
 
 const seed = aProduct({ id: "seed", name: "Semente Exemplo", category: "seed", package_grams: 20_000 });
 const same = aProduct({ id: "same", name: "Semente Igual", category: "seed", package_grams: 20_000 });
@@ -65,7 +67,7 @@ describe("InputPurchaseFormPage: a seed typed by the package", () => {
     expect(screen.getByRole("textbox", { name: /^Embalagens de 20\skg do item 1 \(opcional\)$/ })).toHaveValue("");
     await userEvent.type(packages(), "40");
     expect(kilos()).toHaveValue("800");
-    expect(await screen.findByText("800 kg", { selector: "[role=status]" })).toBeInTheDocument();
+    expect(await screen.findByText("Item 1: 800 kg", STATUS)).toBeInTheDocument();
     await userEvent.type(cost(), "440000");
     expect(kilos()).toHaveAccessibleDescription(/^R\$\s5,50 \/ kg$/);
     expect(packages()).toHaveAccessibleDescription(/^R\$\s110,00 por embalagem$/);
@@ -105,14 +107,57 @@ describe("InputPurchaseFormPage: a seed typed by the package", () => {
     expect(kilos()).toHaveValue("40");
   });
 
-  it("asks for nothing on the way from the kilos to the packages", async () => {
+  it("refuses half a package while it is typed, and takes the number once it is whole", async () => {
+    setup();
+    await product("Semente Exemplo");
+    await userEvent.type(packages(), "2,5");
+    expect(packages()).toHaveValue("2,5");
+    expect(packages()).toBeInvalid();
+    expect(packages()).toHaveAccessibleDescription(WHOLE);
+    expect(kilos()).toHaveValue("");
+    expect(kilos()).toBeValid();
+    expect(await seriousAxeViolations()).toEqual([]);
+    await userEvent.keyboard("{Backspace}{Backspace}");
+    expect(packages()).toHaveValue("2");
+    expect(packages()).toBeValid();
+    expect(kilos()).toHaveValue("40");
+  });
+
+  it.each(["40,0", "1.5"])("refuses %s pasted as packages, until the kilos are typed", async (text) => {
+    setup();
+    await product("Semente Exemplo");
+    await userEvent.click(packages());
+    await userEvent.paste(text);
+    expect(packages()).toHaveValue(text);
+    expect(packages()).toHaveAccessibleDescription(WHOLE);
+    expect(kilos()).toHaveValue("");
+    await userEvent.type(kilos(), "310");
+    expect(packages()).toHaveValue("");
+    expect(packages()).toBeValid();
+  });
+
+  it("says the item, so that the same kilos are heard in two items in a row", async () => {
+    setup();
+    await product("Semente Exemplo");
+    await userEvent.type(packages(), "40");
+    expect(await screen.findByText("Item 1: 800 kg", STATUS)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Adicionar item" }));
+    await choose("Produto do item 2", "Semente Igual");
+    await userEvent.type(screen.getByRole("textbox", { name: /^Embalagens de 20\skg do item 2/ }), "40");
+    expect(await screen.findByText("Item 2: 800 kg", STATUS)).toBeInTheDocument();
+  });
+
+  it("asks for nothing on the way between the kilos and the packages", async () => {
     setup();
     await product("Semente Exemplo");
     await userEvent.click(kilos());
     await userEvent.tab();
     expect(packages()).toHaveFocus();
+    await userEvent.tab({ shift: true });
+    expect(kilos()).toHaveFocus();
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(kilos()).toBeValid();
+    await userEvent.tab();
     await userEvent.tab();
     expect(cost()).toHaveFocus();
     await waitFor(() => expect(kilos()).toHaveAccessibleDescription("Informe a quantidade."));
@@ -129,7 +174,7 @@ describe("InputPurchaseFormPage: a seed typed by the package", () => {
     await product(next);
     expect(kilos()).toHaveValue("");
     expect(kilos()).toHaveAccessibleDescription(CLEARED);
-    expect(await screen.findByText(CLEARED, { selector: "[role=status]" })).toBeInTheDocument();
+    expect(await screen.findByText(`Item 1: ${CLEARED}`, STATUS)).toBeInTheDocument();
     await userEvent.type(kilos(), "5");
     expect(kilos()).not.toHaveAccessibleDescription();
   });
