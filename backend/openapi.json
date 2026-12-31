@@ -26514,7 +26514,7 @@
             }
           },
           "404": {
-            "description": "No such note in the company, or removed (`not_found`)",
+            "description": "No such note in the company, removed, or hidden by the payroll rule (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -64186,7 +64186,7 @@
             }
           },
           "404": {
-            "description": "The producer, the product, the harvest, the contract, the lousa entry, a withholding tax, or the received note doesn't exist in the company (`not_found`)",
+            "description": "The producer, the product, the harvest, the contract, the lousa entry, a withholding tax, or the received note doesn't exist in the company, or the note is hidden by the payroll rule (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -83135,7 +83135,7 @@
             }
           },
           "404": {
-            "description": "No such note in the company or removed, or the category or the partner doesn't exist in the company (`not_found`)",
+            "description": "No such note in the company, removed, or hidden by the payroll rule, or the category or the partner doesn't exist in the company (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
