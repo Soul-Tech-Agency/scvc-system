@@ -4454,6 +4454,40 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn an_exit_is_relaunched_in_another_harvest_only_with_a_reason(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let mut outbound = api.ticket();
+        outbound["direction"] = json!("outbound");
+        let (_, created) = api.send(&scale["id"], outbound).await;
+        api.link(&created).await;
+        sqlx::query(
+            "UPDATE weighing.ticket_stock
+             SET stock_status = 'rejected', stock_rejection = 'insufficient_stock'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let id = created["data"]["id"].as_str().unwrap();
+        let uri = format!("/tickets/{id}/repost");
+        let mut body = json!({ "harvest_id": api.world.harvest });
+
+        let (refused, why) = api.owner(Method::POST, &uri, Some(body.clone())).await;
+        body["reason"] = json!("Preferência do produtor");
+        let (sent, ticket) = api.owner(Method::POST, &uri, Some(body)).await;
+
+        assert_eq!(refused, StatusCode::UNPROCESSABLE_ENTITY, "{why}");
+        assert_eq!(why["error"]["code"], "invalid");
+        assert_eq!(why["error"]["field"], "reason");
+        assert_eq!(
+            why["error"]["message"],
+            "Informe o motivo da troca de safra."
+        );
+        assert_eq!(sent, StatusCode::OK, "{ticket}");
+        assert_eq!(ticket["data"]["harvest_id"], json!(api.world.harvest));
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn the_refused_tickets_come_with_the_balance_only_for_who_reads_balances(pool: PgPool) {
         let api = api(&pool).await;
         let scale = api.scale().await;

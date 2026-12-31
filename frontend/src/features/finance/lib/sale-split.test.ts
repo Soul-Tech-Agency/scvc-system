@@ -195,6 +195,37 @@ describe("what a split sends and says", () => {
     ]);
   });
 
+  it("says that a bill in parcelas comes back as one", () => {
+    const lost = "Estava em 3 parcelas: a nova vem em uma só e pode ser dividida de novo na página da conta.";
+    const inParcels = (count: number) =>
+      aTicketToSplit({
+        allocations: [{ ...partA, title_installments_count: count }],
+        unallocated_quantity: 57_280_200,
+        price_per_sack: 12_000,
+        title_id: "remainder-title",
+        title_amount: 11_456_040,
+        title_installments_count: count,
+      });
+    const texts = (count: number, lines: Parameters<typeof splitChanges>[0]["lines"]) =>
+      splitChanges({ lines, remainder: 12_000 }, inParcels(count), [aSplitCandidate()]).map(plain);
+    const more = [{ contract: SPLIT_CONTRACT_A, quantity: 20_000_000 }];
+    expect(texts(3, more)).toEqual([
+      "1 conta a receber, com o preço e o vencimento do contrato.",
+      `A conta da linha do contrato 037/2026 é refeita. ${lost}`,
+      `A conta da parte sem contrato, de R$ 114.560,40, é estornada e feita de novo, de R$ 113.000,00. ${lost}`,
+    ]);
+    expect(texts(3, [])).toEqual([
+      `A conta do contrato 037/2026 é estornada. ${lost}`,
+      `A conta da parte sem contrato, de R$ 114.560,40, é estornada e feita de novo, de R$ 153.000,00. ${lost}`,
+    ]);
+    expect(texts(1, more).join()).not.toContain("parcelas");
+    const buyer = splitEndingQuestion(inParcels(3), { buyer: "Empresa C", seesCommissions: true });
+    expect(buyer.lines.slice(1, 3).map(plain)).toEqual([
+      `Conta de R$ 38.439,60 do contrato 037/2026: estornada e feita de novo para Empresa C. ${lost}`,
+      `Conta de R$ 114.560,40 da parte sem contrato: estornada e feita de novo para Empresa C. ${lost}`,
+    ]);
+  });
+
   it("says a saved price left empty is lost when the weight without contract changes", () => {
     const sale = aTicketToSplit({
       status: "priced",

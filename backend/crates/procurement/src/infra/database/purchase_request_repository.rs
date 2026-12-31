@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
-use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
+use shared_kernel::events::{ActionPerformed, InboxEntry};
 use shared_kernel::idempotency::{self, Attempt, Stored};
 use shared_kernel::{DomainError, Page, PageRequest, RepositoryError, inbox, outbox};
 use sqlx::postgres::PgArguments;
@@ -830,12 +830,11 @@ impl PurchaseRequestRepository for PgPurchaseRequestRepository {
         &self,
         request: &PurchaseRequest,
         action: &ActionPerformed,
-        events: &[EventEnvelope],
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
         update_request(&mut tx, request).await?;
         write_parts(&mut tx, request).await?;
-        outbox::enqueue(&mut tx, action, events).await?;
+        outbox::enqueue(&mut tx, action, &[]).await?;
         tx.commit().await?;
         Ok(())
     }

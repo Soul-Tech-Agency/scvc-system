@@ -26,7 +26,6 @@ mod finance;
 mod fiscal;
 mod inventory;
 mod party;
-mod procurement;
 mod staff;
 mod weighing;
 
@@ -56,7 +55,6 @@ pub use party::{
     MemberRemoved, PartnerPaymentAccountChanged, PartnerPurged, UserPurged, UserRegistered,
     UserRemoved,
 };
-pub use procurement::{PurchaseApprovalDecided, PurchaseApprovalRequested};
 pub use staff::{
     EmployeeSalaryLaunchAmountChanged, EmployeeSalaryLaunchRequested,
     EmployeeSalaryLaunchWithdrawn, EmployeeTerminated, ScheduledSalaryAmountChangeRefused,
@@ -899,68 +897,6 @@ mod tests {
                 "origin_id",
                 "amount",
                 "recorded",
-            ],
-        );
-        assert_event(
-            &PurchaseApprovalRequested {
-                company_id: id(),
-                company_name: text(),
-                purchase_request_id: id(),
-                number: "012/2026".to_string(),
-                item: text(),
-                store_name: text(),
-                amount: 1,
-                quote_count: 0,
-                lowest: None,
-                reason: None,
-                chosen_by: None,
-                recipient_ids: vec![id()],
-            },
-            "PurchaseApprovalRequested",
-            false,
-            &[
-                "company_id",
-                "company_name",
-                "purchase_request_id",
-                "number",
-                "item",
-                "store_name",
-                "amount",
-                "quote_count",
-                "lowest",
-                "reason",
-                "chosen_by",
-                "recipient_ids",
-            ],
-        );
-        assert_event(
-            &PurchaseApprovalDecided {
-                company_id: id(),
-                company_name: text(),
-                purchase_request_id: id(),
-                number: "012/2026".to_string(),
-                item: text(),
-                store_name: text(),
-                amount: 1,
-                decision: "approved".to_string(),
-                note: None,
-                decided_by: id(),
-                recipient_id: id(),
-            },
-            "PurchaseApprovalDecided",
-            false,
-            &[
-                "company_id",
-                "company_name",
-                "purchase_request_id",
-                "number",
-                "item",
-                "store_name",
-                "amount",
-                "decision",
-                "note",
-                "decided_by",
-                "recipient_id",
             ],
         );
         assert_event(

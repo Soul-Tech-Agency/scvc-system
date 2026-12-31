@@ -164,6 +164,27 @@ describe("SaleSplitPage", () => {
     expect(lastQuery(asked).get("on")).toBe(todayInBrasilia());
   });
 
+  it("shows no due date for a part without contract that was already received", async () => {
+    const asked = serveDefaultDue(() => ({ sale: { business_days: 5, due_on: "2030-01-15" } }));
+    serveSplit(() =>
+      aTicketToSplit({
+        allocations: [aSaleAllocation({ title_id: "part-title", title_next_due_on: "2026-04-04" })],
+        unallocated_quantity: 57_280_200,
+        price_per_sack: 12_000,
+        title_id: TITLE_ID,
+        title_amount: 11_456_040,
+        title_status: "settled",
+        title_has_settlements: true,
+        title_next_due_on: null,
+      }),
+    );
+    renderPage(<SaleSplitPage id={SALE_ID} />);
+    expect(await screen.findByText(/^Venda avulsa: R\$\s114\.560,40\.$/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /^Remover a linha 1/ }));
+    expect(await screen.findByText(/^Venda avulsa: R\$\s153\.000,00\.$/)).toBeInTheDocument();
+    expect(asked.queries).toEqual([]);
+  });
+
   it("shows the contract's due date only when the contract leaves the sale whole", async () => {
     serveDefaultDue(() => ({ sale: { business_days: 5, due_on: "2030-01-15" } }));
     const bill = { title_id: TITLE_ID, title_amount: 15_300_000, title_next_due_on: "2026-04-04" };
@@ -346,7 +367,7 @@ describe("SaleSplitPage", () => {
     expect(bodies).toEqual([plainBody]);
   });
 
-  it("changes only the price of the part without contract, saying its account is made again", async () => {
+  it("changes only the price of the part without contract, saying its account is made again without its parcelas", async () => {
     const bodies = serveSplit(() =>
       aTicketToSplit({
         allocations: [aSaleAllocation()],
@@ -354,6 +375,7 @@ describe("SaleSplitPage", () => {
         price_per_sack: 12_000,
         title_id: TITLE_ID,
         title_amount: 11_456_040,
+        title_installments_count: 3,
       }),
     );
     renderPage(<SaleSplitPage id={SALE_ID} />);
@@ -362,7 +384,7 @@ describe("SaleSplitPage", () => {
     await userEvent.type(price, "11000");
     expect(
       screen.getByText(
-        /^A conta da parte sem contrato, de R\$\s114\.560,40, é estornada e feita de novo, de R\$\s105\.013,70\.$/,
+        /^A conta da parte sem contrato, de R\$\s114\.560,40, é estornada e feita de novo, de R\$\s105\.013,70\. Estava em 3 parcelas: a nova vem em uma só e pode ser dividida de novo na página da conta\.$/,
       ),
     ).toBeInTheDocument();
     await userEvent.click(await save());

@@ -21942,6 +21942,11 @@ export interface components {
             harvest_id?: string | null;
             /** @description "Lançar mesmo assim": the person saw the `possible_duplicate` warning and it is another load. Only a user may send `true`; the assistant, only after the person says so and in a confirmed preview. */
             post_anyway?: boolean;
+            /**
+             * @description Why the harvest changed, for the history: mandatory (3 to 10,000 characters) when an exit is sent to a `harvest_id` the ticket doesn't have yet.
+             * @example Preferência do produtor
+             */
+            reason?: string | null;
         };
         RequestCompanyPurgeBody: {
             channel: components["schemas"]["Channel"];
@@ -72844,7 +72849,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Optional: a `note` and the request's `version` the client read. Whoever chose is told (`PurchaseApprovalDecided`) unless he is the one deciding */
+        /** @description Optional: a `note` and the request's `version` the client read */
         requestBody?: {
             content: {
                 "application/json": components["schemas"]["DecisionBody"] | null;
@@ -73129,7 +73134,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description With quotes, `quote_id` (one of the request's); without quotes, the `store_name` and the `amount` typed, in cents. `reason` is required when the chosen quote's total is above the lowest. Only while the company requires approval; the owners and the members with `purchase_approval:create`, except whoever chose, are told (`PurchaseApprovalRequested`). `version` (the request's version the client read) is required when the request has a task */
+        /** @description With quotes, `quote_id` (one of the request's); without quotes, the `store_name` and the `amount` typed, in cents. `reason` is required when the chosen quote's total is above the lowest. Only while the company requires approval. `version` (the request's version the client read) is required when the request has a task */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ChooseBody"];
@@ -74105,7 +74110,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Optional: a `note` and the request's `version` the client read. Whoever chose is told (`PurchaseApprovalDecided`) unless he is the one deciding */
+        /** @description Optional: a `note` and the request's `version` the client read */
         requestBody?: {
             content: {
                 "application/json": components["schemas"]["DecisionBody"] | null;
@@ -86247,7 +86252,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The ticket is not `rejected` or `reverted` (`ticket_not_repostable`); a manual ticket waits for approval (`manual_ticket_awaiting_approval`) or was refused in it (`manual_ticket_refused`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`); a ticket refused because its month is closed that may redo one deleted at the scale, still in the stock and not reviewed yet (`old_ticket_in_review`, naming the old one); a ticket of the same load (tractor plate, direction and Brasília day of the second weighing) is marked "Não lançar", or is in the stock and one of the two was typed by hand, and `post_anyway` didn't come (`possible_duplicate`, naming it) */
+            /** @description The ticket is not `rejected` or `reverted` (`ticket_not_repostable`); a manual ticket waits for approval (`manual_ticket_awaiting_approval`) or was refused in it (`manual_ticket_refused`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`); a ticket refused because its month is closed that may redo one deleted at the scale, still in the stock and not reviewed yet (`old_ticket_in_review`, naming the old one); a ticket of the same load (tractor plate, direction and Brasília day of the second weighing) is marked "Não lançar", or is in the stock and one of the two was typed by hand, and `post_anyway` didn't come (`possible_duplicate`, naming it); a `reason` missing or invalid (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;

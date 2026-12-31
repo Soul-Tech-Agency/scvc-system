@@ -31,8 +31,11 @@ export const REMOVAL_STEPS_TEXTS = {
   askReopen: "Peça ao dono para reabrir o contrato.",
   charge: "A cobrança da diferença fica como Estornada.",
   sales: "Tire as cargas do contrato: em cada venda, use «Dividir entre contratos» ou cancele a venda.",
+  askSales: "Peça a quem pode dividir ou cancelar as vendas para tirar as cargas do contrato.",
   purchases: "Estorne as compras do contrato.",
+  askPurchases: "Peça a quem pode estornar as compras do contrato.",
   fixations: "Remova as fixações.",
+  askFixations: "Peça a quem pode remover as fixações.",
   advance: "Estorne o adiantamento.",
   splitLoad: "Uma carga dividida e já desfeita ainda conta enquanto o pagamento da parte dela existir.",
   toFixations: "Ir para Fixações",
@@ -65,9 +68,15 @@ export function ContractRemovalStepsDialog({
   const advice = useSettlementAdvice();
   const kind = kindOfContract(contract.kind);
   const canSeeLoads = useCan(kind === "sale" ? "sale:read" : "purchase:read");
+  const canUndoLoads = useCan(kind === "sale" ? "sale:update" : "movement:create");
   const canSeeFixations = useCan("fixation:read");
+  const canRemoveFixations = useCan("fixation:delete");
   const known = contractRemovalSteps(contract);
   const steps: RemovalStep[] = known.length > 0 ? known : ["settlements"];
+  const [undoLoads, askLoads] =
+    kind === "sale"
+      ? [REMOVAL_STEPS_TEXTS.sales, REMOVAL_STEPS_TEXTS.askSales]
+      : [REMOVAL_STEPS_TEXTS.purchases, REMOVAL_STEPS_TEXTS.askPurchases];
 
   const jump = (label: string, section: RemovalSection) =>
     onGoTo ? (
@@ -94,7 +103,7 @@ export function ContractRemovalStepsDialog({
       .join(" "),
     loads: (
       <>
-        <span className="block">{kind === "sale" ? REMOVAL_STEPS_TEXTS.sales : REMOVAL_STEPS_TEXTS.purchases}</span>{" "}
+        <span className="block">{canUndoLoads ? undoLoads : askLoads}</span>{" "}
         {canSeeLoads ? (
           <TextLink href={contractDeliveriesPath(kind, contract.id)} className={OWN_LINE} onClick={onClose}>
             {`Ver as ${CONTRACT_KIND_TEXTS[kind].operations} deste contrato`}
@@ -104,7 +113,9 @@ export function ContractRemovalStepsDialog({
     ),
     fixations: (
       <>
-        <span className="block">{REMOVAL_STEPS_TEXTS.fixations}</span>{" "}
+        <span className="block">
+          {canRemoveFixations ? REMOVAL_STEPS_TEXTS.fixations : REMOVAL_STEPS_TEXTS.askFixations}
+        </span>{" "}
         {canSeeFixations ? jump(REMOVAL_STEPS_TEXTS.toFixations, "fixations") : null}
       </>
     ),

@@ -1,1 +1,1 @@
-export const HARVEST_REASON_OFFERED: boolean = false;
+export const HARVEST_REASON_OFFERED: boolean = true;

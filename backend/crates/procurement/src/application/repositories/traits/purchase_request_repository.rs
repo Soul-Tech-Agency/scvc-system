@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 use chrono::NaiveDate;
-use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
+use shared_kernel::events::{ActionPerformed, InboxEntry};
 use shared_kernel::idempotency::{Attempt, Stored};
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
@@ -76,7 +76,6 @@ pub trait PurchaseRequestRepository: Send + Sync {
         &self,
         request: &PurchaseRequest,
         action: &ActionPerformed,
-        events: &[EventEnvelope],
     ) -> Result<(), RepositoryError>;
 
     /// `save` of a request with the new quote, claiming the attempt first.

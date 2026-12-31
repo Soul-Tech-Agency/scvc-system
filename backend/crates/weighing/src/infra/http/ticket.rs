@@ -307,6 +307,9 @@ pub struct RepostTicketBody {
     /// "Lançar mesmo assim": the person saw the `possible_duplicate` warning and it is another load. Only a user may send `true`; the assistant, only after the person says so and in a confirmed preview.
     #[serde(default)]
     post_anyway: bool,
+    /// Why the harvest changed, for the history: mandatory (3 to 10,000 characters) when an exit is sent to a `harvest_id` the ticket doesn't have yet.
+    #[schema(example = "Preferência do produtor")]
+    reason: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -2437,7 +2440,7 @@ pub async fn purge(_actor: Actor, ApiPath(_id): ApiPath<Uuid>) -> UseCaseError {
         (status = 403, description = "Missing `ticket:update`, or `post_anyway` by an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such ticket in the company, or it was removed; or no such harvest in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The ticket was changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The ticket is not `rejected` or `reverted` (`ticket_not_repostable`); a manual ticket waits for approval (`manual_ticket_awaiting_approval`) or was refused in it (`manual_ticket_refused`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`); a ticket refused because its month is closed that may redo one deleted at the scale, still in the stock and not reviewed yet (`old_ticket_in_review`, naming the old one); a ticket of the same load (tractor plate, direction and Brasília day of the second weighing) is marked \"Não lançar\", or is in the stock and one of the two was typed by hand, and `post_anyway` didn't come (`possible_duplicate`, naming it)", body = ErrorBody),
+        (status = 422, description = "The ticket is not `rejected` or `reverted` (`ticket_not_repostable`); a manual ticket waits for approval (`manual_ticket_awaiting_approval`) or was refused in it (`manual_ticket_refused`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`); a ticket refused because its month is closed that may redo one deleted at the scale, still in the stock and not reviewed yet (`old_ticket_in_review`, naming the old one); a ticket of the same load (tractor plate, direction and Brasília day of the second weighing) is marked \"Não lançar\", or is in the stock and one of the two was typed by hand, and `post_anyway` didn't come (`possible_duplicate`, naming it); a `reason` missing or invalid (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -2455,6 +2458,7 @@ pub async fn repost(
                 id,
                 harvest_id: body.harvest_id,
                 post_anyway: body.post_anyway,
+                reason: body.reason,
             },
         )
         .await?;

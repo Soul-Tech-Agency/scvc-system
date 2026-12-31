@@ -2176,6 +2176,7 @@ mod tests {
                     id: ticket.id(),
                     harvest_id: None,
                     post_anyway: false,
+                    reason: None,
                 },
             )
             .await

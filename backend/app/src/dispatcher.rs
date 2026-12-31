@@ -791,6 +791,41 @@ mod tests {
     }
 
     #[sqlx::test]
+    async fn an_event_of_a_type_the_code_no_longer_has_waits_and_stops_nobody(pool: PgPool) {
+        let retired = "PurchaseApprovalRequested";
+        let auth = Recorder::new("auth.UserPurged", "UserPurged", Behavior::Succeed);
+        let old = publish(
+            &pool,
+            EventEnvelope {
+                event_type: retired.to_string(),
+                ..user_purged()
+            },
+        )
+        .await;
+        let next = publish(&pool, user_purged()).await;
+        let dispatcher = dispatcher(&pool, std::slice::from_ref(&auth));
+
+        let waiting = requeue_failed(&pool, Some(old), Some(retired))
+            .await
+            .unwrap();
+        dispatcher.dispatch_batch().await.unwrap();
+        let untouched = stored(&pool, old).await.unwrap();
+        sqlx::query("UPDATE outbox.events SET attempts = 10, failed_at = now() WHERE id = $1")
+            .bind(old)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let failed = requeue_failed(&pool, None, Some(retired)).await.unwrap();
+        dispatcher.dispatch_batch().await.unwrap();
+        let requeued = stored(&pool, old).await.unwrap();
+
+        assert_eq!(auth.received(), [next]);
+        assert_eq!((waiting, failed), (0, 1));
+        assert_eq!((untouched.attempts, untouched.failed), (0, false));
+        assert_eq!((requeued.attempts, requeued.failed), (0, false));
+    }
+
+    #[sqlx::test]
     async fn an_event_waits_in_the_outbox_until_a_subscriber_for_it_exists(pool: PgPool) {
         let other = Recorder::new("audit.PartnerPurged", "PartnerPurged", Behavior::Succeed);
         let late = Recorder::new("auth.UserPurged", "UserPurged", Behavior::Succeed);

@@ -8,7 +8,6 @@ use shared_kernel::{Actor, AssistantReach};
 use uuid::Uuid;
 
 use super::{Ports, Repositories, today};
-use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
 use crate::application::ports::fakes::expense_payment_directory::FakeExpensePaymentDirectory;
 use crate::application::ports::fakes::member_directory::FakeMemberDirectory;
 use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
@@ -79,8 +78,6 @@ impl Kit {
         );
         let members = Arc::new(FakeMemberDirectory::default());
         members.named(owner_id, "Magno");
-        let companies = Arc::new(FakeCompanyDirectory::default());
-        companies.named(company_id, "Fazenda Boa Vista");
         let tasks = Arc::new(FakeTaskDirectory::default());
         let expense_payments = Arc::new(FakeExpensePaymentDirectory::default());
         Self {
@@ -93,7 +90,6 @@ impl Kit {
             ports: Ports {
                 products,
                 members: members.clone(),
-                companies,
                 tasks: tasks.clone(),
                 expense_payments: expense_payments.clone(),
             },

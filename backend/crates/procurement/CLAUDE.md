@@ -6,7 +6,7 @@ The company's internal purchases before the money: purchase requests (an item or
 - The expense, its payable, and paying it: `finance` (an input purchase or a manual payable that names the request; see `crates/finance/docs/purchase-request-expenses.md`)
 - Products and the stock: `inventory` (a request may name a product, read through `ProductCatalog`)
 - Partners: `party` (the stores quoted are typed names; the store bought from becomes a partner only at the expense, in `finance`)
-- Sending the approval's notices: `notification` (this module decides who is told, see Notices in `docs/choosing-and-buying.md`)
+- The approval's notices: the frontend's bell, from the list of requests (see Notices in `docs/choosing-and-buying.md`)
 
 This file is the module's index: the rules every task here needs are below, and the rest live in the topic files in `docs/`, one subject each.
 
@@ -16,7 +16,7 @@ This file is the module's index: the rules every task here needs are below, and 
 |---|---|---|
 | `docs/requests-and-quotes.md` | `PurchaseRequest`, its task and what the task's responsible may do, `Quote` and its files, `PurchaseUnit`, the request's number, registering and changing requests and quotes, the list and its filters, the name suggestions, their routes, errors, and tables | registering, changing, listing, or showing requests or quotes |
 | `docs/choosing-and-buying.md` | the lifecycle (statuses), `Settings` (approval required), the mark ("Escolhida"), choosing the store (with or without quotes), approval and its notices, buying, undoing, canceling, the request's expense, their routes, errors, and tables | any status change, the mark, the approval or its notices, the settings, or the expense shown on a request |
-| `docs/integration.md` | concurrency, ports, public queries (`find_purchase_requests`, `export_company_page`), events published and consumed, the inbox, audit | writing any usecase that changes data, or touching a port, query, or event |
+| `docs/integration.md` | concurrency, ports, public queries (`find_purchase_requests`, `export_company_page`), events consumed, the inbox, audit | writing any usecase that changes data, or touching a port, query, or event |
 
 ## Glossary
 

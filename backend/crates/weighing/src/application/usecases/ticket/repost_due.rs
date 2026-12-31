@@ -505,6 +505,7 @@ mod tests {
                     id: new.id(),
                     harvest_id: None,
                     post_anyway: false,
+                    reason: None,
                 };
                 async move { usecase.handle(&actor, request).await }
             };
@@ -867,6 +868,7 @@ mod tests {
                     id: ticket.id(),
                     harvest_id: Some(Some(world.harvest)),
                     post_anyway: false,
+                    reason: None,
                 },
             )
             .await
@@ -895,6 +897,7 @@ mod tests {
                     id: in_closed.id(),
                     harvest_id: Some(Some(world.harvest)),
                     post_anyway: false,
+                    reason: None,
                 },
             )
             .await

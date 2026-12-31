@@ -8,11 +8,18 @@ import { FormField } from "@/components/shared/form-field";
 import { WarningNote } from "@/components/shared/warning-note";
 import { Button } from "@/components/ui/button";
 import { useActiveCompany, useIsOwner } from "@/lib/account/active-company-context";
+import { formatCalendarDate } from "@/lib/formatters";
 import { todayInBrasilia } from "@/lib/period";
 import { isCalendarDate } from "@/lib/validators";
 
 import { useDefaultDue } from "../api/settings";
-import { defaultDueSentence, spotDueSentence, typedDueSentence, type TitleWord } from "../lib/commercial";
+import {
+  defaultDueSentence,
+  keptDueSentence,
+  spotDueSentence,
+  typedDueSentence,
+  type TitleWord,
+} from "../lib/commercial";
 import { FINANCE_PATHS } from "../lib/paths";
 import { OtherTabLink } from "./purchase-above-balance";
 
@@ -32,6 +39,7 @@ const TERMS_HREF = `${FINANCE_PATHS.settings}#prazos`;
 export type DueDate = {
   date: string | null;
   standard: string | null;
+  kept: string | null;
   hasTerm: boolean;
   changed: boolean;
   failed: boolean;
@@ -46,30 +54,34 @@ export function useDueDate({
   date,
   typed = null,
   pricedLater = false,
+  kept = null,
 }: {
   word: TitleWord;
   date: string | null;
   typed?: string | null;
   pricedLater?: boolean;
+  kept?: string | null;
 }): DueDate {
   const today = todayInBrasilia();
   const fromToday = pricedLater && date !== null && date < today;
-  const read = useDefaultDue(fromToday ? today : date);
+  const read = useDefaultDue(kept !== null ? null : fromToday ? today : date);
   const term = (word === "pagar" ? read.data?.purchase : read.data?.sale) ?? null;
-  const standard = read.data ? (term?.due_on ?? date) : null;
+  const standard = (date === null ? null : kept) ?? (read.data ? (term?.due_on ?? date) : null);
   const failed = read.isError && standard === null;
   const changed = typed !== null && typed !== standard;
   const valid = typed !== null && date !== null && isCalendarDate(typed) && typed >= date;
   const due = changed ? (valid ? typed : null) : standard;
   const past = due !== null && due < today;
   let sentence: string | null = null;
-  if (changed) sentence = due === null ? null : typedDueSentence(due, standard, word);
+  if (changed) sentence = due === null ? null : typedDueSentence(due, standard, word, kept !== null);
   else if (standard !== null) {
-    sentence = term ? defaultDueSentence(term, word, fromToday) : spotDueSentence(standard, word);
+    if (kept !== null) sentence = keptDueSentence(standard, word);
+    else sentence = term ? defaultDueSentence(term, word, fromToday) : spotDueSentence(standard, word);
   } else if (date !== null) sentence = failed ? DUE_DATE_TEXTS.unread : DUE_DATE_TEXTS.reading;
   return {
     date: due,
     standard,
+    kept,
     hasTerm: term !== null,
     changed,
     failed,
@@ -103,13 +115,13 @@ export function DueDateField({ due }: { due: DueDate }) {
 
   let action: ReactNode = null;
   if (due.changed) {
-    action = act(DUE_DATE_TEXTS.standard, () => {
+    action = act(due.kept === null ? DUE_DATE_TEXTS.standard : `Voltar para ${formatCalendarDate(due.kept)}`, () => {
       form.setValue("due", null, { shouldDirty: true });
       form.clearErrors("due");
     });
   } else if (due.failed) {
     action = act(DUE_DATE_TEXTS.retry, due.readAgain);
-  } else if (due.standard !== null && isOwner && hasSettings) {
+  } else if (due.standard !== null && due.kept === null && isOwner && hasSettings) {
     action = <OtherTabLink href={TERMS_HREF}>{due.hasTerm ? DUE_DATE_TEXTS.change : DUE_DATE_TEXTS.define}</OtherTabLink>;
   }
 
