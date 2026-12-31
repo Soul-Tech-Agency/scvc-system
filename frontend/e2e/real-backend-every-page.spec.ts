@@ -372,7 +372,10 @@ async function records(world: World, browser: Browser, kind: Kind, problems: str
         due_day: 20,
       }),
     );
-    await made("freight", () => create("/freights", { terms: "cif", company_pays: false }));
+    await made("freight", async () => {
+      const carrier = await newPartner(world, "Transportadora E2E", "carrier");
+      return create("/freights", { terms: "cif", company_pays: false, carrier_id: carrier.id });
+    });
     const posted = async (direction: "inbound" | "outbound", partners: Record<string, string>) => {
       const id = await create("/manual-tickets", {
         direction,
