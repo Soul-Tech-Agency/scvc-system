@@ -139,17 +139,17 @@ Entries defined by the staff specs (backlog #34 and #36); the groups serve both 
 
 The employee's page (`/funcionarios/{id}`), his month (`/funcionarios/{id}/ponto`), and the sheet to print (`/funcionarios/{id}/ponto/{yyyy-MM}/folha`) are not in the sidebar: they are reached from the list and from the day's view. The icons may be aliases in the installed `lucide-react`.
 
-Entries defined by the tasks specs (backlog #35); the group serves both company kinds. The first two are for every member: the responsible always sees his own work. The icon of the group is `ListTodo`.
+Entries defined by the tasks specs (backlog #35); the group serves both company kinds. The first two are for every member, because the responsible always sees his own work; who has no permission at all keeps the short menu ("Before the rule", below), without Hoje, and reaches it from Início. The icon of the group is `ListTodo`.
 
 | Group | Label | Route | Icon | Visible when |
 |---|---|---|---|---|
-| Tarefas | Hoje | `/tarefas/hoje` | `Sun` | every member |
+| Tarefas | Hoje | `/tarefas/hoje` | `Sun` | every member with at least one permission |
 | Tarefas | Minhas tarefas (an outline `Badge` with the count of the person's tasks that are new, due today or late, while above 0; hidden text ", {n} precisam de você") | `/tarefas/minhas` | `ListChecks` | every member |
 | Tarefas | Vistoria | `/tarefas/vistoria` | `Footprints` | `observation:create` |
 | Tarefas | Tarefas | `/tarefas` | `ListTodo` | `task:read` |
 | Tarefas | Observações | `/tarefas/observacoes` | `MessageSquareText` | `observation:read` |
 | Tarefas | Relatório do dia | `/tarefas/relatorio` | `ClipboardList` | `observation:read` |
-| Tarefas | Rotinas | `/tarefas/rotinas` | `Repeat` | `routine:read` |
+| Tarefas | Rotinas | `/tarefas/rotinas` (also current on `/tarefas/execucoes/{id}`) | `Repeat` | `routine:read` |
 | Tarefas | Áreas e setores | `/tarefas/areas` | `MapPinned` | any of `sector:create`, `sector:update`, `sector:delete` |
 
 "Tarefas" and "Resumo do mês" (`/tarefas/resumo`) are joined by a `SectionNav` named "Páginas de tarefas"; "Rotinas" and "Execuções" (`/tarefas/execucoes`) by a `SectionNav` named "Páginas de rotinas". "Quem recebe o relatório" (`/tarefas/relatorio/destinatarios`, owner only) is reached from the report page, not from the sidebar. The page "Áreas e setores" opens for every member (reading needs no permission) but its entry shows only to who can change something. The icons may be aliases in the installed `lucide-react`.
@@ -203,7 +203,7 @@ Icon suggestions for the groups, so later specs stay consistent: Balança `Scale
 
 **The home (`/`)** shows the "Dashboard" page, the same as `/painel`, to a member with `contract:read` or with at least one card (`screens/dashboard/home.md`, ADR 0030 D11); for everyone else it redirects. `/painel` never redirects. "Dashboard" is not counted as "the first visible item" in the rule below, so the landing of the other members does not change. The rule, in order (Q144):
 
-**Before the rule:** a member **without any permission** goes to **Início** (`/inicio`), linked to an employee or not: it has the punch, or says what is missing (`screens/staff/employee-home.md`). A member without any permission also has a short menu: only Início, Minhas tarefas, and, once his account is linked to a current employee, Meu ponto. With one permission or more, the menu is the full one of the tables above (time-clock-invite AC-7, AC-8).
+**Before the rule:** a member **without any permission** goes to **Início** (`/inicio`), linked to an employee or not: it has the punch, or says what is missing (`screens/staff/employee-home.md`). A member without any permission also has a short menu: only Início, Minhas tarefas, and, once his account is linked to a current employee, Meu ponto; Hoje is one tap from Início ("Minhas tarefas de hoje"). With one permission or more, the menu is the full one of the tables above (time-clock-invite AC-7, AC-8).
 
 1. A member linked to a current employee who sees **no entry other than the ones every member sees** (Meu trabalho, Hoje, Minhas tarefas, Dados da companhia) goes to **Início** (`/inicio`): it has the punch, which is what he opens the app for.
 2. Otherwise, the first visible item of the sidebar in the order of the groups above, **not counting the group Meu trabalho and the entries every member sees** (Hoje, Minhas tarefas, Dados da companhia), so a manager who is also an employee, and a clerk who only has a registry, land where they always did: Aplicações for a farm member who may read applications; Tickets for a cerealista member who may read tickets; Turnos for a dryer operator who may read shifts and not tickets (the operator's phone opens on the shift); Saldos for a member who may read balances and not tickets, and on a farm; Parceiros for a member who may read only partners.

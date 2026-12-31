@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronDown, ChevronUp, Plus, Trash2 } from "lucide-react";
-import { useId, useRef, useState, type ClipboardEvent } from "react";
+import { useId, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
 import { useFieldArray, useFormState, type UseFormReturn } from "react-hook-form";
 
 import { FieldErrorMessage, FormField } from "@/components/shared/form-field";
@@ -21,7 +21,7 @@ export function ChecklistItemsField({ form }: { form: UseFormReturn<RoutineInput
   const id = useId();
   const { fields, append, insert, remove, move } = useFieldArray({ control: form.control, name: "items" });
   const { errors } = useFormState({ control: form.control, name: "items" });
-  const [moved, setMoved] = useState("");
+  const [said, setSaid] = useState("");
   const [leftOut, setLeftOut] = useState(false);
   const addButton = useRef<HTMLButtonElement>(null);
   const message = errors.items?.root?.message ?? errors.items?.message;
@@ -45,7 +45,7 @@ export function ChecklistItemsField({ form }: { form: UseFormReturn<RoutineInput
 
   const moveRow = (from: number, to: number, key: string) => {
     move(from, to);
-    setMoved(`Item ${from + 1} movido para a posição ${to + 1} de ${count}.`);
+    setSaid(`Item ${from + 1} movido para a posição ${to + 1} de ${count}.`);
     const canGoOn = to > 0 && to < count - 1;
     const button = canGoOn ? (to < from ? "up" : "down") : to === 0 ? "down" : "up";
     later(() => document.getElementById(`${id}-${key}-${button}`)?.focus());
@@ -59,9 +59,10 @@ export function ChecklistItemsField({ form }: { form: UseFormReturn<RoutineInput
       .filter(Boolean);
     if (lines.length < 2) return;
     event.preventDefault();
-    const empty = form.getValues(`items.${index}.text`).trim() === "";
-    if (empty) form.setValue(`items.${index}.text`, lines[0], { shouldDirty: true, shouldValidate: true });
-    const rest = empty ? lines.slice(1) : lines;
+    const { selectionStart, selectionEnd, value } = event.currentTarget;
+    const replaces = value.trim() === "" || (selectionStart === 0 && selectionEnd === value.length);
+    if (replaces) form.setValue(`items.${index}.text`, lines[0], { shouldDirty: true, shouldValidate: true });
+    const rest = replaces ? lines.slice(1) : lines;
     const room = MAX_ITEMS - count;
     setLeftOut(rest.length > room);
     insert(
@@ -69,6 +70,23 @@ export function ChecklistItemsField({ form }: { form: UseFormReturn<RoutineInput
       rest.slice(0, room).map((text) => ({ item_id: null, text })),
       { shouldFocus: false },
     );
+  };
+
+  const goOn = (index: number, event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    if (event.nativeEvent.isComposing) return;
+    if (index + 1 < count) {
+      form.setFocus(`items.${index + 1}.text`);
+      return;
+    }
+    if (event.currentTarget.value.trim() === "") return;
+    if (!full) {
+      addRow();
+      return;
+    }
+    setSaid("");
+    later(() => setSaid(ROUTINE_MESSAGES.tooManyItems));
   };
 
   return (
@@ -98,6 +116,9 @@ export function ChecklistItemsField({ form }: { form: UseFormReturn<RoutineInput
                       {...field}
                       maxLength={TEXT_MAX}
                       autoComplete="off"
+                      enterKeyHint="next"
+                      data-enter-hint="next"
+                      onKeyDown={(event) => goOn(index, event)}
                       onPaste={(event) => pasteLines(index, event)}
                       className="max-md:h-11"
                     />
@@ -157,13 +178,11 @@ export function ChecklistItemsField({ form }: { form: UseFormReturn<RoutineInput
         <Plus aria-hidden="true" data-icon="inline-start" />
         {CHECKLIST_TEXTS.add}
       </Button>
-      {full ? (
-        <p id={fullId} role="status" className="text-sm text-muted-foreground">
-          {leftOut ? CHECKLIST_TEXTS.onlyThirty : ROUTINE_MESSAGES.tooManyItems}
-        </p>
-      ) : null}
+      <p id={fullId} role="status" className={full ? "text-sm text-muted-foreground" : "sr-only"}>
+        {full ? (leftOut ? CHECKLIST_TEXTS.onlyThirty : ROUTINE_MESSAGES.tooManyItems) : null}
+      </p>
       <p role="status" aria-live="polite" className="sr-only">
-        {moved}
+        {said}
       </p>
     </fieldset>
   );

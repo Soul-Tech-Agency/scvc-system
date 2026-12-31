@@ -1204,6 +1204,14 @@ describe("EmployeeHome", () => {
     expect(asked).toBe(2);
   });
 
+  it("links to what he has to do today and to his month", async () => {
+    serveOwnEmployee(anEmployee());
+    serveSheet(aSheet({ days: [] }), "2026-10-16T19:00:00Z");
+    renderPage(<EmployeeHome />);
+    expect(await screen.findByRole("link", { name: "Minhas tarefas de hoje" })).toHaveAttribute("href", "/tarefas/hoje");
+    expect(screen.getByRole("link", { name: "Ver meu ponto do mês" })).toHaveAttribute("href", "/meu-ponto");
+  });
+
   it("explains the page to a member who is not an employee", async () => {
     serveOwnEmployee(null);
     renderPage(<EmployeeHome />);

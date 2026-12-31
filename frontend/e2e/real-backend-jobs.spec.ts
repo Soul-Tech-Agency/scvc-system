@@ -20,7 +20,7 @@ import {
 test.skip(!BACKEND_LOG, "Runs only against a real backend: set E2E_BACKEND_LOG to its log file.");
 
 const PSQL = process.env.E2E_PSQL;
-const ALWAYS = ["/tarefas/minhas", "/companhia", "/assistentes"];
+const ALWAYS = ["/tarefas/hoje", "/tarefas/minhas", "/companhia", "/assistentes"];
 const ACTIONS: Record<string, string> = { read: "Ver", create: "Criar", update: "Editar", delete: "Remover" };
 const RESOURCES: Record<string, string> = {
   title: "Contas a pagar e a receber",

@@ -53,7 +53,7 @@ import {
   useUpdateRoutine,
   type Routine,
 } from "../api/routines";
-import { MY_TASKS_PATH, REFRESH_LABEL, ROUTINES_PATH, TEXT_MAX, auditHref } from "../lib/labels";
+import { REFRESH_LABEL, ROUTINES_PATH, TEXT_MAX, TODAY_PATH, auditHref } from "../lib/labels";
 import { nextDueDays, recurrenceText } from "../lib/routines";
 import {
   emptyRoutine,
@@ -246,7 +246,7 @@ function stepsOf(form: RoutineForm, current: Routine | null): [
 function RoutineCreateForm() {
   const router = useFormRouter();
   const canRead = useCan("routine:read");
-  const listPath = canRead ? ROUTINES_PATH : MY_TASKS_PATH;
+  const listPath = canRead ? ROUTINES_PATH : TODAY_PATH;
   const register = useRegisterRoutine();
   const { companyId, renew: renewKey } = useRegisterKey(REGISTER_ROUTINE_PATH);
   const outcome = useRegisterOutcome();
@@ -288,7 +288,7 @@ function RoutineCreateForm() {
       <>
         <EarlierRecordActions
           href={listPath}
-          label={canRead ? "Ver rotinas" : "Ver minhas tarefas"}
+          label={canRead ? "Ver rotinas" : "Ver Hoje"}
           onRegisterAsNew={() => {
             renewKey();
             answerLost.current = false;

@@ -20,7 +20,7 @@ import { taskNoticeLines, useTaskNoticeQuery } from "@/lib/records/task-notice";
 import { cn } from "@/lib/utils";
 
 import { MY_TASKS_PAGE_SIZE, useMyTasks, type Task } from "../api/tasks";
-import { NEW_TASK_PATH, NO_AREA_LABEL, taskHref } from "../lib/labels";
+import { NEW_TASK_PATH, taskContext, taskHref } from "../lib/labels";
 import { NewTaskBadge, PriorityBadge, TaskSituationBadge, TaskStatusBadge } from "./task-badges";
 import { TaskStatusDialogs, type RenderPurchaseNotice, type StatusAction } from "./task-status-dialogs";
 import { WorkItemCard } from "./work-item-card";
@@ -59,10 +59,6 @@ export function groupTasks(tasks: readonly Task[]): { id: GroupId; title: string
   return GROUP_ORDER.map((id) => ({ id, title: GROUP_TITLES[id], tasks: tasks.filter((task) => groupOf(task) === id) })).filter(
     (group) => group.tasks.length > 0,
   );
-}
-
-function contextLine(task: Task): string {
-  return [`nº ${task.number}`, task.area?.name ?? NO_AREA_LABEL, task.sector?.name].filter(Boolean).join(" · ");
 }
 
 function nextStep(task: Task): "start" | "conclude" | null {
@@ -168,7 +164,7 @@ export function MyTasksPage({ renderPurchaseNotice }: { renderPurchaseNotice?: R
                       id={task.id}
                       title={task.title}
                       href={taskHref(task.id)}
-                      context={contextLine(task)}
+                      context={taskContext(task)}
                       badges={
                         <>
                           {task.is_new ? <NewTaskBadge /> : null}
