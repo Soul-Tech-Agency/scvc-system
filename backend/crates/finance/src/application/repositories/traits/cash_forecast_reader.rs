@@ -32,6 +32,8 @@ pub struct ForecastFigures {
     pub overdue: ForecastAmounts,
     /// Open amounts of titles whose operation was undone, of any due date.
     pub undone: ForecastAmounts,
+    /// What the contracts' advances already took off `due` and `overdue`.
+    pub advances: ForecastAmounts,
     /// Something of the payroll was left out, because the caller may not see it.
     pub payroll_hidden: bool,
     pub pending: ForecastPending,
@@ -46,5 +48,6 @@ pub trait CashForecastReader: Send + Sync {
         today: NaiveDate,
         until: NaiveDate,
         sees_payroll: bool,
+        sees_advances: bool,
     ) -> Result<ForecastFigures, RepositoryError>;
 }

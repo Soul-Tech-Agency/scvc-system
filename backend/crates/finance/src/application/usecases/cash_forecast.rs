@@ -49,6 +49,8 @@ pub struct CashForecast {
     pub lowest_balance: i64,
     pub overdue: ForecastAmounts,
     pub undone: ForecastAmounts,
+    /// Already taken off the lines, `before` and `overdue`.
+    pub advances: ForecastAmounts,
     pub payroll_hidden: bool,
     pub pending: VisiblePending,
 }
@@ -83,7 +85,13 @@ impl CashForecastUseCase {
         check(&request, today)?;
         let figures = self
             .reader
-            .read(actor.company_id(), today, request.to, sees_payroll(actor))
+            .read(
+                actor.company_id(),
+                today,
+                request.to,
+                sees_payroll(actor),
+                actor.has("contract:read"),
+            )
             .await?;
         Ok(CashForecastResponse {
             data: forecast(actor, today, request, figures)?,
@@ -149,6 +157,7 @@ fn forecast(
         lowest_balance: cents(lowest.1)?,
         overdue: figures.overdue,
         undone: figures.undone,
+        advances: figures.advances,
         payroll_hidden: figures.payroll_hidden,
         pending: VisiblePending {
             purchases: shown("purchase:read", pending.purchases),
@@ -173,7 +182,7 @@ mod tests {
     use super::*;
     use crate::application::repositories::traits::cash_forecast_reader::ForecastPending;
 
-    type Asked = (Uuid, NaiveDate, NaiveDate, bool);
+    type Asked = (Uuid, NaiveDate, NaiveDate, bool, bool);
 
     #[derive(Default)]
     struct FakeReader {
@@ -188,11 +197,15 @@ mod tests {
             today: NaiveDate,
             until: NaiveDate,
             sees_payroll: bool,
+            sees_advances: bool,
         ) -> Result<ForecastFigures, RepositoryError> {
-            self.asked
-                .lock()
-                .unwrap()
-                .push((company_id, today, until, sees_payroll));
+            self.asked.lock().unwrap().push((
+                company_id,
+                today,
+                until,
+                sees_payroll,
+                sees_advances,
+            ));
             Ok(ForecastFigures::default())
         }
     }
@@ -338,7 +351,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn it_needs_both_permissions_and_tells_the_reader_who_sees_the_payroll() {
+    async fn it_needs_both_permissions_and_tells_the_reader_who_sees_the_payroll_and_the_advances()
+    {
         let today = calendar::today();
         let reader = Arc::new(FakeReader::default());
         let usecase = CashForecastUseCase::new(reader.clone());
@@ -356,11 +370,17 @@ mod tests {
 
         let clerk = member(&["title:read", "account:read"]);
         let payroll = member(&["title:read", "account:read", "payroll:read"]);
-        for (actor, sees) in [(&clerk, false), (&payroll, true), (&owner(), true)] {
+        let contracts = member(&["title:read", "account:read", "contract:read"]);
+        for (actor, payroll, advances) in [
+            (&clerk, false, false),
+            (&payroll, true, false),
+            (&contracts, false, true),
+            (&owner(), true, true),
+        ] {
             usecase.handle(actor, ask()).await.unwrap();
             assert_eq!(
                 reader.asked.lock().unwrap().pop(),
-                Some((actor.company_id(), today, today, sees))
+                Some((actor.company_id(), today, today, payroll, advances))
             );
         }
     }
