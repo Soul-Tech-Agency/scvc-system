@@ -70932,11 +70932,11 @@
           }
         ],
         "requestBody": {
-          "description": "The contract's current `version`",
+          "description": "The contract's current `version` and the reason",
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ServiceContractVersionBody"
+                "$ref": "#/components/schemas/ServiceContractReopenBody"
               }
             }
           },
@@ -70944,7 +70944,7 @@
         },
         "responses": {
           "200": {
-            "description": "The contract, open again (\"Reabrir contrato\"), with a new `version`; audited with who reopened. Nothing already written changes",
+            "description": "The contract, open again (\"Reabrir contrato\"), with a new `version`; audited with who reopened and why. Nothing already written changes",
             "content": {
               "application/json": {
                 "schema": {
@@ -70974,7 +70974,7 @@
             }
           },
           "403": {
-            "description": "Missing `service_contract:update` (`forbidden`)",
+            "description": "Not the owner, an integration key, or the assistant (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -71004,7 +71004,7 @@
             }
           },
           "422": {
-            "description": "The contract is not closed (`service_contract_open`, \"Este contrato de serviço já está aberto.\")",
+            "description": "A reason out of 10 to 200 characters (`invalid`, `reason`), or the contract is not closed (`service_contract_open`, \"Este contrato de serviço já está aberto.\")",
             "content": {
               "application/json": {
                 "schema": {
@@ -71030,9 +71030,6 @@
         "security": [
           {
             "session": []
-          },
-          {
-            "integration_key": []
           }
         ]
       }
@@ -130875,12 +130872,19 @@
           }
         }
       },
-      "ServiceContractVersionBody": {
+      "ServiceContractReopenBody": {
         "type": "object",
         "required": [
           "version"
         ],
         "properties": {
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it is opened again, 10 to 200 characters. Required (422 `invalid` without it)"
+          },
           "version": {
             "type": "integer",
             "format": "int64"

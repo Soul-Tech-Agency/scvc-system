@@ -1416,7 +1416,7 @@ pub struct StatementsApiDoc;
         service_contract::ServiceLineBody,
         service_contract::RegisterServiceContractBody,
         service_contract::UpdateServiceContractBody,
-        service_contract::ServiceContractVersionBody,
+        service_contract::ServiceContractReopenBody,
         service_contract::ServiceLineData,
         service_contract::ServiceFiguresData,
         service_contract::FlaggedTicketData,

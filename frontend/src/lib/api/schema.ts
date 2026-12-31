@@ -24003,7 +24003,9 @@ export interface components {
             /** @example 005/2026 */
             number: string;
         };
-        ServiceContractVersionBody: {
+        ServiceContractReopenBody: {
+            /** @description Why it is opened again, 10 to 200 characters. Required (422 `invalid` without it) */
+            reason?: string | null;
             /** Format: int64 */
             version: number;
         };
@@ -80838,14 +80840,14 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description The contract's current `version` */
+        /** @description The contract's current `version` and the reason */
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ServiceContractVersionBody"];
+                "application/json": components["schemas"]["ServiceContractReopenBody"];
             };
         };
         responses: {
-            /** @description The contract, open again ("Reabrir contrato"), with a new `version`; audited with who reopened. Nothing already written changes */
+            /** @description The contract, open again ("Reabrir contrato"), with a new `version`; audited with who reopened and why. Nothing already written changes */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -80872,7 +80874,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `service_contract:update` (`forbidden`) */
+            /** @description Not the owner, an integration key, or the assistant (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -80899,7 +80901,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The contract is not closed (`service_contract_open`, "Este contrato de serviço já está aberto.") */
+            /** @description A reason out of 10 to 200 characters (`invalid`, `reason`), or the contract is not closed (`service_contract_open`, "Este contrato de serviço já está aberto.") */
             422: {
                 headers: {
                     [name: string]: unknown;
