@@ -1,6 +1,6 @@
 # Quirera owed is charged in money or recorded as "Doação" (backlog #160)
 
-**Status:** slice 1 built (2026-12-30): `finance` reads the charge and its undo, and nothing changes for people; slices 2 and 3 can start, the switch of 2 one release after it; Q1 open, built as (a) until the answer · **Track:** Full (money, stock) · **Modules:** `finance` (reads first), `inventory` (owner), frontend (`inventory`) · **Company kinds:** those of the grain debts today · **Input:** user, 2026-12-29 (SOC-09; SOC-05 to SOC-08, SOC-10) · **Replaces:** quirera "never in money" (user, 2026-12-14: [ADR 0046](../../adr/0046-inventory-reality.md) R2.4 and D3.3, [inventory-reality](inventory-reality.md) AC-23a, [waive-charges](waive-charges.md)) · **Rules:** [Grain debts](../../../backend/crates/inventory/docs/stock-balances.md), [stock and pricing](../../../backend/crates/finance/docs/stock-and-pricing.md)
+**Status:** slice 1 built (2026-12-30): `finance` reads the charge and its undo, and nothing changes for people; the "Doação" names of slice 3 built (2026-12-30), in the history only once its entries carry `is_residue` (slice 2); slice 2 can start, its switch one release after slice 1; Q1 open, built as (a) until the answer · **Track:** Full (money, stock) · **Modules:** `finance` (reads first), `inventory` (owner), frontend (`inventory`) · **Company kinds:** those of the grain debts today · **Input:** user, 2026-12-29 (SOC-09; SOC-05 to SOC-08, SOC-10) · **Replaces:** quirera "never in money" (user, 2026-12-14: [ADR 0046](../../adr/0046-inventory-reality.md) R2.4 and D3.3, [inventory-reality](inventory-reality.md) AC-23a, [waive-charges](waive-charges.md)) · **Rules:** [Grain debts](../../../backend/crates/inventory/docs/stock-balances.md), [stock and pricing](../../../backend/crates/finance/docs/stock-and-pricing.md)
 
 All names and figures here are invented.
 
@@ -80,7 +80,7 @@ Nothing is rewritten and there is no migration. An old "Não cobrar" of quirera 
 |---|---|---|---|
 | 1 (built) | Reading the charge and its undo; nothing changes for people | `finance` | nothing; one release before the switch of 2 |
 | 2 | The charge accepted, `is_residue` in the history, behind `RESIDUE_DEBT_CHARGE_ACTIVE`, off | `inventory` | 1 |
-| 3 | The "Doação" names, which can go at once, and "Cobrar" with the switch | frontend | 2 |
+| 3 | The "Doação" names (built), and "Cobrar" with the switch | frontend | 2 |
 | 4 | Only if Q1 is (b) | `inventory` | 2, Q1 |
 
 **Out of scope:** the bill of quirera sold at the scale; a lousa for quirera; whether a donation needs a nota (the accountant's question).

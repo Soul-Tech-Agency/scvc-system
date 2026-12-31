@@ -312,21 +312,6 @@ impl RegisterPurchaseUseCase {
         {
             return Err(closed_harvest(harvest));
         }
-        let grain = ProducerGrain {
-            company_id: actor.company_id(),
-            producer_id: request.producer_id,
-            product_id: product.id,
-            harvest_id: request.harvest_id,
-        };
-        let purchases = self.repositories.purchases.of_grain(&grain).await?;
-        let left = self
-            .ports
-            .stock
-            .left_to_sell(&grain, &purchases.waiting)
-            .await?;
-        if request.quantity > left {
-            return Err(above_balance(actor, &grain, left));
-        }
         match request.producer_note {
             Some(note) => purchase.answer_note(note)?,
             None if !request.farm
@@ -411,6 +396,21 @@ impl RegisterPurchaseUseCase {
             books.extend(earn(&self.repositories, contract, &purchase_delivery(&purchase)).await?);
         }
         settle_books(&mut books, &self.repositories, &self.ports, actor).await?;
+        let grain = ProducerGrain {
+            company_id: actor.company_id(),
+            producer_id: request.producer_id,
+            product_id: product.id,
+            harvest_id: request.harvest_id,
+        };
+        let purchases = self.repositories.purchases.of_grain(&grain).await?;
+        let left = self
+            .ports
+            .stock
+            .left_to_sell(&grain, &purchases.waiting)
+            .await?;
+        if request.quantity > left {
+            return Err(above_balance(actor, &grain, left));
+        }
 
         let action = ActionPerformed::new(
             actor,
@@ -1340,6 +1340,33 @@ mod tests {
         let refused = buy(&kit, &kit.owner(), sacks(1), Some(kit.harvest.id)).await;
 
         assert!(matches!(refused, Err(UseCaseError::PeriodClosed { .. })));
+    }
+
+    /// A request that can never be saved would tell the balance, guess by guess, to who can't read
+    /// it.
+    #[tokio::test]
+    async fn an_unknown_tax_answers_before_the_balance() {
+        let kit = Kit::new();
+        with_stock(&kit, 100);
+        let clerk = kit.member(&["purchase:create"]);
+
+        for sacks_count in [100, 101] {
+            let refused = RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &clerk,
+                    RegisterPurchaseRequest {
+                        withholding_tax_ids: Some(vec![Uuid::now_v7()]),
+                        ..request(&kit, sacks_count, "2026-03-10")
+                    },
+                )
+                .await
+                .map(|response| response.data);
+
+            assert!(matches!(
+                refused,
+                Err(UseCaseError::NotFound("withholding_tax"))
+            ));
+        }
     }
 
     #[tokio::test]

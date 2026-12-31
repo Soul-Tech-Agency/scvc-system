@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { ArrowLeftRight, Ban, CheckCircle2, PencilLine, Receipt } from "lucide-react";
+import { ArrowLeftRight, Ban, CheckCircle2, Gift, PencilLine, Receipt } from "lucide-react";
 
 import type { StatusBadgeVariant } from "@/components/shared/status-badge";
 import { formatCount, formatMoney } from "@/lib/formatters";
@@ -32,7 +32,7 @@ export const GRAIN_DEBT_TEXTS = {
   shareholderBadge: "Sócio",
   charge: "Cobrar",
   chargedInGrain: "Cobrada em grão",
-  residueNote: "A quirera é cobrada em grão, nunca em dinheiro.",
+  residueNote: "Por enquanto a quirera é cobrada só em grão.",
   seeBalance: "Ver saldo",
   seeMovements: "Ver movimentos",
   negativeHidden: "negativo",
@@ -70,7 +70,7 @@ export const OFFSET_TEXTS = {
   undoDone: "Abatimento estornado. O grão voltou ao saldo da outra safra.",
 };
 
-export const WAIVE_TEXTS = {
+const WAIVE_TEXTS = {
   action: "Não cobrar",
   explain:
     "O estoque da companhia assume a perda, nenhuma conta é criada e dá para estornar pelo Histórico.",
@@ -84,6 +84,21 @@ export const WAIVE_TEXTS = {
   undoDone: "«Não cobrado» estornado. O produto voltou ao estoque da companhia.",
 };
 
+const DONATION_TEXTS: typeof WAIVE_TEXTS = {
+  ...WAIVE_TEXTS,
+  action: "Registrar doação",
+  explain:
+    "A quirera sai do estoque da companhia como doação: não há venda nem conta a receber. Dá para estornar pelo Histórico.",
+  quantity: "Quantidade doada",
+  reasonRequired: "Escreva o motivo da doação (pelo menos 10 caracteres).",
+  undoTitle: "Estornar a doação",
+  undoDone: "Doação estornada. A quirera voltou ao estoque da companhia.",
+};
+
+export function waiveTexts({ is_residue }: { is_residue?: boolean }): typeof WAIVE_TEXTS {
+  return is_residue ? DONATION_TEXTS : WAIVE_TEXTS;
+}
+
 export const CHARGE_UNDO_TEXTS = {
   undo: "Estornar",
   title: "Estornar a cobrança",
@@ -95,7 +110,7 @@ export const CHARGE_UNDO_TEXTS = {
 
 export const HISTORY_ACTION_OPTIONS: readonly { value: GrainDebtHistoryAction; label: string }[] = [
   { value: "charged", label: "Cobrada" },
-  { value: "waived", label: "Não cobrado" },
+  { value: "waived", label: "Não cobrado ou doação" },
   { value: "paid_with_grain", label: "Quitada com grão" },
   { value: "covered", label: "Coberta" },
 ];
@@ -104,6 +119,7 @@ export type HistoryBadge = { label: string; variant: StatusBadgeVariant; icon: L
 
 const CHARGED: HistoryBadge = { label: "Cobrada", variant: "info", icon: Receipt };
 const WAIVED: HistoryBadge = { label: "Não cobrado", variant: "outline", icon: Ban };
+const DONATED: HistoryBadge = { label: "Doação", variant: "outline", icon: Gift };
 const PAID: HistoryBadge = { label: "Quitada com grão", variant: "success", icon: CheckCircle2 };
 const FROM_PARTNER: HistoryBadge = {
   label: "Coberta por outro parceiro",
@@ -117,12 +133,14 @@ const MANUAL: HistoryBadge = {
 };
 const SOLD: HistoryBadge = { label: "Vendida ao parceiro", variant: "outline", icon: Receipt };
 
-export function historyBadge(entry: Pick<GrainDebtHistoryEntry, "action" | "source">): HistoryBadge {
+export function historyBadge(
+  entry: Pick<GrainDebtHistoryEntry, "action" | "source" | "is_residue">,
+): HistoryBadge {
   switch (entry.action) {
     case "charged":
       return CHARGED;
     case "waived":
-      return WAIVED;
+      return entry.is_residue ? DONATED : WAIVED;
     case "paid_with_grain":
       return PAID;
     case "covered":
@@ -193,11 +211,20 @@ export function offsetDoneText(debt: GrainDebt, from: string, quantity: number):
   return `Abatidas ${sacks(quantity)} do saldo de ${from} na dívida de ${harvestName(debt)}. ${rest}`;
 }
 
+export function waiveLimitText(debt: GrainDebt): string {
+  const unit = debtUnit(debt) ?? "un";
+  const also = debt.is_residue && unit === "kg" ? ` (${sacks(debt.open_quantity)})` : "";
+  return `No máximo ${formatQuantity(debt.open_quantity, unit)}${also}.`;
+}
+
 export function waivedDoneText(debt: GrainDebt, quantity: number, ownStockLeft: number | null): string {
   const amount = (value: number) => formatQuantity(value, debtUnit(debt) ?? "un");
   const left = debt.open_quantity - quantity;
   const rest = left === 0 ? "A dívida foi encerrada." : `Ficam ${amount(left)} em aberto.`;
-  const done = `${amount(quantity)} de ${partnerName(debt.owner_name)} não serão cobrados. ${rest}`;
+  const who = partnerName(debt.owner_name);
+  const done = debt.is_residue
+    ? `Doação de ${amount(quantity)} de quirera a ${who} registrada. ${rest}`
+    : `${amount(quantity)} de ${who} não serão cobrados. ${rest}`;
   if (ownStockLeft === null) return done;
   return `${done} O estoque da companhia ficou em ${amount(ownStockLeft)}: registre a entrada ou a transferência que falta.`;
 }

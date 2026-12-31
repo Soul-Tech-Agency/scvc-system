@@ -727,7 +727,14 @@ pub async fn find_partner_open_items(
                       JOIN finance.installments i
                         ON i.title_id = r.title_id AND i.number = r.installment_number
                       WHERE r.company_id = $1 AND r.partner_id = $2 AND r.undone_at IS NULL
-                        AND t.deleted_at IS NULL AND i.settled < i.amount),
+                        AND t.deleted_at IS NULL AND i.settled < i.amount)
+           OR EXISTS (SELECT 1 FROM finance.brokerages b
+                      JOIN finance.commissions k
+                        ON k.brokerage_id = b.id AND k.company_id = b.company_id
+                      WHERE b.company_id = $1 AND b.broker_id = $2
+                        AND (k.status = 'pending'
+                             OR (b.due_on IS NULL AND k.status IN ('earned', 'reverted')
+                                 AND k.value > 0))),
            EXISTS (SELECT 1 FROM finance.contracts c
                    WHERE c.company_id = $1 AND c.closed_at IS NULL AND c.deleted_at IS NULL
                      AND (c.partner_id = $2
@@ -739,6 +746,12 @@ pub async fn find_partner_open_items(
                         AND $2 IN (c.seller_id, c.buyer_id))
            OR EXISTS (SELECT 1 FROM finance.service_contracts c
                       WHERE c.company_id = $1 AND c.partner_id = $2
+                        AND c.closed_at IS NULL AND c.deleted_at IS NULL)
+           OR EXISTS (SELECT 1 FROM finance.brokerages b
+                      JOIN finance.contracts c
+                        ON c.id = b.contract_id AND c.company_id = b.company_id
+                      WHERE b.company_id = $1 AND b.broker_id = $2 AND b.rate_kind <> 'fixed'
+                        AND b.leftover IS NULL
                         AND c.closed_at IS NULL AND c.deleted_at IS NULL)",
     )
     .bind(company_id)

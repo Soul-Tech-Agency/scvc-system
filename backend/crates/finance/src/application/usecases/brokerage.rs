@@ -11,7 +11,7 @@ use super::period_lock::{closed_months, due_months, refuse_closed};
 use super::{Ports, Repositories, invalid, product_name, require_partner, rule, system_category};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::enterprise::entities::brokerage::{Brokerage, BrokerageTerms, describe, earner};
-use crate::enterprise::entities::commission::{Commission, Delivery, paid_shares};
+use crate::enterprise::entities::commission::{Commission, Delivery, carried, paid_shares};
 use crate::enterprise::entities::commission_reversal::{BrokerDebitProposal, CommissionReversal};
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::purchase::Purchase;
@@ -366,15 +366,9 @@ impl Book {
             TitleOrigin::Brokerage(brokerage.id()),
         )
         .await?;
-        let earned: i64 = commissions.iter().map(Commission::counted).sum();
         let carried = payable
             .as_ref()
-            .filter(|_| {
-                commissions
-                    .iter()
-                    .any(|commission| commission.status() == CommissionStatus::Reversed)
-            })
-            .map_or(0, |payable| (payable.amount() - earned).max(0));
+            .map_or(0, |payable| carried(payable, &commissions));
         Ok(Self {
             contract: contract.clone(),
             stored: commissions.iter().map(Commission::id).collect(),

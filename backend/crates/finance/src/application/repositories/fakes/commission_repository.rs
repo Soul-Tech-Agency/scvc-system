@@ -9,10 +9,11 @@ use crate::application::repositories::traits::commission_repository::{
     CommissionFilter, CommissionPage, CommissionRepository, CommissionTotals,
 };
 use crate::enterprise::entities::brokerage::Brokerage;
-use crate::enterprise::entities::commission::{Commission, CommissionMark, paid_shares};
+use crate::enterprise::entities::commission::{
+    Commission, CommissionMark, paid_shares, settled_of_live,
+};
 use crate::enterprise::entities::commission_reversal::CommissionReversal;
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
-use crate::enterprise::value_objects::commission_status::CommissionStatus;
 use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
 use crate::enterprise::value_objects::reversal_reason::ReversalReason;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
@@ -21,21 +22,11 @@ fn settled_shares(state: &State, company_id: Uuid) -> HashMap<Uuid, i64> {
     let mut paid: HashMap<Uuid, i64> = HashMap::new();
     for title in state.titles.iter().filter(|title| !title.is_removed()) {
         if let TitleOrigin::Brokerage(id) = title.origin() {
-            let of_payable = || {
-                state
-                    .commissions
-                    .iter()
-                    .filter(move |commission| commission.brokerage_id() == id)
-            };
-            let carried = if of_payable()
-                .any(|commission| commission.status() == CommissionStatus::Reversed)
-            {
-                let earned: i64 = of_payable().map(Commission::counted).sum();
-                (title.amount() - earned).max(0)
-            } else {
-                0
-            };
-            paid.insert(id, title.settled() - carried);
+            let of_bill = state
+                .commissions
+                .iter()
+                .filter(|commission| commission.brokerage_id() == id);
+            paid.insert(id, settled_of_live(title, of_bill));
         }
     }
     paid_shares(
@@ -120,7 +111,9 @@ fn totals(state: &State, company_id: Uuid, listed: &[Commission]) -> CommissionT
         if dated(commission) {
             let share = shares.get(&commission.id()).copied().unwrap_or(0);
             totals.settled += share;
-            totals.settled_by_encontro += by_encontro.get(&commission.id()).copied().unwrap_or(0);
+            totals.settled_by_encontro += by_encontro
+                .get(&commission.id())
+                .map_or(0, |offset| share.min(*offset));
             totals.open += value - share;
         } else {
             totals.without_due_date += value;
