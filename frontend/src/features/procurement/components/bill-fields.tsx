@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, type ReactNode } from "react";
+import { useId, type ReactNode, type Ref } from "react";
 import { useFormContext, useWatch } from "react-hook-form";
 
 import { DateInput } from "@/components/shared/date-input";
@@ -17,6 +17,7 @@ export type RenderCategory = (field: {
   value: string | null;
   onChange: (value: string | null) => void;
   onBlur: () => void;
+  ref: Ref<HTMLButtonElement>;
   "aria-invalid": true | undefined;
   "aria-describedby": string | undefined;
 }) => ReactNode;
@@ -81,6 +82,7 @@ export function BillFields({ storeName, renderCategory }: { storeName: string; r
                 recheck();
               },
               onBlur: field.onBlur,
+              ref: field.ref,
               "aria-invalid": controlProps["aria-invalid"],
               "aria-describedby": controlProps["aria-describedby"],
             })

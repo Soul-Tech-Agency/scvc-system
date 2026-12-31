@@ -15,7 +15,7 @@
 | Sale contracts, their fixations, quality standards, and brokers | `docs/contracts.md`, `docs/quality-standards.md`, `docs/brokerage.md` | yes | yes | a farm sells its harvest by contract, often through a broker |
 | Contract links (purchase × sale) | `docs/contracts.md` | no | yes | they need a purchase contract |
 | Sales (`Sale`) | `docs/purchases-sales-withdrawals.md` | yes | yes | an exit from the company's own stock: a farm has them only for grain in its own stock (its own silo) |
-| Company withdrawals (`CompanyWithdrawal`) | `docs/purchases-sales-withdrawals.md` | yes | yes | its own grain that left without a buyer, from a canceled sale |
+| Company withdrawals (`CompanyWithdrawal`) | `docs/purchases-sales-withdrawals.md` | yes | yes | its own grain that left without a buyer, from a canceled sale; the farm's screen shows no cost, because a farm buys no grain |
 | Harvest position | `docs/harvest-position.md` | read-only farm version | yes | the farm's version is produced × sold by contract; see The farm's harvest position in that file |
 | Harvest closing ("Fechar safra") | `docs/harvest-position.md` | no | yes | it keeps a warehouse's figures and the sobra técnica |
 | The permission "Negociar preço" (`price:negotiate`, #97) | `docs/routes-and-permissions.md` | no | yes | it is about the lousa, in purchases, their fixações, and the harvest closing |

@@ -57,7 +57,7 @@ Phone (360 px): the period and the situation inline; the other three filters ins
 
 ## Components
 
-`PageHeader` (no primary button: a retirada is never created here; with `sale:read`, the link "Ver retiradas da companhia" to `company-withdrawals.md`), `FilterBar` (`PeriodFilter` with "Todo o período", `PartnerCombobox`, `ProductCombobox` for grain, `HarvestSelect`, `Select`, "Limpar filtros", and the "Filtros" `Sheet` on phones), `Alert` (the strip, 6.16), `DataTable` with `mobileRow` and the pager, `Badge` (6.9), `Quantity`, `Money`, `DateTime`, `DropdownMenu`, `Dialog` (the fee, `withdrawal.md`), `ConfirmDialog` (`simple`: não cobrar), `Empty`, `Skeleton`, `Button`, `RequirePermission`.
+`PageHeader` (no primary button: a retirada is never created here; with `sale:read`, the link "Ver retiradas da companhia" ("Ver retiradas da fazenda" on a farm) to `company-withdrawals.md`), `FilterBar` (`PeriodFilter` with "Todo o período", `PartnerCombobox`, `ProductCombobox` for grain, `HarvestSelect`, `Select`, "Limpar filtros", and the "Filtros" `Sheet` on phones), `Alert` (the strip, 6.16), `DataTable` with `mobileRow` and the pager, `Badge` (6.9), `Quantity`, `Money`, `DateTime`, `DropdownMenu`, `Dialog` (the fee, `withdrawal.md`), `ConfirmDialog` (`simple`: não cobrar), `Empty`, `Skeleton`, `Button`, `RequirePermission`.
 
 ## The attention strip
 

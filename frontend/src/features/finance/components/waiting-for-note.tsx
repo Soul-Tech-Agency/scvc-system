@@ -83,8 +83,8 @@ function GuidePurchases({ guide }: { guide: GuideWaitingForNote }) {
   const attach = (row: PurchaseWaitingForNote) => (
     <Button asChild variant="outline" size="sm" className="max-md:mt-2 max-md:h-11 max-md:w-full">
       <Link href={attachHref("purchase", row.purchase_id, `${pathname}?${back.toString()}`)}>
-        {WAITING_FOR_NOTE_TEXTS.attach}
-        <span className="sr-only">{` da compra de ${producerName(row)} em ${formatCalendarDate(row.purchased_on)}`}</span>
+        {WAITING_FOR_NOTE_TEXTS.attach}{" "}
+        <span className="sr-only">{`da compra de ${producerName(row)} em ${formatCalendarDate(row.purchased_on)}`}</span>
       </Link>
     </Button>
   );

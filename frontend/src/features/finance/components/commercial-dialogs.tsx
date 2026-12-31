@@ -125,7 +125,12 @@ export function CancelSaleDialog({
             onRefresh={refresh}
             footer={
               <DialogFooter>
-                <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={cancel.isPending}
+                  onClick={() => onOpenChange(false)}
+                >
                   {CANCEL_SALE_TEXTS.back}
                 </Button>
                 <SubmitButton variant="destructive" pendingLabel={CANCEL_SALE_TEXTS.pending}>

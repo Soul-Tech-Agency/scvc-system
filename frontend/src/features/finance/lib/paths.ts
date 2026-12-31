@@ -181,7 +181,7 @@ export function saleSplitPath(id: string, fromContract?: string): string {
 }
 
 export function movementCompanyWithdrawalPath(movementId: string): string {
-  return `${COMMERCIAL_PATHS.companyWithdrawals}?movimento=${movementId}`;
+  return `${COMMERCIAL_PATHS.companyWithdrawals}?movimento=${movementId}&periodo=todos`;
 }
 
 export function withdrawalPath(id: string): string {

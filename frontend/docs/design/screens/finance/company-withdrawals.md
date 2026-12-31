@@ -4,6 +4,8 @@
 
 Rules: `docs/product/features/company-withdrawals.md` (AC-14, AC-15, AC-17 to AC-19, AC-26). Contract: `finance_company_withdrawal_*` and `finance_sale_cancel`. Built: slice 2 (this tab, the answer when a pending sale is canceled, the correction). In the words of the screen it is always "retirada da companhia", never just "Retiradas", which is the producer's.
 
+**On a farm** every text that says "da companhia" says "da fazenda" ("Retiradas da fazenda", "Ver retirada da fazenda"), and there is no cost anywhere, with any permission: a farm buys no grain.
+
 ## The tab
 
 `SectionNav` "Vendas" with "Vendas · Retiradas da companhia", on both lists. No menu entry of its own; the producer's "Retiradas" has the link "Ver retiradas da companhia" (with `sale:read`).
@@ -28,9 +30,9 @@ Rules: `docs/product/features/company-withdrawals.md` (AC-14, AC-15, AC-17 to AC
 | Piece | Rule |
 |---|---|
 | Situação | "Sem motivo" (`waiting`, `warning`, `TriangleAlert`), "Virou venda" (`sold`, `outline`, `BadgeDollarSign`), "Desfeita" (`undone`). "Com motivo" (`answered`) has no badge in the row: the purpose is there |
-| Filters | period (`periodo`, `de`, `ate`), situation (`situacao`: `waiting`, `answered`, `sold`, `undone`), product (`produto`), harvest (`safra`), and the links by `ticket` and `movimento`, which open with any day. A situation of the sales (`pending`) in the address is ignored |
+| Filters | period (`periodo`, `de`, `ate`; it is the day of the exit, and opens with "Últimos 30 dias"), situation (`situacao`: `waiting`, `answered`, `sold`, `undone`), product (`produto`), harvest (`safra`), and the links by `ticket` and `movimento`, which open with any day. Choosing "Sem motivo" changes the period to "Todo o período", unless another one is chosen with it: what waits is usually old. A situation of the sales (`pending`) in the address is ignored |
 | Total | of the whole filter, as the API sends it. The second line shows only with no situation chosen, when the API leaves out the undone ones and the ones that became sales |
-| Cost | the column, the total's amount and its sentence in the header only with `finance_report:read`; a line without `cost` reads "sem compras com preço" |
+| Cost | the column, the total's amount and its sentence in the header only with `finance_report:read`; a line without `cost` reads "sem compras com preço"; "Virou venda" and "Desfeita" have none ("—"), nor has the total when one of the two is chosen |
 | Motivo | the reason, who received it (a link with `partner:read`; "Parceiro removido"), and who answered ("Respondida em {data}" when the API gives no name). Without a reason: "Responder" with `sale:update`, "—" for the others |
 | Row menu | "Corrigir resposta" (`sale:update`, only `answered`), "Ver ticket" (`ticket:read`), "Ver movimento" (`movement:read`), "Ver histórico" (`change_record:read`); with none of them there is no menu |
 
@@ -40,7 +42,7 @@ From 768 to 1023 px product, harvest and cost go under the day and the quantity.
 |---|---|
 | Empty | `PackageOpen`, "Nenhuma retirada da companhia", "Aqui aparece o grão da companhia que saiu sem venda: uso próprio, doação ou amostra. Escolha um período maior para ver mais.", button "Mudar o período" |
 | Empty, filtered | "Nenhuma retirada da companhia corresponde ao período e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.", button "Limpar filtros" |
-| Empty, "Sem motivo" | the filtered one, with "Nenhuma retirada da companhia está sem motivo." |
+| Empty, "Sem motivo" | the filtered one, with "Nenhuma retirada da companhia está sem motivo no período e nos filtros escolhidos." |
 | Loading, error, no permission | as in `sales.md` |
 
 ## The answer
