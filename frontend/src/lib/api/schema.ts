@@ -20915,7 +20915,11 @@ export interface components {
             reason: string;
         };
         RemoveTransactionBody: {
-            reason?: string | null;
+            /**
+             * @description Why, 10 characters or more. Kept with the transaction and in the history
+             * @example Lançada em duplicidade.
+             */
+            reason: string;
         };
         RemovedAccountData: components["schemas"]["AccountData"] & {
             /**
@@ -87149,10 +87153,9 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Optional for now: why it is reversed, 10 characters or more, kept with the transaction and in the history */
-        requestBody?: {
+        requestBody: {
             content: {
-                "application/json": components["schemas"]["RemoveTransactionBody"] | null;
+                "application/json": components["schemas"]["RemoveTransactionBody"];
             };
         };
         responses: {
@@ -87210,7 +87213,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `invalid` on `reason`: fewer than 10 characters; a settlement's transaction, removed only with its settlement (`transaction_from_settlement`); another company's payment from this account, reversed only with the payment (`transaction_from_intercompany_payment`); a customer's credit given back, undone in the credit (`transaction_of_customer_credit`); `invalid` on `account_id` (the account was removed: restore it before undoing) */
+            /** @description `invalid` on `reason`: absent, or fewer than 10 characters; a settlement's transaction, removed only with its settlement (`transaction_from_settlement`); another company's payment from this account, reversed only with the payment (`transaction_from_intercompany_payment`); a customer's credit given back, undone in the credit (`transaction_of_customer_credit`); `invalid` on `account_id` (the account was removed: restore it before undoing) */
             422: {
                 headers: {
                     [name: string]: unknown;

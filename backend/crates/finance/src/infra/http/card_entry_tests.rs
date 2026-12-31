@@ -432,7 +432,7 @@ async fn ac_22_a_charge_is_an_expense_of_its_date_that_only_its_entry_undoes(poo
     assert_eq!(line["origin"], "manual");
     let uri = at("transactions", line);
     assert_eq!(
-        api.error(Method::DELETE, &uri, None).await,
+        api.error(Method::DELETE, &uri, reversal()).await,
         refused("transaction_on_card")
     );
     assert_eq!(
@@ -573,7 +573,7 @@ async fn ac_23_a_refund_lowers_the_expense_and_never_passes_the_purchase(pool: P
         .find(|line| line["origin"] == "card_refund")
         .unwrap();
     assert_eq!(
-        api.error(Method::DELETE, &at("transactions", line), None)
+        api.error(Method::DELETE, &at("transactions", line), reversal())
             .await,
         refused("transaction_on_card")
     );

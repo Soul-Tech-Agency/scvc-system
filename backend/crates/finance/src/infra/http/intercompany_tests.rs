@@ -1423,7 +1423,7 @@ async fn ac33_every_indirect_path_is_refused_and_changes_nothing(pool: PgPool) {
             api.farm,
             Method::DELETE,
             format!("/transactions/{transaction}"),
-            None,
+            reversal(),
             StatusCode::UNPROCESSABLE_ENTITY,
             "transaction_from_intercompany_payment",
         ),
@@ -1534,7 +1534,7 @@ async fn ac33_every_indirect_path_is_refused_and_changes_nothing(pool: PgPool) {
             api.farm,
             Method::DELETE,
             &format!("/transactions/{transaction}"),
-            None,
+            reversal(),
         )
         .await;
     assert_eq!(

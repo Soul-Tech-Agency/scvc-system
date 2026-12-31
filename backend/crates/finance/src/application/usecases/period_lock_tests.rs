@@ -325,6 +325,7 @@ async fn removing_a_manual_transaction_in_a_closed_month_is_refused() {
     locked.close(&locked.cash, "2026-10-01");
 
     let refused = RemoveTransactionUseCase::new(locked.kit.repositories.clone())
+        .explaining(Some("Lancei duas vezes.".to_string()))
         .handle(
             &locked.owner(),
             RemoveTransactionRequest { id: closed.id() },
@@ -380,6 +381,7 @@ async fn removing_a_transfer_with_a_closed_side_is_refused() {
     locked.close(&bank, "2026-10-01");
 
     let refused = RemoveTransactionUseCase::new(locked.kit.repositories.clone())
+        .explaining(Some("Lancei duas vezes.".to_string()))
         .handle(&locked.owner(), RemoveTransactionRequest { id: outgoing })
         .await;
 
@@ -1216,7 +1218,8 @@ async fn an_entry_of_a_removed_account_is_not_undone_and_a_closed_month_answers_
             .id()
     };
     let (in_closed, in_open) = (id_on("2026-10-10"), id_on("2026-11-10"));
-    let undo = RemoveTransactionUseCase::new(locked.kit.repositories.clone());
+    let undo = RemoveTransactionUseCase::new(locked.kit.repositories.clone())
+        .explaining(Some("Lancei duas vezes.".to_string()));
 
     let refused = undo
         .handle(&locked.owner(), RemoveTransactionRequest { id: in_closed })

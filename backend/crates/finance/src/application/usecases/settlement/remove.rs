@@ -14,7 +14,7 @@ use crate::application::usecases::contract_advance::settlement_of_advance;
 use crate::application::usecases::intercompany::settlement_of_refund;
 use crate::application::usecases::not_charged::reverse::offset_is_intercompany;
 use crate::application::usecases::paid_by_other::{
-    check_reversal, is_payroll, settlement_paid_by_other,
+    check_reversal, may_be_payroll, settlement_paid_by_other,
 };
 use crate::application::usecases::partner_credit::{
     CUSTOMER_CREDIT_ACTIVE, require_keeper, settlement_of_credit, unavailable,
@@ -324,11 +324,13 @@ impl RemoveSettlementUseCase {
         .before(settlement_json(&stored))
         .after(after)
         .personal_fields(["/reversal_reason"])
-        .read_permission(if is_payroll(&self.repositories, actor, &title).await? {
-            PAYROLL_READ
-        } else {
-            "title:read"
-        })
+        .read_permission(
+            if may_be_payroll(&self.repositories, actor, &title).await? {
+                PAYROLL_READ
+            } else {
+                "title:read"
+            },
+        )
         .subject_ids(title.partner_id());
         let mut changes = Changes::audited(action);
         changes

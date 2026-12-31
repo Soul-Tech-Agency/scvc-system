@@ -7537,6 +7537,7 @@ async fn planting_expenses_count_a_title_once_at_its_total_and_skip_removed_clea
         .data
         .transaction;
     RemoveTransactionUseCase::new(pg.repositories.clone())
+        .explaining(Some("Lancei duas vezes.".to_string()))
         .handle(&owner, RemoveTransactionRequest { id: out.id() })
         .await
         .unwrap();

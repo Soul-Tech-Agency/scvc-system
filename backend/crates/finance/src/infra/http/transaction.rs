@@ -288,6 +288,8 @@ pub struct TransactionListQuery {
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RemoveTransactionBody {
+    /// Why, 10 characters or more. Kept with the transaction and in the history
+    #[schema(required = true, value_type = String, example = "Lançada em duplicidade.")]
     reason: Option<String>,
 }
 
@@ -452,7 +454,7 @@ pub async fn get(
     tag = "finance",
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The transaction's id")),
-    request_body(content = Option<RemoveTransactionBody>, description = "Optional for now: why it is reversed, 10 characters or more, kept with the transaction and in the history"),
+    request_body = RemoveTransactionBody,
     responses(
         (status = 200, description = "The transaction, reversed (a transfer's, both sides): it counts no more; `balance_after` and the names are null", body = TransactionBody),
         (status = 400, description = "Malformed id or body (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
@@ -460,7 +462,7 @@ pub async fn get(
         (status = 403, description = "Missing `transaction:delete` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such transaction in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "It was removed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "`invalid` on `reason`: fewer than 10 characters; a settlement's transaction, removed only with its settlement (`transaction_from_settlement`); another company's payment from this account, reversed only with the payment (`transaction_from_intercompany_payment`); a customer's credit given back, undone in the credit (`transaction_of_customer_credit`); `invalid` on `account_id` (the account was removed: restore it before undoing)", body = ErrorBody),
+        (status = 422, description = "`invalid` on `reason`: absent, or fewer than 10 characters; a settlement's transaction, removed only with its settlement (`transaction_from_settlement`); another company's payment from this account, reversed only with the payment (`transaction_from_intercompany_payment`); a customer's credit given back, undone in the credit (`transaction_of_customer_credit`); `invalid` on `account_id` (the account was removed: restore it before undoing)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

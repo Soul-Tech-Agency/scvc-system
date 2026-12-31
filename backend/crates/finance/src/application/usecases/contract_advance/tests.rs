@@ -497,6 +497,7 @@ async fn the_entry_and_the_contract_of_a_live_advance_stay() {
     let version = kit.store.state().transactions[0].version();
     let remove_entry = || async {
         RemoveTransactionUseCase::new(kit.repositories.clone())
+            .explaining(Some("Lancei duas vezes.".to_string()))
             .handle(
                 &kit.owner(),
                 RemoveTransactionRequest { id: transaction_id },

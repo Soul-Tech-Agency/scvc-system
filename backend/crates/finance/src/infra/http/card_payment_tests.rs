@@ -367,7 +367,7 @@ async fn undoing_a_payment_brings_the_debt_back_with_its_interest(pool: PgPool) 
                 Method::PATCH,
                 Some(json!({ "version": 0, "description": "Outro texto" })),
             ),
-            (Method::DELETE, None),
+            (Method::DELETE, reversal()),
         ] {
             assert_eq!(
                 api.error(method.clone(), &uri, body).await,

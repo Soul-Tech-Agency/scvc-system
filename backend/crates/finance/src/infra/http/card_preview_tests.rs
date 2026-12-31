@@ -473,7 +473,7 @@ async fn what_was_removed_or_reversed_is_not_read(pool: PgPool) {
     let old = Old::new(&pool).await;
     let removed = old.moves("in", 1_000, "2026-01-10").await;
     old.api
-        .owner(Method::DELETE, &at("transactions", &removed), None)
+        .owner(Method::DELETE, &at("transactions", &removed), reversal())
         .await;
     let title = old.api.bill_to_pay(7_000).await;
     let settled = old

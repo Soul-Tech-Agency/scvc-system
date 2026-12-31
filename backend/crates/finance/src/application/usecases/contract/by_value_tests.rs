@@ -5,6 +5,7 @@ use uuid::Uuid;
 use super::close::{CloseContractRequest, CloseContractUseCase};
 use super::figures::{ContractFigures, view};
 use super::register::{RegisterContractRequest, RegisterContractResponse, RegisterContractUseCase};
+use super::tolerate::{TolerateContractRequest, TolerateContractUseCase};
 use super::update::{UpdateContractRequest, UpdateContractResponse, UpdateContractUseCase};
 use crate::application::usecases::fixtures::{Kit, date, sacks};
 use crate::application::usecases::purchase::ContractInput;
@@ -427,6 +428,44 @@ async fn before_any_load_the_agreement_and_the_mode_change_both_ways() {
     let action = &kit.store.actions()[1];
     assert_eq!(action.before.as_ref().unwrap()["agreed_value"], VALUE);
     assert!(action.after.as_ref().unwrap()["agreed_value"].is_null());
+}
+
+#[tokio::test]
+async fn between_quantity_and_value_the_tolerated_difference_is_taken_off() {
+    let kit = Kit::new();
+    let id = by_quantity(&kit, ContractKind::Sale).id();
+    let tolerate = async || {
+        TolerateContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                TolerateContractRequest {
+                    id,
+                    tolerated: true,
+                },
+            )
+            .await
+            .unwrap();
+    };
+
+    tolerate().await;
+    let by_value = update(&kit, value(id, VALUE)).await.unwrap().data;
+    assert!(by_value.tolerated.is_none());
+    assert!(kit.store.state().tolerances.is_empty());
+    let record = kit.store.actions().pop().unwrap();
+    assert!(record.before.unwrap()["tolerated_at"].is_string());
+    assert!(record.after.unwrap()["tolerated_at"].is_null());
+
+    tolerate().await;
+    let less = update(&kit, value(id, VALUE / 2)).await.unwrap().data;
+    assert!(less.tolerated.is_some());
+
+    let by_sacks = UpdateContractRequest {
+        quantity: Some(sacks(50)),
+        ..patch(id)
+    };
+    let by_sacks = update(&kit, by_sacks).await.unwrap().data;
+    assert!(by_sacks.tolerated.is_none());
+    assert!(kit.store.state().tolerances.is_empty());
 }
 
 #[tokio::test]
