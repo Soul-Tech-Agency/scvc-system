@@ -58181,7 +58181,7 @@
           }
         ],
         "requestBody": {
-          "description": "Only the name can change; the category, the sub-item, and the unit cannot, and any other field answers 400",
+          "description": "Only the name and a seed's `package_grams` (`null` clears it) can change; the category, the sub-item, and the unit cannot, and any other field answers 400",
           "content": {
             "application/json": {
               "schema": {
@@ -58253,7 +58253,7 @@
             }
           },
           "422": {
-            "description": "Invalid name (`invalid`, with `field`)",
+            "description": "Invalid name, or a `package_grams` that isn't of a seed in kilograms or isn't above zero (`invalid`, with `field`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -113986,6 +113986,7 @@
           "category",
           "subcategory",
           "unit",
+          "package_grams",
           "created_at",
           "deleted_at"
         ],
@@ -114011,6 +114012,14 @@
           },
           "name": {
             "type": "string"
+          },
+          "package_grams": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 20000
           },
           "subcategory": {
             "type": [
@@ -119311,6 +119320,15 @@
           "name": {
             "type": "string",
             "example": "Diesel S10"
+          },
+          "package_grams": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Seeds in kg: grams per package",
+            "example": 20000
           },
           "subcategory": {
             "type": [
@@ -136135,6 +136153,15 @@
               "null"
             ],
             "example": "Diesel S10 comum"
+          },
+          "package_grams": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Seeds in kg: grams per package",
+            "example": 20000
           }
         },
         "additionalProperties": false

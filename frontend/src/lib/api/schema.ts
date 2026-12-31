@@ -18610,6 +18610,11 @@ export interface components {
             /** Format: uuid */
             id: string;
             name: string;
+            /**
+             * Format: int64
+             * @example 20000
+             */
+            package_grams: number | null;
             /** @example diesel_s10 */
             subcategory: string | null;
             /** @example liter */
@@ -20548,6 +20553,12 @@ export interface components {
             category: string;
             /** @example Diesel S10 */
             name: string;
+            /**
+             * Format: int64
+             * @description Seeds in kg: grams per package
+             * @example 20000
+             */
+            package_grams?: number | null;
             /** @example diesel_s10 */
             subcategory?: string | null;
             /** @example liter */
@@ -26295,6 +26306,12 @@ export interface components {
         UpdateProductBody: {
             /** @example Diesel S10 comum */
             name?: string | null;
+            /**
+             * Format: int64
+             * @description Seeds in kg: grams per package
+             * @example 20000
+             */
+            package_grams?: number | null;
         };
         UpdateProductTaxBody: {
             /** @example 10059010 */
@@ -70289,7 +70306,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Only the name can change; the category, the sub-item, and the unit cannot, and any other field answers 400 */
+        /** @description Only the name and a seed's `package_grams` (`null` clears it) can change; the category, the sub-item, and the unit cannot, and any other field answers 400 */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateProductBody"];
@@ -70350,7 +70367,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid name (`invalid`, with `field`) */
+            /** @description Invalid name, or a `package_grams` that isn't of a seed in kilograms or isn't above zero (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;

@@ -5,6 +5,7 @@ import { formatCount, formatDuration } from "@/lib/formatters";
 import { maskCep } from "@/lib/masks";
 import { formatYearMonth } from "@/lib/month";
 import { PARTNER_TYPE_LABELS } from "@/lib/records/partners";
+import { formatQuantity } from "@/lib/units";
 import { isCalendarDate } from "@/lib/validators";
 
 export const ANONYMIZED_VALUE = "[anonymized]";
@@ -47,6 +48,7 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
   no_money_moved: "Digitado por engano, nenhum dinheiro saiu nem entrou",
   differs_from_register: "Celular diferente do cadastro",
   residue_product_id: "Produto do resíduo",
+  package_grams: "Quilos por embalagem",
   received_tickets: "Tickets já recebidos que mudaram",
   received_with_two_moistures: "Ficaram com duas umidades",
   "brokerage_leftover.keeps": "Fica com o corretor que saiu",
@@ -162,7 +164,7 @@ export const VALUE_LABELS: Readonly<Record<string, Readonly<Record<string, strin
   reason: { replaced_by_manual: "Substituído por um pagamento registrado à mão" },
 };
 
-export type FieldKind = "phone" | "document" | "money" | "cep" | "duration" | "month";
+export type FieldKind = "phone" | "document" | "money" | "cep" | "duration" | "month" | "weight";
 
 const FIELD_KINDS: Readonly<Record<string, FieldKind>> = {
   phone: "phone",
@@ -178,6 +180,7 @@ const FIELD_KINDS: Readonly<Record<string, FieldKind>> = {
   until: "month",
   previous_month_since: "month",
   zip: "cep",
+  package_grams: "weight",
 };
 const MONTH_KEY = /(?:^|_)months?$/;
 const WEEKDAYS = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"];
@@ -422,6 +425,7 @@ export function fieldDisplay(path: FieldPath, value: unknown): FieldDisplay {
   if (typeof value === "number" && Number.isSafeInteger(value)) {
     if (kind === "money") return { type: "money", cents: value };
     if (kind === "duration") return { type: "text", text: formatDuration(value) };
+    if (kind === "weight") return { type: "text", text: formatQuantity(value, "kg") };
   }
   return { type: "text", text: String(value) };
 }

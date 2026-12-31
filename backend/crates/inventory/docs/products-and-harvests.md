@@ -9,6 +9,7 @@
 | name | `String` | required; unique within the company |
 | category | `ProductCategory` | required; carries the sub-item (see Value objects); cannot change after creation |
 | unit | `MeasurementUnit` | required; must be allowed by the category or sub-item; cannot change after creation |
+| package_grams | `Option<i64>` | what one bag or big bag weighs, in grams ("Quilos por embalagem"); only a `Seed` in `Kilogram` has it, and above zero (`invalid` on `package_grams`) |
 | created_at | `DateTime<Utc>` | set in `new` |
 | deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
 
@@ -16,6 +17,7 @@
 - Every category except `Other` has a list of sub-items, and a product in it always carries one. In code, `ProductCategory` is an enum with data (`ProductCategory::Grain(Crop)`, `ProductCategory::Fuel(FuelType)`, and so on), so an invalid combination can't exist.
 - The category or the sub-item can restrict the product's unit (see Value objects).
 - In the API and in the database, the category and its sub-item are two fields: `category` and `subcategory` (`NULL` only for `Other`).
+- `package_grams` (user, 2026-12-30; #107, AC-42 and AC-45) only helps to type a purchase by the package: balances, costs and movements stay in grams, and filling, changing or clearing it changes nothing already saved. It is empty in a seed registered before it. The rule is in the entity, for what is typed, and not in a database check.
 
 ## Harvest
 
@@ -80,9 +82,9 @@ A harvest (safra) of one crop, registered by the company, farm or grain merchant
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| register | owner or `product:create` | name unique within the company; see the invariants in Product |
+| register | owner or `product:create` | name unique within the company; `package_grams` is optional; see the invariants in Product |
 | get / list | owner or `product:read` | `list` filters: `category`, `subcategory`, and `search` (by name) |
-| update | owner or `product:update` | only the name can change; `category` (with its sub-item) and `unit` cannot |
+| update | owner or `product:update` | only the name and `package_grams` can change (missing keeps it, `null` clears it); `category` (with its sub-item) and `unit` cannot |
 | remove | owner or `product:delete` | blocked while any of its balances is not zero, and while it is the residue product of a grain not removed (`product_is_residue_product`); a removed grain no longer counts. Removing a grain clears its residue setting in the same transaction (user decision 26 (a), 2026-12-16) and re-checks `is_residue` on its old residue product. Products have no restore, so nothing re-links a removed grain |
 | purge | owner only | only for products that are in no movement line and are not residue: some grain's residue product (removed or not) or `is_residue` still set (`product_is_residue_product`, 422); publishes `ProductPurged` |
 

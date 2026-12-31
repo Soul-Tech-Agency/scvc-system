@@ -12,6 +12,8 @@ use crate::enterprise::entities::product::Product;
 pub struct UpdateProductRequest {
     pub id: Uuid,
     pub name: Option<String>,
+    /// Missing keeps what is stored; `Some(None)` clears it.
+    pub package_grams: Option<Option<i64>>,
 }
 
 pub struct UpdateProductResponse {
@@ -44,6 +46,9 @@ impl UpdateProductUseCase {
         if let Some(name) = &request.name {
             product.rename(name)?;
         }
+        if let Some(package_grams) = request.package_grams {
+            product.set_package_grams(package_grams)?;
+        }
         let after = product_json(&product);
         if before == after {
             return Ok(UpdateProductResponse { data: product });
@@ -73,7 +78,7 @@ mod tests {
 
     use super::*;
     use crate::application::repositories::fakes::product_repository::FakeProductRepository;
-    use crate::application::usecases::fixtures::{diesel, member, urea};
+    use crate::application::usecases::fixtures::{diesel, member, seed, urea};
 
     fn actor(company_id: Uuid) -> Actor {
         member(company_id, &["product:update"])
@@ -91,6 +96,7 @@ mod tests {
                 UpdateProductRequest {
                     id: product.id(),
                     name: Some("Diesel comum".to_string()),
+                    package_grams: None,
                 },
             )
             .await
@@ -118,11 +124,84 @@ mod tests {
                 UpdateProductRequest {
                     id: product.id(),
                     name: Some(" Diesel S10 ".to_string()),
+                    package_grams: None,
                 },
             )
             .await
             .unwrap();
 
+        assert!(repository.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_weight_of_a_seeds_package_is_filled_kept_and_cleared() {
+        let company_id = Uuid::now_v7();
+        let product = seed(company_id);
+        let repository = Arc::new(FakeProductRepository::with(vec![product.clone()]));
+        let usecase = UpdateProductUseCase::new(repository.clone());
+        let update = async |name: Option<&str>, package_grams: Option<Option<i64>>| {
+            usecase
+                .handle(
+                    &actor(company_id),
+                    UpdateProductRequest {
+                        id: product.id(),
+                        name: name.map(str::to_string),
+                        package_grams,
+                    },
+                )
+                .await
+                .unwrap()
+                .data
+                .package_grams()
+        };
+
+        assert_eq!(update(None, Some(Some(20_000))).await, Some(20_000));
+        assert_eq!(update(Some("Semente Nova"), None).await, Some(20_000));
+        assert_eq!(update(None, Some(Some(20_000))).await, Some(20_000));
+        assert_eq!(update(None, Some(None)).await, None);
+
+        let weights: Vec<_> = repository
+            .actions()
+            .into_iter()
+            .map(|action| {
+                (
+                    action.before.unwrap()["package_grams"].as_i64(),
+                    action.after.unwrap()["package_grams"].as_i64(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            weights,
+            [
+                (None, Some(20_000)),
+                (Some(20_000), Some(20_000)),
+                (Some(20_000), None)
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_product_that_is_not_a_seed_takes_no_package() {
+        let company_id = Uuid::now_v7();
+        let product = diesel(company_id);
+        let repository = Arc::new(FakeProductRepository::with(vec![product.clone()]));
+
+        assert!(matches!(
+            UpdateProductUseCase::new(repository.clone())
+                .handle(
+                    &actor(company_id),
+                    UpdateProductRequest {
+                        id: product.id(),
+                        name: None,
+                        package_grams: Some(Some(20_000)),
+                    },
+                )
+                .await,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "package_grams",
+                ..
+            }))
+        ));
         assert!(repository.actions().is_empty());
     }
 
@@ -141,6 +220,7 @@ mod tests {
                 UpdateProductRequest {
                     id: product.id(),
                     name: Some("Ureia 46%".to_string()),
+                    package_grams: None,
                 },
             )
             .await
@@ -163,6 +243,7 @@ mod tests {
                     UpdateProductRequest {
                         id: product.id(),
                         name: Some(" ".to_string()),
+                        package_grams: None,
                     },
                 )
                 .await,
@@ -184,6 +265,7 @@ mod tests {
                     UpdateProductRequest {
                         id: product.id(),
                         name: Some("Outro".to_string()),
+                        package_grams: None,
                     },
                 )
                 .await,
@@ -203,6 +285,7 @@ mod tests {
                     UpdateProductRequest {
                         id: product.id(),
                         name: Some("Outro".to_string()),
+                        package_grams: None,
                     },
                 )
                 .await,

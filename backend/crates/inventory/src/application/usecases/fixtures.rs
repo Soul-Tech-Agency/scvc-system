@@ -90,6 +90,16 @@ pub fn urea(company_id: Uuid) -> Product {
     .unwrap()
 }
 
+pub fn seed(company_id: Uuid) -> Product {
+    Product::new(
+        company_id,
+        "Semente Exemplo",
+        ProductCategory::Seed(Crop::Soybean),
+        MeasurementUnit::Kilogram,
+    )
+    .unwrap()
+}
+
 /// The product the soybean's cleaning residue goes into.
 pub fn soybean_residue(company_id: Uuid) -> Product {
     Product::new(

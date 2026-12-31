@@ -35,6 +35,7 @@ describe("audit fields", () => {
     expect(fieldLabelText(["purchased_at"])).toBe("Hora da compra");
     expect(fieldLabelText(["card_id"])).toBe("Cartão");
     expect(fieldLabelText(["residue_product_id"])).toBe("Produto do resíduo");
+    expect(fieldLabelText(["package_grams"])).toBe("Quilos por embalagem");
     expect(fieldLabelText(["received_tickets"])).toBe("Tickets já recebidos que mudaram");
     expect(fieldLabelText(["received_with_two_moistures"])).toBe("Ficaram com duas umidades");
     expect(fieldLabelText(["brokerage_leftover", "keeps"])).toBe("Fica com o corretor que saiu");
@@ -107,6 +108,7 @@ describe("audit fields", () => {
     expect(fieldDisplay(["address", "zip"], "17010000")).toEqual({ type: "text", text: "17010-000" });
     expect(fieldDisplay(["address", "zip"], "1701")).toEqual({ type: "text", text: "1701" });
     expect(fieldDisplay(["gross_weight_kg"], 37500)).toEqual({ type: "text", text: "37500" });
+    expect(fieldDisplay(["package_grams"], 20_500)).toEqual({ type: "text", text: "20,5\u00a0kg" });
     expect(fieldDisplay(["name"], "[anonymized]")).toEqual({ type: "anonymized" });
     expect(fieldDisplay(["name"], null)).toEqual({ type: "empty" });
     expect(fieldDisplay(["types"], [])).toEqual({ type: "empty" });
