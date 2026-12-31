@@ -621,6 +621,40 @@ describe("leaving a new observation", () => {
     expect(leave).toHaveBeenCalledOnce();
   });
 
+  const openMarkedRoutine = async () => {
+    const run = concludedRun(aRoutineRun({ sector: { id: SECTOR_ID, name: "Moega" } }), []);
+    server.use(http.get("/routine-runs/{id}", ({ response }) => response(200).json(wire({ data: run }))));
+    renderPage(<NewObservationPage />, { searchParams: `?execucao=${RUN_ID}&fiz=item-ovos&etapa=1` });
+    expect(await screen.findByLabelText("O que você viu ou fez")).toHaveValue("Fiz também: Ovos");
+    await goToFiles();
+  };
+
+  it("doesn't ask for a refused file alone where nothing was typed", async () => {
+    const leave = vi.fn();
+    await openMarkedRoutine();
+    await choose(fileOf(10, "nota.txt", "text/plain"));
+    await rowOf("Arquivo 1");
+    act(() => leavePage(leave));
+    expect(leave).toHaveBeenCalledOnce();
+  });
+
+  it("speaks only of the files where nothing was typed, and stops asking once they are off the list", async () => {
+    const leave = vi.fn();
+    await openMarkedRoutine();
+    await choose(video());
+    await rowOf("Vídeo 1");
+    act(() => leavePage(leave));
+    const question = await screen.findByRole("alertdialog", QUESTION);
+    expect(question).toHaveTextContent("As fotos e os vídeos que você escolheu serão perdidos.");
+    await userEvent.click(within(question).getByRole("button", { name: "Continuar editando" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(leave).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Remover da lista: Vídeo 1" }));
+    act(() => leavePage(leave));
+    expect(leave).toHaveBeenCalledOnce();
+  });
+
   it("goes back a step without asking, and asks before the browser's Back leaves the form", async () => {
     const navigation = fakeNavigation();
     await openFiles();

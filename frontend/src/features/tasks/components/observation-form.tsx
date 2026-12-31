@@ -648,10 +648,12 @@ const LEAVE_UNSAVED = {
   textAndFiles: "O que você digitou e as fotos e os vídeos que você escolheu serão perdidos.",
 };
 
+const OBSERVATION_FIELDS = ["sector_id", "point", "situation", "text", "date"] as const;
+
 function LeaveQuestion({ form, hasDraft, isSaving }: { form: Form; hasDraft: boolean; isSaving: boolean }) {
-  const { isDirty } = useFormState({ control: form.control });
+  const { dirtyFields } = useFormState({ control: form.control });
   const files = useWatch({ control: form.control, name: "files" });
-  const losesText = isDirty && !hasDraft;
+  const losesText = !hasDraft && OBSERVATION_FIELDS.some((name) => dirtyFields[name]);
   const losesFiles = files.some(({ view }) => view.status !== "refused");
   const guard = useLeaveGuard(losesText || losesFiles);
   const filesLost = losesText ? LEAVE_UNSAVED.textAndFiles : LEAVE_UNSAVED.files;
@@ -806,7 +808,7 @@ function NewObservationForm({
     {
       id: "observacao",
       title: "A observação",
-      fields: ["sector_id", "point", "situation", "text", "date"],
+      fields: OBSERVATION_FIELDS,
       render: () => (
         <>
           {earlierRecordActions}
