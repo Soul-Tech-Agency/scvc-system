@@ -230,6 +230,31 @@ describe("ResidueSettingsPage", () => {
     ]);
   });
 
+  it("keeps the choice not saved when the report's period changes, and reads the report again after saving", async () => {
+    const served = serve();
+    const asked: string[] = [];
+    server.use(
+      http.get("/residue-report", ({ request, response }) => {
+        asked.push(new URL(request.url).search);
+        return response(200).json({ data: { ever_produced: false, products: [] } });
+      }),
+    );
+    await open();
+    await choose("Soja", "Farelo");
+    await waitFor(() => expect(asked).toHaveLength(1));
+    await userEvent.click(screen.getByRole("button", { name: "Período: Este mês" }));
+    await userEvent.click(await screen.findByRole("radio", { name: "Mês passado" }));
+
+    await waitFor(() => expect(asked).toHaveLength(2));
+    expect(picker("Soja")).toHaveTextContent("Farelo");
+    expect(served.sent).toEqual([]);
+    await userEvent.click(save());
+
+    await waitFor(() => expect(asked).toHaveLength(3));
+    expect(asked[2]).toBe(asked[1]);
+    expect(served.sent).toHaveLength(1);
+  });
+
   it("clears a choice by sending null, and says the residue of that grain is not posted", async () => {
     const served = serve();
     await open();
@@ -408,6 +433,7 @@ describe("ResidueSettingsPage", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Cadastrar produto" })).toHaveAttribute("href", "/estoque/produtos/novo");
     expect(screen.queryByRole("button", { name: "Salvar" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Movimento do resíduo" })).toBeNull();
     unmount();
 
     renderPage(<ResidueSettingsPage />, { membership: restrictedTo("product:read") });
