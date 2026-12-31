@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { useCan } from "@/lib/account/active-company-context";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { periodDateParams, periodLabel, type PeriodValue, todayInBrasilia, usePeriodParams } from "@/lib/period";
+import { INPUT_PURCHASE_UNDO_ASKS_REASON } from "@/lib/records/movements";
 
 import { useInputPurchases, type InputPurchase } from "../api/input-purchases";
 import type { InputPurchaseListParams } from "../api/keys";
@@ -101,6 +102,7 @@ function useInputPurchaseActions() {
   const canSeeTitles = useCan("title:read");
   const canSeeMovements = useCan("movement:read");
   const canReverse = useCan("movement:create");
+  const canUndoWithoutMovements = canSeeMovements || !INPUT_PURCHASE_UNDO_ASKS_REASON;
   const canReadRequests = useCan("purchase_request:read");
   const canSeeHistory = useCan("change_record:read");
   return (purchase: InputPurchase, reverse: () => void): RowAction[] => [
@@ -117,7 +119,7 @@ function useInputPurchaseActions() {
           },
         ]
       : []),
-    ...(canReverse && purchase.status === "registered" && !purchase.undone
+    ...(canReverse && canUndoWithoutMovements && purchase.status === "registered" && !purchase.undone
       ? [{ kind: "select" as const, label: "Estornar compra", onSelect: reverse }]
       : []),
     ...(purchase.purchase_request_id && canReadRequests

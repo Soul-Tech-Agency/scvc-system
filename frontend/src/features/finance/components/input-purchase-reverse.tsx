@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
 import { ReverseMovementDialog } from "@/components/shared/reverse-movement-dialog";
@@ -9,7 +9,8 @@ import { useCan } from "@/lib/account/active-company-context";
 import { notify } from "@/lib/notify";
 import { INPUT_PURCHASE_UNDO_ASKS_REASON, reversibleRecord, type Movement } from "@/lib/records/movements";
 
-import type { InputPurchase } from "../api/input-purchases";
+import { inputPurchaseQueryOptions, useUndoInputPurchase, type InputPurchase } from "../api/input-purchases";
+import { inputPurchaseKeys } from "../api/keys";
 import { operationMovementParams, operationMovementsQueryOptions } from "../api/stock";
 import { useTitle } from "../api/titles";
 import { PURCHASE_REQUEST_TEXTS } from "./purchase-request-value";
@@ -48,6 +49,12 @@ export function InputPurchaseReverse({
   const [kept, setKept] = useState<Movement | null>(null);
   if (purchase === null ? kept !== null : found !== null && found.id !== kept?.id) setKept(found);
   const entry = found ?? (kept?.origin_id === purchase?.id ? kept : null);
+  const queryClient = useQueryClient();
+  const undo = useUndoInputPurchase();
+  const withoutEntry =
+    INPUT_PURCHASE_UNDO_ASKS_REASON && purchase !== null && movements.isSuccess && entry === null;
+  const fresh = useQuery({ ...inputPurchaseQueryOptions(purchase?.id ?? ""), enabled: withoutEntry });
+  const version = withoutEntry ? fresh.data?.version : undefined;
   const undoneToo =
     purchase === null || purchase.title_has_settlements
       ? []
@@ -55,8 +62,12 @@ export function InputPurchaseReverse({
           ...(INPUT_PURCHASE_UNDO_ASKS_REASON && purchase.freight_id !== null ? [CARRIER_FREIGHT_UNDONE] : []),
           ...(purchase.purchase_request_number ? [PURCHASE_REQUEST_TEXTS.undone(purchase.purchase_request_number)] : []),
         ];
-  const missing = purchase !== null && movements.isSuccess && entry === null;
-  const failed = purchase !== null && movements.isError;
+  const missing =
+    purchase !== null &&
+    movements.isSuccess &&
+    entry === null &&
+    (!withoutEntry || (fresh.isSuccess && version === undefined));
+  const failed = purchase !== null && (movements.isError || (withoutEntry && fresh.isLoadingError));
 
   useEffect(() => {
     if (!missing && !failed) return;
@@ -66,13 +77,22 @@ export function InputPurchaseReverse({
 
   return (
     <ReverseMovementDialog
-      open={purchase !== null && entry !== null}
+      open={purchase !== null && (entry !== null || version !== undefined)}
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
       movementId={entry?.id ?? ""}
       record="input_purchase"
       productName={null}
+      undoWithoutEntry={
+        purchase !== null && version !== undefined
+          ? {
+              send: (reason) => undo.mutateAsync({ id: purchase.id, version, reason }),
+              refresh: () => void queryClient.invalidateQueries({ queryKey: inputPurchaseKeys.detail(purchase.id) }),
+              onUndone: () => onReversed?.(),
+            }
+          : undefined
+      }
       notice={
         purchase?.title_has_settlements ? (
           canReadTitles && settledTitleId !== null ? (
