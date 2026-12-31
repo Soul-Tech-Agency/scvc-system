@@ -6,6 +6,7 @@ import { CircleAlert } from "lucide-react";
 import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
 import { useForm, useWatch, type Control } from "react-hook-form";
 
+import { ClosedHarvestHint } from "@/components/shared/closed-harvest-hint";
 import { Form } from "@/components/shared/form";
 import { FormField } from "@/components/shared/form-field";
 import { EmptyValue, Money, Quantity } from "@/components/shared/formatted-values";
@@ -25,7 +26,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { useActiveCompany, useCan, useIsOwner } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError, isNetworkError, NETWORK_ERROR_CODE } from "@/lib/api/api-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
@@ -180,10 +181,7 @@ function RefusalAlert({
   kind: ManualReversal;
   line: MovementLine | null;
 }) {
-  const canReadHarvests = useCan("harvest:read");
-  const canReadReports = useCan("finance_report:read");
   const canReadTickets = useCan("ticket:read");
-  const owner = useIsOwner();
   if (refusal.kind === "network") {
     return (
       <Alert variant="destructive" role="alert">
@@ -211,16 +209,7 @@ function RefusalAlert({
             {refusal.numbers ? <p className="tabular-nums">{refusal.numbers}</p> : null}
           </>
         ) : null}
-        {refusal.kind === "closing" ? (
-          <>
-            {owner ? null : <p>{TEXTS.ownerReopens}</p>}
-            {canReadHarvests && canReadReports && refusal.harvestId ? (
-              <TextLink href={`/estoque/safras/${encodeURIComponent(refusal.harvestId)}`}>
-                {TEXTS.closingLink}
-              </TextLink>
-            ) : null}
-          </>
-        ) : null}
+        {refusal.kind === "closing" ? <ClosedHarvestHint harvestId={refusal.harvestId} /> : null}
       </AlertDescription>
     </Alert>
   );

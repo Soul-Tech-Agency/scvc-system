@@ -131,6 +131,7 @@ describe("AsyncCombobox", () => {
 
     await user().click(screen.getByRole("button", { name: "Limpar produto" }));
     expect(screen.getByRole("combobox", { name: "Produto" })).not.toHaveAttribute("data-clearable");
+    expect(screen.getByRole("combobox", { name: "Produto" })).toHaveFocus();
 
     expect(screen.getByRole("status")).toHaveTextContent("nenhum");
     expect(screen.getByRole("combobox", { name: "Produto" })).toHaveTextContent("Escolha o produto");

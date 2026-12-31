@@ -389,7 +389,10 @@ export function AsyncCombobox({
         variant="ghost"
         size="icon-sm"
         aria-label={clearLabel}
-        onClick={() => onChange(null)}
+        onClick={() => {
+          trigger.current?.focus();
+          onChange(null);
+        }}
         className="absolute top-1/2 right-8 -translate-y-1/2 max-md:size-11 max-md:right-7"
       >
         <X aria-hidden="true" />

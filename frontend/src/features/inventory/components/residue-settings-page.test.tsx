@@ -473,8 +473,8 @@ describe("ResidueSettingsPage", () => {
     expect(screen.getByRole("button", { name: "Limpar produto do resíduo de Milho" })).toHaveFocus();
     await user.keyboard("{Enter}");
     expect(picker("Milho")).toHaveTextContent("Escolha o produto");
+    expect(picker("Milho")).toHaveFocus();
 
-    await user.tab();
     await user.tab();
     expect(picker("Soja")).toHaveFocus();
     await user.keyboard("{Enter}");
