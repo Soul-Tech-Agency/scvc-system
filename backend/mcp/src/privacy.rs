@@ -574,6 +574,15 @@ impl Employees {
         }
     }
 
+    /// Whether any value at any depth has an employee's name, CPF, CNPJ or id.
+    pub fn named_in(&self, value: &Value) -> bool {
+        match value {
+            Value::Object(fields) => fields.values().any(|value| self.named_in(value)),
+            Value::Array(items) => items.iter().any(|item| self.named_in(item)),
+            value => self.mentions(value) || self.referenced_in(value),
+        }
+    }
+
     fn is_one(&self, value: &Value) -> bool {
         value["id"].as_str().is_some_and(|id| self.is_id(id))
     }

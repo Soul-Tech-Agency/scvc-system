@@ -424,6 +424,16 @@ pub fn reads_before(operation_id: &str) -> bool {
     operation_id != INVOICE_ISSUE && operation_id != crate::attach::DOCUMENT_LINK
 }
 
+/// Whether the preview goes on without the record it couldn't read, or that names an employee: the
+/// API asks these writes for no permission to read the ticket, and refuses what it must itself.
+pub fn goes_on_unread(operation_id: &str) -> bool {
+    [
+        "weighing_ticket_scale_removal_keep",
+        "weighing_ticket_scale_removal_revert",
+    ]
+    .contains(&operation_id)
+}
+
 /// Whether the generic line of a soft removal is shown: a canceled note, a
 /// reversed entry and a removed contract stay on the screens, so theirs never shows it.
 pub fn shows_soft_removal(operation_id: &str) -> bool {
@@ -630,7 +640,8 @@ fn stops_a_tax(producer: &Value, body: &Value) -> bool {
 }
 
 /// The API refuses these writes without a reason, and some with a short one, so it is asked before
-/// the member confirms. A condition that can't be read asks nothing: the API still refuses.
+/// the member confirms. A fixation's removal is asked too, though the API takes it without one:
+/// every reversed bill needs a reason. A condition that can't be read asks nothing: the API still refuses.
 pub fn missing_reason(operation_id: &str, body: &Value, before: Option<&Value>) -> Option<Value> {
     let before = before.unwrap_or(&Value::Null);
     let lacks = |field: &str, least: usize| {

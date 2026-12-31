@@ -429,7 +429,13 @@ async fn what_a_guide_lost_is_in_no_total_to_pay(pool: PgPool) {
     };
     let forecast = async || {
         PgCashForecastReader::new(pool.clone())
-            .read(company_id, date("2026-10-01"), date("2026-10-31"), true)
+            .read(
+                company_id,
+                date("2026-10-01"),
+                date("2026-10-31"),
+                true,
+                false,
+            )
             .await
             .unwrap()
     };

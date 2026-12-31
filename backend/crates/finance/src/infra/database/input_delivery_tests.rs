@@ -733,7 +733,7 @@ async fn receive_by_id(
                 }],
                 retry: key.map(|key| RequestKey {
                     key,
-                    request_hash: "same".to_string(),
+                    request_hash: "a".repeat(64),
                 }),
             },
         )

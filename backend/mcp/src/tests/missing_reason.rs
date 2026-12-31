@@ -1,12 +1,103 @@
 //! A preview isn't ready while the write lacks a reason the API refuses it without.
 
+use axum::extract::Path;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Json};
+use axum::routing::get;
 use serde_json::{Value, json};
 
+use super::writes::{Shared, write_api};
+use super::{COMPANY, EMPLOYEE, FULL, server_with};
 use crate::catalog::Catalog;
 use crate::enrichers::missing_reason;
 
 const ONE: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000a1";
 const TWO: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000a2";
+
+const FORBIDDEN: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000a3";
+const LINKED: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000a4";
+const NAMED: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000a5";
+const KEEP_AND_REVERT: [&str; 2] = [
+    "weighing_ticket_scale_removal_keep",
+    "weighing_ticket_scale_removal_revert",
+];
+
+/// The preview, with no reason, of a write on a ticket excluded at the scale.
+async fn preview(operation: &str, ticket: &str) -> (bool, String) {
+    let server = server_with(|resource| {
+        write_api(resource, Shared::default()).route(
+            "/tickets/{id}",
+            get(|Path(id): Path<String>| async move {
+                if id == FORBIDDEN {
+                    return (
+                        StatusCode::FORBIDDEN,
+                        Json(json!({ "error": { "code": "forbidden", "message": "Sem permissão." } })),
+                    )
+                        .into_response();
+                }
+                Json(json!({ "data": {
+                    "id": id, "source_document": "Romaneio 77",
+                    "driver": if id == NAMED { "Levado por Funcionário" } else { "Levado por João" },
+                    "participants": [{ "partner_id": if id == LINKED { EMPLOYEE } else { TWO } }],
+                    "scale_removal": { "reason": null },
+                } }))
+                .into_response()
+            }),
+        )
+    })
+    .await;
+    server
+        .call_as(
+            FULL,
+            "preview_write",
+            json!({ "company_id": COMPANY, "items": [
+                { "operation_id": operation, "path_params": { "id": ticket }, "body": {} },
+            ] }),
+        )
+        .await
+}
+
+async fn goes_on_without(ticket: &str) {
+    for operation in KEEP_AND_REVERT {
+        let (is_error, text) = preview(operation, ticket).await;
+
+        assert!(!is_error, "{operation}: {text}");
+        let shown: Value = serde_json::from_str(&text).unwrap();
+        assert!(shown["items"][0]["before"].is_null(), "{text}");
+        assert!(!shown["apply"].is_null(), "{text}");
+        for hidden in ["Romaneio", "Levado", "Funcionário"] {
+            assert!(!text.contains(hidden), "{text}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_removal_at_the_scale_with_no_reason_is_read_and_asked_for_one() {
+    for operation in KEEP_AND_REVERT {
+        let (is_error, text) = preview(operation, ONE).await;
+
+        assert!(!is_error, "{operation}: {text}");
+        let shown: Value = serde_json::from_str(&text).unwrap();
+        let item = &shown["items"][0];
+        assert_eq!(item["before"]["source_document"], "Romaneio 77", "{text}");
+        assert_eq!(item["check"]["code"], "reason_required", "{text}");
+    }
+}
+
+#[tokio::test]
+async fn a_removal_at_the_scale_goes_on_when_the_member_may_not_read_the_ticket() {
+    goes_on_without(FORBIDDEN).await;
+}
+
+#[tokio::test]
+async fn a_removal_at_the_scale_goes_on_when_the_ticket_is_of_an_employee() {
+    goes_on_without(LINKED).await;
+}
+
+#[tokio::test]
+async fn a_removal_at_the_scale_goes_on_and_shows_no_text_that_names_an_employee() {
+    goes_on_without(NAMED).await;
+}
 
 /// The write, its body, the saved record, the field asked, and its fewest characters.
 fn asked() -> Vec<(&'static str, Value, Value, &'static str, usize)> {
