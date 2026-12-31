@@ -73,6 +73,7 @@ pub mod time_clock_limits;
 mod weighing_company_data;
 mod weighing_covered_tickets;
 mod weighing_ticket_directory;
+mod weighing_ticket_undo;
 
 use std::sync::Arc;
 
@@ -149,6 +150,7 @@ pub use tasks_task_directory::TasksTaskDirectory;
 pub use weighing_company_data::WeighingCompanyData;
 pub use weighing_covered_tickets::WeighingCoveredTickets;
 pub use weighing_ticket_directory::WeighingTicketDirectory;
+pub use weighing_ticket_undo::WeighingTicketUndo;
 
 pub fn partner_purge_guard(pool: &PgPool) -> party::PartnerPurgeGuard {
     party::PartnerPurgeGuard::new(

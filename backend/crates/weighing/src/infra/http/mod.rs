@@ -25,7 +25,6 @@ use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::ports::product_catalog::ProductCatalog;
 use crate::application::ports::scale_program_source::ScaleProgramSource;
-use crate::application::ports::ticket_link_directory::TicketLinkDirectory;
 use crate::application::repositories::traits::discount_alias_repository::DiscountAliasRepository;
 use crate::application::repositories::traits::open_ticket_repository::OpenTicketRepository;
 use crate::application::repositories::traits::participant_alias_repository::ParticipantAliasRepository;
@@ -62,6 +61,7 @@ use crate::application::usecases::ticket::decide_scale_change::{
 };
 use crate::application::usecases::ticket::get::GetTicketUseCase;
 use crate::application::usecases::ticket::keep_scale_removal::KeepScaleRemovalUseCase;
+use crate::application::usecases::ticket::linked_undo::LinkedUndo;
 use crate::application::usecases::ticket::links::ListTicketLinksUseCase;
 use crate::application::usecases::ticket::list::ListTicketsUseCase;
 use crate::application::usecases::ticket::list_refused::ListRefusedTicketsUseCase;
@@ -156,6 +156,7 @@ pub fn router(
     closed_harvests: Arc<dyn ClosedHarvests>,
     manual_exits: Arc<dyn ManualExits>,
     closed_months: Arc<dyn ClosedMonths>,
+    linked_undo: LinkedUndo,
 ) -> Router {
     let sources = ticket_sources(
         &pool,
@@ -197,7 +198,11 @@ pub fn router(
         update_ticket: UpdateTicketUseCase::new(tickets.clone(), sources.clone()),
         remove_ticket: RemoveTicketUseCase::new(tickets.clone(), sources.clone()),
         repost_ticket: RepostTicketUseCase::new(tickets.clone(), sources.clone()),
-        revert_ticket: RevertTicketUseCase::new(tickets.clone(), sources.clone()),
+        revert_ticket: RevertTicketUseCase::new(
+            tickets.clone(),
+            sources.clone(),
+            linked_undo.clone(),
+        ),
         list_covering_exits: ListCoveringExitsUseCase::new(tickets.clone(), sources.clone()),
         mark_do_not_post: MarkDoNotPostUseCase::new(tickets.clone(), sources.clone()),
         undo_do_not_post: UndoDoNotPostUseCase::new(tickets.clone(), sources.clone()),
@@ -209,15 +214,21 @@ pub fn router(
         choose_without_harvest: ChooseWithoutHarvestUseCase::new(tickets.clone(), sources.clone()),
         report_presence: ReportScalePresenceUseCase::new(tickets.clone(), sources.clone()),
         keep_scale_removal: KeepScaleRemovalUseCase::new(tickets.clone(), sources.clone()),
-        revert_scale_removal: RevertScaleRemovalUseCase::new(tickets.clone(), sources.clone()),
+        revert_scale_removal: RevertScaleRemovalUseCase::new(
+            tickets.clone(),
+            sources.clone(),
+            linked_undo.clone(),
+        ),
         apply_scale_change: DecideScaleChangeUseCase::new(
             tickets.clone(),
             sources.clone(),
+            linked_undo.clone(),
             ScaleChangeDecision::Apply,
         ),
         decline_scale_change: DecideScaleChangeUseCase::new(
             tickets.clone(),
             sources.clone(),
+            linked_undo,
             ScaleChangeDecision::Decline,
         ),
         reject_scale_redo: RejectScaleRedoUseCase::new(tickets.clone(), sources.clone()),
@@ -388,11 +399,11 @@ pub fn manual_ticket_router(
 }
 
 /// `GET /tickets/{id}/links`, on its own router because it needs the `TicketLinkDirectory` port.
-pub fn ticket_links_router(pool: PgPool, links: Arc<dyn TicketLinkDirectory>) -> Router {
+pub fn ticket_links_router(pool: PgPool, linked_undo: LinkedUndo) -> Router {
     let tickets: Arc<dyn TicketRepository> = Arc::new(PgTicketRepository::new(pool));
     Router::new()
         .route("/tickets/{id}/links", get(ticket::links))
-        .with_state(Arc::new(ListTicketLinksUseCase::new(tickets, links)))
+        .with_state(Arc::new(ListTicketLinksUseCase::new(tickets, linked_undo)))
 }
 
 #[derive(OpenApi)]
@@ -611,7 +622,7 @@ mod tests {
     use crate::application::ports::fakes::ticket_link_directory::FakeTicketLinkDirectory;
     use crate::application::ports::product_catalog::CatalogProduct;
     use crate::application::ports::scale_program_source::ScaleProgramManifest;
-    use crate::application::usecases::fixtures::World;
+    use crate::application::usecases::fixtures::{World, nota, nothing_linked};
     use crate::enterprise::value_objects::ticket_link::{
         TicketLink, TicketLinkDetail, TicketLinkKind,
     };
@@ -632,6 +643,10 @@ mod tests {
     }
 
     async fn api(pool: &PgPool) -> Api {
+        api_undoing(pool, nothing_linked()).await
+    }
+
+    async fn api_undoing(pool: &PgPool, linked_undo: LinkedUndo) -> Api {
         migrate(pool).await;
         let world = World::new();
         Api {
@@ -651,6 +666,7 @@ mod tests {
                 ),
                 Arc::new(FakeManualExits::default()),
                 world.closed_months.clone(),
+                linked_undo,
             )
             .merge(manual_ticket_router(
                 pool.clone(),
@@ -692,6 +708,7 @@ mod tests {
                 ),
                 Arc::new(FakeManualExits::default()),
                 world.closed_months.clone(),
+                nothing_linked(),
             ),
             user_id: Uuid::now_v7(),
             world,
@@ -905,6 +922,7 @@ mod tests {
             ),
             Arc::new(FakeManualExits::default()),
             world.closed_months.clone(),
+            nothing_linked(),
         );
         let mut request = Request::builder()
             .method(Method::GET)
@@ -1923,6 +1941,7 @@ mod tests {
                 ),
                 exits.clone(),
                 api.world.closed_months.clone(),
+                nothing_linked(),
             ),
             ..api
         };
@@ -5089,7 +5108,7 @@ mod tests {
                 }),
             },
         );
-        api.router = ticket_links_router(pool, links);
+        api.router = ticket_links_router(pool, LinkedUndo::switched_on(links));
         let uri = format!("/tickets/{id}/links");
 
         let (owner, all) = api.owner(Method::GET, &uri, None).await;
@@ -5106,6 +5125,7 @@ mod tests {
         assert_eq!(all["data"][0]["detail"]["title_amount_cents"], 150_000);
         assert_eq!(all["data"][0]["detail"]["title_settled_cents"], 50_000);
         assert_eq!(reader, StatusCode::OK, "{bare}");
+        assert_eq!(bare.get("undo_refused"), Some(&Value::Null));
         assert_eq!(bare["data"][0]["kind"], "sale");
         assert_eq!(bare["data"][0]["detail"]["title_amount_cents"], Value::Null);
         assert_eq!(
@@ -5114,6 +5134,43 @@ mod tests {
         );
         assert_eq!(denied, StatusCode::FORBIDDEN);
         assert_eq!(stranger, StatusCode::NOT_FOUND);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn who_may_not_undo_a_linked_ticket_reads_before_it_the_words_of_the_refusal(
+        pool: PgPool,
+    ) {
+        let links = Arc::new(FakeTicketLinkDirectory::default());
+        let linked_undo = LinkedUndo::switched_on(links.clone());
+        let mut api = api_undoing(&pool, linked_undo.clone()).await;
+        api.router = api
+            .router
+            .merge(ticket_links_router(pool.clone(), linked_undo));
+        let posted = posted_in(&api, &pool, "inbound", Some(None)).await;
+        let id = posted["id"].as_str().unwrap();
+        links.link(api.world.company_id, id.parse().unwrap(), nota("1234"));
+        let uri = format!("/tickets/{id}");
+        let revert = format!("{uri}/revert");
+        let clerk = || As::Member(&["ticket:read", "ticket:update"]);
+        let reason = || Some(json!({ "reason": "Peso errado" }));
+
+        let (_, told) = api
+            .call(clerk(), Method::GET, &format!("{uri}/links"), None)
+            .await;
+        let (refused, body) = api.call(clerk(), Method::POST, &revert, reason()).await;
+
+        assert_eq!(refused, StatusCode::FORBIDDEN, "{body}");
+        assert_eq!(body["error"]["code"], "forbidden");
+        assert!(told["undo_refused"].is_string(), "{told}");
+        assert_eq!(body["error"]["message"], told["undo_refused"]);
+
+        links.fail_for(id.parse().unwrap());
+        let (unread, body) = api.owner(Method::POST, &revert, reason()).await;
+        let (_, kept) = api.owner(Method::GET, &uri, None).await;
+
+        assert_eq!(unread, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+        assert_eq!(body["error"]["code"], "links_unavailable");
+        assert_eq!(kept["data"]["stock_status"], "posted");
     }
 
     #[sqlx::test(migrations = false)]

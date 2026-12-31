@@ -25,6 +25,7 @@ pub use application::queries::ticket::WeighedMonth;
 pub use application::queries::ticket::{
     MAX_SERVICE_TICKET_PAGE, ServiceTicketCursor, ServiceTicketSearch, ServiceTicketSummary,
 };
+pub use application::usecases::ticket::linked_undo::LinkedUndo;
 pub use enterprise::value_objects::awaiting_alert::AwaitingAlertMode;
 pub use enterprise::value_objects::ticket_link::{
     TicketLink, TicketLinkDetail, TicketLinkKind, TitleRole,

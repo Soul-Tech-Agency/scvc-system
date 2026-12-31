@@ -12,6 +12,7 @@ use super::{INSUFFICIENT_STOCK, closed_harvest, movement_labels, period_closed, 
 use crate::application::ports::closed_months::ClosedMonths;
 use crate::application::ports::harvest_closing_directory::HarvestClosingDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
+use crate::application::ports::ticket_undo_check::TicketUndoCheck;
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
 use crate::application::repositories::traits::movement_repository::{
     ClosedMonth, MovementRepository,
@@ -108,6 +109,7 @@ pub struct AcceptEntryReversalUseCase {
     partner_directory: Arc<dyn PartnerDirectory>,
     harvest_closings: Arc<dyn HarvestClosingDirectory>,
     closed_months: Arc<dyn ClosedMonths>,
+    ticket_undo: Arc<dyn TicketUndoCheck>,
 }
 
 struct Undo {
@@ -148,6 +150,7 @@ fn may_accept(actor: &Actor) -> Result<Uuid, UseCaseError> {
 }
 
 impl AcceptEntryReversalUseCase {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         movement_repository: Arc<dyn MovementRepository>,
         stock_balance_repository: Arc<dyn StockBalanceRepository>,
@@ -156,6 +159,7 @@ impl AcceptEntryReversalUseCase {
         partner_directory: Arc<dyn PartnerDirectory>,
         harvest_closings: Arc<dyn HarvestClosingDirectory>,
         closed_months: Arc<dyn ClosedMonths>,
+        ticket_undo: Arc<dyn TicketUndoCheck>,
     ) -> Self {
         Self {
             movement_repository,
@@ -165,6 +169,7 @@ impl AcceptEntryReversalUseCase {
             partner_directory,
             harvest_closings,
             closed_months,
+            ticket_undo,
         }
     }
 
@@ -242,6 +247,9 @@ impl AcceptEntryReversalUseCase {
         let undo = self.load(company_id, request.id).await?;
         if let Some(blocker) = undo.blockers.first() {
             return Err(self.refusal(company_id, *blocker).await?);
+        }
+        if let MovementOrigin::Ticket(ticket_id) = undo.entry.origin() {
+            self.ticket_undo.check(actor, ticket_id).await?;
         }
         if request.preview_token != undo.token() {
             return Err(conflict(
@@ -470,6 +478,7 @@ mod tests {
     use crate::application::ports::fakes::closed_months::FakeClosedMonths;
     use crate::application::ports::fakes::harvest_closing_directory::FakeHarvestClosingDirectory;
     use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
+    use crate::application::ports::fakes::ticket_undo_check::FakeTicketUndoCheck;
     use crate::application::repositories::fakes::harvest_repository::FakeHarvestRepository;
     use crate::application::repositories::fakes::movement_repository::FakeMovementRepository;
     use crate::application::repositories::fakes::product_repository::FakeProductRepository;
@@ -497,6 +506,7 @@ mod tests {
         joao: Uuid,
         closings: Arc<FakeHarvestClosingDirectory>,
         months: Arc<FakeClosedMonths>,
+        ticket_undo: Arc<FakeTicketUndoCheck>,
     }
 
     impl World {
@@ -510,6 +520,7 @@ mod tests {
                 joao: Uuid::now_v7(),
                 closings: Arc::default(),
                 months: Arc::default(),
+                ticket_undo: Arc::default(),
             }
         }
 
@@ -607,6 +618,7 @@ mod tests {
                     ),
                     self.closings.clone(),
                     self.months.clone(),
+                    self.ticket_undo.clone(),
                 ),
                 movements,
             }
@@ -959,6 +971,27 @@ mod tests {
                 .unwrap();
         }
         assert_eq!(case.movements.acceptances().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn who_may_not_undo_the_ticket_accepts_nothing_and_reads_why() {
+        let mut world = World::new();
+        let entry = world.ticket(world.anas());
+        world.ticket_undo = Arc::new(FakeTicketUndoCheck::refusing(
+            entry.origin().id().unwrap(),
+            "Só o dono pode desfazer.",
+        ));
+        let case = world.usecase(world.store(&entry, world.anas(), 50));
+        let actor = member(world.company_id, &ALL);
+        let token = case.preview(&actor, entry.id()).await.preview_token;
+
+        let refused = case.accept(&actor, entry.id(), token).await.unwrap_err();
+
+        assert!(matches!(
+            refused,
+            UseCaseError::ForbiddenBecause { message, .. } if message == "Só o dono pode desfazer."
+        ));
+        assert!(case.wrote_nothing());
     }
 
     #[tokio::test]

@@ -12,7 +12,7 @@ use crate::application::repositories::traits::ticket_repository::{
     CapNotice, HeldTicket, ReversalCap, TicketRepository,
 };
 use crate::application::usecases::fixtures::integration;
-use crate::application::usecases::fixtures::{owner, scale};
+use crate::application::usecases::fixtures::{nothing_linked, owner, scale};
 use crate::application::usecases::scale::set_auto_reversal::{
     SetScaleAutoReversalRequest, SetScaleAutoReversalUseCase,
 };
@@ -243,7 +243,7 @@ impl Bench {
 
     /// "Aceitar" on the deletion, which the stock has yet to answer.
     async fn accept(&self, deleted: Uuid) {
-        RevertScaleRemovalUseCase::new(self.pg.tickets(), self.pg.sources())
+        RevertScaleRemovalUseCase::new(self.pg.tickets(), self.pg.sources(), nothing_linked())
             .handle(
                 &owner(self.pg.company_id()),
                 RevertScaleRemovalRequest {
@@ -878,7 +878,7 @@ async fn a_deleted_load_whose_grain_was_sold_is_kept_then_undone_after_the_day_e
         .unwrap();
     assert_eq!(bench.free().await, waiting);
 
-    let undone = RevertTicketUseCase::new(bench.pg.tickets(), bench.pg.sources())
+    let undone = RevertTicketUseCase::new(bench.pg.tickets(), bench.pg.sources(), nothing_linked())
         .handle(
             &owner(bench.pg.company_id()),
             RevertTicketRequest {

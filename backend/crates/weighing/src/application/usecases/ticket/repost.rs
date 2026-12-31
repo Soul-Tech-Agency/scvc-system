@@ -179,7 +179,7 @@ mod tests {
     use super::*;
     use shared_kernel::events::TicketStockReversalRequested;
 
-    use crate::application::usecases::fixtures::{World, decimal, member, owner};
+    use crate::application::usecases::fixtures::{World, decimal, member, nothing_linked, owner};
     use crate::application::usecases::ticket::revert::{RevertTicketRequest, RevertTicketUseCase};
     use crate::application::usecases::ticket::update::{
         DiscountChoice, UpdateTicketRequest, UpdateTicketUseCase,
@@ -435,7 +435,7 @@ mod tests {
         let movement_id = ticket.stock().movement_id().unwrap();
         world.store.forget_writes();
 
-        RevertTicketUseCase::new(world.store.clone(), world.sources())
+        RevertTicketUseCase::new(world.store.clone(), world.sources(), nothing_linked())
             .handle(
                 &clerk(&world),
                 RevertTicketRequest {

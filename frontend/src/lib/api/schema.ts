@@ -25129,6 +25129,11 @@ export interface components {
         TicketLinkKindData: "nfe" | "sale" | "withdrawal" | "purchase" | "freight" | "service_contract" | "harvest_closing" | "closed_harvest" | "title";
         TicketLinkListBody: {
             data: components["schemas"]["TicketLinkData"][];
+            /**
+             * @description Why the caller may not undo the posting, to show as it is; `null` when they may, or when
+             *     nothing is `posted`
+             */
+            undo_refused: string | null;
         };
         TicketListBody: {
             data: components["schemas"]["TicketData"][];
@@ -57723,7 +57728,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `ticket:update`, `movement:create` or `stock_balance:read`, an integration key or an assistant connection (`forbidden`) */
+            /** @description Missing `ticket:update`, `movement:create` or `stock_balance:read`, an integration key or an assistant connection (`forbidden`); or the ticket is linked to a nota, a contract or a bill, and the caller has no `linked_ticket:manage` (`forbidden`, its `message` says who may) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -57768,7 +57773,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            503: components["responses"]["Timeout"];
+            /** @description What is linked to the ticket could not be read and nothing was accepted: try again (`links_unavailable`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     inventory_movement_reversal_preview: {
@@ -85880,7 +85893,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description What is linked to the ticket now: its NF-e, the received note tied to it, its sale or withdrawal, contract, freight and bills, to show before its posting is undone. `title_amount_cents` and `title_settled_cents` are `null` without `title:read`, and the received note's `reference` (its number) without `invoice:read` */
+            /** @description What is linked to the ticket now: its NF-e, the received note tied to it, its sale or withdrawal, contract, freight and bills, to show before its posting is undone, and in `undo_refused` why the caller may not undo it. `title_amount_cents` and `title_settled_cents` are `null` without `title:read`, and the received note's `reference` (its number) without `invoice:read` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -86133,7 +86146,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `ticket:update` (`forbidden`) */
+            /** @description Missing `ticket:update` (`forbidden`); or the ticket to undo is linked to a nota, a contract or a bill, and the caller has no `linked_ticket:manage` or is an assistant connection (`forbidden`, its `message` says who may) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -86178,7 +86191,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            503: components["responses"]["Timeout"];
+            /** @description What is linked to the ticket could not be read and nothing was undone: try again (`links_unavailable`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     weighing_ticket_scale_change_apply: {
@@ -86228,7 +86249,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `ticket:update`, or an integration key (`forbidden`) */
+            /** @description Missing `ticket:update`, or an integration key (`forbidden`); or the ticket to undo is linked to a nota, a contract or a bill, and the caller has no `linked_ticket:manage` or is an assistant connection (`forbidden`, its `message` says who may) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -86273,7 +86294,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            503: components["responses"]["Timeout"];
+            /** @description What is linked to the ticket could not be read and nothing was undone: try again (`links_unavailable`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     weighing_ticket_scale_change_decline: {
@@ -86608,7 +86637,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `ticket:update`, or an integration key (`forbidden`) */
+            /** @description Missing `ticket:update`, or an integration key (`forbidden`); or the ticket to undo is linked to a nota, a contract or a bill, and the caller has no `linked_ticket:manage` or is an assistant connection (`forbidden`, its `message` says who may) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -86653,7 +86682,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            503: components["responses"]["Timeout"];
+            /** @description What is linked to the ticket could not be read and nothing was undone: try again (`links_unavailable`); or the request took longer than its time limit and was canceled (`timeout`, with the kernel's `ErrorBody`) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     weighing_ticket_single_discount_approve: {

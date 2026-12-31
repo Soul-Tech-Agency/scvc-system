@@ -7,7 +7,7 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::application::repositories::traits::ticket_repository::TicketRepository;
-use crate::application::usecases::fixtures::owner;
+use crate::application::usecases::fixtures::{nothing_linked, owner};
 use crate::application::usecases::ticket::register_manual::{
     RegisterManualTicketRequest, RegisterManualTicketUseCase,
 };
@@ -107,7 +107,7 @@ pub(super) async fn posted_manual_exit(pg: &PgWorld) -> Ticket {
 }
 
 async fn revert(pg: &PgWorld, exit: Uuid) -> Result<RevertTicketResponse, UseCaseError> {
-    RevertTicketUseCase::new(pg.tickets(), pg.sources())
+    RevertTicketUseCase::new(pg.tickets(), pg.sources(), nothing_linked())
         .handle(
             &owner(pg.company_id()),
             RevertTicketRequest {
@@ -355,7 +355,7 @@ async fn marking_and_reverting_the_manual_exit_at_once_saves_only_the_mark(pool:
         .unwrap();
     assert!(mark(&mut marking, &ticket, "manual_ticket", exit.id()).await);
 
-    let usecase = RevertTicketUseCase::new(pg.tickets(), pg.sources());
+    let usecase = RevertTicketUseCase::new(pg.tickets(), pg.sources(), nothing_linked());
     let (actor, id) = (owner(pg.company_id()), exit.id());
     let mut reverting = tokio::spawn(async move {
         usecase

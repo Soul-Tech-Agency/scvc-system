@@ -433,6 +433,7 @@ function UndoToMarkContent({
   const onlyClose = refused || noPermission || empty;
 
   useFocusWhenRead(box, exits.isSuccess, "[data-close]");
+  useFocusWhenRead(box, onlyClose, "[data-close]");
 
   const refreshAndClose = () => {
     onClose();
@@ -459,6 +460,14 @@ function UndoToMarkContent({
 
   return (
     <div ref={box} className="flex min-h-0 flex-col gap-4">
+      <DialogHeader>
+        <DialogTitle>Desfazer o lançamento para não lançar?</DialogTitle>
+        {refused ? null : (
+          <DialogDescription>
+            Primeiro o estoque desfaz este ticket. Depois você escolhe a saída digitada.
+          </DialogDescription>
+        )}
+      </DialogHeader>
       <div className="-mx-6 flex min-h-0 flex-col gap-4 overflow-y-auto px-6 py-1 text-sm">
         {refused ? (
           <UndoLinks links={links} />
@@ -553,12 +562,6 @@ export function UndoToMarkDialog({
         }}
         onCloseAutoFocus={returnFocus.onCloseAutoFocus}
       >
-        <DialogHeader>
-          <DialogTitle>Desfazer o lançamento para não lançar?</DialogTitle>
-          <DialogDescription>
-            Primeiro o estoque desfaz este ticket. Depois você escolhe a saída digitada.
-          </DialogDescription>
-        </DialogHeader>
         <UndoToMarkContent
           ticket={ticket}
           revert={revert}

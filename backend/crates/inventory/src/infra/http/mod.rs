@@ -33,6 +33,7 @@ use crate::application::ports::sale_directory::SaleDirectory;
 use crate::application::ports::shareholder_directory::ShareholderDirectory;
 use crate::application::ports::stock_change_directory::StockChangeDirectory;
 use crate::application::ports::ticket_codes::TicketCodes;
+use crate::application::ports::ticket_undo_check::TicketUndoCheck;
 use crate::application::ports::user_directory::UserDirectory;
 use crate::application::repositories::traits::grain_debt_repository::GrainDebtRepository;
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
@@ -138,6 +139,7 @@ pub fn router(
     limits: BatchLimits,
     grain_debts: GrainDebtDirectories,
     stock_changes: Arc<dyn StockChangeDirectory>,
+    ticket_undo: Arc<dyn TicketUndoCheck>,
 ) -> Router {
     let products: Arc<dyn ProductRepository> = Arc::new(PgProductRepository::new(pool.clone()));
     let harvests: Arc<dyn HarvestRepository> = Arc::new(PgHarvestRepository::new(pool.clone()));
@@ -223,6 +225,7 @@ pub fn router(
             partners.clone(),
             harvest_closings.clone(),
             closed_months,
+            ticket_undo,
         ),
         reverse_movement: ReverseMovementUseCase::new(
             movements,
@@ -574,6 +577,7 @@ mod tests {
     use crate::application::ports::fakes::sale_directory::FakeSaleDirectory;
     use crate::application::ports::fakes::shareholder_directory::FakeShareholderDirectory;
     use crate::application::ports::fakes::stock_change_directory::FakeStockChangeDirectory;
+    use crate::application::ports::fakes::ticket_undo_check::FakeTicketUndoCheck;
     use crate::application::ports::fakes::undo_check::FakeUndoCheck;
     use crate::application::ports::fakes::user_directory::FakeUserDirectory;
     use crate::application::usecases::fixtures::inbox;
@@ -639,6 +643,7 @@ mod tests {
                     BatchLimits::default(),
                     grain_debt_directories(),
                     Arc::new(FakeStockChangeDirectory::default()),
+                    Arc::new(FakeTicketUndoCheck::default()),
                 ),
                 ..self
             }
@@ -705,6 +710,7 @@ mod tests {
                 BatchLimits::default(),
                 grain_debt_directories(),
                 Arc::new(FakeStockChangeDirectory::default()),
+                Arc::new(FakeTicketUndoCheck::default()),
             ),
             company_id,
             user_id: Uuid::now_v7(),
@@ -1642,6 +1648,7 @@ mod tests {
             BatchLimits::default(),
             grain_debt_directories(),
             Arc::new(FakeStockChangeDirectory::default()),
+            Arc::new(FakeTicketUndoCheck::default()),
         );
         let api = |company_id| Api {
             router: router.clone(),
@@ -1761,6 +1768,7 @@ mod tests {
             BatchLimits::default(),
             grain_debt_directories(),
             Arc::new(FakeStockChangeDirectory::default()),
+            Arc::new(FakeTicketUndoCheck::default()),
         );
         let api = |company_id, user_id| Api {
             router: router.clone(),
@@ -1926,6 +1934,7 @@ mod tests {
             BatchLimits::default(),
             grain_debt_directories(),
             Arc::new(FakeStockChangeDirectory::default()),
+            Arc::new(FakeTicketUndoCheck::default()),
         );
         let api = Api {
             router,
@@ -3601,6 +3610,7 @@ mod tests {
                 BatchLimits::default(),
                 grain_debt_directories(),
                 Arc::new(FakeStockChangeDirectory::default()),
+                Arc::new(FakeTicketUndoCheck::default()),
             ),
             company_id,
             user_id: Uuid::now_v7(),
@@ -3816,6 +3826,7 @@ mod tests {
             BatchLimits::default(),
             grain_debt_directories(),
             Arc::new(FakeStockChangeDirectory::default()),
+            Arc::new(FakeTicketUndoCheck::default()),
         );
         let api = |company_id| Api {
             router: router.clone(),

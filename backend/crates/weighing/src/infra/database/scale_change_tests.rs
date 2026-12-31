@@ -19,7 +19,9 @@ use crate::application::repositories::traits::scale_repository::ScaleRepository;
 use crate::application::repositories::traits::ticket_repository::{
     ReversalCap, TicketFilter, TicketRepository,
 };
-use crate::application::usecases::fixtures::{integration, owner, suggested_before};
+use crate::application::usecases::fixtures::{
+    integration, nothing_linked, owner, suggested_before,
+};
 use crate::application::usecases::ticket::apply_stock_result::{
     ApplyStockResultRequest, ApplyStockResultUseCase, StockResult,
 };
@@ -191,6 +193,7 @@ async fn a_weight_changed_at_the_scale_is_applied_only_by_a_person_through_the_d
     DecideScaleChangeUseCase::new(
         bench.pg.tickets(),
         bench.pg.sources(),
+        nothing_linked(),
         ScaleChangeDecision::Apply,
     )
     .handle(

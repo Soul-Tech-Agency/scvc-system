@@ -276,11 +276,12 @@ pub async fn preview(
         (status = 204, description = "Accepted. Nothing is undone yet: for 10 minutes, `POST /tickets/{id}/revert` of the same person may leave the balance exactly as the preview showed. Asked again, it accepts again"),
         (status = 400, description = "Malformed id or body, an unknown body field (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `ticket:update`, `movement:create` or `stock_balance:read`, an integration key or an assistant connection (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `ticket:update`, `movement:create` or `stock_balance:read`, an integration key or an assistant connection (`forbidden`); or the ticket is linked to a nota, a contract or a bill, and the caller has no `linked_ticket:manage` (`forbidden`, its `message` says who may)", body = ErrorBody),
         (status = 404, description = "No entry of a ticket with this id in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The balance is not the one the preview showed (`balance_changed`); nothing was accepted, read the preview again", body = ErrorBody),
         (status = 422, description = "What the preview's `blockers` say, in the same order: `movement_not_reversible` (already undone), `period_closed` with `month`, `harvest_closing_in_force` with `harvest_id`, or `insufficient_stock` (the company's own stock of a product other than grain)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+        (status = 503, description = "What is linked to the ticket could not be read and nothing was accepted: try again (`links_unavailable`)", body = ErrorBody),
     )
 )]
 pub async fn accept(

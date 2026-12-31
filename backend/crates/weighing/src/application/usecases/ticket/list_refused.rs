@@ -227,7 +227,7 @@ mod tests {
     use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
     use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
     use crate::application::ports::product_catalog::CatalogProduct;
-    use crate::application::usecases::fixtures::{World, member, owner};
+    use crate::application::usecases::fixtures::{World, member, nothing_linked, owner};
     use crate::application::usecases::ticket::register::{
         ImportedParticipantRequest, RegisterTicketRequest,
     };
@@ -412,7 +412,7 @@ mod tests {
         )
         .await;
         world.detect_removal(deleted);
-        RevertScaleRemovalUseCase::new(world.store.clone(), world.sources())
+        RevertScaleRemovalUseCase::new(world.store.clone(), world.sources(), nothing_linked())
             .handle(
                 &owner(world.company_id),
                 RevertScaleRemovalRequest {

@@ -13,7 +13,7 @@ use super::request_stock::{RequestTicketStockRequest, RequestTicketStockUseCase}
 use super::revert::{RevertTicketRequest, RevertTicketUseCase};
 use super::update::{UpdateTicketRequest, UpdateTicketUseCase};
 use crate::application::usecases::fixtures::{
-    World, inbox, integration, member, owner, system, system_caller,
+    World, inbox, integration, member, nothing_linked, owner, system, system_caller,
 };
 use crate::enterprise::entities::ticket::{POSSIBLE_DUPLICATE, Ticket};
 use crate::enterprise::value_objects::stock_status::StockStatus;
@@ -196,7 +196,7 @@ async fn a_manual_ticket_that_covers_another_is_not_reverted_corrected_or_remove
     let actor = owner(world.company_id);
 
     assert_covers(
-        RevertTicketUseCase::new(world.store.clone(), world.sources())
+        RevertTicketUseCase::new(world.store.clone(), world.sources(), nothing_linked())
             .handle(
                 &actor,
                 RevertTicketRequest {
@@ -242,7 +242,7 @@ async fn a_manual_ticket_that_covers_none_is_reverted_as_before() {
     let world = World::new().linked();
     let exit = posted_manual_exit(&world).await;
 
-    let reverted = RevertTicketUseCase::new(world.store.clone(), world.sources())
+    let reverted = RevertTicketUseCase::new(world.store.clone(), world.sources(), nothing_linked())
         .handle(
             &owner(world.company_id),
             RevertTicketRequest {

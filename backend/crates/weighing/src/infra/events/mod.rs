@@ -143,7 +143,7 @@ mod tests {
         use uuid::Uuid;
 
         use super::*;
-        use crate::application::usecases::fixtures::member;
+        use crate::application::usecases::fixtures::{member, nothing_linked};
         use crate::application::usecases::ticket::repost::{
             RepostTicketRequest, RepostTicketUseCase,
         };
@@ -218,7 +218,7 @@ mod tests {
 
             async fn reverting(&self) -> (Ticket, Uuid) {
                 let (ticket, movement_id) = self.posted().await;
-                RevertTicketUseCase::new(self.pg.tickets(), self.pg.sources())
+                RevertTicketUseCase::new(self.pg.tickets(), self.pg.sources(), nothing_linked())
                     .handle(
                         &member(self.pg.company_id(), &["ticket:update"]),
                         RevertTicketRequest {
@@ -284,16 +284,20 @@ mod tests {
             assert_eq!(applied[0]["after"]["negative_balance"], true);
             assert!(applied[0]["after"].get("negative_balance_kg").is_none());
 
-            RevertTicketUseCase::new(delivery.pg.tickets(), delivery.pg.sources())
-                .handle(
-                    &member(delivery.pg.company_id(), &["ticket:update"]),
-                    RevertTicketRequest {
-                        id: ticket.id(),
-                        reason: "Peso errado".to_string(),
-                    },
-                )
-                .await
-                .unwrap();
+            RevertTicketUseCase::new(
+                delivery.pg.tickets(),
+                delivery.pg.sources(),
+                nothing_linked(),
+            )
+            .handle(
+                &member(delivery.pg.company_id(), &["ticket:update"]),
+                RevertTicketRequest {
+                    id: ticket.id(),
+                    reason: "Peso errado".to_string(),
+                },
+            )
+            .await
+            .unwrap();
             assert!(
                 delivery
                     .pg
@@ -444,16 +448,20 @@ mod tests {
             let posted = delivery.pg.stored(ticket.id()).await;
             assert_eq!(posted.stock().residue().unwrap().grams(), 600_000);
 
-            RevertTicketUseCase::new(delivery.pg.tickets(), delivery.pg.sources())
-                .handle(
-                    &member(delivery.pg.company_id(), &["ticket:update"]),
-                    RevertTicketRequest {
-                        id: ticket.id(),
-                        reason: "Peso errado".to_string(),
-                    },
-                )
-                .await
-                .unwrap();
+            RevertTicketUseCase::new(
+                delivery.pg.tickets(),
+                delivery.pg.sources(),
+                nothing_linked(),
+            )
+            .handle(
+                &member(delivery.pg.company_id(), &["ticket:update"]),
+                RevertTicketRequest {
+                    id: ticket.id(),
+                    reason: "Peso errado".to_string(),
+                },
+            )
+            .await
+            .unwrap();
             let asked = published::<TicketStockReversalRequested>(&delivery.pg.pool).await;
             assert_eq!(asked[0].residue_movement_id, Some(residue_id));
 
@@ -595,16 +603,20 @@ mod tests {
             let (ticket, first_movement) = delivery.posted().await;
             let ticket_id = ticket.id();
             let revert = || async {
-                RevertTicketUseCase::new(delivery.pg.tickets(), delivery.pg.sources())
-                    .handle(
-                        &clerk,
-                        RevertTicketRequest {
-                            id: ticket_id,
-                            reason: "Peso errado".to_string(),
-                        },
-                    )
-                    .await
-                    .unwrap();
+                RevertTicketUseCase::new(
+                    delivery.pg.tickets(),
+                    delivery.pg.sources(),
+                    nothing_linked(),
+                )
+                .handle(
+                    &clerk,
+                    RevertTicketRequest {
+                        id: ticket_id,
+                        reason: "Peso errado".to_string(),
+                    },
+                )
+                .await
+                .unwrap();
             };
 
             revert().await;

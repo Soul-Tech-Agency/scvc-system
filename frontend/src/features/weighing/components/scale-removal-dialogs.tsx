@@ -2,7 +2,7 @@
 
 import { CircleAlert, TriangleAlert } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 
 import { PendingButton } from "@/components/shared/pending-button";
 import { TextLink } from "@/components/shared/text-link";
@@ -238,6 +238,11 @@ export function ScaleRemovalDecisionDialog({
   const [wasOpen, setWasOpen] = useState(open);
   const pending = revert.isPending || keep.isPending;
   const texts = decisionTexts(ticket, removal, mode);
+  const closeButton = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (refused && !pending) closeButton.current?.focus();
+  }, [refused, pending]);
 
   if (open !== wasOpen) {
     setWasOpen(open);
@@ -370,7 +375,13 @@ export function ScaleRemovalDecisionDialog({
             </fieldset>
           )}
           <DialogFooter className="max-sm:flex-col-reverse">
-            <Button type="button" variant="outline" disabled={pending} onClick={() => onOpenChange(false)}>
+            <Button
+              ref={closeButton}
+              type="button"
+              variant="outline"
+              disabled={pending}
+              onClick={() => onOpenChange(false)}
+            >
               {refused ? "Fechar" : "Cancelar"}
             </Button>
             {refused ? null : (

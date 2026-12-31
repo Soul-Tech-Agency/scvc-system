@@ -3,8 +3,9 @@ use std::sync::Arc;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use crate::application::ports::ticket_link_directory::TicketLinkDirectory;
+use super::linked_undo::LinkedUndo;
 use crate::application::repositories::traits::ticket_repository::TicketRepository;
+use crate::enterprise::value_objects::stock_status::StockStatus;
 use crate::enterprise::value_objects::ticket_link::TicketLink;
 
 pub struct ListTicketLinksRequest {
@@ -13,21 +14,20 @@ pub struct ListTicketLinksRequest {
 
 pub struct ListTicketLinksResponse {
     pub data: Vec<TicketLink>,
+    /// Why this actor may not undo the posting; `None` too with nothing posted to undo.
+    pub undo_refused: Option<&'static str>,
 }
 
 pub struct ListTicketLinksUseCase {
     ticket_repository: Arc<dyn TicketRepository>,
-    links: Arc<dyn TicketLinkDirectory>,
+    linked_undo: LinkedUndo,
 }
 
 impl ListTicketLinksUseCase {
-    pub fn new(
-        ticket_repository: Arc<dyn TicketRepository>,
-        links: Arc<dyn TicketLinkDirectory>,
-    ) -> Self {
+    pub fn new(ticket_repository: Arc<dyn TicketRepository>, linked_undo: LinkedUndo) -> Self {
         Self {
             ticket_repository,
-            links,
+            linked_undo,
         }
     }
 
@@ -44,14 +44,19 @@ impl ListTicketLinksUseCase {
             .find_by_id(company_id, request.id)
             .await?
             .ok_or(UseCaseError::NotFound("ticket"))?;
-        let mut data = self.links.links(company_id, ticket.id()).await?;
-        if let Some(mut note) = self.links.received_note(company_id, ticket.id()).await? {
+        let links = &self.linked_undo.links;
+        let mut data = links.links(company_id, ticket.id()).await?;
+        let undo_refused = match ticket.stock().status() {
+            StockStatus::Posted => self.linked_undo.refusal(actor, &data),
+            _ => None,
+        };
+        if let Some(mut note) = links.received_note(company_id, ticket.id()).await? {
             if !actor.has("invoice:read") {
                 note.reference = None;
             }
             data.push(note);
         }
-        Ok(ListTicketLinksResponse { data })
+        Ok(ListTicketLinksResponse { data, undo_refused })
     }
 }
 
@@ -59,8 +64,7 @@ impl ListTicketLinksUseCase {
 mod tests {
     use super::*;
     use crate::application::ports::fakes::ticket_link_directory::FakeTicketLinkDirectory;
-    use crate::application::usecases::fixtures::{World, member, owner};
-    use crate::enterprise::value_objects::stock_status::StockStatus;
+    use crate::application::usecases::fixtures::{World, linked_to, member, nota, owner};
     use crate::enterprise::value_objects::ticket_link::TicketLinkKind;
 
     #[tokio::test]
@@ -78,7 +82,10 @@ mod tests {
                 detail: None,
             },
         );
-        let usecase = ListTicketLinksUseCase::new(world.store.clone(), links.clone());
+        let usecase = ListTicketLinksUseCase::new(
+            world.store.clone(),
+            LinkedUndo::switched_on(links.clone()),
+        );
         let request = || ListTicketLinksRequest { id: ticket.id() };
 
         assert!(matches!(
@@ -103,6 +110,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn who_may_not_undo_the_posting_is_told_only_while_there_is_one() {
+        for status in [StockStatus::Posted, StockStatus::Reverted] {
+            let world = World::new().linked();
+            let ticket = world.ticket_in(status).await;
+            let usecase =
+                ListTicketLinksUseCase::new(world.store.clone(), linked_to(&ticket, nota("1234")));
+            let undo_refused = async |granted: &[&str]| {
+                usecase
+                    .handle(
+                        &member(world.company_id, granted),
+                        ListTicketLinksRequest { id: ticket.id() },
+                    )
+                    .await
+                    .unwrap()
+                    .undo_refused
+            };
+
+            assert_eq!(
+                undo_refused(&["ticket:read"]).await.is_some(),
+                status == StockStatus::Posted
+            );
+            assert_eq!(
+                undo_refused(&["ticket:read", "linked_ticket:manage"]).await,
+                None
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn the_tied_note_is_told_and_its_number_only_to_who_reads_invoices() {
         let world = World::new().linked();
         let ticket = world.ticket_in(StockStatus::Posted).await;
@@ -114,7 +150,8 @@ mod tests {
             detail: None,
         };
         links.tie(world.company_id, ticket.id(), note.clone());
-        let usecase = ListTicketLinksUseCase::new(world.store.clone(), links);
+        let usecase =
+            ListTicketLinksUseCase::new(world.store.clone(), LinkedUndo::switched_on(links));
         let without_number = TicketLink {
             reference: None,
             ..note.clone()
@@ -130,10 +167,10 @@ mod tests {
                     ListTicketLinksRequest { id: ticket.id() },
                 )
                 .await
-                .unwrap()
-                .data;
+                .unwrap();
 
-            assert_eq!(listed, [expected], "{permissions:?}");
+            assert_eq!(listed.data, [expected], "{permissions:?}");
+            assert_eq!(listed.undo_refused, None);
         }
     }
 }
