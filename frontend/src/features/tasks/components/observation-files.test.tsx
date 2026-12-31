@@ -48,6 +48,7 @@ function serve(attachments: AttachmentData[] = []) {
   const state = {
     attachments,
     sent: [] as { type: string; size: number; company: string | null }[],
+    lastSent: "",
     removed: [] as string[],
     reads: 0,
     readable: true,
@@ -63,8 +64,10 @@ function serve(attachments: AttachmentData[] = []) {
         : response.untyped(Response.error());
     }),
     http.post("/observations/{id}/attachments", async ({ request, response }) => {
-      const { type, size } = (await request.formData()).get("file") as File;
+      const file = (await request.formData()).get("file") as File;
+      const { type, size } = file;
       state.sent.push({ type, size, company: request.headers.get("X-Company-Id") });
+      state.lastSent = await file.text();
       const refused = await state.answer(state.sent.length);
       if (refused) return response.untyped(refused);
       const added = anAttachment({
@@ -166,6 +169,20 @@ describe("ObservationFiles, sending", () => {
     expect(await tile("foto 2 de 2")).toBeInTheDocument();
     expect(state.sent).toEqual([{ type: "image/jpeg", size: 4, company: aCompany().id }]);
     expect(screen.getByText("Fotos: 2 de 10 · Vídeos: 0 de 3")).toBeInTheDocument();
+  });
+
+  it("sends a video without the place where it was filmed", async () => {
+    const PLACE = "+12.3456-065.4321/";
+    const box = (type: string, content: string) => `${String.fromCharCode(0, 0, 0, 8 + content.length)}${type}${content}`;
+    const filmed = box("moov", box("udta", PLACE)) + box("mdat", "imagem e som");
+    const clip = new File([filmed], "MOV_2.mp4", { type: "video/mp4" });
+    const state = serve();
+    open();
+    await userEvent.upload(await screen.findByLabelText("Escolher arquivos"), clip);
+    expect(await tile("vídeo 1 de 1")).toBeInTheDocument();
+    expect(state.sent).toEqual([{ type: "video/mp4", size: filmed.length, company: aCompany().id }]);
+    expect(state.lastSent).toContain("imagem e som");
+    expect(state.lastSent).not.toContain(PLACE);
   });
 
   it.each([

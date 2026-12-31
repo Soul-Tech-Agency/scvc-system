@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { endSharedSession } from "@/lib/active-company";
 import { fileOf } from "@/test/uploads";
 
-import { chosenMedia, mediaName } from "./chosen-media";
+import { chosenMedia, mediaName, reducedMedia } from "./chosen-media";
 import { filesToSend, forgetFilesToSend, keepFilesToSend } from "./files-to-send";
 
 const photo = () => fileOf(20, "IMG_1.png", "image/png");
@@ -19,6 +19,29 @@ describe("chosenMedia", () => {
       "Foto 3",
       "Vídeo 1",
     ]);
+  });
+});
+
+describe("a chosen video", () => {
+  const PLACE = "+12.3456-065.4321/";
+  const box = (type: string, content: string) => `${String.fromCharCode(0, 0, 0, 8 + content.length)}${type}${content}`;
+  const prepared = async (content: string) => {
+    const [chosen] = chosenMedia([new File([content], "MOV_1.mov", { type: "video/quicktime" })], []);
+    expect([chosen.view.status, chosen.reduced]).toEqual(["preparing", false]);
+    return reducedMedia(chosen, new AbortController().signal);
+  };
+
+  it("is ready without the place where it was filmed, with the same size", async () => {
+    const content = box("moov", box("udta", PLACE));
+    const { file, reduced, view } = await prepared(content);
+    expect([view.status, reduced, file.size]).toEqual(["waiting", true, content.length]);
+    expect(await file.text()).not.toContain(PLACE);
+  });
+
+  it("is refused when its movie can't be read", async () => {
+    const { reduced, view } = await prepared(box("moov", `cortado${PLACE}`));
+    expect([view.status, reduced]).toEqual(["refused", false]);
+    expect(view.message).toBe("Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM).");
   });
 });
 

@@ -460,7 +460,8 @@ describe("NewObservationPage", () => {
 
     const picture = await rowOf("Foto 1");
     await waitFor(() => expect(picture).toHaveTextContent("Pronta"));
-    expect(await rowOf("Vídeo 1")).toHaveTextContent("Pronto");
+    const clip = await rowOf("Vídeo 1");
+    await waitFor(() => expect(clip).toHaveTextContent("Pronto"));
     expect(await rowOf("Arquivo 1")).toHaveTextContent(
       "Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM).",
     );

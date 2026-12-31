@@ -8,7 +8,7 @@ Rules: `docs/product/features/file-storage.md` and `tasks-and-routines.md` (AC-2
 
 An observation is evidence: what was seen, with the photo. The employee takes the photo with the phone's camera, sees it queued, and sends it over the signal he has, without ever typing the observation twice. The manager sees small previews and opens one to see it whole or to play the video.
 
-The decisions behind the screen: the observation is saved first and each file goes in its own request, so a failed file is sent again alone (file-storage AC-4); a photo is reduced on the device before it goes (AC-1); a video goes as recorded and is refused above 60 MB before it goes (AC-3); a file that is not sent yet lives only in the open tab (the draft of 6.20 never holds files).
+The decisions behind the screen: the observation is saved first and each file goes in its own request, so a failed file is sent again alone (file-storage AC-4); a photo is reduced on the device before it goes (AC-1); a video goes without the place where it was filmed and is refused above 60 MB before it goes (AC-3); a file that is not sent yet lives only in the open tab (the draft of 6.20 never holds files).
 
 ## The multiple variant of `FileInput` (6.17)
 
@@ -63,7 +63,7 @@ The row is the app's `UploadFileRow`. Every state has an icon and words; color i
 
 | State | Row shows | Controls |
 |---|---|---|
-| Preparing (a photo being reduced) | `Spinner`, "Preparando…" | none |
+| Preparing (a photo being reduced, a video being read) | `Spinner`, "Preparando…" | none |
 | Ready (only in the form) | `Clock`, "Pronta" / "Pronto" | "Remover da lista" |
 | Waiting its turn (on the observation's page) | `Clock`, "Aguardando" | "Remover da lista" |
 | Checking | `Spinner`, "Conferindo o arquivo…" | "Cancelar envio" |
@@ -81,6 +81,7 @@ The row is the app's `UploadFileRow`. Every state has an icon and words; color i
 | Not a photo (JPG, PNG, WEBP; a HEIC becomes JPEG) or a video (MP4, MOV, WEBM) | "Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM)." |
 | Empty file | "O arquivo está vazio." |
 | A photo that cannot be decoded (a damaged file, HEIC included) | "Não foi possível ler esta foto. Envie em JPG, PNG ou WEBP." |
+| An MP4 or MOV that cannot be read | "Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM)." |
 | The HEIC converter could not be downloaded (60 s): "Não enviado.", with "Tentar de novo" | "A internet está fraca e a foto não foi preparada. Tente de novo. Se não der, recarregue a página." |
 | A photo still above 10 MB after the reduction | "A foto passa de 10 MB." |
 | A video above 60 MB | "O vídeo passa de 60 MB. Grave um vídeo mais curto." |
@@ -91,7 +92,7 @@ The type is decided by the file's real type (`File.type`, then its extension whe
 
 Before a photo is ready: decode it respecting the camera's orientation, scale it so the long side is at most 2,048 px (a smaller photo is kept at its size), and encode it as JPEG. Re-encoding drops the GPS position and the phone's model (decision 7). A PNG with transparency gets a white background. A HEIC the browser cannot decode goes through the HEIC converter, downloaded only then (#119). One photo at a time, so a phone with a modest memory does not decode ten 12 MP photos at once. The reduced file is what is shown, sized, and sent.
 
-A video is not touched. Its size is read and the 60 MB limit is checked at once.
+A video goes without the place where it was filmed (`withoutPlace`, `lib/video-place.ts`). Its size is read and the 60 MB limit is checked at once.
 
 ## Sending
 
