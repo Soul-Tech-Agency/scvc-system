@@ -18,7 +18,7 @@ export const ATTACH_TEXTS = {
   attach: (count: number) => (count <= 1 ? "Anexar 1 arquivo" : `Anexar ${count} arquivos`),
   attachEmpty: "Anexar",
   attaching: "Anexando…",
-  retryAll: (count: number) => `Tentar de novo os ${count}`,
+  retryAll: (count: number) => (count === 1 ? "Tentar de novo" : `Tentar de novo os ${count}`),
   retry: "Tentar de novo",
   remove: "Remover",
   attachAnyway: "Anexar mesmo assim",

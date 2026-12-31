@@ -100,6 +100,20 @@ describe("SalesPage", () => {
     expect(plain(priced)).toContain("R$ 78.000,00");
   });
 
+  it.each([
+    ["a transfer", transfer],
+    ["a canceled sale without a contract", aSale({ status: "canceled", contract_id: null, contract_pricing: null })],
+  ])("leaves the line of the contract out of a phone's card of %s", async (_which, sale) => {
+    setViewportWidth(390);
+    serveSales((query) => (query.get("per_page") === "1" ? [] : [sale]));
+    renderPage(<SalesPage />);
+
+    const list = await screen.findByRole("list", { name: "Lista de vendas" });
+    const card = within(list).getByRole("listitem");
+    expect(card).toHaveTextContent(sale.buyer_name!);
+    expect(card).not.toHaveTextContent("—");
+  });
+
   it("opens with only the sales of a ticket and no period, and shows pendings as good news", async () => {
     serveTickets([aTicket()]);
     const sales = serveSales(() => []);

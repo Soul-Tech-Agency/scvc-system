@@ -281,6 +281,18 @@ describe("OperationInvoices on a sale with a note issued outside the system", ()
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
+  it("tells who can't remove notes to ask for it", async () => {
+    listInvoices([[outside()]]);
+    renderSale(pricedSale, { membership: restrictedTo("invoice:read", "invoice:create") });
+
+    await userEvent.click(await screen.findByRole("button", ISSUE));
+    const question = await screen.findByRole("alertdialog");
+    expect(question).toHaveTextContent(
+      "Se a nota 1203 foi cancelada na SEFAZ, peça a quem pode remover notas que a remova antes.",
+    );
+    expect(question).not.toHaveTextContent("na página dela");
+  });
+
   it("sends the yes with the plates and with the note", async () => {
     const sent: unknown[] = [];
     server.use(

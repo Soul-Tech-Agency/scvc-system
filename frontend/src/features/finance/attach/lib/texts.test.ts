@@ -27,6 +27,8 @@ describe("attach texts", () => {
   it("counts the attached files, one or many", () => {
     expect(ATTACH_TEXTS.progress(1, 1)).toBe("1 de 1 arquivo anexado.");
     expect(ATTACH_TEXTS.progress(1, 2)).toBe("1 de 2 arquivos anexados.");
+    expect(ATTACH_TEXTS.retryAll(1)).toBe("Tentar de novo");
+    expect(ATTACH_TEXTS.retryAll(2)).toBe("Tentar de novo os 2");
   });
 
   it("titles, the shared line and the 403 text follow the design", () => {
