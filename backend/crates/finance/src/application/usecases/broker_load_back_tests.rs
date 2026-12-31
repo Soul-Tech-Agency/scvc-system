@@ -189,7 +189,7 @@ impl Scene {
         assert!(stored.unwrap());
     }
 
-    async fn pay(&self, amount: i64) {
+    pub async fn pay(&self, amount: i64) {
         let mut bill = self.bill(self.old.id()).await.unwrap();
         bill.settle(1, amount).unwrap();
         self.store(|changes| changes.titles.push(Stored::Changed(bill)))
@@ -754,6 +754,60 @@ async fn a_late_load_adds_to_a_fixed_amount_and_no_later_rate_changes_it() {
         scene.change(input, None).await;
 
         assert_eq!(scene.owed().await, (6_000, wanted), "{rate:?}");
+    }
+}
+
+/// As in a sale undone (CON-09; user, 2026-12-29): what was paid stays paid and is asked back, what
+/// he forgave isn't, and the next price of the load is owed whole.
+#[tokio::test]
+async fn a_fixation_with_a_paid_commission_goes_and_its_debit_is_proposed() {
+    for forgiven in [0, 2_000] {
+        let scene =
+            Scene::empty(None, ContractKind::Sale, Pricing::ToBeFixed, Percentage(10)).await;
+        scene.launch(Uuid::now_v7(), DAYS[0], 500).await;
+        let fixation = scene.fix().await;
+        scene.pay(3_000).await;
+        if forgiven > 0 {
+            let bill = scene.bill(scene.old.id()).await.unwrap();
+            not_charge(&scene.kit, &bill, forgiven).await;
+        }
+
+        scene.unfix(fixation).await;
+
+        let settled = 3_000 + forgiven;
+        assert_eq!(scene.debits().await, [3_000]);
+        let bill = scene.bill(scene.old.id()).await.unwrap();
+        assert_eq!((bill.amount(), bill.open_amount()), (settled, 0));
+
+        scene.fix().await;
+
+        assert_eq!(scene.debits().await, [3_000]);
+        let bill = scene.bill(scene.old.id()).await.unwrap();
+        assert_eq!(
+            (bill.amount(), bill.open_amount()),
+            (settled + 5_000, 5_000)
+        );
+    }
+}
+
+/// What stayed with him was decided when he left: no price given or taken back later changes it.
+#[tokio::test]
+async fn a_removed_fixation_changes_nothing_of_who_left_with_a_choice() {
+    for passes in [Some(3_000), None] {
+        let scene =
+            Scene::empty(None, ContractKind::Sale, Pricing::ToBeFixed, Percentage(10)).await;
+        scene.launch(Uuid::now_v7(), DAYS[0], 500).await;
+        let fixation = scene.fix().await;
+        scene.pay(2_000).await;
+        scene.replace(PerSack(15), 2_000, passes).await;
+        let decided = (2_000, passes.unwrap_or(0));
+
+        scene.unfix(fixation).await;
+
+        assert_eq!(scene.owed().await, decided);
+        assert!(scene.debits().await.is_empty());
+        scene.fix().await;
+        assert_eq!(scene.owed().await, decided);
     }
 }
 

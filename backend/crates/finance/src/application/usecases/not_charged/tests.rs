@@ -24,6 +24,7 @@ use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
 use crate::enterprise::value_objects::offset_reason::REVERSAL_REASON;
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::pricing::Pricing;
+use crate::enterprise::value_objects::reversal_reason::ReversalReason;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
@@ -1725,7 +1726,7 @@ async fn a_title_whose_not_charged_was_reversed_can_still_be_removed() {
 }
 
 #[tokio::test]
-async fn removing_a_fixation_whose_receivable_not_charged_was_reversed_is_refused() {
+async fn a_fixation_whose_not_charged_was_reversed_goes_and_its_receivable_is_reversed() {
     use crate::application::usecases::fixation::remove::{
         RemoveFixationRequest, RemoveFixationUseCase,
     };
@@ -1757,9 +1758,8 @@ async fn removing_a_fixation_whose_receivable_not_charged_was_reversed_is_refuse
     )
     .await
     .unwrap();
-    let commits = kit.store.commits();
 
-    let removed = RemoveFixationUseCase::new(kit.repositories.clone(), kit.ports.clone())
+    RemoveFixationUseCase::new(kit.repositories.clone(), kit.ports.clone())
         .handle(
             &owner,
             RemoveFixationRequest {
@@ -1768,17 +1768,24 @@ async fn removing_a_fixation_whose_receivable_not_charged_was_reversed_is_refuse
             },
         )
         .await
-        .map(|_| ());
+        .unwrap();
 
-    assert_code(removed, "title_has_offset_history");
-    assert_eq!(kit.store.commits(), commits);
-    assert!(
-        kit.store
-            .live_titles()
-            .iter()
-            .any(|stored| stored.id() == title.id())
+    assert!(kit.store.state().fixations.is_empty());
+    let titles = kit.store.live_titles();
+    let kept = titles.iter().find(|stored| stored.id() == title.id());
+    assert_eq!(kept.unwrap().open_amount(), 0);
+    let state = kit.store.state();
+    let reversal = state.offsets.last().unwrap();
+    assert_eq!(
+        (reversal.reason_code(), reversal.sale_id()),
+        (Some(ReversalReason::FixationReleased), None)
     );
-    assert_eq!(kit.store.state().settlements.len(), 1);
+    let kept: Vec<(i64, bool)> = state
+        .settlements
+        .iter()
+        .map(|settlement| (settlement.amount(), settlement.is_removed()))
+        .collect();
+    assert_eq!(kept, [(9_000, true), (9_000, false)]);
 }
 
 #[tokio::test]
