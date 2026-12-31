@@ -231,7 +231,7 @@ function salePriceSentence(markup: number): string {
 }
 
 const NO_BOARD_PRICE = "Não há lousa lançada para este produto. Informe o preço.";
-const FARM_SALE_PRICE = "A venda fica sem preço: abra a venda e informe o preço.";
+const FARM_SALE_PRICE = "A venda fica sem preço: peça a quem pode editar vendas que abra a venda e informe o preço.";
 
 function referencePriceSentence(reference: number, markup: number): string {
   return `Última lousa mais ${formatMoney(markup)}: ${formatMoney(reference)} por saca.`;

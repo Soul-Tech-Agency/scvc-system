@@ -264,7 +264,7 @@ Step "Produto e quantidade", kind "Saída", company Fazenda, product of category
 
 ## A Venda on a farm (2026-12-30)
 
-A farm has no lousa and no finance settings, so its "Venda" reads neither and no text names them. With `sale:update`, "Preço por saca" of a grain opens empty, with no line under it. Otherwise the line under the buyer says "A venda fica sem preço: abra a venda e informe o preço.", without the link to the settings.
+A farm has no lousa and no finance settings, so its "Venda" reads neither and no text names them. With `sale:update`, "Preço por saca" of a grain opens empty, with no line under it. Otherwise the line under the buyer says "A venda fica sem preço: peça a quem pode editar vendas que abra a venda e informe o preço.", without the link to the settings.
 
 ## Last lousa (user, 2026-12-29)
 
