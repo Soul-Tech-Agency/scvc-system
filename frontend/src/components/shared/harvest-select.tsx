@@ -61,7 +61,6 @@ export type HarvestSelectProps = {
   id?: string;
   value: string | null;
   onChange: (value: string | null, harvest: Harvest | null) => void;
-  /** The option already shown was chosen again: `onChange` doesn't tell. */
   onChooseAgain?: () => void;
   crop?: string | null;
   variant?: "field" | "filter";

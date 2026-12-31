@@ -268,7 +268,7 @@ function linkedTicketText(ticket: ChosenTicket): string {
 function isSameTicket(one: ChosenTicket | null, other: ChosenTicket | null): boolean {
   if (one === null || other === null) return one === other;
   return (
-    one.id === other.id &&
+    one.grain_merchant_id === other.grain_merchant_id &&
     one.code === other.code &&
     one.weighed_on === other.weighed_on &&
     one.net_grams === other.net_grams &&
@@ -416,8 +416,8 @@ function PartnerPicker({
   );
 }
 
-function ticketBody(ticket: ChosenTicket) {
-  return { grain_merchant_id: ticket.grain_merchant_id, id: ticket.id };
+function ticketBody({ grain_merchant_id, id }: ChosenTicket) {
+  return id ? { grain_merchant_id, id } : undefined;
 }
 
 function CreateBody() {

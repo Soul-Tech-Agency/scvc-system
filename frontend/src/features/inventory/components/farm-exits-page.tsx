@@ -29,7 +29,8 @@ const TEXTS = {
   noLinkHelp:
     "Quando uma cerealista vincular o cadastro da fazenda, as saídas do grão que está guardado lá aparecem aqui.",
   whoLinks: 'Quem cria o vínculo é o dono da cerealista, em "Dados da companhia".',
-  partnerRemoved: "O cadastro da fazenda na cerealista foi removido.",
+  partner_removed: "O cadastro da fazenda na cerealista foi removido.",
+  document_mismatch: "O cadastro da fazenda nesta cerealista está com outro documento.",
   longerPeriod: "Escolha um período maior para ver as anteriores.",
   more: "Mostrando as 100 saídas mais recentes; o total é do período inteiro. Escolha um período menor para ver as outras.",
   error: "Não foi possível carregar as saídas na cerealista.",
@@ -124,9 +125,7 @@ function MerchantExits({ merchant, isFetching }: { merchant: GrainMerchantExits;
         </>
       ) : (
         <p className="wrap-anywhere">
-          {status === "partner_removed"
-            ? TEXTS.partnerRemoved
-            : `Para ver as saídas em ${name}, peça acesso ao dono.`}
+          {status === "forbidden" ? `Para ver as saídas em ${name}, peça acesso ao dono.` : TEXTS[status]}
         </p>
       )}
     </section>

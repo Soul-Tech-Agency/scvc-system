@@ -68,6 +68,7 @@ pub struct HarvestRecordDetails {
     pub harvest_id: Option<Uuid>,
     pub harvest_name: Option<String>,
     pub destination_name: Option<String>,
+    /// `None` for an integration key too: it gets nothing of another company.
     pub ticket: Option<TicketDetails>,
 }
 
@@ -147,7 +148,7 @@ impl HarvestRecordDeps {
         actor: &Actor,
         records: &[HarvestRecord],
     ) -> Result<HashMap<Uuid, TicketDetails>, UseCaseError> {
-        if records.iter().all(|record| record.ticket().is_none()) {
+        if actor.user_id().is_none() || records.iter().all(|record| record.ticket().is_none()) {
             return Ok(HashMap::new());
         }
         let merchants = self.tickets.linked_to(actor.company_id()).await?;
@@ -373,7 +374,6 @@ fn record_state(record: &HarvestRecord) -> Value {
         "ticket_code": record.ticket_code(),
         "ticket": record.ticket().map(|ticket| json!({
             "company_id": ticket.company_id,
-            "id": ticket.id,
             "code": ticket.code,
             "weighed_on": ticket.weighed_on,
             "net_grams": ticket.net_grams,

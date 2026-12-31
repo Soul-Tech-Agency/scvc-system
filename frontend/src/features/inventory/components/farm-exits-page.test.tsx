@@ -145,6 +145,7 @@ describe("FarmExitsPage", () => {
     const asked = serve([
       aMerchant({ status: "forbidden", recent_count: null, standing_count: null }),
       aMerchant({ name: "Armazém Modelo", status: "partner_removed", recent_count: null }),
+      aMerchant({ name: "Silo Exemplo", status: "document_mismatch", recent_count: null }),
     ]);
     const { queryClient } = openPage({ membership: restrictedTo("movement:read") });
 
@@ -153,6 +154,9 @@ describe("FarmExitsPage", () => {
     );
     expect(text(screen.getByRole("region", { name: "Armazém Modelo" }))).toBe(
       "Armazém ModeloO cadastro da fazenda na cerealista foi removido.",
+    );
+    expect(text(screen.getByRole("region", { name: "Silo Exemplo" }))).toBe(
+      "Silo ExemploO cadastro da fazenda nesta cerealista está com outro documento.",
     );
 
     await chooseLast7Days();
