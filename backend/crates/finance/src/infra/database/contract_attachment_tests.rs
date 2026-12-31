@@ -8,6 +8,7 @@ use shared_kernel::{Actor, Caller, DomainError, PageRequest, UseCaseError};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use super::period_lock_tests::wait_for_a_lock;
 use super::repositories as pg_repositories;
 use super::testing::migrate;
 use crate::application::repositories::traits::company_data_repository::CompanyDataRepository;
@@ -311,6 +312,52 @@ async fn the_list_filters_by_signed_and_counts_it(pool: PgPool) {
     assert_eq!(with.items[0].id(), signed.id());
     assert_eq!(without.total, 2);
     let _ = unsigned;
+}
+
+/// The person read an open contract, and somebody closed it before the removal reached the
+/// database.
+#[sqlx::test(migrations = false)]
+async fn a_contract_closed_while_a_member_removes_its_copy_keeps_it(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let contract = pg.contract(ContractKind::Purchase, None).await;
+    let copy = pg.sent(contract.id(), pdf("a")).await;
+    let remover = Arc::new(RemoveContractAttachmentUseCase::new(
+        pg.repositories.clone(),
+        pg.kit.storage.clone(),
+    ));
+    let (contract_id, attachment_id) = (contract.id(), copy.id());
+    let request = move || RemoveContractAttachmentRequest {
+        contract_id,
+        attachment_id,
+    };
+    let member = pg.kit.member(&["contract:update"]);
+    let mut closing = pool.begin().await.unwrap();
+    sqlx::query("UPDATE finance.contracts SET closed_at = now() WHERE id = $1")
+        .bind(contract_id)
+        .execute(&mut *closing)
+        .await
+        .unwrap();
+    let racing = remover.clone();
+    let removal = tokio::spawn(async move { racing.handle(&member, request()).await });
+
+    let removal = wait_for_a_lock(&pool, removal).await;
+    closing.commit().await.unwrap();
+    let refused = removal.await.unwrap();
+    let kept = pg.kit.storage.keys();
+    let audited = pg.audits("finance.contract_attachment.remove").await;
+    remover.handle(&pg.kit.owner(), request()).await.unwrap();
+
+    assert!(matches!(
+        refused,
+        Err(UseCaseError::ForbiddenBecause {
+            permission: "owner",
+            ..
+        })
+    ));
+    assert_eq!(kept, [copy.key()]);
+    assert_eq!(audited, 0);
+    assert!(pg.kit.storage.keys().is_empty());
+    assert_eq!(pg.audits("finance.contract_attachment.remove").await, 1);
 }
 
 async fn remove_contract(pg: &Pg, actor: &Actor, contract: &Contract) -> ContractView {

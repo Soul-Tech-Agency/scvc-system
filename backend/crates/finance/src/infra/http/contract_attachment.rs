@@ -604,7 +604,7 @@ pub async fn preview(
         (status = 204, description = "Removed for good: its file and preview are deleted; it stays in the contract's `attachments` with who removed it and when"),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `contract:update` (`forbidden`), or an integration key", body = ErrorBody),
+        (status = 403, description = "Missing `contract:update` (`forbidden`), an integration key, or, on a closed contract, anyone but the owner in person", body = ErrorBody),
         (status = 404, description = "With `contract:update`, no such contract or attachment in the company (a removed contract still answers), or the attachment was already removed (`not_found`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )

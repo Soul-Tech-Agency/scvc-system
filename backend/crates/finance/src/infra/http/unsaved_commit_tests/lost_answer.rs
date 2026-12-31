@@ -10,7 +10,7 @@ use shared_kernel::{PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use crate::application::repositories::traits::contract_attachment_repository::{
-    AttachmentAdded, ContractAttachmentRepository,
+    AttachmentAdded, AttachmentRemoved, ContractAttachmentRepository,
 };
 use crate::application::repositories::traits::document_repository::*;
 use crate::enterprise::entities::contract_attachment::ContractAttachment;
@@ -58,8 +58,9 @@ impl ContractAttachmentRepository for LostAttachmentAnswer {
         &self,
         attachment: &ContractAttachment,
         action: ActionPerformed,
-    ) -> Result<bool, RepositoryError> {
-        self.0.mark_removed(attachment, action).await
+        even_closed: bool,
+    ) -> Result<AttachmentRemoved, RepositoryError> {
+        self.0.mark_removed(attachment, action, even_closed).await
     }
 }
 
