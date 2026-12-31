@@ -162,7 +162,7 @@ const PAGED: [Paged; 21] = [
     },
 ];
 
-const STATEMENTS: [&str; 18] = [
+const STATEMENTS: [&str; 21] = [
     "INSERT INTO finance.accounts
        (id, company_id, name, kind, opening_balance, opening_on, created_at)
      SELECT gen_random_uuid(), $1, 'Conta ' || n, 'cash', n, '2026-01-01', '2026-01-01T12:00:00Z'
