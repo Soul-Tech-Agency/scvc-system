@@ -170,6 +170,9 @@ pub struct State {
     /// Service contracts another request commits just before the next commit that registers one
     /// (a race on the number).
     pub service_contract_race: Vec<crate::enterprise::entities::service_contract::ServiceContract>,
+    /// Purchases another person commits, one at each commit that buys a producer's grain, just
+    /// before it.
+    pub purchase_race: Vec<Purchase>,
     pub sharing_links: Vec<crate::enterprise::entities::sharing_link::SharingLink>,
     pub account_offers: Vec<crate::enterprise::entities::account_offer::AccountOffer>,
     pub intercompany_payments:

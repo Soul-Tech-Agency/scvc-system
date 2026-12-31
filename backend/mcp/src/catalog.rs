@@ -17,14 +17,17 @@ pub fn is_post_read_tool(operation_id: &str) -> bool {
     POST_READ_TOOLS.contains(&operation_id)
 }
 
-/// Body fields an enricher fills with what its preview shows (ADR 0034 D9.1): never shown to the
-/// model, and refused as unknown when it sends them.
+/// Body fields an enricher fills with what its preview shows (ADR 0034 D9.1), or that the API no
+/// longer reads: never shown to the model, and refused as unknown when it sends them.
 pub const FILLED_FIELDS: [(&str, &[&str]); 3] = [
     (
         "finance_service_statement_register",
         &["contract_version", "total"],
     ),
-    ("finance_purchase_register", &["over_contract_quantity"]),
+    (
+        "finance_purchase_register",
+        &["over_contract_quantity", "confirm_negative_balance"],
+    ),
     ("finance_purchase_update", &["over_contract_quantity"]),
 ];
 

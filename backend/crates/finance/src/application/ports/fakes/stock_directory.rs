@@ -7,6 +7,7 @@ use shared_kernel::UseCaseError;
 use uuid::Uuid;
 
 use crate::application::ports::stock_directory::{ClosedHarvest, GrainBalance, StockDirectory};
+use crate::enterprise::value_objects::producer_grain::ProducerGrain;
 
 type BalanceKey = (Uuid, Uuid, Option<Uuid>, Option<Uuid>);
 
@@ -23,9 +24,15 @@ pub struct FakeStockDirectory {
     reversed: Mutex<Vec<(Uuid, Uuid)>>,
     losses_and_adjustments: Mutex<Vec<(Uuid, Uuid)>>,
     moved: Mutex<Vec<Moved>>,
+    purchases_moved: Mutex<HashSet<Uuid>>,
 }
 
 impl FakeStockDirectory {
+    /// The purchase's grain left the producer's balance, which the test sets without it.
+    pub fn move_purchase(&self, purchase_id: Uuid) {
+        self.purchases_moved.lock().unwrap().insert(purchase_id);
+    }
+
     pub fn record(
         &self,
         company_id: Uuid,
@@ -86,6 +93,28 @@ impl StockDirectory for FakeStockDirectory {
             .get(&(company_id, product_id, owner_id, harvest_id))
             .copied()
             .unwrap_or(0))
+    }
+
+    async fn left_to_sell(
+        &self,
+        grain: &ProducerGrain,
+        waiting: &[(Uuid, i64)],
+    ) -> Result<i64, UseCaseError> {
+        let balance = self
+            .quantity(
+                grain.company_id,
+                grain.product_id,
+                Some(grain.producer_id),
+                grain.harvest_id,
+            )
+            .await?;
+        let moved = self.purchases_moved.lock().unwrap();
+        let taken: i64 = waiting
+            .iter()
+            .filter(|(id, _)| !moved.contains(id))
+            .map(|(_, quantity)| quantity)
+            .sum();
+        Ok(balance - taken)
     }
 
     async fn grain_balances(

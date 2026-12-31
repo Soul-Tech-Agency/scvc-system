@@ -16,7 +16,7 @@ use crate::application::usecases::Labels;
 use crate::application::usecases::purchase::get::{GetPurchaseRequest, GetPurchaseUseCase};
 use crate::application::usecases::purchase::list::{ListPurchasesRequest, ListPurchasesUseCase};
 use crate::application::usecases::purchase::register::{
-    NegativeBalance, RegisterPurchaseRequest, RegisterPurchaseUseCase,
+    RegisterPurchaseRequest, RegisterPurchaseUseCase,
 };
 use crate::application::usecases::purchase::update::{
     UpdatePurchaseRequest, UpdatePurchaseUseCase,
@@ -109,9 +109,9 @@ pub struct RegisterPurchaseBody {
     #[schema(example = "Produtor isento por liminar")]
     withholding_reason: Option<String>,
     installments: Option<Vec<InstallmentBody>>,
-    /// Required (`true`) to register a purchase that leaves the producer's balance below zero.
-    #[serde(default)]
-    confirm_negative_balance: bool,
+    /// No longer used: accepted, and nothing changes. Above what the producer has, the purchase is refused
+    #[serde(default, rename = "confirm_negative_balance")]
+    _confirm_negative_balance: bool,
     /// Required (`true`) to buy above what the purchase contract still has
     #[serde(default)]
     confirm_over_contract: bool,
@@ -152,17 +152,6 @@ pub struct PurchaseNegativeBalanceData {
     /// `null` unless the caller has `stock_balance:read`.
     #[schema(example = -3_600_000, required = true)]
     quantity: Option<i64>,
-}
-
-impl PurchaseNegativeBalanceData {
-    fn new(balance: NegativeBalance, shows_balances: bool) -> Self {
-        Self {
-            product_id: balance.product_id,
-            owner_id: balance.owner_id,
-            harvest_id: balance.harvest_id,
-            quantity: shows_balances.then_some(balance.quantity),
-        }
-    }
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -415,6 +404,7 @@ pub struct PurchaseBody {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct RegisteredPurchaseBody {
     data: PurchaseData,
+    /// Always empty: no purchase leaves the producer's balance below zero
     negative_balances: Vec<PurchaseNegativeBalanceData>,
 }
 
@@ -456,13 +446,13 @@ pub struct PurchaseListQuery {
     ),
     responses(
         (status = 200, description = "The same `Idempotency-Key` and body again: the purchase the first request saved, as it is now, with `negative_balances` always empty; nothing is saved, and `inventory` moves no other grain. For a caller without `purchase:read`, the payable's fields and `stock_movement_id` are `null` and the competence is the one of the register", body = RegisteredPurchaseBody),
-        (status = 201, description = "The purchase, with its withholdings (each tax's name and rate copied) and its `gross_value`, `withheld_value`, and `net_value`; once priced, its payable to the producer is generated for the net value, and each amount withheld joins its tax's payable of the month (`{tax} retido em {mm/aaaa}`). `inventory` then moves the grain (`stock_movement_id` is set); a producer's grain purchase may leave his balance below zero (confirmed with `confirm_negative_balance`), so it is no longer refused for lack of stock. `negative_balances` lists the balance the purchase is expected to leave below zero (`quantity` < 0 grams after the purchase, `null` unless the caller has `stock_balance:read`; empty when none), computed from the balance read at registration", body = RegisteredPurchaseBody),
+        (status = 201, description = "The purchase, with its withholdings (each tax's name and rate copied) and its `gross_value`, `withheld_value`, and `net_value`; once priced, its payable to the producer is generated for the net value, and each amount withheld joins its tax's payable of the month (`{tax} retido em {mm/aaaa}`). `inventory` then moves the grain (`stock_movement_id` is set)", body = RegisteredPurchaseBody),
         (status = 400, description = "Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `purchase:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The producer, the product, the harvest, the contract, the lousa entry, or a withholding tax doesn't exist in the company (`not_found`)", body = ErrorBody),
-        (status = 409, description = "The contract, or a month's withheld-tax payable, changed at the same time (`conflict`), or the grams above a fixed-price contract are no longer `over_contract_quantity` (`over_contract_changed`, with today's in `error.over_contract[0].excess`, omitted for a caller without `contract:read`): nothing is saved, ask the person again", body = ErrorBody),
-        (status = 422, description = "The purchase would leave the producer's balance of that harvest below zero and the body lacks `confirm_negative_balance: true` (`negative_balance_unconfirmed`), a product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`) or with a closing in force (`harvest_closing_in_force`, with `error.harvest_id`), no lousa posted and no `price_per_sack` (`board_price_missing`), a named entry that is neither the last one nor in effect at `purchased_at` or, without it, that day (`board_price_not_in_effect`), a contract of another partner, product, or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), a quantity above what the contract still has without `confirm_over_contract: true` (`allocation_over_contract`), an inactive or removed tax (`withholding_tax_inactive`), installments that don't add up to the net value (`installments_total_mismatch`), or invalid data (`invalid`, with `field`: another price in a purchase the fixed-price contract still holds, on `price_per_sack`; another price for the sacks above it without `over_contract_quantity`, on that field; a tax named twice or rates adding up to 100% or more, or any tax with `without_note`, on `withholding_tax_ids`; no answer in a company with an active withholding tax, on `producer_note`; a tax left out without a reason of at least 10 characters, on `withholding_reason`); the `Idempotency-Key` already saved a purchase with another body, or one whose price, taxes withheld or `producer_note` changed since for a caller without `purchase:read` (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`)", body = ErrorBody),
+        (status = 409, description = "The contract, a month's withheld-tax payable, or the purchases of the same grain changed at the same time (`conflict`), or the grams above a fixed-price contract are no longer `over_contract_quantity` (`over_contract_changed`, with today's in `error.over_contract[0].excess`, omitted for a caller without `contract:read`): nothing is saved, ask the person again", body = ErrorBody),
+        (status = 422, description = "A quantity above what the producer has of that product and harvest, less the purchases saved whose grain has not left his balance yet (`purchase_above_balance`, on `quantity`; its message has the figure only for a caller with `stock_balance:read`), a product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`) or with a closing in force (`harvest_closing_in_force`, with `error.harvest_id`), no lousa posted and no `price_per_sack` (`board_price_missing`), a named entry that is neither the last one nor in effect at `purchased_at` or, without it, that day (`board_price_not_in_effect`), a contract of another partner, product, or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), a quantity above what the contract still has without `confirm_over_contract: true` (`allocation_over_contract`), an inactive or removed tax (`withholding_tax_inactive`), installments that don't add up to the net value (`installments_total_mismatch`), or invalid data (`invalid`, with `field`: another price in a purchase the fixed-price contract still holds, on `price_per_sack`; another price for the sacks above it without `over_contract_quantity`, on that field; a tax named twice or rates adding up to 100% or more, or any tax with `without_note`, on `withholding_tax_ids`; no answer in a company with an active withholding tax, on `producer_note`; a tax left out without a reason of at least 10 characters, on `withholding_reason`); the `Idempotency-Key` already saved a purchase with another body, or one whose price, taxes withheld or `producer_note` changed since for a caller without `purchase:read` (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -495,7 +485,6 @@ pub async fn register(
                     withholding_tax_ids: body.withholding_tax_ids,
                     withholding_reason: body.withholding_reason,
                     installments: body.installments.map(inputs),
-                    confirm_negative_balance: body.confirm_negative_balance,
                 },
             )
             .await?;
@@ -508,11 +497,7 @@ pub async fn register(
         status,
         Json(RegisteredPurchaseBody {
             data: PurchaseData::new(&response.data, &response.labels, &actor),
-            negative_balances: response
-                .negative_balances
-                .into_iter()
-                .map(|balance| PurchaseNegativeBalanceData::new(balance, response.shows_balances))
-                .collect(),
+            negative_balances: Vec::new(),
         }),
     ))
 }

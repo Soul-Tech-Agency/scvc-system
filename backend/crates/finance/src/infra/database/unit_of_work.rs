@@ -39,10 +39,10 @@ use super::withholding_tax_repository::lock_tax;
 use super::{INBOX, WRITE_IDEMPOTENCY, conflict, corrupt, write_error};
 use crate::application::repositories::traits::unit_of_work::ContractMark;
 use crate::application::repositories::traits::unit_of_work::{
-    Changes, HARVEST_CLOSED, MonthlyWithholdingChange, PERIOD_CLOSED, PURCHASE_REQUEST_HAS_EXPENSE,
-    RecalculatedTax, RepeatingLinesGuard, SALARY_MONTH_CHANGED, SalaryMonthGuard, SettingsChange,
-    Stored, TITLE_HAS_CARD_HISTORY, TITLE_HAS_OFFSET_HISTORY, UnitOfWork, UnsettledTitles,
-    closed_period_of, launches_salary, period_closed_conflict,
+    Changes, HARVEST_CLOSED, MonthlyWithholdingChange, PERIOD_CLOSED, PRODUCER_GRAIN_CHANGED,
+    PURCHASE_REQUEST_HAS_EXPENSE, RecalculatedTax, RepeatingLinesGuard, SALARY_MONTH_CHANGED,
+    SalaryMonthGuard, SettingsChange, Stored, TITLE_HAS_CARD_HISTORY, TITLE_HAS_OFFSET_HISTORY,
+    UnitOfWork, UnsettledTitles, closed_period_of, launches_salary, period_closed_conflict,
 };
 use crate::application::usecases::employee_payment::salary_settled::{
     settled_event, settled_payables,
@@ -73,6 +73,7 @@ use crate::enterprise::entities::withdrawal::Withdrawal;
 use crate::enterprise::entities::withholding_tax::WithholdingTax;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
 use crate::enterprise::value_objects::period_touch::{ClosedPeriod, PeriodCheck, PeriodTouch};
+use crate::enterprise::value_objects::producer_grain::ProducerGrain;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
@@ -3005,6 +3006,9 @@ impl PgUnitOfWork {
         }
         lock_purchase_requests(&mut tx, &mut changes).await?;
         lock_harvests(&mut tx, &changes).await?;
+        if let Some((grain, read)) = &changes.grain_bought {
+            lock_grain_bought(&mut tx, grain, *read).await?;
+        }
         lock_names(&mut tx, &changes).await?;
         lock_reversed_payments(&mut tx, &changes).await?;
         lock_intercompany_settlements(&mut tx, &changes).await?;
@@ -3489,6 +3493,51 @@ async fn lock_harvests(conn: &mut PgConnection, changes: &Changes) -> Result<(),
             .bind(harvest_closing_key(company_id, harvest_id))
             .execute(&mut *conn)
             .await?;
+    }
+    Ok(())
+}
+
+/// The advisory lock key of the purchases of one producer's grain.
+pub(crate) fn producer_grain_key(grain: &ProducerGrain) -> String {
+    let ProducerGrain {
+        company_id,
+        producer_id,
+        product_id,
+        harvest_id,
+    } = grain;
+    let harvest = harvest_id.map_or_else(|| "-".to_string(), |id| id.to_string());
+    format!("finance.producer_grain:{company_id}:{producer_id}:{product_id}:{harvest}")
+}
+
+/// Two purchases never take the same grain: the one that waits counts one more than the use case
+/// read (`read`) and is decided again on what is left.
+async fn lock_grain_bought(
+    conn: &mut PgConnection,
+    grain: &ProducerGrain,
+    read: i64,
+) -> Result<(), RepositoryError> {
+    sqlx::query("SET LOCAL lock_timeout = '10s'")
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(producer_grain_key(grain))
+        .execute(&mut *conn)
+        .await?;
+    let saved: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM finance.purchases
+         WHERE company_id = $1 AND producer_id = $2 AND product_id = $3
+           AND harvest_id IS NOT DISTINCT FROM $4",
+    )
+    .bind(grain.company_id)
+    .bind(grain.producer_id)
+    .bind(grain.product_id)
+    .bind(grain.harvest_id)
+    .fetch_one(&mut *conn)
+    .await?;
+    if saved != read {
+        return Err(RepositoryError::Conflict(
+            PRODUCER_GRAIN_CHANGED.to_string(),
+        ));
     }
     Ok(())
 }

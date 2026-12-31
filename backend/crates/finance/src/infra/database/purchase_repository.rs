@@ -8,13 +8,14 @@ use uuid::Uuid;
 
 use super::corrupt;
 use crate::application::repositories::traits::purchase_repository::{
-    PurchaseFilter, PurchaseRepository,
+    GrainPurchases, PurchaseFilter, PurchaseRepository,
 };
 use crate::enterprise::entities::purchase::{
     LousaReference, OverContract, Purchase, PurchaseItem, PurchaseRecord, PurchaseWithholding,
     SpotPrice,
 };
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
+use crate::enterprise::value_objects::producer_grain::ProducerGrain;
 use crate::enterprise::value_objects::producer_note::ProducerNote;
 use crate::enterprise::value_objects::withholding_rate::WithholdingRate;
 use crate::enterprise::value_objects::withholding_status::WithholdingStatus;
@@ -262,6 +263,30 @@ impl PurchaseRepository for PgPurchaseRepository {
         .fetch_all(&self.pool)
         .await?;
         assemble(&self.pool, rows).await
+    }
+
+    async fn of_grain(&self, grain: &ProducerGrain) -> Result<GrainPurchases, RepositoryError> {
+        let rows: Vec<(Uuid, i64, bool)> = sqlx::query_as(
+            "SELECT id, quantity,
+                    stock_movement_id IS NULL AND status NOT IN ('canceled', 'reverted')
+             FROM finance.purchases
+             WHERE company_id = $1 AND producer_id = $2 AND product_id = $3
+               AND harvest_id IS NOT DISTINCT FROM $4",
+        )
+        .bind(grain.company_id)
+        .bind(grain.producer_id)
+        .bind(grain.product_id)
+        .bind(grain.harvest_id)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(GrainPurchases {
+            count: rows.len() as i64,
+            waiting: rows
+                .into_iter()
+                .filter(|(_, _, waiting)| *waiting)
+                .map(|(id, quantity, _)| (id, quantity))
+                .collect(),
+        })
     }
 
     async fn list(

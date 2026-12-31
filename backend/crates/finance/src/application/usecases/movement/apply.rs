@@ -2996,7 +2996,6 @@ mod tests {
                 RegisterPurchaseRequest {
                     farm: false,
                     retry: None,
-                    confirm_negative_balance: false,
                     producer_id: kit.producer,
                     product_id: kit.soybean.id,
                     harvest_id: Some(kit.harvest.id),
@@ -3074,7 +3073,6 @@ mod tests {
                 RegisterPurchaseRequest {
                     farm: false,
                     retry: None,
-                    confirm_negative_balance: false,
                     producer_id: kit.producer,
                     product_id: kit.soybean.id,
                     harvest_id: Some(kit.harvest.id),
@@ -5072,7 +5070,6 @@ mod tests {
                             RegisterPurchaseRequest {
                                 farm: false,
                                 retry: None,
-                                confirm_negative_balance: false,
                                 producer_id: kit.producer,
                                 product_id: kit.soybean.id,
                                 harvest_id: Some(kit.harvest.id),

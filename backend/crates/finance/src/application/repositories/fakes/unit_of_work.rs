@@ -10,6 +10,7 @@ use crate::enterprise::entities::offset::{Offset, OffsetRecord};
 use super::contract_repository::highest_sequence;
 use super::employee_payment_repository::{registered_salary_month, stored_lines};
 use super::partner_contract_repository::highest_sequence as highest_partner_sequence;
+use super::purchase_repository::purchases_of;
 use super::service_contract_repository::{highest_service_sequence, waiver_amounts};
 use super::{FakeFinance, State};
 use crate::application::repositories::traits::paid_by_other_repository::{
@@ -25,8 +26,9 @@ use crate::application::repositories::traits::shareholder_repository::{
 use crate::application::repositories::traits::sharing_repository::OFFER_TARGET_GONE;
 use crate::application::repositories::traits::unit_of_work::{
     ACCOUNT_NAME_IN_USE, CARD_ACCOUNT_CHANGED, CARD_ACCOUNT_GONE, CARD_GONE, Changes,
-    HARVEST_CLOSED, PURCHASE_REQUEST_HAS_EXPENSE, RepeatingLinesGuard, SALARY_MONTH_CHANGED,
-    SalaryMonthGuard, Stored, TITLE_HAS_OFFSET_HISTORY, UnitOfWork, launches_salary,
+    HARVEST_CLOSED, PRODUCER_GRAIN_CHANGED, PURCHASE_REQUEST_HAS_EXPENSE, RepeatingLinesGuard,
+    SALARY_MONTH_CHANGED, SalaryMonthGuard, Stored, TITLE_HAS_OFFSET_HISTORY, UnitOfWork,
+    launches_salary,
 };
 use crate::application::usecases::employee_payment::salary_settled::{
     SettledPayable, settled_event, settled_payables,
@@ -916,9 +918,21 @@ fn check_harvests_bought(state: &State, changes: &Changes) -> Result<(), Reposit
     Ok(())
 }
 
+fn check_grain_bought(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
+    if let Some((grain, read)) = &changes.grain_bought
+        && purchases_of(&state.purchases, grain).count() as i64 != *read
+    {
+        return Err(RepositoryError::Conflict(
+            PRODUCER_GRAIN_CHANGED.to_string(),
+        ));
+    }
+    Ok(())
+}
+
 fn check(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
     check_purchase_requests(state, changes)?;
     check_harvests_bought(state, changes)?;
+    check_grain_bought(state, changes)?;
     check_intercompany(state, changes)?;
     check_sharing(state, changes)?;
     check_cards(state, changes)?;
@@ -1368,6 +1382,10 @@ impl UnitOfWork for FakeFinance {
             let raced = std::mem::take(&mut state.service_contract_race);
             state.service_contracts.extend(raced);
         }
+        if changes.grain_bought.is_some() {
+            let raced = state.purchase_race.pop();
+            state.purchases.extend(raced);
+        }
         if let Some(guard) = &changes.repeating_lines {
             check_repeating_lines(&state, guard)?;
         }
@@ -1483,6 +1501,7 @@ impl UnitOfWork for FakeFinance {
             links,
             deleted_links,
             purchases,
+            grain_bought: _,
             sales,
             unsettled_titles: _,
             withdrawals,

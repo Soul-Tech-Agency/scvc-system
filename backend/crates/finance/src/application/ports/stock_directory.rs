@@ -5,6 +5,8 @@ use chrono::{DateTime, Utc};
 use shared_kernel::UseCaseError;
 use uuid::Uuid;
 
+use crate::enterprise::value_objects::producer_grain::ProducerGrain;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GrainBalance {
     pub product_id: Uuid,
@@ -30,6 +32,14 @@ pub trait StockDirectory: Send + Sync {
         product_id: Uuid,
         owner_id: Option<Uuid>,
         harvest_id: Option<Uuid>,
+    ) -> Result<i64, UseCaseError>;
+
+    /// What the producer still has to sell: his balance, less the purchases saved (`waiting`, with
+    /// their grams) whose grain has not left it yet. Both are read at once, so none counts twice.
+    async fn left_to_sell(
+        &self,
+        grain: &ProducerGrain,
+        waiting: &[(Uuid, i64)],
     ) -> Result<i64, UseCaseError>;
 
     async fn grain_balances(

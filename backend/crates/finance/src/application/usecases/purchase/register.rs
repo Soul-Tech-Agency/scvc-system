@@ -5,12 +5,14 @@ use serde_json::json;
 use shared_kernel::events::{ActionPerformed, EventEnvelope, PurchaseRegistered};
 use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, key_reused, once};
 use shared_kernel::value_objects::capped_money;
-use shared_kernel::{Actor, RepositoryError, UseCaseError};
+use shared_kernel::{Actor, Detailed, DetailedStatus, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::{ContractInput, SpotPriceInput, label_ids, purchase_json};
 use crate::application::ports::harvest_catalog::HarvestInfo;
-use crate::application::repositories::traits::unit_of_work::{Changes, HARVEST_CLOSED, Stored};
+use crate::application::repositories::traits::unit_of_work::{
+    Changes, HARVEST_CLOSED, PRODUCER_GRAIN_CHANGED, Stored,
+};
 use crate::application::usecases::board_price::register::PRODUCT_NOT_GRAIN;
 use crate::application::usecases::brokerage::{
     books_json, brokers, earn, purchase_delivery, settle_books, write_books,
@@ -19,7 +21,9 @@ use crate::application::usecases::commercial::{
     check_negotiation, price_over_contract, price_purchase, purchase_title,
 };
 use crate::application::usecases::contract::register::check_harvest;
+use crate::application::usecases::employee_payment::salary_month::{ROUNDS, contention};
 use crate::application::usecases::period_lock;
+use crate::application::usecases::sale::reallocation::{grams_text, sacks_text};
 use crate::application::usecases::title::{InstallmentInput, capped_installments, drafts};
 use crate::application::usecases::withholding::{
     added, choose_taxes, explain_left_out, month_changes, months_json, name_paths, named, payees,
@@ -31,10 +35,9 @@ use crate::application::usecases::{
 use crate::enterprise::entities::purchase::{Purchase, PurchaseDraft};
 use crate::enterprise::value_objects::calendar::start_of;
 use crate::enterprise::value_objects::period_touch::PeriodTouch;
+use crate::enterprise::value_objects::producer_grain::ProducerGrain;
 use crate::enterprise::value_objects::producer_note::ProducerNote;
 use crate::enterprise::value_objects::system_category::SystemCategory;
-
-pub const NEGATIVE_BALANCE_UNCONFIRMED: &str = "negative_balance_unconfirmed";
 
 pub struct RegisterPurchaseRequest {
     pub producer_id: Uuid,
@@ -49,7 +52,6 @@ pub struct RegisterPurchaseRequest {
     pub withholding_tax_ids: Option<Vec<Uuid>>,
     pub withholding_reason: Option<String>,
     pub installments: Option<Vec<InstallmentInput>>,
-    pub confirm_negative_balance: bool,
     pub retry: Option<RequestKey>,
     /// Whether the company is a farm, which withholds nothing.
     pub farm: bool,
@@ -68,6 +70,35 @@ fn closed_harvest(harvest: &HarvestInfo) -> UseCaseError {
     }
 }
 
+/// The producer sells only what he has, and no confirmation gets past it (CVR-13). Only who reads
+/// the stock's balances is told how much it is.
+fn above_balance(actor: &Actor, grain: &ProducerGrain, left: i64) -> UseCaseError {
+    let harvest = if grain.harvest_id.is_some() {
+        "nesta safra"
+    } else {
+        "sem safra"
+    };
+    let message = if actor.has("stock_balance:read") {
+        let left = left.max(0);
+        format!(
+            "O produtor tem {} sc ({} kg) {harvest}. A compra não pode passar disso.",
+            sacks_text(left),
+            grams_text(left)
+        )
+    } else {
+        format!(
+            "O produtor não tem essa quantidade {harvest}. Confira o saldo dele com quem cuida do estoque."
+        )
+    };
+    Detailed::new(
+        DetailedStatus::UnprocessableEntity,
+        "purchase_above_balance",
+        message,
+    )
+    .with_field("quantity")
+    .into()
+}
+
 impl RegisterPurchaseRequest {
     /// The taxes it names: none in a farm, whatever it names; without the producer's note, none,
     /// even when it names no list.
@@ -82,21 +113,8 @@ impl RegisterPurchaseRequest {
     }
 }
 
-/// The producer's balance the purchase is expected to leave below zero (ADR 0013).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NegativeBalance {
-    pub product_id: Uuid,
-    pub owner_id: Uuid,
-    pub harvest_id: Option<Uuid>,
-    pub quantity: i64,
-}
-
 pub struct RegisterPurchaseResponse {
     pub data: Purchase,
-    pub negative_balances: Vec<NegativeBalance>,
-    /// Whether the actor may read the quantities in `negative_balances`: a
-    /// member with `stock_balance:read`, as for any balance (ADR 0013 D9).
-    pub shows_balances: bool,
     pub labels: Labels,
     /// The purchase an earlier request with the same key saved; this one saved nothing.
     pub replayed: bool,
@@ -169,7 +187,7 @@ impl RegisterPurchaseUseCase {
                 } else {
                     self.as_registered(&request, purchase).await?
                 };
-                self.respond(actor, purchase, Vec::new(), true).await
+                self.respond(actor, purchase, true).await
             }
         }
     }
@@ -209,7 +227,25 @@ impl RegisterPurchaseUseCase {
         Ok(purchase.without_later_events())
     }
 
+    /// Decided again, at most `ROUNDS` times, when another purchase of the same grain was saved
+    /// meanwhile.
     async fn save(
+        &self,
+        actor: &Actor,
+        request: &RegisterPurchaseRequest,
+        attempt: Option<&Attempt>,
+    ) -> Result<RegisterPurchaseResponse, UseCaseError> {
+        for _ in 0..ROUNDS {
+            match self.register(actor, request, attempt).await {
+                Err(UseCaseError::Repository(RepositoryError::Conflict(code)))
+                    if code == PRODUCER_GRAIN_CHANGED => {}
+                decided => return decided,
+            }
+        }
+        Err(contention())
+    }
+
+    async fn register(
         &self,
         actor: &Actor,
         request: &RegisterPurchaseRequest,
@@ -276,32 +312,20 @@ impl RegisterPurchaseUseCase {
         {
             return Err(closed_harvest(harvest));
         }
-        let balance = self
+        let grain = ProducerGrain {
+            company_id: actor.company_id(),
+            producer_id: request.producer_id,
+            product_id: product.id,
+            harvest_id: request.harvest_id,
+        };
+        let purchases = self.repositories.purchases.of_grain(&grain).await?;
+        let left = self
             .ports
             .stock
-            .quantity(
-                actor.company_id(),
-                product.id,
-                Some(request.producer_id),
-                request.harvest_id,
-            )
+            .left_to_sell(&grain, &purchases.waiting)
             .await?;
-        let negative_balances: Vec<NegativeBalance> = balance
-            .checked_sub(request.quantity)
-            .filter(|left| *left < 0)
-            .map(|left| NegativeBalance {
-                product_id: product.id,
-                owner_id: request.producer_id,
-                harvest_id: request.harvest_id,
-                quantity: left,
-            })
-            .into_iter()
-            .collect();
-        if !negative_balances.is_empty() && !request.confirm_negative_balance {
-            return Err(rule(
-                NEGATIVE_BALANCE_UNCONFIRMED,
-                "O produtor não tem essa quantidade nesta safra. Se lançar assim, o saldo dele fica negativo.",
-            ));
+        if request.quantity > left {
+            return Err(above_balance(actor, &grain, left));
         }
         match request.producer_note {
             Some(note) => purchase.answer_note(note)?,
@@ -400,12 +424,6 @@ impl RegisterPurchaseUseCase {
             "over_contract_excess": excess,
             "withholding_months": months_json(&months),
             "commissions": books_json(&books),
-            "negative_balances": negative_balances.iter().map(|balance| json!({
-                "product_id": balance.product_id,
-                "owner_id": balance.owner_id,
-                "harvest_id": balance.harvest_id,
-                "quantity": balance.quantity,
-            })).collect::<Vec<_>>(),
         }))
         .personal_fields(name_paths(&purchase, "/purchase"))
         .subject_ids(
@@ -438,6 +456,7 @@ impl RegisterPurchaseUseCase {
             },
         ));
         changes.purchases.push(Stored::New(purchase.clone()));
+        changes.grain_bought = Some((grain, purchases.count));
         if let Some(title) = title {
             changes.titles.push(Stored::New(title));
         }
@@ -456,8 +475,7 @@ impl RegisterPurchaseUseCase {
                 _ => error,
             })?;
 
-        self.respond(actor, purchase, negative_balances, false)
-            .await
+        self.respond(actor, purchase, false).await
     }
 
     /// Whether the company has an active tax to withhold.
@@ -475,7 +493,6 @@ impl RegisterPurchaseUseCase {
         &self,
         actor: &Actor,
         purchase: Purchase,
-        negative_balances: Vec<NegativeBalance>,
         replayed: bool,
     ) -> Result<RegisterPurchaseResponse, UseCaseError> {
         let mut ids = label_ids(actor, std::iter::once(&purchase));
@@ -485,8 +502,6 @@ impl RegisterPurchaseUseCase {
         let labels = load_labels(&self.repositories, &self.ports, actor.company_id(), ids).await?;
         Ok(RegisterPurchaseResponse {
             data: purchase,
-            negative_balances,
-            shows_balances: actor.has("stock_balance:read"),
             labels,
             replayed,
         })
@@ -495,9 +510,10 @@ impl RegisterPurchaseUseCase {
 
 #[cfg(test)]
 mod tests {
-    use shared_kernel::{Detailed, DetailedStatus, DomainError};
+    use shared_kernel::DomainError;
 
     use super::*;
+    use crate::application::usecases::contract::figures::view;
     use crate::application::usecases::fixtures::{
         Kit, assert_typed_text_is_personal, date, decode, moment, sacks,
     };
@@ -533,7 +549,6 @@ mod tests {
             withholding_tax_ids: None,
             withholding_reason: None,
             installments: None,
-            confirm_negative_balance: false,
         }
     }
 
@@ -590,9 +605,15 @@ mod tests {
         }
         assert!(kit.store.state().purchases.is_empty());
         for harvest_id in [None, Some(kit.old_harvest.id)] {
+            kit.stock.set(
+                kit.company_id,
+                kit.soybean.id,
+                Some(kit.producer),
+                harvest_id,
+                sacks(100),
+            );
             register(RegisterPurchaseRequest {
                 harvest_id,
-                confirm_negative_balance: true,
                 ..request(&kit, 100, "2026-03-10")
             })
             .await
@@ -1199,196 +1220,232 @@ mod tests {
         assert_eq!(kit.store.state().purchases.len(), 2);
     }
 
-    #[tokio::test]
-    async fn a_contract_purchase_below_the_balance_also_needs_the_confirmation() {
-        let kit = Kit::new();
-        with_stock(&kit, 100);
-        kit.board_price(kit.soybean.id, "2026-03-10T11:00:00Z", 12_000);
-        let contract = kit.contract(
-            ContractKind::Purchase,
-            500,
-            Pricing::ToBeFixed,
-            PaymentModality::OnFixation,
-            None,
-            None,
-        );
+    async fn buy(
+        kit: &Kit,
+        actor: &Actor,
+        quantity: i64,
+        harvest_id: Option<Uuid>,
+    ) -> Result<Purchase, UseCaseError> {
+        RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                actor,
+                RegisterPurchaseRequest {
+                    quantity,
+                    harvest_id,
+                    ..request(kit, 0, "2026-03-10")
+                },
+            )
+            .await
+            .map(|response| response.data)
+    }
 
-        assert!(matches!(
-            RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
-                .handle(
-                    &kit.owner(),
-                    RegisterPurchaseRequest {
-                        retry: None,
-                        contract: Some(ContractInput {
-                            contract_id: contract.id(),
-                            board_price_id: None,
-                        }),
-                        ..request(&kit, 200, "2026-03-10")
-                    }
-                )
-                .await,
-            Err(UseCaseError::Domain(DomainError::Rule {
-                code: "negative_balance_unconfirmed",
-                ..
-            }))
-        ));
+    fn refused_above(result: Result<Purchase, UseCaseError>) -> String {
+        match result {
+            Err(UseCaseError::Detailed(refusal)) => {
+                assert_eq!(refusal.status, DetailedStatus::UnprocessableEntity);
+                assert_eq!(refusal.code, "purchase_above_balance");
+                assert_eq!(refusal.field.as_deref(), Some("quantity"));
+                refusal.message.clone()
+            }
+            other => panic!("expected the refusal, got {other:?}"),
+        }
     }
 
     #[tokio::test]
-    async fn below_the_balance_needs_the_confirmation_and_writes_nothing_without_it() {
+    async fn above_what_the_producer_has_it_says_how_much_that_is_and_writes_nothing() {
         let kit = Kit::new();
         with_stock(&kit, 100);
-        kit.board_price(kit.soybean.id, "2026-03-10T11:00:00Z", 12_000);
+        for (harvest_id, sacks_count) in [(None, 50), (Some(kit.old_harvest.id), -5)] {
+            kit.stock.set(
+                kit.company_id,
+                kit.soybean.id,
+                Some(kit.producer),
+                harvest_id,
+                sacks(sacks_count),
+            );
+        }
+        let key = Actor::integration(
+            None,
+            Uuid::now_v7(),
+            kit.company_id,
+            ["purchase:create", "stock_balance:read"]
+                .map(str::to_string)
+                .into(),
+        );
 
-        let refused = RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
-            .handle(&kit.owner(), request(&kit, 130, "2026-03-10"))
-            .await;
+        for (harvest_id, sacks_count, has) in [
+            (
+                Some(kit.harvest.id),
+                150,
+                "100,00 sc (6.000 kg) nesta safra",
+            ),
+            (None, 51, "50,00 sc (3.000 kg) sem safra"),
+            (Some(kit.old_harvest.id), 1, "0,00 sc (0 kg) nesta safra"),
+        ] {
+            for actor in [&kit.owner(), &key] {
+                let refused = buy(&kit, actor, sacks(sacks_count), harvest_id).await;
 
-        match refused {
-            Err(UseCaseError::Domain(DomainError::Rule { code, message })) => {
-                assert_eq!(code, "negative_balance_unconfirmed");
                 assert_eq!(
-                    message,
-                    "O produtor não tem essa quantidade nesta safra. Se lançar assim, o saldo dele fica negativo."
+                    refused_above(refused),
+                    format!("O produtor tem {has}. A compra não pode passar disso.")
                 );
             }
-            other => panic!(
-                "expected negative_balance_unconfirmed, got {:?}",
-                other.err()
-            ),
         }
         assert_eq!(kit.store.commits(), 0);
         assert!(kit.store.state().purchases.is_empty());
     }
 
     #[tokio::test]
-    async fn confirmed_it_registers_and_reports_and_audits_the_negative_balance() {
+    async fn who_does_not_read_the_balances_is_refused_without_a_figure() {
         let kit = Kit::new();
         with_stock(&kit, 100);
-        kit.board_price(kit.soybean.id, "2026-03-10T11:00:00Z", 12_000);
+        let clerk = kit.member(&["purchase:create"]);
 
-        let response = RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
-            .handle(
-                &kit.owner(),
-                RegisterPurchaseRequest {
-                    retry: None,
-                    confirm_negative_balance: true,
-                    spot_price: Some(SpotPriceInput {
-                        board_price_id: None,
-                        premium: None,
-                    }),
-                    ..request(&kit, 130, "2026-03-10")
-                },
-            )
-            .await
-            .unwrap();
+        for (harvest_id, harvest) in [(Some(kit.harvest.id), "nesta safra"), (None, "sem safra")] {
+            let refused = buy(&kit, &clerk, sacks(101), harvest_id).await;
 
-        let expected = NegativeBalance {
-            product_id: kit.soybean.id,
-            owner_id: kit.producer,
-            harvest_id: Some(kit.harvest.id),
-            quantity: -sacks(30),
-        };
-        assert_eq!(response.negative_balances, [expected]);
-        assert_eq!(kit.store.state().purchases.len(), 1);
-        let actions = kit.store.actions();
-        let register = actions
-            .iter()
-            .find(|action| action.action == "finance.purchase.register")
-            .unwrap();
-        let after = register.after.as_ref().unwrap();
-        assert_eq!(
-            after["negative_balances"][0]["quantity"],
-            -sacks(30),
-            "the audit carries the negative balance"
-        );
-        assert_eq!(
-            after["negative_balances"][0]["owner_id"],
-            kit.producer.to_string()
-        );
+            assert_eq!(
+                refused_above(refused),
+                format!(
+                    "O produtor não tem essa quantidade {harvest}. Confira o saldo dele com quem cuida do estoque."
+                )
+            );
+        }
     }
 
     #[tokio::test]
-    async fn a_producer_with_no_balance_at_all_can_be_bought_from_once_confirmed() {
+    async fn the_whole_balance_is_accepted_and_one_gram_more_is_not() {
         let kit = Kit::new();
-        kit.board_price(kit.soybean.id, "2026-03-10T11:00:00Z", 12_000);
-
-        let response = RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
-            .handle(
-                &kit.owner(),
-                RegisterPurchaseRequest {
-                    retry: None,
-                    confirm_negative_balance: true,
-                    ..request(&kit, 10, "2026-03-10")
-                },
-            )
-            .await
-            .unwrap();
-
-        assert_eq!(response.negative_balances[0].quantity, -sacks(10));
-    }
-
-    #[tokio::test]
-    async fn an_exact_balance_or_a_confirmation_that_is_not_needed_reports_no_negative() {
-        let kit = Kit::new();
-        with_stock(&kit, 100);
-        kit.board_price(kit.soybean.id, "2026-03-10T11:00:00Z", 12_000);
-
-        let exact = RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
-            .handle(&kit.owner(), request(&kit, 100, "2026-03-10"))
-            .await
-            .unwrap();
-        let confirmed = RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
-            .handle(
-                &kit.owner(),
-                RegisterPurchaseRequest {
-                    retry: None,
-                    confirm_negative_balance: true,
-                    ..request(&kit, 40, "2026-03-10")
-                },
-            )
-            .await
-            .unwrap();
-
-        assert!(exact.negative_balances.is_empty());
-        assert!(confirmed.negative_balances.is_empty());
-    }
-
-    #[tokio::test]
-    async fn an_already_negative_balance_needs_the_confirmation_again() {
-        let kit = Kit::new();
+        let (balance, harvest_id) = (33_442_500, Some(kit.harvest.id));
         kit.stock.set(
             kit.company_id,
             kit.soybean.id,
             Some(kit.producer),
-            Some(kit.harvest.id),
-            -sacks(5),
+            harvest_id,
+            balance,
         );
-        kit.board_price(kit.soybean.id, "2026-03-10T11:00:00Z", 12_000);
 
-        let refused = RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
-            .handle(&kit.owner(), request(&kit, 1, "2026-03-10"))
-            .await;
-        let confirmed = RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
-            .handle(
-                &kit.owner(),
-                RegisterPurchaseRequest {
-                    retry: None,
-                    confirm_negative_balance: true,
-                    ..request(&kit, 1, "2026-03-10")
-                },
-            )
+        let above = buy(&kit, &kit.owner(), balance + 1, harvest_id).await;
+        let whole = buy(&kit, &kit.owner(), balance, harvest_id).await;
+
+        assert!(refused_above(above).contains("557,38 sc (33.442,5 kg)"));
+        assert_eq!(whole.unwrap().quantity(), balance);
+    }
+
+    #[tokio::test]
+    async fn the_closed_month_answers_before_the_balance() {
+        let kit = Kit::new();
+        kit.store.close_month(kit.company_id, date("2026-03-01"));
+
+        let refused = buy(&kit, &kit.owner(), sacks(1), Some(kit.harvest.id)).await;
+
+        assert!(matches!(refused, Err(UseCaseError::PeriodClosed { .. })));
+    }
+
+    #[tokio::test]
+    async fn a_contract_buys_only_what_the_producer_has_and_stays_open_with_the_rest() {
+        let kit = Kit::new();
+        let contract_id = fixed_contract(&kit);
+        with_stock(&kit, 100);
+        let under = async |sacks_count: i64| {
+            RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &kit.owner(),
+                    RegisterPurchaseRequest {
+                        contract: Some(ContractInput {
+                            contract_id,
+                            board_price_id: None,
+                        }),
+                        ..request(&kit, sacks_count, "2026-03-10")
+                    },
+                )
+                .await
+                .map(|response| response.data)
+        };
+        let before = kit.store.state().contracts.clone();
+
+        let refused = under(150).await;
+
+        assert!(refused_above(refused).contains("100,00 sc"));
+        assert_eq!(kit.store.state().contracts, before);
+        under(100).await.unwrap();
+        let contract = kit.store.state().contracts[0].clone();
+        assert!(contract.is_open());
+        let left = view(&kit.repositories, kit.company_id, contract)
             .await
-            .unwrap();
+            .unwrap()
+            .figures
+            .missing;
+        assert_eq!(left, Some(sacks(200)));
+    }
+
+    #[tokio::test]
+    async fn grain_bought_and_not_moved_yet_is_taken_once_and_an_undone_purchase_gives_it_back() {
+        let kit = Kit::new();
+        let (owner, harvest_id) = (kit.owner(), Some(kit.harvest.id));
+        with_stock(&kit, 100);
+        let first = buy(&kit, &owner, sacks(80), harvest_id).await.unwrap();
+
+        let waiting = buy(&kit, &owner, sacks(21), harvest_id).await;
+        with_stock(&kit, 20);
+        kit.stock.move_purchase(first.id());
+        let moved = buy(&kit, &owner, sacks(21), harvest_id).await;
+
+        for refused in [waiting, moved] {
+            assert!(refused_above(refused).contains("20,00 sc (1.200 kg)"));
+        }
+        buy(&kit, &owner, sacks(20), harvest_id).await.unwrap();
+        kit.store
+            .seed(|state| state.purchases[1].undo(false, Some("insufficient_stock")));
+        buy(&kit, &owner, sacks(20), harvest_id).await.unwrap();
+    }
+
+    fn another(kit: &Kit, sacks_count: i64) -> Purchase {
+        Purchase::new(PurchaseDraft {
+            company_id: kit.company_id,
+            producer_id: kit.producer,
+            product_id: kit.soybean.id,
+            quantity: sacks(sacks_count),
+            purchased_on: date("2026-03-10"),
+            purchased_at: None,
+            harvest_id: Some(kit.harvest.id),
+        })
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_purchase_saved_meanwhile_takes_its_grain_first() {
+        for (meanwhile, sacks_count, fits) in [(80, 80, false), (40, 60, true)] {
+            let kit = Kit::new();
+            with_stock(&kit, 100);
+            kit.store
+                .seed(|state| state.purchase_race.push(another(&kit, meanwhile)));
+
+            let result = buy(&kit, &kit.owner(), sacks(sacks_count), Some(kit.harvest.id)).await;
+
+            if fits {
+                assert_eq!(result.unwrap().quantity(), sacks(sacks_count));
+            } else {
+                assert!(refused_above(result).contains("20,00 sc (1.200 kg)"));
+                assert_eq!(kit.store.commits(), 0);
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn purchases_that_keep_being_saved_meanwhile_answer_a_conflict() {
+        let kit = Kit::new();
+        with_stock(&kit, 100);
+        kit.store
+            .seed(|state| state.purchase_race = vec![another(&kit, 1); ROUNDS]);
+
+        let result = buy(&kit, &kit.owner(), sacks(10), Some(kit.harvest.id)).await;
 
         assert!(matches!(
-            refused,
-            Err(UseCaseError::Domain(DomainError::Rule {
-                code: "negative_balance_unconfirmed",
-                ..
-            }))
+            result,
+            Err(UseCaseError::Repository(RepositoryError::Conflict(code))) if code == "finance.contention"
         ));
-        assert_eq!(confirmed.negative_balances[0].quantity, -sacks(6));
+        assert_eq!(kit.store.commits(), 0);
     }
 
     #[tokio::test]

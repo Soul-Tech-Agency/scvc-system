@@ -4,6 +4,8 @@
 
 **Amendment 2026-12-30 (EST-10):** the company's own grain may go below zero too, in two releases (read, then write); see Negative balances in [inventory stock balances](../../backend/crates/inventory/docs/stock-balances.md).
 
+**Amendment 2026-12-30 (CVR-13 and question 3):** a purchase or a fixação never passes what the producer has: it is refused (`purchase_above_balance`), and no confirmation gets past it. It replaces, for purchases only, D7, the `POST /purchases` row of D9 and note H4; `confirm_negative_balance` is still accepted there and does nothing. The `Purchase` transfer stays as in D1: once a purchase is accepted, its grain always moves. See [purchase-above-balance](../product/features/purchase-above-balance.md) and [finance stock and pricing](../../backend/crates/finance/docs/stock-and-pricing.md).
+
 ## Context
 
 Today no balance is ever negative. `inventory` decreases a balance with `UPDATE … WHERE quantity >= $q` (`movement_repository.rs::decrease`); no row means `Registration::InsufficientStock`, and `stock_balances` has `CHECK (quantity >= 0)` and `CHECK (value >= 0)` as a safety net. Who refuses today, and how:

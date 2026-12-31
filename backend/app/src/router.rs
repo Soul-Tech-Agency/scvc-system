@@ -4821,7 +4821,7 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn a_producer_goes_negative_on_a_ticket_and_a_purchase_and_is_covered_by_a_correction_and_a_sale(
+    async fn a_producer_negative_on_a_ticket_sells_nothing_and_is_covered_by_a_correction_and_a_sale(
         pool: PgPool,
     ) {
         let api = Running::start(pool).await;
@@ -4883,24 +4883,20 @@ mod tests {
             "{position}"
         );
 
-        let purchase = |confirm: Option<bool>| {
-            let mut body = json!({ "producer_id": joao, "product_id": world.soy, "quantity": 5_000_000, "purchased_on": chrono::Utc::now().with_timezone(&chrono_tz::America::Sao_Paulo).date_naive().to_string(), "harvest_id": world.harvest });
-            if let Some(confirm) = confirm {
-                body["confirm_negative_balance"] = json!(confirm);
-            }
-            body
-        };
-        let (status, refused) = world.call("POST", "/purchases", Some(purchase(None))).await;
-        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
-        assert_eq!(refused["error"]["code"], "negative_balance_unconfirmed");
-        assert_eq!(world.balance_of(Some(&joao)).await, -10_000_000);
+        let purchase = |producer: &str, confirm: bool| json!({ "producer_id": producer, "product_id": world.soy, "quantity": 5_000_000, "purchased_on": chrono::Utc::now().with_timezone(&chrono_tz::America::Sao_Paulo).date_naive().to_string(), "harvest_id": world.harvest, "confirm_negative_balance": confirm });
+        for confirm in [false, true] {
+            let (status, refused) = world
+                .call("POST", "/purchases", Some(purchase(&joao, confirm)))
+                .await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+            assert_eq!(refused["error"]["code"], "purchase_above_balance");
+        }
         let none = world.get(&format!("/purchases?producer_id={joao}")).await;
         assert_eq!(none["meta"]["total"], 0, "{none}");
         let (status, bought) = world
-            .call("POST", "/purchases", Some(purchase(Some(true))))
+            .call("POST", "/purchases", Some(purchase(&maria, false)))
             .await;
         assert_eq!(status, StatusCode::CREATED, "{bought}");
-        assert_eq!(bought["negative_balances"][0]["quantity"], -15_000_000);
         api.dispatcher.deliver_pending().await;
         let stored = world
             .get(&format!(
@@ -4911,9 +4907,10 @@ mod tests {
         assert_ne!(stored["data"]["status"], "canceled", "{stored}");
         assert!(stored["data"]["stock_movement_id"].is_string(), "{stored}");
         assert!(stored["data"]["rejection_code"].is_null(), "{stored}");
-        assert_eq!(world.balance_of(Some(&joao)).await, -15_000_000);
+        assert_eq!(world.balance_of(Some(&joao)).await, -10_000_000);
+        assert_eq!(world.balance_of(Some(&maria)).await, 15_000_000);
         assert_eq!(world.balance_of(None).await, 5_000_000);
-        assert_eq!(world.position().await["owing_total"], -15_000_000);
+        assert_eq!(world.position().await["owing_total"], -10_000_000);
 
         let (status, from_negative) = world
             .call(
@@ -4941,12 +4938,12 @@ mod tests {
             .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{loss}");
         assert_eq!(loss["error"]["code"], "insufficient_stock");
-        assert_eq!(world.balance_of(Some(&joao)).await, -15_000_000);
+        assert_eq!(world.balance_of(Some(&joao)).await, -10_000_000);
 
         world
             .created(
                 "/movements",
-                world.transfer("correction", Some(&maria), Some(&joao), 10_000_000),
+                world.transfer("correction", Some(&maria), Some(&joao), 5_000_000),
             )
             .await;
         assert_eq!(world.balance_of(Some(&joao)).await, -5_000_000);

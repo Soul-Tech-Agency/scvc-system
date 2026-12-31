@@ -136,7 +136,6 @@ impl Case {
                 RegisterPurchaseRequest {
                     farm: false,
                     retry: None,
-                    confirm_negative_balance: false,
                     producer_id: self.docs.kit.producer,
                     product_id: self.docs.kit.soybean.id,
                     harvest_id: Some(self.docs.kit.harvest.id),
@@ -1327,7 +1326,6 @@ async fn a_purchase_write_waiting_on_a_locked_month_answers_conflict_after_the_t
                 RegisterPurchaseRequest {
                     farm: false,
                     retry: None,
-                    confirm_negative_balance: false,
                     producer_id: case.docs.kit.producer,
                     product_id: case.docs.kit.soybean.id,
                     harvest_id: Some(case.docs.kit.harvest.id),

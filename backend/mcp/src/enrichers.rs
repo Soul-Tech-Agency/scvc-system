@@ -516,33 +516,23 @@ pub const NEGATIVE_UNCONFIRMED: &str = "negative_balance_unconfirmed";
 /// ADR 0032 D6: the assistant cannot confirm a reversal that leaves a
 /// partner's balance below zero; that is done on the movement screen.
 pub const REVERSE_ON_SCREEN: &str = "Este estorno deixa o saldo do parceiro negativo e precisa da confirmação de quem vê o saldo. Estorne pela tela do movimento, que mostra o saldo e pede a confirmação.";
-pub const NEW_PREVIEW: &str = "A compra deixaria o saldo do produtor negativo, e a prévia não mostrou isso. Gere uma nova prévia; se o saldo não puder ser conferido, lance a compra pela tela.";
 
-/// What a purchase's preview read of the producer's balance names: the
-/// partner, the product and the harvest (`None`: the balance without harvest).
-pub struct BalanceNames {
-    pub producer: String,
-    pub product: String,
-    pub harvest: Option<String>,
-}
-
-/// AC-3b: the line of a purchase that takes the producer's balance below
-/// zero; `balance` is before this purchase. `None` when it stays at zero or
-/// above.
-pub fn negative_line(names: &BalanceNames, balance: i64, quantity: i64) -> Option<String> {
-    let after = balance.saturating_sub(quantity);
-    (after < 0).then(|| {
-        let harvest = match &names.harvest {
-            Some(harvest) => format!("safra {harvest}"),
-            None => "sem safra".to_owned(),
-        };
-        format!(
-            "Saldo negativo: esta compra deixa o saldo de {} em {}, {harvest}, negativo em {} sc (hoje: {} sc). Ao confirmar, a compra é lançada mesmo assim.",
-            names.producer,
-            names.product,
-            sacks(after.saturating_neg()),
-            sacks(balance)
-        )
+/// AC-10 of #157: a purchase above what the producer has is not ready, with the API's own answer.
+fn above_balance(left: i64, harvest: Option<Uuid>) -> Value {
+    let left = left.max(0);
+    let harvest = if harvest.is_some() {
+        "nesta safra"
+    } else {
+        "sem safra"
+    };
+    json!({
+        "code": "purchase_above_balance",
+        "message": format!(
+            "O produtor tem {} sc ({}) {harvest}. A compra não pode passar disso.",
+            sacks(left),
+            kilograms(left)
+        ),
+        "hint": null,
     })
 }
 
@@ -574,15 +564,14 @@ pub fn two_prices_line(contract_price: i64, typed: i64, quantity: i64, excess: i
     )
 }
 
-/// AC-3b: the line when the balance cannot be read; the write carries no
-/// confirmation.
+/// The line when the balance cannot be read: the API then decides.
 pub fn unread_balance_line(producer: Option<&str>) -> String {
     let whose = match producer {
         Some(name) => format!("de {name}"),
         None => "do produtor".to_owned(),
     };
     format!(
-        "Não foi possível conferir o saldo {whose} agora. Se a compra deixar o saldo negativo, ela não será lançada."
+        "Não foi possível conferir o saldo {whose} agora. Se a compra passar do que ele tem, ela não será lançada."
     )
 }
 
@@ -1281,6 +1270,9 @@ impl Assistant {
                 let mut enriched = self
                     .purchase_balance(identity, employees, body, batch)
                     .await;
+                if enriched.blocked.is_some() {
+                    return Ok(enriched);
+                }
                 enriched
                     .lines
                     .extend(self.purchase_moment_line(identity, employees, body).await);
@@ -1462,10 +1454,8 @@ impl Assistant {
         })
     }
 
-    /// AC-3b: the balance the purchase leaves the producer with, in the
-    /// preview's company. The model's `confirm_negative_balance` is always
-    /// dropped; it is set only with the negative line. Items of one batch on
-    /// the same balance count in sequence.
+    /// AC-10 of #157: what the producer has in the preview's company, less the items before it in
+    /// the batch. An item refused here takes nothing from the ones after it.
     async fn purchase_balance(
         &self,
         identity: &Identity,
@@ -1473,45 +1463,31 @@ impl Assistant {
         body: &Value,
         batch: &mut Batch,
     ) -> Enriched {
-        let mut sent = match body {
-            Value::Object(fields) => fields.clone(),
-            _ => Map::new(),
+        let mut enriched = Enriched {
+            body: Some(body.clone()),
+            ..Enriched::default()
         };
-        sent.remove(NEGATIVE_FLAG);
         let quantity = body["quantity"].as_i64().filter(|quantity| *quantity > 0);
         let key = uuid(&body["product_id"])
             .zip(uuid(&body["producer_id"]))
             .map(|(product, producer)| (product, producer, uuid(&body["harvest_id"])));
         let (Some(quantity), Some(key)) = (quantity, key) else {
-            return Enriched {
-                body: Some(Value::Object(sent)),
-                ..Enriched::default()
-            };
+            return enriched;
         };
-        let line = match self.producer_balance(identity, employees, key).await {
-            Ok((row, balance)) => {
-                let balance = balance.saturating_sub(batch.purchased(key));
-                // Names are read only for the line that shows them.
-                if balance.saturating_sub(quantity) < 0 {
-                    match self.balance_names(identity, employees, key, &row).await {
-                        Ok(names) => {
-                            sent.insert(NEGATIVE_FLAG.to_owned(), Value::Bool(true));
-                            negative_line(&names, balance, quantity)
-                        }
-                        Err(()) => Some(self.unread_line(identity, employees, key.1).await),
-                    }
-                } else {
-                    None
+        match self.producer_balance(identity, employees, key).await {
+            Ok(balance) => {
+                let left = balance.saturating_sub(batch.purchased(key));
+                if quantity > left {
+                    enriched.blocked = Some(above_balance(left, key.2));
+                    return enriched;
                 }
             }
-            Err(()) => Some(self.unread_line(identity, employees, key.1).await),
-        };
-        batch.purchase(key, quantity);
-        Enriched {
-            lines: line.into_iter().collect(),
-            body: Some(Value::Object(sent)),
-            ..Enriched::default()
+            Err(()) => enriched
+                .lines
+                .push(self.unread_line(identity, employees, key.1).await),
         }
+        batch.purchase(key, quantity);
+        enriched
     }
 
     /// CON-P1: by how much a whole load, or each part of a split one, passes its contract. The
@@ -1686,7 +1662,7 @@ impl Assistant {
         Some("Sem hora: vale a última lousa lançada.".to_owned())
     }
 
-    /// AC-3b's fallback line, naming the producer when the partner's name
+    /// The unread balance's line, naming the producer when the partner's name
     /// can be read.
     async fn unread_line(
         &self,
@@ -1701,15 +1677,14 @@ impl Assistant {
         unread_balance_line(producer.as_deref())
     }
 
-    /// The producer's balance row of the product and harvest (`Null` when
-    /// there is none) and the balance, as the API reads it for the company of
-    /// the preview (`X-Company-Id`).
+    /// The producer's balance of the product and harvest (zero without a row), as the API reads
+    /// it for the company of the preview (`X-Company-Id`).
     async fn producer_balance(
         &self,
         identity: &Identity,
         employees: &Employees,
         key: (Uuid, Uuid, Option<Uuid>),
-    ) -> Result<(Value, i64), ()> {
+    ) -> Result<i64, ()> {
         let (product, producer, harvest) = key;
         let scope = match harvest {
             Some(harvest) => format!("harvest_id={harvest}"),
@@ -1722,50 +1697,7 @@ impl Assistant {
             .record(identity, employees, &path)
             .await
             .map_err(|_| ())?;
-        Ok(match balance_row(&rows, identity.company_id, key)? {
-            Some(row) => (row.clone(), cents(&row["quantity"])),
-            None => (Value::Null, 0),
-        })
-    }
-
-    /// The names of the negative line: the row's, else the records' in the
-    /// preview's company; `Err` when one cannot be read (AC-3b: the fallback
-    /// line, never a placeholder).
-    async fn balance_names(
-        &self,
-        identity: &Identity,
-        employees: &Employees,
-        key: (Uuid, Uuid, Option<Uuid>),
-        row: &Value,
-    ) -> Result<BalanceNames, ()> {
-        let (product, producer, harvest) = key;
-        let producer = match shown_name(&row["owner_name"]) {
-            Some(name) => name,
-            None => {
-                self.name_of(identity, employees, &format!("/partners/{producer}"))
-                    .await?
-            }
-        };
-        let product = match shown_name(&row["product_name"]) {
-            Some(name) => name,
-            None => {
-                self.name_of(identity, employees, &format!("/products/{product}"))
-                    .await?
-            }
-        };
-        let harvest = match (harvest, shown_name(&row["harvest_name"])) {
-            (None, _) => None,
-            (Some(_), Some(name)) => Some(name),
-            (Some(harvest), None) => Some(
-                self.name_of(identity, employees, &format!("/harvests/{harvest}"))
-                    .await?,
-            ),
-        };
-        Ok(BalanceNames {
-            producer,
-            product,
-            harvest,
-        })
+        Ok(balance_row(&rows, identity.company_id, key)?.map_or(0, |row| cents(&row["quantity"])))
     }
 
     /// The `name` of the record at `path`, in the preview's company; `Err`
@@ -2385,34 +2317,32 @@ mod tests {
     }
 
     #[test]
-    fn the_negative_line_names_what_is_missing_and_the_balance_before() {
-        let names = BalanceNames {
-            producer: "João".to_owned(),
-            product: "Soja".to_owned(),
-            harvest: Some("2025/26".to_owned()),
-        };
-        assert_eq!(
-            negative_line(&names, 6_000_000, 7_800_000).unwrap(),
-            "Saldo negativo: esta compra deixa o saldo de João em Soja, safra 2025/26, negativo em 30,00 sc (hoje: 100,00 sc). Ao confirmar, a compra é lançada mesmo assim."
-        );
-        assert!(negative_line(&names, 6_000_000, 6_000_000).is_none());
-        assert!(negative_line(&names, 6_000_000, 1).is_none());
-        let none = BalanceNames {
-            harvest: None,
-            ..names
-        };
-        assert_eq!(
-            negative_line(&none, -90_000, 60_000_000).unwrap(),
-            "Saldo negativo: esta compra deixa o saldo de João em Soja, sem safra, negativo em 1.001,50 sc (hoje: -1,50 sc). Ao confirmar, a compra é lançada mesmo assim."
-        );
-        assert!(negative_line(&none, i64::MIN, i64::MAX).is_some());
+    fn a_purchase_above_the_balance_gets_the_apis_answer() {
+        for (left, harvest, has) in [
+            (
+                6_000_000,
+                Some(Uuid::nil()),
+                "100,00 sc (6.000 kg) nesta safra",
+            ),
+            (33_442_500, None, "557,38 sc (33.442,5 kg) sem safra"),
+            (-90_000, None, "0,00 sc (0 kg) sem safra"),
+        ] {
+            assert_eq!(
+                above_balance(left, harvest),
+                json!({
+                    "code": "purchase_above_balance",
+                    "message": format!("O produtor tem {has}. A compra não pode passar disso."),
+                    "hint": null,
+                })
+            );
+        }
         assert_eq!(
             unread_balance_line(Some("João")),
-            "Não foi possível conferir o saldo de João agora. Se a compra deixar o saldo negativo, ela não será lançada."
+            "Não foi possível conferir o saldo de João agora. Se a compra passar do que ele tem, ela não será lançada."
         );
         assert_eq!(
             unread_balance_line(None),
-            "Não foi possível conferir o saldo do produtor agora. Se a compra deixar o saldo negativo, ela não será lançada."
+            "Não foi possível conferir o saldo do produtor agora. Se a compra passar do que ele tem, ela não será lançada."
         );
     }
 

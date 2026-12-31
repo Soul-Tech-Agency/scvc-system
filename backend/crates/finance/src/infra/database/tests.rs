@@ -3513,7 +3513,6 @@ mod withholdings {
         RegisterPurchaseRequest {
             farm: false,
             retry: None,
-            confirm_negative_balance: false,
             producer_id: pg.kit.producer,
             product_id: pg.kit.soybean.id,
             harvest_id: Some(pg.kit.harvest.id),

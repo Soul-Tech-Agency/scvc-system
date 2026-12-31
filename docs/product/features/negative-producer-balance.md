@@ -12,6 +12,10 @@ Labels: **[confirmed]** the user said it · **[proposal]** my recommendation · 
 
 **[confirmed]** (user, 2026-12-30, "Não é pra recusar"): a loss, a sale by transfer and the undoing of a purchase may also take the company's own grain below zero, with the confirmation a manual exit has; the recommendation to refuse was not taken. Partners' balances and inputs were not asked and do not change. Undoing an inbound ticket whose grain was already used is refused only until slice E9 (EST-12, approved).
 
+## Amendment 2026-12-30: a purchase never passes the balance (CVR-13 and question 3)
+
+**[confirmed]** (user, 2026-12-29 and 2026-12-30). A purchase or a fixação above what the producer has is refused, and no confirmation gets past it: see [purchase-above-balance](purchase-above-balance.md) (#157). It overrides, for purchases only, decision 1, AC-3, AC-3a, the last sentence of AC-5 and slice H4 below. Withdrawals, tickets and corrections typed by hand stay as they are.
+
 It comes in two releases, so that going back one release always finds a version that reads what was written:
 
 1. **Read (built):** the database accepts such a balance; the list, its filter, the notice, the dashboard's count, sums and charts and the export show it with its sign. Nothing writes one yet.
