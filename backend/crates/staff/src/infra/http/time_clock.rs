@@ -150,7 +150,7 @@ pub async fn get(
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "An integration key, or missing `employee:read`, `employee:update`, `time_punch:update`, or `member:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such employee in the company, or removed (`not_found`)", body = ErrorBody),
-        (status = 409, description = "The employee is linked to an account or terminated (`conflict`)", body = ErrorBody),
+        (status = 409, description = "The employee is linked to an account, terminated, or without a partner, removed or purged (`conflict`)", body = ErrorBody),
         (status = 422, description = "Invalid phone (`invalid`, with `field` `phone`)", body = ErrorBody),
         (status = 429, description = "Too many requests (`too_many_requests`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),

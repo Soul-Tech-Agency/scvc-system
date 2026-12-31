@@ -16,6 +16,7 @@ pub use shown_accounts::ShownAccounts;
 
 use crate::application::ports::clock::Clock;
 use crate::application::ports::membership_directory::MembershipDirectory;
+use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::ports::time_clock_limits::TimeClockLimits;
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
 use crate::application::repositories::traits::time_clock_invitation_repository::TimeClockInvitationRepository;
@@ -33,6 +34,7 @@ const PERMISSIONS: [&str; 4] = [
 pub struct TimeClockPorts {
     pub employees: Arc<dyn EmployeeRepository>,
     pub invitations: Arc<dyn TimeClockInvitationRepository>,
+    pub partners: Arc<dyn PartnerDirectory>,
     pub memberships: Arc<dyn MembershipDirectory>,
     pub limits: Arc<dyn TimeClockLimits>,
     pub shown: Arc<ShownAccounts>,

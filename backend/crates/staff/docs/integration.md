@@ -77,5 +77,5 @@ Every record carries the employee's partner and linked user in `subject_ids`, so
 | Table | Description |
 |---|---|
 | `staff.employee_salaries`, `staff.salary_launches` | see `docs/salary.md` |
-| `staff.time_clock_invitations` | the last invitation of each employee to the time clock; see `docs/time-clock-invitation.md`; not exported |
+| `staff.time_clock_invitations` | the last invitation of each employee to the time clock; see `docs/time-clock-invitation.md`; deleted with the employee's row (`ON DELETE CASCADE`), so a version that doesn't know the table still purges; not exported |
 | `staff.inbox` | events already processed (see Events in `backend/docs/events-and-queries.md`) |

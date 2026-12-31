@@ -143,6 +143,7 @@ impl Setup {
         TimeClockPorts {
             employees: Arc::new(PgEmployeeRepository::new(self.api.pool.clone())),
             invitations: Arc::new(PgTimeClockInvitationRepository::new(self.api.pool.clone())),
+            partners: Arc::new(self.api.world.partners()),
             memberships: Arc::new(self.memberships.clone()),
             limits: self.limits.clone(),
             shown,
@@ -642,9 +643,26 @@ async fn the_audit_hides_the_phone_and_leaves_the_name_out(pool: PgPool) {
     assert_eq!(invited[0]["subject_ids"], json!([partner]));
     assert_eq!(invited[0]["read_permission"], "employee:read");
     assert_eq!(shown[0]["entity_id"], json!(s.maria));
-    let text = shown[0].to_string();
-    assert!(!text.contains("Maria"));
-    assert!(!text.contains(&s.account.to_string()));
+    assert_eq!(shown[0]["subject_ids"], json!([partner, s.account]));
+    assert_eq!(shown[0]["after"], Value::Null);
+    assert!(!shown[0].to_string().contains("Maria"));
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_employee_whose_partner_is_gone_is_not_invited(pool: PgPool) {
+    let s = setup(&pool).await;
+    sqlx::query("UPDATE staff.employees SET partner_id = $2 WHERE id = $1")
+        .bind(s.maria)
+        .bind(Uuid::now_v7())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let (status, body) = s.invite(PHONE).await;
+
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(body["error"]["code"], "conflict");
+    assert_eq!(s.invitations().await, 0);
 }
 
 #[sqlx::test(migrations = false)]
@@ -712,6 +730,21 @@ async fn linking_terminating_and_removing_delete_the_invitation(pool: PgPool) {
             (s.maria, None)
         ]
     );
+}
+
+/// The version before this table deletes the employee without knowing the invitation.
+#[sqlx::test(migrations = false)]
+async fn deleting_the_employee_alone_takes_the_invitation(pool: PgPool) {
+    let s = setup(&pool).await;
+    s.put_invitation(s.maria).await;
+
+    sqlx::query("DELETE FROM staff.employees WHERE id = $1")
+        .bind(s.maria)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    assert_eq!(s.invitations().await, 0);
 }
 
 #[sqlx::test(migrations = false)]

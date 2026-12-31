@@ -47,6 +47,14 @@ impl InviteToTimeClockUseCase {
         if employee.user_id().is_some() || employee.status(today) == EmploymentStatus::Terminated {
             return Err(stale());
         }
+        let partners = self
+            .ports
+            .partners
+            .find(company_id, &[employee.partner_id()])
+            .await?;
+        if partners.is_empty() {
+            return Err(stale());
+        }
 
         let invitation = TimeClockInvitation::new(&employee, phone, member_id, now);
         let action =

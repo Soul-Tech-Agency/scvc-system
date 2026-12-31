@@ -691,7 +691,7 @@ mod tests {
         assert!(parse(&["requeue-failed", "--id", "42"]).is_err());
     }
 
-    fn awaiting_link_consumers(overrides: &[(&str, &str)]) -> Vec<&'static str> {
+    fn registered(overrides: &[(&str, &str)]) -> Vec<(&'static str, &'static str)> {
         let mut variables: std::collections::HashMap<&str, &str> = [
             ("DATABASE_URL", "postgres://nobody@localhost:1/none"),
             ("BIND_ADDRESS", "127.0.0.1:0"),
@@ -733,15 +733,27 @@ mod tests {
             &gateways,
         )
         .iter()
-        .map(|subscriber| subscriber.event_type())
-        .filter(|event_type| {
-            [
-                shared_kernel::events::TicketAwaitingLinkDetected::TYPE,
-                shared_kernel::events::TicketsAwaitingLinkSummarized::TYPE,
-            ]
-            .contains(event_type)
-        })
+        .map(|subscriber| (subscriber.name(), subscriber.event_type()))
         .collect()
+    }
+
+    fn awaiting_link_consumers(overrides: &[(&str, &str)]) -> Vec<&'static str> {
+        registered(overrides)
+            .into_iter()
+            .map(|(_, event_type)| event_type)
+            .filter(|event_type| {
+                [
+                    shared_kernel::events::TicketAwaitingLinkDetected::TYPE,
+                    shared_kernel::events::TicketsAwaitingLinkSummarized::TYPE,
+                ]
+                .contains(event_type)
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn the_end_of_a_membership_reaches_the_time_clock_limits() {
+        assert!(registered(&[]).contains(&("time_clock_limits.MemberRemoved", "MemberRemoved")));
     }
 
     #[tokio::test]
