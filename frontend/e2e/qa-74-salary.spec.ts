@@ -267,6 +267,10 @@ test.describe("S1b: manual salary payment form", () => {
         const rows = origin === "scheduled_salary" ? launched : [];
         return { status: 200, body: { data: rows, meta: { page: 1, per_page: 20, total: rows.length, totals: { open_amount: 0, overdue_amount: 0 } } } };
       },
+      "GET /employee-payments/month-salary": () => ({
+        status: 200,
+        body: { data: { will_launch: false, has_advances: false, left_amount: null, advances_amount: 0 } },
+      }),
       ...extra,
     };
   }

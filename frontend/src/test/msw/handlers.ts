@@ -15,6 +15,11 @@ export const handlers = [
     response(200).json({ data: [], implied: {}, not_configured: [] }),
   ),
   http.get("/employee-payments/advance-split", ({ response }) => response(200).json({ data: null })),
+  http.get("/employee-payments/month-salary", ({ response }) =>
+    response(200).json({
+      data: { will_launch: false, has_advances: false, left_amount: null, advances_amount: 0 },
+    }),
+  ),
   http.get("/payroll/cost-centers", ({ response }) => response(200).json({ data: [] })),
   http.get("/health", ({ response }) =>
     response(200).json({ data: { status: "ok" } }),
