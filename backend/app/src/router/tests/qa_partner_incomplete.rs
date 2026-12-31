@@ -139,7 +139,7 @@ async fn the_issue_refuses_the_buyer_then_the_carrier_and_issues_once_both_are_f
     assert!(!journey.gateway.calls().is_empty());
 }
 
-async fn second_company(api: &Running, session: &str) -> String {
+pub(super) async fn second_company(api: &Running, session: &str) -> String {
     let (status, _, body) = api
         .call(
             "POST",

@@ -234,6 +234,25 @@ describe("Signed copies on the contract page", () => {
     expect(await screen.findByRole("heading", { level: 2, name: "Vias assinadas (1)" })).toBeInTheDocument();
   });
 
+  it("tells the screen reader about the only file in the singular", async () => {
+    serveContract(() => withCopies([]));
+    serveAttachmentRoutes();
+    renderPage(<ContractPage id={CONTRACT_ID} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Adicionar vias" }));
+    const sheet = await screen.findByRole("dialog", { name: "Adicionar vias assinadas" });
+    const said: string[] = [];
+    const observer = new MutationObserver((records) => {
+      for (const { addedNodes } of records) addedNodes.forEach((node) => said.push(node.textContent ?? ""));
+    });
+    observer.observe(sheet, { childList: true, subtree: true });
+    await userEvent.upload(within(sheet).getByLabelText("Escolher arquivos"), pdf());
+    await userEvent.click(within(sheet).getByRole("button", { name: "Enviar" }));
+
+    await waitFor(() => expect(said).toContain("1 de 1 arquivo enviado."));
+    observer.disconnect();
+  });
+
   it("keeps a failed file in the sheet with Reenviar and sends it again alone", async () => {
     serveContract(() => withCopies([]));
     const calls = serveAttachmentRoutes((call) =>

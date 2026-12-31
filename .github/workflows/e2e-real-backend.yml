@@ -202,7 +202,7 @@ jobs:
       - name: Playwright (real-backend specs, desktop, this shard)
         working-directory: frontend
         env:
-          FILES: 'e2e/real-backend-(note-purchase|observation-files)'
+          FILES: 'e2e/real-backend-(daily-report|release-23)'
           OPTIONS: ${{ matrix.options }}
           E2E_PORT: "3100"
           E2E_ORIGIN: ${{ env.WEB_ORIGIN }}

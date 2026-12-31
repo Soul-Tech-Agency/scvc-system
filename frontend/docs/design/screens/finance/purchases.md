@@ -60,6 +60,8 @@ Phone (360 px): the period and the situation inline; the other three filters ins
 +--------------------------------+
 ```
 
+While the purchase has neither price nor value, their line is left out: the badge "Sem preço" says it.
+
 ## Components
 
 `PageHeader`, `SectionNav` (the tabs of Compras), `FilterBar` (`PeriodFilter` with "Todo o período", `PartnerCombobox`, `ProductCombobox` for grain, `HarvestSelect`, `Select`, "Limpar filtros", and the "Filtros" `Sheet` on phones), `Alert` (the attention strip, 6.16), `DataTable` with `mobileRow` and the pager, `Badge` (6.9), `Quantity`, `Money`, `DateTime`, `DropdownMenu`, `ReverseMovementDialog` (`components/shared`), `Dialog` (the price, `purchase.md`), `Empty`, `Skeleton`, `Button`, `RequirePermission`.

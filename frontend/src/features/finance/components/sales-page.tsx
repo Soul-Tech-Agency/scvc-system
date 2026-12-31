@@ -49,7 +49,7 @@ import { CommercialStatusBadge } from "./finance-badges";
 import { FilteredEmpty, ListCount } from "@/components/shared/list-parts";
 import { OperationReverse, reverseTargetOf, type ReverseTarget } from "./operation-reverse";
 import { RowActions, type RowAction } from "./row-actions";
-import { SALE_CONTRACTS_TEXTS, SaleContractsCell, useCanSplit } from "./sale-contracts-section";
+import { SALE_CONTRACTS_TEXTS, SaleContractsCell, takesNoContract, useCanSplit } from "./sale-contracts-section";
 import { SalePriceDialog } from "./sale-price-dialog";
 import { SalesTabs } from "./sales-tabs";
 import { TextLink } from "@/components/shared/text-link";
@@ -431,14 +431,16 @@ function SalesList() {
             <span className="text-sm">
               <Quantity value={sale.quantity} unit="sc" also="kg" layout="inline" abbr={sale.id === firstId} />
             </span>
-            <span className="flex flex-wrap items-start gap-x-3 text-sm tabular-nums">
-              <PriceCell sale={sale} />
-              <ValueCell sale={sale} />
-            </span>
+            {salePriceSummary(sale).kind === "none" && pricedValue(sale) === null ? null : (
+              <span className="flex flex-wrap items-start gap-x-3 text-sm tabular-nums">
+                <PriceCell sale={sale} />
+                <ValueCell sale={sale} />
+              </span>
+            )}
             <span className="text-sm">
               <OriginCell sale={sale} />
             </span>
-            <ContractCell sale={sale} choosing={list.awaitsContract} />
+            {takesNoContract(sale) ? null : <ContractCell sale={sale} choosing={list.awaitsContract} />}
           </div>
         )}
       />

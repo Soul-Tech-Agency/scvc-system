@@ -12,6 +12,7 @@ use uuid::Uuid;
 use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::employee_directory::EmployeeDirectory;
 use crate::application::ports::member_directory::MemberDirectory;
+use crate::application::usecases::attachment::precheck::ObservationAttachmentPrecheck;
 use crate::application::usecases::labels::Lookups;
 use crate::application::usecases::routine_run::create_due::{
     CreateRoutineRunsRequest, CreateRoutineRunsUseCase,
@@ -19,6 +20,7 @@ use crate::application::usecases::routine_run::create_due::{
 use crate::application::usecases::task_file::precheck::TaskFilePrecheck;
 use crate::infra::database::area_repository::PgAreaRepository;
 use crate::infra::database::attachment_repository::PgAttachmentRepository;
+use crate::infra::database::observation_repository::PgObservationRepository;
 use crate::infra::database::routine_repository::PgRoutineRepository;
 use crate::infra::database::routine_run_repository::PgRoutineRunRepository;
 use crate::infra::database::sector_repository::PgSectorRepository;
@@ -72,4 +74,12 @@ pub fn task_file_precheck(
 ) -> impl UploadPrecheck {
     let lookups = lookups(&pool, members, employees);
     TaskFilePrecheck::new(lookups, Arc::new(PgTaskFileRepository::new(pool)))
+}
+
+/// The checks of `tasks_observation_attachment`, for the uploads in parts.
+pub fn observation_attachment_precheck(pool: PgPool) -> impl UploadPrecheck {
+    ObservationAttachmentPrecheck::new(
+        Arc::new(PgObservationRepository::new(pool.clone())),
+        Arc::new(PgAttachmentRepository::new(pool)),
+    )
 }

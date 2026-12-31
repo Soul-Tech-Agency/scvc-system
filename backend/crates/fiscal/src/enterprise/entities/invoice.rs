@@ -489,6 +489,12 @@ impl Invoice {
         self
     }
 
+    /// The document of the customer the note is built for again: it may have been corrected.
+    pub fn with_recipient(mut self, document: Document) -> Self {
+        self.recipient_document = Some(document);
+        self
+    }
+
     pub fn rule_revision(&self) -> Option<i64> {
         self.rule_revision
     }

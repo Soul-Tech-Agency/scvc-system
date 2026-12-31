@@ -25,7 +25,7 @@ vi.setConfig({ testTimeout: 40_000 });
 configure({ asyncUtilTimeout: 8_000 });
 
 const REFUSED =
-  "Este ticket está ligado a nota, contrato ou conta. Só o dono, ou quem tem a permissão «Desfazer ticket ligado a nota, contrato ou conta», pode desfazer.";
+  "Este ticket está ligado a nota, contrato ou conta. Só o dono, ou quem tem a permissão “Desfazer ticket ligado a nota, contrato ou conta”, pode desfazer.";
 const KEEP = "Você ainda pode usar “Manter como está”.";
 const AGREE = "Eu concordo, desfazer";
 const linked: TicketLinks["data"] = [

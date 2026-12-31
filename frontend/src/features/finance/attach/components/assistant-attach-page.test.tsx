@@ -368,7 +368,7 @@ describe("AssistantAttachPage: attaching (AC-7)", () => {
     await attach("Anexar 1 arquivo");
     expect(await screen.findByText("Nada foi guardado deste arquivo.")).toBeInTheDocument();
     expect(screen.getByText("1 arquivo não foi anexado. Toque em Tentar de novo ou remova da lista.")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Tentar de novo os 1" }));
+    await userEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
     await screen.findByRole("heading", { name: "Pronto. Volte à conversa e diga que terminou." });
     expect(posted[1].key).toBe(posted[0].key);
   });
@@ -383,7 +383,7 @@ describe("AssistantAttachPage: attaching (AC-7)", () => {
     expect(await screen.findByText("Nada foi guardado deste arquivo.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("combobox", { name: "Tipo do documento" }));
     await userEvent.click(await screen.findByRole("option", { name: /Recibo/ }));
-    await userEvent.click(screen.getByRole("button", { name: "Tentar de novo os 1" }));
+    await userEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
     await screen.findByRole("heading", { name: "Pronto. Volte à conversa e diga que terminou." });
     expect(posted[1].form.get("type")).not.toBe(posted[0].form.get("type"));
     expect(posted[1].key).not.toBe(posted[0].key);

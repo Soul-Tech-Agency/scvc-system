@@ -12,7 +12,7 @@ use crate::application::gateways::fakes::certificate_cipher::FakeCertificateCiph
 use crate::application::ports::finance_directory::{
     InstallmentInfo, PurchaseRef, SaleInfo, SaleItemInfo,
 };
-use crate::application::ports::partner_directory::PartnerInfo;
+use crate::application::ports::partner_directory::{PartnerDocument, PartnerInfo};
 use crate::enterprise::entities::certificate::{Certificate, CertificateRecord};
 use crate::enterprise::entities::customer_tax_profile::CustomerTaxProfile;
 use crate::enterprise::entities::fiscal_profile::{FiscalProfile, ProfileData};
@@ -166,6 +166,19 @@ pub fn partner(
 pub fn without_document(mut partner: PartnerInfo) -> PartnerInfo {
     partner.document = None;
     partner
+}
+
+/// One of the branches of a customer who has several (#139).
+pub fn branch(partner_id: Uuid, unit_name: &str, cnpj: &str, state: &str) -> PartnerDocument {
+    PartnerDocument {
+        id: Uuid::now_v7(),
+        partner_id,
+        unit_name: Some(unit_name.to_string()),
+        document: document(cnpj),
+        state_registration: Some("9012345678".to_string()),
+        address: Some(address(state)),
+        removed: false,
+    }
 }
 
 pub fn sale(id: Uuid, buyer_id: Uuid, product_id: Uuid) -> SaleInfo {

@@ -46,7 +46,7 @@ impl PreviewVoidingUseCase {
                 finance: deps.finance.as_ref(),
                 partners: deps.partners.as_ref(),
             },
-            actor.company_id(),
+            actor,
             &rejected,
         )
         .await?;

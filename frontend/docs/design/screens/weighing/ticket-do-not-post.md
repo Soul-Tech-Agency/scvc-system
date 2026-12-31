@@ -164,7 +164,7 @@ Buttons "Cancelar" (initial focus stays on "Motivo") and `destructive` "Desfazer
 
 ## 7. The exit's refusal to be reversed (AC-10)
 
-On the movement page (estorno of a "Saída") and on the manual ticket (desfazer, corrigir, remover), 422 `exit_covers_ticket` shows inside the open dialog or form as an `Alert` (`destructive`, `role="alert"`) with the API's message, "Esta saída cobre o ticket 1234. Desfaça o «Não lançar» do ticket antes.", and the link "Ver o ticket {scale_code}" (`/balanca/tickets/{ticket_id}`, both from `error.details`; only with `ticket:read`). The confirm button stays disabled.
+On the movement page (estorno of a "Saída") and on the manual ticket (desfazer, corrigir, remover), 422 `exit_covers_ticket` shows inside the open dialog or form as an `Alert` (`destructive`, `role="alert"`) with the API's message, "Esta saída cobre o ticket 1234. Desfaça o “Não lançar” do ticket antes.", and the link "Ver o ticket {scale_code}" (`/balanca/tickets/{ticket_id}`, both from `error.details`; only with `ticket:read`). The confirm button stays disabled.
 
 ## Accessibility and states
 

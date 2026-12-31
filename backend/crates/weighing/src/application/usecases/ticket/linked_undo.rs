@@ -11,7 +11,7 @@ use crate::enterprise::value_objects::ticket_link::TicketLink;
 pub const LINKED_UNDO_PERMISSION_ACTIVE: bool = false;
 
 const PERMISSION: &str = "linked_ticket:manage";
-const WHO_MAY: &str = "Este ticket está ligado a nota, contrato ou conta. Só o dono, ou quem tem a permissão «Desfazer ticket ligado a nota, contrato ou conta», pode desfazer.";
+const WHO_MAY: &str = "Este ticket está ligado a nota, contrato ou conta. Só o dono, ou quem tem a permissão “Desfazer ticket ligado a nota, contrato ou conta”, pode desfazer.";
 const BY_THE_SCREEN: &str = "Este ticket está ligado a nota, contrato ou conta. Desfaça pela tela do ticket, onde aparece tudo o que está ligado.";
 const UNREAD: &str = "Não foi possível ver o que está ligado a este ticket. Tente de novo.";
 

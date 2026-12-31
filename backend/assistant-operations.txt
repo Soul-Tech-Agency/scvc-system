@@ -396,6 +396,7 @@ fiscal_invoice_import_register             write      -        Criar lote de imp
 fiscal_invoice_import_summary              closed     -        -
 fiscal_invoice_issue                       write_s    -        Emitir nota fiscal
 fiscal_invoice_issue_preview               full_read  -        Prévia da emissão de nota fiscal
+fiscal_invoice_issue_recipients            full_read  -        CNPJs do comprador para a nota
 fiscal_invoice_list                        read       -        Listar notas fiscais
 fiscal_invoice_partner_draft               closed     -        -
 fiscal_invoice_purchase_draft              closed     -        -
@@ -730,8 +731,8 @@ weighing_scale_remove                      write      soft     Remover balança
 weighing_scale_review_summary              read       -        Consultar resumo das exclusões da balança para revisar
 weighing_scale_update                      write      -        Atualizar balança
 weighing_ticket_covering_exit_list         full_read  -        Listar saídas que podem cobrir o ticket
-weighing_ticket_do_not_post                write_s    -        Marcar ticket como «Não lançar»
-weighing_ticket_do_not_post_undo           write_s    -        Desfazer o «Não lançar» do ticket
+weighing_ticket_do_not_post                write_s    -        Marcar ticket como “Não lançar”
+weighing_ticket_do_not_post_undo           write_s    -        Desfazer o “Não lançar” do ticket
 weighing_ticket_get                        read       -        Consultar ticket de pesagem
 weighing_ticket_link_list                  full_read  -        Listar lançamentos ligados ao ticket
 weighing_ticket_list                       read       -        Listar tickets de pesagem

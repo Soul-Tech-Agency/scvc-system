@@ -6,10 +6,10 @@ use uuid::Uuid;
 
 use super::issuing::{
     Fingerprinted, IssuingDeps, PREVIEW_CHANGED, PrepareInput, PrepareMode, PreviewOperation,
-    ReadSale, VehicleInput, VehicleSource, already_invoiced, check_plates, note_vehicles, prepare,
-    preview_document, priced_sale, read_fingerprint, ready_profile, registered_action,
-    sale_conflict, sale_unchanged, same_as_preview, second_note_confirmed, sign_and_send_detached,
-    today, typed_vehicles,
+    ReadSale, RecipientSource, VehicleInput, VehicleSource, already_invoiced, check_plates,
+    note_vehicles, prepare, preview_document, priced_sale, read_fingerprint, ready_profile,
+    registered_action, sale_conflict, sale_unchanged, same_as_preview, second_note_confirmed,
+    sign_and_send_detached, today, typed_vehicles,
 };
 use crate::application::repositories::traits::invoice_repository::{
     ACTIVE_SALE_CONFLICT, RULE_CHANGED_CONFLICT,
@@ -21,6 +21,8 @@ const ATTEMPTS: usize = 3;
 
 pub struct IssueInvoiceRequest {
     pub sale_id: Uuid,
+    /// Which of the buyer's documents the note goes to, only needed when he has several.
+    pub recipient_document_id: Option<Uuid>,
     pub additional_info: Option<String>,
     pub document_sha256: Option<String>,
     pub vehicles: Vec<VehicleInput>,
@@ -71,6 +73,7 @@ impl IssueInvoiceUseCase {
                 environment: profile.environment(),
                 profile,
                 sale,
+                recipient: RecipientSource::Chosen(request.recipient_document_id),
                 additional_info: user_info.clone(),
                 stored_version: None,
                 vehicles: VehicleSource::Typed(typed),
@@ -112,7 +115,7 @@ impl IssueInvoiceUseCase {
                 series: prepared.document.series,
                 issuer_document: prepared.issuer_document.clone(),
                 issuer_name: prepared.profile.legal_name().to_string(),
-                recipient_document: prepared.recipient_document.clone(),
+                recipient_document: prepared.recipient.document.clone(),
                 issued_on: today(now),
                 total,
                 sale_id: request.sale_id,
@@ -399,6 +402,7 @@ pub(crate) mod tests {
                     &actor(self.company_id),
                     IssueInvoiceRequest {
                         sale_id: self.sale_id,
+                        recipient_document_id: None,
                         additional_info: Some("Pedido 123".to_string()),
                         document_sha256: None,
                         vehicles: Vec::new(),
@@ -925,6 +929,7 @@ pub(crate) mod tests {
                 &actor(company_id),
                 IssueInvoiceRequest {
                     sale_id,
+                    recipient_document_id: None,
                     additional_info: None,
                     document_sha256: None,
                     vehicles: vec![
@@ -1783,6 +1788,7 @@ pub(crate) mod tests {
                     &member(world.company_id, &["invoice:read"]),
                     IssueInvoiceRequest {
                         sale_id: world.sale_id,
+                        recipient_document_id: None,
                         additional_info: None,
                         document_sha256: None,
                         vehicles: Vec::new(),
@@ -1798,6 +1804,7 @@ pub(crate) mod tests {
                     &member(world.company_id, &["invoice_import:create"]),
                     IssueInvoiceRequest {
                         sale_id: world.sale_id,
+                        recipient_document_id: None,
                         additional_info: None,
                         document_sha256: None,
                         vehicles: Vec::new(),
@@ -1826,6 +1833,7 @@ pub(crate) mod tests {
                     &member(world.company_id, &["invoice:create"]),
                     IssueInvoiceRequest {
                         sale_id: Uuid::now_v7(),
+                        recipient_document_id: None,
                         additional_info: None,
                         document_sha256: None,
                         vehicles: Vec::new(),

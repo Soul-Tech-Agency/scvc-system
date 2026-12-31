@@ -515,7 +515,7 @@ describe("MovementPage, estorno of a manual movement", () => {
   });
 
   it("links to the ticket that the exit covers, and leaves only Fechar", async () => {
-    const message = "Esta saída cobre o ticket 1234. Desfaça o «Não lançar» do ticket antes.";
+    const message = "Esta saída cobre o ticket 1234. Desfaça o “Não lançar” do ticket antes.";
     serveMovement();
     serveReverse(() =>
       refusal(422, {

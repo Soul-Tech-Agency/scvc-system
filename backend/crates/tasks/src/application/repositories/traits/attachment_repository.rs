@@ -5,6 +5,15 @@ use uuid::Uuid;
 
 use crate::enterprise::entities::attachment::Attachment;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Added {
+    Saved,
+    /// The observation already has the same bytes in this attachment, which isn't removed.
+    Same(Attachment),
+    /// The observation already has the kind's limit.
+    Full,
+}
+
 #[async_trait]
 pub trait AttachmentRepository: Send + Sync {
     async fn find(
@@ -32,6 +41,13 @@ pub trait AttachmentRepository: Send + Sync {
         attachment: &Attachment,
         action: ActionPerformed,
     ) -> Result<bool, RepositoryError>;
+
+    /// As `add`, but the same bytes are looked for before the count, under the same lock.
+    async fn add_once(
+        &self,
+        attachment: &Attachment,
+        action: ActionPerformed,
+    ) -> Result<Added, RepositoryError>;
 
     async fn mark_removed(
         &self,

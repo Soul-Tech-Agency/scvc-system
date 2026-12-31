@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { AttachTargetItem } from "../api/paths";
-import { describeTarget, forbiddenText, sharedLine, titleOfPage } from "./texts";
+import { ATTACH_TEXTS, describeTarget, forbiddenText, sharedLine, titleOfPage } from "./texts";
 
 const base = { id: "i", state: "ok", message: null, offset: false, documents_count: 0, limit: 10, partner_ids: [] as string[] } as const;
 
@@ -22,6 +22,13 @@ describe("attach texts", () => {
   it("describes a contract", () => {
     const item: AttachTargetItem = { ...base, label: { kind: "sale", number: "004/2026", status: "open", partner_id: "p2", partner_name: "Agro Comércio" } };
     expect(describeTarget("contrato", item)).toBe("Contrato de venda 004/2026 · Agro Comércio");
+  });
+
+  it("counts the attached files, one or many", () => {
+    expect(ATTACH_TEXTS.progress(1, 1)).toBe("1 de 1 arquivo anexado.");
+    expect(ATTACH_TEXTS.progress(1, 2)).toBe("1 de 2 arquivos anexados.");
+    expect(ATTACH_TEXTS.retryAll(1)).toBe("Tentar de novo");
+    expect(ATTACH_TEXTS.retryAll(2)).toBe("Tentar de novo os 2");
   });
 
   it("titles, the shared line and the 403 text follow the design", () => {

@@ -20,6 +20,9 @@ const REFUSED_SALE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000044";
 const RUNNING_SALE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000045";
 const ELSEWHERE_SALE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000046";
 const NOTED_SALE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000047";
+const SEVERAL_SALE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000048";
+const BRANCH: &str = "0190a8a8-7b1c-7c3e-8f00-000000000061";
+const CHOOSE: &str = "Escolha o CNPJ do comprador para esta nota.";
 const SECOND_NOTE: &str =
     "Esta venda já tem a nota 1203, emitida fora do sistema. Confirme para emitir outra.";
 const APPROVAL_URL: &str =
@@ -28,6 +31,8 @@ const AUTHORIZED: &str = "0190a8a8-7b1c-7c3e-8f00-000000000050";
 const REJECTED: &str = "0190a8a8-7b1c-7c3e-8f00-000000000051";
 const NOTED_REJECTED: &str = "0190a8a8-7b1c-7c3e-8f00-000000000052";
 const HASH: &str = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+
+const ISSUED_TO: &str = "Emitir nota fiscal da venda para João da Silva (52998224725)";
 
 type Asked = Arc<Mutex<Vec<Value>>>;
 
@@ -38,6 +43,8 @@ fn preview_data(operation: &str, sale: &str, environment: &str) -> Value {
         "environment": environment, "series": 1,
         "expected_number": if operation == "retry" { 7 } else { 12 },
         "buyer_name": "João da Silva",
+        "recipient_document": { "id": "0190a8a8-7b1c-7c3e-8f00-000000000062", "unit_name": null, "document": "52998224725" },
+        "vehicles": [],
         "tax_rule": { "id": "0190a8a8-7b1c-7c3e-8f00-000000000060", "name": "Venda a produtor rural dentro do estado" },
         "document": {
             "environment": environment, "series": 1, "nature": "Venda de produção",
@@ -68,6 +75,36 @@ fn note(id: &str, status: &str) -> Value {
             "answers": [{ "code": "539", "message": "Duplicidade de NF-e" }],
         },
     } })
+}
+
+fn branches() -> Value {
+    json!({ "documents": [
+        { "id": "0190a8a8-7b1c-7c3e-8f00-000000000063", "unit_name": "Filial Norte", "document": "11222333000262", "missing": [] },
+        { "id": BRANCH, "unit_name": "Filial Sul", "document": "11222333000343", "missing": ["address"] },
+    ] })
+}
+
+/// The preview of a sale whose buyer has the two `branches`.
+fn branch_preview(body: &Value) -> Response {
+    if body["recipient_document_id"] != BRANCH {
+        return (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(json!({ "error": {
+                "code": "recipient_document_required", "field": "recipient_document_id",
+                "message": CHOOSE,
+            } })),
+        )
+            .into_response();
+    }
+    let mut data = preview_data("issue", SEVERAL_SALE, "homologation");
+    data["recipient_document"] =
+        json!({ "id": BRANCH, "unit_name": "Filial Sul", "document": "11222333000343" });
+    data["document"]["recipient"]["document"] = json!("11222333000343");
+    data["vehicles"] = json!([
+        { "role": "tractor", "plate": "ABC1D23", "uf": "SP", "suggested_uf": null },
+        { "role": "trailer", "plate": "DEF4G56", "uf": null, "suggested_uf": null },
+    ]);
+    Json(json!({ "data": data })).into_response()
 }
 
 fn second_note() -> Response {
@@ -106,6 +143,9 @@ fn invoices(
                         if sale == NOTED_SALE && body["confirm_second_note"] != true {
                             return second_note();
                         }
+                        if sale == SEVERAL_SALE {
+                            return branch_preview(&body);
+                        }
                         let environment = match sale.as_str() {
                             PRODUCTION_SALE => "production",
                             ELSEWHERE_SALE => "elsewhere",
@@ -114,6 +154,10 @@ fn invoices(
                         Json(json!({ "data": preview_data("issue", &sale, environment) })).into_response()
                     }
                 }),
+            )
+            .route(
+                "/invoices/issue/recipients",
+                get(|| async { Json(json!({ "data": branches() })) }),
             )
             .route(
                 "/invoices/{id}/retry/preview",
@@ -250,7 +294,7 @@ async fn an_issue_preview_shows_the_note_and_ends_with_the_sefaz_line() {
         assert!(!error, "{answer}");
         let lines = lines(&answer);
         assert_eq!(lines[0], "Empresa: Fazenda Boa");
-        assert_eq!(lines[1], "Emitir nota fiscal da venda para João da Silva");
+        assert_eq!(lines[1], ISSUED_TO);
         assert_eq!(lines[2], environment);
         let production = sale == PRODUCTION_SALE;
         assert_eq!(
@@ -292,7 +336,7 @@ async fn an_issue_preview_shows_the_note_and_ends_with_the_sefaz_line() {
         }
         let summary = &answer["apply"]["items"][0]["summary"];
         assert_eq!(summary[0], "Emitir nota fiscal");
-        assert_eq!(summary[1], "Emitir nota fiscal da venda para João da Silva");
+        assert_eq!(summary[1], ISSUED_TO);
         assert_eq!(summary[2], environment);
         assert!(
             !summary.to_string().contains("Nota em produção"),
@@ -324,6 +368,59 @@ async fn an_issue_preview_shows_the_note_and_ends_with_the_sefaz_line() {
         asked.lock().unwrap()[0],
         json!({ "sale_id": SALE, "additional_info": "Pedido 123" })
     );
+}
+
+#[tokio::test]
+async fn a_buyer_with_several_branches_is_listed_and_the_person_is_asked_which_one() {
+    let (server, ledger, _) = server("authorized").await;
+
+    let (error, listed) = call(
+        &server,
+        "read",
+        json!({ "operation_id": "fiscal_invoice_issue_recipients", "query": { "sale_id": SEVERAL_SALE } }),
+    )
+    .await;
+    let (failed, answer) = preview(&server, json!([issue(SEVERAL_SALE)])).await;
+
+    assert!(!error, "{listed}");
+    assert_eq!(listed["data"], branches());
+    assert!(!failed, "{answer}");
+    assert_eq!(answer["apply"], Value::Null);
+    let check = &answer["items"][0]["check"];
+    assert_eq!(check["code"], "recipient_document_required");
+    assert_eq!(check["message"], CHOOSE);
+    assert!(
+        check["hint"]
+            .as_str()
+            .unwrap()
+            .contains("Nunca escolha por ele"),
+        "{check}"
+    );
+    assert!(ledger.lock().unwrap().previews.is_empty());
+}
+
+#[tokio::test]
+async fn an_issue_preview_sends_and_shows_the_branch_and_the_plates() {
+    let (server, _, asked) = server("authorized").await;
+    let mut item = issue(SEVERAL_SALE);
+    item["body"]["recipient_document_id"] = json!(BRANCH);
+    item["body"]["vehicles"] = json!([{ "plate": "ABC1D23", "uf": "SP" }]);
+
+    let (error, answer) = preview(&server, json!([item.clone()])).await;
+
+    assert!(!error, "{answer}");
+    let lines = lines(&answer);
+    assert_eq!(
+        lines[1],
+        "Emitir nota fiscal da venda para João da Silva, Filial Sul (11222333000343)"
+    );
+    assert!(
+        lines.contains(&"Placas: ABC1D23 (SP), DEF4G56 (falta a UF)".to_owned()),
+        "{lines:?}"
+    );
+    assert_eq!(asked.lock().unwrap()[0], item["body"]);
+    item["body"]["document_sha256"] = json!(HASH);
+    assert_eq!(answer["apply"]["items"][0]["body"], item["body"]);
 }
 
 #[tokio::test]
@@ -625,7 +722,7 @@ async fn apply_echoes_the_previewed_summary_first_and_a_changed_one_is_refused()
     assert_eq!(blocks.len(), 3, "{body}");
     let first = blocks[0]["text"].as_str().unwrap();
     assert!(
-        first.starts_with("Emitir nota fiscal\nEmitir nota fiscal da venda para João da Silva\n"),
+        first.starts_with(&format!("Emitir nota fiscal\n{ISSUED_TO}\n")),
         "{first}"
     );
     assert_eq!(blocks[1]["text"], "Empresa: Fazenda Boa");

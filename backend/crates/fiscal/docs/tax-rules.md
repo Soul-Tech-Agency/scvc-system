@@ -114,7 +114,7 @@ What is not a setting (a note that does not exist yet, its flow, or when it is i
 The user never picks a rule: the note's rule is chosen from the recipient and the operation.
 
 1. **Operation:** `Sale`, for a sale.
-2. **Recipient's profile:** the partner's `PartnerTaxProfile`, when there is one. Otherwise it is derived from the partner's data (`PartnerDirectory`): a CPF with a numeric state registration is `RuralProducer`; a CNPJ with a numeric state registration is `Taxpayer`; no state registration, or `ISENTO`, is `NonTaxpayer`. The derived profile is the company's profile with that `system_key`.
+2. **Recipient's profile:** the partner's `PartnerTaxProfile`, when there is one. Otherwise it is derived from the partner's data (`PartnerDirectory`): a CPF with a numeric state registration is `RuralProducer`; a CNPJ with a numeric state registration is `Taxpayer`; no state registration, or `ISENTO`, is `NonTaxpayer`. The derived profile is the company's profile with that `system_key`. A customer with several CNPJs has no derived profile of his own: each note derives it from the branch it goes to (Which of the buyer's CNPJs in `docs/issuing.md`).
 3. **Destination:** `InState` when the recipient's address is in the issuer's state, `OutOfState` otherwise.
 4. **Rule:** the rule of that operation, profile, and destination with the product's NCM; without one, the rule of that scope with no NCM. With neither, `DomainError::Rule` with code `tax_rule_missing`: "Não há regra fiscal para {operação} a {perfil} {dentro do estado / fora do estado}. Cadastre-a com o seu contador.".
 

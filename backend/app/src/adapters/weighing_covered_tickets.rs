@@ -210,7 +210,7 @@ pub(super) mod tests {
         assert_eq!(body["error"]["code"], "exit_covers_ticket");
         assert_eq!(
             body["error"]["message"],
-            "Esta saída cobre o ticket 1234. Desfaça o «Não lançar» do ticket antes."
+            "Esta saída cobre o ticket 1234. Desfaça o “Não lançar” do ticket antes."
         );
         assert_eq!(body["error"]["details"][0]["path"], "ticket_id");
         assert_eq!(body["error"]["details"][1]["message"], "1234");

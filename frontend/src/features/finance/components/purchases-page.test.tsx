@@ -110,6 +110,18 @@ describe("PurchasesPage", () => {
     expect(list).not.toContain("112,50");
   });
 
+  it("leaves the line of the price out of a phone's card when the purchase has neither price nor value", async () => {
+    setViewportWidth(390);
+    servePurchases((query) => (query.get("per_page") === "1" ? [] : [pending, spot]));
+    renderPage(<PurchasesPage />);
+
+    const list = await screen.findByRole("list", { name: "Lista de compras de grão" });
+    const [withoutPrice, priced] = within(list).getAllByRole("listitem");
+    expect(withoutPrice).toHaveTextContent("Sem preço");
+    expect(withoutPrice).not.toHaveTextContent("—");
+    expect(plain(priced)).toContain("R$ 21.960,00");
+  });
+
   it("points to the purchases without price and filters them over the whole period", async () => {
     const purchases = servePurchases((query) => (query.get("per_page") === "1" ? [] : [pending]), pendingCount(2));
     renderPage(<PurchasesPage />);

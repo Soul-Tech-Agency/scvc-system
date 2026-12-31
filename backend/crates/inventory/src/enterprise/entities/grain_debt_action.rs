@@ -256,7 +256,7 @@ impl GrainDebtAction {
         }) {
             return Err(invalid(
                 "reversal_reason",
-                "O estorno de um «Não cobrar» tem motivo.",
+                "O estorno de um “Não cobrar” tem motivo.",
             ));
         }
         let reference = BoardPriceReference {
@@ -283,7 +283,7 @@ impl GrainDebtAction {
                 _ => {
                     return Err(invalid(
                         "kind",
-                        "O «Não cobrar» tem motivo e não tem preço.",
+                        "O “Não cobrar” tem motivo e não tem preço.",
                     ));
                 }
             },

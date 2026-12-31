@@ -289,3 +289,14 @@ One rule until the merge of a group: a contract's buyers are its partner **plus*
 | CR F-16 | R2.7; fragment |
 | CR F-17 | R2.1 reads; fragment |
 | CR F-18 | R2.1 `write_pt`; fragment |
+
+## Amendment 1 (2026-12-31): the note's recipient as built (`customer-branches.md`, slice 3)
+
+Wins over D3 (NF-e row), D4 (`fiscal` row) and the fragment's `/invoices/issue` where they differ.
+
+- `recipient_document_id` is required only when the buyer has several documents in use (`recipient_document_required`, on that field, with no list in the error). With one it may be left out (PD-2), and the preview answers it in `recipient_document`.
+- One the sale's buyer doesn't use (removed, of another customer, of another company) is 404 `not_found` on that field, not `invalid` (AC-10 of the spec, PD-9).
+- `GET /invoices/issue/recipients?sale_id=` lists the documents in use to who has `invoice:create`, without `partner:read`; the assistant reads it to ask, and never chooses.
+- The retry goes to the note's own `recipient_document`, so `issued_invoices` gains no column. When the buyer doesn't use it anymore: the only one in use, or 422 `recipient_document_removed` with several. The 5-minute check also takes a removed one.
+- A carrier's document isn't chosen: one with several refuses the note (`carrier_incomplete`).
+- Not built: `suggested_recipient_document_id` (slice 10), `recipient_not_allowed_on_contract` (contracts list no documents: any branch takes any contract of the customer), and `document_tax_profiles` (a profile set by hand is of every branch).

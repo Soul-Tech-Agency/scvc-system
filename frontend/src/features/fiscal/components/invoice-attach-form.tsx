@@ -47,7 +47,7 @@ import {
   useUpdateInvoice,
   type UpdateInvoiceBody,
 } from "../api/invoices";
-import { operationKeys } from "../api/operations";
+import { operationKeys, useOperation } from "../api/operations";
 import { findAttachedNote } from "../lib/attached-note";
 import { fileOf, hasReceivedXml, invoiceHref, isIssued } from "../lib/invoice-view";
 import { INVOICE_KINDS, INVOICE_KIND_LABELS, OPERATION_READ_PERMISSIONS, asInvoiceKind, asInvoiceOperation } from "../lib/labels";
@@ -707,6 +707,7 @@ function EditForm({
   const typedAllowed = !hasReceivedXml(invoice);
   const linking = linkToMake(invoice, link);
   const purchase = purchaseOpenedFrom(shown);
+  const asked = useOperation(linking?.operation ?? null, linking?.operation_id ?? null, { enabled: !purchase });
   const form = useForm<InvoiceNoteInput, unknown, InvoiceNoteValues>({
     resolver: zodResolver(invoiceNoteSchema({ files: false, typed: typedAllowed ? "always" : "never" })),
     mode: "onTouched",
@@ -769,7 +770,7 @@ function EditForm({
           <TopAlertView alert={top.alert} onRefresh={() => void refresh()} />
         </div>
       ) : null}
-      {linking?.operation_id && chosen === linking.operation_id ? (
+      {linking?.operation_id && chosen === linking.operation_id && !isNotFound(asked.error) ? (
         <InfoNotice>{`Salve para ligar esta nota ${LINK_TARGETS[linking.operation]}.`}</InfoNotice>
       ) : null}
       <StepForm
