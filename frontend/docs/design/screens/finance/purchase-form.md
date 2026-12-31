@@ -1,6 +1,6 @@
 # Registrar compra
 
-**Route:** `/comercial/compras/nova` (optional `contrato`, `produtor`, `produto`, `safra` in the URL) · **Layout:** App · **Users:** the grain buyer and the office clerk, at the counter and by phone (a producer calls to fix part of a contract), the owner · **Permission to open:** owner or `purchase:create`; the pickers need `partner:read`, `product:read`, `harvest:read`, and, for the price, `board_price:read` and `contract:read`; the installments' conta needs nothing more · **Company kinds:** grain merchant only (on a farm the page shows the "not available" state, 6.7, without calling the API; company-kinds.md)
+**Route:** `/comercial/compras/nova` (optional `contrato`, `produtor`, `produto`, `safra`, `ticket` in the URL) · **Layout:** App · **Users:** the grain buyer and the office clerk, at the counter and by phone (a producer calls to fix part of a contract), the owner · **Permission to open:** owner or `purchase:create`; the pickers need `partner:read`, `product:read`, `harvest:read`, and, for the price, `board_price:read` and `contract:read`; the installments' conta needs nothing more · **Company kinds:** grain merchant only (on a farm the page shows the "not available" state, 6.7, without calling the API; company-kinds.md)
 
 Rules: `backend/crates/finance/docs/purchases-sales-withdrawals.md` (Purchase, Purchase and Sale usecases), `backend/crates/finance/docs/board-price-and-settings.md` (BoardPrice), `backend/crates/finance/docs/contracts.md` (Contract), `backend/crates/finance/docs/stock-and-pricing.md` (A producer's grain is one balance, Registering a purchase, Pricing, Titles, Examples), `docs/product/features/contract-payment-modalities.md` (AC-2, AC-4 to AC-6, AC-8, AC-11). Contract: `src/infra/http/purchase.rs` (`finance_purchase_register`) and `board_price.rs` (`finance_board_price_list`). Patterns: `design-system.md` 6.3, 6.12 (finance pickers), 6.13, 6.14, 7.1, 7.2, 7.5, 8, 9.
 
@@ -324,7 +324,7 @@ The form is already above the threshold of 6.20 (13 questions before the taxes).
 | 3 | O pagamento | "Como pagar", "Parcelas" | when priced (dropped for "Definir depois", 6.20) | `installments` |
 | 4 | Conferir | the groups of the steps, the "Resumo" (price, value, each tax, net), the due line, and the move of the stock | always | none |
 
-The review keeps the consequence sentence (what the stock and the conta do). **Draft:** `formId` is `compra-de-graos`; nothing is `sensitive`. **Errors to steps:** `producer_id`, `product_id`, `harvest_id`, `quantity`, `purchased_on`, `purchased_at`, `purchase_above_balance` to 1; `board_price_*`, `contract_*`, `withholding_tax_*` to 2; `installments_total_mismatch` to 3. **Link parameters** (`contrato`, `produtor`, `produto`, `safra`) answer step 1, so a form opened from a contract opens on step 2. "Registrar e adicionar outra" keeps the product, the harvest, the date, and the way of pricing, and so reopens on step 1 (the producer is cleared).
+The review keeps the consequence sentence (what the stock and the conta do). **Draft:** `formId` is `compra-de-graos`; nothing is `sensitive`. **Errors to steps:** `producer_id`, `product_id`, `harvest_id`, `quantity`, `purchased_on`, `purchased_at`, `purchase_above_balance` to 1; `board_price_*`, `contract_*`, `withholding_tax_*` to 2; `installments_total_mismatch` to 3. **Link parameters** (`contrato`, `produtor`, `produto`, `safra`, `ticket`) answer step 1, so a form opened from a contract opens on step 2. "Registrar e adicionar outra" keeps the product, the harvest, the date, and the way of pricing, and so reopens on step 1 (the producer is cleared).
 
 ## Open points
 
@@ -399,3 +399,36 @@ Wins over the text above, on the form and on "Definir preço". Rule: `backend/cr
 - After the refusal the balances are read again and the harvest stays the one that was refused, also when it was suggested. Another producer, product or harvest, or another quantity, takes the refusal away.
 - **A figure that reads as the balance is the balance.** 33.442,5 kg reads "557,38 sc", which is 33.442,8 kg: "Usar tudo", "Comprar 557,38 sc" and 557,38 typed all buy the 33.442,5 kg, and the form shows "(33.442,5 kg)"; 557,39 is refused. Only in sacas (kilos go as typed), and never when it would pass what is left of the contract by some grams.
 - A grain already bought may take some seconds to leave the balance shown; the API counts it, so its figure is then the smaller one. "Comprar" is not offered with a figure that covers what was refused.
+
+## Opened from a scale ticket (user, 2026-12-29)
+
+`docs/product/features/note-on-ticket.md`, AC-1 to AC-5. "Registrar compra" on the ticket's page (`screens/weighing/ticket.md`) opens `/comercial/compras/nova?ticket={id}`. Reads `GET /tickets/{id}` (`ticket:read`) and `GET /purchases` (`purchase:read`). The request says nothing about the ticket, and the ticket doesn't change.
+
+```
+| (i) Preenchido pelo ticket 48213, de 28/10/2026. Confira antes   |
+|     de registrar: nada foi salvo ainda.                          |
+| Produtor [ João da Silva v ]   Produto [ Milho v ]               |
+| Safra    [ Milho 2026    v ]   Data e hora: as in any purchase   |
+| (i) João da Silva já vendeu Milho desde 28/10/2026:              |
+|     495,00 sc em 30/10/2026. Ver a compra                        |
+| Quantidade [ 495,00 ] [ sc v ]                                   |
+```
+
+| Field | Comes from |
+|---|---|
+| Produtor, Produto | the partner and the grain linked to the ticket |
+| Safra | the harvest chosen on the ticket; "Sem safra" when a person left it so; otherwise today's suggestion, with "Sugerida" |
+| Quantidade | the final weight that went to the stock (`stock_weight_kg`; the net weight on a ticket posted before it was kept). In sacas, or in quilos when 2 decimals would round it (29.710,5 kg) |
+
+- The price, the date, the time and the answer about the note are never filled in from the ticket. Every field can be changed.
+- The day is the second weighing's, in Brasília.
+- The first notice goes away when the form is cleared for another purchase, and when a save may have happened (a lost answer, an earlier record): "nada foi salvo ainda" would no longer be true.
+- **Already sold:** the three latest purchases of the producer and the product from the ticket's day on, without the canceled and the undone ones, while the two fields are still the ticket's. It never blocks, and the links open in another tab. Without `purchase:read`, or when the list can't be read, it is absent.
+- With `contrato` in the same address the ticket is not read.
+
+| State | What the user sees |
+|---|---|
+| Reading the ticket | the page's skeleton, as for `contrato` |
+| Removed, of another company, or one that no purchase comes from (an exit, a pesagem avulsa, the company's grain, a product that isn't grain, out of the stock: only by an address typed by hand) | the empty form and the warning "Ticket não encontrado." |
+| The ticket can't be read | the empty form, "Não foi possível ler o ticket." and "Tentar de novo". What was typed stays while it fails; once the ticket is read, the form opens again filled by it |
+| Without `ticket:read` | the empty form, with no request and no message |
