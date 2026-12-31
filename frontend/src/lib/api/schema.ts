@@ -25800,6 +25800,34 @@ export interface components {
             /** @example Venda cancelada */
             reason: string;
         };
+        /** @description A reversal of the title, or of a part of it: no payment */
+        TitleReversalLineData: {
+            /**
+             * Format: int64
+             * @description Cents
+             * @example 16300
+             */
+            amount: number;
+            /**
+             * @description `null` when the system did it, or when the member is no longer found
+             * @example Maria
+             */
+            by_name: string | null;
+            /** Format: date */
+            on: string;
+            /** @example Soja */
+            product_name: string | null;
+            /**
+             * Format: uuid
+             * @description The purchase whose tax left a month's withheld-tax payable; `null` on any other reversal, as
+             *     the next two
+             */
+            purchase_id: string | null;
+            /** Format: date */
+            purchased_on: string | null;
+            /** @example Retenção saiu do mês */
+            reason: string;
+        };
         /** @description A payment that was reversed: the installment owes it again */
         TitleReversedPaymentData: {
             /**
@@ -25955,14 +25983,29 @@ export interface components {
             customer_credits?: components["schemas"]["TitleCustomerCreditData"][];
             /** @description Every "Encontro de contas" of the title, live and reversed, oldest first */
             encontros: components["schemas"]["TitleEncontroData"][];
+            /**
+             * @description Only on a month's withheld-tax payable: what leaves it is a reversal and its amount stays;
+             *     while `false`, it shrinks
+             */
+            guide_reversal_active?: boolean | null;
             partner_payment_account: components["schemas"]["TitlePaymentAccountData"] | null;
             /**
              * @description On a fixation's receivable more than one load shares, one of them undone: whose payment is
              *     reversed is chosen among them (`load_sale_id`); absent otherwise
              */
             payment_loads?: components["schemas"]["TitlePaymentLoadData"][];
+            /**
+             * @description What reversals took from the title, the oldest first, each once whatever the installments it
+             *     moved; its lines in `settlements` have `reversal`. Absent without one
+             */
+            reversals?: components["schemas"]["TitleReversalLineData"][];
             /** @description The payments that were reversed, the first reversed first; absent without one */
             reversed_payments?: components["schemas"]["TitleReversedPaymentData"][];
+            /**
+             * @description Only on a month's withheld-tax payable: once it has a payment, a new purchase of the month
+             *     opens another payable; while `false`, it grows
+             */
+            second_guide_active?: boolean | null;
             shareholder_mark: components["schemas"]["TitleShareholderMark"] | null;
             waiting_for_note?: components["schemas"]["TitleWaitingForNoteData"] | null;
         };

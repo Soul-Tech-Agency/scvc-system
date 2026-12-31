@@ -250,6 +250,22 @@ impl PurchaseRepository for PgPurchaseRepository {
         Ok(assemble(&self.pool, rows).await?.into_iter().next())
     }
 
+    async fn find_many(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<Purchase>, RepositoryError> {
+        let rows = sqlx::query_as::<_, PurchaseRow>(concat!(
+            select_purchases!(),
+            " WHERE p.company_id = $1 AND p.id = ANY($2) ORDER BY p.id"
+        ))
+        .bind(company_id)
+        .bind(ids)
+        .fetch_all(&self.pool)
+        .await?;
+        assemble(&self.pool, rows).await
+    }
+
     async fn of_contract(
         &self,
         company_id: Uuid,

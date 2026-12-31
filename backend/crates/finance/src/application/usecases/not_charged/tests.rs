@@ -1015,6 +1015,7 @@ async fn the_reverse_of_an_intercompany_not_charged_points_to_the_pair_route() {
             reversal_reason: None,
             intercompany_settlement_id: None,
             reason_code: None,
+            purchase_id: None,
         },
     )
     .unwrap();
@@ -1150,6 +1151,7 @@ async fn the_reverse_route_does_not_reverse_a_barter_offset() {
             reversal_reason: None,
             intercompany_settlement_id: None,
             reason_code: None,
+            purchase_id: None,
         },
     )
     .unwrap();
@@ -1804,6 +1806,7 @@ async fn a_title_whose_only_offset_history_is_a_reversed_barter_can_still_be_pur
         reversal_reason: None,
         intercompany_settlement_id: None,
         reason_code: None,
+        purchase_id: None,
     })
     .unwrap();
     let settlement = Settlement::restore(SettlementRecord {

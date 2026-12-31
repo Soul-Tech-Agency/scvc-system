@@ -32,6 +32,20 @@ impl PurchaseRepository for FakeFinance {
             .cloned())
     }
 
+    async fn find_many(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<Purchase>, RepositoryError> {
+        Ok(self
+            .state()
+            .purchases
+            .iter()
+            .filter(|purchase| purchase.company_id() == company_id && ids.contains(&purchase.id()))
+            .cloned()
+            .collect())
+    }
+
     async fn list(
         &self,
         company_id: Uuid,

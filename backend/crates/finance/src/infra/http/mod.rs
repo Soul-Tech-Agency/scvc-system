@@ -1349,6 +1349,7 @@ pub struct StatementsApiDoc;
         title::TitlePaymentAccountHolderData,
         title::TitlePaymentAccountData,
         title::TitleWithPaymentAccountData,
+        title::TitleReversalLineData,
         title::TitleReversedPaymentData,
         title::TitleWaitingForNoteData,
         title::TitleWithPaymentAccountBody,
