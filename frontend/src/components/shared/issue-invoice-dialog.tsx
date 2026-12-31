@@ -84,6 +84,7 @@ export const ISSUE_TEXTS = {
   chooseRecipient: "Escolha o CNPJ do comprador para esta nota.",
   unnamed: "Sem nome",
   withoutAddress: "Falta endereço",
+  rejectedRecipient: "CNPJ da nota rejeitada",
   recipientsError: "Não foi possível carregar os CNPJs do comprador.",
   recipientsRetry: "Tentar de novo",
 } as const;
@@ -122,12 +123,19 @@ function describeSale(sale: IssueInvoiceSale): string {
   return `Venda de ${sale.quantityText}${product}${buyer}.`;
 }
 
-function recipientOption({ id, unit_name, document, missing }: IssueRecipient): RadioFieldOption {
-  const number = formatDocument(document);
+function recipientOption(
+  { id, unit_name, document, missing }: IssueRecipient,
+  rejectedDocument: string | null,
+): RadioFieldOption {
+  const details = [
+    formatDocument(document),
+    document === rejectedDocument ? ISSUE_TEXTS.rejectedRecipient : null,
+    missing.includes("address") ? ISSUE_TEXTS.withoutAddress : null,
+  ];
   return {
     value: id,
     label: unit_name ?? ISSUE_TEXTS.unnamed,
-    description: missing.includes("address") ? `${number} · ${ISSUE_TEXTS.withoutAddress}` : number,
+    description: details.filter(Boolean).join(" · "),
   };
 }
 
@@ -189,6 +197,7 @@ export type IssueInvoiceDialogProps = {
   sale: IssueInvoiceSale;
   secondNoteConfirmed: boolean;
   choosesRecipient?: boolean;
+  rejectedDocument?: string | null;
   onIssued: (invoice: Invoice) => void;
   onCheckNotes: () => void;
   onSaleOutdated: () => void;
@@ -201,6 +210,7 @@ export function IssueInvoiceDialog({
   sale,
   secondNoteConfirmed,
   choosesRecipient = false,
+  rejectedDocument = null,
   onIssued,
   onCheckNotes,
   onSaleOutdated,
@@ -218,7 +228,7 @@ export function IssueInvoiceDialog({
   const [showUfErrors, setShowUfErrors] = useState(false);
   const [secondNote, setSecondNote] = useState(secondNoteConfirmed);
   const [asksRecipient, setAsksRecipient] = useState(choosesRecipient);
-  const [focusesRecipient, setFocusesRecipient] = useState(false);
+  const [focusesRecipient, setFocusesRecipient] = useState(choosesRecipient);
   const [wasOpen, setWasOpen] = useState(open);
   const returnFocus = useReturnFocus(onCloseAutoFocus);
   const form = useForm<IssueInvoiceValues>({
@@ -286,7 +296,7 @@ export function IssueInvoiceDialog({
       setShowUfErrors(false);
       setSecondNote(secondNoteConfirmed);
       setAsksRecipient(choosesRecipient);
-      setFocusesRecipient(false);
+      setFocusesRecipient(choosesRecipient);
       form.reset(EMPTY_VALUES);
     }
   }
@@ -518,7 +528,8 @@ export function IssueInvoiceDialog({
         onOpenAutoFocus={(event) => {
           returnFocus.onOpenAutoFocus();
           event.preventDefault();
-          form.setFocus("additional_info");
+          if (!choosesRecipient) form.setFocus("additional_info");
+          else if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus();
         }}
         onCloseAutoFocus={returnFocus.onCloseAutoFocus}
       >
@@ -555,7 +566,7 @@ export function IssueInvoiceDialog({
                   control={form.control}
                   name="recipient"
                   legend={ISSUE_TEXTS.recipient}
-                  options={documents.map(recipientOption)}
+                  options={documents.map((item) => recipientOption(item, rejectedDocument))}
                   onValueChange={() => {
                     form.clearErrors("recipient");
                     setFocusesRecipient(false);
@@ -641,7 +652,7 @@ export function IssueInvoiceDialog({
             <p aria-live="polite" className="sr-only">
               {sending
                 ? ISSUE_TEXTS.sending
-                : needsChoice && documents.length > 0 && !refusal
+                : needsChoice && documents.length > 0 && !recipients.isFetching && !refusal
                   ? ISSUE_TEXTS.chooseRecipient
                   : showUfErrors && missingUfs > 0
                     ? missingUfsText(missingUfs)

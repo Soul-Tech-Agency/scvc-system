@@ -40,11 +40,13 @@ function listInvoices(pages: Invoice[][], seen: URLSearchParams[] = []) {
   return seen;
 }
 
+const RECIPIENTS = [
+  { id: "n", unit_name: "Filial Norte", document: "11222333000262", missing: [] },
+  { id: "m", unit_name: null, document: "11222333000181", missing: [] },
+];
+
 function listRecipients(count: number) {
-  const documents = [
-    { id: "n", unit_name: "Filial Norte", document: "11222333000262", missing: [] },
-    { id: "m", unit_name: null, document: "11222333000181", missing: [] },
-  ].slice(0, count);
+  const documents = RECIPIENTS.slice(0, count);
   const asked: string[] = [];
   server.use(
     http.get("/invoices/issue/recipients", ({ request, response }) => {
@@ -162,7 +164,7 @@ describe("OperationInvoices on a sale", () => {
   });
 
   it("issues to another CNPJ of the buyer after a rejection, choosing first, and then drops the notice", async () => {
-    const rejected = anInvoice({ issue: anIssue({ status: "rejected" }) });
+    const rejected = anInvoice({ recipient_document: "11222333000181", issue: anIssue({ status: "rejected" }) });
     const issued = anInvoice({ id: "01960000-0000-7000-8000-0000000000db", number: "13" });
     const sent: unknown[] = [];
     let notes = [rejected];
@@ -175,7 +177,7 @@ describe("OperationInvoices on a sale", () => {
         return response(201).json({ data: issued });
       }),
     );
-    renderSale();
+    const { queryClient } = renderSale();
 
     const elsewhere = await screen.findByRole("button", { name: "Emitir para outro CNPJ" });
     expect(asked[0]).toBe(SALE_ID);
@@ -183,10 +185,30 @@ describe("OperationInvoices on a sale", () => {
     await userEvent.click(elsewhere);
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(elsewhere).toHaveFocus());
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
 
+    const choose = "Escolha o CNPJ do comprador para esta nota.";
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    server.use(
+      http.get("/invoices/issue/recipients", async ({ response }) => {
+        await held;
+        return response(200).json({ data: { documents: RECIPIENTS } });
+      }),
+    );
     await userEvent.click(elsewhere);
     const dialog = await screen.findByRole("dialog", { name: "Emitir nota fiscal" });
-    await userEvent.click(await within(dialog).findByRole("radio", { name: "Filial Norte" }));
+    expect(dialog).toHaveFocus();
+    expect(within(dialog).queryByText(choose)).not.toBeInTheDocument();
+    release();
+    expect(await within(dialog).findByText(choose)).toHaveAttribute("aria-live", "polite");
+    const north = within(dialog).getByRole("radio", { name: "Filial Norte" });
+    await waitFor(() => expect(north).toHaveFocus());
+    expect(north).toHaveAccessibleDescription("11.222.333/0002-62");
+    const refused = within(dialog).getByRole("radio", { name: "Sem nome" });
+    expect(refused).toHaveAccessibleDescription("11.222.333/0001-81 · CNPJ da nota rejeitada");
+    expect(refused).toBeEnabled();
+    await userEvent.click(north);
     expect(sent).toEqual([]);
     await userEvent.click(within(dialog).getByRole("button", { name: "Emitir nota" }));
 
