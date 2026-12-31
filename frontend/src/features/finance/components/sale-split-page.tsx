@@ -37,6 +37,7 @@ import { valueOf } from "@/lib/grain-value";
 import { notify } from "@/lib/notify";
 import { usePageError } from "@/lib/page-hold";
 import { harvestText } from "@/lib/records/harvests";
+import { returnedAdvance } from "@/lib/records/returned-advance";
 import { useMediaQuery } from "@/lib/use-media-query";
 
 import { useContractCandidates } from "../api/contracts";
@@ -113,6 +114,7 @@ export const SALE_SPLIT_TEXTS = {
   fixations: "Preço pelas fixações do contrato",
   locked: "Linha travada",
   settled: "Esta venda já tem recebimento. Estorne as baixas para mudar a divisão.",
+  deducted: "Esta venda tem abatimento de adiantamento. Desfaça o abatimento para mudar a divisão.",
   seeTitle: "Ver a conta",
   fixationPaid: "A conta da fixação já tem baixa: a parte paga não pode sair deste contrato.",
   fixationBelow:
@@ -434,6 +436,7 @@ function SplitEditor({
       ? SALE_SPLIT_TEXTS.dueUnread
       : standardDue.sentence;
   const hasLocked = hasSettledPart(sale);
+  const lockedText = advice(returnedAdvance(sale) > 0 ? SALE_SPLIT_TEXTS.deducted : SALE_SPLIT_TEXTS.settled);
   const openContracts = useContractCandidates(
     { kind: "sale", partnerId: sale.buyer_id, productId: sale.product_id, harvestId: sale.harvest_id },
     { enabled: sale.status === "pending" && sale.allocations.length === 0 },
@@ -597,7 +600,7 @@ function SplitEditor({
               {row.name}
             </span>
           </p>
-          <p className="text-sm text-muted-foreground">{advice(SALE_SPLIT_TEXTS.settled)}</p>
+          <p className="text-sm text-muted-foreground">{lockedText}</p>
           {row.lockedTitle && canSeeTitles ? (
             <TextLink href={titleHref(row.lockedTitle, "receivable")} className="self-start text-sm">
               {SALE_SPLIT_TEXTS.seeTitle}
@@ -790,7 +793,7 @@ function SplitEditor({
         <InfoNotice
           messages={[
             SALE_SPLIT_TEXTS.byHand,
-            ...(hasLocked ? [advice(SALE_SPLIT_TEXTS.settled)] : []),
+            ...(hasLocked ? [lockedText] : []),
             ...(start.suggested ? [SALE_SPLIT_TEXTS.suggested] : []),
             ...(hasByValue ? [SALE_SPLIT_TEXTS.byValue] : []),
           ]}

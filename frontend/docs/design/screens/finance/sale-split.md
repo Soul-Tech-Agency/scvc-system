@@ -120,7 +120,7 @@ Phone (360 px): each line is a bordered block: "Contrato 1" as its heading with 
 | The sale has a note Processando or Autorizada (D7.f, D11) | `warning` | "Esta venda já tem nota fiscal. A divisão só muda como correção, com o motivo, e sem mudar o valor total nem as parcelas da nota." (Q-10 (a), decided) | none; the reason field shows (below) |
 | Always (#159 AC-9), the first of them | `info` | "A divisão entre contratos é feita por você. Confira as quantidades." | none |
 | The sale has neither contract nor price, and its buyer has an open contract by value of that product and harvest | `info` | "O comprador tem contrato por valor aberto. Ele só recebe a carga inteira, por isso não aparece aqui: para usar, abra a venda e clique em "Definir comprador e preço"." | none. The load waits in the bell also for this contract, and the picker leaves it out (the API refuses a part in it) |
-| A line is locked by a payment (below) | `info` | "Esta venda já tem recebimento. Estorne as baixas para mudar a divisão." (approved text) | "Ver a conta" per locked line, in the line |
+| A line is locked by a payment (below) | `info` | "Esta venda já tem recebimento. Estorne as baixas para mudar a divisão." (approved text); when only an advance paid it, "Esta venda tem abatimento de adiantamento. Desfaça o abatimento para mudar a divisão." | "Ver a conta" per locked line, in the line |
 
 ## The lines
 

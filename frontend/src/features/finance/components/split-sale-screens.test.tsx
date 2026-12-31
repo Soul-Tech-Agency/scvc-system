@@ -264,6 +264,34 @@ describe("a split sale's page", () => {
     ).toBeInTheDocument();
   });
 
+  it.each([
+    [
+      "part of it",
+      57_280_200,
+      1_000_000,
+      "Uma parte desta venda tem abatimento de adiantamento. Desfaça o abatimento para mudar essa parte.",
+    ],
+    [
+      "all of it",
+      0,
+      1_000_000,
+      "Esta venda tem abatimento de adiantamento. Desfaça o abatimento para mudar a divisão.",
+    ],
+    ["it, with a baixa too", 0, 1_500_000, "Esta venda já tem recebimento. Estorne as baixas para mudar a divisão."],
+  ])("says how to free a division whose advance paid %s", async (_, rest, settled, text) => {
+    const [part] = split.allocations;
+    serveSale(() => ({
+      ...split,
+      status: "priced",
+      unallocated_quantity: rest,
+      allocations: [
+        { ...part, title_has_settlements: true, title_settled_amount: settled, title_advance_amount: 1_000_000 },
+      ],
+    }));
+    renderPage(<SalePage id={SALE_ID} />);
+    expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+
   it("still promises a free change to a sale that only has a test note", async () => {
     server.use(http.get("/invoices", ({ response }) => response(200).json(pageOf([anInvoice()]))));
     serveSale(() => ({ ...split, status: "priced" }));
