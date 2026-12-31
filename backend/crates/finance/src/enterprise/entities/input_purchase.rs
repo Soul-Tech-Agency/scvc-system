@@ -252,6 +252,10 @@ impl InputPurchase {
         self.awaits_delivery
     }
 
+    pub fn wait_for_delivery(&mut self) {
+        self.awaits_delivery = true;
+    }
+
     /// Who undid the purchase here, and why; one undone by the stock has only its `status`.
     pub fn undone(&self) -> Option<&InputUndo> {
         self.undone.as_ref()

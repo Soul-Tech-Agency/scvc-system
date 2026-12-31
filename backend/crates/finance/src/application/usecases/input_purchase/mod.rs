@@ -16,6 +16,10 @@ use crate::enterprise::entities::input_delivery::Deliveries;
 use crate::enterprise::entities::input_purchase::InputPurchase;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
+/// Registering a purchase whose goods didn't come yet. Turned on one release after everything that
+/// reads such a purchase is live.
+pub const INPUT_RECEIPT_ACTIVE: bool = false;
+
 pub fn input_purchase_json(purchase: &InputPurchase) -> serde_json::Value {
     json!({
         "id": purchase.id(),
@@ -38,6 +42,7 @@ pub fn input_purchase_json(purchase: &InputPurchase) -> serde_json::Value {
         "purchase_request_id": purchase.purchase_request_id(),
         "freight_value": purchase.freight_value(),
         "freight_id": purchase.freight_id(),
+        "awaits_delivery": purchase.awaits_delivery(),
         "created_at": purchase.created_at(),
     })
 }

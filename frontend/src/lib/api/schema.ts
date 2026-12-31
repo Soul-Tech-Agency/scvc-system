@@ -21621,6 +21621,8 @@ export interface components {
             weight_confirmed?: boolean | null;
         };
         RegisterInputPurchaseBody: {
+            /** @description `true`: the goods didn't come yet; else they enter the stock now */
+            awaits_delivery?: boolean | null;
             /** Format: uuid */
             category_id: string;
             freight?: components["schemas"]["InputPurchaseFreightBody"] | null;
@@ -24678,6 +24680,11 @@ export interface components {
              * @example 350
              */
             drying_cleaning_fee_per_sack: number | null;
+            /**
+             * @description An input purchase may be registered before its goods come (`awaits_delivery`)
+             * @example false
+             */
+            input_receipts_active?: boolean;
             /**
              * Format: int32
              * @example 3
@@ -52976,7 +52983,7 @@ export interface operations {
                     "application/json": components["schemas"]["InputPurchaseBody"];
                 };
             };
-            /** @description The input purchase and its payable; `inventory` then registers one entry per item in the company's own stock */
+            /** @description The input purchase and its payable; `inventory` then registers one entry per item in the company's own stock, or none yet with `awaits_delivery` */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -53030,7 +53037,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`), or the month of a bill already checked (`period_closed`); A grain product (`product_is_grain`), an income category (`category_kind_mismatch`), installments that don't add up (`installments_total_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`), changed since the version sent (`purchase_request_changed`), or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`); the `Idempotency-Key` already saved a purchase with another body (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`) */
+            /** @description The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`), or the month of a bill already checked (`period_closed`); A grain product (`product_is_grain`), an income category (`category_kind_mismatch`), installments that don't add up (`installments_total_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`), changed since the version sent (`purchase_request_changed`), or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`); `awaits_delivery` before it can be used (`input_receipt_unavailable`); the `Idempotency-Key` already saved a purchase with another body (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;

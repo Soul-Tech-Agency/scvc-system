@@ -2970,6 +2970,40 @@ async fn a_purchase_nothing_came_of_is_undone_over_http(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_purchase_to_come_is_refused_over_http_until_the_settings_say_it_may(pool: PgPool) {
+    let api = api(&pool).await;
+    let fuel = api.category("Combustível").await;
+    let body = |awaits: Value| {
+        json!({
+            "supplier_id": api.supplier, "purchased_on": "2026-03-10", "category_id": fuel,
+            "items": [{ "product_id": api.diesel, "quantity": 1_000, "cost": 600 }],
+            "installments": [{ "due_on": "2026-04-10", "amount": 600 }],
+            "awaits_delivery": awaits
+        })
+    };
+
+    let settings = api.ok(Method::GET, "/finance/settings", None).await;
+    let refused = api
+        .error(Method::POST, "/input-purchases", Some(body(json!(true))))
+        .await;
+    let none = api.ok(Method::GET, "/input-purchases", None).await;
+
+    assert_eq!(settings["data"]["input_receipts_active"], false);
+    assert_eq!(
+        refused,
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "input_receipt_unavailable".to_string()
+        )
+    );
+    assert_eq!(none["data"], json!([]));
+    for arrived in [json!(false), Value::Null] {
+        let purchase = api.created("/input-purchases", body(arrived)).await;
+        assert_eq!(purchase["awaits_delivery"], false);
+    }
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_bought_seed_answers_with_the_package_of_its_own_purchase(pool: PgPool) {
     let api = api(&pool).await;
     let inputs = api.category("Outras despesas").await;

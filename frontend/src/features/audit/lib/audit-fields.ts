@@ -183,6 +183,7 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
   automatic: "Automático",
   average_purchase_price: "Preço médio de compra",
   average_sale_price: "Preço médio de venda",
+  awaits_delivery: "Ainda não chegou",
   balance_after: "Saldo depois",
   balance_before: "Saldo antes",
   bank: "Dados bancários",

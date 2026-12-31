@@ -706,6 +706,26 @@ async fn a_replayed_input_purchase_pays_and_stocks_once(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_replay_says_that_the_goods_are_to_come_and_another_answer_is_another_body(pool: PgPool) {
+    let http = Http::new(&pool).await;
+    let case = input_purchase(&http).await;
+    let (clerk, key) = (case.clerk(&http), Uuid::now_v7());
+    case.saved(&http, &clerk, Some(key)).await;
+    sqlx::query("UPDATE finance.input_purchases SET awaits_delivery = true")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let mut other = case.body.clone();
+    other["awaits_delivery"] = json!(true);
+
+    let again = case.repeated(&http, &clerk, key).await;
+    let refused = case.refused(&http, &clerk, key, &other).await;
+
+    assert_eq!(again["data"]["awaits_delivery"], true);
+    assert_eq!(refused, "idempotency_key_reused");
+}
+
+#[sqlx::test(migrations = false)]
 async fn the_carrier_freight_of_an_input_purchase_is_saved_with_it_and_stays(pool: PgPool) {
     let http = Http::new(&pool).await;
     let case = input_purchase(&http).await;

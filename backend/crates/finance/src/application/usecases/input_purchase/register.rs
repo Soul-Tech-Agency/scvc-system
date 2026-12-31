@@ -8,7 +8,7 @@ use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{input_purchase_json, label_ids};
+use super::{INPUT_RECEIPT_ACTIVE, input_purchase_json, label_ids};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::card::used::with_card;
 pub use crate::application::usecases::commercial::PaidFromInput;
@@ -64,6 +64,8 @@ pub struct RegisterInputPurchaseRequest {
     pub retry: Option<RequestKey>,
     pub purchase_request_id: Option<Uuid>,
     pub purchase_request_version: Option<i64>,
+    /// The goods didn't come yet: they enter the stock when they are received.
+    pub awaits_delivery: bool,
 }
 
 pub struct RegisterInputPurchaseResponse {
@@ -76,6 +78,7 @@ pub struct RegisterInputPurchaseResponse {
 pub struct RegisterInputPurchaseUseCase {
     repositories: Repositories,
     ports: Ports,
+    receipts: bool,
 }
 
 fn describe(purchase: &InputPurchase) -> String {
@@ -126,6 +129,7 @@ impl RegisterInputPurchaseUseCase {
         Self {
             repositories,
             ports,
+            receipts: INPUT_RECEIPT_ACTIVE,
         }
     }
 
@@ -170,6 +174,12 @@ impl RegisterInputPurchaseUseCase {
         request: &RegisterInputPurchaseRequest,
         attempt: Option<&Attempt>,
     ) -> Result<RegisterInputPurchaseResponse, UseCaseError> {
+        if request.awaits_delivery && !self.receipts {
+            return Err(rule(
+                "input_receipt_unavailable",
+                "Ainda não é possível registrar uma compra que não chegou.",
+            ));
+        }
         for item in &request.items {
             capped_money("items", item.cost)?;
         }
@@ -189,6 +199,9 @@ impl RegisterInputPurchaseUseCase {
             items,
         })?;
         purchase.name_purchase_request(request.purchase_request_id);
+        if request.awaits_delivery {
+            purchase.wait_for_delivery();
+        }
         let mut freight = None;
         if let Some(input) = request.freight {
             purchase.add_freight(capped_money("freight.value", input.value)?)?;
@@ -318,25 +331,27 @@ impl RegisterInputPurchaseUseCase {
             .after(after)
             .subject_ids([purchase.supplier_id()]),
         );
-        changes.events.push(EventEnvelope::new(
-            actor,
-            &InputPurchaseRegistered {
-                input_purchase_id: purchase.id(),
-                input_receipt_id: None,
-                company_id: actor.company_id(),
-                occurred_at: start_of(purchase.purchased_on()),
-                items: purchase
-                    .items()
-                    .iter()
-                    .zip(purchase.stock_costs())
-                    .map(|(item, cost)| EventItem {
-                        product_id: item.product_id(),
-                        quantity: item.quantity(),
-                        cost,
-                    })
-                    .collect(),
-            },
-        ));
+        if !purchase.awaits_delivery() {
+            changes.events.push(EventEnvelope::new(
+                actor,
+                &InputPurchaseRegistered {
+                    input_purchase_id: purchase.id(),
+                    input_receipt_id: None,
+                    company_id: actor.company_id(),
+                    occurred_at: start_of(purchase.purchased_on()),
+                    items: purchase
+                        .items()
+                        .iter()
+                        .zip(purchase.stock_costs())
+                        .map(|(item, cost)| EventItem {
+                            product_id: item.product_id(),
+                            quantity: item.quantity(),
+                            cost,
+                        })
+                        .collect(),
+                },
+            ));
+        }
         changes.idempotency = attempt.map(|attempt| (attempt.clone(), purchase.id()));
         changes
             .events
@@ -394,6 +409,16 @@ impl RegisterInputPurchaseUseCase {
 }
 
 #[cfg(test)]
+impl RegisterInputPurchaseUseCase {
+    pub(crate) fn with_receipts(self) -> Self {
+        Self {
+            receipts: true,
+            ..self
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use std::sync::Arc;
 
@@ -403,6 +428,7 @@ mod tests {
     use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
     use crate::application::ports::product_catalog::ProductInfo;
     use crate::application::usecases::fixtures::{Kit, WITHOUT_PAY, date, decode};
+    use crate::enterprise::entities::title::Title;
     use crate::enterprise::value_objects::cash_direction::CashDirection;
     use crate::enterprise::value_objects::installment_status::InstallmentStatus;
 
@@ -426,7 +452,137 @@ mod tests {
             freight: None,
             purchase_request_id: None,
             purchase_request_version: None,
+            awaits_delivery: false,
         }
+    }
+
+    /// Bought from a supplier, for a purchase request, with a carrier to pay.
+    fn delivered_by_a_carrier(
+        kit: &Kit,
+        purchase_request_id: Uuid,
+        awaits_delivery: bool,
+    ) -> RegisterInputPurchaseRequest {
+        RegisterInputPurchaseRequest {
+            freight: freight(Some(kit.carrier)),
+            purchase_request_id: Some(purchase_request_id),
+            awaits_delivery,
+            ..request(kit)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_purchase_to_come_is_refused_and_saves_nothing_while_receiving_is_off() {
+        let kit = Kit::new();
+
+        let refused =
+            RegisterInputPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &kit.owner(),
+                    RegisterInputPurchaseRequest {
+                        awaits_delivery: true,
+                        ..request(&kit)
+                    },
+                )
+                .await;
+
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "input_receipt_unavailable",
+                ..
+            }))
+        ));
+        assert_eq!(kit.store.commits(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_purchase_to_come_has_its_bills_and_its_request_and_tells_the_stock_nothing() {
+        for awaits_delivery in [true, false] {
+            let kit = Kit::new();
+            let asked = kit.purchase_request("012/2026", "bought");
+
+            let purchase =
+                RegisterInputPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                    .with_receipts()
+                    .handle(
+                        &kit.owner(),
+                        delivered_by_a_carrier(&kit, asked, awaits_delivery),
+                    )
+                    .await
+                    .unwrap()
+                    .data;
+
+            assert_eq!(purchase.awaits_delivery(), awaits_delivery);
+            let mut bills: Vec<i64> = kit.store.titles().iter().map(Title::amount).collect();
+            bills.sort_unstable();
+            assert_eq!(bills, [100_000, 1_200_000]);
+            assert_eq!(kit.store.state().freights.len(), 1);
+            let told: Vec<String> = kit
+                .store
+                .events()
+                .into_iter()
+                .map(|event| event.event_type)
+                .collect();
+            let stock = "InputPurchaseRegistered".to_string();
+            assert_eq!(told.contains(&stock), !awaits_delivery);
+            assert_eq!(told.len(), if awaits_delivery { 1 } else { 2 });
+            let after = kit.store.actions()[0].after.clone().unwrap();
+            assert_eq!(after["input_purchase"]["awaits_delivery"], awaits_delivery);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_purchase_to_come_may_be_paid_in_the_register() {
+        let kit = Kit::new();
+        let account = kit.account("Caixa", 0);
+
+        RegisterInputPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .with_receipts()
+            .handle(
+                &kit.owner(),
+                RegisterInputPurchaseRequest {
+                    installments: None,
+                    paid_from: Some(PaidFromInput {
+                        card_id: None,
+                        installments: None,
+                        account_id: account.id(),
+                        settled_on: date("2026-03-10"),
+                    }),
+                    awaits_delivery: true,
+                    ..request(&kit)
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(kit.store.titles()[0].status(), InstallmentStatus::Settled);
+        assert!(kit.store.events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_same_key_answers_the_purchase_to_come_and_saves_it_once() {
+        let kit = Kit::new();
+        let clerk = kit.member(&["input_purchase:create"]);
+        let usecase =
+            RegisterInputPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .with_receipts();
+        let retry = RequestKey {
+            key: Uuid::now_v7(),
+            request_hash: "same".to_string(),
+        };
+        let keyed = || RegisterInputPurchaseRequest {
+            retry: Some(retry.clone()),
+            awaits_delivery: true,
+            ..request(&kit)
+        };
+
+        let saved = usecase.handle(&clerk, keyed()).await.unwrap();
+        let again = usecase.handle(&clerk, keyed()).await.unwrap();
+
+        assert!(again.replayed);
+        assert_eq!(again.data.id(), saved.data.id());
+        assert!(saved.data.awaits_delivery() && again.data.awaits_delivery());
+        assert_eq!(kit.store.commits(), 1);
     }
 
     #[tokio::test]
@@ -860,19 +1016,22 @@ mod tests {
         kit.store.close_month(kit.company_id, date("2026-02-01"));
         kit.store.close_month(Uuid::now_v7(), date("2026-03-01"));
         let usecase =
-            RegisterInputPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone());
+            RegisterInputPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .with_receipts();
         let on = |day: &str| {
             let mut request = request(&kit);
             request.purchased_on = date(day);
             request
         };
 
-        let refused = usecase.handle(&kit.owner(), on("2026-02-28")).await;
-
-        assert!(matches!(
-            refused,
-            Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-02-01")
-        ));
+        for awaits_delivery in [false, true] {
+            let mut late = on("2026-02-28");
+            late.awaits_delivery = awaits_delivery;
+            assert!(matches!(
+                usecase.handle(&kit.owner(), late).await,
+                Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-02-01")
+            ));
+        }
         assert_eq!(kit.store.commits(), 0);
         assert!(kit.store.events().is_empty());
         usecase

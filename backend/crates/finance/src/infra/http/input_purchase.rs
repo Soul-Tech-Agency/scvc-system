@@ -99,6 +99,8 @@ pub struct RegisterInputPurchaseBody {
     purchase_request_id: Option<Uuid>,
     /// That purchase request's version the caller saw; refused if it is another now
     purchase_request_version: Option<i64>,
+    /// `true`: the goods didn't come yet; else they enter the stock now
+    awaits_delivery: Option<bool>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -404,13 +406,13 @@ pub struct InputPurchaseListQuery {
     ),
     responses(
         (status = 200, description = "The same `Idempotency-Key` and body again: the input purchase the first request saved, as it is now, with `barter_contract_id` always `null`, and the payable's fields `null` for a caller without `input_purchase:read`; nothing is saved, and `inventory` registers no other entry", body = InputPurchaseBody),
-        (status = 201, description = "The input purchase and its payable; `inventory` then registers one entry per item in the company's own stock", body = InputPurchaseBody),
+        (status = 201, description = "The input purchase and its payable; `inventory` then registers one entry per item in the company's own stock, or none yet with `awaits_delivery`", body = InputPurchaseBody),
         (status = 400, description = "Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `input_purchase:create`, or `freight:create` when the freight is of a carrier (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The card, or: The supplier, the carrier, a product, the category, the account, or the purchase request (`purchase_request_id`) doesn't exist in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "`card_id` debits another account than `account_id`, or has another account of its own (`card_account_changed`); The category or the account was removed at the same time, or another expense of the same purchase request is being registered (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`), or the month of a bill already checked (`period_closed`); A grain product (`product_is_grain`), an income category (`category_kind_mismatch`), installments that don't add up (`installments_total_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`), changed since the version sent (`purchase_request_changed`), or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`); the `Idempotency-Key` already saved a purchase with another body (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`)", body = ErrorBody),
+        (status = 422, description = "The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`), or the month of a bill already checked (`period_closed`); A grain product (`product_is_grain`), an income category (`category_kind_mismatch`), installments that don't add up (`installments_total_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`), changed since the version sent (`purchase_request_changed`), or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`); `awaits_delivery` before it can be used (`input_receipt_unavailable`); the `Idempotency-Key` already saved a purchase with another body (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -443,6 +445,7 @@ pub async fn register(
                     freight: body.freight.map(Into::into),
                     purchase_request_id: body.purchase_request_id,
                     purchase_request_version: body.purchase_request_version,
+                    awaits_delivery: body.awaits_delivery.unwrap_or_default(),
                 },
             )
             .await?;

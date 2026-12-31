@@ -4,7 +4,7 @@
 
 A purchase of supplies (fuel, fertilizer, seeds, parts...) is registered once, in `finance`, usually from the supplier's nota fiscal: the supplier, the items with their quantities and total costs, and how it is paid.
 
-- In one transaction, `register` saves the `InputPurchase`, its payable to the supplier, and the `InputPurchaseRegistered` event. `inventory` then registers one `Entry` per item, with its cost, in the company's own stock, which updates the item's average cost.
+- In one transaction, `register` saves the `InputPurchase`, its payable to the supplier, and, unless the goods are still to come, the `InputPurchaseRegistered` event. `inventory` then registers one `Entry` per item, with its cost, in the company's own stock, which updates the item's average cost.
 - Without a nota, it is the same, with `invoice_number` empty. When it was already paid, the request says from which account and on which date, and the payable is settled in the same transaction.
 - **Freight** (FAZ-27, FAZ-P4, 2026-12-29). A purchase takes an optional freight, which is part of the cost of what was bought. It is either in the supplier's own nota, and then in the same payable, or of a carrier, and then a `Freight` with a payable of its own (see `docs/freights.md`), due on its own date and saved in the same transaction.
   - It is shared among the items by value: `floor(freight × item cost ÷ items' total)`, and the cents left go to the largest item (the first of equal ones), so the shares add up exactly. R$ 1.000 on items of R$ 6.000 and R$ 4.000 is R$ 600 and R$ 400.
@@ -14,7 +14,9 @@ A purchase of supplies (fuel, fertilizer, seeds, parts...) is registered once, i
   - Undoing the purchase takes the freight out of the stock with the entries, and removes the carrier's freight and reverses its payable ("Estornada"). While that payable has settlements, the stock refuses the undo as it does for the supplier's (`check_undo`, `title_has_settlements`). A payment registered between the stock's reversal and its event keeps the freight and its payable, with `freight_kept` in the audit; the purchase's status and its purchase request follow only the supplier's payable, so the purchase is `Canceled` and the request is free again. What is still open of that freight is in the forecast's `undone` (`docs/cash-forecast.md`).
   - A purchase from before has no freight: its cost doesn't change, and a freight registered on its own is not linked to it.
 - **The package of a seed** (#107, AC-43 to AC-45; user, 2026-12-30). Each item keeps the `package_grams` its product had when the purchase was registered, so that the page reads "800 kg (40 embalagens de 20 kg)". The quantity is always what was typed, in grams, and nothing is worked out from the package: not the stock, not the costs. Changing or clearing the product's package later changes no saved purchase. `null` in a product without a package and in every purchase from before.
-- **What is still to come** (#107, part 1a). A purchase with `awaits_delivery` enters the stock at each receipt, and one without it entered whole at its register. No route writes `awaits_delivery`, a receipt, or a closing yet: every purchase reads `received`, and the switch `INPUT_RECEIPT_ACTIVE` comes with the register (part 4).
+- **What is still to come** (#107, part 1a). A purchase with `awaits_delivery` enters the stock at each receipt, and one without it entered whole at its register. No route writes a receipt or a closing yet.
+  - **The register asks** (`awaits_delivery`: `true` for "Ainda não chegou"; absent, `null` or `false` for "Já chegou"). With `true`, the payables, the payment, the freight, the purchase request, and the closed month are the same, and only `InputPurchaseRegistered` isn't sent. The register's answer has `awaits_delivery: true` only when the purchase waits.
+  - `INPUT_RECEIPT_ACTIVE` is off, so `true` is refused (`input_receipt_unavailable`) before anything is saved. `GET /finance/settings` tells the screens in `input_receipts_active`, because a server from before the field ignores it and puts the goods in the stock.
   - Of each item (`line`, from 1), from the receipts not undone and the closings not reopened: `received_quantity` (the excess included), `excess_quantity`, `closed_quantity`, `missing_quantity` = bought − (received − excess) − closed, and `missing_cost` = its `stock_cost` − what the receipts and the closings took. Two items of the same product are counted apart. A purchase that entered at its register received the whole quantity and lacks nothing.
   - `delivery` of the whole: `awaiting` (something missing, nothing received), `partial` (something missing, something received), `received`, `received_with_difference` (nothing missing, with an excess or a closing), or `not_received` (all closed); `null`, with nothing missing, when the purchase is canceled, reversed, or undone.
   - `Delivered::of` counts it; the filter `pending_delivery` says the same in SQL (`is_delivery_pending!`).
@@ -50,7 +52,7 @@ A purchase of supplies (see Input purchases).
 | freight_value | `Option<i64>` | the freight, in cents, greater than 0 (`invalid` on `freight.value`) |
 | freight_id | `Option<Uuid>` | the `Freight` of the carrier; `None` when the freight is in the supplier's nota |
 | status | `InputPurchaseStatus` | `Registered`, `Canceled`, or `Reverted`; it always has a payable to the supplier of the purchase's total, the items plus the freight of the same nota (a title with this input purchase as origin) |
-| awaits_delivery | `bool` | `false` in `new`: the goods entered at the register (see What is still to come) |
+| awaits_delivery | `bool` | `false` in `new`: the goods entered at the register; `true` after `wait_for_delivery` (see What is still to come) |
 | undone | `Option<InputUndo>` | when, who (`None` for an integration key), and why the purchase was undone here; `is_undone` looks only at `status` |
 | purchase_request_id | `Option<Uuid>` | the `procurement` purchase request this purchase is the expense of; set only by `register` (see `docs/purchase-request-expenses.md`) |
 | created_at | `DateTime<Utc>` | set in `new` |
@@ -85,6 +87,7 @@ A purchase of supplies (see Input purchases).
 |---|---|---|---|
 | `input_purchase_awaiting_stock` | 409 | O estoque ainda não deu entrada no recebimento de {dd/mm/aaaa}. / O estoque ainda não deu entrada nesta compra. Tente de novo em instantes; se continuar assim, fale com o suporte. | the undo of the whole with a live receipt the stock hasn't entered; `undo` of a purchase that entered at its register |
 | `input_purchase_not_waiting` | 422 | Esta compra foi estornada. | `undo` of a purchase already undone |
+| `input_receipt_unavailable` | 422 | Ainda não é possível registrar uma compra que não chegou. | `register` with `awaits_delivery: true` while `INPUT_RECEIPT_ACTIVE` is off |
 | `product_is_grain` | 422 | Uma compra de insumos não leva grão: a compra de grão do produtor é registrada em Compras. | input purchase `register` with a `Grain` product |
 
 ## Tables
