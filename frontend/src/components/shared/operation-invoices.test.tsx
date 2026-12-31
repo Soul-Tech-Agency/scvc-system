@@ -364,6 +364,18 @@ describe("OperationInvoices on a purchase, a purchase of supplies, and a freight
     expect(seen[0]?.get("direction")).toBe("received");
   });
 
+  it("shows no nameless dash on a phone, where the situation has no heading", async () => {
+    setViewportWidth(390);
+    listInvoices([
+      [anInvoice({ direction: "received", issue: null, issuer_name: "Ana Pereira", operation: "purchase" })],
+    ]);
+    renderInCompany(<OperationInvoices operation="purchase" operationId="p1" />);
+
+    const list = await screen.findByRole("list", { name: "Notas fiscais desta compra" });
+    expect(within(list).getByText("Ana Pereira")).toBeInTheDocument();
+    expect(list).not.toHaveTextContent("—");
+  });
+
   it("says plainly that no note was attached and links to attaching one, coming back here", async () => {
     setLocation("/comercial/compras/p1");
     listInvoices([[]]);

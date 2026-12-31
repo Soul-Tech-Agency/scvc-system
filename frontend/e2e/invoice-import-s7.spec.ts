@@ -139,6 +139,8 @@ test.describe("Invoice import S7: notes", () => {
     await expect(dialog.getByText(/A soma das parcelas/)).toBeVisible();
     await expect(dialog.getByText("1 parcela tem vencimento no passado.")).toBeVisible();
     await expect(dialog.getByRole("table", { name: "Parcelas das duplicatas" })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Criar conta a pagar" })).toBeInViewport({ ratio: 1 });
+    await expect(dialog.getByRole("button", { name: "Cancelar" })).toBeInViewport({ ratio: 1 });
     await expectAccessible(page);
   });
 

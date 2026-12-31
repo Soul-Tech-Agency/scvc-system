@@ -44,7 +44,7 @@ import {
 } from "../lib/labels";
 import { signatureText } from "../import/row-model";
 import { noteImportFields, type NoteImportFields } from "../lib/note-import-fields";
-import { notePurchaseOf } from "../lib/note-purchase";
+import { lostItsPurchase, notePurchaseOf } from "../lib/note-purchase";
 import { NoOperationBadge } from "./fiscal-badges";
 import { NotePurchaseText, OperationText, useOperationTarget } from "./operation-link";
 import { SectionHeading } from "./page-parts";
@@ -189,12 +189,14 @@ export function InvoiceFacts({
   onTieTicket?: () => void;
 }) {
   const canReadRules = useCan("tax_rule:read");
+  const canReadPurchases = useCan("purchase:read");
   const operationTarget = useOperationTarget();
   const kind = asInvoiceKind(invoice.kind);
   const issued = isIssued(invoice);
   const issue = invoice.issue;
   const ruleName = issue?.tax_rule_name ?? null;
   const purchase = notePurchaseOf(invoice);
+  const target = lostItsPurchase(invoice, canReadPurchases) ? null : operationTarget(invoice);
   return (
     <LabeledValueList>
       <LabeledValue label={DETAIL_TEXTS.accessKey} value={<AccessKey value={invoice.access_key} />} />
@@ -251,8 +253,8 @@ export function InvoiceFacts({
           <span id={LINK_VALUE_ID} tabIndex={-1} className="outline-none">
             {purchase ? (
               <NotePurchaseText purchase={purchase} />
-            ) : operationTarget(invoice) || invoice.direction !== "received" ? (
-            <OperationText target={operationTarget(invoice)} />
+            ) : target || invoice.direction !== "received" ? (
+            <OperationText target={target} />
             ) : (
               <NoOperationBadge />
             )}

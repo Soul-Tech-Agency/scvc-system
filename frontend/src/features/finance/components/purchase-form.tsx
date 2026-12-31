@@ -2,6 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { TriangleAlert } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { parseAsString, useQueryStates } from "nuqs";
 import {
@@ -1476,7 +1477,12 @@ function PurchaseForm({
             <p className="text-sm text-muted-foreground">{WITHHOLDING_TEXTS.laterAmounts}</p>
           ) : null}
           {guide ? <p className="text-sm tabular-nums">{guide}</p> : null}
-          {noteTotal ? <p className="text-sm tabular-nums">{noteTotal}</p> : null}
+          {noteTotal ? (
+            <p className="flex items-start gap-1.5 text-sm tabular-nums">
+              <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
+              {noteTotal}
+            </p>
+          ) : null}
           <p role="status" className="sr-only">
             {withoutNote ? "" : taxDefaults.notice}
           </p>

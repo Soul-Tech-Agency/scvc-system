@@ -246,7 +246,7 @@ function InvoiceRows({
                 {`Nota ${invoice.number}`}
               </Link>
               {received ? <span className="text-muted-foreground">{invoice.issuer_name}</span> : null}
-              <Situation invoice={invoice} received={received} />
+              {received ? null : <Situation invoice={invoice} received={received} />}
               <span className="text-muted-foreground">
                 <DateTime value={invoice.issued_on} format="date" /> · <Money value={invoice.total} />
               </span>

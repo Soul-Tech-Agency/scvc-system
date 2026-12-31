@@ -52,7 +52,7 @@ Desktop, a purchase priced by a contract a fixar (the example of AC-4):
 | nova for lançada depois, o preço dela não muda.                              |
 |                                                                              |
 | No financeiro e no estoque                                                   |
-|   Conta a pagar   Compra de Soja em 10/03/2026 · vence em 10/03/2026 [Em aberto] |
+|   Conta a pagar   Compra de Soja em 10/03/2026  vence em 10/03/2026 [Em aberto] |
 |   Movimento       Aguardando o estoque                                       |
 |                                                                              |
 | Como corrigir                                                                |
