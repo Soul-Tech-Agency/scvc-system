@@ -349,7 +349,7 @@ async fn an_issue_preview_shows_the_note_and_ends_with_the_sefaz_line() {
         assert!(
             !lines
                 .iter()
-                .any(|line| line.contains("não volta para as telas"))
+                .any(|line| line.contains("voltar para as telas"))
         );
         assert!(answer["items"][0].get("before").is_none(), "{answer}");
         assert!(
