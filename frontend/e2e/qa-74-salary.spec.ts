@@ -320,16 +320,44 @@ test.describe("S1b: manual salary payment form", () => {
     await expect(page.getByText(`O salário lançado automaticamente de ${prev.text} foi cancelado.`).first()).toBeVisible();
   });
 
-  test("a launch with baixa: 'não será cancelado' and the warning toast", async ({ page }) => {
+  test("a launch with baixa: one more salary is asked about at 320 px and, by keyboard, saved only with the yes", { tag: "@visual" }, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    const message = `O salário de ${prev.text} já tem R$ 1.500,00 pagos e R$ 1.000,00 em aberto. Este pagamento seria mais um salário do mesmo mês.`;
+    const bodies: Record<string, unknown>[] = [];
     await openForm(page, payApi({
-      "POST /employee-payments": () => ({ status: 201, body: { data: anEmployeePayment(), salary_duplicate: { outcome: "warning", reference_month: prev.yyyymm } } }),
+      "POST /employee-payments": (request) => {
+        const body = request.postDataJSON();
+        bodies.push(body);
+        return body.confirm_smaller_salary
+          ? { status: 201, body: { data: anEmployeePayment(), salary_duplicate: { outcome: "warning", reference_month: prev.yyyymm, canceled_payment_ids: [] } } }
+          : { status: 422, body: errorBody("salary_month_already_paid", message) };
+      },
     }, [anEmployeePayment({ origin: "scheduled_salary", amount: 250000, open_amount: 100000 })]));
     await chooseEmployee(page);
     await expect(page.getByText(`Já existe um salário lançado para ${prev.text}. Ele já tem baixa e não será cancelado. Confira se este pagamento não fica repetido.`)).toBeVisible();
     await page.getByRole("textbox", { name: "Valor" }).fill("250000");
     await page.getByRole("button", { name: "Continuar" }).click();
-    await page.getByRole("button", { name: /^Registrar pagamento/ }).click();
+    const save = page.getByRole("button", { name: /^Registrar pagamento/ });
+    await save.focus();
+    await page.keyboard.press("Enter");
+
+    const dialog = page.getByRole("alertdialog", { name: `Registrar outro salário de ${prev.text}?` });
+    await expect(dialog.getByRole("button", { name: "Voltar" })).toBeFocused();
+    await expect(dialog).toContainText(message);
+    expect(await dialogOverflow(dialog)).toBeLessThanOrEqual(0);
+    expect(await wcagViolations(page)).toEqual([]);
+    await page.keyboard.press("Enter");
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByRole("alert").filter({ hasText: message })).toBeVisible();
+    expect(bodies).toHaveLength(1);
+
+    await save.focus();
+    await page.keyboard.press("Enter");
+    await dialog.getByRole("button", { name: "Registrar assim mesmo" }).focus();
+    await page.keyboard.press("Enter");
     await expect(page.getByText(`Já existe um salário lançado para ${prev.text}. Ele já tem baixa e não foi cancelado.`).first()).toBeVisible();
+    expect(bodies).toHaveLength(3);
+    expect(bodies[2]).toEqual({ ...bodies[0], confirm_smaller_salary: true });
   });
 
   test("no lookup answer (request fails): conditional sentence on step 2, never blocks", { tag: "@visual" }, async ({ page }) => {

@@ -2,7 +2,7 @@
 
 **Route:** `/financeiro/pagamentos-a-funcionarios/novo` · **Layout:** App · **Users:** the financial clerk, the owner · **Permission to open:** owner or `employee_payment:create`; the pickers need `partner:read`, `category:read`, and, for a payment already made, `account:read` · **Company kinds:** farm and grain merchant · Desktop first
 
-Rules: `backend/crates/finance/docs/employee-payments.md` (Employee payments, EmployeePayment, EmployeePaymentKind, Usecases: register, Routes, Errors), `backend/crates/finance/docs/input-purchases.md` (a payment already made, as an input purchase). Features: `docs/product/features/employee-pay.md` (AC-1 to AC-4, AC-2a, AC-8), `docs/product/features/closed-month-payroll.md` (AC-1 to AC-5, AC-11 to AC-16). Patterns: `design-system.md` 6.3, 6.12 (pickers), 6.20 (step forms), 7.1, 7.5, 9. Model: `input-purchase-form.md`.
+Rules: `backend/crates/finance/docs/employee-payments.md` (Employee payments, EmployeePayment, EmployeePaymentKind, Usecases: register, Routes, Errors), `backend/crates/finance/docs/input-purchases.md` (a payment already made, as an input purchase). Features: `docs/product/features/employee-pay.md` (AC-1 to AC-4, AC-2a, AC-8), `docs/product/features/closed-month-payroll.md` (AC-1 to AC-5, AC-11 to AC-16), `docs/product/features/salary-advance-carry.md` (AC-18). Patterns: `design-system.md` 6.3, 6.12 (pickers), 6.20 (step forms), 7.1, 7.5, 9. Model: `input-purchase-form.md`.
 
 ## Purpose
 
@@ -126,7 +126,8 @@ The screen sends **either** `due_on` **or** `paid_from`, never both and never ne
 | Submitting | the button "Registrando…" with `Spinner`; the step disabled |
 | 422 `partner_not_employee` | under "Funcionário", back to step 1: the API's message, "Esta pessoa não está cadastrada como funcionário."; focus on it |
 | 422 `category_kind_mismatch` | under "Categoria": the API's message and "Escolha uma categoria de despesa." |
-| 422 `salary_smaller_than_automatic` | `ConfirmDialog` "Cancelar o salário automático?" with the API's message (both amounts, only to who reads employee payments) and "Registrar assim mesmo", which sends `confirm_smaller_salary: true`; Cancelar saves nothing and shows the message in the `Alert` at the top. Only when "Part of a salary" didn't ask first |
+| 422 `salary_smaller_than_automatic` | `ConfirmDialog` "Cancelar o salário automático?" with the API's message (both amounts, only to who reads employee payments) and "Registrar assim mesmo", which sends `confirm_smaller_salary: true`; "Voltar" saves nothing, keeps what was typed and shows the message in the `Alert` at the top. Only when "É o salário inteiro" wasn't the answer in "Part of a salary" |
+| 422 `salary_month_already_paid` (#183, AC-18) | the same window, titled "Registrar outro salário de 12/2026?", with the API's message: "O salário de 12/2026 já tem R$ 1.000,00 pagos e R$ 2.000,00 em aberto. Este pagamento seria mais um salário do mesmo mês."; paid in full, "… já foi pago: R$ 3.000,00. …"; without `employee_payment:read`, "… já tem pagamento. …", with no amount. The yes is the same field and is never sent before a refusal. Only when "É outro pagamento" wasn't the answer in "Part of a salary" |
 | 422 `period_closed` | see "Closed month" |
 | 422 `invalid` | the API's message under the field in `field`, back to its step; a field not in the form goes to an `Alert` at the top of step 2 |
 | 404 `not_found` (the employee, category, or account was removed) | `Alert` destructive at the top of step 2 with the API's message, and the pickers are refreshed (section 9: the API gives no `field`) |
@@ -163,7 +164,7 @@ After "Registrar e adicionar outro" the sentence, and only it, is in the next pa
 
 A salary launched automatically can be paid in parts (#174). A part is a baixa on the bill "Salário 12/2026", never a second payment, so what is left stays in Contas a pagar.
 
-**When it asks:** on "Registrar pagamento" or "Registrar e adicionar outro", before anything is sent, for a Salário whose month has one automatic salary with something open. With no baixa yet, when the value is smaller than it; partly paid, when the value is up to what is left. Any other value goes on as before. When the salary can't be read, nothing is asked and the server answers (`salary_smaller_than_automatic`, above).
+**When it asks:** on "Registrar pagamento" or "Registrar e adicionar outro", before anything is sent, for a Salário whose month has one automatic salary with something open. With no baixa yet, when the value is smaller than it; partly paid, when the value is up to what is left. Any other value goes on as before. A month paid in full, a value above what is left, or a salary that can't be read asks nothing here: the server does (`salary_month_already_paid`, `salary_smaller_than_automatic`, above).
 
 `salary-part-dialog.tsx`, an `AlertDialog`:
 
@@ -181,14 +182,14 @@ Depois de pago em parte, o salário não muda mais: vale e aumento são acertado
 | The value is all that is left | under "É uma parte": "O salário fica pago por inteiro." |
 | "Observações" filled | also under "É uma parte": "A observação que você escreveu não fica guardada na baixa." |
 | Partly paid | the second button is "É outro pagamento": "O salário de 12/2026 passa a ter R$ 2.000,00 a mais do que os R$ 3.000,00 já lançados." |
-| "A pagar", or a bill split into installments | no "É uma parte"; "Quando pagar, dê baixa só do valor pago na conta do salário. O resto continua em aberto." and, with `title:read`, the link "Abrir a conta do salário", which leaves the form with nothing saved |
+| "A pagar", or a bill split into installments | no "É uma parte"; "Dê baixa só do valor pago na conta do salário. O resto continua em aberto." and, with `title:read`, the link "Abrir a conta do salário", which leaves the form with nothing saved |
 | Without `employee_payment:read` or `settlement:create` | "Este pagamento é uma parte do salário de 12/2026?", with no amount and no part: "O salário deste mês pode já estar em Contas a pagar. Se for só uma parte do salário, peça a quem dá baixa em Contas a pagar." The buttons are "É o salário inteiro" and "Voltar". Without `employee_payment:read` the form can't know that there is a salary, so it asks for every Salário |
 
 | Answer | What it does |
 |---|---|
 | É uma parte | `POST /settlements` on the salary's bill, with the value, the account or card and the day typed; no payment is made and the category isn't used. Toast "Baixa feita. Faltam R$ 2.000,00 do salário de 12/2026.", from the salary read again; "Baixa feita. O salário de 12/2026 está pago." when nothing is left; "Baixa feita." when it can't be read. Then the bill (with `title:read`) or the list |
-| É o salário inteiro | registers the payment and answers `salary_smaller_than_automatic` by itself, once, without the other window |
-| É outro pagamento | registers the payment. If the baixa was undone meanwhile, the server refuses and the other window asks |
+| É o salário inteiro | registers the payment and answers `salary_smaller_than_automatic` by itself, once, without the other window. If somebody paid the salary meanwhile, "Registrar outro salário de 12/2026?" asks |
+| É outro pagamento | registers the payment and answers `salary_month_already_paid` by itself, once. If the baixa was undone meanwhile, "Cancelar o salário automático?" asks |
 | Voltar, Esc | nothing is sent, what was typed stays, and focus returns to the button |
 
 While it applies, for who can choose the part, the notice of step 1 is "Já existe um salário lançado automaticamente para 12/2026. Se este pagamento for uma parte dele, você escolhe ao registrar.", and the consequence line doesn't say that the automatic salary will be canceled.
@@ -205,6 +206,7 @@ The same rules as in `title-form.md`, "Sending again". What is particular here:
 - The `Alert` is at the top of the step, and the link and the button come right under it. "Registrar outro" after "Registrar e adicionar outro" clears the form for another, opened on the first step with a required question empty, and otherwise goes to the payment.
 - After a lost answer or an earlier record the payments, the summary, the contas a pagar, the extrato and the balances are read again, so the sentence about the automatic salary shows how it is now.
 - **Automatic salary:** a repeated payment taken as a success says that it was already saved, and goes to the list instead of the payment. When its answer warns that an automatic salary of that month still stands, the warning shows as in a first answer, also after "Registrar e adicionar outro", before "Formulário limpo." Otherwise nothing is said about the automatic salary: the answer doesn't tell whether one was canceled, and the list shows it.
+- **A confirmed Salário** is sent again with the same yes: neither window asks twice about the same data.
 - **A part of a salary** has the pending key of `/settlements`, one per bill, the same as "Dar baixa" there. After a lost answer the same data is sent again without asking; changed data asks again. Under an earlier record the link is "Abrir a conta do salário" (with `title:read`), and "Registrar outro" gives another baixa.
 - **Payroll:** the `Alert` says only its message. It never names the payment found, its value, the employee or the automatic salary, whether or not the member can see them.
 
@@ -231,6 +233,7 @@ The same rules as in `title-form.md`, "Sending again". What is particular here:
 | AC-8 (without `employee_payment:create` no recording) | the button and the route |
 | closed-month-payroll AC-1 to AC-5 (a closed month refuses every type; the current month is offered, never for Salário nor 13º salário; the refused date says it in its field) | "Closed month" |
 | closed-month-payroll AC-11 to AC-16 (a part is a baixa on the salary's bill and the rest stays open; another payment when it is partly paid; no amount without the permissions) | "Part of a salary" |
+| salary-advance-carry AC-18 (one more Salário of a month already paid is saved only when confirmed) | the state `salary_month_already_paid` |
 
 ## Open points
 

@@ -181,16 +181,26 @@ export function salaryDuplicateDone(duplicate: SalaryDuplicate | null | undefine
   return EMPLOYEE_PAYMENT_FORM_TEXTS.done;
 }
 
-export const SMALLER_SALARY_TEXTS = { title: "Cancelar o salário automático?", confirm: "Registrar assim mesmo" };
+export const SALARY_QUESTION_TEXTS = {
+  title: "Cancelar o salário automático?",
+  confirm: "Registrar assim mesmo",
+  back: "Voltar",
+};
+
+export function anotherSalaryTitle(month: string): string {
+  return `Registrar outro salário de ${formatYearMonth(month)}?`;
+}
 
 const FORM_ID = "pagamento-a-funcionario";
 const DRAFT_VERSION = 1;
+const SALARY_ALREADY_PAID = "salary_month_already_paid";
 
 const API_ERRORS: ApiErrorOptions<EmployeePaymentInput> = {
   codes: {
     partner_not_employee: "employee",
     category_kind_mismatch: "category",
     salary_smaller_than_automatic: "alert",
+    [SALARY_ALREADY_PAID]: "alert",
     card_account_changed: "paidAccount",
     card_has_bills: "paidAccount",
     card_before_start: "paidOn",
@@ -229,7 +239,12 @@ const CLOSED_DATE_FIELDS: Partial<Record<string, "dueOn" | "paidOn">> = {
 
 type ClosedRefusal = { month: string | null; onReferenceMonth: boolean; launchIn: string };
 
-type Purpose = { kind: "part"; titleId: string } | { kind: "whole" | "payment" };
+type Purpose = { kind: "part"; titleId: string } | { kind: "whole" | "other" | "payment" };
+
+const ANSWERED_BY: Partial<Record<string, Purpose["kind"]>> = {
+  salary_smaller_than_automatic: "whole",
+  [SALARY_ALREADY_PAID]: "other",
+};
 
 type Done = { alreadySaved: boolean; duplicate: SalaryDuplicate | null; text: string; path: string };
 
@@ -812,8 +827,8 @@ function EmployeePaymentForm() {
   const { companyId, renew: renewKey } = useRegisterKey(REGISTER_EMPLOYEE_PAYMENT_PATH);
   const outcome = useRegisterOutcome();
   const answerLost = useRef(false);
-  const smallerSalary = useOverContractConfirm(SMALLER_SALARY_TEXTS);
-  const smallerConfirmed = useRef<string | null>(null);
+  const salaryQuestion = useOverContractConfirm(SALARY_QUESTION_TEXTS);
+  const salaryConfirmed = useRef<string | null>(null);
   const partQuestion = useSalaryPartQuestion();
   const settle = useRegisterSettlement();
   const settlementKeyOf = useRegisterKeys(REGISTER_SETTLEMENT_PATH);
@@ -944,7 +959,7 @@ function EmployeePaymentForm() {
     });
     if (answer === null) return null;
     if (answer === "part" && salary) return { kind: "part", titleId: salary.title_id };
-    return { kind: salary && isPartlyPaid(salary) ? "payment" : "whole" };
+    return { kind: salary && isPartlyPaid(salary) ? "other" : "whole" };
   };
 
   const payPart = async (
@@ -979,11 +994,11 @@ function EmployeePaymentForm() {
     valid: EmployeePaymentValues,
     paid: PaidWith,
     typed: string,
-    wholeSalary: boolean,
+    purpose: Purpose["kind"],
   ): Promise<Done> => {
     const save = () =>
       register.mutateAsync({
-        ...(smallerConfirmed.current === typed ? { confirm_smaller_salary: true } : {}),
+        ...(salaryConfirmed.current === typed ? { confirm_smaller_salary: true } : {}),
         answerLost: answerLost.current,
         employee_id: valid.employee_id,
         kind: valid.kind,
@@ -997,9 +1012,11 @@ function EmployeePaymentForm() {
           : { paid_from: { ...paid, settled_on: valid.payment.paidOn } }),
       });
     const saved = await save().catch(async (refusal: unknown) => {
-      if (!isApiError(refusal) || refusal.code !== "salary_smaller_than_automatic") throw refusal;
-      if (!wholeSalary && (outcome.hasLeft() || !(await smallerSalary.ask(refusal.message)))) throw refusal;
-      smallerConfirmed.current = typed;
+      if (!isApiError(refusal) || !(refusal.code in ANSWERED_BY)) throw refusal;
+      const answered = ANSWERED_BY[refusal.code] === purpose;
+      const title = refusal.code === SALARY_ALREADY_PAID ? anotherSalaryTitle(valid.reference_month) : undefined;
+      if (!answered && (outcome.hasLeft() || !(await salaryQuestion.ask(refusal.message, title)))) throw refusal;
+      salaryConfirmed.current = typed;
       return save();
     });
     const duplicate = saved.salary_duplicate ?? null;
@@ -1028,10 +1045,10 @@ function EmployeePaymentForm() {
       done =
         purpose.kind === "part" && valid.payment.mode === "paid"
           ? await payPart(purpose.titleId, valid, paid, valid.payment.paidOn)
-          : await savePayment(valid, paid, typed, purpose.kind === "whole");
+          : await savePayment(valid, paid, typed, purpose.kind);
     } catch (error) {
       if (isFirstAnswerLost(error)) answerLost.current = true;
-      if (!isLostAnswer(error)) smallerConfirmed.current = null;
+      if (!isLostAnswer(error)) salaryConfirmed.current = null;
       setUnanswered(mayHaveBeenSaved(error) ? { typed, purpose } : null);
       if (part) void queryClient.invalidateQueries({ queryKey: employeePaymentKeys.all });
       sentPayment.refused(error, choice, paid, cards.find(choice));
@@ -1058,7 +1075,7 @@ function EmployeePaymentForm() {
       throw error;
     }
     answerLost.current = false;
-    smallerConfirmed.current = null;
+    salaryConfirmed.current = null;
     setUnanswered(null);
     sentPayment.forget();
     if (outcome.signedOut()) return;
@@ -1195,7 +1212,7 @@ function EmployeePaymentForm() {
           announcement: () => announcement.current,
         }}
       />
-      {smallerSalary.dialog}
+      {salaryQuestion.dialog}
       {partQuestion.dialog}
     </>
   );

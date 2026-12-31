@@ -25,7 +25,7 @@ export const SALARY_PART_TEXTS = {
   other: "É outro pagamento",
   back: "Voltar",
   stays: "Depois de pago em parte, o salário não muda mais: vale e aumento são acertados à mão.",
-  payLater: "Quando pagar, dê baixa só do valor pago na conta do salário. O resto continua em aberto.",
+  payLater: "Dê baixa só do valor pago na conta do salário. O resto continua em aberto.",
   openBill: "Abrir a conta do salário",
   settles: "O salário fica pago por inteiro.",
   notesLost: "A observação que você escreveu não fica guardada na baixa.",

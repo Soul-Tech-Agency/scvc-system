@@ -37,6 +37,12 @@ const BILL = `/financeiro/contas-a-pagar/${TITLE_ID}`;
 const PAYMENT = `/financeiro/pagamentos-a-funcionarios/${EMPLOYEE_PAYMENT_ID}`;
 const OLD_WINDOW = "Cancelar o salário automático?";
 const SMALLER = "O automático de R$ 3.000,00 será cancelado.";
+const PAID_WINDOW = "Registrar outro salário de 12/2026?";
+const PAID_PART =
+  "O salário de 12/2026 já tem R$ 1.000,00 pagos e R$ 2.000,00 em aberto. Este pagamento seria mais um salário do mesmo mês.";
+const PAID_IN_FULL =
+  "O salário de 12/2026 já foi pago: R$ 3.000,00. Este pagamento seria mais um salário do mesmo mês.";
+const PAID_NO_AMOUNTS = "O salário de 12/2026 já tem pagamento. Este pagamento seria mais um salário do mesmo mês.";
 const CLERK = ["employee_payment:create", "partner:read", "category:read", "account:read"];
 
 const hard = (text: string) => text.replaceAll("R$ ", "R$\u00a0");
@@ -52,6 +58,7 @@ function setup({ amount = 300_000, open = amount, installments = 1 } = {}) {
   const world = {
     open,
     loses: false,
+    paidMessage: PAID_PART,
     refusal: null as (() => Response) | null,
     saved: new Map<string, string>(),
     settlements: [] as { key: string; body: components["schemas"]["RegisterSettlementBody"] }[],
@@ -92,17 +99,24 @@ function setup({ amount = 300_000, open = amount, installments = 1 } = {}) {
       const body = await request.json();
       world.payments.push(body);
       const unpaid = world.open === amount;
-      if (unpaid && body.amount < amount && !body.confirm_smaller_salary) {
+      if (!unpaid && !body.confirm_smaller_salary) {
+        return response(422).json(errorBody("salary_month_already_paid", world.paidMessage));
+      }
+      if (body.amount < amount && !body.confirm_smaller_salary) {
         return response(422).json(errorBody("salary_smaller_than_automatic", SMALLER));
       }
-      return response(201).json({
-        data: anEmployeePayment(),
-        salary_duplicate: {
-          reference_month: "2026-12",
-          outcome: unpaid ? "canceled" : "warning",
-          canceled_payment_ids: unpaid ? [EMPLOYEE_PAYMENT_ID] : [],
-        },
-      });
+      const key = String(request.headers.get("Idempotency-Key"));
+      const repeated = world.saved.has(key);
+      world.saved.set(key, JSON.stringify(body));
+      if (world.loses) return response.untyped(HttpResponse.error());
+      const salary_duplicate = {
+        reference_month: "2026-12",
+        outcome: unpaid ? "canceled" : "warning",
+        canceled_payment_ids: unpaid ? [EMPLOYEE_PAYMENT_ID] : [],
+      };
+      return response.untyped(
+        Response.json({ data: anEmployeePayment(), salary_duplicate }, { status: repeated ? 200 : 201 }),
+      );
     }),
   );
   return world;
@@ -220,21 +234,107 @@ describe("a part of the automatic salary (#174, slice 3)", () => {
     );
     await answer("É outro pagamento");
     await waitFor(() => expect(router.push).toHaveBeenCalledWith(PAYMENT));
-    expect(world.payments).toHaveLength(1);
+    expect(world.payments).toHaveLength(2);
+    expect(world.payments[0]).not.toHaveProperty("confirm_smaller_salary");
+    expect(world.payments[1]).toEqual({ ...world.payments[0], confirm_smaller_salary: true });
     expect(world.settlements).toEqual([]);
   });
 
-  it("still asks before canceling a salary whose baixa was undone while the question was open", async () => {
-    const world = setup({ open: 200_000 });
+  it.each([
+    ["canceling a salary whose baixa was undone", 200_000, 300_000, "É outro pagamento", OLD_WINDOW, SMALLER],
+    ["one more salary of a month that somebody paid", 300_000, 200_000, "É o salário inteiro", PAID_WINDOW, PAID_PART],
+  ])("still asks before %s while the question was open", async (_, open, now, chosen, name, message) => {
+    const world = setup({ open });
     renderPage(<EmployeePaymentFormPage />);
     await fillPaid("200000");
     await register();
     await question();
-    world.open = 300_000;
-    await answer("É outro pagamento");
+    world.open = now;
+    await answer(chosen);
 
-    expect(await screen.findByRole("alertdialog", { name: OLD_WINDOW })).toHaveTextContent(SMALLER);
+    expect(await screen.findByRole("alertdialog", { name })).toHaveTextContent(message);
     expect(world.payments).toHaveLength(1);
+  });
+
+  it.each([
+    ["paid in part, for a value above what is left", 200_000, "250000", PAID_PART],
+    ["paid in full", 0, "300000", PAID_IN_FULL],
+  ])("asks before one more salary of a month %s, and saves it only with the yes", async (_, open, amount, message) => {
+    const world = setup({ open });
+    world.paidMessage = message;
+    renderPage(<EmployeePaymentFormPage />);
+    await fillPaid(amount);
+    await register();
+
+    const dialog = await screen.findByRole("alertdialog", { name: PAID_WINDOW });
+    expect(dialog).toHaveAccessibleDescription(message);
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Voltar" })).toHaveFocus());
+    expect(await seriousAxeViolations(document.body, { modalOpen: true })).toEqual([]);
+    expect(world.payments).toHaveLength(1);
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Registrar assim mesmo" }));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith(PAYMENT));
+    expect(world.payments).toHaveLength(2);
+    expect(world.payments[0]).not.toHaveProperty("confirm_smaller_salary");
+    expect(world.payments[1]).toEqual({ ...world.payments[0], confirm_smaller_salary: true });
+    expect(world.settlements).toEqual([]);
+  });
+
+  it("saves nothing on “Voltar”, keeps what was typed and asks again on the next save", async () => {
+    const world = setup({ open: 200_000 });
+    renderPage(<EmployeePaymentFormPage />);
+    await fillPaid("250000");
+    await userEvent.type(remark(), "Gratificação combinada");
+    await register();
+    const dialog = await screen.findByRole("alertdialog", { name: PAID_WINDOW });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Voltar" }));
+
+    await waitFor(() => expect(formAlert()).toHaveTextContent(PAID_PART));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(remark()).toHaveValue("Gratificação combinada");
+    expect(router.push).not.toHaveBeenCalled();
+
+    await register();
+    expect(await screen.findByRole("alertdialog", { name: PAID_WINDOW })).toBeInTheDocument();
+    expect(world.payments).toHaveLength(2);
+    expect(world.payments[1]).toEqual(world.payments[0]);
+    expect(world.payments[1]).not.toHaveProperty("confirm_smaller_salary");
+  });
+
+  it("asks who can't see the pay without any amount", async () => {
+    const world = setup({ open: 200_000 });
+    world.paidMessage = PAID_NO_AMOUNTS;
+    renderPage(<EmployeePaymentFormPage />, { membership: restrictedTo(...CLERK, "settlement:create") });
+    await fillPaid("100000");
+    await register();
+    await answer("É o salário inteiro");
+
+    const dialog = await screen.findByRole("alertdialog", { name: PAID_WINDOW });
+    expect(dialog).toHaveAccessibleDescription(PAID_NO_AMOUNTS);
+    expect(dialog).not.toHaveTextContent("R$");
+    expect(world.payments).toHaveLength(1);
+  });
+
+  it("sends the confirmed salary again, without asking twice, when the answer was lost", async () => {
+    const world = setup({ open: 200_000 });
+    const info = vi.spyOn(notify, "info");
+    renderPage(<EmployeePaymentFormPage />);
+    await fillPaid("250000");
+    await register();
+    const dialog = await screen.findByRole("alertdialog", { name: PAID_WINDOW });
+    world.loses = true;
+    await userEvent.click(within(dialog).getByRole("button", { name: "Registrar assim mesmo" }));
+    await waitFor(() => expect(formAlert()).toHaveTextContent(LOST));
+    world.loses = false;
+    await register();
+
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/financeiro/pagamentos-a-funcionarios"));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(world.payments).toHaveLength(3);
+    expect(world.payments[1]).toHaveProperty("confirm_smaller_salary", true);
+    expect(world.payments[2]).toEqual(world.payments[1]);
+    expect(world.saved.size).toBe(1);
+    expect(info).toHaveBeenCalledWith(ALREADY_SAVED);
   });
 
   it.each([
@@ -248,7 +348,7 @@ describe("a part of the automatic salary (#174, slice 3)", () => {
 
     const dialog = await question();
     expect(dialog).toHaveTextContent(
-      "Quando pagar, dê baixa só do valor pago na conta do salário. O resto continua em aberto.",
+      "Dê baixa só do valor pago na conta do salário. O resto continua em aberto.",
     );
     expect(within(dialog).queryByRole("button", { name: "É uma parte" })).not.toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "É o salário inteiro" })).toBeInTheDocument();
@@ -264,7 +364,7 @@ describe("a part of the automatic salary (#174, slice 3)", () => {
 
     const dialog = await question();
     expect(dialog).toHaveTextContent(
-      "Quando pagar, dê baixa só do valor pago na conta do salário. O resto continua em aberto.",
+      "Dê baixa só do valor pago na conta do salário. O resto continua em aberto.",
     );
     expect(within(dialog).queryByRole("button", { name: "É uma parte" })).not.toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "É outro pagamento" })).toBeInTheDocument();
@@ -441,13 +541,10 @@ describe("a part of the automatic salary (#174, slice 3)", () => {
     await waitFor(() => expect(field).toHaveFocus());
   });
 
-  it.each([
-    ["above what is left", 200_000, "250000"],
-    ["equal to a salary with no baixa", 300_000, "300000"],
-  ])("asks nothing about a value %s", async (_, open, amount) => {
-    const world = setup({ open });
+  it("asks nothing about a value equal to a salary with no baixa", async () => {
+    const world = setup();
     renderPage(<EmployeePaymentFormPage />);
-    await fillPaid(amount);
+    await fillPaid("300000");
     await register();
 
     await waitFor(() => expect(router.push).toHaveBeenCalledWith(PAYMENT));
