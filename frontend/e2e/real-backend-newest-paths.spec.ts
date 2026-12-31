@@ -568,7 +568,7 @@ test("asks why the harvest of an undone exit changes and keeps the reason in the
 
 test("warns that the instalments end before a split sale's price changes", async ({ page }) => {
   test.setTimeout(150_000);
-  const { world, exit } = await customerWorld(page, "parcelasfim");
+  const { world, soy, buyer, exit } = await customerWorld(page, "parcelasfim");
   await exit();
   const saleId = await onlySale(world);
   await api(world, "patch", `/sales/${saleId}`, { price_per_sack: 12_000 });
@@ -590,9 +590,24 @@ test("warns that the instalments end before a split sale's price changes", async
       due_on: dayInBrasilia(30 * (index + 1)),
     })),
   });
+  await api(world, "post", "/contracts", {
+    kind: "sale",
+    number: "902/2026",
+    partner_id: buyer.id,
+    product_id: soy.productId,
+    harvest_id: soy.harvestId,
+    quantity: sacks(100),
+    delivery_from: dayInBrasilia(-10),
+    delivery_until: dayInBrasilia(60),
+    pricing: "fixed",
+    price_per_sack: 12_500,
+    payment_modality: "on_delivery",
+  });
   const lost = "Estava em 3 parcelas: a nova vem em uma só e pode ser dividida de novo na página da conta.";
 
   await open(page, `/comercial/vendas/${saleId}/dividir`);
+  await expect(page.getByText(/^Esta divisão é uma sugestão/)).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Quantidade da linha 1, em kg" })).toHaveValue(/^6\.?000/);
   await page.getByRole("textbox", { name: /^Preço por saca da parte sem contrato/ }).fill("121,00");
   await expect(page.getByRole("listitem").filter({ hasText: lost })).toContainText("é estornada e feita de novo");
   expect((await bill(first)).installments).toHaveLength(3);
@@ -607,6 +622,8 @@ test("warns that the instalments end before a split sale's price changes", async
 
   await expect.poll(async () => (await sale()).title_id, { timeout: 30_000 }).not.toBe(first);
   const made = await bill((await sale()).title_id!);
-  expect(made.amount).toBeGreaterThan(amount);
+  expect(made.amount).toBe(2_823_333);
   expect(made.installments).toEqual([expect.objectContaining({ amount: made.amount, due_on: dayInBrasilia(30) })]);
+  const { allocations } = await api<{ allocations: { quantity: number }[] }>(world, "get", `/sales/${saleId}`);
+  expect(allocations.map((part) => part.quantity)).toEqual([sacks(100)]);
 });
