@@ -213,6 +213,7 @@ async fn undoing_a_ticket_keeps_the_value_of_what_was_bought_of_the_same_product
     world
         .deliver(&InputPurchaseRegistered {
             input_purchase_id: Uuid::now_v7(),
+            input_receipt_id: None,
             company_id: world.company_id,
             occurred_at: Utc::now(),
             items: vec![InputPurchaseItem {

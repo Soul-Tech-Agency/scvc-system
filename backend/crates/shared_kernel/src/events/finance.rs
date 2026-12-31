@@ -25,6 +25,10 @@ pub struct InputPurchaseItem {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InputPurchaseRegistered {
     pub input_purchase_id: Uuid,
+    /// The receipt that brought these goods. `None` when the whole purchase enters the stock at its
+    /// register, and in an event written before the field.
+    #[serde(default)]
+    pub input_receipt_id: Option<Uuid>,
     pub company_id: Uuid,
     pub occurred_at: DateTime<Utc>,
     pub items: Vec<InputPurchaseItem>,
@@ -169,6 +173,20 @@ mod tests {
     }
 
     #[test]
+    fn an_input_purchase_registered_event_without_a_receipt_still_reads() {
+        let stored = serde_json::json!({
+            "input_purchase_id": Uuid::now_v7(),
+            "company_id": Uuid::now_v7(),
+            "occurred_at": Utc::now(),
+            "items": [],
+        });
+
+        let event: InputPurchaseRegistered = serde_json::from_value(stored).unwrap();
+
+        assert_eq!(event.input_receipt_id, None);
+    }
+
+    #[test]
     fn every_finance_event_round_trips_through_an_envelope() {
         assert_round_trip(PurchaseRegistered {
             purchase_id: Uuid::now_v7(),
@@ -179,16 +197,19 @@ mod tests {
             quantity: i64::MAX,
             occurred_at: Utc::now(),
         });
-        assert_round_trip(InputPurchaseRegistered {
-            input_purchase_id: Uuid::now_v7(),
-            company_id: Uuid::now_v7(),
-            occurred_at: Utc::now(),
-            items: vec![InputPurchaseItem {
-                product_id: Uuid::now_v7(),
-                quantity: 10,
-                cost: 150_000,
-            }],
-        });
+        for input_receipt_id in [None, Some(Uuid::now_v7())] {
+            assert_round_trip(InputPurchaseRegistered {
+                input_purchase_id: Uuid::now_v7(),
+                input_receipt_id,
+                company_id: Uuid::now_v7(),
+                occurred_at: Utc::now(),
+                items: vec![InputPurchaseItem {
+                    product_id: Uuid::now_v7(),
+                    quantity: 10,
+                    cost: 150_000,
+                }],
+            });
+        }
         assert_round_trip(WithholdingTaxPaymentChanged {
             company_id: Uuid::now_v7(),
             tax_id: Uuid::now_v7(),

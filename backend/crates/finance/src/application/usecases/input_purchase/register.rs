@@ -321,6 +321,7 @@ impl RegisterInputPurchaseUseCase {
             actor,
             &InputPurchaseRegistered {
                 input_purchase_id: purchase.id(),
+                input_receipt_id: None,
                 company_id: actor.company_id(),
                 occurred_at: start_of(purchase.purchased_on()),
                 items: purchase

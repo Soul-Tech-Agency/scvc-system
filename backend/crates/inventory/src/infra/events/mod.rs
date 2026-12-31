@@ -1042,6 +1042,7 @@ mod tests {
             let world = world(pool).await;
             let purchase = InputPurchaseRegistered {
                 input_purchase_id: Uuid::now_v7(),
+                input_receipt_id: None,
                 company_id: world.company_id,
                 occurred_at: Utc::now(),
                 items: vec![
@@ -1447,6 +1448,7 @@ mod tests {
             for (quantity, cost) in [(0, 10), (-3, 10), (i64::MIN, 0), (5, -1)] {
                 let purchase = InputPurchaseRegistered {
                     input_purchase_id: Uuid::now_v7(),
+                    input_receipt_id: None,
                     company_id: world.company_id,
                     occurred_at: Utc::now(),
                     items: vec![
@@ -1512,6 +1514,7 @@ mod tests {
             };
             let input = InputPurchaseRegistered {
                 input_purchase_id: Uuid::now_v7(),
+                input_receipt_id: None,
                 company_id: world.company_id,
                 occurred_at: Utc::now(),
                 items: vec![InputPurchaseItem {
@@ -1664,6 +1667,7 @@ mod tests {
             };
             let purchase = |items: Vec<InputPurchaseItem>| InputPurchaseRegistered {
                 input_purchase_id: Uuid::now_v7(),
+                input_receipt_id: None,
                 company_id: world.company_id,
                 occurred_at: Utc::now(),
                 items,
@@ -1708,6 +1712,7 @@ mod tests {
                 .unwrap();
             let purchase = InputPurchaseRegistered {
                 input_purchase_id: Uuid::now_v7(),
+                input_receipt_id: None,
                 company_id: world.company_id,
                 occurred_at: Utc::now(),
                 items: vec![
@@ -1767,6 +1772,7 @@ mod tests {
             world
                 .deliver(&InputPurchaseRegistered {
                     input_purchase_id: Uuid::now_v7(),
+                    input_receipt_id: None,
                     company_id: world.company_id,
                     occurred_at: Utc::now(),
                     items: vec![InputPurchaseItem {
@@ -1862,6 +1868,7 @@ mod tests {
             world
                 .deliver(&InputPurchaseRegistered {
                     input_purchase_id: Uuid::now_v7(),
+                    input_receipt_id: None,
                     company_id: world.company_id,
                     occurred_at: Utc::now(),
                     items: vec![
