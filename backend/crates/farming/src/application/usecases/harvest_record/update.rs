@@ -63,7 +63,6 @@ impl UpdateHarvestRecordUseCase {
             Some(Some(choice)) => {
                 record.link_ticket(Some(self.deps.chosen_ticket(actor, choice).await?));
             }
-            // A key reads `null` for a linked ticket too, so sending it back must not unlink.
             Some(None) if actor.user_id().is_some() => record.link_ticket(None),
             Some(None) | None => {}
         }

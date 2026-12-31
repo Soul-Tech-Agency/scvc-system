@@ -39864,7 +39864,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The exits of tickets that by today's rule, the oldest grain first, would have left a place that still has that grain, from the oldest, and the ones that would but stay, each with why. Counted again at each call; nothing is written. A ticket with a harvest of its own, an exit typed by hand and one undone are in neither. Grain merchants only",
+            "description": "The exits of tickets that by today's rule, the oldest grain first, would have left a place that still has that grain, from the oldest, and the ones that would but stay, each with why. Counted again at each call; nothing is written. The grain a change would give back to the harvest it left isn't counted, so a call made after changing some may list others. A ticket whose harvest was chosen, an exit typed by hand and one undone are in neither; one corrected at the scale, which fixes on the ticket the harvest where it was, stays as `harvest_fixed`. Grain merchants only",
             "content": {
               "application/json": {
                 "schema": {
@@ -110645,6 +110645,7 @@
         "type": "string",
         "enum": [
           "stock_working",
+          "harvest_fixed",
           "partial",
           "contract",
           "closed_harvest",

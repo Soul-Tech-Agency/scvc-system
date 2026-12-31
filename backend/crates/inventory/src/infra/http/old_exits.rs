@@ -89,6 +89,7 @@ fn owner_name(labels: &Labels, id: Option<Uuid>) -> Option<String> {
 #[serde(rename_all = "snake_case")]
 pub enum OldExitKeptReasonData {
     StockWorking,
+    HarvestFixed,
     Partial,
     Contract,
     ClosedHarvest,
@@ -99,6 +100,7 @@ impl From<KeptReason> for OldExitKeptReasonData {
     fn from(reason: KeptReason) -> Self {
         match reason {
             KeptReason::StockWorking => OldExitKeptReasonData::StockWorking,
+            KeptReason::HarvestFixed => OldExitKeptReasonData::HarvestFixed,
             KeptReason::Partial { .. } => OldExitKeptReasonData::Partial,
             KeptReason::Contract => OldExitKeptReasonData::Contract,
             KeptReason::ClosedHarvest(_) => OldExitKeptReasonData::ClosedHarvest,
@@ -228,7 +230,7 @@ pub struct OldExitsBody {
     tag = "inventory",
     security(("session" = [])),
     responses(
-        (status = 200, description = "The exits of tickets that by today's rule, the oldest grain first, would have left a place that still has that grain, from the oldest, and the ones that would but stay, each with why. Counted again at each call; nothing is written. A ticket with a harvest of its own, an exit typed by hand and one undone are in neither. Grain merchants only", body = OldExitsBody),
+        (status = 200, description = "The exits of tickets that by today's rule, the oldest grain first, would have left a place that still has that grain, from the oldest, and the ones that would but stay, each with why. Counted again at each call; nothing is written. The grain a change would give back to the harvest it left isn't counted, so a call made after changing some may list others. A ticket whose harvest was chosen, an exit typed by hand and one undone are in neither; one corrected at the scale, which fixes on the ticket the harvest where it was, stays as `harvest_fixed`. Grain merchants only", body = OldExitsBody),
         (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Only the company's owner, in person: a member, an integration key or an assistant connection gets `forbidden`", body = ErrorBody),
