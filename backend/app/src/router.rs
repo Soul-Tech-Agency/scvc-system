@@ -28,11 +28,12 @@ use crate::adapters::{
     FiscalNoteReader, InventoryFinanceClosedHarvests, InventoryHarvestCatalog,
     InventoryManualExits, InventoryProductCatalog, InventoryStockDirectory,
     PartyAssistantCompanyDirectory, PartyAuthActorDirectory, PartyCompanyDirectory,
-    PartyCompanyLinkDirectory, PartyMemberDirectory, PartyMembershipDirectory, PartyOwnerCount,
-    PartyOwnerDirectory, PartyPartnerDirectory, PartyUserDirectory, PayrollCostCenterDirectory,
-    ProcurementPurchaseRequestDirectory, StaffEmployeeDirectory, StaffPayrollEmployeeDirectory,
-    TasksTaskDirectory, WeighingCoveredTickets, WeighingTicketDirectory, WeighingTicketUndo,
-    fiscal_ports, partner_purge_guard, printable_forms_ports,
+    PartyCompanyLinkDirectory, PartyEmployeeHistory, PartyMemberDirectory,
+    PartyMembershipDirectory, PartyOwnerCount, PartyOwnerDirectory, PartyPartnerDirectory,
+    PartyUserDirectory, PayrollCostCenterDirectory, ProcurementPurchaseRequestDirectory,
+    StaffEmployeeDirectory, StaffPayrollEmployeeDirectory, TasksTaskDirectory,
+    WeighingCoveredTickets, WeighingTicketDirectory, WeighingTicketUndo, fiscal_ports,
+    partner_purge_guard, printable_forms_ports,
 };
 use crate::config::{Config, Environment, MediaConfig};
 use crate::gateways::Gateways;
@@ -170,6 +171,8 @@ pub struct AssistantEmployeesBody {
     payroll_record_ids: Vec<uuid::Uuid>,
     /// The company's payroll categories, removed ones included (#111, AC-8c)
     payroll_category_ids: Vec<uuid::Uuid>,
+    /// Whether a payroll title is among `payroll_record_ids` (#111, AC-8c)
+    has_payroll_titles: bool,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -216,6 +219,7 @@ pub async fn assistant_employees(
             .collect(),
         payroll_record_ids: finance::find_payroll_record_ids(&pool, company_id).await?,
         payroll_category_ids: finance::find_payroll_category_ids(&pool, company_id).await?,
+        has_payroll_titles: finance::has_payroll_titles(&pool, company_id).await?,
     }))
 }
 
@@ -398,6 +402,7 @@ fn api_routes(
                 catalog.clone(),
                 partner_purge_guard(&pool),
                 Arc::new(AuditPaymentAccountChanges::new(pool.clone())),
+                Arc::new(PartyEmployeeHistory::new(pool.clone())),
             ),
             party::COMPANY_KINDS,
         ))
@@ -630,7 +635,6 @@ fn api_routes(
                 pool.clone(),
                 products.clone(),
                 memberships.clone(),
-                Arc::new(PartyCompanyDirectory::new(pool.clone())),
                 Arc::new(TasksTaskDirectory::new(pool.clone())),
                 Arc::new(FinanceExpensePaymentDirectory::new(pool.clone())),
                 gateways.file_storage.clone(),
@@ -866,6 +870,7 @@ mod tests {
     mod accepted_before_the_close;
     mod cameras_wiring;
     mod dashboard_wiring;
+    mod document_answers;
     mod documents_app_integration;
     mod documents_in_parts;
     mod e2e_nfe_approval;
@@ -4034,6 +4039,15 @@ mod tests {
                 .iter()
                 .any(|(table, _)| table == "payroll.cost_centers")
         );
+        sqlx::query(
+            "INSERT INTO outbox.events (id, event_type, payload)
+             VALUES ($1, 'PurchaseApprovalRequested', $2)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(json!({ "payload": { "company_id": company_id } }))
+        .execute(&api.pool)
+        .await
+        .unwrap();
 
         let (status, _, requested) = api
             .call(
@@ -4120,6 +4134,14 @@ mod tests {
 
         assert!(rows_of_company(&api.pool, company_id).await.is_empty());
         assert_eq!(rows_of_company(&api.pool, neighbor_id).await, neighbor_rows);
+        let retired_type: (i32, bool) = sqlx::query_as(
+            "SELECT attempts, failed_at IS NOT NULL FROM outbox.events
+             WHERE event_type = 'PurchaseApprovalRequested'",
+        )
+        .fetch_one(&api.pool)
+        .await
+        .unwrap();
+        assert_eq!(retired_type, (0, false));
         let (status, _, partners) = api
             .call("GET", "/partners", Some(&token), Some(&neighbor), None)
             .await;
@@ -8276,7 +8298,48 @@ mod tests {
         };
         let edit = |title: &Value| json!({ "description": "Mudado pelo assistente", "version": title["data"]["version"] });
         let path_of = |title: &Value| format!("/titles/{}", title["data"]["id"].as_str().unwrap());
+        let account = call(
+            "POST",
+            "/accounts".to_string(),
+            json!({ "name": "Caixa", "kind": "cash", "opening_balance": 0, "opening_on": "2026-01-01" }),
+        )
+        .await;
+        let transaction = |category: &str| {
+            json!({
+                "account_id": account["data"]["id"], "direction": "out", "amount": 100,
+                "occurred_on": "2026-01-05", "description": "Pagamento", "category_id": category
+            })
+        };
+        let recorded = call("POST", "/transactions".to_string(), transaction(&energy)).await;
+        let transaction_path =
+            format!("/transactions/{}", recorded["data"]["id"].as_str().unwrap());
+        let recategorize = |category: &str| {
+            json!({
+                "version": recorded["data"]["version"], "category_id": category,
+                "description": "Lançamento corrigido"
+            })
+        };
+        let input_purchase = |category: &str| {
+            json!({
+                "supplier_id": Uuid::now_v7(), "purchased_on": "2026-11-05",
+                "category_id": category,
+                "items": [{ "product_id": Uuid::now_v7(), "quantity": 10, "cost": 100 }],
+                "installments": [{ "due_on": "2026-11-05", "amount": 100 }]
+            })
+        };
+        let cost_items = |categories: &[&str]| {
+            let items: Vec<Value> = categories
+                .iter()
+                .map(|category| json!({ "category_id": category, "share": 80 }))
+                .collect();
+            json!({ "items": items })
+        };
         let cases = [
+            (
+                "PUT",
+                "/drying/cost-items".to_string(),
+                cost_items(&[&energy, &salaries]),
+            ),
             (
                 "PATCH",
                 format!("/partners/{employee_id}"),
@@ -8291,6 +8354,13 @@ mod tests {
             ("PATCH", path_of(&payroll_title), edit(&payroll_title)),
             ("POST", "/settlements".to_string(), settle(&employee_title)),
             ("POST", "/settlements".to_string(), settle(&payroll_title)),
+            (
+                "POST",
+                "/input-purchases".to_string(),
+                input_purchase(&salaries),
+            ),
+            ("POST", "/transactions".to_string(), transaction(&salaries)),
+            ("PATCH", transaction_path.clone(), recategorize(&salaries)),
         ];
 
         for (method, path, body) in cases {
@@ -8311,6 +8381,31 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{answer}");
+        let (status, answer) = confirmed_send(
+            &api,
+            &access,
+            "POST",
+            "/input-purchases",
+            input_purchase(&energy),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{answer}");
+        for (method, path, body) in [
+            ("POST", "/transactions", transaction(&energy)),
+            ("PATCH", transaction_path.as_str(), recategorize(&energy)),
+            ("PUT", "/drying/cost-items", cost_items(&[&energy])),
+        ] {
+            let (status, answer) = confirmed_send(&api, &access, method, path, body).await;
+            assert!(status.is_success(), "{method} {status} {answer}");
+        }
+        let recorded: (i64, i64) = sqlx::query_as(
+            "SELECT count(*), count(*) FILTER (WHERE description = 'Lançamento corrigido')
+             FROM finance.transactions",
+        )
+        .fetch_one(&api.pool)
+        .await
+        .unwrap();
+        assert_eq!(recorded, (2, 1));
         let changed: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM finance.titles WHERE description = 'Mudado pelo assistente'",
         )
@@ -8323,6 +8418,95 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(settlements, 0);
+    }
+
+    #[sqlx::test]
+    async fn the_assistant_never_changes_a_manual_transaction_in_a_payroll_category(pool: PgPool) {
+        let Connected {
+            api,
+            session,
+            company,
+            access,
+        } = connect_assistant_with(pool, "full").await;
+        let call = |method: &'static str, path: String, body: Option<Value>| {
+            let (api, session, company) = (&api, &session, &company);
+            async move {
+                let (status, _, answer) = api
+                    .call(method, &path, Some(session), Some(company), body)
+                    .await;
+                assert!(status.is_success(), "{path} {answer}");
+                answer
+            }
+        };
+        let categories = call("GET", "/categories?per_page=100".to_string(), None).await;
+        let category_named = |name: &str| {
+            categories["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|category| category["name"] == name)
+                .unwrap()["id"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        let (energy, salaries) = (category_named("Energia"), category_named("Salários"));
+        call(
+            "PATCH",
+            format!("/categories/{salaries}"),
+            Some(json!({ "is_payroll": true })),
+        )
+        .await;
+        let account = call(
+            "POST",
+            "/accounts".to_string(),
+            Some(json!({ "name": "Caixa", "kind": "cash", "opening_balance": 0, "opening_on": "2026-01-01" })),
+        )
+        .await;
+        let register = |category: String| {
+            call(
+                "POST",
+                "/transactions".to_string(),
+                Some(json!({
+                    "account_id": account["data"]["id"], "direction": "out", "amount": 100,
+                    "occurred_on": "2026-01-05", "description": "Pagamento",
+                    "category_id": category
+                })),
+            )
+        };
+        let payroll = register(salaries).await;
+        let open = register(energy).await;
+
+        let (status, listed) = mcp_get(
+            &api.router,
+            "/assistant/employees",
+            &access,
+            Some(MCP_SECRET),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{listed}");
+        assert_eq!(listed["payroll_record_ids"], json!([payroll["data"]["id"]]));
+        assert_eq!(listed["has_payroll_titles"], false);
+
+        for (transaction, refused) in [(&payroll, true), (&open, false)] {
+            let path = format!(
+                "/transactions/{}",
+                transaction["data"]["id"].as_str().unwrap()
+            );
+            let correction = json!({
+                "version": transaction["data"]["version"], "description": "Lançamento corrigido"
+            });
+            let reversal = json!({ "reason": "Lançado em duplicidade." });
+            for (method, body) in [("PATCH", correction), ("DELETE", reversal)] {
+                let (status, answer) = confirmed_send(&api, &access, method, &path, body).await;
+                assert_eq!(
+                    status == StatusCode::FORBIDDEN,
+                    refused,
+                    "{method} {status} {answer}"
+                );
+                assert_eq!(status.is_success(), !refused, "{method} {status} {answer}");
+            }
+        }
     }
 
     #[sqlx::test]
@@ -11989,6 +12173,72 @@ mod tests {
         assert_eq!(status, StatusCode::NOT_FOUND);
         let (status, _) = mcp_get(&api.router, "/assistant/employees", &access, None).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+
+    #[sqlx::test]
+    async fn the_assistants_partner_list_counts_and_pages_only_what_it_shows(pool: PgPool) {
+        let Connected {
+            api,
+            session,
+            company,
+            access,
+        } = connect_assistant(pool.clone()).await;
+        let mut ids = Vec::new();
+        for (name, document, types) in [
+            ("Ana Lima", "529.982.247-25", json!(["producer"])),
+            ("Rui Costa", "390.533.447-05", json!(["producer"])),
+            ("Eva Reis", "111.444.777-35", json!(["employee"])),
+            ("José Lima", "11.222.333/0001-81", json!(["producer"])),
+        ] {
+            let (status, _, created) = api
+                .call(
+                    "POST",
+                    "/partners",
+                    Some(&session),
+                    Some(&company),
+                    Some(json!({ "name": name, "document": document,
+                        "phone": "(14) 95555-5555", "types": types })),
+                )
+                .await;
+            assert_eq!(status, StatusCode::CREATED, "{created}");
+            ids.push(created["data"]["id"].as_str().unwrap().to_owned());
+        }
+        sqlx::query(
+            "INSERT INTO staff.employees
+               (id, company_id, partner_id, kind, job_title, admitted_on, terminated_on, version,
+                created_at)
+             VALUES ($1, $2, $3, 'registered', 'Operador', '2025-01-01', '2025-06-01', 1, now())",
+        )
+        .bind(Uuid::now_v7())
+        .bind(company.parse::<Uuid>().unwrap())
+        .bind(ids[1].parse::<Uuid>().unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        for (query, names, total) in [
+            ("", vec!["José Lima", "Ana Lima"], 2),
+            ("?per_page=1&page=2", vec!["Ana Lima"], 2),
+            ("?search=eva", vec![], 0),
+            ("?search=390533", vec![], 0),
+            ("?type=employee", vec![], 0),
+        ] {
+            let path = format!("/partners{query}");
+            let (status, body) = mcp_get(&api.router, &path, &access, Some(MCP_SECRET)).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            let found: Vec<&str> = body["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|partner| partner["name"].as_str().unwrap())
+                .collect();
+            assert_eq!(found, names, "{query}");
+            assert_eq!(body["meta"]["total"], total, "{query}");
+        }
+        let (_, _, body) = api
+            .call("GET", "/partners", Some(&session), Some(&company), None)
+            .await;
+        assert_eq!(body["meta"]["total"], 4);
     }
 
     #[sqlx::test]

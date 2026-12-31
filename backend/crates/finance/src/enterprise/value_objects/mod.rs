@@ -110,6 +110,7 @@ pub mod pricing;
 pub mod producer_grain;
 pub mod producer_note;
 pub mod quality_limit;
+pub mod removal_reason;
 pub mod reopen_reason;
 pub mod reversal_cause;
 pub mod reversal_reason;

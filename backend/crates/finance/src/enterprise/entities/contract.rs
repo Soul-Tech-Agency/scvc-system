@@ -631,7 +631,6 @@ impl Contract {
         self.deleted_at
     }
 
-    #[cfg(test)]
     pub fn is_removed(&self) -> bool {
         self.deleted_at.is_some()
     }
@@ -801,6 +800,11 @@ impl Contract {
             self.deleted_at = Some(Utc::now());
         }
     }
+
+    /// Open or closed, as it was removed.
+    pub fn bring_back(&mut self) {
+        self.deleted_at = None;
+    }
 }
 
 #[cfg(test)]
@@ -840,6 +844,33 @@ mod tests {
         match result {
             Err(DomainError::Invalid { field, .. }) => field,
             other => panic!("expected invalid, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_removed_contract_comes_back_open_or_closed_as_it_was() {
+        for closed in [false, true] {
+            let mut contract = Contract::new(
+                Uuid::now_v7(),
+                terms(
+                    ContractKind::Sale,
+                    Pricing::Fixed(6_500),
+                    PaymentModality::OnDelivery,
+                    None,
+                    None,
+                ),
+            )
+            .unwrap();
+            if closed {
+                contract.close();
+            }
+            let before = contract.clone();
+            contract.remove();
+            assert!(contract.is_removed());
+
+            contract.bring_back();
+
+            assert_eq!(contract, before);
         }
     }
 

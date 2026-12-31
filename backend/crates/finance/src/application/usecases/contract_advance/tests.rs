@@ -523,13 +523,15 @@ async fn the_entry_and_the_contract_of_a_live_advance_stay() {
         )
         .await;
     let remove_contract = || async {
-        RemoveContractUseCase::new(
-            kit.repositories.clone(),
-            kit.ports.clone(),
-            kit.storage.clone(),
-        )
-        .handle(&kit.owner(), RemoveContractRequest { id: contract.id() })
-        .await
+        RemoveContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                RemoveContractRequest {
+                    id: contract.id(),
+                    reason: Some("Digitado duas vezes".to_string()),
+                },
+            )
+            .await
     };
 
     assert_eq!(

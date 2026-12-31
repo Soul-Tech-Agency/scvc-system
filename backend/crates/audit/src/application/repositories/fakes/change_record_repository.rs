@@ -127,4 +127,5 @@ fn matches(filter: &ChangeRecordFilter, record: &ChangeRecord) -> bool {
         && filter
             .assistant_connection_id
             .is_none_or(|id| record.assistant_connection_id() == Some(id))
+        && !(filter.without_documents && record.is_about_a_document())
 }

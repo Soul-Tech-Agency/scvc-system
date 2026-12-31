@@ -288,7 +288,8 @@ describe("Contract page: accessibility and focus of its dialogs", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Mais ações" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Remover" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Remover o contrato de venda 004/2026 com Empresa B?" });
-    expect(dialog).toHaveTextContent("O corretor, as comissões e a conta a pagar dele também saem.");
+    expect(dialog).toHaveTextContent("O corretor, as comissões e a conta a pagar dele também saem e não voltam.");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo" }), "Digitado duas vezes.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
     expect(
       await within(dialog).findByText("A conta a pagar do corretor já tem pagamento. Estorne a baixa dela antes de remover o contrato."),

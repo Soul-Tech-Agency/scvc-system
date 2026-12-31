@@ -12,7 +12,9 @@ use super::common::{FinanceState, RateBody, RateData, offset_only, present};
 use super::contract_advance::ContractAdvancesData;
 use super::contract_attachment::{AttachmentMemberData, ContractAttachmentData};
 use super::quality_standard::{QualityItemBody, QualityItemData, item_inputs};
-use crate::application::repositories::traits::contract_repository::ContractAdvanceLine;
+use crate::application::repositories::traits::contract_repository::{
+    ContractAdvanceLine, RemovalNote,
+};
 use crate::application::usecases::Labels;
 use crate::application::usecases::brokerage::{
     AppliesTo, BrokerageInput, BrokeragePatch, Leftover,
@@ -35,6 +37,9 @@ use crate::application::usecases::contract::remove::{
 };
 use crate::application::usecases::contract::reopen::{
     ReopenContractRequest, ReopenContractUseCase,
+};
+use crate::application::usecases::contract::restore::{
+    RestoreContractRequest, RestoreContractUseCase,
 };
 use crate::application::usecases::contract::tolerate::{
     SetTolerancePercentRequest, SetTolerancePercentUseCase, TolerateContractRequest,
@@ -69,6 +74,21 @@ pub struct ContractTolerancePercentBody {
 pub struct ContractReopenBody {
     /// Why it is opened again, 10 to 200 characters.
     reason: String,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RemoveContractBody {
+    /// Why it is removed, trimmed, 10 to 10,000 characters
+    #[schema(required = true, value_type = String, example = "Digitado duas vezes")]
+    reason: Option<String>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RestoreContractBody {
+    #[schema(example = 1)]
+    version: i64,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -549,6 +569,27 @@ pub struct ContractData {
     /// Only in one contract, not in the list; absent without `title:read`
     #[serde(skip_serializing_if = "Option::is_none")]
     advances: Option<ContractAdvancesData>,
+    /// Who removed it, `Integração` for an integration key; absent while it isn't removed, and when
+    /// that user is gone
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "Maria")]
+    removed_by_name: Option<String>,
+    /// Why it was removed; absent while it isn't removed, and in one removed before the reason was
+    /// asked
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "Digitado duas vezes")]
+    removal_reason: Option<String>,
+    /// What `restore` takes; absent while it isn't removed
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = i64, example = 1)]
+    version: Option<i64>,
+}
+
+fn remover_name(removal: &RemovalNote, labels: &Labels) -> Option<String> {
+    if removal.by_integration() {
+        return Some("Integração".to_string());
+    }
+    labels.member(removal.by?).map(str::to_string)
 }
 
 impl ContractData {
@@ -637,6 +678,15 @@ impl ContractData {
                 .map(|lines| lines.iter().map(ContractAdvanceLine::balance).sum())
                 .filter(|balance| *balance > 0),
             advances: None,
+            removed_by_name: view
+                .removal
+                .as_ref()
+                .and_then(|removal| remover_name(removal, labels)),
+            removal_reason: view
+                .removal
+                .as_ref()
+                .and_then(|removal| removal.reason.clone()),
+            version: contract.is_removed().then(|| contract.version()),
         }
     }
 }
@@ -695,7 +745,7 @@ pub struct ContractNumberBody {
     data: ContractNumberData,
 }
 
-const FIGURES: &str = "With its `quality_items` (a sale contract's classification standard) and its figures: `delivered` (the purchases or sales not canceled allocated to it), `missing` (what a close leaves undelivered), `fixed`, `covered`, `uncovered`, `effective_price` (the fixed price, or the average price of a purchase contract's purchases, of a sale contract's fixations, or of the sales of a sale contract at the lousa; null while nothing is priced), `unpriced_delivered` (a sale contract a fixar: delivered grams waiting for a fixation; a contract by value: delivered grams without a price), `average_linked_price`, and the gross margin (`margin_per_sack`, `margin_total`, null with nothing priced on a side; `margin_partial` while a side isn't priced for all of the linked quantity); its current `brokerage` (`null` without a broker): the broker, his `rate` (`kind` `per_sack` or `fixed` with `value` in cents, or `percentage` with `value` a decimal string), and his `due_on` (`null` while none is agreed), read with `contract:read`, and what the company owes him, `commissions_total` (its earned and reverted commissions) and its payable (`title_id`, `title_status`, `title_amount`, `title_has_settlements`), all `null` for a caller without `commission:read`; `commission_per_sack` (`null` without a broker), and the margin after both sides' commissions (`margin_after_commission_per_sack`, `margin_after_commission_total`, `null` when the margin is); `additional_buyers_count` and, on a sale contract only, `buyers` (the principal first, `principal: true`; `document` is `null` without `partner:read` or when not valid, and `name` and `document` for a partner removed since). A contract **by value** has an `agreed_value` in cents instead of a `quantity`: `delivered_value` is the gross value of its priced loads and `missing_value` is `max(agreed_value - delivered_value, 0)`, the three `null` in a contract by quantity; `quantity`, `missing`, and `uncovered` are `null`, `complete` and `over_delivered` compare the values, and a `fixed` commission has no `commission_per_sack`. `pricing` `board_price` is only of a sale contract by value: each sale takes the lousa in effect at its moment plus `premium`";
+const FIGURES: &str = "With its `quality_items` (a sale contract's classification standard) and its figures: `delivered` (the purchases or sales not canceled allocated to it), `missing` (what a close leaves undelivered), `fixed`, `covered`, `uncovered`, `effective_price` (the fixed price, or the average price of a purchase contract's purchases, of a sale contract's fixations, or of the sales of a sale contract at the lousa; null while nothing is priced), `unpriced_delivered` (a sale contract a fixar: delivered grams waiting for a fixation; a contract by value: delivered grams without a price), `average_linked_price`, and the gross margin (`margin_per_sack`, `margin_total`, null with nothing priced on a side; `margin_partial` while a side isn't priced for all of the linked quantity); its current `brokerage` (`null` without a broker): the broker, his `rate` (`kind` `per_sack` or `fixed` with `value` in cents, or `percentage` with `value` a decimal string), and his `due_on` (`null` while none is agreed), read with `contract:read`, and what the company owes him, `commissions_total` (its earned and reverted commissions) and its payable (`title_id`, `title_status`, `title_amount`, `title_has_settlements`), all `null` for a caller without `commission:read`; `commission_per_sack` (`null` without a broker), and the margin after both sides' commissions (`margin_after_commission_per_sack`, `margin_after_commission_total`, `null` when the margin is); `additional_buyers_count` and, on a sale contract only, `buyers` (the principal first, `principal: true`; `document` is `null` without `partner:read` or when not valid, and `name` and `document` for a partner removed since). A contract **by value** has an `agreed_value` in cents instead of a `quantity`: `delivered_value` is the gross value of its priced loads and `missing_value` is `max(agreed_value - delivered_value, 0)`, the three `null` in a contract by quantity; `quantity`, `missing`, and `uncovered` are `null`, `complete` and `over_delivered` compare the values, and a `fixed` commission has no `commission_per_sack`. `pricing` `board_price` is only of a sale contract by value: each sale takes the lousa in effect at its moment plus `premium`. A removed contract is answered too, with `deleted_at`, `removed_by_name`, and `removal_reason`: look at `deleted_at`, because its `status` still says `open` or `closed`";
 
 #[utoipa::path(
     post,
@@ -775,7 +825,7 @@ pub async fn register(
     security(("session" = []), ("integration_key" = [])),
     params(ContractListQuery),
     responses(
-        (status = 200, description = "The company's contracts not removed, latest first (`created_at`, then `id`); `status` is `open` or `closed`; `number` finds the contract with that whole number, compared trimmed and without case; `broker_id` keeps the contracts whose current brokerage has that broker; `partner_id` finds a contract by its principal or by any additional buyer; `complete` (`true` or `false`) keeps the contracts whose `delivered` reaches their `quantity` (\"Contrato completo\") or not, before the page is cut. Each one comes with its figures (`complete` when `delivered` reaches `quantity`, `over_delivered` when it passes it, both derived, never stored), its brokerage, and its `additional_buyers_count`, without `buyers` (see `finance_contract_get`)", body = ContractListBody),
+        (status = 200, description = "The company's contracts not removed, latest first (`created_at`, then `id`); `status` is `open`, `closed`, or `removed`, which answers only the removed ones, the latest removal first, with `deleted_at`, `removed_by_name`, and `removal_reason`; `number` finds the contract with that whole number, compared trimmed and without case; `broker_id` keeps the contracts whose current brokerage has that broker; `partner_id` finds a contract by its principal or by any additional buyer; `complete` (`true` or `false`) keeps the contracts whose `delivered` reaches their `quantity` (\"Contrato completo\") or not, before the page is cut. Each one comes with its figures (`complete` when `delivered` reaches `quantity`, `over_delivered` when it passes it, both derived, never stored), its brokerage, and its `additional_buyers_count`, without `buyers` (see `finance_contract_get`)", body = ContractListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `contract:read` (`forbidden`)", body = ErrorBody),
@@ -835,11 +885,17 @@ pub struct ContractNoticeData {
     on: Option<NaiveDate>,
     #[serde(skip_serializing_if = "Option::is_none")]
     removed_by_name: Option<String>,
+    /// Only of a removal; absent in one from before the reason was asked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    removal_reason: Option<String>,
 }
 
 impl ContractNoticeData {
     fn new(notice: ContractNotice, labels: &Labels) -> Self {
+        let removal = notice.removal.as_ref();
         Self {
+            removed_by_name: removal.and_then(|removal| remover_name(removal, labels)),
+            removal_reason: removal.and_then(|removal| removal.reason.clone()),
             contract_id: notice.contract_id,
             kind: notice.kind.as_str().to_string(),
             contract_kind: notice.contract_kind.as_str().to_string(),
@@ -847,10 +903,6 @@ impl ContractNoticeData {
             partner_name: labels.partner(notice.partner_id).map(str::to_string),
             quantity: notice.quantity,
             on: notice.on,
-            removed_by_name: notice
-                .removed_by
-                .and_then(|id| labels.member(id))
-                .map(str::to_string),
         }
     }
 }
@@ -984,7 +1036,7 @@ pub async fn next_number(
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `contract:read` (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "No such contract in the company, or it was removed (`not_found`)", body = ErrorBody),
+        (status = 404, description = "No such contract in the company (`not_found`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -1236,14 +1288,15 @@ pub async fn close(
     tag = "finance",
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The contract's id")),
+    request_body(content = RemoveContractBody, description = "Why it is removed, kept with the contract and in the history"),
     responses(
-        (status = 200, description = "The contract, removed, with its links, its brokerages, their commissions, and their payables deleted", body = ContractBody),
-        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 200, description = "The contract, removed, with its links, its brokerages, their commissions, and their payables deleted; its signed copies are kept with it", body = ContractBody),
+        (status = 400, description = "Malformed id or body, or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `contract:delete` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such contract in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "It was changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "It has purchases, sales, or fixations, a live charge of its difference, or a commission kept in the history of an old sale (`contract_in_use`), or a broker's payable of it has a payment (`title_has_settlements`, with \"Estorne o Não cobrado antes.\" when a live Não cobrado blocks it); a commission or the broker's bill in a closed month (`period_closed`)", body = ErrorBody),
+        (status = 422, description = "A reason out of 10 to 10,000 characters (`invalid`, `reason`), or it has purchases, sales, or fixations, or a live charge of its difference (`contract_in_use`), or a commission kept in the history of an old sale (`contract_has_commission_history`), or a broker's payable of it has a payment (`title_has_settlements`, with \"Estorne o Não cobrado antes.\" when a live Não cobrado blocks it); a commission or the broker's bill in a closed month (`period_closed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -1251,14 +1304,51 @@ pub async fn remove(
     State(finance): FinanceState,
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
+    body: Option<ApiJson<RemoveContractBody>>,
 ) -> Result<Json<ContractBody>, UseCaseError> {
-    let response = RemoveContractUseCase::new(
-        finance.repositories.clone(),
-        finance.ports.clone(),
-        finance.file_storage.clone(),
+    let reason = body.and_then(|ApiJson(body)| body.reason);
+    let response = RemoveContractUseCase::new(finance.repositories.clone(), finance.ports.clone())
+        .handle(&actor, RemoveContractRequest { id, reason })
+        .await?;
+    Ok(Json(ContractBody {
+        data: ContractData::new(&response.data, &response.labels),
+    }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/contracts/{id}/restore",
+    operation_id = "finance_contract_restore",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The removed contract's id")),
+    request_body = RestoreContractBody,
+    responses(
+        (status = 200, description = "The contract, back in the list, open or closed as it was, with its signed copies and without its links, its barter, and its broker", body = ContractBody),
+        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `contract:delete`, or an assistant (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such contract in the company, or it isn't removed (`not_found`)", body = ErrorBody),
+        (status = 409, description = "Another contract of the same kind has this number (`contract_number_in_use`), or the contract changed since `version` (`conflict`)", body = ErrorBody),
+        (status = 422, description = "Its partner or one of its additional buyers was removed from the register (`contract_partner_removed`): the contract is typed again", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
-    .handle(&actor, RemoveContractRequest { id })
-    .await?;
+)]
+pub async fn restore(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<RestoreContractBody>,
+) -> Result<Json<ContractBody>, UseCaseError> {
+    let response = RestoreContractUseCase::new(finance.repositories.clone(), finance.ports.clone())
+        .handle(
+            &actor,
+            RestoreContractRequest {
+                id,
+                version: body.version,
+            },
+        )
+        .await?;
     Ok(Json(ContractBody {
         data: ContractData::new(&response.data, &response.labels),
     }))
@@ -1266,7 +1356,24 @@ pub async fn remove(
 
 #[cfg(test)]
 mod tests {
-    use super::sort_key;
+    use super::*;
+
+    #[test]
+    fn a_removal_by_a_key_names_the_integration_and_an_old_one_nobody() {
+        let by_key = RemovalNote {
+            by: None,
+            reason: Some("Digitado duas vezes".to_string()),
+        };
+
+        assert_eq!(
+            remover_name(&by_key, &Labels::default()).as_deref(),
+            Some("Integração")
+        );
+        assert_eq!(
+            remover_name(&RemovalNote::default(), &Labels::default()),
+            None
+        );
+    }
 
     #[test]
     fn buyers_sort_by_name_without_case_or_accents() {

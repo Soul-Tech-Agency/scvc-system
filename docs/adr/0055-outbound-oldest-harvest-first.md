@@ -64,7 +64,7 @@ This replaces the optional flag first proposed for the event: a flag would need 
 
 1. The ticket's screen shows one movement, not all (`GET /movements?origin=ticket&origin_id=`).
 2. One fiscal note for the two sales of a truck of own grain split over two harvests (see Consequences).
-3. A correction of the harvest with a mandatory reason (AC-6). The user's answer of 2026-12-29 keeps the harvest changeable by hand, so removing the choice from the screens needs his word.
+3. Built on 2026-12-31: a harvest picked by hand for an exit needs a reason (AC-6). The choice stays on the screens (user, 2026-12-29).
 
 ## Consequences
 

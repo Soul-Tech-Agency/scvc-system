@@ -476,17 +476,21 @@ describe("ContractPage", () => {
     serveContract(() => aContract());
     serveContractLinks(() => []);
     servePurchases(() => []);
-    server.use(http.delete("/contracts/{id}", ({ response }) => response(200).json({ data: aContract() })));
+    const bodies: unknown[] = [];
+    server.use(
+      http.delete("/contracts/{id}", async ({ request, response }) => {
+        bodies.push(await request.json());
+        return response(200).json({ data: aContract() });
+      }),
+    );
     renderPage(<ContractPage id={CONTRACT_ID} />);
     await userEvent.click(await screen.findByRole("button", { name: "Mais ações" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Remover" }));
-    await userEvent.click(
-      within(await screen.findByRole("alertdialog", { name: "Remover o contrato de compra com Produtor A?" })).getByRole(
-        "button",
-        { name: "Remover" },
-      ),
-    );
+    const dialog = await screen.findByRole("alertdialog", { name: "Remover o contrato de compra com Produtor A?" });
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo" }), " Digitado duas vezes. ");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Contrato removido."));
+    expect(bodies).toEqual([{ reason: "Digitado duas vezes." }]);
     expect(router.push).toHaveBeenCalledWith("/comercial/contratos");
   });
 

@@ -153,8 +153,13 @@ describe("SalePage", () => {
     });
     renderPage(<SalePage id={SALE_ID} />);
     expect(
-      await screen.findByText("Sem preço: falta a lousa do dia da saída. O preço entra sozinho quando ela for cadastrada."),
+      await screen.findByText(
+        "Sem preço: falta a lousa do dia da saída, ou o mês da saída ou do vencimento está fechado. O preço entra sozinho quando a lousa for cadastrada ou o mês for reaberto.",
+      ),
     ).toBeInTheDocument();
+    expect(plain(screen.getByRole("table", { name: "Valores da venda" }))).toContain(
+      "Sem preço: falta a lousa do dia da saída ou o mês está fechado",
+    );
     expect(screen.queryByText(/a fixar/i)).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Registrar fixação no contrato" })).not.toBeInTheDocument();
   });

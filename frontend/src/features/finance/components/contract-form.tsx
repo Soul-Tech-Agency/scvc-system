@@ -18,6 +18,7 @@ import { FieldErrorMessage, FormField } from "@/components/shared/form-field";
 import { Money, Quantity } from "@/components/shared/formatted-values";
 import { HARVEST_PAGE_SIZE, HARVESTS_NO_PERMISSION, HarvestSelect } from "@/components/shared/harvest-select";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
+import { LoadingState } from "@/components/shared/loading-state";
 import { MoneyInput } from "@/components/shared/money-input";
 import { NotFoundState } from "@/components/shared/not-found-state";
 import { NumberTextInput } from "@/components/shared/number-text-input";
@@ -53,6 +54,7 @@ import { isCalendarDate } from "@/lib/validators";
 
 import {
   REGISTER_CONTRACT_PATH,
+  RemovedContractError,
   contractQueryOptions,
   useContract,
   useNextContractNumber,
@@ -1692,6 +1694,14 @@ function ContractReadOnly({ contract }: { contract: Contract }) {
 
 const LIST_STEP: BreadcrumbStep = { label: "Contratos", href: COMMERCIAL_PATHS.contracts };
 
+function RemovedContractRedirect({ id }: { id: string }) {
+  const router = useRouter();
+  useEffect(() => {
+    router.replace(contractPath(id));
+  }, [router, id]);
+  return <LoadingState />;
+}
+
 function ContractEdit({ id }: { id: string }) {
   const queryClient = useQueryClient();
   const contract = useContract(id);
@@ -1710,6 +1720,7 @@ function ContractEdit({ id }: { id: string }) {
     );
   }
   if (contract.isLoadingError && isForbidden(contract.error)) return <ForbiddenState />;
+  if (contract.error instanceof RemovedContractError) return <RemovedContractRedirect id={id} />;
   if (contract.isLoadingError && isNotFound(contract.error)) return <NotFoundState listName="contratos" listHref={COMMERCIAL_PATHS.contracts} />;
   if (isFarm && contract.data && kindOfContract(contract.data.kind) === "purchase") return <NotAvailableState />;
   if (!contract.data) {

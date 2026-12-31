@@ -117,7 +117,7 @@ export const SALE_TEXTS = {
   missingBuyer: "O comprador.",
   missingPrice: "O preço: digite o preço do comprador, ou escolha um contrato de venda.",
   missingLousa:
-    "Sem preço: falta a lousa do dia da saída. O preço entra sozinho quando ela for cadastrada.",
+    "Sem preço: falta a lousa do dia da saída, ou o mês da saída ou do vencimento está fechado. O preço entra sozinho quando a lousa for cadastrada ou o mês for reaberto.",
   registerFixation: "Registrar fixação no contrato",
   postBoardPrice: "Lançar lousa",
   canceledText: "Esta venda foi cancelada e não gera cobrança.",

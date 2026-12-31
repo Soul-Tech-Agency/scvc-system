@@ -134,7 +134,7 @@ Group **"Geral"** (new, first in the sidebar, kinds: every), one entry **"Dashbo
 
 ## Closed and removed contracts
 
-Closed: the section and the sheet work as on an open one (a closed contract has no "Editar", yet "Adicionar vias" stays for `contract:update`); removal is also allowed (open point 3). Removed contract: the page is a 404 and its files go with it (AC-42); the list no longer has it, so the counter drops.
+Closed: the section and the sheet work as on an open one (a closed contract has no "Editar", yet "Adicionar vias" stays for `contract:update`); removal is also allowed (open point 3). Removed contract (#162, `contract-by-mistake.md`): its files are kept and shown on its page to open and download only, with no counter, limit, or removed files ("Nenhuma via guardada." when there is none), and come back with it; the counter of the list drops while it is removed.
 
 ## Printing
 

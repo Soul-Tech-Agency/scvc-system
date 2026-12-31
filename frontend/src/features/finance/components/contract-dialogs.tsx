@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { DateInput } from "@/components/shared/date-input";
@@ -9,7 +9,8 @@ import { FieldErrorMessage } from "@/components/shared/form-field";
 import { MoneyInput } from "@/components/shared/money-input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldContent, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
-import { useCan } from "@/lib/account/active-company-context";
+import { useCan, useIsOwner } from "@/lib/account/active-company-context";
+import { isApiError } from "@/lib/api/api-error";
 import { DATE_MESSAGES, type NumberFieldValue } from "@/lib/form-schemas";
 import { formatMoney } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
@@ -28,6 +29,7 @@ import {
   type Contract,
 } from "../api/contracts";
 import { useRemoveFixation, type Fixation } from "../api/fixations";
+import { contractRemovalSteps } from "../lib/contract-removal";
 import { contractInSentence, kindOfContract, shortfallSuggestion } from "../lib/contracts";
 import { REMOVED_PARTNER_LABEL } from "../lib/labels";
 import { isNotFound } from "../lib/page-errors";
@@ -36,6 +38,7 @@ import { useSettlementAdvice } from "../lib/settlement-advice";
 import { PERIOD_CLOSED } from "../period-close/lib/errors";
 import { contractChargeSchema } from "../schemas/contract-charge-schema";
 import { SackAbbr, sacks } from "./contract-parts";
+import { ContractRemovalStepsDialog, type RemovalSection } from "./contract-removal-steps-dialog";
 import { TextLink } from "@/components/shared/text-link";
 
 export const CONTRACT_DIALOG_TEXTS = {
@@ -47,9 +50,14 @@ export const CONTRACT_DIALOG_TEXTS = {
   brokerDate: "Data de pagamento ao corretor (opcional)",
   brokerDateHint: "A comissão percentual ainda não tem data. Pode deixar em branco e definir depois.",
   removeText:
-    "Ele sai da lista de contratos, e as ligações e os anexos dele também. Só é possível sem entregas nem fixações. Quem removeu aparece nos avisos. Esta ação não pode ser desfeita.",
+    "Ele sai da lista de contratos e dos totais. Os dados e as vias assinadas ficam guardados. Dá para trazer de volta em «Situação: Removidos». As ligações com outros contratos e a troca saem e não voltam. Quem removeu e o motivo aparecem nos avisos.",
+  removeReason: "Motivo",
+  removeReasonRequired: "Informe o motivo, com pelo menos 10 caracteres.",
   removed: "Contrato removido.",
-  removeBroker: "O corretor, as comissões e a conta a pagar dele também saem.",
+  removeBroker: "O corretor, as comissões e a conta a pagar dele também saem e não voltam.",
+  brokerHistory: "Este contrato não pode ser removido: a comissão é histórico do corretor.",
+  ownerReopensMonth: "Reabra o mês em «Fechamento» e tente de novo.",
+  askToReopenMonth: "Peça ao dono para reabrir o mês e tente de novo.",
   brokerPaid: "A conta a pagar do corretor já tem pagamento. Estorne a baixa dela antes de remover o contrato.",
   seePayable: "Ver a conta a pagar",
   fixationReason: "Motivo da remoção",
@@ -408,39 +416,82 @@ export function RemoveContractDialog({
   onOpenChange,
   onDone,
   onGone,
+  onGoTo,
   onCloseAutoFocus,
-}: DialogBase & { target: ContractTarget | null }) {
+}: DialogBase & { target: Contract | null; onGoTo?: (section: RemovalSection) => void }) {
   const remove = useRemoveContract();
+  const isOwner = useIsOwner();
+  const refused = useRef<string | null>(null);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const [stepsOpen, setStepsOpen] = useState(false);
+  const [wasOpen, setWasOpen] = useState(false);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) {
+      setRefusal(null);
+      setStepsOpen(target !== null && contractRemovalSteps(target).length > 0);
+    }
+  }
   return (
-    <ConfirmDialog
-      open={open && target !== null}
-      onOpenChange={onOpenChange}
-      title={target ? removeContractTitle(target) : ""}
-      description={
-        target?.brokerage
-          ? `${CONTRACT_DIALOG_TEXTS.removeText} ${CONTRACT_DIALOG_TEXTS.removeBroker}`
-          : CONTRACT_DIALOG_TEXTS.removeText
-      }
-      confirmLabel="Remover"
-      pendingLabel="Removendo…"
-      codes={["contract_in_use", "title_has_settlements"]}
-      codeHints={{
-        title_has_settlements: <RemoveBrokerageHint titleId={target?.brokerage?.title_id ?? null} />,
-      }}
-      onConfirm={async () => {
-        if (!target) return;
-        try {
-          await remove.mutateAsync(target.id);
-        } catch (error) {
-          if (!isNotFound(error)) throw error;
-          onGone();
-          return;
+    <>
+      <ConfirmDialog
+        open={open && target !== null && !stepsOpen}
+        onOpenChange={onOpenChange}
+        title={target ? removeContractTitle(target) : ""}
+        description={
+          target?.brokerage
+            ? `${CONTRACT_DIALOG_TEXTS.removeText} ${CONTRACT_DIALOG_TEXTS.removeBroker}`
+            : CONTRACT_DIALOG_TEXTS.removeText
         }
-        notify.success(CONTRACT_DIALOG_TEXTS.removed);
-        onDone();
-      }}
-      onCloseAutoFocus={onCloseAutoFocus}
-    />
+        confirmLabel="Remover"
+        pendingLabel="Removendo…"
+        reason={{ label: CONTRACT_DIALOG_TEXTS.removeReason, required: CONTRACT_DIALOG_TEXTS.removeReasonRequired }}
+        codes={["title_has_settlements", "conflict", PERIOD_CLOSED]}
+        codeHints={{
+          title_has_settlements: <RemoveBrokerageHint titleId={target?.brokerage?.title_id ?? null} />,
+          [PERIOD_CLOSED]: isOwner ? CONTRACT_DIALOG_TEXTS.ownerReopensMonth : CONTRACT_DIALOG_TEXTS.askToReopenMonth,
+        }}
+        blockingCodes={{ contract_has_commission_history: CONTRACT_DIALOG_TEXTS.brokerHistory }}
+        onConfirm={async (reason) => {
+          if (!target) return;
+          try {
+            await remove.mutateAsync({ id: target.id, reason });
+          } catch (error) {
+            if (isApiError(error) && error.code === "contract_in_use") {
+              refused.current = error.message;
+              return;
+            }
+            if (!isNotFound(error)) throw error;
+            onGone();
+            return;
+          }
+          notify.success(CONTRACT_DIALOG_TEXTS.removed);
+          onDone();
+        }}
+        onCloseAutoFocus={(event) => {
+          if (refused.current === null) {
+            onCloseAutoFocus?.(event);
+            return;
+          }
+          setRefusal(refused.current);
+          refused.current = null;
+          setStepsOpen(true);
+        }}
+      />
+      {target ? (
+        <ContractRemovalStepsDialog
+          contract={target}
+          refusal={refusal}
+          open={stepsOpen}
+          onClose={() => {
+            setStepsOpen(false);
+            onOpenChange(false);
+          }}
+          onGoTo={onGoTo}
+          onCloseAutoFocus={onCloseAutoFocus}
+        />
+      ) : null}
+    </>
   );
 }
 

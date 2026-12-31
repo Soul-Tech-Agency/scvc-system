@@ -79,7 +79,7 @@ The default view is the **open contracts**, newest first, 20 per page. Closed co
 | Control | Label (the closed control says it) | Options | URL | API parameter |
 |---|---|---|---|---|
 | Número (search) | placeholder "Buscar pelo número do contrato" | the whole number, as typed; applied on Enter | `numero` | `number` |
-| Situação | "Situação: Abertos" | Abertos (`open`, default); Encerrados (`closed`); Todos | `situacao` (`open`, `closed`, `todos`; "Todos" sends no `status`) | `status` (`open` or `closed`) |
+| Situação | "Situação: Abertos" | Abertos (`open`, default); Encerrados (`closed`); Removidos (`removed`; other columns, `contract-by-mistake.md`); Todos (never the removed ones) | `situacao` (`open`, `closed`, `removidos`, `todos`; "Todos" sends no `status`) | `status` (`open`, `closed` or `removed`) |
 | Tipo | "Tipo: Todos" | Todos; Compra (`purchase`); Venda (`sale`) | `tipo` | `kind` |
 | Safra | "Safra: Todas" | `HarvestSelect` of any crop, first option "Todas as safras" | `safra` (the id) | `harvest_id` |
 | Produto | "Produto: Todos" | `ProductCombobox` limited to grain, first option "Todos os produtos" | `produto` (the id) | `product_id` |
@@ -118,7 +118,7 @@ Each item shows only when the member may do it and the contract allows it. The m
 | Editar | owner or `contract:update`; open (a closed contract is not edited: the list does not offer "Editar" on it, and its edit page is read-only) | goes to `/comercial/contratos/{id}/editar` |
 | Encerrar contrato | owner or `contract:update`; open | the confirmation below |
 | Ver histórico | owner or `change_record:read` | goes to `/auditoria/alteracoes?entidade=contract&registro={id}` |
-| Remover | owner or `contract:delete`; separated by a `Separator`, `text-destructive`. Disabled with the second line "Tem entregas ou fixações." when `delivered` or `fixed` is above zero, or "Tem adiantamento." when `advance_balance` is | the confirmation below |
+| Remover | owner or `contract:delete`; separated by a `Separator`, `text-destructive`; never disabled | asks the reason, or says what to undo first (`contract-by-mistake.md`) |
 
 **Encerrar confirmation (`simple`):** title "Encerrar {o contrato de venda 004/2026 com Empresa B}?" (the sentence form of `contract.md`, "How a contract is named"; without a number, "Encerrar o contrato de venda com Empresa B?"); text "Ele não recebe mais entregas, fixações nem ligações. O que já foi feito e as ligações continuam no histórico. O dono pode reabrir o contrato depois, com motivo."; buttons "Cancelar" and "Encerrar contrato" (pending "Encerrando…"). When the contract's `missing` is above 0, purchase or sale, the text starts with a line of its own, "Faltaram 300,00 sc." (`font-medium text-foreground`, part of the dialog's description, so it is read with it); exactly one saca reads "Faltou 1,00 sc."; with nothing missing, a rest that shows as 0,00 sc, or `missing` `null`, there is no line. The dialog reads the contract again when it opens (`GET /contracts/{id}`) and shows the known number until the answer comes. On a purchase contract it may charge the difference (below). With a current broker on a percentage and no date, the dialog also has "Data de pagamento ao corretor (opcional)" ("A comissão percentual ainda não tem data. Pode deixar em branco e definir depois."; a half-typed date disables the button); a typed date is saved (`PATCH /contracts/{id}`) before the close (K5). Success: toast "Contrato encerrado." and the list reloads.
 
@@ -131,7 +131,7 @@ Each item shows only when the member may do it and the contract allows it. The m
 
 Then "Adiantamentos já pagos não são descontados aqui." "Encerrar contrato" waits for valid fields. The request is `POST /contracts/{id}/close` with `charge: { amount, due_on }`; without the mark it has no body. Success is read from the answer's `shortfall`: "Contrato encerrado. Cobrança de R$ 4.500,00 criada." when the box was marked and the amount is the one sent; another amount, or the box unmarked, means that another person had already closed it with a charge, and reads "Contrato encerrado. Já há uma cobrança de R$ 4.500,00."; when the contract was already closed without a charge, an error toast "O contrato já estava encerrado e a cobrança não foi criada. Para cobrar, registre uma conta a receber." Sending again after a lost answer never charges twice (the API returns what the first one did). `conflict`, `contract_shortfall_unavailable`, `period_closed` and `invalid` show inside the dialog, which stays open with what was typed.
 
-**Remover confirmation (`simple`):** title "Remover {o contrato de venda 004/2026 com Empresa B}?" (the same sentence form); text "Ele sai da lista de contratos, e as ligações e os anexos dele também. Só é possível sem entregas nem fixações. Quem removeu aparece nos avisos. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Remover" (pending "Removendo…"). Success: toast "Contrato removido." If the API refuses with `contract_in_use` ("O contrato já tem compras, vendas ou fixações e não pode ser removido."), its message shows in an `Alert` inside the dialog and the dialog stays open; any other error is a toast (section 9).
+**Remover:** the two windows of `contract-by-mistake.md` (the reason, or what to undo first).
 
 ## Actions
 
@@ -141,7 +141,8 @@ Then "Adiantamentos já pagos não são descontados aqui." "Encerrar contrato" w
 | Contratos de sócios (`partner_contract:read`, grain merchant only) | goes to `/comercial/contratos-de-socios`; an `outline` button beside "Novo contrato", inside "Mais ações" below 640 px | none |
 | Open the list; filter; page | changes the URL, then the query | `GET /contracts?page=&per_page=&kind=&partner_id=&product_id=&harvest_id=&payment_modality=&status=&broker_id=&number=` (`finance_contract_list`; `number` is the whole number, trimmed and without case) |
 | Encerrar contrato | the confirmation above | `POST /contracts/{id}/close` (`finance_contract_close`; closing a closed contract changes nothing) |
-| Remover | the confirmation above | `DELETE /contracts/{id}` (`finance_contract_remove`; the contract's links go with it) |
+| Remover | the windows above | `DELETE /contracts/{id}` with `{reason}` (`finance_contract_remove`; the contract's links go with it) |
+| Trazer de volta | `contract-by-mistake.md` | `POST /contracts/{id}/restore` with `{version}` (`finance_contract_restore`) |
 | Limpar filtros | as above | same list call |
 
 ## What the response carries
@@ -150,7 +151,7 @@ As built (Q34 and Q42 answered, flat names):
 
 | Part | Fields |
 |---|---|
-| Contract | `id`, `kind`, `number` (`null` for a contract registered before numbers existed), `partner_id`, `partner_name`, `product_id`, `product_name`, `harvest_id`, `harvest_name`, `quantity`, `pricing`, `price_per_sack`, `premium`, `payment_modality`, `payment_term_days`, `payment_due_on`, `delivery_from`, `delivery_until`, `notes`, `status`, `closed_at`, `created_at`, `deleted_at` |
+| Contract | `id`, `kind`, `number` (`null` for a contract registered before numbers existed), `partner_id`, `partner_name`, `product_id`, `product_name`, `harvest_id`, `harvest_name`, `quantity`, `pricing`, `price_per_sack`, `premium`, `payment_modality`, `payment_term_days`, `payment_due_on`, `delivery_from`, `delivery_until`, `notes`, `status`, `closed_at`, `created_at`, `deleted_at`; of a removed one also `removed_by_name`, `removal_reason` and `version` |
 | Computed | `delivered`, `fixed`, `covered`, `uncovered`, `effective_price`, `unpriced_delivered`, `average_linked_price`, `margin_per_sack`, `margin_total`, `margin_partial` |
 | Broker and standard | `brokerage` (the current one, with `broker_name`, or `null`), `commission_per_sack`, `margin_after_commission_per_sack`, `margin_after_commission_total`, and `quality_items`; the list uses only `brokerage.broker_name` (`contract.md` shows the rest) |
 
@@ -164,6 +165,7 @@ The product's category, sub-item, and unit are not in the response (`product_nam
 | Loading, again | rows at `opacity-60`, `aria-busy` |
 | Empty, the company has no contract | `Empty` with icon `FileSignature`, title "Nenhum contrato cadastrado", text "Cadastre os contratos de compra e de venda de grão, cada um para uma safra. Eles definem o preço e quando cada entrega é paga ou cobrada.", button "Cadastrar contrato" (only with `contract:create`). Known when `Situação: Todos` also returns none |
 | Empty, default filters | `Empty` with icon `FileSignature`, title "Nenhum contrato aberto", text "Os contratos encerrados aparecem em «Situação: Todos».", button "Cadastrar contrato" (only with `contract:create`) |
+| Empty, "Situação: Removidos" | `contract-by-mistake.md` |
 | Empty, filtered | `Empty` with icon `SearchX`, title "Nada encontrado", text "Nenhum contrato corresponde aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.", button "Limpar filtros" |
 | Empty, a number searched | `Empty` with icon `SearchX`, title "Nada encontrado", text "Nenhum contrato com o número {número}. Digite o número inteiro, como 004/2026.", button "Limpar filtros" |
 | Error | `Alert` destructive with the API's message and "Tentar de novo" |
@@ -179,7 +181,7 @@ The product's category, sub-item, and unit are not in the response (`product_nam
 
 - Table `caption` "Lista de contratos de compra e venda"; the first column is the link; the kind, the situation, and the marks are words in badges with icons.
 - The "Entregue" `Progress` bar is `aria-hidden`: the numbers beside it are the content. The coverage bar is `role="img"` with the figures in its label (`contract-coverage-bar.md`). The margin marks are words ("Parcial", "Preço a fixar"), never color alone.
-- The result count is announced politely after a filter changes. Focus after "Encerrar" or "Remover" goes to the page heading.
+- The result count is announced politely after a filter changes. Focus after "Encerrar", "Remover" or "Trazer de volta" goes to the page heading.
 
 ## Acceptance criteria covered
 

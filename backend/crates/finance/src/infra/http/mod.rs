@@ -286,6 +286,7 @@ pub fn router(
             post(contract_advance::reverse),
         )
         .route("/contracts/{id}/reopen", post(contract::reopen))
+        .route("/contracts/{id}/restore", post(contract::restore))
         .route("/contracts/{id}/tolerance", post(contract::tolerance))
         .route(
             "/contracts/{id}/tolerance-percent",
@@ -1075,6 +1076,7 @@ pub struct StatementsApiDoc;
         contract::tolerance,
         contract::tolerance_percent,
         contract::remove,
+        contract::restore,
         partner_contract::register,
         partner_contract::list,
         partner_contract::next_number,

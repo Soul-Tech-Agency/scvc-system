@@ -3,7 +3,7 @@ import { formatDate, formatMoney } from "@/lib/formatters";
 import type { AdvanceReversal, ContractAdvance } from "../api/contract-advances";
 import type { Contract } from "../api/contracts";
 import type { Transaction } from "../api/transactions";
-import { CONTRACT_HAS_DELIVERIES, kindOfContract, type ContractKind } from "./contracts";
+import { kindOfContract, type ContractKind } from "./contracts";
 import { memberName } from "./not-charged-texts";
 
 export const CONTRACT_ADVANCES_OFFERED: boolean = false;
@@ -22,7 +22,6 @@ export const ADVANCE_TEXTS = {
   saleToBeFixed: "Abatimento em contrato a fixar ainda não está disponível.",
   seeTitle: "Ver a conta",
   seeContract: "Ver o contrato",
-  contractHasAdvance: "Tem adiantamento.",
   register: "Registrar adiantamento",
   registering: "Registrando…",
   registered: "Adiantamento registrado.",
@@ -66,15 +65,6 @@ export function advanceBalanceText(contract: Pick<Contract, "kind" | "status" | 
   const label =
     contract.status === "closed" ? ADVANCE_KIND_TEXTS[kindOfContract(contract.kind)].leftOver : "Adiantamento a abater";
   return `${label}: ${formatMoney(balance)}`;
-}
-
-export function contractRemovalHint(
-  contract: Pick<Contract, "delivered" | "fixed" | "advance_balance" | "advances">,
-): string | null {
-  if (contract.delivered > 0 || contract.fixed > 0) return CONTRACT_HAS_DELIVERIES;
-  const live =
-    (contract.advance_balance ?? 0) > 0 || (contract.advances?.items ?? []).some((advance) => !advance.reversal);
-  return live ? ADVANCE_TEXTS.contractHasAdvance : null;
 }
 
 export function hasSacksWithoutPrice(

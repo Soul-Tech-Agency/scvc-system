@@ -15,6 +15,7 @@ use sqlx::PgPool;
 use utoipa::openapi::{Ref, RefOr};
 use utoipa::{Modify, OpenApi};
 
+use crate::application::ports::employee_history::EmployeeHistory;
 use crate::application::ports::partner_purge_guard::PartnerPurgeGuard;
 use crate::application::ports::payment_account_change_directory::PaymentAccountChangeDirectory;
 use crate::application::repositories::traits::company_link_repository::CompanyLinkRepository;
@@ -127,6 +128,7 @@ pub fn router(
     permission_catalog: Arc<[&'static str]>,
     purge_guard: PartnerPurgeGuard,
     payment_account_changes: Arc<dyn PaymentAccountChangeDirectory>,
+    employee_history: Arc<dyn EmployeeHistory>,
 ) -> Router {
     let users: Arc<dyn UserRepository> = Arc::new(PgUserRepository::new(pool.clone()));
     let companies: Arc<dyn CompanyRepository> = Arc::new(PgCompanyRepository::new(pool.clone()));
@@ -185,7 +187,11 @@ pub fn router(
         remove_member: RemoveMemberUseCase::new(companies.clone()),
         purge_member: PurgeMemberUseCase::new(companies.clone()),
         register_partner: RegisterPartnerUseCase::new(partners.clone()),
-        list_partners: ListPartnersUseCase::new(partners.clone(), documents.clone()),
+        list_partners: ListPartnersUseCase::new(
+            partners.clone(),
+            documents.clone(),
+            employee_history,
+        ),
         get_partner: GetPartnerUseCase::new(partners.clone(), documents.clone()),
         update_partner: UpdatePartnerUseCase::new(partners.clone(), documents.clone()),
         remove_partner: RemovePartnerUseCase::new(partners.clone()),
@@ -493,6 +499,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
+    use crate::application::ports::fakes::employee_history::no_employees;
     use crate::application::usecases::fixtures::{
         CATALOG, ana, anonymous, bruno, company_owned_by, jose, no_account_changes, nothing_open,
     };
@@ -566,6 +573,7 @@ mod tests {
             CATALOG.into(),
             nothing_open(),
             no_account_changes(),
+            no_employees(),
         )
         .oneshot(request)
         .await
@@ -2839,11 +2847,17 @@ mod tests {
             .extensions_mut()
             .insert(Caller::new(None, CallerKind::Anonymous));
 
-        router(pool, CATALOG.into(), nothing_open(), no_account_changes())
-            .oneshot(request)
-            .await
-            .unwrap()
-            .status()
+        router(
+            pool,
+            CATALOG.into(),
+            nothing_open(),
+            no_account_changes(),
+            no_employees(),
+        )
+        .oneshot(request)
+        .await
+        .unwrap()
+        .status()
     }
 
     #[tokio::test]

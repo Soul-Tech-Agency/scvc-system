@@ -93,6 +93,7 @@ mod tests {
             std::sync::Arc::new(crate::adapters::AuditPaymentAccountChanges::new(
                 pool.clone(),
             )),
+            std::sync::Arc::new(crate::adapters::PartyEmployeeHistory::new(pool.clone())),
         )
         .oneshot(request)
         .await

@@ -55,15 +55,15 @@ The route's limits, in `app`: a time limit of 10 minutes; a body of up to 21 MB 
 
 - `GET /contracts/{id}/attachments/{attachment_id}`: the file, for the owner or `contract:read`, with its stored `Content-Type`, `Content-Disposition` **`attachment`** for a PDF and `inline` for a photo, each with `filename="<file_name>"`, `Cache-Control: private, no-cache`, and `ETag: "<sha256>"` (`"<sha256>-preview"` for the preview): a stored file never changes, so an `If-None-Match` holding its tag answers **304** without a body, and a browser revalidates every time instead of keeping a copy for a day. The frontend fetches it as a blob (the session and `X-Company-Id`), never through a public or pre-signed link.
 - `GET /contracts/{id}/attachments/{attachment_id}/preview`: a photo's preview, same permission and cache; 404 for a PDF.
-- A removed attachment, one of another contract, of a removed contract, or of another company answers 404; without a session, 401; without permission, 403.
+- A removed attachment, one of another contract, or of another company answers 404; without a session, 401; without permission, 403. A removed contract's copies are still opened by who has `contract:read`, and each can still be removed (Removing below); none is sent until the contract comes back.
 
 ## Removal
 
-`DELETE /contracts/{id}/attachments/{attachment_id}` (204), by the owner or a member with `contract:update` (user decision Q-D: whoever may change the contract removes; whoever sent it without `contract:update` does not); also on a closed contract. The attachment is marked removed, then its object and preview are deleted from the bucket (a missing object is fine; a failure is logged at `warn` with the attachment's id, the removal still succeeds, and the company purge clears what is left). No trash and no way back. A removed attachment answers 404 to another removal.
+`DELETE /contracts/{id}/attachments/{attachment_id}` (204), by the owner or a member with `contract:update` (user decision Q-D: whoever may change the contract removes; whoever sent it without `contract:update` does not); also on a closed or removed contract, so a request to erase a person's data doesn't wait for the contract to come back. The attachment is marked removed, then its object and preview are deleted from the bucket (a missing object is fine; a failure is logged at `warn` with the attachment's id, the removal still succeeds, and the company purge clears what is left). No trash and no way back. A removed attachment answers 404 to another removal.
 
 **To change (user, 2026-11-27, Phase 0 review, row P-114 answered NO; not built, backlog #120):** on a closed contract, only the owner removes a signed copy, and the removal is audited; a member with `contract:update` keeps removing on an open contract. The rejected provisional rule (2026-10-30: whoever has `contract:update` removes, also on a closed contract) no longer stands. The refusal's text is for the spec to follow.
 
-**Removing the contract** (contract `remove`) marks every attachment not removed as removed by the remover, in the same transaction, and deletes their objects after the commit, the same way. Its attachments' routes then answer 404.
+**Removing the contract** (contract `remove`) keeps every attachment and its file (#162; user, 2026-12-29, CON-26): they are hidden with the contract and come back with it (`restore` in `docs/contracts.md`). Who wants a file gone removes the file, before or after. A contract removed before that rule had its files deleted.
 
 ## The signed mark
 
@@ -91,16 +91,16 @@ An unknown part, before or after `file`, or a body that isn't multipart, answers
 
 ## Export and purge
 
-- **Export:** `export_company` hands every attachment not removed of a contract not removed as a stored entry, from the same reading as the CSVs, so a removal during the build leaves no other file out, at `financeiro/contratos-assinados/compra/<file_name>` or `.../venda/<file_name>` (the contract's kind: purchase and sale numbers are separate books and may repeat; `-<the contract's full id>` is added to both if two contracts' names collide, case aside, as `CT/7` and `CT 7`), plus `financeiro/anexos_dos_contratos.csv`: attachment id, contract id, the contract's kind and number, the file's path in the .zip (empty for a removed one), kind, type, size, SHA-256, who sent it and when, who removed it and when, and the original name. An object missing from the bucket fails the build as `source:financeiro/missing_file`.
+- **Export:** `export_company` hands every attachment not removed, a removed contract's too, as a stored entry, from the same reading as the CSVs, so a removal during the build leaves no other file out, at `financeiro/contratos-assinados/compra/<file_name>` or `.../venda/<file_name>` (the contract's kind: purchase and sale numbers are separate books and may repeat; `-<the contract's full id>` is added to both if two contracts' names collide, case aside, as `CT/7` and `CT 7`), plus `financeiro/anexos_dos_contratos.csv`: attachment id, contract id, the contract's kind and number, the file's path in the .zip (empty for a removed one), kind, type, size, SHA-256, who sent it and when, who removed it and when, and the original name. An object missing from the bucket fails the build as `source:financeiro/missing_file`.
 - **Purge:** see `CompanyPurged` in `docs/integration.md`: the folder `finance/<company_id>/` goes first, then the rows.
 
 ## Audit
 
-`finance.contract_attachment.create` and `finance.contract_attachment.remove`, the contract's removal adding one `.remove` per attachment it removes. Each holds the attachment's `id`, `contract_id`, its system name `file_name` (`contrato-<número>-<n>.<ext>`, AC-41; the `<n>` is the one at the time of sending, worked out before the insert, so two sends to the same contract at the same moment may record an `<n>` that differs from the name served afterwards; the name in the answers and the `GET` is always worked out again from the stored order and is stable), `kind`, `content_type`, `size_bytes`, `sha256`, `original_name` (marked personal), and who: never the content or the key; the subject is the contract's counterparty, as in the contract's own records.
+`finance.contract_attachment.create` and `finance.contract_attachment.remove`; a contract's removal writes none of them (before #162 it added one `.remove` per attachment). Each holds the attachment's `id`, `contract_id`, its system name `file_name` (`contrato-<número>-<n>.<ext>`, AC-41; the `<n>` is the one at the time of sending, worked out before the insert, so two sends to the same contract at the same moment may record an `<n>` that differs from the name served afterwards; the name in the answers and the `GET` is always worked out again from the stored order and is stable), `kind`, `content_type`, `size_bytes`, `sha256`, `original_name` (marked personal), and who: never the content or the key; the subject is the contract's counterparty, as in the contract's own records.
 
 ## Personal data
 
-A signed contract carries names, CPF or CNPJ, addresses, and signatures. It can't be anonymized: removal and the company purge are how it leaves. The kernel's rules apply (see Personal data in `crates/shared_kernel/docs/file-storage.md`).
+A signed contract carries names, CPF or CNPJ, addresses, and signatures. It can't be anonymized: its own removal and the company purge are how it leaves. The copy of a removed contract leaves the same way, without bringing it back. The kernel's rules apply (see Personal data in `crates/shared_kernel/docs/file-storage.md`).
 
 ## Tables
 

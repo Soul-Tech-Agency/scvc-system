@@ -1,6 +1,6 @@
 # A contract typed by mistake is removed with a reason and can come back (backlog #162, number proposed)
 
-**Status:** specified (2026-12-30), no open question · **Track:** Full (contracts; a migration that only adds) · **Modules:** `finance` (owner), frontend (`finance`, bell) · **Company kinds:** both · **Input:** user, 2026-12-29 (CON-26, "Em andamento" 5, CON-24) and 2026-12-28 (R1) · **Replaces:** the deletion of the signed copies when a contract is removed ([contract-attachments](../../../backend/crates/finance/docs/contract-attachments.md), Removal) and "not built" in [contracts](../../../backend/crates/finance/docs/contracts.md) (A contract whose sales were all undone) · **Rules:** those two files and [brokerage](../../../backend/crates/finance/docs/brokerage.md)
+**Status:** screens built (slices 2 and 4, 2026-12-31), to go live together with the server's slices 1 and 3 · **Track:** Full (contracts; a migration that only adds) · **Modules:** `finance` (owner), frontend (`finance`, bell) · **Company kinds:** both · **Input:** user, 2026-12-29 (CON-26, "Em andamento" 5, CON-24) and 2026-12-28 (R1) · **Replaces:** the deletion of the signed copies when a contract is removed ([contract-attachments](../../../backend/crates/finance/docs/contract-attachments.md), Removal) and "not built" in [contracts](../../../backend/crates/finance/docs/contracts.md) (A contract whose sales were all undone) · **Rules:** those two files and [brokerage](../../../backend/crates/finance/docs/brokerage.md)
 
 All names and figures here are invented.
 
@@ -48,7 +48,7 @@ Maria typed the same sale contract twice, as 901/2026 and 902/2026. "Remover con
 - **AC-2** Given no reason, or one under 10 characters, then 422 `invalid` on `reason`, "Informe o motivo, com pelo menos 10 caracteres.", and nothing changes. A screen opened before the release gets the same answer.
 - **AC-3** Given something tied, then the refusal of the table, before anything is written.
 - **AC-4** In Contratos, "Situação" gains "Removidos", for who has `contract:read`: number, partner, who, when and reason. "Todos" doesn't bring them, and no total counts them.
-- **AC-5** Given a removed contract is opened, then its page is read only, with "Contrato removido por Maria em 10/01/2027. Motivo: Digitado duas vezes." and, for who may, "Trazer de volta". No route changes it while it is removed.
+- **AC-5** Given a removed contract is opened, then its page is read only, with "Contrato removido por Maria em 10/01/2027. Motivo: Digitado duas vezes." and, for who may, "Trazer de volta". No route changes it while it is removed; only a signed copy can still be deleted, by who has `contract:update`.
 - **AC-6** "Trazer de volta" asks "Ele volta como estava, sem as ligações com outros contratos, sem a troca e sem o corretor. Cadastre de novo o que precisar." Confirmed, it is back, open or closed as it was, with its signed copies.
 - **AC-7** Given its number was used meanwhile, then 409 `contract_number_in_use`, "Já existe um contrato de venda com o número 902/2026. Mude o número dele antes de trazer este de volta."
 - **AC-8** Given two people act at the same time, then the second gets 409 `conflict` and reads the contract again.
@@ -57,6 +57,7 @@ Maria typed the same sale contract twice, as 901/2026 and 902/2026. "Remover con
 - **AC-11** The assistant removes as today, with the reason in the preview that the person confirms, and can't bring back (`closed`, as reopening a contract). A key with `contract:delete` does both.
 - **AC-12** Another company's contract, removed or not, answers 404.
 - **AC-13** A closed month: the removal keeps today's refusal, only for the broker's part. Bringing back writes no bill and no stock, so no month refuses it.
+- **AC-14** Given the partner, or one of the additional buyers, was removed meanwhile, then "Trazer de volta" is refused before anything is written, 422 `contract_partner_removed`, "O cadastro de um parceiro deste contrato foi removido, por isso o contrato não pode voltar. Cadastre o parceiro de novo, se precisar, e digite o contrato outra vez."
 
 ## Data that exists and older versions
 

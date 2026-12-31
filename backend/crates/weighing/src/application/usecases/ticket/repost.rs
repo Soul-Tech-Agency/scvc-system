@@ -14,12 +14,16 @@ use crate::application::repositories::traits::ticket_repository::{
     Admission, PossibleDuplicate, TicketRepository,
 };
 use crate::enterprise::entities::ticket::Ticket;
+use crate::enterprise::value_objects::direction::Direction;
+use crate::enterprise::value_objects::reason::Reason;
 
 pub struct RepostTicketRequest {
     pub id: Uuid,
     pub harvest_id: Option<Option<Uuid>>,
     /// The person saw the possible duplicate and posts it anyway (#150).
     pub post_anyway: bool,
+    /// Mandatory for an exit sent to a harvest the ticket doesn't have yet (#99, AC-6).
+    pub reason: Option<String>,
 }
 
 pub struct RepostTicketResponse {
@@ -59,6 +63,15 @@ impl RepostTicketUseCase {
             .ok_or(UseCaseError::NotFound("ticket"))?;
         ticket.ensure_repostable()?;
         ensure_old_one_reviewed(self.ticket_repository.as_ref(), &ticket).await?;
+        let another_harvest = request.harvest_id.flatten().is_some_and(|harvest_id| {
+            ticket.direction() == Direction::Outbound
+                && ticket.stock().harvest_id() != Some(harvest_id)
+        });
+        let reason = request
+            .reason
+            .or_else(|| another_harvest.then(String::new))
+            .map(|reason| Reason::of_harvest_change(&reason))
+            .transpose()?;
         let before = stock_json(&ticket);
         let approved = (
             ticket.stock().harvest_id(),
@@ -126,6 +139,13 @@ impl RepostTicketUseCase {
                 .map(|other| json!({ "ticket_id": other.other_id, "scale_code": other.other_code }))
                 .collect();
         }
+        if let Some(reason) = reason
+            && let Some(after) = action.after.as_mut()
+        {
+            after["reason"] = json!(reason.as_str());
+            action.personal_fields = vec!["/reason".to_string()];
+            action.subject_ids = aliases.partner_ids(&ticket);
+        }
         let ticket = self
             .ticket_repository
             .save(&ticket, &action, &events)
@@ -179,7 +199,9 @@ mod tests {
     use super::*;
     use shared_kernel::events::TicketStockReversalRequested;
 
-    use crate::application::usecases::fixtures::{World, decimal, member, nothing_linked, owner};
+    use crate::application::usecases::fixtures::{
+        World, decimal, integration, member, nothing_linked, owner,
+    };
     use crate::application::usecases::ticket::revert::{RevertTicketRequest, RevertTicketUseCase};
     use crate::application::usecases::ticket::update::{
         DiscountChoice, UpdateTicketRequest, UpdateTicketUseCase,
@@ -263,6 +285,7 @@ mod tests {
                 id: ticket.id(),
                 harvest_id,
                 post_anyway: false,
+                reason: None,
             },
         )
         .await
@@ -332,6 +355,7 @@ mod tests {
                     id: ticket.id(),
                     harvest_id: Some(Some(world.harvest)),
                     post_anyway: false,
+                    reason: None,
                 },
             )
             .await
@@ -350,6 +374,98 @@ mod tests {
         assert_eq!(action.action, "weighing.ticket.repost");
         assert_eq!(action.before.as_ref().unwrap()["stock_status"], "rejected");
         assert_eq!(action.after.as_ref().unwrap()["stock_status"], "requested");
+    }
+
+    fn refuse(world: &World, id: Uuid) {
+        world.store.update_ticket(id, |ticket| {
+            ticket.record_rejected("insufficient_stock");
+        });
+        world.store.forget_writes();
+    }
+
+    async fn refused_exit(world: &World) -> Ticket {
+        let mut request = world.request();
+        request.direction = "outbound".to_string();
+        let ticket = world.import_request(request).await;
+        refuse(world, ticket.id());
+        ticket
+    }
+
+    fn sent_to(harvest_id: Uuid, ticket: &Ticket, reason: Option<&str>) -> RepostTicketRequest {
+        RepostTicketRequest {
+            id: ticket.id(),
+            harvest_id: Some(Some(harvest_id)),
+            post_anyway: false,
+            reason: reason.map(str::to_string),
+        }
+    }
+
+    #[tokio::test]
+    async fn an_exit_goes_to_another_harvest_only_with_a_reason_kept_in_the_history() {
+        let world = World::new().linked();
+        let ticket = refused_exit(&world).await;
+        let key = integration(world.company_id, &["ticket:update"]);
+
+        for actor in [clerk(&world), key] {
+            for reason in [None, Some(" "), Some("ok")] {
+                assert!(matches!(
+                    usecase(&world)
+                        .handle(&actor, sent_to(world.harvest, &ticket, reason))
+                        .await,
+                    Err(UseCaseError::Domain(DomainError::Invalid {
+                        field: "reason",
+                        ..
+                    }))
+                ));
+            }
+        }
+        assert!(world.store.actions().is_empty());
+        assert_eq!(
+            world.store.ticket(ticket.id()).unwrap().stock().status(),
+            StockStatus::Rejected
+        );
+
+        let reason = Some(" Preferência do produtor ");
+        usecase(&world)
+            .handle(&clerk(&world), sent_to(world.harvest, &ticket, reason))
+            .await
+            .unwrap();
+
+        let requested = world.store.published::<TicketStockRequested>();
+        assert_eq!(requested[0].harvest_id, Some(world.harvest));
+        let action = &world.store.actions()[0];
+        let after = action.after.as_ref().unwrap();
+        assert_eq!(after["harvest_id"], json!(world.harvest));
+        assert_eq!(after["reason"], "Preferência do produtor");
+        assert_eq!(action.personal_fields, ["/reason"]);
+        assert_eq!(action.subject_ids, [world.magno]);
+    }
+
+    #[tokio::test]
+    async fn an_exit_that_keeps_its_harvest_or_leaves_it_to_the_stock_needs_no_reason() {
+        let world = World::new().linked();
+        let ticket = refused_exit(&world).await;
+        let reason = Some("Preferência do produtor");
+        usecase(&world)
+            .handle(&clerk(&world), sent_to(world.harvest, &ticket, reason))
+            .await
+            .unwrap();
+
+        for (named, harvest_id) in [
+            (None, Some(world.harvest)),
+            (Some(Some(world.harvest)), Some(world.harvest)),
+            (Some(None), None),
+        ] {
+            refuse(&world, ticket.id());
+
+            let sent = relaunched(&world, &ticket, named, true).await;
+
+            assert_eq!(sent.stock().status(), StockStatus::Requested);
+            assert_eq!(sent.stock().harvest_id(), harvest_id);
+            let action = &world.store.actions()[0];
+            assert_eq!(action.after.as_ref().unwrap().get("reason"), None);
+            assert!(action.personal_fields.is_empty());
+        }
     }
 
     #[tokio::test]
@@ -374,6 +490,7 @@ mod tests {
                     id: ticket.id(),
                     harvest_id: None,
                     post_anyway: false,
+                    reason: None,
                 },
             )
             .await
@@ -411,6 +528,7 @@ mod tests {
                     id: ticket.id(),
                     harvest_id: None,
                     post_anyway: false,
+                    reason: None,
                 },
             )
             .await
@@ -465,6 +583,7 @@ mod tests {
                     id: ticket.id(),
                     harvest_id: None,
                     post_anyway: false,
+                    reason: None,
                 },
             )
             .await
@@ -489,6 +608,7 @@ mod tests {
                     id: ticket.id(),
                     harvest_id: Some(Some(world.harvest)),
                     post_anyway: false,
+                    reason: None,
                 },
             )
             .await
@@ -504,6 +624,7 @@ mod tests {
                     id: ticket.id(),
                     harvest_id: None,
                     post_anyway: false,
+                    reason: None,
                 },
             )
             .await
@@ -519,6 +640,7 @@ mod tests {
                     id: ticket.id(),
                     harvest_id: Some(None),
                     post_anyway: false,
+                    reason: None,
                 },
             )
             .await
@@ -545,6 +667,7 @@ mod tests {
                         id: ticket.id(),
                         harvest_id,
                         post_anyway: false,
+                        reason: None,
                     },
                 )
                 .await
@@ -580,6 +703,7 @@ mod tests {
                     id: ticket.id(),
                     harvest_id: None,
                     post_anyway: false,
+                    reason: None,
                 },
             )
             .await
@@ -603,6 +727,7 @@ mod tests {
                         id: ticket.id(),
                         harvest_id: None,
                         post_anyway: false,
+                        reason: None,
                     }
                 )
                 .await,
@@ -627,6 +752,7 @@ mod tests {
                         id: ticket.id(),
                         harvest_id: Some(Some(Uuid::now_v7())),
                         post_anyway: false,
+                        reason: None,
                     },
                 )
                 .await,
@@ -646,6 +772,7 @@ mod tests {
             id: ticket.id(),
             harvest_id: None,
             post_anyway: false,
+            reason: None,
         };
 
         assert!(matches!(
@@ -676,6 +803,7 @@ mod tests {
                         id: ticket.id(),
                         harvest_id: None,
                         post_anyway: false,
+                        reason: None,
                     },
                 )
                 .await,

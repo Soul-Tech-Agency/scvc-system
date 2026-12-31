@@ -44,6 +44,7 @@ const ASSISTANT_UPDATE: &str = "party_company_update_assistant";
 const CONNECTION_REMOVE: &str = "auth_assistant_connection_remove";
 const IMPORT_CONFIRM: &str = "fiscal_invoice_import_confirm";
 pub const INVOICE_ISSUE: &str = "fiscal_invoice_issue";
+pub const REMOVAL_REASON_SET: &str = "weighing_ticket_scale_removal_reason_set";
 pub const INVOICE_RETRY: &str = "fiscal_invoice_retry";
 pub const INVOICE_CANCEL: &str = "fiscal_invoice_cancel";
 const INVOICE_UPDATE: &str = "fiscal_invoice_update";
@@ -81,6 +82,8 @@ const PROFILE_UPDATE: &str = "fiscal_profile_update";
 const WITHDRAWAL_UPDATE: &str = "finance_withdrawal_update";
 const CONTRACT_REGISTER: &str = "finance_contract_register";
 const CONTRACT_UPDATE: &str = "finance_contract_update";
+const CONTRACT_REMOVE: &str = "finance_contract_remove";
+pub const CONTRACT_REMOVED: &str = "O contrato sai das listas e dos totais e fica em Contratos, na situação Removidos, de onde pode voltar pela tela. As ligações com outros contratos, a troca e o corretor saem com ele e não voltam.";
 const PROFILE_SERIES: &str = "Série";
 const PROFILE_NEXT_IN: &str = "Próximo número em";
 const PROFILE_EMPTY: &str = "vazio";
@@ -394,16 +397,41 @@ fn closed_month(months: &Value, month: &str) -> Option<Enriched> {
     })
 }
 
+/// The fields a write's body names differently from the record it changes, and where the record
+/// has them.
+pub fn stored_fields(operation_id: &str) -> &'static [(&'static str, &'static str)] {
+    match operation_id {
+        "procurement_purchase_request_update" => &[
+            ("bought_by", "/bought/bought_by"),
+            ("bought_on", "/bought/bought_on"),
+        ],
+        "weighing_ticket_update" => &[("source_document", "/manual/source_document")],
+        REMOVAL_REASON_SET => &[
+            ("note", "/scale_removal/reason_note"),
+            ("reason", "/scale_removal/reason"),
+        ],
+        _ => &[],
+    }
+}
+
 /// Whether the generic preview reads the record the write starts from. An
 /// issue creates a note, so the list of notes at its parent path is no record.
 pub fn reads_before(operation_id: &str) -> bool {
     operation_id != INVOICE_ISSUE && operation_id != crate::attach::DOCUMENT_LINK
 }
 
-/// Whether the generic line of a soft removal is shown: a canceled note and a
-/// reversed entry stay on the screens, so theirs never shows it.
+/// Whether the generic line of a soft removal is shown: a canceled note, a
+/// reversed entry and a removed contract stay on the screens, so theirs never shows it.
 pub fn shows_soft_removal(operation_id: &str) -> bool {
-    operation_id != INVOICE_CANCEL && operation_id != TRANSACTION_REMOVE
+    ![INVOICE_CANCEL, TRANSACTION_REMOVE, CONTRACT_REMOVE].contains(&operation_id)
+}
+
+/// The API still answers a removed contract (#162), but takes no write on it: a preview finds none.
+pub(crate) fn refuse_removed_contract(path: &str, record: &Value) -> Result<(), ToolFailure> {
+    if path.starts_with("/contracts/") && !record["deleted_at"].is_null() {
+        return Err(ToolFailure::new("Registro não encontrado."));
+    }
+    Ok(())
 }
 
 pub fn hint(code: &str) -> Option<&'static str> {
@@ -645,6 +673,9 @@ pub fn balance_row(
         _ => Err(()),
     }
 }
+
+/// Shown last on a note's preview and approval when a text the API put in the document is masked.
+pub const NOTE_MASKED: &str = "O texto desta nota tem um nome ou CPF que o assistente não mostra. Confira a nota na tela do sistema antes de aprovar.";
 
 fn freight_line(transport: &Value) -> String {
     let carrier = transport["carrier"]["name"].as_str();
@@ -1132,7 +1163,7 @@ fn explained_lines(reason: &str) -> Result<Vec<String>, ToolFailure> {
     let lines = reason_lines(reason)?;
     if reason.trim().chars().count() < 10 {
         return Err(ToolFailure::new(
-            "Escreva o motivo do estorno (pelo menos 10 caracteres).",
+            "Escreva o motivo (pelo menos 10 caracteres).",
         ));
     }
     Ok(lines)
@@ -1178,11 +1209,11 @@ fn reason_lines(reason: &str) -> Result<Vec<String>, ToolFailure> {
         .collect::<Vec<_>>()
         .join(" / ");
     if text.is_empty() {
-        return Err(ToolFailure::new("Informe o motivo do estorno."));
+        return Err(ToolFailure::new("Informe o motivo."));
     }
     if text.len() > MAX_REASON_BYTES {
         return Err(ToolFailure::new(
-            "O motivo é longo demais para a aprovação na tela. Faça este estorno pela tela.",
+            "O motivo é longo demais para a aprovação aqui. Faça isso pela tela do sistema.",
         ));
     }
     let characters: Vec<char> = text.chars().collect();
@@ -1250,6 +1281,7 @@ impl Assistant {
             .get_json(identity, path)
             .await
             .map_err(|failure| failure.masked(employees))?;
+        refuse_removed_contract(path, &body["data"])?;
         if employees.referenced_in(&body["data"])
             || employees.names_payroll(&body["data"])
             || privacy::is_payroll_record(&body["data"])
@@ -1292,11 +1324,24 @@ impl Assistant {
                     ..Enriched::default()
                 })
             }
+            CONTRACT_REMOVE => {
+                let mut lines = vec![CONTRACT_REMOVED.to_owned()];
+                lines.extend(explained_lines(
+                    body["reason"].as_str().unwrap_or_default(),
+                )?);
+                Ok(Enriched {
+                    lines,
+                    ..Enriched::default()
+                })
+            }
             ACCOUNT_TRANSFER => {
                 self.account_transfer(identity, employees, path_args, body)
                     .await
             }
-            IMPORT_CONFIRM => self.import_confirm(identity, &path_args["id"], body).await,
+            IMPORT_CONFIRM => {
+                self.import_confirm(identity, employees, &path_args["id"], body)
+                    .await
+            }
             COMPANY_REMOVE => Ok(Enriched {
                 lines: vec![COMPANY_GONE.to_owned()],
                 ..Enriched::default()
@@ -1321,7 +1366,7 @@ impl Assistant {
                 }
             }
             INVOICE_ISSUE | INVOICE_RETRY => {
-                self.invoice_preview(identity, &operation.id, path_args, body)
+                self.invoice_preview(identity, employees, &operation.id, path_args, body)
                     .await
             }
             INVOICE_CANCEL => Ok(Self::invoice_cancel(before, body)),
@@ -1915,6 +1960,7 @@ impl Assistant {
     async fn invoice_preview(
         &self,
         identity: &Identity,
+        employees: &Employees,
         operation_id: &str,
         path_args: &Map<String, Value>,
         body: &Value,
@@ -1957,9 +2003,14 @@ impl Assistant {
             _ => Map::new(),
         };
         sent.insert("document_sha256".to_owned(), hash);
-        let Some((lines, total)) = note_lines(operation_id, &data) else {
+        let Some((mut lines, total)) = note_lines(operation_id, &data) else {
             return Ok(environment_unknown());
         };
+        let mut shown = data["document"].clone();
+        employees.without_typed([body]).mask(&mut shown);
+        if shown != data["document"] {
+            lines.push(NOTE_MASKED.to_owned());
+        }
         Ok(Enriched {
             lines,
             pinned: Some(total),

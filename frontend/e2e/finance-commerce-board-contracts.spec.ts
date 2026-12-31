@@ -189,11 +189,15 @@ for (const dataset of DATASETS) {
       await page.getByRole("menuitem", { name: /^Remover/ }).click();
       const remove = page.getByRole("alertdialog");
       await expect(remove).toContainText(/^Remover o contrato de compra com /);
-      await remove.getByRole("button", { name: "Remover" }).click();
-      await expect(
-        remove.getByText("O contrato já tem compras, vendas ou fixações e não pode ser removido."),
-      ).toBeVisible();
+      await remove.getByRole("textbox", { name: "Motivo" }).fill("Digitado duas vezes.");
       await expectReachable(page, remove);
+      expect(await wcagViolations(page)).toEqual([]);
+      await remove.getByRole("button", { name: "Remover" }).click();
+      const steps = page.getByRole("alertdialog", { name: "Ainda não dá para remover" });
+      await expect(
+        steps.getByText("O contrato já tem compras, vendas ou fixações e não pode ser removido."),
+      ).toBeVisible();
+      await expectReachable(page, steps);
       expect(await wcagViolations(page)).toEqual([]);
     });
 

@@ -218,7 +218,7 @@ export function saleItemOrigin(sale: Sale, item: SaleItem): string {
     return `${base} mais ${extra} de ${formatMoney(markup)}`;
   }
   if (item.price_per_sack === null) {
-    if (sale.contract_pricing === "board_price") return "Sem preço: falta a lousa do dia da saída";
+    if (sale.contract_pricing === "board_price") return "Sem preço: falta a lousa do dia da saída ou o mês está fechado";
     return sale.contract_pricing === "to_be_fixed" ? "Sem preço: espera uma fixação" : "Sem preço";
   }
   if (sale.price_per_sack !== null) return "Preço digitado";
@@ -296,9 +296,14 @@ export function defaultDueSentence(term: DefaultTerm, word: TitleWord, fromToday
   return `A conta a ${word} vence em ${formatCalendarDate(term.due_on)}: ${days} depois ${start}, o prazo padrão da companhia.`;
 }
 
-export function typedDueSentence(due: string, standard: string | null, word: TitleWord): string {
+export function keptDueSentence(date: string, word: TitleWord): string {
+  return `A conta a ${word} vence em ${formatCalendarDate(date)}, como já estava.`;
+}
+
+export function typedDueSentence(due: string, standard: string | null, word: TitleWord, kept = false): string {
   const sentence = spotDueSentence(due, word);
-  return standard === null ? sentence : `${sentence} O padrão seria ${formatCalendarDate(standard)}.`;
+  if (standard === null) return sentence;
+  return `${sentence} ${kept ? "Antes, vencia em" : "O padrão seria"} ${formatCalendarDate(standard)}.`;
 }
 
 export function installmentsDueSentence(dates: readonly string[]): string | null {

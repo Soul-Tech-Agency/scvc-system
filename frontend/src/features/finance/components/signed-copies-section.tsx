@@ -32,6 +32,7 @@ export const SIGNED_COPIES_TEXTS = {
   emptyTitle: "Nenhuma via assinada.",
   emptyText: "Envie o PDF ou a foto do contrato assinado no papel.",
   readOnly: "Você pode ver as vias, mas não anexar nem remover.",
+  noneKept: "Nenhuma via guardada.",
   full: "Este contrato já tem 10 arquivos. Remova um para enviar outro.",
   open: "Abrir",
   download: "Baixar",
@@ -145,16 +146,19 @@ function RemovedLine({ attachment }: { attachment: ContractAttachment }) {
 export function SignedCopiesSection({
   contract,
   headingRef,
+  readOnly = false,
 }: {
   contract: Contract | SignedCopiesSource;
   headingRef: RefObject<HTMLHeadingElement | null>;
+  readOnly?: boolean;
 }) {
   const source = useMemo(() => ("fetchFile" in contract ? contract : contractSignedCopies(contract)), [contract]);
   const isOwner = useIsOwner();
-  const canUpdate = useCan(source.updatePermission) || isOwner;
+  const mayUpdate = useCan(source.updatePermission) || isOwner;
+  const canUpdate = mayUpdate && !readOnly;
   const queryClient = useQueryClient();
-  const attachments = source.attachments;
-  const active = attachments.filter((each) => each.removed_at === null);
+  const active = source.attachments.filter((each) => each.removed_at === null);
+  const attachments = readOnly ? active : source.attachments;
   const photos = active.filter((each) => each.kind === "photo");
   const [adding, setAdding] = useState(false);
   const [viewing, setViewing] = useState<number | null>(null);
@@ -260,13 +264,19 @@ export function SignedCopiesSection({
         </SectionHeading>
         {addControl}
       </div>
-      <p className="text-sm text-muted-foreground">{SIGNED_COPIES_TEXTS.intro}</p>
-      <p role="status" className="text-sm text-muted-foreground">
-        {`Vias: ${active.length} de ${SIGNED_COPIES_LIMIT}`}
-      </p>
+      {readOnly ? null : (
+        <>
+          <p className="text-sm text-muted-foreground">{SIGNED_COPIES_TEXTS.intro}</p>
+          <p role="status" className="text-sm text-muted-foreground">
+            {`Vias: ${active.length} de ${SIGNED_COPIES_LIMIT}`}
+          </p>
+        </>
+      )}
       {full && canUpdate ? <p className="text-sm text-muted-foreground">{SIGNED_COPIES_TEXTS.full}</p> : null}
-      {!canUpdate ? <p className="text-sm text-muted-foreground">{SIGNED_COPIES_TEXTS.readOnly}</p> : null}
-      {attachments.length === 0 ? (
+      {!mayUpdate && !readOnly ? <p className="text-sm text-muted-foreground">{SIGNED_COPIES_TEXTS.readOnly}</p> : null}
+      {attachments.length === 0 && readOnly ? (
+        <p className="text-sm text-muted-foreground">{SIGNED_COPIES_TEXTS.noneKept}</p>
+      ) : attachments.length === 0 ? (
         <EmptyState
           icon={FileSignature}
           title={SIGNED_COPIES_TEXTS.emptyTitle}

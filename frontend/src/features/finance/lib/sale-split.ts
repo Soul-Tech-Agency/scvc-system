@@ -285,9 +285,15 @@ function capitalized(text: string): string {
   return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 }
 
+function instalmentsLost({ title_installments_count: count }: Pick<Sale, "title_installments_count">): string {
+  return count !== null && count > 1
+    ? ` Estava em ${formatCount(count)} parcelas: a nova vem em uma só e pode ser dividida de novo na página da conta.`
+    : "";
+}
+
 function removedText(part: SaleAllocation): string {
   const name = contractNamed(partName(part));
-  if (part.title_id) return `A conta do ${name} é estornada.`;
+  if (part.title_id) return `A conta do ${name} é estornada.${instalmentsLost(part)}`;
   if (part.contract_pricing === "to_be_fixed" && (part.value ?? 0) > 0) {
     return `${capitalized(name)} sai da divisão: ${formatMoney(part.value)} saem das contas das fixações.`;
   }
@@ -312,7 +318,8 @@ function remainderChange(draft: SplitDraft, sale: Sale): string[] {
       : [];
   if (titled) {
     const before = `A conta da parte sem contrato, de ${formatMoney(sale.title_amount)}, é estornada`;
-    return [next === null ? `${before}.` : `${before} e feita de novo, de ${next}.`, ...lost];
+    const after = next === null ? "" : ` e feita de novo, de ${next}`;
+    return [`${before}${after}.${instalmentsLost(sale)}`, ...lost];
   }
   return next === null ? lost : [`1 conta a receber da parte sem contrato, de ${next}.`];
 }
@@ -343,7 +350,9 @@ export function splitChanges(draft: SplitDraft, sale: Sale, candidates: readonly
     texts.push("As linhas a fixar entram nas contas das fixações do contrato.");
   }
   for (const { part, changed } of rows) {
-    if (part?.title_id && changed) texts.push(`A conta da linha do ${contractNamed(partName(part))} é refeita.`);
+    if (part?.title_id && changed) {
+      texts.push(`A conta da linha do ${contractNamed(partName(part))} é refeita.${instalmentsLost(part)}`);
+    }
   }
   for (const part of removed) {
     texts.push(removedText(part));
@@ -419,10 +428,12 @@ export function splitEndingQuestion(sale: Sale, ending: SplitEnding): SplitQuest
         "Trocar o comprador refaz as contas e as comissões das partes desta venda. Confirme para continuar.",
         ...remade.map(
           (part) =>
-            `Conta de ${formatMoney(part.title_amount)} do ${contractNamed(partName(part))}: estornada e feita de novo para ${who}.`,
+            `Conta de ${formatMoney(part.title_amount)} do ${contractNamed(partName(part))}: estornada e feita de novo para ${who}.${instalmentsLost(part)}`,
         ),
         ...(sale.title_id && isSplitSale(sale)
-          ? [`Conta de ${formatMoney(sale.title_amount)} da parte sem contrato: estornada e feita de novo para ${who}.`]
+          ? [
+              `Conta de ${formatMoney(sale.title_amount)} da parte sem contrato: estornada e feita de novo para ${who}.${instalmentsLost(sale)}`,
+            ]
           : []),
         "A divisão entre contratos fica como está.",
       ],

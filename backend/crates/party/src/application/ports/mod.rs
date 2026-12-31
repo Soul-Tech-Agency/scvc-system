@@ -1,4 +1,5 @@
 pub mod employee_directory;
+pub mod employee_history;
 #[cfg(test)]
 pub(crate) mod fakes;
 pub mod finance_directory;

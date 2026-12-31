@@ -20,7 +20,7 @@ use crate::enterprise::entities::purchase::Purchase;
 use crate::enterprise::entities::sale::{Sale, SaleAllocation};
 use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::entities::title::{
-    Installment, InstallmentDraft, Title, title_has_settlements,
+    Installment, InstallmentDraft, Title, title_has_reimbursement, title_has_settlements,
 };
 use crate::enterprise::value_objects::broker_leftover::BrokerLeftover;
 use crate::enterprise::value_objects::calendar::{add_months, first_of_month, today};
@@ -38,6 +38,7 @@ use crate::enterprise::value_objects::title_origin::TitleOrigin;
 pub const COMMISSION_BELOW_PAID: &str =
     "O valor da comissão não pode ficar abaixo do que já foi pago ao corretor.";
 const COMMISSION_LINK_KEY: &str = "sale_allocation_legacy_links_commission_fkey";
+const BROKER_BILL_PAID: &str = "A conta a pagar do corretor já tem pagamento. Estorne a baixa dela antes de remover o contrato.";
 const COMMISSION_LINKED: &str = "Este contrato tem comissão de uma venda antiga, que fica no histórico. Por enquanto não dá para tirar o corretor, trocar entre valor fixo e comissão por entrega, nem excluir o contrato. Você pode trocar por outro corretor, corrigir o valor da comissão sem mudar o tipo ou encerrar o contrato.";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1411,16 +1412,24 @@ fn take_off(payable: &mut Title, value: i64) -> Result<(), DomainError> {
     Ok(())
 }
 
-/// The book's payable refusal: `title_has_settlements`, with the NC-19 text when its payable has a
-/// live `creditor_forgave` (#140 A2.5 D2.7, A11.2).
-async fn payable_refusal(repositories: &Repositories, book: &Book) -> UseCaseError {
+/// The book's payable refusal: `paid` when a payment holds it, with the NC-19 text when its payable
+/// has a live `creditor_forgave` (#140 A2.5 D2.7, A11.2).
+async fn payable_refusal(
+    repositories: &Repositories,
+    book: &Book,
+    paid: UseCaseError,
+) -> UseCaseError {
     let ids: Vec<Uuid> = book.payable().map(Title::id).into_iter().collect();
+    let refusal = if book.paid() > 0 {
+        paid
+    } else {
+        title_has_reimbursement().into()
+    };
     crate::application::usecases::not_charged::origin_guard::settled_refusal(
         repositories,
         book.contract.company_id(),
         &ids,
-        book.payable()
-            .map_or_else(title_has_settlements, Title::settled_refusal),
+        refusal,
     )
     .await
 }
@@ -1968,7 +1977,8 @@ pub async fn change_brokerage(
                 .map(|due_on| PeriodTouch::month(contract.company_id(), due_on))
                 .collect();
             refuse_closed(repositories, &months).await?;
-            return Err(payable_refusal(repositories, &book).await);
+            let paid = title_has_settlements().into();
+            return Err(payable_refusal(repositories, &book, paid).await);
         }
         if amount < book.paid() {
             refuse_closed(repositories, &book.earned_months()).await?;
@@ -2036,11 +2046,11 @@ async fn below_paid(repositories: &Repositories, book: &Book, amount: i64) -> Us
 }
 
 /// A commit that would delete a commission linked to a sale's allocation (ADR 0037 R2 8.1) answers
-/// why; the whole change is undone.
-pub fn linked_refusal(error: RepositoryError) -> UseCaseError {
-    match error {
+/// why, with the act's `code`; the whole change is undone.
+pub fn linked_refusal(code: &'static str) -> impl Fn(RepositoryError) -> UseCaseError {
+    move |error| match error {
         RepositoryError::Conflict(name) if name == COMMISSION_LINK_KEY => {
-            rule("contract_in_use", COMMISSION_LINKED)
+            rule(code, COMMISSION_LINKED)
         }
         other => other.into(),
     }
@@ -2059,7 +2069,8 @@ pub async fn remove_brokerages(
     {
         let mut book = Book::load(repositories, contract, brokerage).await?;
         if paid.is_none() && book.has_settlements() {
-            paid = Some(payable_refusal(repositories, &book).await);
+            let refusal = rule("title_has_settlements", BROKER_BILL_PAID);
+            paid = Some(payable_refusal(repositories, &book, refusal).await);
         }
         book.remove();
         books.push(book);

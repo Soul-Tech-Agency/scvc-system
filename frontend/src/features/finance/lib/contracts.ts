@@ -105,7 +105,6 @@ export const PRICING_TEXTS: Readonly<Record<Pricing, { label: string; line: stri
 
 export const TO_BE_FIXED_LABEL = "A fixar";
 export const NOT_BY_VALUE_TEXT = "não se aplica a contrato por valor";
-export const CONTRACT_HAS_DELIVERIES = "Tem entregas ou fixações.";
 export const FIXED_DATE_NOTE =
   "Se a data já tiver passado quando a entrega acontecer, a conta vence no dia da entrega.";
 

@@ -11,7 +11,6 @@ use super::allocations::{self, SALE_ALLOCATIONS, WITHDRAWAL_WAIVER_ALLOCATIONS};
 use super::card_repository::{
     check_account_without_card, lock_names, lock_payment_cards, write_card, write_mark,
 };
-use super::contract_attachment_repository::{kept_of, mark_removed};
 use super::contract_repository::highest_sequence;
 use super::credit_card_repository::{lock_credit_cards, write_card_entries, write_credit_cards};
 use super::harvest_closing_repository::{insert_closing, update_closing};
@@ -1447,6 +1446,11 @@ async fn write_contract(
                      shortfall_owed_by = $19, shortfall_quantity = $20,
                      shortfall_contract_price = $21, shortfall_board_price = $22,
                      shortfall_suggested_amount = $23, shortfall_amount = $24,
+                     removed_by = CASE WHEN $16::timestamptz IS NOT NULL THEN removed_by END,
+                     removal_reason =
+                       CASE WHEN $16::timestamptz IS NOT NULL THEN removal_reason END,
+                     removal_seen_at =
+                       CASE WHEN $16::timestamptz IS NOT NULL THEN removal_seen_at END,
                      version = version + 1
                  WHERE id = $1 AND company_id = $2 AND version = $3
                    AND (closed_at IS NULL OR $15::timestamptz IS NOT NULL)",
@@ -3121,11 +3125,6 @@ impl PgUnitOfWork {
                 return Err(conflict("partner_contract_attachments"));
             }
         }
-        for attachment in &changes.removed_attachments {
-            if !mark_removed(&mut tx, attachment).await? {
-                return Err(conflict("contract_attachments"));
-            }
-        }
         for change in &changes.partner_contracts {
             let contract = change.entity();
             if contract.is_removed()
@@ -3134,14 +3133,6 @@ impl PgUnitOfWork {
                     > 0
             {
                 return Err(conflict("partner_contract_attachments"));
-            }
-        }
-        for change in &changes.contracts {
-            let contract = change.entity();
-            if contract.deleted_at().is_some()
-                && kept_of(&mut tx, contract.company_id(), contract.id()).await? > 0
-            {
-                return Err(conflict("contract_attachments"));
             }
         }
         for change in &changes.tolerance_percents {
@@ -3157,38 +3148,35 @@ impl PgUnitOfWork {
             expect_one(updated.rows_affected(), "contracts")?;
         }
         for change in &changes.contract_marks {
-            let (sql, user, grams) = match change.mark {
-                ContractMark::RemovedBy(by) => (
-                    "UPDATE finance.contracts SET removed_by = $3 WHERE id = $1 AND company_id = $2",
-                    Some(by),
-                    None,
-                ),
-                ContractMark::RemovalSeen => (
+            let query = match &change.mark {
+                ContractMark::Removed { by, reason } => sqlx::query(
+                    "UPDATE finance.contracts SET removed_by = $3, removal_reason = $4
+                     WHERE id = $1 AND company_id = $2",
+                )
+                .bind(change.contract_id)
+                .bind(change.company_id)
+                .bind(*by)
+                .bind(reason),
+                ContractMark::RemovalSeen => sqlx::query(
                     "UPDATE finance.contracts SET removal_seen_at = now()
                      WHERE id = $1 AND company_id = $2",
-                    None,
-                    None,
-                ),
-                ContractMark::OverSeen(grams) => (
+                )
+                .bind(change.contract_id)
+                .bind(change.company_id),
+                ContractMark::OverSeen(grams) => sqlx::query(
                     "UPDATE finance.contracts SET over_seen_grams = $3
                      WHERE id = $1 AND company_id = $2",
-                    None,
-                    Some(grams),
-                ),
-                ContractMark::OutsideSeen(grams) => (
+                )
+                .bind(change.contract_id)
+                .bind(change.company_id)
+                .bind(*grams),
+                ContractMark::OutsideSeen(grams) => sqlx::query(
                     "UPDATE finance.contracts SET outside_seen_grams = $3
                      WHERE id = $1 AND company_id = $2",
-                    None,
-                    Some(grams),
-                ),
-            };
-            let query = sqlx::query(sql)
+                )
                 .bind(change.contract_id)
-                .bind(change.company_id);
-            let query = match (user, grams) {
-                (Some(user), _) => query.bind(user),
-                (None, Some(grams)) => query.bind(grams),
-                (None, None) => query,
+                .bind(change.company_id)
+                .bind(*grams),
             };
             let updated = query.execute(&mut *tx).await?;
             expect_one(updated.rows_affected(), "contracts")?;

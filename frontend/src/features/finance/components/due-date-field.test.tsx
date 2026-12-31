@@ -25,6 +25,8 @@ import {
   aContract,
   aPurchase,
   aSale,
+  aSaleAllocation,
+  aTicketToSplit,
   sacks,
 } from "../test/factories";
 import {
@@ -497,6 +499,41 @@ describe("the due date of a price given later", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Definir comprador e preço" }));
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
     expect(bodies).toEqual([{ price_per_sack: 5_800, due_on: "2026-03-02" }]);
+  });
+
+  it("starts on the date of the conta that a price for the whole sale replaces", async () => {
+    const bodies = serveSavedSale();
+    const asked = terms();
+    const split = aTicketToSplit({
+      sold_on: "2026-03-02",
+      allocations: [aSaleAllocation({ contract_pricing: "to_be_fixed", contract_price_per_sack: null, value: null })],
+      unallocated_quantity: 57_280_200,
+      price_per_sack: 12_000,
+      title_id: "remainder-title",
+      title_amount: 11_456_040,
+      title_next_due_on: "2026-03-31",
+    });
+    renderPage(<SalePriceDialog open onOpenChange={vi.fn()} sale={split} />);
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Preço digitado" }));
+    expect(dueBox()).toHaveValue("31/03/2026");
+    expect(dueBox()).toHaveAccessibleDescription("A conta a receber vence em 31/03/2026, como já estava.");
+    expect(screen.queryByRole("link", { name: CHANGE })).not.toBeInTheDocument();
+    await retype(dueBox(), "15/04/2026");
+    expect(dueBox()).toHaveAccessibleDescription("A conta a receber vence em 15/04/2026. Antes, vencia em 31/03/2026.");
+    await userEvent.click(screen.getByRole("button", { name: "Voltar para 31/03/2026" }));
+    await waitFor(() => expect(dueBox()).toHaveValue("31/03/2026"));
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Preço por saca" }), "12100");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Definir comprador e preço" }));
+    const question = await screen.findByRole("alertdialog", { name: "Desfazer a divisão desta venda?" });
+    expect(question).toHaveTextContent("vencendo em 31/03/2026.");
+    await userEvent.click(within(question).getByRole("button", { name: "Desfazer a divisão" }));
+    await waitFor(() =>
+      expect(bodies).toEqual([
+        { price_per_sack: 12_100, due_on: "2026-03-31", version: 3, confirm_end_allocations: true },
+      ]),
+    );
+    expect(asked.queries).toEqual([]);
   });
 
   it("goes back to the default after the way to charge changed twice", async () => {

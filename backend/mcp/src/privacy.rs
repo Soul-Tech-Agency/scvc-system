@@ -1,14 +1,14 @@
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 pub const UNAVAILABLE: &str = "Este registro não está disponível para o assistente.";
 pub const EMPLOYEE_DATA: &str = "Dados de funcionários, ponto e folha de pagamento ficam fora do assistente: ele não lê nem altera. Use as telas do sistema.";
 /// What the assistant reads over an employee's full name, CPF or CNPJ inside a text, and over the
 /// helper of a dryer's shift (AC-8c).
-const MARK: &str = "[funcionário]";
+pub const MARK: &str = "[funcionário]";
 pub const MARKED: &str = "O texto tem \"[funcionário]\", que fica no lugar de um dado que o assistente não lê. Para manter o texto original, altere este campo pela tela do sistema.";
 /// A one-word name is an ordinary word too, so a text keeps it.
 const MASKED_WORDS: usize = 2;
@@ -16,6 +16,75 @@ const DOCUMENT_DIGITS: [usize; 2] = [11, 14];
 /// Bank statements write a CPF with 14 digits.
 const CPF_PADDING: &str = "000";
 const MAX_SEPARATOR: usize = 3;
+/// The fields that name the partner of their sibling `*_id`.
+pub(crate) const PARTNER_NAMES: [&str; 13] = [
+    "partner_name",
+    "owner_name",
+    "producer_name",
+    "buyer_name",
+    "seller_name",
+    "customer_name",
+    "supplier_name",
+    "carrier_name",
+    "broker_name",
+    "counterparty_name",
+    "payee_name",
+    "contract_partner_name",
+    "recipient_name",
+];
+/// The query fields that search texts, and in each list that has one, the answered fields it looks
+/// into, at any depth; an empty name is the item itself.
+/// `printable_forms_issued_form_list` isn't open to the assistant; its line is reviewed before
+/// it opens.
+const SEARCHES: [&str; 2] = ["q", "search"];
+const SEARCHED: [(&str, &[&str]); 24] = [
+    ("drying_dryer_list", &["name"]),
+    ("drying_silo_list", &["name"]),
+    ("farming_field_list", &["name"]),
+    ("farming_machine_list", &["identification", "name"]),
+    ("farming_property_list", &["name"]),
+    ("finance_document_list", &["description", "original_name"]),
+    ("finance_payable_list", &["card_name", "description"]),
+    ("finance_title_list", &["description"]),
+    ("inventory_product_list", &["name"]),
+    ("party_member_list_names", &["name"]),
+    (
+        "party_partner_list",
+        &["name", "document", "matched_document", "phone", "phones"],
+    ),
+    (
+        "printable_forms_issued_form_list",
+        &["number", "number_text", "record_label"],
+    ),
+    (
+        "printable_forms_template_contract_list",
+        &["number", "partner_name"],
+    ),
+    ("printable_forms_template_list", &["name"]),
+    ("procurement_purchase_request_list", &["item", "number"]),
+    ("procurement_purchase_request_person_names", &[""]),
+    ("procurement_quote_store_names", &[""]),
+    ("tasks_sector_list", &["name"]),
+    ("tasks_task_list", &["number", "title"]),
+    ("tasks_task_people", &["name"]),
+    ("weighing_discount_alias_list", &["external_id", "name"]),
+    ("weighing_participant_alias_list", &["external_id", "name"]),
+    ("weighing_product_alias_list", &["external_id", "name"]),
+    (
+        "weighing_ticket_list",
+        &[
+            "external_id",
+            "name",
+            "number",
+            "partner_name",
+            "product_name",
+            "scale_code",
+            "source_document",
+            "tractor_plate",
+            "trailer_plates",
+        ],
+    ),
+];
 const RUNNING_BALANCE: &str = "balance_after";
 const EMPLOYEE_OPERATIONS: [&str; 4] = [
     "staff_",
@@ -47,15 +116,16 @@ pub fn is_employee_operation(operation_id: &str) -> bool {
         && !WITHOUT_EMPLOYEE_DATA.contains(&operation_id)
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Debug, Default)]
 pub struct Employees {
     ids: HashSet<String>,
     /// Names as words, by their first one: an employee's (`true`), or one that another partner
     /// has too (`false`).
     names: HashMap<String, HashSet<(Vec<String>, bool)>>,
     documents: HashSet<String>,
-    payroll: HashSet<String>,
-    payroll_categories: HashSet<String>,
+    payroll: HashSet<Uuid>,
+    payroll_titles: bool,
+    payroll_categories: HashSet<Uuid>,
 }
 
 /// A combining accent or an invisible format character: part of the word it follows, and left
@@ -141,18 +211,17 @@ impl Employees {
     }
 
     /// The company's payroll titles, the input purchases that generated them and their
-    /// settlements (`payroll_record_ids`), and its payroll categories
-    /// (`payroll_category_ids`), as `GET /assistant/employees` gives them.
-    pub fn add_payroll(&mut self, records: &[Value], categories: &[Value]) {
-        let ids = |values: &[Value]| -> HashSet<String> {
-            values
-                .iter()
-                .filter_map(Value::as_str)
-                .map(canonical)
-                .collect()
-        };
-        self.payroll.extend(ids(records));
-        self.payroll_categories.extend(ids(categories));
+    /// settlements (`payroll_record_ids`), whether a title is among them
+    /// (`has_payroll_titles`), and its payroll categories (`payroll_category_ids`), as
+    /// `GET /assistant/employees` gives them.
+    pub fn set_payroll(&mut self, records: HashSet<Uuid>, titles: bool, categories: HashSet<Uuid>) {
+        self.payroll = records;
+        self.payroll_titles = titles;
+        self.payroll_categories = categories;
+    }
+
+    fn is_payroll(&self, id: &str) -> bool {
+        Uuid::parse_str(id).is_ok_and(|id| self.payroll.contains(&id))
     }
 
     /// The names of the company's other partners that hold an employee's, as
@@ -180,12 +249,54 @@ impl Employees {
             Value::Object(fields) => fields.values().any(|value| self.names_payroll(value)),
             Value::Array(items) => items.iter().any(|item| self.names_payroll(item)),
             Value::String(text) => {
-                self.payroll.contains(&canonical(text))
+                self.is_payroll(text)
                     || text
                         .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
-                        .any(|word| !word.is_empty() && self.payroll.contains(&canonical(word)))
+                        .any(|word| self.is_payroll(word))
             }
             _ => false,
+        }
+    }
+
+    /// A document with at least one link to a payroll title or settlement, or to a payment of a
+    /// card's bill with the payroll in it, whatever else it is linked to, or whose links are not
+    /// all readable: missing, none of either kind, without a title, or without the id of the link
+    /// to a bill's payment. Only an answer without `card_bill_payments` at all has none of these.
+    pub fn withholds_document(&self, value: &Value) -> bool {
+        let links = readable(&value["links"], "title_id");
+        let payments = value
+            .get("card_bill_payments")
+            .map_or(Some(0), |payments| readable(payments, "id"));
+        is_document(value)
+            && (!matches!((links, payments), (Some(links), Some(payments)) if links + payments > 0)
+                || self.names_payroll(&value["links"])
+                || self.names_payroll(&value["card_bill_payments"]))
+    }
+
+    /// Leaves out the documents withheld, and the items of the others' `warnings.duplicates`
+    /// that name a payroll title or settlement.
+    fn drop_payroll_documents(&self, value: &mut Value) {
+        match value {
+            Value::Array(items) => {
+                items.retain(|item| !self.withholds_document(item));
+                items
+                    .iter_mut()
+                    .for_each(|item| self.drop_payroll_documents(item));
+            }
+            Value::Object(fields) => {
+                fields.retain(|_, field| !self.withholds_document(field));
+                if let Some(duplicates) = fields
+                    .get_mut("warnings")
+                    .and_then(|warnings| warnings.get_mut("duplicates"))
+                    .and_then(Value::as_array_mut)
+                {
+                    duplicates.retain(|item| !self.names_payroll(&item["targets"]));
+                }
+                fields
+                    .values_mut()
+                    .for_each(|field| self.drop_payroll_documents(field));
+            }
+            _ => {}
         }
     }
 
@@ -205,15 +316,25 @@ impl Employees {
     }
 
     /// A write that touches the payroll (AC-8c): one naming a payroll title or settlement in
-    /// its path or body, one that sets a category's `is_payroll`, or a title in a payroll
-    /// category.
+    /// its path or body, one that sets a category's `is_payroll`, or a title, an
+    /// input purchase, a transaction or a drying cost item in a payroll category.
     pub fn payroll_write(&self, path: &str, path_args: &Map<String, Value>, body: &Value) -> bool {
         let collection = path.trim_start_matches('/').split('/').next();
+        let mut categories = body["items"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|item| &item["category_id"])
+            .chain([&body["category_id"]]);
         (collection == Some("categories") && body.get("is_payroll").is_some())
-            || (collection == Some("titles")
-                && body["category_id"]
-                    .as_str()
-                    .is_some_and(|id| self.payroll_categories.contains(&canonical(id))))
+            || (matches!(
+                collection,
+                Some("titles" | "input-purchases" | "transactions" | "drying")
+            ) && categories.any(|id| {
+                id.as_str()
+                    .and_then(|id| Uuid::parse_str(id).ok())
+                    .is_some_and(|id| self.payroll_categories.contains(&id))
+            }))
             || path_args.values().any(|value| self.names_payroll(value))
             || self.names_payroll(body)
     }
@@ -345,17 +466,42 @@ impl Employees {
         masked
     }
 
-    /// Masks every text of `value`, at any depth.
+    /// Masks every text of `value`, at any depth, but the name of a partner who is no employee
+    /// (`names_another`).
     pub fn mask(&self, value: &mut Value) {
         match value {
-            Value::Object(fields) => fields.values_mut().for_each(|field| self.mask(field)),
+            Value::Object(fields) => {
+                let kept: Vec<String> = fields
+                    .keys()
+                    .filter(|key| self.names_another(fields, key))
+                    .cloned()
+                    .collect();
+                fields
+                    .iter_mut()
+                    .filter(|(key, _)| !kept.contains(key))
+                    .for_each(|(_, field)| self.mask(field));
+            }
             Value::Array(items) => items.iter_mut().for_each(|item| self.mask(item)),
             Value::String(text) => *text = self.masked(text),
             _ => {}
         }
     }
 
-    /// What the assistant typed is no news to it: a preview shows it as it will be saved.
+    /// The names and documents, but what the assistant typed: it is no news to it, and a preview
+    /// shows it as it will be saved.
+    pub fn without_typed<'a>(&self, typed: impl IntoIterator<Item = &'a Value>) -> Self {
+        let mut unknown = Self {
+            ids: self.ids.clone(),
+            names: self.names.clone(),
+            documents: self.documents.clone(),
+            ..Self::default()
+        };
+        typed
+            .into_iter()
+            .for_each(|typed| unknown.forget_typed(typed));
+        unknown
+    }
+
     fn forget_typed(&mut self, typed: &Value) {
         match typed {
             Value::Object(fields) => fields.values().for_each(|field| self.forget_typed(field)),
@@ -370,6 +516,38 @@ impl Employees {
             }
             _ => {}
         }
+    }
+
+    /// The fields of `record` the employee filter removes for their own value.
+    pub fn removed_fields(&self, record: &Value) -> Vec<String> {
+        record
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter(|(key, value)| self.hides(key, value))
+            .map(|(key, _)| key.clone())
+            .collect()
+    }
+
+    /// Whether `key` holds the whole name of a partner whose id is beside it and is no
+    /// employee's: one of `PARTNER_NAMES`, or the `name` of a partner record or of an item with
+    /// `partner_id` and neither `partner_name` nor `external_id`. A name equal to an employee's
+    /// is never one.
+    fn names_another(&self, fields: &Map<String, Value>, key: &str) -> bool {
+        let id = match key {
+            "name" if fields.contains_key("partner_id") => fields.get("partner_id").filter(|_| {
+                !["partner_name", "external_id"]
+                    .iter()
+                    .any(|key| fields.contains_key(*key))
+            }),
+            "name" if fields.get("types").is_some_and(Value::is_array) => fields.get("id"),
+            key if PARTNER_NAMES.contains(&key) => key
+                .strip_suffix("name")
+                .and_then(|prefix| fields.get(&format!("{prefix}id"))),
+            _ => None,
+        };
+        id.and_then(Value::as_str).is_some_and(|id| !self.is_id(id))
+            && !fields[key].as_str().is_some_and(|name| self.is_named(name))
     }
 
     fn is_id(&self, text: &str) -> bool {
@@ -464,6 +642,79 @@ impl Employees {
     }
 }
 
+fn collect_texts(value: &Value, fields: &[&str], inside: bool, texts: &mut Vec<String>) {
+    match value {
+        Value::Object(object) => object.iter().for_each(|(key, field)| {
+            collect_texts(field, fields, fields.contains(&key.as_str()), texts);
+        }),
+        Value::Array(items) => items
+            .iter()
+            .for_each(|item| collect_texts(item, fields, inside, texts)),
+        Value::String(text) if inside => texts.push(text.clone()),
+        Value::Number(number) if inside => texts.push(number.to_string()),
+        _ => {}
+    }
+}
+
+/// Whether a text still shown holds the term, outside `MARK`, with the words folded and separated
+/// by one space, as the searches compare them.
+fn shows(text: &str, term: &str) -> bool {
+    let (wanted, number) = (as_words(term).join(" "), digits(term));
+    text.split(MARK).any(|part| {
+        (!wanted.is_empty() && as_words(part).join(" ").contains(&wanted))
+            || (!number.is_empty()
+                && !term.chars().any(char::is_alphabetic)
+                && digits(part).contains(&number))
+    })
+}
+
+#[cfg(test)]
+pub fn searched_operations() -> Vec<&'static str> {
+    SEARCHED.iter().map(|(id, _)| *id).collect()
+}
+
+/// The terms of a text search, from the request as it goes to the API.
+pub fn search_terms(query: &[(String, String)]) -> Vec<&str> {
+    query
+        .iter()
+        .filter(|(key, term)| SEARCHES.contains(&key.as_str()) && !term.trim().is_empty())
+        .map(|(_, term)| term.as_str())
+        .collect()
+}
+
+/// Leaves out of a searched list the items that match only in what `filter_employees` takes out
+/// of the fields searched. Runs before it, over the answer as the API gave it.
+pub fn drop_hidden_matches(
+    operation_id: &str,
+    terms: &[&str],
+    body: &mut Value,
+    employees: &Employees,
+) {
+    let Some(items) = body["data"].as_array_mut().filter(|_| !terms.is_empty()) else {
+        return;
+    };
+    let fields = SEARCHED
+        .iter()
+        .find(|(id, _)| *id == operation_id)
+        .map_or(&[][..], |(_, fields)| fields);
+    let texts = |item: &Value| {
+        let mut texts = Vec::new();
+        collect_texts(item, fields, fields.contains(&""), &mut texts);
+        texts
+    };
+    items.retain(|item| {
+        let mut shown = json!({ "data": [item] });
+        if filter_employees(operation_id, &mut shown, employees).is_err() {
+            return true;
+        }
+        let left = texts(&shown["data"]);
+        left == texts(item)
+            || terms
+                .iter()
+                .all(|term| left.iter().any(|text| shows(text, term)))
+    });
+}
+
 /// The employee filter (A5, AC-8c): runs in every scope, before anything else is shown.
 pub fn filter_employees(
     operation_id: &str,
@@ -518,7 +769,7 @@ fn drop_employees(
             restrict_bill_lines(&mut body["data"], employees);
         }
         if lists_titles(operation_id)
-            && !employees.payroll.is_empty()
+            && employees.payroll_titles
             && let Some(meta) = body["meta"].as_object_mut()
         {
             meta.remove("totals");
@@ -537,6 +788,10 @@ fn drop_employees(
             });
         }
     }
+    if employees.withholds_document(&body["data"]) {
+        return Err(UNAVAILABLE);
+    }
+    employees.drop_payroll_documents(body);
     employees.drop_payroll(body);
     if employees.names_payroll(body) {
         return Err(UNAVAILABLE);
@@ -574,12 +829,15 @@ pub fn check_preview(shown: &mut Value, employees: &Employees) -> Result<(), &'s
     if filtered != *shown || employees.referenced_in(shown) || employees.names_payroll(shown) {
         return Err(UNAVAILABLE);
     }
-    let mut unknown = employees.clone();
-    for entry in shown["items"].as_array().into_iter().flatten() {
-        unknown.forget_typed(&entry["after"]);
-    }
+    let typed = shown["items"].as_array().into_iter().flatten();
+    let unknown = employees.without_typed(typed.map(|entry| &entry["after"]));
     unknown.mask(shown);
     Ok(())
+}
+
+/// Whether the path, the query or the body of a request carries `MARK`.
+pub fn any_mark(args: [&Map<String, Value>; 2], body: Option<&Value>) -> bool {
+    args.iter().any(|args| args.values().any(carries_mark)) || body.is_some_and(carries_mark)
 }
 
 /// Whether a text sent by the assistant carries `MARK`, at any depth, in any case or spacing or
@@ -612,16 +870,34 @@ pub fn is_payroll_record(record: &Value) -> bool {
     record["origin"] == "employee_payment" || record["payroll"] == true
 }
 
+/// A finance document, in any answer, by the fields only it has.
+fn is_document(value: &Value) -> bool {
+    ["links_count", "locked_fields", "fields_source"]
+        .iter()
+        .any(|key| value.get(key).is_some())
+}
+
+/// How many `items` there are, when it is a list and every one has a text in `key`.
+fn readable(items: &Value, key: &str) -> Option<usize> {
+    let items = items.as_array()?;
+    items
+        .iter()
+        .all(|item| item[key].is_string())
+        .then_some(items.len())
+}
+
 /// The lists of titles: `finance_payable_list` follows every rule of `finance_title_list`
 /// (ADR 0053).
-fn lists_titles(operation_id: &str) -> bool {
+pub fn lists_titles(operation_id: &str) -> bool {
     matches!(operation_id, "finance_title_list" | "finance_payable_list")
 }
 
 /// A card's bill with a payroll purchase keeps only its figures (ADR 0053): none of its lines
 /// is shown, as the ones left would tell which one is missing.
 fn restrict_bill_lines(bill: &mut Value, employees: &Employees) {
-    if employees.names_payroll(&bill["lines"])
+    let lines = &bill["lines"];
+    let flagged = |line: &Value| line["payroll"] == true;
+    if (employees.names_payroll(lines) || lines.as_array().is_some_and(|l| l.iter().any(flagged)))
         && let Some(fields) = bill.as_object_mut()
     {
         fields.insert("lines".to_owned(), Value::Null);
@@ -899,9 +1175,15 @@ fn looks_like_secret(text: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-
     use super::*;
+
+    const PAYROLL_TITLE: Uuid = uuid::uuid!("0190a8a8-7b1c-7c3e-8f00-0000000000a1");
+
+    fn with_a_payroll_title() -> Employees {
+        let mut employees = employees();
+        employees.set_payroll(HashSet::from([PAYROLL_TITLE]), true, HashSet::new());
+        employees
+    }
 
     fn partner_id() -> &'static str {
         "0192f0aa-0000-7000-8000-00000000aaaa"
@@ -1133,15 +1415,14 @@ mod tests {
 
     #[test]
     fn contas_a_pagar_follows_the_rules_of_the_title_list() {
-        let mut employees = employees();
-        employees.add_payroll(&[json!("t2")], &[]);
+        let employees = with_a_payroll_title();
         let bill = json!({ "type": "card_bill", "title": null,
             "bill": { "id": "b1", "card_name": "Cartão Exemplo", "open_amount": 900 } });
         let mut body = json!({
             "data": [
                 { "type": "title", "bill": null,
                   "title": { "id": "t1", "partner_id": null, "partner_name": null } },
-                { "type": "title", "bill": null, "title": { "id": "t2" } },
+                { "type": "title", "bill": null, "title": { "id": PAYROLL_TITLE } },
                 { "type": "title", "bill": null, "title": { "id": "t3", "payroll": true } },
                 bill,
             ],
@@ -1163,8 +1444,7 @@ mod tests {
 
     #[test]
     fn a_bill_with_a_payroll_purchase_keeps_only_its_figures() {
-        let mut employees = employees();
-        employees.add_payroll(&[json!("t2")], &[]);
+        let employees = with_a_payroll_title();
         let bill = |title: &str| {
             json!({ "data": {
                 "id": "b1", "total": 900, "payments": [{ "id": "y1", "amount": 100 }],
@@ -1174,7 +1454,7 @@ mod tests {
                 ]
             } })
         };
-        let mut hidden = bill("t2");
+        let mut hidden = bill(&PAYROLL_TITLE.to_string());
         let mut shown = bill("t3");
 
         apply("finance_card_bill_get", &mut hidden, &employees).unwrap();
@@ -1186,6 +1466,26 @@ mod tests {
                     "lines": null, "lines_restricted": true })
         );
         assert_eq!(shown, bill("t3"));
+
+        let mut flagged = bill("t3");
+        flagged["data"]["lines"][1]["payroll"] = json!(true);
+        apply("finance_card_bill_get", &mut flagged, &employees).unwrap();
+        assert_eq!(flagged, hidden);
+    }
+
+    #[test]
+    fn the_payroll_and_whole_record_rules_run_before_the_texts_are_masked() {
+        let mut body = json!({ "data": [
+            { "id": PAYROLL_TITLE, "description": "José da Silva" },
+            { "id": "t2", "origin": "employee_payment", "description": "José da Silva" },
+            { "id": "t3", "partner_id": "e1", "partner_name": "José da Silva",
+              "description": "Vale de José da Silva" },
+        ] });
+        full("finance_title_list", &mut body, &with_a_payroll_title()).unwrap();
+        assert_eq!(
+            body["data"],
+            json!([{ "id": "t3", "description": "Vale de [funcionário]" }])
+        );
     }
 
     #[test]
@@ -1402,6 +1702,65 @@ mod tests {
             ])
         );
         assert!(!employees.mentioned_in(&search("José da Silva")));
+    }
+
+    #[test]
+    fn a_partner_who_is_no_employee_keeps_the_whole_name() {
+        let mut body = json!({ "data": {
+            "partner_id": "p1", "partner_name": "José da Silva Santos",
+            "buyer_id": null, "buyer_name": "José da Silva Santos",
+            "seller_name": "José da Silva Santos",
+            "account_id": "a1", "account_name": "Conta José da Silva",
+            "category_id": "c1", "category_name": "Vale José da Silva",
+            "original_name": "José da Silva.pdf",
+            "description": "José da Silva Santos",
+            "buyers": [{ "partner_id": "p1", "name": "José da Silva Santos" }],
+            "product": { "id": "d1", "name": "Ração José da Silva" },
+        } });
+        full("finance_title_get", &mut body, &employees()).unwrap();
+        assert_eq!(
+            body["data"],
+            json!({
+                "partner_id": "p1", "partner_name": "José da Silva Santos",
+                "buyer_id": null, "buyer_name": "[funcionário] Santos",
+                "seller_name": "[funcionário] Santos",
+                "account_id": "a1", "account_name": "Conta [funcionário]",
+                "category_id": "c1", "category_name": "Vale [funcionário]",
+                "original_name": "[funcionário].pdf",
+                "description": "[funcionário] Santos",
+                "buyers": [{ "partner_id": "p1", "name": "José da Silva Santos" }],
+                "product": { "id": "d1", "name": "Ração [funcionário]" },
+            })
+        );
+        let mut partners = json!({ "data": [
+            { "id": "p1", "types": ["producer"], "name": "José da Silva Santos",
+              "notes": "Irmão de José da Silva" },
+        ] });
+        full("party_partner_list", &mut partners, &employees()).unwrap();
+        assert_eq!(partners["data"][0]["name"], "José da Silva Santos");
+        assert_eq!(partners["data"][0]["notes"], "Irmão de [funcionário]");
+    }
+
+    #[test]
+    fn a_name_equal_to_an_employees_or_typed_beside_the_partners_is_masked() {
+        let mut body = json!([
+            { "partner_id": "p1", "partner_name": "José da Silva" },
+            { "partner_id": "p1", "partner_name": "Produtor", "name": "José da Silva Santos" },
+            { "partner_id": "p1", "external_id": "7", "name": "José da Silva Santos" },
+            { "recipient_id": "p1", "recipient_name": "José da Silva Santos" },
+            { "contract_partner_id": "p1", "contract_partner_name": "José da Silva Santos" },
+        ]);
+        employees().mask(&mut body);
+        assert_eq!(
+            body,
+            json!([
+                { "partner_id": "p1", "partner_name": "[funcionário]" },
+                { "partner_id": "p1", "partner_name": "Produtor", "name": "[funcionário] Santos" },
+                { "partner_id": "p1", "external_id": "7", "name": "[funcionário] Santos" },
+                { "recipient_id": "p1", "recipient_name": "José da Silva Santos" },
+                { "contract_partner_id": "p1", "contract_partner_name": "José da Silva Santos" },
+            ])
+        );
     }
 
     #[test]

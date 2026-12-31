@@ -1351,7 +1351,8 @@ async fn the_key_of_a_contract_removed_since_is_refused(pool: PgPool) {
         let (clerk, key) = (case.clerk(&http), Uuid::now_v7());
         let saved = case.saved(&http, &clerk, Some(key)).await;
         let uri = format!("{}?version=0", uri_of(case.uri, &saved));
-        owner_calls(&http, Method::DELETE, &uri, json!({})).await;
+        let reason = json!({ "reason": "Digitado duas vezes" });
+        owner_calls(&http, Method::DELETE, &uri, reason).await;
 
         let refused = case.refused(&http, &clerk, key, &case.body).await;
 
