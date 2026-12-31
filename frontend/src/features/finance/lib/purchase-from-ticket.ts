@@ -20,6 +20,12 @@ export type PurchaseTicket = {
   unit: "sc" | "kg";
 };
 
+function harvestOf(ticket: Ticket): string | null {
+  if (ticket.posted_harvest_id) return ticket.posted_harvest_id;
+  if (ticket.posted_without_harvest) return WITHOUT_HARVEST;
+  return ticket.harvest_id ?? (ticket.without_harvest ? WITHOUT_HARVEST : null);
+}
+
 export function purchaseTicketOf(ticket: Ticket): PurchaseTicket | null {
   if (ticket.direction !== "inbound" || ticket.third_party || ticket.stock_status !== "posted") return null;
   const producer = ticket.participants.find((participant) => participant.partner_type === "producer");
@@ -33,7 +39,7 @@ export function purchaseTicketOf(ticket: Ticket): PurchaseTicket | null {
     producerName: producer.partner_name ?? "O produtor",
     product: product.product_id,
     productName: product.product_name ?? "este grão",
-    harvest: ticket.harvest_id ?? (ticket.without_harvest ? WITHOUT_HARVEST : null),
+    harvest: harvestOf(ticket),
     quantity,
     unit: quantity !== null && quantity % SMALLEST_SACA_STEP !== 0 ? "kg" : "sc",
   };
