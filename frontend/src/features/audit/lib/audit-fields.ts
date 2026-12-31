@@ -54,6 +54,7 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
   purchased_at: "Hora da compra",
   reversal_reason: "Motivo do estorno",
   no_money_moved: "Digitado por engano, nenhum dinheiro saiu nem entrou",
+  wrong_data: "O pagamento existe, lançado com dado errado",
   differs_from_register: "Celular diferente do cadastro",
   residue_product_id: "Produto do resíduo",
   package_grams: "Quilos por embalagem",

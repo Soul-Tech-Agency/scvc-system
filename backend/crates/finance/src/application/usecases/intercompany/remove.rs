@@ -14,7 +14,7 @@ use crate::application::usecases::card::{bill_touches, purchase_has_refund, purc
 use crate::application::usecases::paid_by_other::installment_marked;
 use crate::application::usecases::payment_load::PaidLoad;
 use crate::application::usecases::refund_proof::{
-    REFUND_PROOF_ACTIVE, asks_proof, reason_of_reversal, require,
+    REFUND_PROOF_ACTIVE, asks_proof, reason_of_reversal, refuse_two_statements, require,
 };
 use crate::application::usecases::reversal::retire_undone;
 use crate::application::usecases::sharing::{SHARED_ACCOUNT_USE, Sharing, both_companies};
@@ -32,6 +32,7 @@ pub struct RemoveIntercompanyPaymentUseCase {
     refund_proof: bool,
     refund_amount_confirmed: bool,
     no_money_moved: bool,
+    wrong_data: bool,
 }
 
 fn may_reverse_as_expense(actor: &Actor) -> Result<(), UseCaseError> {
@@ -46,6 +47,7 @@ impl RemoveIntercompanyPaymentUseCase {
             refund_proof: REFUND_PROOF_ACTIVE,
             refund_amount_confirmed: false,
             no_money_moved: false,
+            wrong_data: false,
         }
     }
 
@@ -62,6 +64,13 @@ impl RemoveIntercompanyPaymentUseCase {
         self
     }
 
+    /// The payment exists and was typed with something wrong, so there is no return to prove. The
+    /// owners are told by the bell, which reads the action's own name.
+    pub fn stating_wrong_data(mut self, stated: bool) -> Self {
+        self.wrong_data = stated;
+        self
+    }
+
     /// The estorno (ADR 0025 Delta 2 D2.2), answered by the active company's side. B: 403
     /// permission, 404, 422 side purged, 422 no shared owner, 422 settled debt. A, an owner only:
     /// 403, 404, 422 side purged, 422 settled debt; no shared-owner check. One commit removes B's
@@ -75,7 +84,9 @@ impl RemoveIntercompanyPaymentUseCase {
         if may_reverse_as_expense(actor).is_err() {
             actor.require_owner()?;
         }
-        let reason = reason_of_reversal(&request.reason, self.no_money_moved)?;
+        let stated = self.no_money_moved || self.wrong_data;
+        refuse_two_statements(self.no_money_moved, self.wrong_data)?;
+        let reason = reason_of_reversal(&request.reason, stated)?;
         let company_id = actor.company_id();
         let repositories = &self.sharing.repositories;
         let mut payment = repositories
@@ -166,26 +177,28 @@ impl RemoveIntercompanyPaymentUseCase {
                 PaymentSide::Account => " na outra empresa",
             }));
         }
-        let proof = if self.refund_proof
-            && !self.no_money_moved
-            && asks_proof(expense_title.origin(), &settlement)
-        {
-            Some(
-                repositories
-                    .documents
-                    .refund_proof(expense.company_id, settlement.id())
-                    .await?,
-            )
-        } else {
-            None
-        };
+        let proof =
+            if self.refund_proof && !stated && asks_proof(expense_title.origin(), &settlement) {
+                Some(
+                    repositories
+                        .documents
+                        .refund_proof(expense.company_id, settlement.id())
+                        .await?,
+                )
+            } else {
+                None
+            };
         let paid = settlement.net();
         expense_title.unsettle(settlement.installment_number(), settlement.amount())?;
         settlement.remove(&reason);
         if self.no_money_moved {
             settlement.state_no_money_moved();
         }
-        transaction.reverse(Some(told_reversal(reason.clone(), self.no_money_moved)));
+        transaction.reverse(Some(if self.wrong_data {
+            format!("O pagamento existe e foi lançado com dado errado: {reason}")
+        } else {
+            told_reversal(reason.clone(), self.no_money_moved)
+        }));
         payable.remove();
         receivable.remove();
         payment.reverse(user_id, Utc::now());
@@ -205,9 +218,16 @@ impl RemoveIntercompanyPaymentUseCase {
             if self.no_money_moved {
                 after["no_money_moved"] = json!(true);
             }
+            if self.wrong_data {
+                after["wrong_data"] = json!(true);
+            }
             ActionPerformed::new(
                 actor,
-                "finance.intercompany_payment.remove",
+                if self.wrong_data {
+                    "finance.intercompany_payment.remove_wrong_data"
+                } else {
+                    "finance.intercompany_payment.remove"
+                },
                 "intercompany_payment",
                 payment.id(),
             )
