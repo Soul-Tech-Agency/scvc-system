@@ -1004,7 +1004,7 @@ export function SettlementDialog({
     onOpenChange(false);
   };
 
-  const discardDialog = (goOn: () => void) => (
+  const discardDialog = (
     <ConfirmDialog
       open={discarding}
       onOpenChange={setDiscarding}
@@ -1014,7 +1014,8 @@ export function SettlementDialog({
       cancelLabel={DISCARD_CHANGES.cancel}
       onConfirm={() => {
         discarded.current = true;
-        goOn();
+        if (betweenCompanies) openBothSides();
+        else openDeduction();
       }}
       onCloseAutoFocus={(event) => {
         if (!discarded.current) return;
@@ -1089,7 +1090,7 @@ export function SettlementDialog({
                     {ADVANCE_TEXTS.deduct}
                   </Button>
                 </AlertDescription>
-                {discardDialog(openDeduction)}
+                {discardDialog}
               </Alert>
             ) : null}
             {oneSide === "refused" ? (
@@ -1106,7 +1107,7 @@ export function SettlementDialog({
                     {BOTH_SIDES_TEXTS.action}
                   </Button>
                 </AlertDescription>
-                {discardDialog(openBothSides)}
+                {discardDialog}
               </Alert>
             ) : null}
             {oneSide === "alone" ? (
