@@ -1,5 +1,5 @@
 use chrono::{DateTime, Utc};
-use shared_kernel::events::ActionPerformed;
+use shared_kernel::events::{ActionPerformed, BalanceChange, MovementRegistered};
 use shared_kernel::value_objects::MovementKind;
 use shared_kernel::{Actor, Caller, DomainError, PageRequest, RepositoryError, UseCaseError};
 use sqlx::PgPool;
@@ -18,8 +18,12 @@ use crate::application::usecases::fixtures::{
     Kit, date, inbox, moment, sacks, system, unique_name,
 };
 use crate::application::usecases::forget_encontro_reasons::ForgetEncontroReasonsUseCase;
+use crate::application::usecases::movement::apply::{
+    ApplyMovementRequest, ApplyMovementUseCase, MovementOutcome,
+};
 use crate::application::usecases::payment_load::PaidLoad;
 use crate::application::usecases::reversal::{asked_by, retire_undone};
+use crate::application::usecases::sale::cancel::{CancelSaleRequest, CancelSaleUseCase};
 use crate::application::usecases::sale::reallocation::LineRequest;
 use crate::application::usecases::sale::set_allocations::{
     SetSaleAllocationsRequest, SetSaleAllocationsUseCase,
@@ -536,6 +540,185 @@ async fn a_load_waits_for_a_person_while_its_buyer_has_an_open_contract_of_its_g
 
     assert_eq!(pg.awaiting_contract(true).await, waiting);
     assert_eq!(pg.awaiting_contract(false).await.len(), 7);
+}
+
+pub(super) fn load(kit: &Kit, sacks_count: i64) -> MovementRegistered {
+    MovementRegistered {
+        origin: None,
+        grain_debt_action_id: None,
+        price_per_sack: None,
+        due_on: None,
+        residue_of_ticket_id: None,
+        reverses_transfer_purpose: None,
+        actor_user_id: None,
+        covered_quantity: None,
+        movement_id: Uuid::now_v7(),
+        company_id: kit.company_id,
+        product_id: kit.soybean.id,
+        category: "grain".to_string(),
+        kind: MovementKind::Exit,
+        transfer_purpose: None,
+        counterparty_id: Some(kit.buyer),
+        source_ticket_id: Some(Uuid::now_v7()),
+        input_purchase_id: None,
+        purchase_id: None,
+        reverses_id: None,
+        occurred_at: moment("2026-03-20T15:00:00Z"),
+        changes: vec![BalanceChange {
+            company_id: kit.company_id,
+            product_id: kit.soybean.id,
+            owner_id: None,
+            harvest_id: Some(kit.harvest.id),
+            delta: -sacks(sacks_count),
+        }],
+    }
+}
+
+/// With the rule of #159 on.
+async fn send(pg: &Pg, movement: &MovementRegistered) -> Result<MovementOutcome, UseCaseError> {
+    ApplyMovementUseCase::new(pg.repositories.clone(), pg.kit.ports.clone())
+        .with_loads_to_contracts()
+        .handle(
+            &pg.kit.system(),
+            ApplyMovementRequest {
+                movement: movement.clone(),
+                inbox: inbox("finance.MovementRegistered"),
+            },
+        )
+        .await
+        .map(|response| response.data)
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_load_born_in_its_contract_is_saved_with_its_share_its_bill_and_the_commission(
+    pool: PgPool,
+) {
+    let pg = Pg::new(&pool).await;
+    let contract = pg.contract(Pricing::Fixed(12_000)).await;
+    let brokerage = Brokerage::new(
+        pg.kit.company_id,
+        contract.id(),
+        BrokerageTerms {
+            broker_id: pg.kit.broker,
+            rate: CommissionRate::PerSack(100),
+            due_on: Some(date("2026-06-30")),
+            on_net: false,
+        },
+    );
+    pg.save(brokerage.id(), |changes| {
+        changes.brokerages.push(Stored::New(brokerage.clone()))
+    })
+    .await;
+    let movement = load(&pg.kit, 400);
+
+    let MovementOutcome::SaleRegistered(id) = send(&pg, &movement).await.unwrap() else {
+        panic!("the load made no sale");
+    };
+
+    let sale = pg.find_sale(id).await;
+    assert_eq!(sale.status(), CommercialStatus::Priced);
+    assert_eq!(sale.contract_id(), Some(contract.id()));
+    let share = sale.whole_allocation().unwrap().id();
+    assert_eq!(pg.delivered(&contract).await, sacks(400));
+    let bill = pg.receivable(TitleOrigin::SaleAllocation(share)).await;
+    assert_eq!(bill.unwrap().amount(), 4_800_000);
+    let commission = pg.receivable(TitleOrigin::Brokerage(brokerage.id())).await;
+    assert_eq!(commission.unwrap().amount(), 40_000);
+
+    let again = send(&pg, &movement).await.unwrap();
+    assert_eq!(again, MovementOutcome::Ignored);
+    assert_eq!(pg.delivered(&contract).await, sacks(400));
+}
+
+#[sqlx::test(migrations = false)]
+async fn two_loads_at_once_never_both_take_what_is_left_of_the_contract(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let contract = pg.contract(Pricing::Fixed(12_000)).await;
+    let loads = [load(&pg.kit, 600), load(&pg.kit, 600)];
+
+    let (first, second) = tokio::join!(send(&pg, &loads[0]), send(&pg, &loads[1]));
+
+    for (movement, outcome) in loads.iter().zip([first, second]) {
+        if let Err(error) = outcome {
+            assert!(
+                matches!(
+                    error,
+                    UseCaseError::Repository(RepositoryError::Conflict(_))
+                ),
+                "{error:?}"
+            );
+            send(&pg, movement).await.unwrap();
+        }
+    }
+    assert_eq!(pg.delivered(&contract).await, sacks(600));
+    assert_eq!(pg.awaiting_contract(true).await.len(), 1);
+}
+
+async fn on_a_ticket(pg: &Pg) -> Sale {
+    pg.sale_with(|_, draft| draft.ticket_id = Some(Uuid::now_v7()))
+        .await
+}
+
+async fn decided(pg: &Pg, sale: &Sale) -> bool {
+    pg.repositories
+        .sales
+        .decided_on_ticket(
+            pg.kit.company_id,
+            sale.ticket_id().unwrap(),
+            sale.buyer_id().unwrap(),
+        )
+        .await
+        .unwrap()
+}
+
+/// #159: what makes the load of a corrected ticket wait for a person.
+#[sqlx::test(migrations = false)]
+async fn a_ticket_keeps_what_a_person_decided_on_its_load(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let contract = pg.contract(Pricing::ToBeFixed).await;
+    let whole = [(&contract, sacks(100))];
+
+    let placed = pg.split(&on_a_ticket(&pg).await, &whole).await;
+    let undone = pg.split(&on_a_ticket(&pg).await, &whole).await;
+    let undone = reverse_ticket(&pg, undone).await;
+    for sale in [&on_a_ticket(&pg).await, &placed, &undone] {
+        assert!(!decided(&pg, sale).await);
+    }
+
+    let taken_out = pg.split(&placed, &[]).await;
+    let divided = pg
+        .split(&on_a_ticket(&pg).await, &[(&contract, sacks(40))])
+        .await;
+    assert!(decided(&pg, &divided).await);
+    let divided = reverse_ticket(&pg, divided).await;
+    let priced = pg
+        .try_split(&on_a_ticket(&pg).await, &[], Some(12_000))
+        .await
+        .unwrap();
+    let canceled = on_a_ticket(&pg).await;
+    CancelSaleUseCase::new(pg.repositories.clone())
+        .handle(&pg.owner, CancelSaleRequest { id: canceled.id() })
+        .await
+        .unwrap();
+    for sale in [&taken_out, &divided, &priced, &canceled] {
+        assert!(decided(&pg, sale).await);
+    }
+
+    let ticket = divided.ticket_id().unwrap();
+    let (company, buyer) = (pg.kit.company_id, pg.kit.buyer);
+    for (company, ticket, buyer) in [
+        (Uuid::now_v7(), ticket, buyer),
+        (company, Uuid::now_v7(), buyer),
+        (company, ticket, pg.kit.supplier),
+    ] {
+        let sales = &pg.repositories.sales;
+        assert!(
+            !sales
+                .decided_on_ticket(company, ticket, buyer)
+                .await
+                .unwrap()
+        );
+    }
 }
 
 async fn pay(pg: &Pg, title: &Title, amounts: &[i64]) -> Vec<Settlement> {

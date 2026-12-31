@@ -23,6 +23,7 @@ use crate::application::usecases::period_lock::closed_months;
 use crate::application::usecases::purchase::purchase_json;
 use crate::application::usecases::purchase_request_expense::input_purchase_changed;
 use crate::application::usecases::reversal::{caused_by_event, retire_undone, reversals_json};
+use crate::application::usecases::sale::automatic::{LOAD_TO_CONTRACT_ACTIVE, into_only_contract};
 use crate::application::usecases::sale::sale_json;
 use crate::application::usecases::shortfall_charge::{WaiverDelta, level_contracts, return_waiver};
 use crate::application::usecases::withdrawal::partner_contract_link::link_action;
@@ -173,6 +174,7 @@ pub struct ApplyMovementResponse {
 pub struct ApplyMovementUseCase {
     repositories: Repositories,
     ports: Ports,
+    loads_to_contracts: bool,
 }
 
 impl ApplyMovementUseCase {
@@ -180,7 +182,14 @@ impl ApplyMovementUseCase {
         Self {
             repositories,
             ports,
+            loads_to_contracts: LOAD_TO_CONTRACT_ACTIVE,
         }
+    }
+
+    #[cfg(test)]
+    pub fn with_loads_to_contracts(mut self) -> Self {
+        self.loads_to_contracts = true;
+        self
     }
 
     pub async fn handle(
@@ -302,13 +311,23 @@ impl ApplyMovementUseCase {
                     occurred_at: movement.occurred_at,
                     harvest_id: change.harvest_id,
                 })?;
-                changes.actions.push(
-                    ActionPerformed::new(actor, ACTION_SALE, "sale", sale.id())
-                        .after(sale_json(&sale))
-                        .subject_ids(sale.buyer_id()),
-                );
                 let id = sale.id();
-                changes.sales.push(Stored::New(sale));
+                let registered = ActionPerformed::new(actor, ACTION_SALE, "sale", id)
+                    .after(sale_json(&sale))
+                    .subject_ids(sale.buyer_id());
+                let in_contract = if self.loads_to_contracts {
+                    into_only_contract(&self.repositories, &self.ports, actor, &sale).await?
+                } else {
+                    None
+                };
+                if let Some(mut in_contract) = in_contract {
+                    in_contract.inbox = changes.inbox.take();
+                    in_contract.actions.insert(0, registered);
+                    *changes = in_contract;
+                } else {
+                    changes.actions.push(registered);
+                    changes.sales.push(Stored::New(sale));
+                }
                 Ok(MovementOutcome::SaleRegistered(id))
             }
             Some(producer_id) => {
@@ -4995,6 +5014,585 @@ mod tests {
             assert_eq!(kit.store.state().sales, sales);
             assert_eq!(kit.store.titles(), titles);
             assert_eq!(kit.commissions(), commissions);
+        }
+    }
+
+    mod load_to_contract {
+        use std::sync::Arc;
+
+        use async_trait::async_trait;
+        use shared_kernel::{CallerKind, RepositoryError};
+
+        use super::*;
+        use crate::application::ports::product_catalog::{ProductCatalog, ProductInfo};
+        use crate::application::repositories::fakes::State;
+        use crate::application::usecases::sale::cancel::{CancelSaleRequest, CancelSaleUseCase};
+        use crate::application::usecases::sale::reallocation::LineRequest;
+        use crate::application::usecases::sale::set_allocations::{
+            SetSaleAllocationsRequest, SetSaleAllocationsUseCase,
+        };
+        use crate::enterprise::entities::contract::Contract;
+        use crate::enterprise::entities::partner_contract::Stamp;
+        use crate::enterprise::value_objects::commission_rate::CommissionRate;
+
+        const SPLIT: &str = "finance.sale.allocations.set";
+
+        fn fixed(kit: &Kit, sacks_count: i64) -> Contract {
+            kit.contract(
+                ContractKind::Sale,
+                sacks_count,
+                Pricing::Fixed(12_000),
+                PaymentModality::OnDelivery,
+                None,
+                None,
+            )
+        }
+
+        fn changed(
+            kit: &Kit,
+            mut contract: Contract,
+            change: impl FnOnce(&mut Contract),
+        ) -> Contract {
+            change(&mut contract);
+            kit.store.seed(|state| {
+                state
+                    .contracts
+                    .retain(|stored| stored.id() != contract.id());
+                state.contracts.push(contract.clone());
+            });
+            contract
+        }
+
+        fn load(kit: &Kit, sacks_count: i64) -> MovementRegistered {
+            MovementRegistered {
+                counterparty_id: Some(kit.buyer),
+                source_ticket_id: Some(Uuid::now_v7()),
+                ..movement(
+                    kit,
+                    MovementKind::Exit,
+                    None,
+                    vec![change(kit, None, -sacks(sacks_count))],
+                )
+            }
+        }
+
+        async fn send_with(
+            kit: &Kit,
+            ports: Ports,
+            movement: &MovementRegistered,
+        ) -> Result<MovementOutcome, UseCaseError> {
+            ApplyMovementUseCase::new(kit.repositories.clone(), ports)
+                .with_loads_to_contracts()
+                .handle(
+                    &kit.system(),
+                    ApplyMovementRequest {
+                        movement: movement.clone(),
+                        inbox: inbox(SUBSCRIBER),
+                    },
+                )
+                .await
+                .map(|response| response.data)
+        }
+
+        async fn send(
+            kit: &Kit,
+            movement: &MovementRegistered,
+        ) -> Result<MovementOutcome, UseCaseError> {
+            send_with(kit, kit.ports.clone(), movement).await
+        }
+
+        fn stored(kit: &Kit, movement: &MovementRegistered) -> Sale {
+            kit.store
+                .state()
+                .sales
+                .iter()
+                .find(|sale| sale.movement_id() == movement.movement_id)
+                .unwrap()
+                .clone()
+        }
+
+        async fn born(kit: &Kit, movement: &MovementRegistered) -> Sale {
+            let outcome = send(kit, movement).await.unwrap();
+            let sale = stored(kit, movement);
+            assert_eq!(outcome, MovementOutcome::SaleRegistered(sale.id()));
+            sale
+        }
+
+        #[track_caller]
+        fn assert_waits(sale: &Sale, case: &str) {
+            assert_eq!(sale.status(), CommercialStatus::Pending, "{case}");
+            assert_eq!(sale.contract_id(), None, "{case}");
+            assert!(sale.allocations().active().is_empty(), "{case}");
+            assert_eq!(sale.unpriced_quantity(), sale.quantity(), "{case}");
+        }
+
+        async fn divide(kit: &Kit, sale: &Sale, lines: &[(&Contract, i64)]) {
+            SetSaleAllocationsUseCase::new(
+                kit.repositories.clone(),
+                kit.ports.clone(),
+                kit.fiscal_notes.clone(),
+            )
+            .handle(
+                &kit.owner(),
+                SetSaleAllocationsRequest {
+                    id: sale.id(),
+                    version: sale.version(),
+                    allocations: lines
+                        .iter()
+                        .map(|(contract, sacks_count)| LineRequest {
+                            contract_id: contract.id(),
+                            quantity: sacks(*sacks_count),
+                        })
+                        .collect(),
+                    remainder_price_per_sack: None,
+                    confirm_over_contract: false,
+                    confirm_end_allocations: true,
+                    correction: None,
+                },
+            )
+            .await
+            .unwrap();
+        }
+
+        async fn type_price(kit: &Kit, sale: &Sale) {
+            UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &kit.owner(),
+                    UpdateSaleRequest {
+                        id: sale.id(),
+                        buyer_id: None,
+                        price_per_sack: Some(11_000),
+                        contract_id: None,
+                        due_on: None,
+                        version: None,
+                        confirm_end_allocations: None,
+                        confirm_over_contract: None,
+                    },
+                )
+                .await
+                .unwrap();
+        }
+
+        async fn decided(kit: &Kit) -> Changes {
+            let sale = kit.sale(kit.buyer, 500, "2026-03-10T15:00:00Z");
+            into_only_contract(&kit.repositories, &kit.ports, &kit.system(), &sale)
+                .await
+                .unwrap()
+                .unwrap()
+        }
+
+        #[tokio::test]
+        async fn a_load_goes_by_itself_to_its_buyers_only_contract_with_what_the_split_writes() {
+            let kit = Kit::new();
+            let contract = fixed(&kit, 2_000);
+            let brokerage =
+                kit.brokerage(&contract, CommissionRate::PerSack(10), Some("2026-06-30"));
+            let exit = load(&kit, 500);
+
+            let sale = born(&kit, &exit).await;
+
+            assert_eq!(sale.status(), CommercialStatus::Priced);
+            assert_eq!(sale.contract_id(), Some(contract.id()));
+            let share = sale.whole_allocation().unwrap();
+            assert_eq!(share.created_by(), None);
+            let titles = kit.store.live_titles();
+            let bill = titles
+                .iter()
+                .find(|title| title.origin() == TitleOrigin::SaleAllocation(share.id()))
+                .unwrap();
+            assert_eq!(bill.partner_id(), Some(kit.buyer));
+            assert_eq!(bill.amount(), 6_000_000);
+            assert_eq!(bill.next_due_on(), Some(sale.sold_on()));
+            assert_eq!(kit.broker_payable(brokerage.id()).unwrap().amount(), 5_000);
+
+            let names = kit.store.action_names();
+            let place = |name: &str| names.iter().position(|action| action == name).unwrap();
+            assert!(place(ACTION_SALE) < place(SPLIT));
+            let action = kit.store.actions()[place(SPLIT)].clone();
+            assert_eq!(action.actor, CallerKind::System);
+            assert_eq!(action.entity_id, sale.id());
+            assert_eq!(action.read_permission.as_deref(), Some("sale:read"));
+            for person in [kit.buyer, kit.broker] {
+                assert!(action.subject_ids.contains(&person));
+            }
+            assert!(action.before.unwrap()["contract_id"].is_null());
+            let after = action.after.unwrap();
+            assert_eq!(after["automatic"], json!(true));
+            assert_eq!(after["sale"]["contract_id"], json!(contract.id()));
+            assert_eq!(after["created_title_ids"], json!([bill.id()]));
+            assert_eq!(after["commissions"].as_array().unwrap().len(), 1);
+
+            assert_eq!(send(&kit, &exit).await.unwrap(), MovementOutcome::Ignored);
+            assert_eq!(kit.store.live_titles().len(), titles.len());
+        }
+
+        #[tokio::test]
+        async fn while_the_rule_is_off_the_load_waits_beside_its_only_contract() {
+            let kit = Kit::new();
+            fixed(&kit, 2_000);
+            let exit = load(&kit, 500);
+
+            apply(&kit, exit.clone()).await.unwrap();
+
+            assert_waits(&stored(&kit, &exit), "off");
+        }
+
+        #[tokio::test]
+        async fn a_load_that_fills_the_contract_goes_on_the_first_and_on_the_last_day() {
+            for at in ["2026-01-01T03:00:00Z", "2026-07-01T02:59:00Z"] {
+                let kit = Kit::new();
+                let contract = fixed(&kit, 500);
+                let exit = MovementRegistered {
+                    occurred_at: moment(at),
+                    source_ticket_id: None,
+                    ..load(&kit, 500)
+                };
+
+                let sale = born(&kit, &exit).await;
+
+                assert_eq!(sale.contract_id(), Some(contract.id()), "{at}");
+            }
+        }
+
+        #[tokio::test]
+        async fn a_load_with_any_doubt_about_its_contract_waits_for_a_person() {
+            type Case = (&'static str, fn(&Kit, &mut MovementRegistered));
+            let cases: [Case; 14] = [
+                ("no contract", |_, _| {}),
+                ("two contracts", |kit, _| {
+                    fixed(kit, 2_000);
+                    fixed(kit, 3_000);
+                }),
+                ("not enough left", |kit, _| {
+                    fixed(kit, 499);
+                }),
+                ("before the period", |kit, exit| {
+                    fixed(kit, 2_000);
+                    exit.occurred_at = moment("2026-01-01T02:59:00Z");
+                }),
+                ("after the period", |kit, exit| {
+                    fixed(kit, 2_000);
+                    exit.occurred_at = moment("2026-07-01T03:00:00Z");
+                }),
+                ("by value", |kit, _| {
+                    changed(kit, fixed(kit, 2_000), |contract| {
+                        *contract = contract.clone().by_value(100_000_000);
+                    });
+                }),
+                ("by value beside one by quantity", |kit, _| {
+                    fixed(kit, 2_000);
+                    changed(kit, fixed(kit, 2_000), |contract| {
+                        *contract = contract.clone().by_value(100_000_000);
+                    });
+                }),
+                ("closed", |kit, _| {
+                    changed(kit, fixed(kit, 2_000), Contract::close);
+                }),
+                ("removed", |kit, _| {
+                    changed(kit, fixed(kit, 2_000), Contract::remove);
+                }),
+                ("no buyer", |kit, exit| {
+                    fixed(kit, 2_000);
+                    exit.counterparty_id = None;
+                }),
+                ("a producer the company buys from", |kit, exit| {
+                    kit.contract(
+                        ContractKind::Purchase,
+                        2_000,
+                        Pricing::Fixed(12_000),
+                        PaymentModality::OnDelivery,
+                        None,
+                        None,
+                    );
+                    exit.counterparty_id = Some(kit.producer);
+                }),
+                ("no harvest", |kit, exit| {
+                    fixed(kit, 2_000);
+                    exit.changes[0].harvest_id = None;
+                }),
+                ("another harvest", |kit, exit| {
+                    fixed(kit, 2_000);
+                    exit.changes[0].harvest_id = Some(kit.old_harvest.id);
+                }),
+                ("another product", |kit, exit| {
+                    fixed(kit, 2_000);
+                    exit.product_id = kit.corn.id;
+                    exit.changes[0].product_id = kit.corn.id;
+                }),
+            ];
+            for (case, prepare) in cases {
+                let kit = Kit::new();
+                let mut exit = load(&kit, 500);
+                prepare(&kit, &mut exit);
+
+                let sale = born(&kit, &exit).await;
+
+                assert_waits(&sale, case);
+                assert!(kit.store.titles().is_empty(), "{case}");
+                assert_eq!(kit.store.action_names(), [ACTION_SALE], "{case}");
+            }
+        }
+
+        #[tokio::test]
+        async fn a_complete_or_tolerated_contract_leaves_the_other_as_the_only_one() {
+            type Case = (&'static str, i64, fn(&mut State, Uuid), bool);
+            let cases: [Case; 4] = [
+                ("complete", 1_000, |_, _| {}, true),
+                ("still missing", 990, |_, _| {}, false),
+                (
+                    "tolerated by a person",
+                    990,
+                    |state, id| {
+                        let stamp = Stamp {
+                            at: Utc::now(),
+                            by: Uuid::now_v7(),
+                        };
+                        state.tolerances.insert(id, (stamp, sacks(10)));
+                    },
+                    true,
+                ),
+                (
+                    "inside the tolerated percentage",
+                    990,
+                    |state, id| {
+                        state.tolerance_percents.insert(id, 100);
+                    },
+                    true,
+                ),
+            ];
+            for (case, delivered, finish, goes) in cases {
+                let kit = Kit::new();
+                let first = fixed(&kit, 1_000);
+                let filling = born(&kit, &load(&kit, delivered)).await;
+                assert_eq!(filling.contract_id(), Some(first.id()), "{case}");
+                kit.store.seed(|state| finish(state, first.id()));
+                let second = fixed(&kit, 2_000);
+
+                let sale = born(&kit, &load(&kit, 500)).await;
+
+                assert_eq!(sale.contract_id(), goes.then_some(second.id()), "{case}");
+            }
+        }
+
+        #[tokio::test]
+        async fn an_additional_buyers_load_goes_and_another_companys_contract_is_never_read() {
+            let kit = Kit::new();
+            let share = |contract: &mut Contract| {
+                contract.set_additional_buyers(vec![kit.producer]).unwrap();
+            };
+            let contract = changed(&kit, fixed(&kit, 2_000), share);
+            let foreign = kit.contract_of_another_company(ContractKind::Sale, None);
+            changed(&kit, foreign, share);
+            let exit = MovementRegistered {
+                counterparty_id: Some(kit.producer),
+                ..load(&kit, 500)
+            };
+
+            let sale = born(&kit, &exit).await;
+
+            assert_eq!(sale.contract_id(), Some(contract.id()));
+            assert_eq!(kit.store.live_titles()[0].partner_id(), Some(kit.producer));
+        }
+
+        #[tokio::test]
+        async fn a_load_takes_the_free_fixations_and_the_rest_waits_for_its_price() {
+            let kit = Kit::new();
+            let contract = kit.contract(
+                ContractKind::Sale,
+                2_000,
+                Pricing::ToBeFixed,
+                PaymentModality::OnFixation,
+                Some(0),
+                None,
+            );
+            let fixation = kit.fixation(&contract, 300, 12_500, "2026-03-01");
+
+            let sale = born(&kit, &load(&kit, 500)).await;
+
+            assert_eq!(sale.status(), CommercialStatus::Pending);
+            assert_eq!(sale.contract_id(), Some(contract.id()));
+            assert_eq!(sale.unpriced_quantity(), sacks(200));
+            let titles = kit.store.live_titles();
+            assert_eq!(titles.len(), 1);
+            assert_eq!(titles[0].origin(), TitleOrigin::Fixation(fixation.id()));
+            assert_eq!(titles[0].amount(), 3_750_000);
+        }
+
+        #[tokio::test]
+        async fn a_load_of_a_closed_month_is_born_without_the_contract() {
+            let kit = Kit::new();
+            let contract = fixed(&kit, 2_000);
+            kit.store.close_month(kit.company_id, date("2026-03-01"));
+
+            let sale = born(&kit, &load(&kit, 500)).await;
+
+            assert_waits(&sale, "closed month");
+            assert!(kit.store.titles().is_empty());
+            assert_eq!(kit.store.state().contracts[0], contract);
+        }
+
+        #[tokio::test]
+        async fn of_two_loads_at_once_one_goes_and_the_other_waits() {
+            let kit = Kit::new();
+            let contract = fixed(&kit, 600);
+            let late = decided(&kit).await;
+            let first = born(&kit, &load(&kit, 500)).await;
+            assert_eq!(first.contract_id(), Some(contract.id()));
+
+            assert!(matches!(
+                kit.repositories.unit_of_work.commit(late).await,
+                Err(RepositoryError::Conflict(_))
+            ));
+
+            assert_waits(&born(&kit, &load(&kit, 500)).await, "delivered again");
+        }
+
+        #[tokio::test]
+        async fn a_month_closed_meanwhile_refuses_the_commit_and_the_load_comes_again() {
+            let kit = Kit::new();
+            fixed(&kit, 2_000);
+            let late = decided(&kit).await;
+            kit.store.close_month(kit.company_id, date("2026-03-01"));
+
+            assert!(matches!(
+                kit.repositories.unit_of_work.commit(late).await,
+                Err(RepositoryError::PeriodClosed { .. })
+            ));
+
+            assert_waits(&born(&kit, &load(&kit, 500)).await, "delivered again");
+        }
+
+        struct CatalogDown;
+
+        #[async_trait]
+        impl ProductCatalog for CatalogDown {
+            async fn find(&self, _: Uuid, _: &[Uuid]) -> Result<Vec<ProductInfo>, UseCaseError> {
+                Err(RepositoryError::Unexpected("inventory is down".into()).into())
+            }
+
+            async fn grains_of_crop(
+                &self,
+                _: Uuid,
+                _: &str,
+            ) -> Result<Vec<ProductInfo>, UseCaseError> {
+                Ok(Vec::new())
+            }
+        }
+
+        #[tokio::test]
+        async fn a_failure_that_is_no_refusal_saves_nothing_and_the_event_comes_again() {
+            let kit = Kit::new();
+            let contract = fixed(&kit, 2_000);
+            let exit = load(&kit, 500);
+            let down = Ports {
+                products: Arc::new(CatalogDown),
+                ..kit.ports.clone()
+            };
+
+            assert!(matches!(
+                send_with(&kit, down, &exit).await,
+                Err(UseCaseError::Repository(_))
+            ));
+            assert!(kit.store.state().sales.is_empty());
+
+            let sale = born(&kit, &exit).await;
+            assert_eq!(sale.contract_id(), Some(contract.id()));
+        }
+
+        #[tokio::test]
+        async fn a_load_a_person_took_out_never_goes_back_by_itself() {
+            let kit = Kit::new();
+            let contract = fixed(&kit, 2_000);
+            let exit = load(&kit, 500);
+            let sale = born(&kit, &exit).await;
+
+            divide(&kit, &sale, &[]).await;
+            assert_eq!(send(&kit, &exit).await.unwrap(), MovementOutcome::Ignored);
+            let next = born(&kit, &load(&kit, 500)).await;
+
+            assert_eq!(next.contract_id(), Some(contract.id()));
+            assert_waits(&stored(&kit, &exit), "taken out");
+        }
+
+        #[derive(Debug)]
+        enum Earlier {
+            Untouched,
+            PlacedWhole,
+            Divided,
+            TakenOut,
+            Priced,
+            Canceled,
+        }
+
+        #[tokio::test]
+        async fn a_corrected_ticket_goes_again_unless_a_person_had_decided_on_it() {
+            for earlier in [
+                Earlier::Untouched,
+                Earlier::PlacedWhole,
+                Earlier::Divided,
+                Earlier::TakenOut,
+                Earlier::Priced,
+                Earlier::Canceled,
+            ] {
+                let kit = Kit::new();
+                let contract = fixed(&kit, 2_000);
+                let exit = load(&kit, 500);
+                if matches!(earlier, Earlier::Untouched | Earlier::TakenOut) {
+                    send(&kit, &exit).await.unwrap();
+                } else {
+                    apply(&kit, exit.clone()).await.unwrap();
+                }
+                let sale = stored(&kit, &exit);
+                match earlier {
+                    Earlier::Untouched => {}
+                    Earlier::PlacedWhole => divide(&kit, &sale, &[(&contract, 500)]).await,
+                    Earlier::Divided => divide(&kit, &sale, &[(&contract, 300)]).await,
+                    Earlier::TakenOut => divide(&kit, &sale, &[]).await,
+                    Earlier::Priced => type_price(&kit, &sale).await,
+                    Earlier::Canceled => {
+                        CancelSaleUseCase::new(kit.repositories.clone())
+                            .handle(&kit.owner(), CancelSaleRequest { id: sale.id() })
+                            .await
+                            .unwrap();
+                    }
+                }
+                send(&kit, &reversal_of(&exit)).await.unwrap();
+
+                let again = MovementRegistered {
+                    movement_id: Uuid::now_v7(),
+                    ..exit
+                };
+                let sale = born(&kit, &again).await;
+
+                let goes = matches!(earlier, Earlier::Untouched | Earlier::PlacedWhole);
+                assert_eq!(
+                    sale.contract_id(),
+                    goes.then_some(contract.id()),
+                    "{earlier:?}"
+                );
+            }
+        }
+
+        #[tokio::test]
+        async fn what_a_person_decided_for_another_buyer_holds_nobody_elses_load() {
+            let kit = Kit::new();
+            let contract = fixed(&kit, 2_000);
+            let mistaken = MovementRegistered {
+                counterparty_id: Some(kit.producer),
+                ..load(&kit, 500)
+            };
+            send(&kit, &mistaken).await.unwrap();
+            type_price(&kit, &stored(&kit, &mistaken)).await;
+            send(&kit, &reversal_of(&mistaken)).await.unwrap();
+
+            let corrected = MovementRegistered {
+                movement_id: Uuid::now_v7(),
+                counterparty_id: Some(kit.buyer),
+                ..mistaken
+            };
+
+            let sale = born(&kit, &corrected).await;
+            assert_eq!(sale.contract_id(), Some(contract.id()));
         }
     }
 
