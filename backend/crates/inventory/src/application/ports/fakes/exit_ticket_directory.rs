@@ -17,6 +17,7 @@ impl FakeExitTicketDirectory {
         let ticket = ExitTicket {
             code: code.to_string(),
             harvest_chosen: false,
+            redone_by_scale: false,
             stock_working: false,
         };
         self.tickets.insert((company_id, ticket_id), ticket);

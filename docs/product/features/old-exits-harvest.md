@@ -1,6 +1,6 @@
 # Old exits that would leave the oldest harvest: the list, and the order to change them (backlog #175, number proposed)
 
-**Status:** specified (2026-12-30); slice 1 (the list, in the API) built on 2026-12-31; slices 2 and 3 can start; the order waits for A4 (`estoque-safra-direta-1`); one question, which doesn't hold the list · **Track:** Full (stock, sales) · **Modules:** `inventory` (owner), `finance`, `weighing`, frontend (`inventory`) · **Company kinds:** grain merchant · **Input:** user, 2026-12-29 (BAL-P3 and EST-P1, "Faça o trabalho completo"; BAL-25; EST-05) and 2026-12-30 ("Preparo a lista dentro do sistema. Nada muda sem a sua ordem.") · **Completes:** [outbound-fifo-by-harvest](outbound-fifo-by-harvest.md) (#99, AC-8) · **Rules:** [Tickets](../../../backend/crates/inventory/docs/tickets-and-purchases.md#tickets), [ADR 0055](../../adr/0055-outbound-oldest-harvest-first.md)
+**Status:** specified (2026-12-30); slice 1 (the list, in the API) built on 2026-12-31; slices 2 and 3 can start; the order waits for A4 (`estoque-safra-direta-1`); two questions, which don't hold the list · **Track:** Full (stock, sales) · **Modules:** `inventory` (owner), `finance`, `weighing`, frontend (`inventory`) · **Company kinds:** grain merchant · **Input:** user, 2026-12-29 (BAL-P3 and EST-P1, "Faça o trabalho completo"; BAL-25; EST-05) and 2026-12-30 ("Preparo a lista dentro do sistema. Nada muda sem a sua ordem.") · **Completes:** [outbound-fifo-by-harvest](outbound-fifo-by-harvest.md) (#99, AC-8) · **Rules:** [Tickets](../../../backend/crates/inventory/docs/tickets-and-purchases.md#tickets), [ADR 0055](../../adr/0055-outbound-oldest-harvest-first.md)
 
 All names and figures here are invented. 1 sc = 60 kg.
 
@@ -28,6 +28,8 @@ New exits already take the grain sem safra first, then the oldest harvest. The o
 
 Tickets of exit posted before the rule, of grain, with no harvest picked by a person, not undone. From the oldest to the newest, for each owner and product, the grain it would take is of the first harvest, sem safra first, that comes before the one it left, had started by that day, and has had the grain from that day until today, not counting what the lines above already take.
 
+What a line would give back to the harvest it left isn't counted either: after some are changed, a new count may bring others, and the page says so. Example: Milho 2024 has 200 sc; A, 200 sc, left Milho 2025, and B, 200 sc, left Milho 2026. Only A is there. With A changed, Milho 2025 has 200 sc again, and B appears.
+
 | Kept out, and shown apart | What the line says |
 |---|---|
 | either harvest has a closing in force | "A safra Milho 2025 está fechada. Reabra o fechamento dela para mudar esta saída." |
@@ -35,6 +37,7 @@ Tickets of exit posted before the rule, of grain, with no harvest picked by a pe
 | the sale is in a contract, which is of one harvest | "A venda está no contrato 901/2026, da safra Milho 2026." |
 | a load of the company that fits only in part | "Só cabem 400,00 sc das 500,00 sc desta carga." |
 | the stock is still working on the ticket | "O estoque ainda está registrando. Tente daqui a pouco." |
+| the ticket was corrected at the scale, which fixes on it the harvest where it was (Q2) | "A safra está fixada no ticket." |
 
 ## User stories
 
@@ -86,6 +89,8 @@ The release changes no record. Only the owner's click does: it adds a movement a
 
 **Out of scope:** exits typed by hand (a person chose the harvest); entries (A4); changing a closing's kept numbers; doing any of this by a command.
 
-## Open question
+## Open questions
 
 **Q1.** A load of the company that fits only in part. Example: 400 sc are left in Milho 2025 and the load has 500 sc, sold and paid. (a) It stays as it is, and the 400 sc stay in Milho 2025 until a smaller load or a correction by hand. (b) The ticket is undone and posted again in two harvests: the sale becomes two, the price is typed again, and with money received or a nota it can't be done. **Recommendation: (a).** Built this way until he answers.
+
+**Q2.** A load corrected at the scale. Example: 48117, the company, 500 sc of Milho 2026, corrected at the scale to 490 sc: the system posts it again in Milho 2026 and writes that harvest on the ticket, though nobody picked it. (a) It stays, shown under "Ficam como estão". (b) It can change as the others. **Recommendation: (b)**, with the order (slice 5): nobody picked that harvest. Built as (a) until he answers.

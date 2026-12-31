@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 use async_trait::async_trait;
 use chrono::NaiveDate;
@@ -9,7 +9,7 @@ use uuid::Uuid;
 use crate::application::repositories::traits::old_exit_repository::{
     OldExitRepository, OldExitStock,
 };
-use crate::enterprise::old_exits::{OldExit, Place, Places};
+use crate::enterprise::old_exits::{Holding, OldExit, Place};
 
 /// The grain movements in force of these products, each on its day in Brasília.
 macro_rules! standing_grain {
@@ -106,46 +106,34 @@ impl OldExitRepository for PgOldExitRepository {
             .pool
             .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
             .await?;
-        let held: Vec<PlaceRow> = sqlx::query_as(HELD)
+        let rows: Vec<PlaceRow> = sqlx::query_as(HELD)
             .bind(company_id)
             .fetch_all(&mut *snapshot)
             .await?;
-
-        let mut places = Places::new();
-        for row in held {
-            places
-                .entry((row.product_id, row.owner_id))
+        let mut held: HashMap<Holding, Vec<PlaceRow>> = HashMap::new();
+        for row in rows {
+            held.entry((row.product_id, row.owner_id))
                 .or_default()
-                .push(Place {
-                    harvest_id: row.harvest_id,
-                    starts_on: row.starts_on,
-                    balance: row.quantity,
-                    days: Vec::new(),
-                });
+                .push(row);
         }
-        places.retain(|_, places| places.iter().rev().skip(1).any(|place| place.balance > 0));
-        if places.is_empty() {
+        held.retain(|_, places| places.iter().rev().skip(1).any(|place| place.quantity > 0));
+        if held.is_empty() {
             return Ok(OldExitStock::default());
         }
-        let products: HashSet<Uuid> = places.keys().map(|(product_id, _)| *product_id).collect();
-        let products: Vec<Uuid> = products.into_iter().collect();
+        let mut products: Vec<Uuid> = held.keys().map(|(product_id, _)| *product_id).collect();
+        products.sort();
+        products.dedup();
 
-        let days: Vec<DayRow> = sqlx::query_as(DAYS)
+        let rows: Vec<DayRow> = sqlx::query_as(DAYS)
             .bind(company_id)
             .bind(&products)
             .fetch_all(&mut *snapshot)
             .await?;
-        for row in days {
-            let place = places
-                .get_mut(&(row.product_id, row.owner_id))
-                .and_then(|places| {
-                    places
-                        .iter_mut()
-                        .find(|place| place.harvest_id == row.harvest_id)
-                });
-            if let Some(place) = place {
-                place.days.push((row.day, row.quantity));
-            }
+        let mut days: HashMap<(Holding, Option<Uuid>), Vec<_>> = HashMap::new();
+        for row in rows {
+            days.entry(((row.product_id, row.owner_id), row.harvest_id))
+                .or_default()
+                .push((row.day, row.quantity));
         }
 
         let exits: Vec<ExitRow> = sqlx::query_as(EXITS)
@@ -155,6 +143,15 @@ impl OldExitRepository for PgOldExitRepository {
             .await?;
         snapshot.commit().await?;
 
+        let mut place = |holding: Holding, row: PlaceRow| {
+            let days = days.remove(&(holding, row.harvest_id));
+            Place::new(
+                row.harvest_id,
+                row.starts_on,
+                row.quantity,
+                &days.unwrap_or_default(),
+            )
+        };
         Ok(OldExitStock {
             exits: exits
                 .into_iter()
@@ -168,7 +165,13 @@ impl OldExitRepository for PgOldExitRepository {
                     quantity: row.quantity,
                 })
                 .collect(),
-            places,
+            places: held
+                .into_iter()
+                .map(|(holding, rows)| {
+                    let places = rows.into_iter().map(|row| place(holding, row));
+                    (holding, places.collect())
+                })
+                .collect(),
         })
     }
 }

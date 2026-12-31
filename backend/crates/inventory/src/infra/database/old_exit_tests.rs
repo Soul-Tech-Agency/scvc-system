@@ -11,7 +11,7 @@ use crate::application::repositories::traits::old_exit_repository::{
 };
 use crate::application::usecases::fixtures::{date, soybean, soybean_residue};
 use crate::enterprise::entities::movement::{Movement, MovementDraft};
-use crate::enterprise::old_exits::{OldExit, Place, Places};
+use crate::enterprise::old_exits::{Obstacles, OldExit, Place, Places, examine};
 use crate::enterprise::value_objects::movement::origin::MovementOrigin;
 
 const OLD: &str = "2024-09-01";
@@ -97,15 +97,11 @@ impl World {
 }
 
 fn place(harvest_id: Uuid, starts_on: &str, sacks: i64, days: &[(&str, i64)]) -> Place {
-    Place {
-        harvest_id: Some(harvest_id),
-        starts_on: Some(date(starts_on)),
-        balance: sacks * SACK,
-        days: days
-            .iter()
-            .map(|(day, sacks)| (date(day), sacks * SACK))
-            .collect(),
-    }
+    let days: Vec<_> = days
+        .iter()
+        .map(|(day, sacks)| (date(day), sacks * SACK))
+        .collect();
+    Place::new(Some(harvest_id), Some(date(starts_on)), sacks * SACK, &days)
 }
 
 #[sqlx::test(migrations = false)]
@@ -186,7 +182,8 @@ async fn what_was_undone_counts_in_none(pool: PgPool) {
 
     let places = &stock.places[&(world.soybean.id(), joao)];
     assert_eq!(places[0], place(old, OLD, 300, &[("2025-03-01", 300)]));
-    assert_eq!(places[1].days[1], (date("2026-01-10"), -490 * SACK));
+    let left = [("2025-10-10", 900), ("2026-01-10", -490)];
+    assert_eq!(places[1], place(current, CURRENT, 410, &left));
     let movements: Vec<Uuid> = stock.exits.iter().map(|exit| exit.movement_id).collect();
     assert_eq!(movements, [again.id()]);
 }
@@ -291,6 +288,9 @@ async fn the_reads_of_the_old_exits_with_80_000_loads(pool: PgPool) {
         println!("{}\n", plan.join("\n"));
     }
     let started = std::time::Instant::now();
-    let exits = world.stock().await.exits.len();
-    println!("{exits} exits read in {:?}", started.elapsed());
+    let OldExitStock { exits, places } = world.stock().await;
+    println!("{} exits read in {:?}", exits.len(), started.elapsed());
+    let started = std::time::Instant::now();
+    let lines = examine(exits, &places, &Obstacles::default()).len();
+    println!("{lines} lines counted in {:?}", started.elapsed());
 }

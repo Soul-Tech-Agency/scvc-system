@@ -21,7 +21,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 | `StockChangeDirectory` | `registered_since(company_id, since, except_user_id, limit)`: the losses, adjustments and corrections people registered by hand, newest first, and how many there are, for `GET /movements/changes` | `audit::changes_by_others` |
 | `CompanyLinkDirectory` | `links_of_farm(farm_company_id)`: the farm's links to cerealistas (`link_id`, `grain_merchant_company_id`, `grain_merchant_name`, `partner_id`, `partner_removed`), for the balance at a linked cerealista (`docs/stock-balances.md`; ADR 0002) and the exits there (`docs/movements.md`); `partner_is_the_farm(farm_company_id, link)`: whether the link's partner still has the farm's document | `party::find_company_links_of_farm`, `party::find_company_document`, and `party::find_partner_documents` |
 | `TicketCodes` | `codes(company_id, ticket_ids)`: the scale's code of each ticket not removed, for the exits at a linked cerealista; asked only for who has `ticket:read` there | `weighing::find_tickets` |
-| `ExitTicketDirectory` | `exit_tickets(company_id, ticket_ids)`: per ticket not removed, the scale's code, whether it has a harvest of its own, and whether the stock is still working on it, for the old exits (`docs/tickets-and-purchases.md`) | `weighing::find_exit_tickets` |
+| `ExitTicketDirectory` | `exit_tickets(company_id, ticket_ids)`: per ticket not removed, the scale's code, whether it has a harvest of its own, whether a correction at the scale was applied to it (which fixes its harvest), and whether the stock is still working on it, for the old exits (`docs/tickets-and-purchases.md`) | `weighing::find_exit_tickets` |
 
 ## Public queries
 
