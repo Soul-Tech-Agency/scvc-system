@@ -102,24 +102,25 @@ export const RECORDS: [string, string][] = [
   ["/tarefas/", "task"],
 ];
 
-// A company without a fiscal profile, and an owner who isn't an employee, are answered 404.
 export const EXPECTED = [/ 404 \/fiscal-profile$/, / 404 \/employees\/me$/];
 
 export const REFUSED = "Esta área não existe para a sua companhia";
 export const NOT_FOUND_PAGE = 'heading "Página não encontrada"';
 
-// Problems that are not defects, each with its reason.
+export async function errorBlock(page: Page): Promise<string | null> {
+  const failed = page.getByText(/Não foi possível carregar/).filter({ visible: true });
+  const holders = page.getByRole("button", { name: "Tentar de novo" }).locator("../..");
+  const texts = [...(await failed.allInnerTexts()), ...(await holders.allInnerTexts())];
+  return texts.length > 0 ? texts.join(" | ").replace(/\s+/g, " ").slice(0, 200) : null;
+}
+
 export const ACCEPTED: Record<string, RegExp[]> = {
-  // The job's API has no camera server, so the cameras don't exist in it.
   "/cameras": [new RegExp(NOT_FOUND_PAGE)],
   "/cameras/nova": [new RegExp(NOT_FOUND_PAGE)],
-  // The assistant is off in the job's API: the list of connections answers 404 and the page says it failed.
-  "/assistentes": [/ 404 \/assistant-connections$/, /: error block: /],
-  // A farm is refused by the form, after the contract was already asked for.
+  "/assistentes": [/ 404 \/assistant-connections$/, /: error block: Endereço não encontrado\. Tentar de novo$/],
   "/comercial/contratos-de-socios/[id]/editar": [/ 404 \/partner-contracts\/[^/]+$/],
 };
 
-// Records that only some pages of their kind need.
 export const OWN_RECORD: Record<string, string> = {
   "/balanca/tickets/[id]/desfazer": "entryTicket",
   "/parceiros/[id]/posicao": "shareholder",
@@ -158,7 +159,6 @@ export async function company(page: Page, kind: Kind): Promise<World> {
   return { ...world, companyId: farm.id };
 }
 
-// A record that can't be created is one problem in the list, and the tour goes on.
 export async function records(world: World, browser: Browser, kind: Kind, problems: string[]): Promise<Ids> {
   const ids: Ids = {};
   const grainMerchant = kind === "grain_merchant";
@@ -480,7 +480,6 @@ export function watch(page: Page) {
   const seen: string[] = [];
   page.on("pageerror", (error) => seen.push(`pageerror ${error.message}`));
   page.on("console", (message) => {
-    // A failed request is judged by its status, below.
     if (message.type() === "error" && !message.text().startsWith("Failed to load resource")) {
       seen.push(`console ${message.text().slice(0, 300)}`);
     }
@@ -495,7 +494,6 @@ export function watch(page: Page) {
   return seen;
 }
 
-// The address a record page is opened at; without an id there is nothing to open.
 export function recordPage(route: string, ids: Ids, refused: boolean) {
   const record = OWN_RECORD[route] ?? RECORDS.find(([prefix]) => route.startsWith(prefix))?.[1];
   const id = refused ? randomUUID() : ids[record ?? ""];

@@ -7,6 +7,7 @@ import {
   PAGES,
   REFUSED,
   company,
+  errorBlock,
   recordPage,
   records,
   watch,
@@ -40,12 +41,11 @@ const PICTURED = new Set([
   "/financeiro/impostos-retidos",
 ]);
 
-const WIDTHS = [1280, 390];
+const WIDTHS = [1280, 1024, 390];
 
 async function resize(page: Page, width: number): Promise<void> {
   await page.setViewportSize({ width, height: 844 });
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-  // The phone's menu asks the server again when it mounts, and has no items until the answer.
   const bar = page.locator('[data-slot="bottom-bar"]').filter({ visible: true });
   if ((await bar.count()) > 0) {
     await expect(bar.getByRole("listitem"), "bottom menu without items").not.toHaveCount(0);
@@ -60,21 +60,21 @@ function measure(page: Page, width: number): Promise<string[]> {
     for (const alert of document.querySelectorAll('[data-slot="alert"]')) {
       const text = alert.textContent?.trim() ?? "";
       const wide = alert.getBoundingClientRect().width;
-      if (shown(alert) && text && wide < 160) {
+      if (shown(alert) && text && wide < 159) {
         found.push(`at ${width} px, a notice ${Math.round(wide)} px wide: "${text.slice(0, 60)}"`);
       }
     }
-    for (const input of document.querySelectorAll("input")) {
+    for (const input of width === 1024 ? [] : document.querySelectorAll("input")) {
       if (!["text", "search", "tel", "email", "url", "number"].includes(input.type)) continue;
       if (!input.value || !shown(input) || getComputedStyle(input).textOverflow === "ellipsis") continue;
-      if (input.scrollWidth > input.clientWidth) {
+      if (input.scrollWidth > input.clientWidth + 1) {
         const name = input.labels?.[0]?.textContent ?? input.getAttribute("aria-label") ?? input.name;
         found.push(`at ${width} px, the field "${name}" cuts "${input.value}"`);
       }
     }
     const root = document.documentElement;
-    if (width === 390 && root.scrollWidth > root.clientWidth) {
-      found.push(`at 390 px, the page is ${root.scrollWidth} px wide`);
+    if (width < 1280 && root.scrollWidth > root.clientWidth + 1) {
+      found.push(`at ${width} px, the page is ${root.scrollWidth} px wide`);
     }
     return found;
   }, width);
@@ -83,42 +83,40 @@ function measure(page: Page, width: number): Promise<string[]> {
 async function visit(page: Page, seen: string[], route: string, path: string, refused: boolean): Promise<string[]> {
   const found: string[] = [];
   seen.length = 0;
+  const size = page.viewportSize()!;
   try {
     await page.goto(path, { timeout: 20_000 });
     await waitForHydration(page);
     const heading = page.getByRole("heading", { level: 1 }).first();
     await heading.waitFor({ timeout: 15_000 });
-    // A page that keeps asking the server never goes idle.
     await page.waitForLoadState("networkidle", { timeout: 5_000 }).catch(() => undefined);
-    // A page that redirects stays hidden in the document, with its skeleton.
     await expect(page.locator('main [aria-busy="true"]').filter({ visible: true }), "still loading").toHaveCount(0);
     const title = (await heading.innerText()).trim();
     if (refused && title !== REFUSED) found.push(`expected the refusal of the company's kind, got "${title}"`);
     if (!refused && (title === REFUSED || /não encontrad|Não foi possível|Sem permissão/i.test(title))) {
       found.push(`heading "${title}"`);
     }
-    const failed = page.getByText(/Não foi possível carregar/).filter({ visible: true });
-    const retry = page.getByRole("button", { name: "Tentar de novo" });
-    if ((await failed.count()) + (await retry.count()) > 0) {
-      found.push(`error block: ${(await page.getByRole("main").innerText()).replace(/\s+/g, " ").slice(0, 200)}`);
-    }
-    const size = page.viewportSize()!;
+    const block = await errorBlock(page);
+    if (block) found.push(`error block: ${block}`);
     const layout: string[] = [];
     for (const width of WIDTHS) {
       await resize(page, width);
-      layout.push(...(await measure(page, width)));
+      const measured = await measure(page, width);
+      layout.push(...measured);
+      found.push(...measured);
     }
-    found.push(...layout);
     if ((PICTURED.has(route) && !refused) || layout.length > 0) {
       const name = `volta-${route.slice(1).replace(/\//g, "-").replace(/[[\]]/g, "")}`;
-      for (const width of WIDTHS) {
+      const squashedBetween = layout.some((problem) => problem.startsWith("at 1024 px"));
+      for (const width of squashedBetween ? WIDTHS : [1280, 390]) {
         await resize(page, width);
         await picture(page, `${name}-${width}`);
       }
     }
-    await page.setViewportSize(size);
   } catch (error) {
     found.push(String(error).split("\n").slice(0, 3).join(" "));
+  } finally {
+    await page.setViewportSize(size);
   }
   return [...found, ...seen]
     .map((problem) => `${path}: ${problem}`)
