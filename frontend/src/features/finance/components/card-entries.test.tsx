@@ -366,16 +366,24 @@ describe("carrying the rest of a bill", () => {
 });
 
 describe("a payroll line", () => {
-  const permissions = ["title:read", "account:read", "transaction:create", "settlement:update"];
+  const permissions = ["title:read", "account:read", "transaction:create", "transaction:delete", "settlement:update"];
   const moves = ["Mover para a próxima fatura", "Mover para a fatura anterior"];
 
-  it.each([
-    ["without payroll:read has no refund", permissions, moves],
-    ["with payroll:read has it", [...permissions, "payroll:read"], ["Lançar reembolso", ...moves]],
-  ])("%s", async (_name, granted, items) => {
-    lines = [aCardBillLine({ description: "Pagamento de pessoal", payroll: true })];
-    renderPage(<CardBillPage id={CARD_BILL_ID} />, { membership: restrictedTo(...granted) });
-    expect(await menuOf("Pagamento de pessoal")).toEqual(items);
+  const hidden = { description: "Pagamento de pessoal", payroll: true, title_id: null, settlement_id: null };
+
+  it("offers everything with payroll:read", async () => {
+    lines = [aCardBillLine(hidden)];
+    renderPage(<CardBillPage id={CARD_BILL_ID} />, { membership: restrictedTo(...permissions, "payroll:read") });
+    expect(await menuOf("Pagamento de pessoal")).toEqual(["Lançar reembolso", ...moves, "Estornar"]);
+  });
+
+  it("has no link and no menu without payroll:read, whatever the API leaves out", async () => {
+    lines = [aCardBillLine(hidden), aCardBillLine({ entry_id: EXPENSE_ID, description: "Peças", settlement_id: null })];
+    renderPage(<CardBillPage id={CARD_BILL_ID} />, { membership: restrictedTo(...permissions) });
+    expect((await screen.findAllByRole("button", { name: "Ações de Peças" })).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Pagamento de pessoal").length).toBeGreaterThan(0);
+    expect(screen.queryByRole("link", { name: "Pagamento de pessoal" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ações de Pagamento de pessoal" })).not.toBeInTheDocument();
   });
 });
 

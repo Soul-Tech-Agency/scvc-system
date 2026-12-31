@@ -56,6 +56,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { AccountSelect } from "./account-select";
 import { CategorySelect } from "./category-select";
 import { CreateLink, FilteredEmpty, ListCount } from "@/components/shared/list-parts";
+import { PayrollLine } from "./payroll-line";
 import { PLANTING_TEXTS, PlantingFilter, useShowsPlanting } from "./planting-field";
 import { ReverseIntercompanyDialog } from "../shared-accounts/components/reverse-intercompany-dialog";
 import {
@@ -278,6 +279,7 @@ function useTransactionActions(selectAccount: (id: string) => void) {
   const search = useSearchParams().toString();
   const here = `${pathname}${search ? `?${search}` : ""}`;
   return (transaction: Transaction, onRemove: () => void, onReverse: () => void): RowAction[] => {
+    if (transaction.payroll_hidden) return [];
     const counterpart = transaction.counterpart_account_id;
     const titleHrefOf = transaction.title_id ? titlePath(transaction.title_id, directionOf(transaction)) : null;
     const fromSettlement = transaction.origin === "settlement";
@@ -459,14 +461,20 @@ function TransactionsList() {
       meta: { className: "whitespace-normal wrap-anywhere" },
       cell: (info) => (
         <span className="flex flex-col">
-          <span>{transactionDescription(
-            info.row.original.description,
-            intercompanyTransactionOf(info.row.original),
-            directionOf(info.row.original),
-          )}</span>
-          <span className="text-sm text-muted-foreground">
-            <OriginLine transaction={info.row.original} period={period.value} />
-          </span>
+          {info.row.original.payroll_hidden ? (
+            <PayrollLine text={info.row.original.description} />
+          ) : (
+            <>
+              <span>{transactionDescription(
+                info.row.original.description,
+                intercompanyTransactionOf(info.row.original),
+                directionOf(info.row.original),
+              )}</span>
+              <span className="text-sm text-muted-foreground">
+                <OriginLine transaction={info.row.original} period={period.value} />
+              </span>
+            </>
+          )}
           <ReversedLine transaction={info.row.original} />
         </span>
       ),
@@ -679,10 +687,14 @@ function TransactionsList() {
           <div className="flex flex-col gap-1">
             <div className="flex items-start justify-between gap-3">
               <span className="min-w-0 pt-2.5 font-medium wrap-anywhere">
-                {transactionDescription(
-                  transaction.description,
-                  intercompanyTransactionOf(transaction),
-                  directionOf(transaction),
+                {transaction.payroll_hidden ? (
+                  <PayrollLine text={transaction.description} />
+                ) : (
+                  transactionDescription(
+                    transaction.description,
+                    intercompanyTransactionOf(transaction),
+                    directionOf(transaction),
+                  )
                 )}
               </span>
               <div className="flex shrink-0 items-start gap-1">
@@ -699,9 +711,11 @@ function TransactionsList() {
               <DateTime value={transaction.occurred_on} format="date" />
               {` · ${transaction.account_name ?? REMOVED_ACCOUNT_LABEL}`}
             </span>
-            <span className="text-sm">
-              <OriginLine transaction={transaction} period={period.value} />
-            </span>
+            {transaction.payroll_hidden ? null : (
+              <span className="text-sm">
+                <OriginLine transaction={transaction} period={period.value} />
+              </span>
+            )}
             <ReversedLine transaction={transaction} />
             {withBalance ? (
               <span className="text-sm">

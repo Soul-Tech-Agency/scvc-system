@@ -8,11 +8,13 @@ import { plantingName, plantingQueryOptions } from "@/lib/records/plantings";
 import { productQueryOptions } from "@/lib/records/products";
 
 import { useCategory } from "../api/categories";
+import { useHidesPay } from "./hidden-pay";
 import { useMissingHarvest, useMissingPartner, useMissingProduct } from "./missing-records";
 
 export const CHIP_NAME_LOADING = "…";
 export const CHIP_NAME_UNKNOWN = "não encontrado";
 export const CHIP_NAME_HIDDEN = "selecionado";
+export const CATEGORY_NAME_UNKNOWN = "não encontrada";
 
 type NamedQuery = Pick<UseQueryResult<{ name: string }>, "data" | "isPending">;
 
@@ -64,7 +66,9 @@ export function useHarvestChipName(id: string | null): string | null {
 
 export function useCategoryChipName(id: string | null): string | null {
   const query = useCategory(id, { enabled: id !== null });
-  return chipNameOf(id, true, query.isError, query);
+  const hidesPay = useHidesPay();
+  const isUnknown = query.isError || (hidesPay && query.data?.is_payroll);
+  return isUnknown ? CATEGORY_NAME_UNKNOWN : chipNameOf(id, true, false, query);
 }
 
 export function usePlantingChipName(id: string | null): string | null {
