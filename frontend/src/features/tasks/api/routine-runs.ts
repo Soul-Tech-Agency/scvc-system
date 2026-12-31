@@ -1,8 +1,8 @@
-import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, dataOf } from "@/lib/api/client";
 
-import { routineRunKeys } from "./keys";
+import { routineRunKeys, type RoutineRunListParams } from "./keys";
 import { toRoutineRun, toRoutineRunPage, type RoutineRun, type RoutineRunPage } from "./wire";
 
 export type { RoutineRun, RoutineRunPage } from "./wire";
@@ -10,6 +10,10 @@ export type { RoutineRun, RoutineRunPage } from "./wire";
 const MINE_PAGE_SIZE = 100;
 const CONCLUDE_TIMEOUT_MS = 15_000;
 const REREAD_TIMEOUT_MS = 3_000;
+
+export async function fetchRoutineRuns(params: RoutineRunListParams, signal?: AbortSignal): Promise<RoutineRunPage> {
+  return toRoutineRunPage(dataOf(await api.GET("/routine-runs", { params: { query: params }, signal })));
+}
 
 export async function fetchMyRoutineRuns(signal?: AbortSignal): Promise<RoutineRunPage> {
   return toRoutineRunPage(
@@ -47,6 +51,14 @@ export function routineRunQueryOptions(id: string) {
 
 export function useRoutineRun(id: string) {
   return useQuery(routineRunQueryOptions(id));
+}
+
+export function useRoutineRuns(params: RoutineRunListParams) {
+  return useQuery({
+    queryKey: routineRunKeys.list(params),
+    queryFn: ({ signal }) => fetchRoutineRuns(params, signal),
+    placeholderData: keepPreviousData,
+  });
 }
 
 export function useMyRoutineRuns() {

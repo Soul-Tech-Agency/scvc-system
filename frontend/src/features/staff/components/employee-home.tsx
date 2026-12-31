@@ -62,9 +62,14 @@ function NotLinked() {
       title="Sua conta não está ligada a um cadastro ativo nesta companhia"
       description="Fale com seu gestor."
       action={
-        <Button asChild variant="outline">
-          <Link href={MY_TASKS_HREF}>Ver minhas tarefas</Link>
-        </Button>
+        <>
+          <Button asChild variant="outline">
+            <Link href={TODAY_HREF}>Minhas tarefas de hoje</Link>
+          </Button>
+          <Button asChild variant="outline">
+            <Link href={MY_TASKS_HREF}>Ver minhas tarefas</Link>
+          </Button>
+        </>
       }
     />
   );

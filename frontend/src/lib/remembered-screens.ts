@@ -170,6 +170,7 @@ export const REMEMBERED_SCREENS: Readonly<Record<string, RememberedParams>> = {
     pediu: "id",
     prioridade: "option",
   },
+  "/tarefas/execucoes": { ...PERIOD, rotina: "id", situacao: "option", responsavel: "id" },
   "/tarefas/observacoes": {
     ...PERIOD,
     area: "id",

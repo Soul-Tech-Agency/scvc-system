@@ -87,6 +87,8 @@ describe("RoutinesPage", () => {
     ]);
     expect(screen.getByText("2 rotinas")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Nova rotina" })).toHaveAttribute("href", "/tarefas/rotinas/nova");
+    const pages = within(screen.getByRole("navigation", { name: "Páginas de rotinas" }));
+    expect(pages.getByRole("link", { name: "Execuções" })).toHaveAttribute("href", "/tarefas/execucoes");
     expect(Object.fromEntries(lastQuery(served))).toEqual({ page: "1", per_page: "20" });
     expect(await seriousAxeViolations()).toEqual([]);
   });
@@ -136,11 +138,15 @@ describe("RoutinesPage", () => {
   it("offers only what the member may do", async () => {
     serveRoutines([HENS]);
     const owner = open();
-    expect(await openActions("Tratar as galinhas")).toEqual(["Editar", "Ver histórico", "Remover"]);
+    expect(await openActions("Tratar as galinhas")).toEqual(["Editar", "Ver execuções", "Ver histórico", "Remover"]);
+    expect(screen.getByRole("menuitem", { name: "Ver execuções" })).toHaveAttribute(
+      "href",
+      `/tarefas/execucoes?rotina=${ROUTINE_ID}`,
+    );
     owner.unmount();
 
     open({ membership: restrictedTo("routine:read") });
-    expect(await openActions("Tratar as galinhas")).toEqual(["Ver"]);
+    expect(await openActions("Tratar as galinhas")).toEqual(["Ver", "Ver execuções"]);
     expect(screen.queryByRole("link", { name: "Nova rotina" })).not.toBeInTheDocument();
   });
 
@@ -161,7 +167,7 @@ describe("RoutinesPage", () => {
     await userEvent.click(screen.getByRole("menuitem", { name: "Remover" }));
     const dialog = screen.getByRole("alertdialog", { name: "Remover a rotina Tratar as galinhas?" });
     expect(dialog).toHaveTextContent(
-      "Ela deixa de gerar execuções a partir de agora. As execuções que já existem continuam no histórico e no relatório. Esta ação não pode ser desfeita.",
+      "Ela deixa de gerar execuções a partir de agora. As execuções que já existem continuam em Execuções. Esta ação não pode ser desfeita.",
     );
     expect(await seriousAxeViolations(dialog, { modalOpen: true })).toEqual([]);
     await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
