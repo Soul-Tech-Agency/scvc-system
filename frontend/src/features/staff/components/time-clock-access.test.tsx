@@ -179,6 +179,28 @@ describe("the time clock invitation on the employee's page", () => {
   });
 
   it.each([
+    ["the register", "+551488887777", "(14) 8888-7777", "14988887777"],
+    ["what was typed", OTHER_PHONE, "(14) 98888-7777", "1488887777"],
+  ])("takes a mobile as the same number when only %s lacks the ninth digit", async (_which, registered, shown, typed) => {
+    serveEmployee(anEmployee());
+    servePartner(registered);
+    serveAccess({ ...INVITED, phone: OTHER_PHONE });
+    const user = userEvent.setup();
+    renderPage(<EmployeePage id={anEmployee().id} />);
+    await user.click(await screen.findByRole("button", { name: "Convidar de novo" }));
+    const field = await screen.findByLabelText("Celular do funcionário");
+    await waitFor(() => expect(field).toHaveValue(shown));
+    expect(field).not.toHaveAccessibleDescription();
+
+    await user.clear(field);
+    await user.type(field, "14977776666");
+    expect(await screen.findByText(/^Este celular é diferente/)).toBeInTheDocument();
+    await user.clear(field);
+    await user.type(field, typed);
+    expect(screen.queryByText(/^Este celular é diferente/)).toBeNull();
+  });
+
+  it.each([
     ["has none", null, undefined],
     ["can't be read", PHONE, restrictedTo(...INVITER)],
   ])("comes with the phone of the last invitation when the register %s", async (_why, registered, membership) => {
@@ -541,6 +563,7 @@ describe("the time clock invitation on the employee's page", () => {
   it.each([
     ["another account", "+5514988887777", 1],
     ["the confirmed account", PHONE, 0],
+    ["the confirmed account, signed up without the ninth digit", "+551499999999", 0],
   ])("after a 409, says so only when the employee was linked to another account: %s", async (_case, phone, toasts) => {
     const error = vi.spyOn(notify, "error");
     let employee = anEmployee();
@@ -562,7 +585,7 @@ describe("the time clock invitation on the employee's page", () => {
     renderPage(<EmployeePage id={employee.id} />);
     await user.click(await screen.findByRole("button", { name: "Liberar o ponto" }));
     await user.click(await screen.findByRole("button", { name: "É esta pessoa, liberar" }));
-    expect(await screen.findByText(/^Pronto para bater ponto/)).toBeInTheDocument();
+    expect(await screen.findByText(/^Pronto para bater ponto, com o celular/)).toBeInTheDocument();
     await waitFor(() => expect(error).toHaveBeenCalledTimes(toasts));
     if (toasts) expect(error).toHaveBeenCalledWith("Este registro mudou.");
   });

@@ -22,7 +22,7 @@ import { useReturnFocus } from "@/lib/use-return-focus";
 
 import { usePartnerOf, type Employee } from "../api/employees";
 import { useInviteToTimeClock } from "../api/time-clock-access";
-import { invitationHref, signUpAddress } from "../lib/invitation";
+import { invitationHref, isSamePhone, signUpAddress } from "../lib/invitation";
 import { nameOf, phoneText } from "../lib/labels";
 import { accessSchema, type AccessInput, type AccessValues } from "../schemas/staff-schemas";
 import { ProblemAlert, problemOf, type Problem } from "./dialog-parts";
@@ -65,9 +65,12 @@ function InviteForm({
   });
   const typed = accessSchema.safeParse({ contact: useWatch({ control: form.control, name: "contact" }) });
   const contact = typed.success ? typed.data.contact : null;
-  const differs = registered !== null && contact !== null && contact !== registered;
+  const differs = registered !== null && contact !== null && !isSamePhone(contact, registered);
   const sentElsewhere =
-    registered !== null && invitedPhone !== null && invitedPhone !== registered && invitedPhone !== contact;
+    registered !== null &&
+    invitedPhone !== null &&
+    !isSamePhone(invitedPhone, registered) &&
+    !isSamePhone(invitedPhone, contact);
 
   const submit = (event: FormEvent) => {
     if (blockedHref) return event.preventDefault();
@@ -112,7 +115,7 @@ function InviteForm({
           label="Celular do funcionário"
           description={
             sentElsewhere
-              ? `${contact === registered ? "O campo mostra o celular do cadastro. " : ""}O último convite foi para o celular ${phoneText(invitedPhone)}.`
+              ? `${isSamePhone(contact, registered) ? "O campo mostra o celular do cadastro. " : ""}O último convite foi para o celular ${phoneText(invitedPhone)}.`
               : undefined
           }
           render={({ field, controlProps }) => (

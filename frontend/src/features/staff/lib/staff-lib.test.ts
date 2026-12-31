@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { aPair, aPunch, anAdjustment } from "../test/factories";
 import { managerLines, employeeLines, originalTime } from "./adjustments";
+import { isSamePhone } from "./invitation";
 import { brasiliaInstant, daysOfMonth, isClosed, marksOf, monthEnded, pairText, punchRoles, weekdayShort } from "./time";
 
 describe("time helpers", () => {
@@ -55,6 +56,21 @@ describe("time helpers", () => {
     expect(monthEnded("2026-10", "2026-10-31T23:00:00Z")).toBe(false);
     expect(monthEnded("2026-10", "2026-11-01T03:00:00Z")).toBe(true);
     expect(isClosed(null)).toBe(false);
+  });
+});
+
+describe("isSamePhone", () => {
+  it.each([
+    ["+551488887777", "+5514988887777", true],
+    ["+5514988887777", "+551488887777", true],
+    ["+551498887777", "+5514998887777", true],
+    ["+551433334444", "+5514933334444", false],
+    ["+551488887777", "+5515988887777", false],
+    ["+5514988887777", "+5514998887777", false],
+    ["+14159665555", "+14159665556", false],
+    [null, "+5514988887777", false],
+  ])("compares %s and %s as the server does", (one, other, same) => {
+    expect(isSamePhone(one, other)).toBe(same);
   });
 });
 

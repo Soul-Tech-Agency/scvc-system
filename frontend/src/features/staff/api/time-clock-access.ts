@@ -6,6 +6,7 @@ import { api, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 import { notify } from "@/lib/notify";
 
+import { isSamePhone } from "../lib/invitation";
 import { employeeQueryOptions, type Employee } from "./employees";
 import { employeeKeys, memberKeys, staffKeys } from "./keys";
 import { withinReadTimeout, withinWriteTimeout } from "./time-clock";
@@ -121,7 +122,7 @@ export function useReadAfterRelease(employee: Employee): {
   useEffect(() => {
     if (!refusal || compared.current === refusal || !employee.user_phone) return;
     compared.current = refusal;
-    if (employee.user_phone !== refusal.phone) notify.error(refusal.message);
+    if (!isSamePhone(employee.user_phone, refusal.phone)) notify.error(refusal.message);
   }, [refusal, employee.user_phone]);
   const onReleased = useCallback((answer: TimeClockAccess, refused: Refusal | null = null) => {
     setAccess(answer);
