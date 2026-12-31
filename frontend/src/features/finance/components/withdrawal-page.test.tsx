@@ -160,6 +160,10 @@ describe("WithdrawalPage", () => {
     renderPage(<WithdrawalPage id={WITHDRAWAL_ID} />);
     await userEvent.click(await screen.findByRole("button", { name: "Não cobrar" }));
     let dialog = await screen.findByRole("alertdialog", { name: "Não cobrar esta retirada?" });
+    expect(dialog).toHaveAccessibleDescription(/a conta a receber dela é estornada/);
+    expect(dialog).toHaveAccessibleDescription(
+      /Esta ação não pode ser desfeita\. Se você pode precisar cobrar depois, use Definir taxa com R\$ 0,00\./,
+    );
     await userEvent.click(within(dialog).getByRole("button", { name: "Não cobrar" }));
     expect(await within(dialog).findByText("Esta retirada foi cancelada ou desfeita.")).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Atualizar" }));

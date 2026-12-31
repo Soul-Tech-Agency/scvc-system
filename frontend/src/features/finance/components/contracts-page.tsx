@@ -16,7 +16,6 @@ import { FilterSelect } from "@/components/shared/filter-select";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { HarvestSelect } from "@/components/shared/harvest-select";
 import { LoadingState } from "@/components/shared/loading-state";
-import { PageHeader } from "@/components/shared/page-header";
 import { PartnerCombobox } from "@/components/shared/partner-combobox";
 import { ProductCombobox } from "@/components/shared/product-combobox";
 import { CLEAR_SEARCH_LABEL } from "@/components/shared/search-input";
@@ -31,7 +30,7 @@ import { usePageError } from "@/lib/page-hold";
 import { GRAIN_CATEGORY } from "@/lib/product-categories";
 
 import { contractListQueryOptions, useContracts, type Contract } from "../api/contracts";
-import { ContractsTabs } from "./contracts-tabs";
+import { ContractsHeader } from "./contracts-tabs";
 import type { ContractListParams, ContractsTotalsParams } from "../api/keys";
 import { advanceBalanceText, contractRemovalHint } from "../lib/contract-advances";
 import {
@@ -741,13 +740,12 @@ function ContractsList() {
 
   return (
     <div className="flex flex-col">
-      <PageHeader
+      <ContractsHeader
         title={CONTRACTS_TEXTS.title}
         count={<ListCount text={total === undefined ? null : contractCountText(total)} />}
         description={CONTRACTS_TEXTS.description}
         primaryAction={createLink}
       />
-      <ContractsTabs />
       <div className="mb-4">
         {filterArea}
         {filters.parceiro && partnerChipName ? (

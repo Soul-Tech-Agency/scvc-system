@@ -45,7 +45,7 @@ import {
   returnDescription,
   spendDescription,
   undoMoveDescription,
-  undoMoveTitle,
+  undoMoveTexts,
 } from "../lib/customer-credit-texts";
 import { titleHref } from "../lib/paths";
 import { PERIOD_CLOSED } from "../period-close/lib/errors";
@@ -297,6 +297,7 @@ function CreditMove({
   onUndo: (() => void) | null;
 }) {
   const { undone } = move;
+  const texts = undoMoveTexts(move);
   return (
     <li className="wrap-anywhere whitespace-pre-line">
       {moveText(move)}
@@ -308,7 +309,7 @@ function CreditMove({
       ) : null}
       {move.created_by_name ? ` por ${move.created_by_name}` : null}
       {undone
-        ? `. Desfeito em ${formatCalendarDate(todayInBrasilia(new Date(undone.at)))}${undone.by_name ? ` por ${undone.by_name}` : ""}.${undone.reason ? ` Motivo: ${undone.reason}` : ""}`
+        ? `. ${texts.mark} em ${formatCalendarDate(todayInBrasilia(new Date(undone.at)))}${undone.by_name ? ` por ${undone.by_name}` : ""}.${undone.reason ? ` Motivo: ${undone.reason}` : ""}`
         : null}
       {!undone && onUndo ? (
         <Button
@@ -316,10 +317,10 @@ function CreditMove({
           variant="outline"
           size="sm"
           className="ml-2 max-md:min-h-11"
-          aria-label={`${TEXTS.undo} ${moveText(move)}`}
+          aria-label={`${texts.submit} ${moveText(move)}`}
           onClick={onUndo}
         >
-          {TEXTS.undo}
+          {texts.submit}
         </Button>
       ) : null}
     </li>
@@ -338,6 +339,7 @@ export function CustomerCreditNotice({
   const [undoing, setUndoing] = useState<{ creditId: string; move: CustomerCreditMove } | null>(null);
   const [undoOpen, setUndoOpen] = useState(false);
   const load = usePaymentLoad(undoing?.move.title_id === title.id ? title.payment_loads : undefined);
+  const undoTexts = undoMoveTexts(undoing?.move);
   const credits = title.customer_credits ?? [];
   if (credits.length === 0) return null;
   const total = credits.reduce((sum, credit) => sum + credit.balance, 0);
@@ -381,10 +383,10 @@ export function CustomerCreditNotice({
             if (!open) load.reset();
             setUndoOpen(open);
           }}
-          title={undoing ? undoMoveTitle(undoing.move) : ""}
+          title={undoTexts.title}
           description={undoing ? undoMoveDescription(undoing.move) : ""}
-          confirmLabel={TEXTS.undo}
-          pendingLabel={TEXTS.undoing}
+          confirmLabel={undoTexts.submit}
+          pendingLabel={undoTexts.pending}
           notice={load.field}
           confirmDisabled={load.missing}
           reason={TEXTS.undoReason}
@@ -392,7 +394,7 @@ export function CustomerCreditNotice({
           onConfirm={async (reason) => {
             if (!undoing) return;
             await undo.mutateAsync({ creditId: undoing.creditId, moveId: undoing.move.id, reason, ...load.body });
-            notify.success(TEXTS.undone);
+            notify.success(undoTexts.done);
           }}
         />
       </AlertDescription>

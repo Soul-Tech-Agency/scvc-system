@@ -341,7 +341,7 @@ describe("the customer's credit used, returned and undone", () => {
     expect(screen.getByText(/^Resta R\$\s470,00\.$/)).toBeInTheDocument();
   });
 
-  it("lists what was used, returned and undone, and undoes with a reason", async () => {
+  it("lists what was used, returned and undone, and reverses a use with a reason", async () => {
     server.use(
       http.delete("/partner-credits/{id}/moves/{move_id}", async ({ params, request, response }) => {
         sent.push([params.id, params.move_id, await request.json()]);
@@ -360,21 +360,37 @@ describe("the customer's credit used, returned and undone", () => {
             title_description: null,
             undone: { at: "2026-12-03T12:00:00Z", by_name: "Maria", reason: "Conta errada." },
           }),
+          aMove({
+            id: "01960000-0000-7000-8000-0000000c0007",
+            amount: 10_000,
+            undone: { at: "2026-12-04T12:00:00Z", by_name: null, reason: null },
+          }),
         ],
       }),
     );
-    const used = screen.getByRole("link", { name: "Venda de soja" }).closest("li");
+    const used = screen.getAllByRole("link", { name: "Venda de soja" })[0].closest("li");
     expect(used).toHaveTextContent(/R\$\s300,00 usado em 01\/12\/2026 na conta a receber Venda de soja por João/);
     expect(
       screen.getByText(/R\$\s300,00 devolvido em 01\/12\/2026 por João\. Desfeito em 03\/12\/2026 por Maria\. Motivo: Conta errada\./),
     ).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: /^Desfazer/ })).toHaveLength(1);
+    expect(screen.getByText(/Estornado em 04\/12\/2026\.$/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Desfazer/ })).not.toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("button", { name: /^Desfazer R\$\s300,00 usado/ }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Desfazer o uso do crédito?" });
+    await userEvent.click(screen.getByRole("button", { name: /^Estornar R\$\s300,00 usado/ }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Estornar o uso do crédito?" });
+    expect(within(dialog).getByRole("textbox", { name: "Motivo" })).toHaveAccessibleDescription(
+      "Obrigatório, pelo menos 10 caracteres.",
+    );
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo" }), "Usado na conta errada.");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Desfazer" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
     await waitFor(() => expect(sent).toEqual([[CREDIT_ID, MOVE_ID, { reason: "Usado na conta errada." }]]));
+  });
+
+  it("undoes a return, whose entry leaves the account", async () => {
+    await open(aCredit({ balance: 67_000, moves: [aMove({ kind: "return", title_id: null, title_description: null })] }));
+    await userEvent.click(screen.getByRole("button", { name: /^Desfazer R\$\s300,00 devolvido/ }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Desfazer a devolução do crédito?" });
+    expect(within(dialog).getByRole("button", { name: "Desfazer" })).toBeInTheDocument();
   });
 
   it("undoes only for who reverses payments, and says when nothing is left", async () => {
@@ -382,7 +398,7 @@ describe("the customer's credit used, returned and undone", () => {
       membership: restrictedTo("title:read", "settlement:create"),
     });
     expect(screen.getByText("O crédito deste cliente já foi todo usado ou devolvido.")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^Desfazer/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^(Desfazer|Estornar)/ })).not.toBeInTheDocument();
   });
 
   it("names the payment made with a credit and doesn't reverse it here", async () => {

@@ -340,7 +340,7 @@ describe("Estornar entre companhias", () => {
   async function openReverse() {
     const name = `Estornar o Não cobrado entre companhias de 14/12/2026, ${formatMoney(OPEN)}`;
     await userEvent.click(await screen.findByRole("button", { name }));
-    const dialog = await screen.findByRole("dialog", { name: "Estornar o Não cobrar nas duas companhias?" });
+    const dialog = await screen.findByRole("dialog", { name: "Estornar o Não cobrado nas duas companhias?" });
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo do estorno" }), "Lançado na conta errada.");
     return dialog;
   }

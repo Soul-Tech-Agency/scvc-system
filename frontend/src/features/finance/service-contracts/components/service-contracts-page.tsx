@@ -14,7 +14,6 @@ import { Money } from "@/components/shared/formatted-values";
 import { GrainMerchantOnly } from "@/components/shared/grain-merchant-only";
 import { HarvestSelect } from "@/components/shared/harvest-select";
 import { CreateLink, FilteredEmpty, ListCount } from "@/components/shared/list-parts";
-import { PageHeader } from "@/components/shared/page-header";
 import { PartnerCombobox } from "@/components/shared/partner-combobox";
 import { ProductCombobox } from "@/components/shared/product-combobox";
 import { CLEAR_SEARCH_LABEL } from "@/components/shared/search-input";
@@ -28,7 +27,7 @@ import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { SEARCH_MAX_LENGTH, cleanSearch } from "@/lib/normalize-search";
 import { GRAIN_CATEGORY } from "@/lib/product-categories";
 
-import { ContractsTabs } from "../../components/contracts-tabs";
+import { ContractsHeader } from "../../components/contracts-tabs";
 import { RowActions, type RowAction } from "../../components/row-actions";
 import { SignedBadge } from "../../components/signed-badge";
 import { useHarvestChipName, usePartnerChipName, useProductChipName } from "../../lib/filter-names";
@@ -498,13 +497,12 @@ function ServiceContractsList() {
 
   return (
     <div className="mx-auto flex w-full max-w-7xl flex-col">
-      <PageHeader
+      <ContractsHeader
         title={SERVICE_CONTRACTS_TEXTS.title}
         count={<ListCount text={total === undefined ? null : countText(total)} />}
         description={SERVICE_CONTRACTS_TEXTS.description}
         primaryAction={createLink}
       />
-      <ContractsTabs />
       <div className="mb-4">
         <FilterBar<FilterValues>
           search={search}

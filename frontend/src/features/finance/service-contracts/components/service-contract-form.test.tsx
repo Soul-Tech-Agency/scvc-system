@@ -149,13 +149,13 @@ describe("ServiceContractNewPage", () => {
     await heading(/Estimativa e observações/);
     expect(
       screen.getByText(
-        /^Taxa de retirada: as retiradas de Soja deste cliente não pagam a taxa de secagem e limpeza até as sacas medidas nos tickets vinculados ao contrato, até 30 dias depois do fim do período \(\d{2}\/\d{2}\/\d{4}\)\. O que passar paga a taxa\.$/,
+        /^Taxa de secagem e limpeza: as retiradas de Soja deste cliente não pagam a taxa de secagem e limpeza até as sacas medidas nos tickets vinculados ao contrato, até 30 dias depois do fim do período \(\d{2}\/\d{2}\/\d{4}\)\. O que passar paga a taxa\.$/,
       ),
     ).toBeInTheDocument();
     expect(screen.queryByRole("checkbox", { name: "Isenta taxa de retirada" })).not.toBeInTheDocument();
     await next();
     await heading("Conferir");
-    const term = screen.getByText("Taxa de retirada");
+    const term = screen.getByText("Taxa de secagem e limpeza");
     expect(term.tagName).toBe("DT");
     expect(term.nextElementSibling?.tagName).toBe("DD");
     expect(term.nextElementSibling).toHaveTextContent(

@@ -218,7 +218,7 @@ Routes: `/service-contracts`, `/service-contracts/next-number`, `/waiver-shortfa
 | `ticket_not_linked` | "Este ticket não está vinculado a este contrato de serviço." |
 | `statement_reversed` | "Esta medição já foi estornada." |
 | `shortfall_charge_decided` | "Esta cobrança já foi aprovada ou dispensada." |
-| warning before an unlink that turns the remaining negative | "O saldo de isenção ficará negativo em {x} sc. Será criada uma cobrança pendente da taxa de retirada sobre essa diferença, para o financeiro aprovar ou dispensar." |
+| warning before an unlink that turns the remaining negative | "O saldo de isenção ficará negativo em {x} sc. Será criada uma cobrança pendente da taxa de secagem e limpeza sobre essa diferença, para o financeiro aprovar ou dispensar." |
 | negative remaining on the contract | "Saldo de isenção negativo: {x} sc retiradas sem taxa além do medido." |
 | `service_contract_in_use` | "Este contrato de serviço tem tickets vinculados. Desvincule os tickets antes de trocar o cliente ou o produto, ou de remover o contrato." |
 

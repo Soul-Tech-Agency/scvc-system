@@ -62,7 +62,7 @@ test.describe("Contratos de serviço: jornadas", () => {
     await expectAccessible(page);
 
     await continueTo(page, /Estimativa e observações/);
-    await expect(page.getByText(/^Taxa de retirada: as retiradas de Soja deste cliente/)).toBeVisible();
+    await expect(page.getByText(/^Taxa de secagem e limpeza: as retiradas de Soja deste cliente/)).toBeVisible();
     await expectAccessible(page);
 
     await continueTo(page, "Conferir");

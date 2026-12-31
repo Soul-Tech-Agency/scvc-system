@@ -47,11 +47,11 @@ const NEGATIVE = aServiceContract({
   pending_shortfall_charges: 1,
 });
 
-describe("Isenção da taxa de retirada", () => {
+describe("Isenção da taxa de secagem e limpeza", () => {
   it("shows the measured, waived and remaining sacas and the end date", async () => {
     setup();
     renderPage(<ServiceContractPage id={CONTRACT_ID} />);
-    const section = (await screen.findByRole("heading", { name: "Isenção da taxa de retirada" })).closest("section") as HTMLElement;
+    const section = (await screen.findByRole("heading", { name: "Isenção da taxa de secagem e limpeza" })).closest("section") as HTMLElement;
     expect(
       within(section).getByText(
         "As retiradas de Soja de Prado Cereais não pagam a taxa de secagem e limpeza até as sacas medidas neste contrato, até 30/12/2026. O que passar paga a taxa.",
@@ -60,7 +60,7 @@ describe("Isenção da taxa de retirada", () => {
     expect(within(section).getByText("1.500,00 sc (90.000 kg)")).toBeInTheDocument();
     expect(within(section).getByText("1.280,00 sc (76.800 kg)")).toBeInTheDocument();
     expect(within(section).getByText("220,00 sc (13.200 kg)")).toBeInTheDocument();
-    expect(screen.queryByText("Taxa de retirada")).not.toBeInTheDocument();
+    expect(screen.queryByText("Taxa de secagem e limpeza")).not.toBeInTheDocument();
   });
 
   it("warns about a negative balance with the pending count", async () => {
@@ -90,14 +90,14 @@ describe("Taxas de retirada a cobrar", () => {
   it("is absent without withdrawal:read", async () => {
     setup();
     renderPage(<ServiceContractPage id={CONTRACT_ID} />, { membership: restrictedTo("service_contract:read") });
-    expect(await screen.findByRole("heading", { name: "Isenção da taxa de retirada" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Isenção da taxa de secagem e limpeza" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Taxas de retirada a cobrar" })).not.toBeInTheDocument();
   });
 
   it("is absent when the contract never had a charge", async () => {
     setup(aServiceContract(), []);
     renderPage(<ServiceContractPage id={CONTRACT_ID} />);
-    expect(await screen.findByRole("heading", { name: "Isenção da taxa de retirada" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Isenção da taxa de secagem e limpeza" })).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("heading", { name: "Taxas de retirada a cobrar" })).not.toBeInTheDocument());
   });
 
@@ -269,7 +269,7 @@ describe("Desvincular with the waiver", () => {
     const dialog = await screen.findByRole("alertdialog", { name: "Desvincular o ticket 48240?" });
     expect(
       within(dialog).getByText(
-        "O saldo de isenção ficará negativo em 30,00 sc. Será criada uma cobrança pendente da taxa de retirada sobre essa diferença, para o financeiro aprovar ou dispensar.",
+        "O saldo de isenção ficará negativo em 30,00 sc. Será criada uma cobrança pendente da taxa de secagem e limpeza sobre essa diferença, para o financeiro aprovar ou dispensar.",
       ),
     ).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Desvincular" }));
@@ -288,7 +288,7 @@ describe("Desvincular with the waiver", () => {
     const dialog = await screen.findByRole("alertdialog", { name: "Desvincular o ticket 48240?" });
     expect(
       within(dialog).getByText(
-        "O saldo de isenção ficará negativo em 80,00 sc. Será criada uma cobrança pendente da taxa de retirada sobre a parte nova, 50,00 sc, para o financeiro aprovar ou dispensar.",
+        "O saldo de isenção ficará negativo em 80,00 sc. Será criada uma cobrança pendente da taxa de secagem e limpeza sobre a parte nova, 50,00 sc, para o financeiro aprovar ou dispensar.",
       ),
     ).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
