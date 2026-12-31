@@ -2840,6 +2840,9 @@ impl TicketRepository for PgTicketRepository {
                SELECT CASE WHEN k.stock_status = 'awaiting_links' THEN 'awaiting_links'
                            WHEN k.stock_rejection = 'possible_duplicate' THEN 'possible_duplicates'
                            WHEN k.stock_rejection = 'awaiting_approval' THEN 'awaiting_approval'
+                           WHEN EXISTS (
+                             SELECT 1 FROM weighing.ticket_scale_removals r
+                             WHERE r.ticket_id = t.id AND r.status = 'excluded') THEN NULL
                            ELSE 'rejected' END,
                       t.id, t.created_at
                FROM weighing.ticket_stock k
@@ -2855,6 +2858,7 @@ impl TicketRepository for PgTicketRepository {
                WHERE t.company_id = $1 AND t.deleted_at IS NULL AND ",
             discount_check_waits!("$2"),
             ") waiting
+             WHERE situation IS NOT NULL
              GROUP BY situation"
         ))
         .bind(company_id)
